@@ -61,6 +61,7 @@ public static class ObservedIsf
         SettingsEvidenceRule.Filtered,
         SettingsEvidenceRule.MissingGlucose,
         SettingsEvidenceRule.NoTarget,
+        SettingsEvidenceRule.NoSensitivity,
         SettingsEvidenceRule.NotAboveTarget,
         SettingsEvidenceRule.StartUnstable,
         SettingsEvidenceRule.IobUnknown,
@@ -98,7 +99,7 @@ public static class ObservedIsf
             episodes[i],
             tallies[i],
             SettingsEvidenceCalculator.Unavailable(tallies[i].Candidates, episodes[i].Count),
-            t => context.TherapyAt(t).SensitivityAt(t),
+            t => context.TherapyAt(t).FindSensitivityAt(t),
             isfDependent: false,
             glucoseTermMaterial: false,
             materialBorrowed: SettingsEvidenceCalculator.Material(
@@ -126,6 +127,8 @@ public static class ObservedIsf
         var (startGlucose, endGlucose) = drop;
         if (context.Inputs.Series.TargetAt?.Invoke(start) is not { } startTarget)
             return (null, SettingsEvidenceRule.NoTarget);
+        if (context.TherapyAt(start).FindSensitivityAt(start) is not { } profileSensitivity)
+            return (null, SettingsEvidenceRule.NoSensitivity);
         if (startGlucose <= startTarget.High)
             return (null, SettingsEvidenceRule.NotAboveTarget);
         if (!SettingsEvidenceCalculator.Stable(beforeGlucose, startGlucose))
@@ -143,7 +146,7 @@ public static class ObservedIsf
             return (null, SettingsEvidenceRule.TooLittleInsulin);
 
         var episode = context.Episode<IsfEvidenceEpisode>(
-            start, end, drop.Mgdl / insulin.Acted, context.TherapyAt(start).SensitivityAt(start));
+            start, end, drop.Mgdl / insulin.Acted, profileSensitivity);
         context.Fill(episode, end, startGlucose, endGlucose, insulin, iobBefore);
         episode.Units = SlotSummary.Round(units);
         episode.Drop = SlotSummary.Round(drop.Mgdl);
@@ -187,11 +190,12 @@ internal sealed class IsfConversion
         return new IsfConversion(observed, ratios.Count > 0 ? ratios.Average() : 1);
     }
 
-    public (double Isf, bool Dependent) At(SettingsEvidenceContext context, long mills)
+    /// <summary>The ISF and whether it depends on the profile's; null where the block has no observed ISF and the profile sets none.</summary>
+    public (double Isf, bool Dependent)? At(SettingsEvidenceContext context, long mills)
     {
         var block = SettingsEvidenceCalculator.BlockOf(LocalSlotBinning.LocalTime(mills, context.Zone).Hour);
-        return _observed[(int)block] is { } observed
-            ? (observed, false)
-            : (context.TherapyAt(mills).SensitivityAt(mills) * _ratio, true);
+        if (_observed[(int)block] is { } observed)
+            return (observed, false);
+        return context.TherapyAt(mills).FindSensitivityAt(mills) is { } profile ? (profile * _ratio, true) : null;
     }
 }

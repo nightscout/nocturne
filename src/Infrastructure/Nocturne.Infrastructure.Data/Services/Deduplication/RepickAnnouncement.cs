@@ -13,13 +13,11 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// A caller decides from counts it already has (groups merged, records joined, flags repaired), not from
 /// the rows whose flag moved, so it can announce a type whose reads did not change. That costs an
 /// evaluation and a cache clear; missing a type would leave a rule waiting on an anchor that moved.
-/// Uncancellable for the reason <see cref="Core.Contracts.V4.ILegacyReadCacheInvalidation"/> takes no token.
 /// </remarks>
 internal static class RepickAnnouncement
 {
     public static Task PublishAsync(IRecordChangePublisher? changes, IReadOnlyCollection<RecordType> repicked) =>
-        repicked.Count == 0 || changes is null
+        repicked.Count == 0
             ? Task.CompletedTask
-            : changes.PublishAsync(
-                RecordsChanged.Written(repicked.Distinct().Select(V4RecordTables.ModelOf)), CancellationToken.None);
+            : changes.PublishWrittenAsync(repicked.Distinct().Select(V4RecordTables.ModelOf));
 }

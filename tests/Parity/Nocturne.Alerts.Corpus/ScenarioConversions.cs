@@ -61,6 +61,8 @@ public static class ScenarioConversions
             CobGrams = ctx.CobGrams,
             ReservoirUnits = ctx.ReservoirUnits,
             ReservoirIsLowerBound = ctx.ReservoirIsLowerBound ?? false,
+            ReservoirIsUpperBound = ctx.ReservoirIsUpperBound ?? false,
+            ReservoirFloor = ctx.ReservoirFloor,
             LastSiteChangeAt = Utc(ctx.LastSiteChangeAt),
             LastSensorStartAt = Utc(ctx.LastSensorStartAt),
             Predictions = ctx.Predictions?.Select(p => new PredictedGlucosePoint(p.OffsetMinutes, p.Mgdl)).ToList()
@@ -76,6 +78,8 @@ public static class ScenarioConversions
                 ? new ApsDetermination(
                     Utc(determination.At)!.Value, determination.EventualMgdl, determination.CarbsRequiredGrams)
                 : null,
+            GlucoseSeries = ctx.GlucoseSeries?.Select(p => new GlucoseSeriesPoint(Utc(p.At)!.Value, p.Mgdl)).ToList()
+                ?? (IReadOnlyList<GlucoseSeriesPoint>)[],
             ActiveAlerts = ctx.ActiveAlerts?.ToDictionary(
                     a => a.AlertId,
                     a => new ActiveAlertSnapshot(a.State, Utc(a.TriggeredAt)!.Value, Utc(a.AcknowledgedAt)))
@@ -128,7 +132,11 @@ public static class ScenarioConversions
                 ?? new Dictionary<Guid, ActiveTrackerReference>(),
             SleepSessionActive = ctx.SleepSessionActive,
             SensorState = ctx.SensorState is { } sensor
-                ? new SensorStateSnapshot(ParseWireEnum<SensorState>(sensor.State)!.Value, Utc(sensor.Since), Utc(sensor.Until))
+                ? new SensorStateSnapshot(
+                    ParseWireEnum<SensorState>(sensor.State)!.Value, Utc(sensor.Since), Utc(sensor.Until),
+                    sensor.OnceLapsed is { } lapsed
+                        ? new LapsedSensorState(ParseWireEnum<SensorState>(lapsed.State)!.Value, Utc(lapsed.Since))
+                        : null)
                 : null,
         };
     }

@@ -38,6 +38,8 @@ export interface ProxyHeaderInput {
   proto: string;
   /** Whether this request arrived on a public share host. */
   isShareHost: boolean;
+  /** Whether this request arrived on the public year-in-review host. */
+  isWrappedHost?: boolean;
   cookies: ProxyCookieReader;
 }
 
@@ -51,13 +53,15 @@ export interface ProxyHeaderInput {
  *
  * On a share host it forwards no credentials at all (see authHandle). Here the incoming Cookie
  * header has to be deleted rather than merely left unread, since it is passed through onward
- * as-is.
+ * as-is. The wrapped host also drops Authorization and the legacy api-secret header: the only API
+ * it reaches is anonymous.
  */
 export function buildProxyHeaders({
   requestHeaders,
   effectiveHost,
   proto,
   isShareHost,
+  isWrappedHost = false,
   cookies,
 }: ProxyHeaderInput): Headers {
   const headers = new Headers(requestHeaders);
@@ -80,6 +84,13 @@ export function buildProxyHeaders({
   // ignored, but it has no business travelling either.
   headers.delete(CLIENT_IP_HEADER);
   headers.delete(CLIENT_IP_SIGNATURE_HEADER);
+
+  if (isWrappedHost) {
+    headers.delete("Cookie");
+    headers.delete("Authorization");
+    headers.delete("api-secret");
+    return headers;
+  }
 
   if (isShareHost) {
     headers.delete("Cookie");

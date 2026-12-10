@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "name": "renotify-snooze-pauses-then-lapses-at-the-current-level",
+  "description": "a snooze stops the repeats while it holds; its lapse re-notifies at the current level without counting, and the interval runs again from the lapse",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true,
+      "renotify": {
+        "interval_minutes": 10,
+        "steps": [
+          {
+            "after": 1,
+            "level": 2
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:10:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10,
+        "steps": [
+          {
+            "after": 1,
+            "level": 2
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:11:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 30
+      },
+      "renotify": {
+        "interval_minutes": 10,
+        "steps": [
+          {
+            "after": 1,
+            "level": 2
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:21:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10,
+        "steps": [
+          {
+            "after": 1,
+            "level": 2
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:41:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold"
+      },
+      "renotify": {
+        "interval_minutes": 10,
+        "steps": [
+          {
+            "after": 1,
+            "level": 2
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:50:59Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10,
+        "steps": [
+          {
+            "after": 1,
+            "level": 2
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:51:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10,
+        "steps": [
+          {
+            "after": 1,
+            "level": 2
+          }
+        ]
+      }
+    }
+  ]
+}

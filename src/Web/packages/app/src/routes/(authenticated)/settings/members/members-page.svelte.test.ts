@@ -125,6 +125,7 @@ vi.mock("@nocturne/coach", () => ({ coachmark: () => () => {} }));
 vi.mock("#lib/components/members/PublicAccessCard.svelte", () => ({ default: () => {} }));
 vi.mock("#lib/components/members/MembershipRequestsCard.svelte", () => ({ default: () => {} }));
 vi.mock("#lib/components/members/GuestLinksSection.svelte", () => ({ default: () => {} }));
+vi.mock("#lib/components/members/WrappedLinksSection.svelte", () => ({ default: () => {} }));
 vi.mock("#lib/components/members/RolesSection.svelte", () => ({ default: () => {} }));
 
 import MembersPage from "./+page.svelte";
@@ -648,7 +649,7 @@ describe("members page listing the teams with access", () => {
 
     await expect.element(browserPage.getByRole("heading", { name: "Teams" })).toBeVisible();
     await expect.element(browserPage.getByText("Clinic", { exact: true })).toBeVisible();
-    await expect.element(browserPage.getByText("Roles: Viewer, Caretaker")).toBeVisible();
+    await expect.element(browserPage.getByText("Roles: Viewer and Caretaker")).toBeVisible();
     await expect.element(browserPage.getByText("Only the last 24 hours", { exact: false })).toBeVisible();
     await expect.element(browserPage.getByText("Access ends", { exact: false })).toBeVisible();
     await expect.element(browserPage.getByText("Approved by Sam", { exact: false })).toBeVisible();
@@ -845,7 +846,7 @@ describe("members page listing the people an owner stopped", () => {
     await dialog.getByRole("button", { name: "Let back in" }).click();
 
     await vi.waitFor(() => expect(mocks.unblockTeamStaff).toHaveBeenCalledWith(wrenId));
-    await expect.element(browserPage.getByText("This person can see this site through teams again.")).toBeVisible();
+    await expect.element(browserPage.getByText("You let this person back in. Each team gives them what it gave before.")).toBeVisible();
   });
 
   it("words a refusal to let a person back in", async () => {

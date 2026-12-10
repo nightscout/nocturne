@@ -34,7 +34,7 @@ public class ConnectorFoodEntryServiceReportingTests : IDisposable
 
     private ConnectorFoodEntryService Service() => new(
         new ConnectorFoodEntryRepository(
-            _db.AsFactory(), NullLogger<ConnectorFoodEntryRepository>.Instance, _legacyReads),
+            _db.AsFactory(), NullLogger<ConnectorFoodEntryRepository>.Instance, _legacyReads.AsRecordChanges()),
         Mock.Of<IMealMatchingService>(),
         TimeProvider.System,
         NullLogger<ConnectorFoodEntryService>.Instance);

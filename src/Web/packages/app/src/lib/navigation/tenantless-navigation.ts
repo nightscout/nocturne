@@ -25,11 +25,15 @@ export const TENANTLESS_NAV_HREFS: readonly string[] = [
 ];
 
 /**
- * Routes the whole-path list cannot name: one team's page, and the pages a team's manager link, staff
- * link and access link open.
+ * Routes the whole-path list cannot name: a team's pages, the old address of a team's page, and the pages
+ * a team's manager link, staff link and access link open.
  */
 const TENANTLESS_ROUTE_PATTERNS: readonly RegExp[] = [
   /^\/settings\/teams\/[^/]+$/,
+  /^\/people\/rules$/,
+  /^\/people\/teams\/[^/]+$/,
+  /^\/people\/teams\/[^/]+\/(people|groups)$/,
+  /^\/people\/teams\/[^/]+\/groups\/[^/]+$/,
   /^\/teams\/join$/,
   /^\/teams\/join-staff$/,
   /^\/teams\/access$/,

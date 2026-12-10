@@ -25,12 +25,14 @@ public interface IIobCobSeriesReader
 
 /// <summary>
 /// The ticks of a series and the inputs they were built from, for a caller that also needs those.
-/// The temp basals are as read, before <see cref="Nocturne.Core.Clinical.Statistics.StatisticsService.ClipOverlappingTempBasals"/>.
+/// The temp basals are as read, before <see cref="Nocturne.Core.Clinical.Statistics.StatisticsService.ClipOverlappingTempBasals"/>
+/// takes them with <see cref="Suspensions"/>.
 /// </summary>
 public sealed record IobCobSeriesReading(
     List<IobCobTick> Ticks,
     List<Bolus> Boluses,
     List<CarbIntake> CarbIntakes,
     List<TempBasal> TempBasals,
+    PumpSuspensions Suspensions,
     TherapyTimeline Timeline,
     ScheduledBasal Scheduled);

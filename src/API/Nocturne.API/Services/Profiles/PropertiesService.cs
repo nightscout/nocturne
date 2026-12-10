@@ -1,10 +1,8 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
-using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Legacy;
@@ -18,6 +16,7 @@ using Nocturne.Core.Models.Battery;
 using Nocturne.Core.Models.V4;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.BolusWizard;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Profiles;
 
@@ -35,9 +34,11 @@ public class PropertiesService : IPropertiesService
     private readonly IAr2Service _ar2Service;
     private readonly IDeviceAgeService _deviceAgeService;
     private readonly ITherapySettingsResolver _therapySettings;
+    private readonly ICarbRatioResolver _carbRatio;
     private readonly ISensitivityResolver _sensitivity;
-    private readonly ITargetRangeResolver _targetRange;
-    private readonly IBolusWizardService _bolusWizard;
+    private readonly ICobCalculator _cobCalculator;
+    private readonly IBasalRateResolver _basalRates;
+    private readonly IBolusWizardPreviewReader _bolusWizardPreview;
     private readonly IOpenApsService _openAps;
     private readonly TimeProvider _time;
     private readonly DbSizeOptions _dbSize;
@@ -65,9 +66,11 @@ public class PropertiesService : IPropertiesService
         IAr2Service ar2Service,
         IDeviceAgeService deviceAgeService,
         ITherapySettingsResolver therapySettings,
+        ICarbRatioResolver carbRatio,
         ISensitivityResolver sensitivity,
-        ITargetRangeResolver targetRange,
-        IBolusWizardService bolusWizard,
+        ICobCalculator cobCalculator,
+        IBasalRateResolver basalRates,
+        IBolusWizardPreviewReader bolusWizardPreview,
         IOpenApsService openAps,
         TimeProvider time,
         IOptions<DbSizeOptions> dbSize
@@ -79,9 +82,11 @@ public class PropertiesService : IPropertiesService
         _ar2Service = ar2Service;
         _deviceAgeService = deviceAgeService;
         _therapySettings = therapySettings;
+        _carbRatio = carbRatio;
         _sensitivity = sensitivity;
-        _targetRange = targetRange;
-        _bolusWizard = bolusWizard;
+        _cobCalculator = cobCalculator;
+        _basalRates = basalRates;
+        _bolusWizardPreview = bolusWizardPreview;
         _openAps = openAps;
         _time = time;
         _dbSize = dbSize.Value;
@@ -231,9 +236,21 @@ public class PropertiesService : IPropertiesService
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
             if (iobCob is not null)
             {
-                SetIobProperties(properties, iobCob.Iob, ddata, now);
-                if (iobCob.Cob is not null)
-                    SetCobProperties(properties, iobCob.Cob, await CarbsPerHourAsync(iobCob.Cob, now, cancellationToken), ddata, now);
+                // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
+                if (iobCob.Iob.Iob is not null)
+                    SetIobProperties(properties, iobCob.Iob, ddata, now);
+                if (iobCob.Cob is { ReportedByDevice: true } deviceCob)
+                    SetCobProperties(
+                        properties, deviceCob, null, ddata, now,
+                        await TreatmentCobAsync(iobCob, ddata, now, cancellationToken));
+                // Nightscout's cobTotal answers {} when no device COB is current and either the profile lacks
+                // a sensitivity or a carb ratio at the time, or there are no treatments at all.
+                else if (ddata.Treatments.Count == 0 || !await HasCobProfileAsync(now, cancellationToken))
+                    properties["cob"] = new Dictionary<string, object?>();
+                // NIGHTSCOUT-COMPAT: an unknown COB is left out. With carbs on board and no carbs_hr,
+                // Nightscout's decay arithmetic runs on NaN and reports a COB of 0; see ICobCalculator.
+                else if (iobCob.Cob is not null)
+                    SetCobProperties(properties, iobCob.Cob, await CarbsPerHourAsync(iobCob.Cob, now, cancellationToken), ddata, now, null);
             }
 
             // Device status properties
@@ -437,28 +454,43 @@ public class PropertiesService : IPropertiesService
 
         // NIGHTSCOUT-COMPAT: Nightscout derives iob and activity from boluses alone. Here both
         // include the net basal IOB of temp basals, as the chart does, so they can go negative.
-        properties["iob"] = new Dictionary<string, object?>
+        var iob = new Dictionary<string, object?>
         {
             ["iob"] = iobResult.Iob,
             ["display"] = iobResult.Display,
             ["displayLine"] = iobResult.DisplayLine,
             ["timestamp"] = now,
             ["source"] = iobResult.Source ?? "Care Portal",
-            // Legacy calcTotal reports zeros rather than nulls for the numeric parts.
-            ["activity"] = iobResult.Activity ?? 0,
+            // Nightscout's iob.js gives NaN, sent as null, where the activity is unknown.
+            ["activity"] = iobResult.ReportedByDevice ? iobResult.DeviceActivity : iobResult.Activity,
             ["lastBolus"] = lastBolus is null
                 ? null
                 : ChartedTreatment(ddata, lastBolus, t => t.Mills == lastBolus.Mills && t.Insulin == lastBolus.Insulin),
-            ["basalIob"] = iobResult.BasalIob ?? 0,
             ["treatmentIob"] = iobResult.TreatmentIob ?? 0,
         };
+        if (!iobResult.ReportedByDevice)
+        {
+            // Legacy calcTotal reports zeros rather than nulls for the numeric parts.
+            iob["basalIob"] = iobResult.BasalIob ?? 0;
+        }
+        else
+        {
+            if (iobResult.Device is { } device)
+                iob["device"] = device;
+            iob["mills"] = iobResult.Mills;
+            if (iobResult.DeviceBasaliob is { } deviceBasaliob)
+                iob["basaliob"] = deviceBasaliob;
+        }
+
+        properties["iob"] = iob;
     }
 
     /// <summary>
     /// Set COB (Carbs on Board) properties, emitted even with no carbs on board, as IOB is.
     /// </summary>
     private static void SetCobProperties(
-        Dictionary<string, object> properties, CobResult cobResult, double? carbsHr, DData ddata, long now)
+        Dictionary<string, object> properties, CobResult cobResult, double? carbsHr, DData ddata, long now,
+        double? treatmentCob)
     {
         var cob = CobDetail(cobResult, carbsHr, ddata);
         cob["cob"] = cobResult.Cob;
@@ -466,15 +498,38 @@ public class PropertiesService : IPropertiesService
         cob["displayLine"] = cobResult.DisplayLine;
         cob["timestamp"] = now;
         cob["source"] = cobResult.Source ?? "Care Portal";
-        cob["activity"] = cobResult.Activity ?? 0;
-        if (cobResult.TreatmentCOB is { } treatmentCob)
+        cob["activity"] = null;
+        if (cobResult.ReportedByDevice)
         {
-            var detail = CobDetail(treatmentCob, carbsHr, ddata);
-            detail["cob"] = treatmentCob.Cob;
-            cob["treatmentCOB"] = detail;
+            if (cobResult.Device is { } device)
+                cob["device"] = device;
+            cob["mills"] = cobResult.Mills;
         }
+        if (treatmentCob is not null)
+            cob["treatmentCOB"] = treatmentCob;
 
         properties["cob"] = cob;
+    }
+
+    /// <summary>Whether the profile gives both a sensitivity and a carb ratio at <paramref name="now"/>.</summary>
+    private async Task<bool> HasCobProfileAsync(long now, CancellationToken ct) =>
+        await _sensitivity.FindSensitivityAsync(now, null, ct) is not (null or 0)
+        && await _carbRatio.GetCarbRatioAsync(now, null, ct) is not (null or 0);
+
+    /// <summary>
+    /// What Nightscout's <c>cobTotal</c> sends as <c>treatmentCOB</c> beside a current device COB: the COB
+    /// calculated from the treatments, when the profile and the treatments allow one and it is not zero.
+    /// </summary>
+    private async Task<double?> TreatmentCobAsync(
+        IobCobReading iobCob, DData ddata, long now, CancellationToken ct)
+    {
+        if (ddata.Treatments.Count == 0 || !await HasCobProfileAsync(now, ct))
+            return null;
+
+        var inputs = iobCob.Inputs;
+        var calculated = await _cobCalculator.CalculateFromTreatmentsAsync(
+            inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now, ct: ct);
+        return calculated is { Cob: var cob } && cob != 0 && !double.IsNaN(cob) ? cob : null;
     }
 
     /// <summary>
@@ -502,11 +557,13 @@ public class PropertiesService : IPropertiesService
 
         var decayedBy = cobResult.DecayedBy ?? 0;
         detail["decayedBy"] = decayedBy > 0
-            ? DateTimeOffset.FromUnixTimeMilliseconds(decayedBy).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)
+            ? IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(decayedBy))
             : 0;
         detail["isDecaying"] = isDecaying;
-        detail["carbs_hr"] = cobResult.CarbsHr ?? carbsHr;
-        detail["rawCarbImpact"] = cobResult.RawCarbImpact ?? 0;
+        // With no carbs_hr Nightscout's carbs_hr is undefined, which JSON leaves out, and its carb impact is NaN, sent as null.
+        if (carbsHr is not null)
+            detail["carbs_hr"] = carbsHr;
+        detail["rawCarbImpact"] = carbsHr is null ? null : cobResult.RawCarbImpact ?? 0;
         var lastCarbs = cobResult.LastCarbs;
         detail["lastCarbs"] = lastCarbs is null
             ? null
@@ -830,7 +887,7 @@ public class PropertiesService : IPropertiesService
                 ["treatmentDate"] = null,
                 ["checkForAlert"] = false,
                 ["level"] = age.Level,
-                // NIGHTSCOUT-COMPAT: Nightscout's trailing space.
+                // Nightscout's trailing space.
                 ["display"] = "n/a ",
             };
         }
@@ -846,7 +903,8 @@ public class PropertiesService : IPropertiesService
 
     /// <summary>
     /// Projects one sage entry. Nightscout sets <c>level</c> and <c>notification</c> only on the
-    /// entry named by <c>min</c>, and gives an entry with nothing found no other field.
+    /// entry named by <c>min</c>, and gives an entry with nothing found no other field but the <c>display</c> of the
+    /// one named by <c>min</c>.
     /// </summary>
     private static Dictionary<string, object?> ToSensorDictionary(DeviceAgeInfo age, bool isMin)
     {
@@ -861,6 +919,12 @@ public class PropertiesService : IPropertiesService
 
         if (!isMin)
             return result;
+
+        if (!age.Found)
+        {
+            // Nightscout's trailing space.
+            result["display"] = "n/a ";
+        }
 
         result["level"] = age.Level;
         if (age.Notification is not null)
@@ -902,25 +966,20 @@ public class PropertiesService : IPropertiesService
     }
 
     /// <summary>
-    /// Nightscout's <c>profile.getTempBasal</c> now, from the newest profile's default store; null
-    /// when it has no basal schedule.
+    /// Nightscout's <c>profile.getTempBasal</c> now, from the schedule the active profile reads (see
+    /// <see cref="IBasalRateResolver"/>); null when none is in force or it is 0, as <c>basalprofile.js</c> offers no
+    /// <c>basal</c> then.
     /// </summary>
     private async Task<TempBasalResult?> CurrentTempBasalAsync(
         DData ddata, long now, CancellationToken cancellationToken)
     {
         try
         {
-            var profile = ddata.Profiles?.OrderByDescending(p => p.Mills).FirstOrDefault();
-            if (profile?.Store == null
-                || !profile.Store.TryGetValue(profile.DefaultProfile ?? "Default", out var profileData)
-                || profileData?.Basal == null)
-                return null;
-
-            var zone = TimeZoneHelper.GetTimeZoneInfoFromId(
-                await _therapySettings.GetTimezoneAsync(ct: cancellationToken));
-            return CalculateTempBasal(now, profileData, ddata.Treatments ?? new List<Treatment>(), zone);
+            return await _basalRates.GetBasalRateAsync(now, ct: cancellationToken) is { } basal and not 0
+                ? CalculateTempBasal(now, basal, ddata.Treatments ?? new List<Treatment>())
+                : null;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogError(ex, "Error calculating the current temp basal");
             return null;
@@ -955,15 +1014,18 @@ public class PropertiesService : IPropertiesService
     }
 
     /// <summary>
-    /// Sets <c>bwp</c> as <c>boluswizardpreview.js</c> does. With an error its <c>calc</c> returns
-    /// before any display field, so only the totals, the reading and the errors are sent.
+    /// Sets <c>bwp</c> as <c>boluswizardpreview.js</c> does. With an error Nightscout builds the "0"
+    /// display fields before it returns; Nocturne sends only the totals, the reading and the errors.
     /// </summary>
     /// <remarks>
     /// NIGHTSCOUT-COMPAT: the glucose fields (<c>scaledSGV</c>, <c>effect</c>, <c>outcome</c>, their
     /// displays and <c>aimTarget</c>) are always mg/dl, where Nightscout gives them in the display
-    /// units. The insulin fields do not depend on units. A sensitivity or target the profile does
-    /// not give is sent as 0, Nightscout's falsy value, so the wizard reports the missing fields
-    /// rather than estimate a bolus from the resolvers' defaults.
+    /// units. The insulin fields do not depend on units.
+    /// <para>
+    /// NIGHTSCOUT-COMPAT: on a bolus wizard error Nightscout sends the display fields (<c>bolusEstimateDisplay</c>,
+    /// <c>outcomeDisplay</c>, <c>displayIOB</c>, <c>effectDisplay</c>) as "0" and <c>displayLine</c> as "BWP: 0U". Nocturne
+    /// omits them, so a client cannot show a zero dose as a result of a wizard that could not calculate.
+    /// </para>
     /// </remarks>
     private async Task SetBwpPropertiesAsync(
         Dictionary<string, object> properties,
@@ -975,24 +1037,12 @@ public class PropertiesService : IPropertiesService
     {
         try
         {
-            BwpProfile? profile = null;
-            if (await _therapySettings.HasDataAsync(cancellationToken))
-            {
-                var targets = await _targetRange.FindBGTargetRangeAsync(now, ct: cancellationToken);
-                profile = new BwpProfile(
-                    await _sensitivity.FindSensitivityAsync(now, ct: cancellationToken) ?? 0,
-                    targets?.Low ?? 0,
-                    targets?.High ?? 0,
-                    tempBasal?.TotalBasal ?? 0);
-            }
-            var sandbox = new BwpSandbox(
-                now,
+            var result = await _bolusWizardPreview.ReadAsync(
                 ddata.Sgvs?.MaxBy(s => s.Mills),
-                iobCob?.Iob,
-                iobCob?.Inputs.CarbIntakes ?? [],
-                profile);
-
-            var result = _bolusWizard.Calculate(sandbox);
+                iobCob,
+                tempBasal?.Basal ?? 0,
+                now,
+                cancellationToken);
             var bwp = new Dictionary<string, object>
             {
                 ["effect"] = result.Effect,
@@ -1004,6 +1054,7 @@ public class PropertiesService : IPropertiesService
 
             if (result.Errors is { Count: > 0 } errors)
             {
+                // NIGHTSCOUT-COMPAT: the display fields are omitted; see the remarks.
                 bwp["errors"] = errors;
                 properties["bwp"] = bwp;
                 return;
@@ -1029,7 +1080,7 @@ public class PropertiesService : IPropertiesService
                 bwp["tempBasalAdjustment"] = new Dictionary<string, object>
                 {
                     ["thirtymin"] = adjustment.ThirtyMin,
-                    ["1hour"] = adjustment.OneHour,
+                    ["onehour"] = adjustment.OneHour,
                 };
             }
 
@@ -1044,17 +1095,11 @@ public class PropertiesService : IPropertiesService
     /// <summary>
     /// Calculate temp basal result - matches legacy profile.getTempBasal() logic exactly
     /// </summary>
-    private TempBasalResult CalculateTempBasal(
-        long time,
-        ProfileData profileData,
-        List<Treatment> treatments,
-        TimeZoneInfo zone
-    )
+    private TempBasalResult CalculateTempBasal(long time, double basal, List<Treatment> treatments)
     {
         var result = new TempBasalResult();
 
-        // Get base basal rate from profile for the current time
-        result.Basal = GetBasalRateAtTime(time, profileData.Basal, zone);
+        result.Basal = basal;
         result.TempBasal = result.Basal;
         result.TotalBasal = result.Basal;
 
@@ -1105,15 +1150,6 @@ public class PropertiesService : IPropertiesService
         }
 
         return result;
-    }
-
-    private static double GetBasalRateAtTime(long time, List<TimeValue> basalSchedule, TimeZoneInfo zone)
-    {
-        var entries = basalSchedule
-            .Select(b => new ScheduleEntry { Time = b.Time, Value = b.Value, TimeAsSeconds = b.TimeAsSeconds })
-            .ToList();
-        return ScheduleResolution.FindValueAtTime(entries, ScheduleEntryTime.SecondsOfDay(time, zone))
-            ?? 0.0;
     }
 
     /// <summary>

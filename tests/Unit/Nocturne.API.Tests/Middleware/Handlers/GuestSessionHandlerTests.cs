@@ -60,6 +60,7 @@ public class GuestSessionHandlerTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(_sessionCache);
+        services.AddMemoryCache();
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
         services.AddDbContextFactory<NocturneDbContext>(o => o.UseInMemoryDatabase(_dbName));
         services.AddDataServices();
@@ -193,7 +194,7 @@ public class GuestSessionHandlerTests
         var capped = await new OAuthGrantRepository(unit).CapGrantsCreatedByAsync(
             _dataOwnerId, notAfter, DateTime.UtcNow, CancellationToken.None);
         await unit.Context.SaveChangesAsync();
-        new GrantRevocationService(_sessionCache).EvictSessions(capped);
+        new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())).EvictSessions(capped);
     }
 
     [Fact]
@@ -273,7 +274,7 @@ public class GuestSessionHandlerTests
         await using (var ctx = new NocturneDbContext(_dbOptions) { TenantId = _tenantId })
         {
             var service = new GuestLinkService(
-                ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), _sessionCache, new GrantRevocationService(_sessionCache), _time, NullLogger<GuestLinkService>.Instance);
+                ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), _sessionCache, new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())), _time, NullLogger<GuestLinkService>.Instance);
             (await service.RevokeAsync(grantId, _dataOwnerId)).Should().BeTrue();
         }
 
@@ -305,7 +306,7 @@ public class GuestSessionHandlerTests
     {
         await using var ctx = new NocturneDbContext(_dbOptions) { TenantId = tenantId };
         var service = new GuestLinkService(
-            ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), _sessionCache, new GrantRevocationService(_sessionCache), _time, NullLogger<GuestLinkService>.Instance);
+            ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), _sessionCache, new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())), _time, NullLogger<GuestLinkService>.Instance);
 
         var created = await service.CreateGuestLinkAsync(
             _dataOwnerId, _dataOwnerId, "Caregiver", "https://acme.example.test",

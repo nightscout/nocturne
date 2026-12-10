@@ -3,7 +3,6 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
-using Nocturne.API.Helpers;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.Legacy;
@@ -143,14 +142,7 @@ public class TimeQueryController : ControllerBase
 
         try
         {
-            var pageSize = LegacyReadLimits.ZeroAsAbsent(count) ?? 10;
-
-            // Validate parameters
-            if (pageSize < 0)
-            {
-                _logger.LogWarning("Invalid count parameter: {Count}", count);
-                return BadRequest($"Count must be non-negative, got {count}");
-            }
+            var pageSize = count ?? 10;
 
             // Execute time-based query
             var entries = await _timeQueryService.ExecuteTimeQueryAsync(
@@ -489,14 +481,7 @@ public class TimeQueryController : ControllerBase
 
         try
         {
-            var pageSize = LegacyReadLimits.ZeroAsAbsent(count) ?? 10;
-
-            // Validate parameters
-            if (pageSize < 0)
-            {
-                _logger.LogWarning("Invalid count parameter: {Count}", count);
-                return BadRequest($"Count must be non-negative, got {count}");
-            }
+            var pageSize = count ?? 10;
 
             if (string.IsNullOrWhiteSpace(storage) || string.IsNullOrWhiteSpace(field))
             {
@@ -510,7 +495,8 @@ public class TimeQueryController : ControllerBase
                 return BadRequest("Field must be a field name made of letters, digits, '_' and '.'");
             }
 
-            // Execute slice query
+            // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 answers an empty list for entries/sgv, a slice on
+            // the sgv field. The slice serves the entries the request asks for.
             var entries = await _timeQueryService.ExecuteSliceQueryAsync(
                 storage: storage,
                 field: field,

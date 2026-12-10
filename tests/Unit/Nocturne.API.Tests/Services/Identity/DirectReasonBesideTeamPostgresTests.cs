@@ -43,20 +43,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     private static readonly DateTimeOffset Now = new(2026, 11, 22, 9, 0, 0, TimeSpan.Zero);
     private static readonly CancellationToken Ct = CancellationToken.None;
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("direct_beside_team");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("direct_beside_team");
 
     private sealed record Row(string EventType, string? Details)
     {
@@ -87,10 +74,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     private async Task<Seeded> SeedAsync(string slug, bool personPending = false)
     {
         var tenant = Guid.NewGuid();
-        await NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString, $"""
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES ('{tenant}', '{slug}-{tenant:N}', 'direct-beside-team', true, now(), now());
-            """);
+        await NpgsqlTestCommands.SeedTenantAsync(database.MigratorConnectionString, tenant, $"{slug}-{tenant:N}", "direct-beside-team");
 
         var contexts = Contexts(tenant);
         var members = new TenantMembershipRepository(contexts, AccountLinkRoutes.Off);
@@ -141,13 +125,16 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
                 VALUES ('{Guid.CreateVersion7()}', '{access}', '{teamMember}', 'approved');
                 """
             : string.Empty;
-        await NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString, $"""
-            SELECT set_config('app.current_tenant_id', '{at}', false);
+        await using var seed = await NpgsqlTestCommands.OpenAsync(database.MigratorConnectionString);
+        await seed.PinTenantAsync(at);
+        await seed.ExecuteAsync($"""
             INSERT INTO teams (id, name) VALUES ('{team}', '{teamName}');
             INSERT INTO team_tenant_access (id, team_id, tenant_id, limit_to_24_hours)
             VALUES ('{access}', '{team}', '{at}', {limit});
             {staff}
-            SELECT set_config('app.current_tenant_id', '{tenant}', false);
+            """);
+        await seed.PinTenantAsync(tenant);
+        await seed.ExecuteAsync($"""
             {(existing is null ? $"""
                 INSERT INTO tenant_members (id, tenant_id, subject_id, limit_to_24_hours, sys_created_at, sys_updated_at)
                 VALUES ('{member}', '{tenant}', '{subject}', {limit}, now(), now());
@@ -190,7 +177,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     }
 
     private static GrantRevocationService Revocation() =>
-        new(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())));
+        new(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions()));
 
     private static MemberInviteService InviteService(SuppliedContextFactory contexts) => new(
         new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
@@ -232,7 +219,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),
         Mock.Of<ITenantRoleService>(),
-        sessions is null ? Revocation() : new GrantRevocationService(sessions),
+        sessions is null ? Revocation() : new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())),
         new FakeTimeProvider(Now),
         Mock.Of<ILogger<TenantService>>(),
         AccountLinkRoutes.Off, InertTeamStaff.Announcer());
@@ -274,7 +261,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
             TenantId = s.Tenant,
             Name = "High",
             ConditionType = AlertConditionType.Threshold,
-            ConditionParams = """{"direction":"above","value":180}""",
+            ConditionParams = """{"schema_version":2,"operator":">","value":180}""",
             IsEnabled = true,
         };
         db.AlertRules.Add(rule);
@@ -336,15 +323,13 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         return (await GuestLinkByPersonAsync(s), await MadeByPersonAsync(s));
     }
 
-    private Task SetChannelTypeAsync(Seeded s, Guid channel, string channelType) => NpgsqlTestCommands.ExecuteAsync(
-        database.MigratorConnectionString, $"""
-        SELECT set_config('app.current_tenant_id', '{s.Tenant}', false);
+    private Task SetChannelTypeAsync(Seeded s, Guid channel, string channelType) => NpgsqlTestCommands.ExecuteAsTenantAsync(
+        database.MigratorConnectionString, s.Tenant, $"""
         UPDATE alert_rule_channels SET channel_type = '{channelType}' WHERE id = '{channel}';
         """);
 
     /// <summary>Clears the end of <see cref="Seeded.Person"/>'s row, as a build that knows nothing of reasons would.</summary>
-    private Task ClearAccessEndAsync(Seeded s) => NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString, $"""
-        SELECT set_config('app.current_tenant_id', '{s.Tenant}', false);
+    private Task ClearAccessEndAsync(Seeded s) => NpgsqlTestCommands.ExecuteAsTenantAsync(database.MigratorConnectionString, s.Tenant, $"""
         UPDATE tenant_members SET access_ends_at = NULL WHERE tenant_id = '{s.Tenant}' AND subject_id = '{s.Person}';
         """);
 
@@ -451,14 +436,12 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         await TeamReasonAsync(s.Tenant, s.Person, s.CaretakerRole, "Clinic");
         var service = new AccessRequestService(
             new SubjectRepository(Contexts(s.Tenant, s.Manager), AccountLinkRoutes.Off),
-            new TenantMembershipRepository(Contexts(s.Tenant, s.Manager), AccountLinkRoutes.Off),
             Contexts(s.Tenant, s.Manager),
             GrantsEverything(),
-            Mock.Of<IInAppNotificationService>(),
             new FakeTimeProvider(Now),
             NullLogger<AccessRequestService>.Instance,
             AccountLinkRoutes.Off,
-            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))), InertTeamStaff.Announcer());
+            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
 
         (await service.ApproveAsync(s.Person, s.Tenant, [s.ViewerRole], null, false, [Scope.FullAccess], s.Manager))
             .Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
@@ -730,6 +713,60 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
     }
 
     [Fact]
+    public async Task Removing_a_direct_reason_beside_an_ending_teams_stops_at_once_a_number_the_person_typed_and_linked()
+    {
+        var s = await SeedAsync("remove-typed-linked-kept");
+        var teamEnds = Now.UtcDateTime.AddDays(20);
+        await TenantService(Contexts(s.Tenant, s.Manager)).AddMemberAsync(s.Tenant, s.Person, [s.ViewerRole]);
+        await TeamReasonAsync(s.Tenant, s.Person, s.CaretakerRole, "Clinic", endsAt: teamEnds);
+        var number = $"614{Random.Shared.Next(10_000_000, 99_999_999)}";
+        var channel = Guid.CreateVersion7();
+        await using (var db = Context(s.Tenant, null))
+        {
+            var rule = new AlertRuleEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = s.Tenant,
+                Name = "Urgent low",
+                ConditionType = AlertConditionType.Threshold,
+                ConditionParams = """{"schema_version":2,"operator":"<","value":55}""",
+                IsEnabled = true,
+            };
+            db.AlertRules.Add(rule);
+            db.AlertRuleChannels.Add(new AlertRuleChannelEntity
+            {
+                Id = channel,
+                TenantId = s.Tenant,
+                AlertRuleId = rule.Id,
+                ChannelType = ChannelType.WhatsAppDm,
+                Destination = $"+{number}",
+                AddedBySubjectId = s.Person,
+            });
+            db.ChatIdentityDirectory.Add(new ChatIdentityDirectoryEntry
+            {
+                Id = Guid.CreateVersion7(),
+                Platform = "whatsapp",
+                PlatformUserId = number,
+                TenantId = s.Tenant,
+                NocturneUserId = s.Person,
+                Label = "home",
+                DisplayName = "home",
+                IsDefault = true,
+                IsActive = true,
+                CreatedAt = Now.UtcDateTime,
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        (await TenantService(Contexts(s.Tenant, s.Manager)).RemoveMemberAsync(s.Tenant, s.Person)).Ok.Should().BeTrue();
+
+        (await AccessEndAsync(s)).Should().Be(teamEnds);
+        await using var read = Context(s.Tenant, null);
+        (await read.AlertRuleChannels.AsNoTracking().SingleAsync(c => c.Id == channel, Ct)).StopsAt.Should().Be(
+            Now.UtcDateTime, "the link the number was judged by went with the direct reason, and the cap at the team's end only lowers");
+    }
+
+    [Fact]
     public async Task Removing_a_direct_reason_with_an_end_beside_a_later_teams_lets_what_the_person_made_last_to_the_teams_end()
     {
         var s = await SeedAsync("remove-ended-direct-kept");
@@ -810,7 +847,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
                 var capped = await TenantMembershipRepository.StageRemoveTeamReasonAsync(
                     unit, s.Tenant, s.Person, access, MemberAccessSource.System, Now.UtcDateTime, token);
                 await unit.Context.SaveChangesAsync(token);
-                return capped;
+                return capped?.Grants;
             }, ct: Ct);
         }
 
@@ -841,7 +878,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
                 var capped = await TenantMembershipRepository.StageRemoveTeamReasonAsync(
                     unit, s.Tenant, s.Person, access, MemberAccessSource.System, Now.UtcDateTime, token);
                 await unit.Context.SaveChangesAsync(token);
-                return capped;
+                return capped?.Grants;
             }, ct: Ct);
         }
 
@@ -951,8 +988,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         await conn.OpenAsync();
         if (tenant is { } pinned)
         {
-            await using var pin = new NpgsqlCommand($"SELECT set_config('app.current_tenant_id', '{pinned}', false)", conn);
-            await pin.ExecuteNonQueryAsync();
+            await conn.PinTenantAsync(pinned);
         }
 
         await using var cmd = new NpgsqlCommand(sql, conn);

@@ -1,8 +1,8 @@
 using Nocturne.Core.Constants;
-using System.Globalization;
 using System.Linq.Expressions;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
@@ -197,8 +197,9 @@ internal abstract class LegacyKeyedRecords
     /// <summary>The record <paramref name="key"/> names in this table, or none.</summary>
     internal abstract Task<IV4Record?> FindAsync(LegacyTreatmentRepositories repositories, LegacyRecordKey key, CancellationToken ct);
 
-    /// <summary>Whether the user deleted the record this table held under <paramref name="id"/>.</summary>
-    internal abstract Task<bool> IsDeletedByUserAsync(LegacyTreatmentRepositories repositories, string id, CancellationToken ct);
+    /// <summary>The deleted records this table holds under <paramref name="id"/>.</summary>
+    internal abstract Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(
+        LegacyTreatmentRepositories repositories, string id, CancellationToken ct);
 
     internal abstract Task DeleteAsync(LegacyTreatmentRepositories repositories, IV4Record record, CancellationToken ct);
 
@@ -239,9 +240,9 @@ internal sealed class LegacyKeyedRecords<TRecord>(
             ? record
             : null;
 
-    internal override Task<bool> IsDeletedByUserAsync(
+    internal override Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(
         LegacyTreatmentRepositories repositories, string id, CancellationToken ct) =>
-        repository(repositories).IsDeletedByUserAsync(id, ct);
+        repository(repositories).GetTombstonesAsync(id, ct);
 
     internal override Task DeleteAsync(LegacyTreatmentRepositories repositories, IV4Record record, CancellationToken ct) =>
         repository(repositories).DeleteAsync(record.Id, WriteOrigin.Live, ct);
@@ -281,7 +282,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     Func<LegacyTreatmentRepositories, IReadOnlyCollection<Guid>, CancellationToken, Task<IEnumerable<TRecord>>>? correlated = null
 ) : ILegacyKeyedTreatmentTable
     where TRecord : class, IV4Record
-    where TEntity : class, ISystemTimestamped, IDuplicateFlagged, ISoftDeletable, IObservationTimestamped
+    where TEntity : class, ISystemTimestamped, IDuplicateFlagged, ISoftDeletable, IObservationTimestamped, ITenantScoped, IIdentified, IWriterStamped
 {
     /// <inheritdoc />
     public string RecordType { get; } = typeof(TRecord).Name;
@@ -317,7 +318,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
         if (range.IncludeDeleted)
         {
             var rows = await repository(repositories).GetIncludingDeletedAsync(
-                range.From, range.To, range.Limit, range.Descending, ct);
+                range.From, range.To, source: null, range.Limit, range.Descending, ct);
             return rows.Select(row => Fetch(row.Record, row.Deleted)).ToList();
         }
 
@@ -350,11 +351,10 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
 
     private IQueryable<TEntity> At(NocturneDbContext context, IReadOnlyCollection<DateTime> instants)
     {
-        var at = instants.ToList();
         return table(context)
             .AsNoTracking()
             .ExcludeDuplicates()
-            .Where(e => at.Contains(e.Timestamp))
+            .AtInstants(instants)
             .InObservationOrder(descending: true);
     }
 
@@ -434,8 +434,8 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
 
 /// <summary>
 /// The <see cref="StateSpan"/>s of one category that <see cref="TreatmentDecomposer"/> wrote from a
-/// legacy treatment, read back as that treatment. Their <see cref="StateSpanEntity.UpdatedAt"/> is the
-/// modification stamp a history read pages on.
+/// legacy treatment, read back as that treatment. Their <see cref="StateSpanEntity.SysUpdatedAt"/> is the
+/// modification stamp a history read pages on; <see cref="StateSpanEntity.UpdatedAt"/> is the edit time a person sees.
 /// </summary>
 internal sealed class LegacyStateSpanTable(
     StateSpanCategory category,
@@ -476,16 +476,17 @@ internal sealed class LegacyStateSpanTable(
     private IQueryable<StateSpanEntity> Served(IQueryable<StateSpanEntity> spans) =>
         spans.Where(s => s.Category == _category).Where(fromTreatment);
 
-    /// <summary>The served spans of this category whose latest delete was the user's.</summary>
-    internal IQueryable<StateSpanEntity> UserTombstones(NocturneDbContext context) =>
-        context.StateSpans.UserTombstones().Where(s => s.Category == _category).Where(fromTreatment);
+    /// <summary>The deleted served spans of this category.</summary>
+    internal IQueryable<StateSpanEntity> Tombstones(NocturneDbContext context) =>
+        context.StateSpans.IncludingDeleted().AsNoTracking()
+            .Where(s => s.DeletedAt != null && s.Category == _category).Where(fromTreatment);
 
     /// <summary>Served spans starting inside the window, bounds inclusive, duplicate copies included.</summary>
     internal IQueryable<StateSpanEntity> InWindow(NocturneDbContext context, DateTime? from, DateTime? to) =>
         Rows(context).InWindow(s => s.StartTimestamp, from, to);
 
     internal FetchedRecord Fetched(StateSpanEntity span) =>
-        new(this, span, span.Id, span.CreatedAt, span.UpdatedAt, span.DeletedAt is not null);
+        new(this, span, span.Id, span.CreatedAt, span.SysUpdatedAt, span.DeletedAt is not null);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> InRangeAsync(
@@ -524,8 +525,7 @@ internal sealed class LegacyStateSpanTable(
 
     private IQueryable<StateSpanEntity> At(NocturneDbContext context, IReadOnlyCollection<DateTime> instants)
     {
-        var at = instants.ToList();
-        return InStartOrder(Visible(context).Where(s => at.Contains(s.StartTimestamp)), descending: true);
+        return InStartOrder(Visible(context).AtInstants(instants), descending: true);
     }
 
     private static IOrderedQueryable<StateSpanEntity> InStartOrder(IQueryable<StateSpanEntity> spans, bool descending) =>
@@ -544,7 +544,7 @@ internal sealed class LegacyStateSpanTable(
         var spans = await HistoryPage.GetAsync(
             context,
             Served(context.StateSpans.IncludingDeleted().AsNoTracking()).ExcludeDuplicatesKeepingDeleted(),
-            s => s.UpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, ct);
+            s => s.SysUpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, ct);
 
         return spans.Select(Fetched).ToList();
     }
@@ -698,8 +698,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     private static IQueryable<ProfileActivationEntity> At(
         NocturneDbContext context, IReadOnlyCollection<DateTime> instants)
     {
-        var at = instants.ToList();
-        return InStartOrder(Rows(context).Where(a => at.Contains(a.Timestamp)), descending: true);
+        return InStartOrder(Rows(context).AtInstants(instants), descending: true);
     }
 
     private static IOrderedQueryable<ProfileActivationEntity> InStartOrder(
@@ -756,24 +755,6 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
 /// </summary>
 internal static class LegacyTreatmentTables
 {
-    // DeviceEventType → legacy Nightscout eventType string (reverse of TreatmentTypeMaps.DeviceEventTypeMap)
-    private static readonly Dictionary<DeviceEventType, string> DeviceEventTypeToString =
-        new()
-        {
-            [DeviceEventType.SensorStart] = TreatmentTypes.SensorStart,
-            [DeviceEventType.SensorChange] = TreatmentTypes.SensorChange,
-            [DeviceEventType.SensorStop] = TreatmentTypes.SensorStop,
-            [DeviceEventType.SiteChange] = TreatmentTypes.SiteChange,
-            [DeviceEventType.InsulinChange] = TreatmentTypes.InsulinChange,
-            [DeviceEventType.PumpBatteryChange] = TreatmentTypes.PumpBatteryChange,
-            [DeviceEventType.PodChange] = TreatmentTypes.PodChange,
-            [DeviceEventType.PodActivated] = TreatmentTypes.PodActivated,
-            [DeviceEventType.PodDeactivated] = TreatmentTypes.PodDeactivated,
-            [DeviceEventType.ReservoirChange] = TreatmentTypes.ReservoirChange,
-            [DeviceEventType.CannulaChange] = TreatmentTypes.CannulaChange,
-            [DeviceEventType.TransmitterSensorInsert] = TreatmentTypes.TransmitterSensorInsert,
-        };
-
     /// <summary>
     /// Loop override fields with no <see cref="Treatment"/> property, kept and served with their JSON
     /// type. NightscoutKit and LoopFollow read <c>correctionRange</c> as a number array, and LoopFollow
@@ -781,25 +762,39 @@ internal static class LegacyTreatmentTables
     /// </summary>
     internal static readonly string[] UploadedOverrideFields = ["correctionRange", "remoteAddress"];
 
-    internal static readonly IReadOnlyList<LegacyStateSpanTable> StateSpanTables =
+    internal static readonly IReadOnlyList<LegacyStateSpanTable> StateSpanTableDefinitions =
     [
         new(StateSpanCategory.Override,
-            s => s.LegacyId != null && EF.Functions.JsonContains(s.MetadataJson!, StateSpanMetadataExtensions.TreatmentsCollectionJson),
+            StateSpanOrigin.WrittenFromTreatment,
+            (s, metadata) =>
+            {
+                var uploadedEventType = metadata.TryReadString(UploadedEventTypeKey);
+                return new Treatment
+                {
+                    EventType = uploadedEventType ?? TreatmentTypes.TemporaryOverride,
+                    RawTimestamp = TreatmentUploadedTimestamp.OfSpan(metadata)
+                        ?? (uploadedEventType is null
+                            ? JsonSerializer.SerializeToElement(NightscoutKitTimestamp(s.StartTimestamp))
+                            : null),
+                    Duration = UploadedDuration(metadata)
+                        ?? (metadata.TryReadString("durationType") == "indefinite" ? null : DurationMinutes(s)),
+                    DurationIsUploaded = UploadedDuration(metadata) is not null,
+                    Reason = metadata.TryReadString("reason"),
+                    ReasonDisplay = metadata.TryReadString("reasonDisplay"),
+                    TargetTop = (double?)metadata.TryReadDecimal("targetTop"),
+                    TargetBottom = (double?)metadata.TryReadDecimal("targetBottom"),
+                    InsulinNeedsScaleFactor = (double?)metadata.TryReadDecimal("insulinNeedsScaleFactor"),
+                    DurationType = metadata.TryReadString("durationType"),
+                    AdditionalProperties = UploadedFields(metadata, UploadedOverrideFields),
+                };
+            }),
+        new(StateSpanCategory.Exercise,
+            StateSpanOrigin.WrittenFromTreatment,
             (s, metadata) => new Treatment
             {
-                EventType = TreatmentTypes.TemporaryOverride,
-                RawTimestamp = TreatmentUploadedTimestamp.OfSpan(metadata)
-                    ?? JsonSerializer.SerializeToElement(NightscoutKitTimestamp(s.StartTimestamp)),
-                Duration = UploadedDuration(metadata)
-                    ?? (metadata.TryReadString("durationType") == "indefinite" ? null : DurationMinutes(s)),
+                EventType = TreatmentTypes.Exercise,
+                Duration = UploadedDuration(metadata) ?? DurationMinutes(s),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
-                Reason = metadata.TryReadString("reason"),
-                ReasonDisplay = metadata.TryReadString("reasonDisplay"),
-                TargetTop = (double?)metadata.TryReadDecimal("targetTop"),
-                TargetBottom = (double?)metadata.TryReadDecimal("targetBottom"),
-                InsulinNeedsScaleFactor = (double?)metadata.TryReadDecimal("insulinNeedsScaleFactor"),
-                DurationType = metadata.TryReadString("durationType"),
-                AdditionalProperties = UploadedFields(metadata, UploadedOverrideFields),
             }),
         new(StateSpanCategory.TemporaryTarget,
             s => s.LegacyId != null
@@ -808,7 +803,7 @@ internal static class LegacyTreatmentTables
             {
                 EventType = metadata.TryReadString(UploadedEventTypeKey) ?? TreatmentTypes.TemporaryTarget,
                 Duration = UploadedDuration(metadata)
-                    ?? (s.State == nameof(TemporaryTargetState.Cancelled) ? 0 : DurationMinutes(s)),
+                    ?? (TemporaryTargetStates.IsCancelled(s.State) ? 0 : DurationMinutes(s)),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
                 TargetTop = (double?)metadata.TryReadDecimal("targetTop"),
                 TargetBottom = (double?)metadata.TryReadDecimal("targetBottom"),
@@ -816,6 +811,17 @@ internal static class LegacyTreatmentTables
                 Units = metadata.TryReadString("units"),
             }),
     ];
+
+    /// <summary>
+    /// One table per category of <see cref="StateSpanCategories.TreatmentSpans"/>, in its order. A category
+    /// without a definition, or a definition without a category, fails when the type loads.
+    /// </summary>
+    internal static readonly IReadOnlyList<LegacyStateSpanTable> StateSpanTables =
+        StateSpanTableDefinitions.Count == StateSpanCategories.TreatmentSpans.Count
+            ? [.. StateSpanCategories.TreatmentSpans
+                .Select(category => StateSpanTableDefinitions.Single(table => table.Category == category))]
+            : throw new InvalidOperationException(
+                "StateSpanTableDefinitions and StateSpanCategories.TreatmentSpans name different categories.");
 
     internal static readonly LegacyProfileActivationTable ProfileActivationTable = new();
 
@@ -873,14 +879,23 @@ internal static class LegacyTreatmentTables
     /// uploaded indefinite and given no duration since, whatever end a later override closed them at.
     /// An indefinite upload keeps a duration of zero.
     /// </summary>
-    internal static IQueryable<StateSpanEntity> OpenStateSpansFromSource(NocturneDbContext context, string source) =>
-        ServedStateSpansFromSource(context, source).Where(s =>
-            (s.EndTimestamp == null && s.State != CancelledTemporaryTarget)
-            || (EF.Functions.JsonContains(s.MetadataJson!, IndefiniteOverrideJson)
-                && (!EF.Functions.JsonExists(s.MetadataJson!, StateSpanMetadataExtensions.UploadedDurationKey)
-                    || EF.Functions.JsonContains(s.MetadataJson!, NoUploadedDurationJson))));
+    internal static IQueryable<StateSpanEntity> OpenStateSpansFromSource(NocturneDbContext context, string source)
+    {
+        Expression<Func<StateSpanEntity, bool>> running = s => s.EndTimestamp == null;
+        Expression<Func<StateSpanEntity, bool>> indefinite = s =>
+            EF.Functions.JsonContains(s.MetadataJson!, IndefiniteOverrideJson)
+            && (!EF.Functions.JsonExists(s.MetadataJson!, StateSpanMetadataExtensions.UploadedDurationKey)
+                || EF.Functions.JsonContains(s.MetadataJson!, NoUploadedDurationJson));
 
-    private const string CancelledTemporaryTarget = nameof(TemporaryTargetState.Cancelled);
+        var span = running.Parameters[0];
+        var cancelled = TemporaryTargetStates.IsCancelledExpression;
+        var notCancelled = Expression.Not(ReplacingExpressionVisitor.Replace(
+            cancelled.Parameters[0], Expression.Property(span, nameof(StateSpanEntity.State)), cancelled.Body));
+        var open = Expression.OrElse(
+            Expression.AndAlso(running.Body, notCancelled),
+            ReplacingExpressionVisitor.Replace(indefinite.Parameters[0], span, indefinite.Body));
+        return ServedStateSpansFromSource(context, source).Where(Expression.Lambda<Func<StateSpanEntity, bool>>(open, span));
+    }
 
     private const string IndefiniteOverrideJson = """{"durationType":"indefinite"}""";
 
@@ -1054,9 +1069,6 @@ internal static class LegacyTreatmentTables
             };
         }
 
-        if (span.App is { } app)
-            treatment.AdditionalProperties = new Dictionary<string, object> { [ProfileSpanMetadata.AppKey] = app };
-
         treatment.Id = activation.Id.ToString();
         treatment.LegacyId = activation.LegacyId;
         treatment.RecordId = activation.Id;
@@ -1073,12 +1085,12 @@ internal static class LegacyTreatmentTables
     internal static void RestoreServedFields(Treatment treatment, IDictionary<string, object>? metadata)
     {
         treatment.RawTimestamp ??= TreatmentUploadedTimestamp.OfSpan(metadata);
-        treatment.EnteredBy = metadata.TryReadString(ProfileActivationLegacyFields.EnteredByKey);
+        UploadedAppFields.RestoreFromMetadata(treatment, metadata);
         treatment.Notes = metadata.TryReadString(NotesKey);
         treatment.SyncIdentifier = metadata.TryReadString(SyncIdentifierKey);
         treatment.InsulinType = metadata.TryReadString(InsulinTypeKey);
         treatment.UtcOffset = (int?)metadata.TryReadDecimal(StateSpanMetadataExtensions.UtcOffsetKey);
-        SpanUploadedFields.Restore(treatment, metadata);
+        UploadedPumpFields.RestoreFromMetadata(treatment, metadata);
         TreatmentClientId.RestoreFromMetadata(treatment, metadata);
     }
 
@@ -1119,8 +1131,7 @@ internal static class LegacyTreatmentTables
     /// and profile switches with no <c>timestamp</c> and reads that field as a number.
     /// </summary>
     private static string NightscoutKitTimestamp(DateTime start) =>
-        DateTime.SpecifyKind(start, DateTimeKind.Utc)
-            .ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        IsoTimestamp.Format(DateTime.SpecifyKind(start, DateTimeKind.Utc));
 
     /// <summary>Metadata key for a span treatment's <c>notes</c>.</summary>
     internal const string NotesKey = "notes";
@@ -1143,7 +1154,10 @@ internal static class LegacyTreatmentTables
         return fields.Count > 0 ? fields : null;
     }
 
-    /// <summary>Metadata key for a temporary target's <c>eventType</c> when it is not "Temporary Target".</summary>
+    /// <summary>
+    /// Metadata key for the <c>eventType</c> a temporary target or override was uploaded with when it is
+    /// not "Temporary Target" or "Temporary Override": a Trio override's "Exercise".
+    /// </summary>
     internal const string UploadedEventTypeKey = "eventType";
 
     /// <remarks>Spans written before the key was kept fall back to their stored end.</remarks>
@@ -1271,8 +1285,8 @@ internal static class LegacyTreatmentTables
                     key.Deleted,
                     notes,
                     deletedNotes),
-                Oldest(bolus.Record.CreatedAt, carb.Record.CreatedAt),
-                Newest(bolus.Modified, carb.Modified),
+                TimeBounds.Earlier(bolus.Record.CreatedAt, carb.Record.CreatedAt),
+                TimeBounds.Later(bolus.Modified, carb.Modified),
                 key.Deleted));
         }
 
@@ -1303,10 +1317,6 @@ internal static class LegacyTreatmentTables
             .Where(r => r.Record?.CorrelationId is not null)
             .ToLookup(r => (r.Record!.CorrelationId!.Value, r.Deleted), r => (r.Record!, r.Modified));
 
-    private static DateTime Newest(DateTime left, DateTime right) => left > right ? left : right;
-
-    private static DateTime Oldest(DateTime left, DateTime right) => left < right ? left : right;
-
     private static Treatment Stamp(Treatment treatment, DateTime createdAt, DateTime modifiedAt, bool deleted)
     {
         treatment.SrvCreated = createdAt.ToMills();
@@ -1316,8 +1326,9 @@ internal static class LegacyTreatmentTables
         return treatment;
     }
 
-    private static Treatment ProjectMealBolus(Bolus bolus, CarbIntake carb, List<TreatmentFood> foods) =>
-        new()
+    private static Treatment ProjectMealBolus(Bolus bolus, CarbIntake carb, List<TreatmentFood> foods)
+    {
+        var treatment = new Treatment
         {
             Id = bolus.Id.ToString(),
             LegacyId = bolus.LegacyId,
@@ -1336,16 +1347,19 @@ internal static class LegacyTreatmentTables
             Protein = DeriveTotalProtein(foods),
             AbsorptionTime = carb.AbsorptionTime,
             CarbTime = carb.CarbTime.HasValue ? (int?)((int)carb.CarbTime.Value) : null,
-            EnteredBy = bolus.Device,
             DataSource = bolus.DataSource,
             SyncIdentifier = bolus.SyncIdentifier,
             InsulinType = bolus.InsulinType,
             UtcOffset = bolus.UtcOffset,
             Automatic = bolus.Automatic,
         };
+        BolusUploadedFields.Restore(treatment, bolus);
+        return treatment;
+    }
 
-    private static Treatment ProjectCorrectionBolus(Bolus bolus) =>
-        new()
+    private static Treatment ProjectCorrectionBolus(Bolus bolus)
+    {
+        var treatment = new Treatment
         {
             Id = bolus.Id.ToString(),
             LegacyId = bolus.LegacyId,
@@ -1356,7 +1370,6 @@ internal static class LegacyTreatmentTables
             Mills = bolus.Mills,
             Insulin = bolus.Insulin,
             PreBolus = TreatmentUploadedPreBolus.Of(bolus.AdditionalProperties),
-            EnteredBy = bolus.Device,
             DataSource = bolus.DataSource,
             SyncIdentifier = bolus.SyncIdentifier,
             InsulinType = bolus.InsulinType,
@@ -1367,9 +1380,13 @@ internal static class LegacyTreatmentTables
             // user-initiated bolus.
             Automatic = bolus.Automatic,
         };
+        BolusUploadedFields.Restore(treatment, bolus);
+        return treatment;
+    }
 
-    private static Treatment ProjectCarbCorrection(CarbIntake carb, List<TreatmentFood> foods) =>
-        new()
+    private static Treatment ProjectCarbCorrection(CarbIntake carb, List<TreatmentFood> foods)
+    {
+        var treatment = new Treatment
         {
             Id = carb.Id.ToString(),
             LegacyId = carb.LegacyId,
@@ -1385,11 +1402,13 @@ internal static class LegacyTreatmentTables
             Protein = DeriveTotalProtein(foods),
             AbsorptionTime = carb.AbsorptionTime,
             CarbTime = carb.CarbTime.HasValue ? (int?)((int)carb.CarbTime.Value) : null,
-            EnteredBy = carb.Device,
             DataSource = carb.DataSource,
             SyncIdentifier = carb.SyncIdentifier,
             UtcOffset = carb.UtcOffset,
         };
+        UploadedAppFields.RestoreAll(treatment, carb.AdditionalProperties, carb.App, carb.Device);
+        return treatment;
+    }
 
     private static double? DeriveTotalFat(List<TreatmentFood> foods)
     {
@@ -1407,8 +1426,9 @@ internal static class LegacyTreatmentTables
         return sum > 0 ? sum : null;
     }
 
-    private static Treatment ProjectBgCheck(BGCheck bgCheck) =>
-        new()
+    private static Treatment ProjectBgCheck(BGCheck bgCheck)
+    {
+        var treatment = new Treatment
         {
             Id = bgCheck.Id.ToString(),
             LegacyId = bgCheck.LegacyId,
@@ -1422,14 +1442,17 @@ internal static class LegacyTreatmentTables
             Mmol = bgCheck.Mmol,
             GlucoseType = bgCheck.GlucoseType?.ToString(),
             Units = bgCheck.Units == GlucoseUnit.Mmol ? "mmol" : "mg/dl",
-            EnteredBy = bgCheck.Device,
             DataSource = bgCheck.DataSource,
             SyncIdentifier = bgCheck.SyncIdentifier,
             UtcOffset = bgCheck.UtcOffset,
         };
+        UploadedAppFields.RestoreAll(treatment, bgCheck.AdditionalProperties, bgCheck.App, bgCheck.Device);
+        return treatment;
+    }
 
-    private static Treatment ProjectNote(Note note) =>
-        new()
+    private static Treatment ProjectNote(Note note)
+    {
+        var treatment = new Treatment
         {
             Id = note.Id.ToString(),
             LegacyId = note.LegacyId,
@@ -1440,16 +1463,18 @@ internal static class LegacyTreatmentTables
             Mills = note.Mills,
             Notes = note.Text,
             IsAnnouncement = note.IsAnnouncement,
-            EnteredBy = note.Device,
             DataSource = note.DataSource,
             SyncIdentifier = note.SyncIdentifier,
             UtcOffset = note.UtcOffset,
         };
+        UploadedAppFields.RestoreAll(treatment, note.AdditionalProperties, note.App, note.Device);
+        return treatment;
+    }
 
-    private static Treatment ProjectDeviceEvent(DeviceEvent deviceEvent)
+    internal static Treatment ProjectDeviceEvent(DeviceEvent deviceEvent)
     {
-        DeviceEventTypeToString.TryGetValue(deviceEvent.EventType, out var eventTypeString);
-        return new Treatment
+        TreatmentTypeMaps.DeviceEventTypeNames.TryGetValue(deviceEvent.EventType, out var eventTypeString);
+        var treatment = new Treatment
         {
             Id = deviceEvent.Id.ToString(),
             LegacyId = deviceEvent.LegacyId,
@@ -1459,15 +1484,17 @@ internal static class LegacyTreatmentTables
             EventType = eventTypeString ?? deviceEvent.EventType.ToString(),
             Mills = deviceEvent.Mills,
             Notes = deviceEvent.Notes,
-            EnteredBy = deviceEvent.Device,
             DataSource = deviceEvent.DataSource,
             SyncIdentifier = deviceEvent.SyncIdentifier,
             UtcOffset = deviceEvent.UtcOffset,
         };
+        UploadedAppFields.RestoreAll(treatment, deviceEvent.AdditionalProperties, deviceEvent.App, deviceEvent.Device);
+        return treatment;
     }
 
-    private static Treatment ProjectBolusCalculation(BolusCalculation bc) =>
-        new()
+    private static Treatment ProjectBolusCalculation(BolusCalculation bc)
+    {
+        var treatment = new Treatment
         {
             Id = bc.Id.ToString(),
             LegacyId = bc.LegacyId,
@@ -1491,8 +1518,10 @@ internal static class LegacyTreatmentTables
             SplitNow = bc.SplitNow,
             SplitExt = bc.SplitExt,
             PreBolus = bc.PreBolus,
-            EnteredBy = bc.Device,
             DataSource = bc.DataSource,
             UtcOffset = bc.UtcOffset,
         };
+        UploadedAppFields.RestoreAll(treatment, bc.AdditionalProperties, bc.App, bc.Device);
+        return treatment;
+    }
 }

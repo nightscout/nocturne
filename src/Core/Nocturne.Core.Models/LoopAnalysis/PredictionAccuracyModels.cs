@@ -77,8 +77,11 @@ public class PredictionAccuracyRange
 
     public DateTime To { get; set; }
 
-    /// <summary>Snapshots whose predictions were analysed, after thinning and the filter's masks.</summary>
-    public int Predictions { get; set; }
+    /// <summary>
+    /// Snapshots whose predictions were analysed, after thinning and the filter's masks; null when
+    /// the caller cannot read devices, or when the range was not analysed.
+    /// </summary>
+    public int? Predictions { get; set; }
 
     /// <summary>The algorithms those snapshots came from.</summary>
     public List<AidAlgorithm> Algorithms { get; set; } = [];

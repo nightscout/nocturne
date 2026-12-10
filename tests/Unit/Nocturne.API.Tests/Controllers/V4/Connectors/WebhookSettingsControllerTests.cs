@@ -13,7 +13,9 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
@@ -156,7 +158,8 @@ public class WebhookSettingsControllerTests
             new WebhookRequestSender(
                 Mock.Of<IHttpClientFactory>(),
                 NullLogger<WebhookRequestSender>.Instance,
-                TimeProvider.System))
+                TimeProvider.System,
+                Options.Create(new WebhookDeliveryOptions())))
         {
             ControllerContext = new ControllerContext
             {

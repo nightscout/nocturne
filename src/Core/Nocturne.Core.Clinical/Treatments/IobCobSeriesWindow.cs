@@ -48,10 +48,10 @@ public sealed record IobCobSeriesWindow(long FirstTick, long LastTick, long Inte
     public long DeviceReadStart => FirstTick - DeviceReportedValues.RecencyThresholdMs;
 
     /// <summary>
-    /// Where APS and pump snapshots are read to: <see cref="DeviceReportedValues.FutureSkewToleranceMs"/>
+    /// Where APS and pump snapshots are read to: <see cref="DeviceClockSkew.ToleranceMs"/>
     /// past the last tick, which a live tick admits.
     /// </summary>
-    public long DeviceReadEnd => LastTick + DeviceReportedValues.FutureSkewToleranceMs;
+    public long DeviceReadEnd => LastTick + DeviceClockSkew.ToleranceMs;
 
     /// <summary>
     /// Where the therapy timeline and the overrides that scale the scheduled basal start: the

@@ -3,9 +3,11 @@ using Moq;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Xunit;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Glucose;
 
@@ -17,10 +19,11 @@ public class CanonicalGlucoseServiceTests
 
     private static readonly DateTime Now = DateTime.UtcNow;
 
-    private CanonicalGlucoseService CreateSut(bool demoMode = false)
+    private CanonicalGlucoseService CreateSut(bool demoMode = false, bool demoTenant = false)
     {
         _demoMode.Setup(d => d.IsEnabled).Returns(demoMode);
-        return new CanonicalGlucoseService(_sgRepo.Object, _demoMode.Object);
+        var tenant = new SettableTenantAccessor(new TenantContext(Guid.NewGuid(), "t", "T", true, demoTenant));
+        return new CanonicalGlucoseService(_sgRepo.Object, new DemoReadScope(_demoMode.Object, tenant));
     }
 
     private static SensorGlucose Reading(double minutesAgo, double mgdl = 120) => new()
@@ -48,6 +51,23 @@ public class CanonicalGlucoseServiceTests
             GlucoseStreams.CanonicalExcludingEphemeral), Times.Once);
     }
 
+    [Theory]
+    [InlineData(false, null, GlucoseStreams.CanonicalExcludingEphemeral)]
+    [InlineData(true, DataSources.DemoService, GlucoseStreams.Canonical)]
+    public async Task GetLatestTrustedAsync_ReadsTheNewestTrustedReading_UnderTheSameSelection(
+        bool demoMode, string? source, GlucoseStreams streams)
+    {
+        var trusted = Reading(30, mgdl: 118);
+        _sgRepo.Setup(r => r.GetTrustedAsync(null, null, 1, 0, true, It.IsAny<CancellationToken>(), source, streams))
+            .ReturnsAsync([trusted]);
+
+        (await CreateSut(demoMode).GetLatestTrustedAsync()).Should().BeSameAs(trusted);
+        _sgRepo.Verify(r => r.GetAsync(
+            It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+            It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+            It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()), Times.Never);
+    }
+
     [Fact]
     public async Task GetLatestAsync_InDemoMode_ReadsOnlyTheDemoSource()
     {
@@ -55,6 +75,15 @@ public class CanonicalGlucoseServiceTests
         Serve(DataSources.DemoService, GlucoseStreams.Canonical, demo);
 
         (await CreateSut(demoMode: true).GetLatestAsync()).Should().BeSameAs(demo);
+    }
+
+    [Fact]
+    public async Task GetLatestAsync_ForADemoTenantWithDemoModeOff_ReadsOnlyTheDemoSource()
+    {
+        var demo = Reading(0, mgdl: 140);
+        Serve(DataSources.DemoService, GlucoseStreams.Canonical, demo);
+
+        (await CreateSut(demoTenant: true).GetLatestAsync()).Should().BeSameAs(demo);
     }
 
     [Fact]

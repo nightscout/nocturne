@@ -75,6 +75,10 @@ public partial class MembershipWriteGuardTests
         // same name, matched by name. The membership itself passes through the writer, and
         // NothingMovesAMembershipToAnotherSubjectOrTenant keeps it from being re-pointed here.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SubjectRepository.cs: SubjectRepository.AdoptForSetupAsync",
+        // The abandoned enrolment's subject delete reads the member set only to refuse a subject that
+        // holds a membership. It holds the subject's row FOR UPDATE first, so a membership committed
+        // before it is seen and one written after it waits; no member row goes by cascade.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SubjectRepository.cs: SubjectRepository.DeleteAbandonedEnrolmentAsync",
     ];
 
     /// <summary>The columns that say whose membership a row is and of which tenant.</summary>
@@ -194,7 +198,7 @@ public partial class MembershipWriteGuardTests
         WritingMembers(CSharpSyntaxTree.ParseText(source)).Should().BeEmpty();
 
     [Theory]
-    [InlineData("class C { void M(Db db) => DevSnapshotMemberships.Restore(db, m, g, null); }", true)]
+    [InlineData("class C { void M(Db db) => DevSnapshotMemberships.RestoreAsync(db, m, g, null, ct); }", true)]
     [InlineData("class C { void M() { } }", false)]
     public void DetectsTheDevPassThrough(string source, bool expected) =>
         NamesDevPassThrough(CSharpSyntaxTree.ParseText(source)).Should().Be(expected);

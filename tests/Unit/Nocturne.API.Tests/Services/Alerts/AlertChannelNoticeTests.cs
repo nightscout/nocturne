@@ -13,7 +13,6 @@ using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts;
@@ -66,7 +65,7 @@ public class AlertChannelNoticeTests
 
     private static TenantMemberRecord SitterMembership() => new(
         Id: Guid.CreateVersion7(), TenantId: Tenant, SubjectId: Sitter, SubjectName: "Sitter",
-        SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: false, IsDemoSubject: false,
+        SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: false, IsDemoSubject: false, SubjectKind: Nocturne.Core.Models.Authorization.SubjectKind.Local, HomeServer: null,
         IsPlatformAdmin: false, HasConfirmedEmail: true, Roles: [], DirectPermissions: ["*"], Label: null,
         Username: null, LimitTo24Hours: false, AccessEndsAt: null, LastUsedAt: null, CreatedFromInviteId: null,
         SysCreatedAt: Start.UtcDateTime, Reasons: []);
@@ -77,7 +76,7 @@ public class AlertChannelNoticeTests
         notifications.Setup(n => n.GetActiveNotificationsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string owner, CancellationToken _) => _active[owner].ToList());
         notifications.Setup(n => n.CreateNotificationUnlessActiveAsync(
-                It.IsAny<string>(), NotificationSubjectNaming.AlertChannelNotSending, It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), InAppNotificationType.AlertChannelNotSending.ToWireString(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string owner, string type, string title, string sourceId, NotificationCategory? _, string? _,
@@ -89,7 +88,7 @@ public class AlertChannelNoticeTests
                 return true;
             });
         notifications.Setup(n => n.ArchiveBySourceAsync(
-                It.IsAny<string>(), NotificationSubjectNaming.AlertChannelNotSending, It.IsAny<string>(),
+                It.IsAny<string>(), InAppNotificationType.AlertChannelNotSending.ToWireString(), It.IsAny<string>(),
                 NotificationArchiveReason.ConditionMet, It.IsAny<CancellationToken>()))
             .ReturnsAsync((string owner, string _, string sourceId, NotificationArchiveReason _, CancellationToken _) =>
             {
@@ -107,22 +106,27 @@ public class AlertChannelNoticeTests
                 ids.Where(id => !_deleted.Contains(id)).Select(Subject).ToList());
 
         return new AlertChannelNotice(
-            _rules.Object,
-            _members.Object,
             subjects.Object,
-            new TestNocturneDbContextFactory(TestDbContextFactory.CreateInMemoryContext($"channel_notice_{Guid.NewGuid()}")),
             owners.Object,
             notifications.Object,
-            MockTenantAccessor.Create(Tenant).Object,
+            SettableTenantAccessor.Resolved(Tenant),
             _log,
             NullLogger<AlertChannelNotice>.Instance);
     }
 
     private static SubjectRecord Subject(Guid id) => new(
         id, "Sitter", null, null, null, null, IsActive: true, IsSystemSubject: false, IsDemoSubject: false,
-        IsPlatformAdmin: false, "Approved", null, null, null, null, Start.UtcDateTime, Start.UtcDateTime, null, []);
+        Nocturne.Core.Models.Authorization.SubjectKind.Local, IsPlatformAdmin: false, "Approved", null, null, null, null, Start.UtcDateTime, Start.UtcDateTime, null, []);
 
-    private Task CheckAsync() => Notice().CheckAsync([_rule], _clock.GetUtcNow().UtcDateTime, CancellationToken.None);
+    private Task CheckAsync() => CheckAsync([_rule]);
+
+    private async Task CheckAsync(IReadOnlyList<AlertRuleSnapshot> enabled) =>
+        await Notice().CheckAsync(enabled, await ReadAsync(enabled), CancellationToken.None);
+
+    private Task<RuleChannelStates> ReadAsync(IReadOnlyList<AlertRuleSnapshot> enabled) => RuleChannelStates.LoadAsync(
+        [.. enabled.Select(r => r.Id)], _rules.Object, Tenant, _clock.GetUtcNow().UtcDateTime, _members.Object,
+        new TestNocturneDbContextFactory(TestDbContextFactory.CreateInMemoryContext($"channel_notice_{Guid.NewGuid()}")),
+        CancellationToken.None);
 
     /// <summary>Lets the next run read the owners' notifications again rather than trust the last reconcile.</summary>
     private void PastFreshness() => _clock.Advance(AlertChannelNoticeLog.Freshness);
@@ -171,7 +175,7 @@ public class AlertChannelNoticeTests
     {
         await CheckAsync();
 
-        await Notice().CheckAsync([], _clock.GetUtcNow().UtcDateTime, CancellationToken.None);
+        await CheckAsync([]);
 
         _archived.Select(a => a.SourceId).Should().BeEquivalentTo(
             Owners.SelectMany(_ => new[] { _inAppToSitter.Id.ToString(), _stopped.Id.ToString() }));

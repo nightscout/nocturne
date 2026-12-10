@@ -102,11 +102,12 @@ public class LegacyTreatmentRoundTripTests : IDisposable
             tempBasalRepo, bolusRepo, carbRepo, bgCheckRepo, noteRepo, deviceEventRepo, bolusCalcRepo,
             ProfileActivationTestDeps.Repository(_context),
             Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(
             _store, decomposer, Mock.Of<ITreatmentCache>(), Mock.Of<IDataEventSink<Treatment>>(),
-            Mock.Of<IPatientInsulinRepository>(), NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance);
     }
 
     public void Dispose()
@@ -400,7 +401,9 @@ public class LegacyTreatmentRoundTripTests : IDisposable
 
         TreatmentService.ApplyJsonPatch(stored, JsonDocument.Parse("""{"notes":"walk"}""").RootElement);
 
-        stored.Duration.Should().Be(5);
+        stored.DurationOnWire.Should().Be(5);
+        stored.DurationIsUploaded.Should().BeFalse();
+        TempBasalUploadedFields.UploadedDuration(TempBasalUploadedFields.Keep(null, stored)).Should().BeNull();
     }
 
     [Fact]

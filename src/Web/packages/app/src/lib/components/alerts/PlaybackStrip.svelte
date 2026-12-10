@@ -150,7 +150,8 @@
     {#each tickList as tick, i (`${tick.ruleId ?? "x"}:${tick.tMs}:${i}`)}
       {@const dimmed = tick.xPct > playPct}
       {@const isResolved = tick.kind === AlertReplayEventKind.AutoResolved}
-      {@const isSuppressed = tick.kind === AlertReplayEventKind.SuppressedByDnd}
+      {@const isSuppressed =
+        tick.kind === AlertReplayEventKind.SuppressedByDnd || tick.kind === AlertReplayEventKind.Superseded}
       {@const isHighlighted = highlightRuleId !== undefined && tick.ruleId === highlightRuleId}
       <line
         data-testid="event-tick"

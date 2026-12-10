@@ -7,17 +7,24 @@ public interface IIobCalculator
 {
     /// <summary>
     /// Total IOB at <paramref name="time"/>: a recent device's own, else the boluses plus the net basal
-    /// IOB of the temp basals as delivered (<c>StatisticsService.ClipOverlappingTempBasals</c>), on the
-    /// model <c>IobCalculator.CalcNetBasal</c> describes.
+    /// IOB of the temp basals and <paramref name="suspensions"/> as delivered
+    /// (<c>StatisticsService.ClipOverlappingTempBasals</c>), on the model <c>IobCalculator.CalcNetBasal</c>
+    /// describes.
     /// </summary>
+    /// <param name="suspensions">Time in them that no temp basal covers delivers no basal.</param>
     /// <param name="deliveredUntil">When temp basals stop delivering; <paramref name="time"/> when null
     /// or later. A reading after the present, such as the carb delay's activity at a future decay time,
     /// passes the present so a running temp does not deliver into the future.</param>
     /// <param name="live">Whether <paramref name="time"/> is the newest instant, as a live endpoint reads
     /// it; see <c>DeviceReportedValues</c>.</param>
+    /// <param name="boluses">Boluses that may still be active at <paramref name="time"/>.</param>
+    /// <param name="tempBasals">Temp basals read beside the boluses; null for none.</param>
+    /// <param name="time">The instant IOB is read at, in Unix milliseconds.</param>
+    /// <param name="ct">Cancels the calculation.</param>
     Task<IobResult> CalculateTotalAsync(
         List<Bolus> boluses,
         List<TempBasal>? tempBasals,
+        PumpSuspensions suspensions,
         long time,
         long? deliveredUntil = null,
         bool live = false,
@@ -28,10 +35,15 @@ public interface IIobCalculator
     /// no device snapshot is recent, whether or not one is.
     /// </summary>
     Task<IobResult> CalculateFromTreatmentsAsync(
-        List<Bolus> boluses, List<TempBasal>? tempBasals, long time, CancellationToken ct = default);
+        List<Bolus> boluses, List<TempBasal>? tempBasals, PumpSuspensions suspensions, long time, CancellationToken ct = default);
 
     IobResult FromBoluses(List<Bolus> boluses, long currentTime);
-    IobContribution CalcBolus(Bolus bolus, long currentTime);
+
+    /// <summary>
+    /// What remains of <paramref name="bolus"/> at <paramref name="currentTime"/>; null when it has no
+    /// curve of its own and no insulin action time is set.
+    /// </summary>
+    IobContribution? CalcBolus(Bolus bolus, long currentTime);
 
     // --- Async-free overloads for the chart IOB/COB tick loop ---
     // These resolve DIA, peak and sensitivity from a pre-built, in-memory <see cref="TherapySnapshot"/>
@@ -40,7 +52,7 @@ public interface IIobCalculator
     // round trip; see IobCobSeries.
 
     /// <inheritdoc cref="CalcBolus(Bolus, long)"/>
-    IobContribution CalcBolus(Bolus bolus, TherapySnapshot snapshot, long time);
+    IobContribution? CalcBolus(Bolus bolus, TherapySnapshot snapshot, long time);
 
     /// <inheritdoc cref="FromBoluses(List{Bolus}, long)"/>
     IobResult FromBoluses(List<Bolus> boluses, TherapySnapshot snapshot, long time);
@@ -53,11 +65,15 @@ public interface IIobCalculator
     /// does not clip, since the tick loop calls it for every tick over the same pieces.</param>
     /// <param name="scheduledUnder">The scheduled rate under a piece at an instant, as
     /// <c>ScheduledBasal.Under</c> gives it. It is read under every chunk delivered before
-    /// <paramref name="deliveredUntil"/>.</param>
+    /// <paramref name="deliveredUntil"/>; null where no schedule is in force, and that chunk then adds
+    /// no net basal (see <c>IobCalculator.CalcNetBasal</c>).</param>
+    /// <param name="snapshot">The therapy settings in force at <paramref name="time"/>.</param>
+    /// <param name="time">The instant IOB is read at, in Unix milliseconds.</param>
+    /// <param name="deliveredUntil">When delivery stops, in Unix milliseconds.</param>
     IobResult FromTempBasals(
         List<TempBasal> pieces,
         TherapySnapshot snapshot,
-        Func<TempBasal, long, double> scheduledUnder,
+        Func<TempBasal, long, double?> scheduledUnder,
         long time,
         long deliveredUntil);
 }

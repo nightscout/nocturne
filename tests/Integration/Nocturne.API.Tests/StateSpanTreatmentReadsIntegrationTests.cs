@@ -173,6 +173,50 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
         (await CountAsync(client)).Should().Be(0);
     }
 
+    public static TheoryData<string, string> ExerciseUploads => new()
+    {
+        { "Gym", "Nightscout" },
+        { "Running", "Trio" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ExerciseUploads))]
+    public async Task An_exercise_treatment_is_served_by_v1_and_v3_as_it_was_uploaded(string notes, string enteredBy)
+    {
+        var client = CreateAuthenticatedClient();
+        var createdAt = MinutesAgo(30);
+        await PostAsync(client, new { eventType = "Exercise", created_at = createdAt, enteredBy, notes, duration = 45 });
+
+        var v1 = (await GetArrayAsync(client, "/api/v1/treatments")).Single()!;
+        var v3 = (await GetV3ResultAsync(client, "/api/v3/treatments")).Single()!;
+
+        foreach (var served in new[] { v1, v3 })
+        {
+            served["eventType"]!.GetValue<string>().Should().Be("Exercise");
+            served["duration"]!.GetValue<double>().Should().Be(45);
+            served["notes"]!.GetValue<string>().Should().Be(notes);
+            served["enteredBy"]!.GetValue<string>().Should().Be(enteredBy);
+            DateTime.Parse(served["created_at"]!.GetValue<string>()).Should().Be(DateTime.Parse(createdAt));
+        }
+    }
+
+    [Fact]
+    public async Task Trios_delete_of_an_override_by_created_at_and_event_type_removes_the_span()
+    {
+        var client = CreateAuthenticatedClient();
+        var createdAt = MinutesAgo(30);
+        await PostAsync(client, new { eventType = "Exercise", created_at = createdAt, enteredBy = "Trio", notes = "Running", duration = 43200 });
+
+        var delete = await client.DeleteAsync(
+            $"/api/v1/treatments?find[created_at][$eq]={Uri.EscapeDataString(createdAt)}&find[eventType][$eq]=Exercise");
+
+        delete.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await GetArrayAsync(client, "/api/v1/treatments")).Should().BeEmpty();
+        await PostAsync(client, new { eventType = "Exercise", created_at = createdAt, enteredBy = "Trio", notes = "Running", duration = 25 });
+        (await GetArrayAsync(client, "/api/v1/treatments")).Should().ContainSingle()
+            .Which!["duration"]!.GetValue<double>().Should().Be(25);
+    }
+
     [Fact]
     public async Task A_find_naming_isValid_does_not_list_a_deleted_copy_of_a_state_span_treatment_a_live_primary_stands_for()
     {
@@ -575,7 +619,7 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
         var byIdentifier = await client.GetAsync($"/api/v3/treatments/{v3["identifier"]!.GetValue<string>()}");
         byIdentifier.StatusCode.Should().Be(HttpStatusCode.OK, await byIdentifier.Content.ReadAsStringAsync());
         var body = JsonNode.Parse(await byIdentifier.Content.ReadAsStringAsync())!;
-        var v3Get = (body["result"] ?? body).AsObject();
+        var v3Get = body["result"]!.AsObject();
         var served = new[]
         {
             v1,
@@ -864,7 +908,7 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
             Profile: await sp.GetRequiredService<IActiveProfileResolver>().GetActiveProfileNameAsync(now),
             Basal: await sp.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(now),
             CarbRatio: await sp.GetRequiredService<ICarbRatioResolver>().GetCarbRatioAsync(now),
-            Sensitivity: await sp.GetRequiredService<ISensitivityResolver>().GetSensitivityAsync(now),
+            Sensitivity: await sp.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(now),
             Targets: await sp.GetRequiredService<ITargetRangeResolver>().GetBGTargetRangeAsync(now)));
 
         resolved.Profile.Should().Be("A");
@@ -1105,6 +1149,26 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
 
     [Theory]
     [MemberData(nameof(EventTypes))]
+    public async Task A_state_span_treatment_uploaded_with_an_empty_pump_type_and_serial_is_served_them_empty(
+        string eventType)
+    {
+        var client = CreateAuthenticatedClient();
+        var upload = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(Upload(eventType)))!.AsObject();
+        upload["pumpType"] = "";
+        upload["pumpSerial"] = "";
+        await PostAsync(client, upload);
+
+        var v1 = (await GetArrayAsync(client, "/api/v1/treatments")).Should().ContainSingle().Subject!;
+        var v3 = (await GetV3ResultAsync(client, "/api/v3/treatments")).Should().ContainSingle().Subject!;
+        foreach (var served in new[] { v1, v3 })
+        {
+            served["pumpType"]!.GetValue<string>().Should().BeEmpty();
+            served["pumpSerial"]!.GetValue<string>().Should().BeEmpty();
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(EventTypes))]
     public async Task A_state_span_treatment_uploaded_without_validity_or_pump_record_is_served_without_them(
         string eventType)
     {
@@ -1152,7 +1216,7 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
-        var served = (body["result"] ?? body)!;
+        var served = body["result"]!;
         served["eventType"]!.GetValue<string>().Should().Be(eventType);
         served["identifier"]!.GetValue<string>().Should().Be(identifier);
     }

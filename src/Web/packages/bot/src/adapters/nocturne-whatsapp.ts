@@ -1,5 +1,6 @@
 import { WhatsAppAdapter } from "@chat-adapter/whatsapp";
 import type { WebhookOptions } from "chat";
+import { errorMessage } from "../lib/error-message.js";
 import { getScopedApiFactory } from "../lib/request-context.js";
 import { parseAlertPayload } from "../alerts/parse-dispatch.js";
 import { alertTemplateMessage, readTemplatePayload, type AlertTemplate } from "../whatsapp/alert-template.js";
@@ -173,14 +174,37 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
   }
 
   /**
+   * Where the user is reachable now: the stored route when Meta reported a changed number or a
+   * business-scoped ID, else the thread's. The stock adapter logs a failed read of the route and
+   * sends to the thread's number, which may now belong to someone else, so the read is made here
+   * and a failure refuses the send.
+   *
    * Meta prepends the business number's country code to a `to` without a leading `+`, so a bare
    * `wa_id` from another country reaches a different number. Every phone number goes out with one.
    */
   protected override async recipient(
     ...args: Parameters<WhatsAppAdapter["recipient"]>
   ): ReturnType<WhatsAppAdapter["recipient"]> {
-    const recipient = await super.recipient(...args);
+    const recipient = (await this.storedRecipient(...args)) ?? (await super.recipient(...args));
     return recipient.to && /^\d+$/.test(recipient.to) ? { ...recipient, to: `+${recipient.to}` } : recipient;
+  }
+
+  /**
+   * The recipient the stored route names, or null when none is stored. Throws when the route cannot
+   * be read. With no stored route, `super.recipient` reads the route again for the business-scoped
+   * ID fallback, because the upstream pattern that tells an ID from a number is not exported.
+   */
+  private async storedRecipient(
+    ...args: Parameters<WhatsAppAdapter["recipient"]>
+  ): Promise<Awaited<ReturnType<WhatsAppAdapter["recipient"]>> | null> {
+    if (!this.chat) throw new Error("The WhatsApp adapter holds no bot state to read the recipient's route from");
+    const { phoneNumberId, userWaId } = this.outboundThread(...args);
+    const route = await this.chat
+      .getState()
+      .get<{ bsuid?: string; parent?: string; phone?: string }>(this["key"]("route", phoneNumberId, userWaId));
+    const recipient = route?.bsuid ?? route?.parent;
+    if (!route?.phone && !recipient) return null;
+    return { ...(route?.phone ? { to: route.phone } : {}), ...(recipient ? { recipient } : {}) };
   }
 
   private window(): WhatsAppWindow | null {
@@ -280,7 +304,7 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
           .catch((e: unknown) => this.logger.warn("Failed to release a WhatsApp template claim", { cardId, error: e }));
       }
       await alerts.markFailed(card.deliveryId, {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
         platformMessageId: cardId,
       });
       return;

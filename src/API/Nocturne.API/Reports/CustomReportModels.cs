@@ -34,6 +34,40 @@ public sealed record CustomReport(
     IReadOnlyList<CustomReportSpecError> Errors,
     bool CanEdit);
 
+/// <summary>
+/// A run of one of the server's templates (<see cref="ReportTemplates"/>) over a range in place of its own: the last
+/// <paramref name="Hours"/>, or <paramref name="From"/> to <paramref name="To"/>; neither keeps the template's.
+/// </summary>
+/// <param name="Units">The glucose unit to write values in, <c>mg/dl</c> or <c>mmol</c>: the viewer's; the tenant's when null.</param>
+public sealed record CustomReportTemplateRun(int? Hours, DateTimeOffset? From, DateTimeOffset? To, string? Units)
+{
+    /// <summary>
+    /// The periods the template's period comparison panels compare, in place of theirs: a preset's name
+    /// (<c>last14-prior14</c> and so on), or period A and period B; null keeps the template's.
+    /// </summary>
+    public CustomReportTemplatePeriods? Periods { get; init; }
+
+    /// <summary>The units a template run may be asked for, as the web app names them.</summary>
+    public static readonly IReadOnlyList<string> UnitNames = ["mg/dl", "mmol"];
+
+    /// <summary>Whether the run is in mmol/L, false for mg/dL, null for the tenant's unit or a unit not known.</summary>
+    internal bool? UseMmol => Units switch
+    {
+        "mmol" => true,
+        "mg/dl" => false,
+        _ => null,
+    };
+}
+
+/// <summary>
+/// The two periods a comparison compares: <paramref name="Preset"/>, or <paramref name="A"/> and <paramref name="B"/>, each
+/// as the period comparison dataset takes them.
+/// </summary>
+public sealed record CustomReportTemplatePeriods(string? Preset, CustomReportTemplatePeriod? A, CustomReportTemplatePeriod? B);
+
+/// <summary>A period of whole local days, both counted, and its name.</summary>
+public sealed record CustomReportTemplatePeriod(DateOnly From, DateOnly To, string? Label);
+
 /// <summary>A spec to run.</summary>
 public sealed record CustomReportRunRequest
 {

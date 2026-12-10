@@ -4,6 +4,7 @@ using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
 using Xunit;
 using static Nocturne.API.Tests.Controllers.V4.Profiles.UISettingsControllerHarness;
 
@@ -61,12 +62,16 @@ public class UISettingsControllerConnectorCatalogTests
         served.Services.SyncSettings.AutoSync.Should().BeFalse();
     }
 
+    /// <summary>The non-null JSON columns of the tenant's UI settings row.</summary>
     private static List<string> StoredValues(NocturneDbContext database)
     {
-        return database
-            .Settings.AsNoTracking()
-            .Where(s => s.Value != null)
-            .Select(s => s.Value!)
-            .ToList();
+        var row = database.UISettings.AsNoTracking().SingleOrDefault();
+        return row == null
+            ? []
+            : typeof(UISettingsEntity).GetProperties()
+                .Where(p => p.PropertyType == typeof(string))
+                .Select(p => (string?)p.GetValue(row))
+                .OfType<string>()
+                .ToList();
     }
 }

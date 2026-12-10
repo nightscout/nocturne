@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -9,6 +10,7 @@ using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Glucose;
@@ -19,7 +21,6 @@ using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 using V4Models = Nocturne.Core.Models.V4;
@@ -235,6 +236,35 @@ public class DeviceStatusDecomposerTests : IDisposable
         pump.Clock.Should().Be("2023-11-14T12:00:00Z");
     }
 
+    /// <summary>
+    /// A pump connector that publishes the same status on every run, under one id, keeps one pump
+    /// snapshot: the second run updates the first row.
+    /// </summary>
+    [Fact]
+    public async Task DecomposeAsync_APumpStatusPublishedTwiceUnderOneId_KeepsOnePumpSnapshot()
+    {
+        DeviceStatus Status(int battery) => new()
+        {
+            Id = "tandem_devicestatus_pump-a_447000",
+            Mills = 1779062400000,
+            Device = DataSources.TConnectSyncConnector,
+            CreatedAt = "2026-05-18T00:00:00.000Z",
+            Pump = new PumpStatus
+            {
+                Manufacturer = "Tandem",
+                Clock = "2026-05-18T00:00:00.000Z",
+                Battery = new PumpBattery { Percent = battery, Voltage = 3.9 },
+                Iob = new PumpIob { Iob = 1.2 },
+            },
+        };
+
+        await _decomposer.DecomposeBatchAsync([Status(80)], DataSources.TConnectSyncConnector, WriteOrigin.Live);
+        await _decomposer.DecomposeBatchAsync([Status(79)], DataSources.TConnectSyncConnector, WriteOrigin.Live);
+
+        _context.PumpSnapshots.Should().ContainSingle()
+            .Which.BatteryPercent.Should().Be(79);
+    }
+
     [Fact]
     public async Task DecomposeAsync_ReDecomposedPumpStatus_TakesAFreshResolutionOverTheStoredOne()
     {
@@ -394,6 +424,35 @@ public class DeviceStatusDecomposerTests : IDisposable
     }
 
     [Fact]
+    public async Task DecomposeBatchAsync_AStringUploaderAmongOthers_StoresEveryStatusAndReadsBackAsSent()
+    {
+        var json = """
+            [
+                { "device": "phone", "mills": 1700000000000, "uploader": { "name": "phone", "battery": 60 } },
+                { "device": "GG-Host", "mills": 1700000060000, "uploader": "GG-Host" }
+            ]
+            """;
+        var batch = NightscoutJsonBody.ReadObjects<DeviceStatus>(JsonDocument.Parse(json).RootElement)!;
+
+        await _decomposer.DecomposeBatchAsync(batch, null, WriteOrigin.Live);
+
+        var uploaderRepo = new UploaderSnapshotRepository(
+            new TestNocturneDbContextFactory(_context), new SystemAuditContext(),
+            NullLogger<UploaderSnapshotRepository>.Instance);
+        var newest = await uploaderRepo.GetLatestWithUploaderBlockAsync(DateTime.UnixEpoch);
+
+        (await _context.UploaderSnapshots.CountAsync()).Should().Be(2);
+        newest!.Name.Should().Be("GG-Host");
+        newest.HasUploaderBlock.Should().BeTrue();
+        newest.Battery.Should().BeNull();
+
+        var served = NightscoutJsonBody.ToServed(
+            DeviceStatusProjectionService.ProjectFromSnapshots(null, null, newest, null, null));
+        served["uploader"]!.GetValue<string>().Should().Be("GG-Host");
+        served.ToJsonString().Should().NotContain("uploader-string");
+    }
+
+    [Fact]
     public async Task GetLatestOfTypeAsync_SkipsNewerUploadersOfAnotherType()
     {
         var transmitter = new DeviceStatus
@@ -445,6 +504,25 @@ public class DeviceStatusDecomposerTests : IDisposable
         result.CreatedRecords.Should().HaveCount(1);
         var uploader = result.CreatedRecords[0].Should().BeOfType<V4Models.UploaderSnapshot>().Subject;
         uploader.Battery.Should().Be(65);
+    }
+
+    [Theory]
+    [InlineData("""{"device":"xDrip+","uploaderBattery":65}""", false)]
+    [InlineData("""{"device":"xDrip+","uploader":{"battery":65}}""", true)]
+    [InlineData("""{"device":"xDrip+","uploaderBattery":65,"uploader":{"battery":65}}""", true)]
+    [InlineData("""{"device":"xDrip+","uploader":{"battery":65},"uploaderBattery":65}""", true)]
+    public async Task DecomposeAsync_RecordsWhetherTheUploadCarriedAnUploaderKey(string json, bool hasKey)
+    {
+        var ds = System.Text.Json.JsonSerializer.Deserialize<DeviceStatus>(json)!;
+        ds.Id = "uploader-shape";
+        ds.Mills = 1700000000000;
+
+        var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
+
+        var uploader = result.CreatedRecords.Should().ContainSingle().Which
+            .Should().BeOfType<V4Models.UploaderSnapshot>().Subject;
+        uploader.Battery.Should().Be(65);
+        uploader.HasUploaderBlock.Should().Be(hasKey);
     }
 
     #endregion
@@ -1517,26 +1595,38 @@ public class DeviceStatusDecomposerTests : IDisposable
         second.CreatedRecords.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("""{"_id":"aaps-1","date":1700000000000,"device":"openaps://phone","uploaderBattery":64,"isCharging":true,"uploader":{}}""")]
+    [InlineData("""{"_id":"aaps-1","date":1700000000000,"device":"openaps://phone","uploader":{},"uploaderBattery":64,"isCharging":true}""")]
+    [InlineData("""{"_id":"aaps-1","date":1700000000000,"device":"openaps://phone","uploaderBattery":64,"isCharging":true,"uploader":null}""")]
+    [InlineData("""{"_id":"aaps-1","date":1700000000000,"device":"openaps://phone","uploaderBattery":64,"isCharging":true}""")]
+    public async Task DecomposeAsync_FlattenedBatteryInAnyKeyOrder_IsStoredOnTheUploaderSnapshot(string body)
+    {
+        var ds = NightscoutJsonBody.ReadObject<DeviceStatus>(JsonDocument.Parse(body).RootElement)!;
+
+        var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
+
+        var uploader = result.CreatedRecords[0].Should().BeOfType<V4Models.UploaderSnapshot>().Subject;
+        uploader.Battery.Should().Be(64);
+        uploader.IsCharging.Should().BeTrue();
+    }
+
     [Fact]
     public async Task DecomposeAsync_UploaderWithBothObjectAndBatteryField_UploaderObjectTakesPriority()
     {
-        // Arrange - both Uploader object and UploaderBattery set
-        // UploaderBattery setter creates Uploader if null, sets Uploader.Battery
-        // So setting both means Uploader.Battery is the authoritative value
         var ds = new DeviceStatus
         {
             Id = "uploader-dual",
             Mills = 1700000000000,
             Device = "xDrip+",
-            Uploader = new UploaderStatus { Battery = 90, Name = "Pixel" }
+            Uploader = new UploaderStatus { Battery = 90, Name = "Pixel" },
+            UploaderBattery = 75,
         };
-        // Setting UploaderBattery when Uploader exists updates Uploader.Battery
-        ds.UploaderBattery = 75;
 
         var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
 
         var uploader = result.CreatedRecords[0].Should().BeOfType<V4Models.UploaderSnapshot>().Subject;
-        uploader.Battery.Should().Be(75, "UploaderBattery setter updates Uploader.Battery");
+        uploader.Battery.Should().Be(90);
         uploader.Name.Should().Be("Pixel");
     }
 
@@ -2158,7 +2248,7 @@ public class DeviceStatusDecomposerTests : IDisposable
             _extrasRepo,
             _sensorStateRepo,
             _stateSpanServiceMock.Object,
-            new DeviceService(deviceRepo.Object, patientDeviceRepo.Object, MockTenantAccessor.Create().Object, DeviceDateClockDoubles.Utc()));
+            new DeviceService(deviceRepo.Object, patientDeviceRepo.Object, SettableTenantAccessor.Resolved(), DeviceDateClockDoubles.Utc()));
     }
 
     private static V4Models.PatientDevice MakeDatedPatientDevice() => new()
@@ -2571,6 +2661,36 @@ public class DeviceStatusDecomposerTests : IDisposable
         iob.GetProperty("timestamp").GetString().Should().Be("2023-11-14T12:00:00Z");
         iob.GetProperty("iob").GetDouble().Should().Be(1.2);
         iob.GetProperty("bolusiob").GetDouble().Should().Be(0.5);
+    }
+
+    [Fact]
+    public async Task DecomposeAsync_AnAmaIobArray_StoresTheFirstElementAsAnObject_WhoseTimeTheDeviceIobReads()
+    {
+        var ds = JsonSerializer.Deserialize<DeviceStatus>("""
+            {
+              "device": "openaps://rig",
+              "openaps": {
+                "iob": [
+                  { "iob": 1.2, "activity": 0.01, "time": "2023-11-14T22:10:00Z" },
+                  { "iob": 0.9, "activity": 0.02, "time": "2023-11-14T22:15:00Z" }
+                ]
+              }
+            }
+            """)!;
+        ds.Id = "ama-iob-array";
+        ds.Mills = 1700000000000;
+
+        var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
+
+        var aps = result.CreatedRecords.OfType<V4Models.ApsSnapshot>().Single();
+        aps.AdditionalProperties = JsonSerializer.Deserialize<Dictionary<string, object?>>(
+            JsonSerializer.Serialize(aps.AdditionalProperties));
+        JsonSerializer.SerializeToElement(aps.AdditionalProperties![ApsStoredColumns.OpenApsExtrasKey])
+            .GetProperty("iob").ValueKind.Should().Be(JsonValueKind.Object);
+        var point = ApsStoredColumns.IobCobPoint(aps);
+        point.Iob.Should().Be(1.2);
+        point.IobMills.Should().Be(DateTimeOffset.Parse("2023-11-14T22:10:00Z").ToUnixTimeMilliseconds());
+        point.IobActivity.Should().Be(0.01);
     }
 
     [Fact]

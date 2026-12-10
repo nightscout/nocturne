@@ -14,7 +14,7 @@ namespace Nocturne.API.Tests.Integration;
 /// <c>status.json?token=</c> answers <c>authorized</c> from the same exchange as
 /// <c>/api/v2/authorization/request</c>, in the host's tenant only, and never from a cache.
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class StatusAuthorizedIntegrationTests : ApiIntegrationTestBase
 {

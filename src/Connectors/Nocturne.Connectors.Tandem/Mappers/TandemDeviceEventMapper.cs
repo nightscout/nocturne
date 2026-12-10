@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
+using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -14,12 +15,12 @@ namespace Nocturne.Connectors.Tandem.Mappers;
 /// <c>process_cartridge.py</c>, <c>process_cgm_start_join_stop.py</c>,
 /// <c>process_basal_suspension.py</c> and <c>process_basal_resume.py</c>.
 /// </summary>
-public sealed class TandemDeviceEventMapper(ILogger logger, TandemTimeResolver time)
+public sealed class TandemDeviceEventMapper(ILogger logger, TandemPumpClock clock, TandemPumpKey pump)
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
 
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-    private readonly TandemTimeResolver _time = time ?? throw new ArgumentNullException(nameof(time));
+    private readonly TandemPumpClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
 
     public List<DeviceEvent> Map(IEnumerable<TandemPumpEvent> events)
     {
@@ -52,15 +53,15 @@ public sealed class TandemDeviceEventMapper(ILogger logger, TandemTimeResolver t
             if (mapped == null)
                 continue;
 
-            var timestamp = _time.ToUtc(ev.RawTimestampSeconds);
+            var (timestamp, utcOffset) = _clock.Resolve(ev);
 
             records.Add(new DeviceEvent
             {
                 Timestamp = timestamp,
-                UtcOffset = _time.OffsetMinutesAt(timestamp),
+                UtcOffset = utcOffset,
                 Device = TandemMapHelpers.Source,
-                SyncIdentifier = LegacyIds.Of("devent", ev.SeqNum),
-                LegacyId = LegacyIds.Of("devent", ev.SeqNum),
+                SyncIdentifier = LegacyIds.Of("devent", TandemMapHelpers.EventKey(pump, ev)),
+                LegacyId = LegacyIds.Of("devent", TandemMapHelpers.EventKey(pump, ev)),
                 EventType = mapped.Value.Item1,
                 Notes = mapped.Value.Item2,
             });

@@ -30,7 +30,6 @@ public sealed class DeviceStatusServicePostCommitFailureTests : IDisposable
 
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
-    private readonly Mock<IWriteSideEffects> _sideEffects = new();
     private readonly Mock<IDataEventSink<DeviceStatus>> _events = new();
 
     public DeviceStatusServicePostCommitFailureTests()
@@ -80,7 +79,7 @@ public sealed class DeviceStatusServicePostCommitFailureTests : IDisposable
             .Returns(() => cancelled ? Task.FromException(new OperationCanceledException("the client went away")) : Task.CompletedTask);
         var spans = new StateSpanService(
             new StateSpanRepository(_context.AsFactory(), Mock.Of<IDuplicateLinker>(), new SystemAuditContext(),
-                NullLogger<StateSpanRepository>.Instance, legacyReads.Object),
+                NullLogger<StateSpanRepository>.Instance, legacyReads.Object.AsRecordChanges()),
             NullLogger<StateSpanService>.Instance);
         var service = Service(Decomposer(uploaderBroadcaster: null, spans: spans));
         var suspended = new DeviceStatus
@@ -117,7 +116,7 @@ public sealed class DeviceStatusServicePostCommitFailureTests : IDisposable
                 TimeProvider.System,
                 NullLogger<DeviceStatusProjectionService>.Instance),
             decomposer,
-            _sideEffects.Object,
+            Mock.Of<IRecordChangePublisher>(),
             _events.Object,
             NullLogger<DeviceStatusService>.Instance);
 

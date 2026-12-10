@@ -1,13 +1,9 @@
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
-using Nocturne.Core.Clinical.Treatments;
-using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Alerts;
@@ -19,11 +15,10 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Alerts;
 
@@ -39,7 +34,7 @@ public class AlertReplayServicePagingTests
     private readonly Mock<IDndWindowRepository> _dndWindows = new();
     private readonly Mock<ITenantAlertSettingsRepository> _alertSettings = new();
     private readonly Mock<ISensorGlucoseRepository> _glucoseRepository = new();
-    private readonly Mock<ITenantAccessor> _tenantAccessor = new();
+    private readonly ITenantAccessor _tenantAccessor;
     private readonly Mock<IIobCalculator> _iobCalculator = new();
     private readonly Mock<ICobCalculator> _cobCalculator = new();
     private readonly Mock<ITreatmentService> _treatmentService = new();
@@ -58,7 +53,7 @@ public class AlertReplayServicePagingTests
 
     public AlertReplayServicePagingTests()
     {
-        _tenantAccessor.Setup(t => t.TenantId).Returns(_tenantId);
+        _tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
         SetupHidden([]);
         _dndWindows
             .Setup(r => r.GetReceivedByAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -72,7 +67,7 @@ public class AlertReplayServicePagingTests
     {
         var enricherDeps = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
-                _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), Mock.Of<IStateSpanRepository>(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+                _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
                 TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
@@ -94,6 +89,8 @@ public class AlertReplayServicePagingTests
             new Mock<Nocturne.Core.Contracts.Repositories.ITrackerRepository>().Object,
             _reservoirEstimation.Object,
             Mock.Of<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository>(),
+            Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
+            Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
             Options.Create(new AlertEvaluationOptions()));
         var enricher = new SensorContextEnricher(
             enricherDeps,
@@ -109,7 +106,7 @@ public class AlertReplayServicePagingTests
             _dndWindows.Object,
             _glucoseRepository.Object,
             enricher,
-            _tenantAccessor.Object,
+            _tenantAccessor,
             Options.Create(options),
             new RustAlertReplayEngine(new AlertEngineErrors(new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()),
@@ -192,7 +189,7 @@ public class AlertReplayServicePagingTests
 
     private static AlertRuleSnapshot ThresholdBelow(Guid id, decimal value) =>
         new(id, Guid.NewGuid(), $"below-{value}", AlertConditionType.Threshold,
-            $$"""{"direction":"below","value":{{value}}}""", AlertRuleSeverity.Warning, "{}", 0,
+            $$"""{"schema_version":2,"operator":"<","value":{{value}}}""", AlertRuleSeverity.Warning, "{}", 0,
             AutoResolveEnabled: false, AutoResolveParams: null);
 
     private static (
@@ -402,7 +399,7 @@ public class AlertReplayServicePagingTests
         var sut = CreateSut(pageSize: 1000, maxWindow: TimeSpan.FromHours(2));
         var ruleOverride = new ReplayRuleOverride(
             Id: null, Name: "draft", ConditionType: AlertConditionType.Threshold,
-            ConditionParams: """{"direction":"below","value":70}""",
+            ConditionParams: """{"schema_version":2,"operator":"<","value":70}""",
             Severity: AlertRuleSeverity.Warning, AllowThroughDnd: false,
             AutoResolveEnabled: false, AutoResolveParams: null);
 
@@ -444,7 +441,7 @@ public class AlertReplayServicePagingTests
             new AlertReplayRequest(null, null, _dayStart, _dayStart.AddDays(1)), CancellationToken.None);
 
         var problem = response.Result.Should().BeOfType<ObjectResult>().Which;
-        problem.StatusCode.Should().Be(422);
+        problem.StatusCode.Should().Be(400);
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Contain("\"Night low\"");
     }
 
@@ -464,8 +461,8 @@ public class AlertReplayServicePagingTests
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[]
             {
-                Rule(rateRule, AlertConditionType.RateOfChange, """{"direction":"falling","rate":3}"""),
-                Rule(trendRule, AlertConditionType.Trend, """{"bucket":"falling_fast"}"""),
+                Rule(rateRule, AlertConditionType.RateOfChange, """{"schema_version":2,"operator":"<=","value":-3}"""),
+                Rule(trendRule, AlertConditionType.Trend, """{"schema_version":2,"bucket":"falling_fast"}"""),
             });
         var series = Enumerable.Range(0, 21)
             .Select(i => Reading(_dayStart.AddHours(2).AddMinutes(i), i <= 10 ? 150 : 150 - 4 * (i - 10)))
@@ -506,7 +503,7 @@ public class AlertReplayServicePagingTests
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[]
             {
-                Rule(rateRule, AlertConditionType.RateOfChange, """{"direction":"falling","rate":3}"""),
+                Rule(rateRule, AlertConditionType.RateOfChange, """{"schema_version":2,"operator":"<=","value":-3}"""),
                 ThresholdBelow(lowRule, 200m),
             });
         SetupSeries(
@@ -526,7 +523,7 @@ public class AlertReplayServicePagingTests
     }
 
     private static AlertRuleSnapshot FallingFasterThan(Guid id, int rate) =>
-        Rule(id, AlertConditionType.RateOfChange, $$"""{"direction":"falling","rate":{{rate}}}""");
+        Rule(id, AlertConditionType.RateOfChange, $$"""{"schema_version":2,"operator":"<=","value":-{{rate}}}""");
 
     private async Task<IReadOnlyList<DateTime>> FiredAtAsync(Guid ruleId, int pageSize = 1000)
     {

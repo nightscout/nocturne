@@ -13,7 +13,7 @@ vi.mock("$app/state", async () => {
 });
 vi.mock("#lib/watercolour-deferral.svelte.js", () => import("#lib/test-stubs/watercolour-deferral.svelte.js"));
 
-const PAGES = ["Daily profile", "Meals and events", "Prediction accuracy", "Loop health", "Settings evidence"];
+const PAGES = ["Daily profile", "Meals and events", "Prediction accuracy", "Loop health", "Settings evidence", "Recurring events"];
 
 /** The element a pointer at the centre of the given one lands on. */
 function hit(element: Element) {

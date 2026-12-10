@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.API.Reports;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
@@ -10,10 +11,8 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Widget;
 using Nocturne.Core.Contracts.Repositories;
-using Nocturne.Infrastructure.Data.Services;
 
 using Nocturne.API.Services.Glucose;
-using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Entries;
 
 namespace Nocturne.API.Services.Analytics;
@@ -211,10 +210,13 @@ public class WidgetSummaryService : IWidgetSummaryService
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
 
             var reading = await _iobCobReader.ReadTotalAsync(now, live: true, cancellationToken);
-            response.IobKnown = reading.HasIob;
-            response.Iob = reading.HasIob ? OnBoardRounding.Iob(reading.Iob.Iob) : 0;
-            response.CobKnown = reading.HasCob;
-            response.Cob = reading.HasCob ? OnBoardRounding.Cob(reading.Cob!.Cob) : 0;
+            var onBoard = OnBoardFigures.Of(reading);
+            response.IobKnown = onBoard.Insulin is not null;
+            response.NoInsulinActionTime = reading.NoInsulinActionTime;
+            response.Iob = onBoard.Insulin ?? 0;
+            response.CobKnown = onBoard.Carbs is not null;
+            response.Cob = onBoard.Carbs ?? 0;
+            response.CobMissingSettings = reading.CobMissingSettings;
         }
         catch (Exception ex)
         {
@@ -228,9 +230,9 @@ public class WidgetSummaryService : IWidgetSummaryService
 
     /// <summary>
     /// Sets <see cref="V4SummaryResponse.BasalInjection"/> for a tenant with basal injections and no
-    /// temp basals in <see cref="PumpLookback"/>, the test
-    /// <c>StatisticsController.AddScheduledBasalFallbackAsync</c> applies. The rate is the piece of
-    /// <see cref="StatisticsService.BasalInjectionPieces"/> that covers now.
+    /// temp basals in <see cref="PumpLookback"/>. Unlike <see cref="InsulinDeliveryReader.InjectionsReach"/>, which asks
+    /// whether a dose runs inside a window, a last dose that no longer covers now still shows; it then has no rate.
+    /// The rate is the piece of <see cref="StatisticsService.BasalInjectionPieces"/> that covers now.
     /// </summary>
     private async Task ReadBasalInjectionAsync(
         V4SummaryResponse response,
@@ -249,7 +251,7 @@ public class WidgetSummaryService : IWidgetSummaryService
 
         var pumpFrom = nowUtc - PumpLookback;
         var temps = await _insulinDelivery.ReadTempBasalsAsync(pumpFrom, nowUtc, cancellationToken);
-        if (StatisticsService.DeliveredWithin(temps, pumpFrom, now).Count > 0)
+        if (StatisticsService.DeliveredWithin(temps, PumpSuspensions.None, pumpFrom, now).Count > 0)
         {
             return;
         }

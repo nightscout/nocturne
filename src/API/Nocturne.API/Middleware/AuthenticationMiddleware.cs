@@ -115,12 +115,14 @@ public class AuthenticationMiddleware
             // so [Authorize(Roles = "platform_admin")] works correctly. Only for a credential that
             // speaks for the subject rather than for something they delegated; see
             // <see cref="PlatformAdminCredentials"/>. A request held to a membership reads the flag in
-            // the same statement as the membership.
+            // the same statement as the membership. Every session reads its subject's row, which
+            // says what kind of session it is (<see cref="TypeSession"/>).
             if (authContext is { IsAuthenticated: true, SubjectId: { } subjectId }
                 && HeldToMembership(authContext) is { } tenantId)
             {
-                var carriesPlatformAdmin = PlatformAdminCredentials.Carries(authContext);
-                if (carriesPlatformAdmin || RequestMembership.Of(context, subjectId, tenantId) is null)
+                var isSession = SessionCredentials.IsSession(authContext.AuthType);
+                if (isSession || PlatformAdminCredentials.Carries(authContext)
+                    || RequestMembership.Of(context, subjectId, tenantId) is null)
                 {
                     var (membership, isPlatformAdmin) = await RequestMembership.ReadAsync(
                         context.RequestServices.GetRequiredService<Nocturne.Core.Contracts.Multitenancy.ITenantMembershipRepository>(),
@@ -128,16 +130,22 @@ public class AuthenticationMiddleware
                         context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime,
                         context.RequestAborted);
                     membership.StoreOn(context);
-                    authContext.IsPlatformAdmin = carriesPlatformAdmin && isPlatformAdmin;
+                    if (isSession)
+                        TypeSession(context, authContext, membership.SubjectKind);
+                    authContext.IsPlatformAdmin = PlatformAdminCredentials.Carries(authContext) && isPlatformAdmin;
                 }
             }
-            else if (authContext is { IsAuthenticated: true, SubjectId: not null }
-                && PlatformAdminCredentials.Carries(authContext))
+            else if (authContext is { IsAuthenticated: true, SubjectId: { } tenantlessSubjectId }
+                && (SessionCredentials.IsSession(authContext.AuthType) || PlatformAdminCredentials.Carries(authContext)))
             {
                 using var scope = _scopeFactory.CreateScope();
-                authContext.IsPlatformAdmin = await scope.ServiceProvider
+                var state = await scope.ServiceProvider
                     .GetRequiredService<Nocturne.Core.Contracts.Auth.ISubjectRepository>()
-                    .IsPlatformAdminAsync(authContext.SubjectId.Value, context.RequestAborted);
+                    .GetSignInStateAsync(tenantlessSubjectId, context.RequestAborted);
+                if (SessionCredentials.IsSession(authContext.AuthType))
+                    TypeSession(context, authContext, state?.Kind);
+                authContext.IsPlatformAdmin = PlatformAdminCredentials.Carries(authContext)
+                    && state is { IsActivePlatformAdmin: true };
             }
 
             // Set HttpContext.User for [Authorize] attribute to work
@@ -298,6 +306,30 @@ public class AuthenticationMiddleware
             : authContext.TenantId;
 
     /// <summary>
+    /// Types a session by the kind of account its subject is (<see cref="SessionCredentials.TypeFor"/>),
+    /// the one place a session becomes a remote person's. A session whose subject has no row is typed
+    /// as a remote person's too: nothing says it is an account holder's.
+    /// </summary>
+    /// <remarks>
+    /// A remote person's session keeps nothing the token carried of its subject's global roles and
+    /// permissions: those are an account holder's, and a remote account holds none.
+    /// </remarks>
+    private static void TypeSession(HttpContext context, AuthContext authContext, SubjectKind? kind)
+    {
+        var type = SessionCredentials.TypeFor(authContext.AuthType, kind ?? SubjectKind.Remote);
+        if (type == authContext.AuthType)
+            return;
+
+        authContext.AuthType = type;
+        authContext.Roles = [];
+        authContext.Permissions = [];
+        authContext.Scopes = [];
+        context.SetPermissionTrie(new PermissionTrie());
+        context.SetGrantedScopes((IReadOnlySet<string>)new HashSet<string>());
+        context.SetLegacyAuthContext(MapToLegacyContext(authContext));
+    }
+
+    /// <summary>
     /// The scopes a credential carries of its own, before <see cref="MemberScopeMiddleware"/>
     /// intersects them with a membership: its OAuth scopes, else its legacy permissions translated.
     /// </summary>
@@ -316,7 +348,9 @@ public class AuthenticationMiddleware
         // Public share host ({token}.share.{baseDomain}): never honor credentials. The share host
         // serves only the anonymous read-only view, so a logged-in owner's session cookie must not
         // authenticate the request — the host can never resolve to more than public read access.
-        if (context.IsShareAccess())
+        // The public year-in-review host serves the same bytes to everyone who holds a token, so no credential
+        // counts there either, and session cookies scoped to the base domain do reach it.
+        if (context.IsShareAccess() || context.IsWrappedPublicAccess())
         {
             return AuthContext.Unauthenticated();
         }
@@ -505,6 +539,7 @@ public class AuthenticationMiddleware
             AuthType.InstanceKey => AuthenticationType.ApiSecret,
             AuthType.LegacyJwt => AuthenticationType.JwtToken,
             AuthType.SessionCookie => AuthenticationType.JwtToken,
+            AuthType.RemoteSession => AuthenticationType.JwtToken,
             _ => AuthenticationType.None,
         };
     }

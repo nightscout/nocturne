@@ -21,13 +21,60 @@ vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
   return { getDemoDataPresence: () => presence.query };
 });
 
+type CurrentRun = { current: { run: { state: string } | null } | undefined };
+const deduplication = vi.hoisted(() => ({
+  query: undefined as unknown as CurrentRun,
+}));
+vi.mock("#lib/api/generated/deduplications.generated.remote.js", async () => {
+  const { reactiveFields } =
+    await import("#lib/test-stubs/reactive-fields.svelte.js");
+  deduplication.query = reactiveFields<CurrentRun>({ current: undefined });
+  return { getCurrentJobStatus: () => deduplication.query };
+});
+
 import DataMaintenanceCard from "./DataMaintenanceCard.svelte";
 
 describe("DataMaintenanceCard", () => {
   beforeEach(() => {
     page.data = { effectivePermissions: [], isPlatformAdmin: false };
     presence.query.current = { hasDemoData: true };
+    deduplication.query.current = { run: null };
   });
+
+  it.each(["Pending", "Running"])(
+    "says deduplication is running while the tenant's current run is %s, before the dialog is opened",
+    async (state) => {
+      page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
+      deduplication.query.current = { run: { state } };
+      render(DataMaintenanceCard);
+
+      await expect
+        .element(browser.getByText("Deduplication running..."))
+        .toBeVisible();
+      expect(document.body.textContent).not.toContain("Run deduplication");
+    }
+  );
+
+  it.each([
+    null,
+    { state: "Completed" },
+    { state: "Failed" },
+    { state: "Cancelled" },
+  ])(
+    "offers to run deduplication when the tenant's current run is %j",
+    async (run) => {
+      page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
+      deduplication.query.current = { run };
+      render(DataMaintenanceCard);
+
+      await expect
+        .element(browser.getByText("Run deduplication"))
+        .toBeVisible();
+      expect(document.body.textContent).not.toContain(
+        "Deduplication running..."
+      );
+    }
+  );
 
   it("offers nothing to someone the API would refuse", async () => {
     // Both tools are RequireSuperuser server-side. An ordinary member opens Data Quality to set a

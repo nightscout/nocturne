@@ -12,8 +12,9 @@ namespace Nocturne.API.Services.Alerts;
 /// orchestrator's per-reading state machine or <see cref="AlertSweepJob"/>'s
 /// periodic run): stamps <c>resolution_reason</c> on instances, expires their
 /// pending deliveries, deletes members' mutes of the excursion, broadcasts
-/// <c>alert_resolved</c>, archives the in-app notifications and clears the alarm, then records
-/// that the close owes no more work (<see cref="IAlertRepository.SettleTransitionAsync"/>).
+/// <c>alert_resolved</c>, archives the in-app notifications and clears the alarm, then records that
+/// the close it was handed owes no more work, while its stamp still holds
+/// (<see cref="IAlertRepository.SettleTransitionAsync"/>).
 /// </summary>
 /// <remarks>
 /// The tracker is the single owner of <see cref="Nocturne.Core.Models.AlertTrackerState"/>
@@ -58,13 +59,14 @@ internal sealed class ExcursionResolutionHandler(
 {
     public async Task<bool> CloseAgainIfEndedAsync(Guid excursionId, Guid tenantId, CancellationToken ct)
     {
-        if (!await repository.OweCloseIfEndedAsync(excursionId, timeProvider.GetUtcNow().UtcDateTime, ct))
+        var owedAt = timeProvider.GetUtcNow().UtcDateTime;
+        if (!await repository.OweCloseIfEndedAsync(excursionId, owedAt, ct))
             return false;
 
         logger.LogInformation(
             "Excursion {ExcursionId} has ended; its close runs again for what was sent while it closed", excursionId);
         await HandleClosedAsync(
-            new ExcursionTransition(ExcursionTransitionType.ExcursionClosed, excursionId), tenantId, ct);
+            new ExcursionTransition(ExcursionTransitionType.ExcursionClosed, excursionId, OwedAt: owedAt), tenantId, ct);
         return true;
     }
 
@@ -119,7 +121,7 @@ internal sealed class ExcursionResolutionHandler(
                     await broadcastService.BroadcastAlertResolvedAsync(resolved);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (ProviderFailure.Is(ex))
         {
             logger.LogWarning(ex, "Failed to broadcast alert_resolved for excursion {ExcursionId}", excursionId);
         }
@@ -131,7 +133,8 @@ internal sealed class ExcursionResolutionHandler(
             : [InAppProvider.NotificationTypeFor(rule)];
         await ArchiveInAppNotificationsAsync(excursionId, notificationTypes, ct);
         await alarmRelay.ClearIfQuietAsync([excursionId], ct);
-        await repository.SettleTransitionAsync(excursionId, ExcursionTransitionType.ExcursionClosed, ct);
+        if (transition.OwedAt is { } owedAt)
+            await repository.SettleTransitionAsync(excursionId, ExcursionTransitionType.ExcursionClosed, owedAt, ct);
 
         logger.LogInformation(
             "Excursion {ExcursionId} resolved (reason={Reason}), {Count} instances closed",
@@ -151,10 +154,10 @@ internal sealed class ExcursionResolutionHandler(
         {
             destinations = await repository.GetInAppDestinationsForExcursionAsync(excursionId, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (ProviderFailure.Is(ex))
         {
-            // Bumped to Error: a query-shape failure here would leak toast notifications across
-            // every close — needs to be visible. Per-recipient archive failures stay Warning.
+            // Error, not Warning: a failed load here leaves toast notifications standing after
+            // every close it hits. Per-recipient archive failures stay Warning.
             logger.LogError(ex,
                 "Failed to load InApp destinations for excursion {ExcursionId}; skipping auto-archive",
                 excursionId);
@@ -175,7 +178,7 @@ internal sealed class ExcursionResolutionHandler(
                     NotificationArchiveReason.ConditionMet,
                     ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (Exception ex) when (ProviderFailure.Is(ex))
             {
                 logger.LogWarning(ex,
                     "Failed to archive InApp notification for user {UserId}, excursion {ExcursionId}",

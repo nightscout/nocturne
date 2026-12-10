@@ -32,7 +32,7 @@ public class HistoryPagedIndexTests
             .Concat(LastModifiedReadTables)
             .ToList();
 
-        paged.Should().HaveCount(21, "an empty set would let the equality below pass vacuously");
+        paged.Should().HaveCount(22, "an empty set would let the equality below pass vacuously");
 
         var indexed = Model().GetEntityTypes()
             .Where(e => e.GetIndexes().Any(IsHistoryIndex))
@@ -44,7 +44,7 @@ public class HistoryPagedIndexTests
     }
 
     /// <summary>
-    /// The projection's state-span tables page <c>state_spans</c> on <c>updated_at</c> within one
+    /// The projection's state-span tables page <c>state_spans</c> on <c>sys_updated_at</c> within one
     /// category, so their index leads with the category after the tenant.
     /// </summary>
     [Fact]
@@ -55,17 +55,17 @@ public class HistoryPagedIndexTests
         var indexes = Model().FindEntityType(typeof(StateSpanEntity))!.GetIndexes();
 
         indexes.Should().ContainSingle(index =>
-            index.GetDatabaseName() == "ix_state_spans_tenant_category_updated_at"
+            index.GetDatabaseName() == "ix_state_spans_tenant_category_sys_updated_at"
             && index.Properties.Select(p => p.Name).SequenceEqual(new[]
             {
                 nameof(StateSpanEntity.TenantId),
                 nameof(StateSpanEntity.Category),
-                nameof(StateSpanEntity.UpdatedAt),
+                nameof(StateSpanEntity.SysUpdatedAt),
                 nameof(StateSpanEntity.Id),
             })
             && !index.IsUnique
             && (index.IsDescending == null || !index.IsDescending.Contains(true))
-            && index.GetFilter() == "deleted_at IS NULL");
+            && index.GetFilter() == null);
     }
 
     /// <summary>The tables the devicestatus anchor pages for v3 history.</summary>
@@ -92,10 +92,10 @@ public class HistoryPagedIndexTests
     ];
 
     /// <summary>
-    /// Read by no history endpoint, but the treatments last-modified read takes the newest
-    /// <c>sys_updated_at</c> of each.
+    /// Paged by no history endpoint on this index, but the treatments last-modified read takes the
+    /// newest <c>sys_updated_at</c> of each.
     /// </summary>
-    private static readonly Type[] LastModifiedReadTables = [typeof(BasalInjectionEntity)];
+    private static readonly Type[] LastModifiedReadTables = [typeof(BasalInjectionEntity), typeof(StateSpanEntity)];
 
     private static bool IsHistoryIndex(IIndex index) =>
         index.GetDatabaseName() == $"ix_{index.DeclaringEntityType.GetTableName()}_tenant_history"

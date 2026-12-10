@@ -13,9 +13,9 @@ using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.AidDetection;
 using Nocturne.API.Services.Alerts;
-using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.BolusWizard;
@@ -25,18 +25,17 @@ using Nocturne.API.Services.SetupHub.Items;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Content;
-using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Translations;
 using Nocturne.API.Services.Timezones;
 using Nocturne.API.Services.ChartData;
 using Nocturne.API.Services.ChartData.Stages;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Connectors;
+using Nocturne.API.Services.Connectors.Tandem;
 using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.API.Services.Docs;
-using Nocturne.API.Services.Effects;
 using Nocturne.API.Services.Entries;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Sleep;
@@ -44,33 +43,34 @@ using Nocturne.API.Services.Health;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Jobs;
+using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.NotificationActionHandlers;
 using Nocturne.API.Services.Notifications;
+using Nocturne.API.Services.Notifications.External;
 using Nocturne.API.Services.NotificationTemplates;
 using Nocturne.API.Services.Platform;
+using Nocturne.API.Services.Telemetry;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
-using Nocturne.Core.Contracts;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Connectors.Nightscout;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.CoachMarks;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Contracts.Timezones;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
@@ -85,15 +85,9 @@ using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
-using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Outbound;
-using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Abstractions;
-using Nocturne.Infrastructure.Data.Repositories;
-using Nocturne.Infrastructure.Data.Repositories.V4;
-using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Shared.Services;
 using JwtOptions = Nocturne.Core.Models.Configuration.JwtOptions;
 using OidcOptions = Nocturne.Core.Models.Configuration.OidcOptions;
@@ -121,6 +115,18 @@ public static class ServiceRegistrationExtensions
     /// inline so the action's attribute and the registration read the same value.
     /// </summary>
     public const string ConnectorVerifyRateLimitPolicy = "connector-verify";
+
+    /// <summary>
+    /// Rate-limiting policy for the page-view beacon, named here so the action's attribute and the
+    /// registration read the same value.
+    /// </summary>
+    public const string PageViewRateLimitPolicy = "page-view";
+
+    /// <summary>
+    /// Rate-limiting policy for the public year-in-review endpoints, named here so the controller's attribute and
+    /// the registration read the same value.
+    /// </summary>
+    public const string WrappedPublicRateLimitPolicy = "wrapped-public";
 
     /// <summary>
     /// The rate-limiting policies partitioned on the calling client, with the ceiling and window
@@ -192,6 +198,9 @@ public static class ServiceRegistrationExtensions
         // real ceiling is DemoSessionLimits.MaxLiveSessions, enforced on the subject id.
         ("demo-session", 10, TimeSpan.FromMinutes(5)),
         ("support-issues", 5, TimeSpan.FromHours(1)),
+        // The public year-in-review pages and images, which anyone with a link fetches, crawlers included. A miss
+        // is not cached, so this bounds the route lookups an address can cost; 80 bits of token make a sweep useless.
+        (WrappedPublicRateLimitPolicy, 300, TimeSpan.FromMinutes(1)),
         // Each contribution opens an upstream PR, directly or through the relay, so the ceiling
         // bounds how much of that a caller can spend. The page is server-rendered, so the address
         // only distinguishes contributors when it comes off the signed header. One bucket for
@@ -208,6 +217,10 @@ public static class ServiceRegistrationExtensions
         // ScalarAuthProvider.MaxRedirectUris entries, and both the tenant resolution and the
         // client id are cached, so a flood mostly costs the page render.
         (DocsRateLimitPolicy, 30, TimeSpan.FromMinutes(1)),
+        // The page-view beacon: one permit per page a person opens. A household or clinic behind
+        // one NAT shares the bucket, so the ceiling is far above one person clicking through the
+        // app; what it bounds is a script inflating the counts.
+        (PageViewRateLimitPolicy, 120, TimeSpan.FromMinutes(1)),
     ];
 
     /// <summary>
@@ -218,16 +231,33 @@ public static class ServiceRegistrationExtensions
     public const string StatisticsComputeRateLimitPolicy = "statistics-compute";
 
     /// <summary>
-    /// Partition key for <see cref="StatisticsComputeRateLimitPolicy"/>: the request host, lowered.
+    /// Partition key for a policy that bounds one tenant's work across all of its viewers: the request host, lowered.
     /// </summary>
     /// <remarks>
     /// A host is case-insensitive and tenant resolution lower-cases the subdomain it reads, so a
-    /// caller sending the same host in another casing reaches the same tenant. Keying on the raw
-    /// string would hand them a fresh window per variant, and the caller this policy bounds — an
-    /// anonymous share-link holder — writes the header themselves.
+    /// caller sending the same host in another casing reaches the same tenant. The caller writes the
+    /// host header, so keying on the raw string would give them a fresh partition for each casing.
     /// </remarks>
-    internal static string StatisticsComputePartitionKey(HttpContext context) =>
+    internal static string TenantHostPartitionKey(HttpContext context) =>
         context.Request.Host.Host.ToLowerInvariant();
+
+    /// <summary>
+    /// Rate-limiting policy for running a custom report: at most <see cref="CustomReportRunConcurrency"/> runs at once per
+    /// tenant host, with up to <see cref="CustomReportRunQueue"/> more waiting. A run holds up to
+    /// <see cref="Reports.Datasets.ReportRunCache.MaxHeldReadings"/> glucose points until it ends, so what this bounds is the memory the
+    /// runs of one tenant hold together.
+    /// </summary>
+    public const string CustomReportRunRateLimitPolicy = "custom-report-run";
+
+    /// <summary>The runs of one tenant host that may be in flight at once (<see cref="CustomReportRunRateLimitPolicy"/>).</summary>
+    internal const int CustomReportRunConcurrency = 2;
+
+    /// <summary>
+    /// The runs of one tenant host that may wait for a place (<see cref="CustomReportRunRateLimitPolicy"/>). One workspace
+    /// previews every block at once, up to <see cref="Reports.ReportSpec.MaxPanels"/> of them, and a second workspace or a
+    /// quick change of range adds as many again. A queued run has read nothing yet, so it holds only its request.
+    /// </summary>
+    internal const int CustomReportRunQueue = 2 * Reports.ReportSpec.MaxPanels;
 
     /// <summary>
     /// Rate-limiting policy for the anonymous alert reads and receipts of a no-account viewer: a
@@ -259,9 +289,45 @@ public static class ServiceRegistrationExtensions
 
         var who = !string.IsNullOrEmpty(credential)
             ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(credential)))
-            : context.Request.RouteValues["id"]?.ToString() ?? AnonymousDraftPartition;
+            : RouteId(context) ?? AnonymousDraftPartition;
         return $"{host}|{who}";
     }
+
+    /// <summary>
+    /// The route's id in one spelling: a <c>{id:guid}</c> route takes every format
+    /// <see cref="Guid.TryParse(string?, out Guid)"/> reads, in either case, so the raw value would
+    /// give one clock a fresh bucket per spelling.
+    /// </summary>
+    private static string? RouteId(HttpContext context) =>
+        context.Request.RouteValues["id"]?.ToString() is { } raw
+            ? Guid.TryParse(raw, out var id) ? id.ToString("N") : raw
+            : null;
+
+    /// <summary>
+    /// Rate-limiting policy for the values and chart a public clock face serves by its id, which
+    /// compute insulin on board, a forecast and time in range on each call.
+    /// </summary>
+    public const string ClockFaceDataRateLimitPolicy = "clock-face-data";
+
+    /// <summary>
+    /// Partition key for <see cref="ClockFaceDataRateLimitPolicy"/>: the request host, lowered, and the
+    /// clock face in the route, so every screen showing one face shares its bucket.
+    /// </summary>
+    internal static string ClockFaceDataPartitionKey(HttpContext context) =>
+        $"{context.Request.Host.Host.ToLowerInvariant()}|{RouteId(context)}";
+
+    /// <summary>
+    /// Rate-limiting policy for the acknowledge and snooze presses on a public clock face, which
+    /// change an alarm for everyone.
+    /// </summary>
+    public const string ClockAlertActionsRateLimitPolicy = "clock-alert-actions";
+
+    /// <summary>
+    /// Partition key for <see cref="ClockAlertActionsRateLimitPolicy"/>: the request host, lowered, and
+    /// the clock face in the route, so every screen showing one face shares its bucket.
+    /// </summary>
+    internal static string ClockAlertActionsPartitionKey(HttpContext context) =>
+        ClockFaceDataPartitionKey(context);
 
     /// <summary>
     /// Rate-limiting policy for the per-session translation draft store.
@@ -319,9 +385,12 @@ public static class ServiceRegistrationExtensions
     {
         var keys = new Dictionary<string, Func<HttpContext, string>>
         {
-            [StatisticsComputeRateLimitPolicy] = StatisticsComputePartitionKey,
+            [StatisticsComputeRateLimitPolicy] = TenantHostPartitionKey,
+            [CustomReportRunRateLimitPolicy] = TenantHostPartitionKey,
             [TranslationDraftsRateLimitPolicy] = TranslationDraftPartitionKey,
             [NoAccountAlertsRateLimitPolicy] = NoAccountAlertsPartitionKey,
+            [ClockFaceDataRateLimitPolicy] = ClockFaceDataPartitionKey,
+            [ClockAlertActionsRateLimitPolicy] = ClockAlertActionsPartitionKey,
         };
         foreach (var (policy, _, _) in ClientAddressPolicies)
             keys[policy] = clientRateLimitKey.Resolve;
@@ -378,10 +447,21 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<IXmlDocumentationService, XmlDocumentationService>();
         services.AddScoped<IDocumentProcessingService, DocumentProcessingService>();
 
+        services.AddScoped<ILegacySocketCollection, TreatmentSocketCollection>();
+        services.AddScoped<ILegacySocketCollection, EntrySocketCollection>();
+        services.AddScoped<ILegacySocketCollection, DeviceStatusSocketCollection>();
+        services.AddScoped<ILegacySocketCollection, ProfileSocketCollection>();
+        services.AddScoped<ILegacySocketCollection, FoodSocketCollection>();
+        services.AddScoped<ILegacySocketCollection, ActivitySocketCollection>();
+        services.AddScoped<LegacySocketWriteService>();
+
         services.AddScoped<IBraceExpansionService, BraceExpansionService>();
         services.AddScoped<ITimeQueryService, TimeQueryService>();
 
         services.Configure<DbSizeOptions>(configuration.GetSection(DbSizeOptions.SectionName));
+        services.Configure<PageCountsOptions>(configuration.GetSection(PageCountsOptions.SectionName));
+        services.AddSingleton<PageViewCounter>();
+        services.AddHostedService<PageViewCountFlusher>();
         services.AddScoped<IStoreSizeReader, StoreSizeReader>();
         services.AddScoped<IDDataService, DDataService>();
         services.AddScoped<IPropertiesService, PropertiesService>();
@@ -408,6 +488,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ICobCalculator, CobCalculator>();
         services.AddScoped<IAr2Service, Ar2Service>();
         services.AddScoped<IBolusWizardService, BolusWizardService>();
+        services.AddScoped<IBolusWizardPreviewReader, BolusWizardPreviewReader>();
 
         services.AddScoped<IAuthorizationService, AuthorizationService>();
         services.AddScoped<IHubTokenAuthorizer, HubTokenAuthorizer>();
@@ -415,6 +496,7 @@ public static class ServiceRegistrationExtensions
 
         services.AddScoped<IStatisticsService, StatisticsService>();
         services.AddScoped<ISensorIntegrityService, SensorIntegrityService>();
+        services.AddScoped<IErroneousReadingsService, ErroneousReadingsService>();
 
         // Analytics
         services.Configure<AnalyticsConfiguration>(
@@ -434,6 +516,10 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<IContentContributionService, GitHubContentService>();
 
         services.AddSingleton<IOwnerNoticeLedger, OwnerNoticeLedger>();
+
+        // Notices from the operator and connected apps for members' notification trays
+        services.AddSingleton<IExternalNotificationLedger, ExternalNotificationLedger>();
+        services.AddScoped<IExternalNotificationService, ExternalNotificationService>();
 
         // Release check: notices to tenant owners about new and newly installed releases
         services.Configure<ReleaseCheckOptions>(configuration.GetSection(ReleaseCheckOptions.SectionName));
@@ -502,6 +588,23 @@ public static class ServiceRegistrationExtensions
                     )
             );
 
+            // A run that finds the tenant already running its limit waits its turn, oldest first, and
+            // one past the queue is refused. A queued run has read nothing, so it holds only its
+            // request; the memory a run holds is what the limit bounds.
+            options.AddPolicy(
+                CustomReportRunRateLimitPolicy,
+                context =>
+                    RateLimitPartition.GetConcurrencyLimiter(
+                        partitionKey: partitionKeys[CustomReportRunRateLimitPolicy](context),
+                        factory: _ => new ConcurrencyLimiterOptions
+                        {
+                            PermitLimit = CustomReportRunConcurrency,
+                            QueueLimit = CustomReportRunQueue,
+                            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        }
+                    )
+            );
+
             // Translation drafts: 60 per session per minute, sliding. Autosave
             // batches every 800ms while typing, so the ceiling has to clear
             // normal editing while still bounding the per-call database work an
@@ -539,6 +642,38 @@ public static class ServiceRegistrationExtensions
                     )
             );
 
+            // A clock reads its values every minute and its chart every five from each screen it is
+            // open on, so a face on a few dozen screens fits; the editor's preview is not limited here.
+            options.AddPolicy(
+                ClockFaceDataRateLimitPolicy,
+                context =>
+                    RateLimitPartition.GetFixedWindowLimiter(
+                        partitionKey: partitionKeys[ClockFaceDataRateLimitPolicy](context),
+                        factory: _ => new FixedWindowRateLimiterOptions
+                        {
+                            PermitLimit = 120,
+                            Window = TimeSpan.FromMinutes(1),
+                            QueueLimit = 0,
+                        }
+                    )
+            );
+
+            // A press is a person at the screen holding a button, so a face gets a few presses for each
+            // alarm, not the polling budget of NoAccountAlertsRateLimitPolicy.
+            options.AddPolicy(
+                ClockAlertActionsRateLimitPolicy,
+                context =>
+                    RateLimitPartition.GetFixedWindowLimiter(
+                        partitionKey: partitionKeys[ClockAlertActionsRateLimitPolicy](context),
+                        factory: _ => new FixedWindowRateLimiterOptions
+                        {
+                            PermitLimit = 30,
+                            Window = TimeSpan.FromMinutes(1),
+                            QueueLimit = 0,
+                        }
+                    )
+            );
+
             options.OnRejected = (context, ct) => new ValueTask(RateLimitRejection.WriteAsync(
                 context.HttpContext,
                 context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter) ? retryAfter : null,
@@ -547,6 +682,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<DelegatedConnectorSyncLimiter>();
         services.AddSingleton<GuestActivationLimiter>();
         services.AddSingleton<TeamCreationLimiter>();
+        services.AddSingleton<WrappedLinkCreateLimiter>();
         services.AddSingleton<TeamRenameLimiter>();
 
         return services;
@@ -590,6 +726,7 @@ public static class ServiceRegistrationExtensions
         services.AddOperatorWebhookClient(OperatorWebhook.AccountLinkClient);
         services.AddOperatorWebhookClient(OperatorWebhook.SlugValidationClient);
         services.AddOperatorWebhookClient(OperatorWebhook.UsernameValidationClient);
+        services.AddOperatorWebhookClient(OperatorWebhook.ReferralLinkClient);
         services.AddScoped<IRefreshTokenService, RefreshTokenService>();
         services.AddScoped<CallerSessionLiveness>();
         services.AddSingleton<IRotationSuccessorCache, RotationSuccessorCache>();
@@ -691,6 +828,9 @@ public static class ServiceRegistrationExtensions
             .Validate(
                 config => OperatorConfiguration.IsUnsetOrAbsoluteHttpUrl(config.AccountLinkWebhookUrl),
                 "Operator:AccountLinkWebhookUrl must be an absolute http or https URL")
+            .Validate(
+                config => OperatorConfiguration.IsUnsetOrAbsoluteHttpUrl(config.ReferralLinkWebhookUrl),
+                "Operator:ReferralLinkWebhookUrl must be an absolute http or https URL")
             .ValidateOnStart();
 
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
@@ -707,6 +847,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IGlucoseStatusClassifier, GlucoseStatusClassifier>();
         services.AddScoped<IInstanceSetupState, InstanceSetupState>();
         services.AddScoped<DemoTenantService>();
+        services.AddScoped<IDemoPersonaReader>(sp => sp.GetRequiredService<DemoTenantService>());
         services.AddScoped<ScalarAuthProvider>();
 
         // Shared by InstanceKeyHandler (authentication) and TenantSetupMiddleware
@@ -771,6 +912,7 @@ public static class ServiceRegistrationExtensions
 
         // Demo mode
         services.AddSingleton<IDemoModeService, DemoModeService>();
+        services.AddScoped<DemoReadScope>();
         services.AddSingleton<DemoUISettingsProxy>();
 
         services.AddSingleton<CacheFlights>();
@@ -800,7 +942,6 @@ public static class ServiceRegistrationExtensions
                 sinks,
                 sp.GetService<ILogger<CompositeDataEventSink<Treatment>>>());
         });
-        services.AddScoped<IWriteSideEffects, WriteSideEffectsService>();
         services.AddScoped<IEntryService, EntryService>();
         services.AddScoped<IEntryStore, EntryReadService>();
         services.AddScoped<IEntryCache, EntryCacheAdapter>();
@@ -819,6 +960,8 @@ public static class ServiceRegistrationExtensions
                 sp.GetService<ILogger<CompositeDataEventSink<Entry>>>());
         });
         services.AddScoped<IStateSpanService, StateSpanService>();
+        services.AddScoped<IDataExclusionService, DataExclusionService>();
+        services.AddScoped<DataExclusionCacheInvalidation>();
         services.AddScoped<ISleepService, SleepService>();
         services.AddScoped<ISleepReportService, SleepReportService>();
         services.AddScoped<IDeviceStatusService, DeviceStatusService>();
@@ -864,16 +1007,7 @@ public static class ServiceRegistrationExtensions
         });
 
         // Food services
-        services.AddScoped<IFoodService, FoodService>();
-        services.AddScoped<IDataEventSink<Food>>(sp =>
-        {
-            var sinks = new List<IDataEventSink<Food>>();
-            var writeBack = sp.GetService<NightscoutFoodWriteBackSink>();
-            if (writeBack is not null) sinks.Add(writeBack);
-            return new CompositeDataEventSink<Food>(
-                sinks,
-                sp.GetService<ILogger<CompositeDataEventSink<Food>>>());
-        });
+        services.AddFoodServices();
         services.AddScoped<IConnectorFoodEntryService, ConnectorFoodEntryService>();
         services.AddScoped<ITreatmentFoodService, TreatmentFoodService>();
         services.AddScoped<IUserFoodFavoriteService, UserFoodFavoriteService>();
@@ -901,6 +1035,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISensorSessionInferenceService, SensorSessionInferenceService>();
         services.AddSingleton<ISensorSessionInferenceRunner, SensorSessionInferenceRunner>();
         services.AddScheduledJob<SensorSessionInferenceJob>();
+        services.AddScheduledJob<SensorSessionCleanupJob>();
 
         // Device resolution
         services.AddScoped<IDeviceService, DeviceService>();
@@ -916,6 +1051,7 @@ public static class ServiceRegistrationExtensions
 
         // Setup hub
         services.AddScoped<ISetupHubService, SetupHubService>();
+        services.AddScoped<ITherapySettingGapReader, TherapySettingGapReader>();
         services.AddScoped<ISetupHubItem, ConnectDataItem>();
         services.AddScoped<ISetupHubItem, DevicesItem>();
         services.AddScoped<DeviceSetupService>();
@@ -935,6 +1071,7 @@ public static class ServiceRegistrationExtensions
             MyFitnessPalMatchingSettingsService
         >();
         services.AddScoped<IClockFaceService, ClockFaceService>();
+        services.AddScoped<ClockFaceDataService>();
         services.AddScoped<IWidgetSummaryService, WidgetSummaryService>();
         // Basal series builder (used by chart data pipeline and reports endpoint)
         services.AddScoped<IBasalSeriesBuilder, BasalSeriesBuilder>();
@@ -958,9 +1095,37 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IActogramReportService, ActogramReportService>();
         services.AddScoped<IShareClockReader, ShareClockReader>();
         services.AddScoped<TenantClockResolver>();
+        services.AddScoped<ExerciseTimeReader>();
         services.AddScoped<ILoopAnalysisService, LoopAnalysisService>();
+        services.AddScoped<IExerciseAdjustmentService, ExerciseAdjustmentService>();
         services.AddScoped<IDataOverviewService, DataOverviewService>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.WrappedCalendar>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.WrappedDataReader>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.IWrappedService, Nocturne.API.Services.Wrapped.WrappedService>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.IWrappedLinkService, Nocturne.API.Services.Wrapped.WrappedLinkService>();
+        services.AddScoped<Nocturne.API.Services.Wrapped.WrappedPublicReader>();
+        services.AddSingleton<Nocturne.Core.Contracts.Platform.IReferralLinkSource, Nocturne.API.Services.Platform.OperatorWebhookReferralLinkSource>();
+        services.AddScheduledJob<Nocturne.API.Services.Wrapped.WrappedLinkPurgeJob>();
 
+        return services;
+    }
+
+    /// <summary>
+    /// The food catalog's <see cref="IFoodService"/> and the event sink it announces through, which
+    /// writes back to Nightscout when a write-back sink is registered.
+    /// </summary>
+    public static IServiceCollection AddFoodServices(this IServiceCollection services)
+    {
+        services.AddScoped<IFoodService, FoodService>();
+        services.AddScoped<IDataEventSink<Food>>(sp =>
+        {
+            var sinks = new List<IDataEventSink<Food>>();
+            var writeBack = sp.GetService<NightscoutFoodWriteBackSink>();
+            if (writeBack is not null) sinks.Add(writeBack);
+            return new CompositeDataEventSink<Food>(
+                sinks,
+                sp.GetService<ILogger<CompositeDataEventSink<Food>>>());
+        });
         return services;
     }
 
@@ -980,8 +1145,11 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<IAidDetectionStrategy, NoAidStrategy>();
         services.AddScoped<IAidMetricsService, AidMetricsService>();
         services.AddScoped<AidSystemMetricsReader>();
+        services.AddScoped<TreatmentRecordsReader>();
         services.AddScoped<InsulinDeliveryReader>();
         services.AddScoped<RangeAnalyticsReader>();
+        services.AddScoped<ReviewFiguresReader>();
+        services.AddScoped<PunchCardReader>();
 
         // V4 Decomposers
         services.AddScoped<IEntryDecomposer, EntryDecomposer>();
@@ -991,9 +1159,15 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<ProfileVersionsMovedJob>();
         services.AddScoped<ITreatmentDecomposer, TreatmentDecomposer>();
         services.AddScheduledJob<RetireInvalidTreatmentsJob>();
+        services.AddScheduledJob<RepairBatchCorrelationIdsJob>();
+        services.AddScheduledJob<AapsIcfgInsulinRepairJob>();
         services.AddScoped<IDeviceStatusDecomposer, DeviceStatusDecomposer>();
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
+        services.AddScheduledJob<RefoldCutShortPumpModeSpansJob>();
+        services.AddScheduledJob<RefoldOverlappingPumpSuspensionsJob>();
+        services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
+        services.AddScheduledJob<RestoreCutTreatmentOverridesJob>();
         services.AddScoped<IActivityDecomposer, ActivityDecomposer>();
         services.AddScoped<IProfileDecomposer, ProfileDecomposer>();
         services.AddScoped<IRawMmolProfileDetector, RawMmolProfileDetector>();
@@ -1036,6 +1210,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISyncProgressReporter, SignalRSyncProgressReporter>();
 
         services.AddScoped<IRecordChangeSubscriber, SignalRRecordChangeSubscriber>();
+        services.AddScoped<IRecordChangeSubscriber, LegacyStorageRecordChangeSubscriber>();
         services.AddScoped<IGlucoseReadingBroadcaster, HomeAssistantGlucoseBroadcaster>();
 
         // Push notifications
@@ -1095,19 +1270,22 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ICompressionLowDetectionService, CompressionLowDetection>();
         services.AddScheduledJob<CompressionLowDetectionJob>();
 
-        // Webhook infrastructure (reused by new alert engine)
+        services.Configure<WebhookDeliveryOptions>(
+            configuration.GetSection(WebhookDeliveryOptions.SectionName));
         services.AddScoped<WebhookRequestSender>();
 
-        // Webhook targets are supplied by whoever is signed in. Nothing re-checks a hop here, so
+        //  Webhook targets are supplied by whoever is signed in. Nothing re-checks a hop here, so
         // redirects are off outright rather than followed by a guard — a target answering 307 with
         // http://169.254.169.254/ or an internal service name would otherwise be fetched from
         // inside the deployment network.
+        // This holds for both NotLinkLocal and PubliclyRoutable policies
         services.AddAlertDeliveryClient(WebhookRequestSender.HttpClientName)
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            .ConfigurePrimaryHttpMessageHandler(sp => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
-                ConnectCallback =
-                    new PinnedConnector(OutboundAddressPolicy.PubliclyRoutable).ConnectAsync,
+                ConnectCallback = new PinnedConnector(
+                    sp.GetRequiredService<IOptions<WebhookDeliveryOptions>>().Value.AddressPolicy)
+                    .ConnectAsync,
             });
 
         // The excursion tracker's per-rule serialisation gate is a singleton: the sweep and the
@@ -1135,7 +1313,11 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IAlertDeliveryService, AlertDeliveryService>();
         services.AddScoped<IAlertAcknowledgementService, AlertAcknowledgementService>();
         services.AddScoped<AlertReceiptService>();
+        services.AddScoped<IClockAlertActions, ClockAlertActions>();
         services.AddScoped<IAlertSnoozeService, AlertSnoozeService>();
+        services.AddScoped<AlertRenotifier>();
+        services.AddScoped<IAlertSupersessionCheck, AlertSupersessionCheck>();
+        services.AddScoped<IAlertRepeatCheck, AlertRepeatCheck>();
         services.AddScoped<IExcursionResolutionHandler, ExcursionResolutionHandler>();
         services.AddScoped<IExcursionOpenedHandler, ExcursionOpenedHandler>();
         services.AddScoped<IEngineAlarmRelay, EngineAlarmRelay>();
@@ -1147,6 +1329,7 @@ public static class ServiceRegistrationExtensions
         // the static native engine, so a singleton. Backfilled once per tenant.
         services.AddSingleton<IRuleScopeClassifier, RuleScopeClassifier>();
         services.AddScheduledJob<RuleScopeClassBackfillJob>();
+        services.AddScheduledJob<AlarmReraiseMoveJob>();
         services.AddSingleton<IAlertRuleConditionValidator, AlertRuleConditionValidator>();
         services.AddHostedService<AlertRuleConditionAuditService>();
 
@@ -1214,13 +1397,21 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IConnectionService, ConnectionService>();
         services.AddSingleton<ISecretEncryptionService, SecretEncryptionService>();
         services.AddScoped<IConnectorConfigurationService, ConnectorConfigurationService>();
+        services.AddScoped<IConnectorConfigurationGuard>(sp =>
+            (ConnectorConfigurationService)sp.GetRequiredService<IConnectorConfigurationService>());
+        services.AddConnectorConfigurationView();
+        services.AddScheduledJob<ConnectorAddressBackfillJob>();
         services.AddScoped<IConnectorStateStore, ConnectorStateStore>();
         services.AddScoped<PlatformSettingsService>();
         services.AddScoped<IConnectorSyncService, ConnectorSyncService>();
         services.AddScoped<IConnectorCursorResetService, ConnectorCursorResetService>();
+        services.AddScoped<MutationAuditHorizon>();
+        services.AddScoped<TandemRedate>();
+        services.AddScoped<TandemSnapshotDedupe>();
         // One process-wide gate shared by every connector caller, so a manual sync and the
         // scheduled poller agree on which (tenant, connector) keys are in flight.
         services.TryAddSingleton<TenantRunGuard>();
+        services.TryAddSingleton<ConnectorResponseCaptureStore>();
         // Singleton: holds the in-memory job registry so a reset started by one request can be
         // polled by later requests. Creates its own DI scopes for the scoped reset engine.
         services.AddSingleton<IConnectorCursorResetJobService, ConnectorCursorResetJobService>();
@@ -1276,6 +1467,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<Nocturne.API.Services.Alerts.Engines.AlertEngineErrors>();
         services.AddSingleton<Nocturne.API.Services.Alerts.Engines.ConditionVersionLog>();
         services.AddSingleton<Nocturne.API.Services.Alerts.Engines.NotTrueRecordingFloor>();
+        services.AddSingleton<ExcursionLifecycle>();
         services.ConfigureOpenTelemetryMeterProvider(metrics =>
             metrics.AddMeter(Nocturne.API.Services.Alerts.Engines.AlertEngineErrors.MeterName));
         services.AddHealthChecks()

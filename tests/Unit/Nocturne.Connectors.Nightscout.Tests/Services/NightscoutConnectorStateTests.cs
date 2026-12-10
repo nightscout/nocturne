@@ -9,7 +9,7 @@ using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
-using Nocturne.Tests.Shared.Mocks;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Connectors.Nightscout.Tests.Services;
 
@@ -56,7 +56,7 @@ public class NightscoutConnectorStateTests
             Mock.Of<IRetryDelayStrategy>(),
             registration.Object,
             new NightscoutLookups(),
-            MockTenantAccessor.Create().Object,
+            SettableTenantAccessor.Resolved(),
             publisher,
             new FakeTimeProvider(Now));
     }
@@ -126,6 +126,39 @@ public class NightscoutConnectorStateTests
             .Should().BeEquivalentTo(treatmentsBefore);
         state.Resume.Should().NotContainKey("Glucose.Through", "the reset run crawled glucose");
         store.Offered.Keys.Should().ContainSingle("the run fetched glucose alone");
+    }
+
+    /// <summary>
+    /// After a first run, an uploader whose clock ran ahead sends an entry and a treatment dated 40
+    /// days out. The catch-up fetch has no upper bound, so both are published, but both families'
+    /// reach marks stay on the newest record dated before now, and the next run starts below now
+    /// instead of 40 days ahead.
+    /// </summary>
+    [Fact]
+    public async Task Records_dated_ahead_leave_the_glucose_and_treatment_reach_marks_below_now()
+    {
+        var store = new StoringConnectorPublisher();
+        var state = (InMemoryConnectorStateStore)store.State;
+        (await Service(Source(), store).SyncDataAsync(Config(), CancellationToken.None)).Success.Should().BeTrue();
+
+        var entriesBefore = store.Offered[nameof(Entry)];
+        var ahead = Now.AddDays(40);
+        var entries = Entries.TrimEnd().TrimEnd(']') + $$"""
+            ,{"_id":"e3","type":"sgv","sgv":130,"date":{{ahead.ToUnixTimeMilliseconds()}},"dateString":"{{ahead.UtcDateTime:o}}"}]
+            """;
+        var treatments = Treatments.TrimEnd().TrimEnd(']') + $$"""
+            ,{"_id":"t3","syncIdentifier":"loop-t3","enteredBy":"Loop","eventType":"Carb Correction","carbs":10,"created_at":"{{ahead.UtcDateTime:o}}"}]
+            """;
+        var aheadSource = new FakeHttpHandler(_ => FakeHttpHandler.Json("[]"))
+            .On("/api/v1/treatments.json", _ => FakeHttpHandler.Json(treatments))
+            .On("/api/v1/entries.json", _ => FakeHttpHandler.Json(entries));
+
+        (await Service(aheadSource, store).SyncDataAsync(Config(), CancellationToken.None)).Success.Should().BeTrue();
+
+        (store.Offered[nameof(Entry)] - entriesBefore).Should().Be(3, "the entry dated ahead is published with the two before it");
+        store.Stored.Keys.Should().Contain((nameof(Treatment), "loop-t3"));
+        state.Resume["Glucose.Through"].Should().Be(Now.UtcDateTime.AddMinutes(-5));
+        state.Resume["Treatments.Through"].Should().Be(Now.UtcDateTime.AddMinutes(-30));
     }
 
     [Fact]

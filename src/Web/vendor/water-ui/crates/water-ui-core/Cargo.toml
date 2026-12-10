@@ -1,0 +1,8 @@
+[package]
+name = "water-ui-core"
+version = "0.1.0"
+edition = "2024"
+description = "Watercolour graphics engine: domain model, CPU reference simulation, Kubelka-Munk optics and application use cases (std only)"
+publish = false
+
+[dependencies]

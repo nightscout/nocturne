@@ -6,6 +6,33 @@ namespace Nocturne.API.Tests.Services.ChartData;
 
 public class DashboardChartDataAssemblerTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void Assemble_SaysWhyAnIobIsUnknown_OnlyWhenAnIobPointIsNull(bool anIobIsUnknown, bool expected)
+    {
+        var context = new ChartDataContext
+        {
+            IobSeries =
+            [
+                new TimeSeriesPoint { Timestamp = 1, Value = 0 },
+                new TimeSeriesPoint { Timestamp = 2, Value = anIobIsUnknown ? null : 1.2 },
+            ],
+        };
+
+        new DashboardChartDataAssembler().Assemble(context).NoInsulinActionTime.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Assemble_CarriesTheSettingsAnUnknownCobLacked()
+    {
+        IReadOnlyList<MissingTherapySetting> missing = [MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate];
+
+        new DashboardChartDataAssembler().Assemble(new ChartDataContext { CobMissingSettings = missing })
+            .CobMissingSettings.Should().Equal(missing);
+        new DashboardChartDataAssembler().Assemble(new ChartDataContext()).CobMissingSettings.Should().BeNull();
+    }
+
     [Fact]
     public void Assemble_MapsAllFieldsFromContext()
     {
@@ -95,6 +122,7 @@ public class DashboardChartDataAssemblerTests
         result.PumpModeSpans.Should().BeSameAs(context.PumpModeSpans);
         result.ProfileSpans.Should().BeSameAs(context.ProfileSpans);
         result.OverrideSpans.Should().BeSameAs(context.OverrideSpans);
+        result.TemporaryTargetSpans.Should().BeSameAs(context.TemporaryTargetSpans);
         result.ActivitySpans.Should().BeSameAs(context.ActivitySpans);
         result.TempBasalSpans.Should().BeSameAs(context.TempBasalSpans);
         result.BasalDeliverySpans.Should().BeSameAs(context.BasalDeliverySpans);

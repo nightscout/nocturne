@@ -1,7 +1,8 @@
-import { carbMarkerKey, hasId, type TransformedChartData } from '@nocturne/charts/core';
+import { carbMarkerKey, hasId, markGlucoseRuns, type TransformedChartData } from '@nocturne/charts/core';
+import { missingInEither } from './missing-therapy-setting.js';
 
-// Either half may have seen the pump last, or neither.
-const latestOf = (a: number | null, b: number | null): number | null =>
+// The greater of two values either half may lack.
+const highestOf = (a: number | null, b: number | null): number | null =>
 	a == null ? b : b == null ? a : Math.max(a, b);
 
 /**
@@ -75,6 +76,8 @@ export function mergeChartData(
 		);
 	};
 
+	const glucoseGapLimitMinutes = Math.max(initial.glucoseGapLimitMinutes, historical.glucoseGapLimitMinutes);
+
 	// Every field is listed explicitly rather than spreading `initial`. A spread
 	// satisfies the return type on its own, so a collection left out of the merge
 	// keeps only the initial window's rows instead of failing to compile.
@@ -83,7 +86,12 @@ export function mergeChartData(
 		iobSeries: mergeByTime(initial.iobSeries, historical.iobSeries, (p) => p.time),
 		cobSeries: mergeByTime(initial.cobSeries, historical.cobSeries, (p) => p.time),
 		basalSeries: mergeByTime(initial.basalSeries, historical.basalSeries, (p) => p.timestamp),
-		glucoseData: mergeByTime(initial.glucoseData, historical.glucoseData, (p) => p.time),
+		glucoseData: markGlucoseRuns(
+			mergeByTime(initial.glucoseData, historical.glucoseData, (p) => p.time),
+			glucoseGapLimitMinutes
+		),
+		glucoseGapLimitMinutes,
+		invalidGlucoseData: mergeByTime(initial.invalidGlucoseData, historical.invalidGlucoseData, (p) => p.time),
 
 		// Markers drop a repeat by id, or by time when they have no id
 		bolusMarkers: mergeByTime(initial.bolusMarkers, historical.bolusMarkers, (p) => p.time, (p) => p.treatmentId),
@@ -106,32 +114,35 @@ export function mergeChartData(
 		pumpModeSpans: mergeSpansById(initial.pumpModeSpans, historical.pumpModeSpans),
 		profileSpans: mergeSpansById(initial.profileSpans, historical.profileSpans),
 		overrideSpans: mergeSpansById(initial.overrideSpans, historical.overrideSpans),
+		temporaryTargetSpans: mergeSpansById(initial.temporaryTargetSpans, historical.temporaryTargetSpans),
 		activitySpans: mergeSpansById(initial.activitySpans, historical.activitySpans),
+		dataExclusionSpans: mergeSpansById(initial.dataExclusionSpans, historical.dataExclusionSpans),
 		tempBasalSpans: mergeSpansById(initial.tempBasalSpans, historical.tempBasalSpans),
 		basalDeliverySpans: mergeSpansById(
 			initial.basalDeliverySpans,
 			historical.basalDeliverySpans
 		),
-		lastPumpSyncMills: latestOf(initial.lastPumpSyncMills, historical.lastPumpSyncMills),
+		lastPumpSyncMills: highestOf(initial.lastPumpSyncMills, historical.lastPumpSyncMills),
 
 		// Thresholds are profile-derived and identical across both halves, except
 		// glucoseYMax, which the server sizes to the max SGV it was asked for — the
 		// streamed half can carry a higher excursion, and the chart's yDomain clips
 		// anything above it.
-		defaultBasalRate: initial.defaultBasalRate,
 		thresholds: {
 			...initial.thresholds,
-			glucoseYMax: Math.max(
+			glucoseYMax: highestOf(
 				initial.thresholds.glucoseYMax,
 				historical.thresholds.glucoseYMax
 			),
 		},
 
 		// Take the max values from either dataset
-		maxIob: Math.max(initial.maxIob ?? 0, historical.maxIob ?? 0),
-		minIob: Math.min(initial.minIob ?? 0, historical.minIob ?? 0),
-		maxCob: Math.max(initial.maxCob ?? 0, historical.maxCob ?? 0),
-		maxBasalRate: Math.max(initial.maxBasalRate ?? 0, historical.maxBasalRate ?? 0),
+		maxIob: Math.max(initial.maxIob, historical.maxIob),
+		minIob: Math.min(initial.minIob, historical.minIob),
+		maxCob: Math.max(initial.maxCob, historical.maxCob),
+		noInsulinActionTime: initial.noInsulinActionTime || historical.noInsulinActionTime,
+		cobMissingSettings: missingInEither(initial.cobMissingSettings, historical.cobMissingSettings),
+		maxBasalRate: Math.max(initial.maxBasalRate, historical.maxBasalRate),
 	};
 }
 
@@ -208,18 +219,26 @@ export function replaceWindow(
 			...[...fresh].sort((a, b) => a.startTime.getTime() - b.startTime.getTime()),
 		];
 	};
-	const peak = (floor: number, values: Iterable<number | undefined>) =>
+	const peak = (floor: number, values: Iterable<number | null | undefined>) =>
 		Math.max(floor, ...Array.from(values, (v) => v ?? 0));
-	const trough = (ceiling: number, values: Iterable<number | undefined>) =>
+	const trough = (ceiling: number, values: Iterable<number | null | undefined>) =>
 		Array.from(values, (v) => v ?? 0).reduce((low, v) => Math.min(low, v), ceiling);
 
-	const glucoseData = swap(current.glucoseData, recent.glucoseData, (p) => p.time);
-	// Mirrors the server's sizing: 20 over the highest reading, between 300 and 400.
-	const olderPeak = peak(0, glucoseData.map((p) => p.sgv));
-	const glucoseYMax = Math.max(
-		recent.thresholds.glucoseYMax,
-		Math.min(400, Math.max(280, olderPeak) + 20)
+	const glucoseGapLimitMinutes = Math.max(current.glucoseGapLimitMinutes, recent.glucoseGapLimitMinutes);
+	const glucoseData = markGlucoseRuns(
+		swap(current.glucoseData, recent.glucoseData, (p) => p.time),
+		glucoseGapLimitMinutes
 	);
+	const invalidGlucoseData = swap(current.invalidGlucoseData, recent.invalidGlucoseData, (p) => p.time);
+	// Mirrors the server's sizing: 20 over the highest reading, invalid ones included, between 300 and 400.
+	const olderPeak = peak(0, [...glucoseData, ...invalidGlucoseData].map((p) => p.sgv));
+	const glucoseYMax =
+		recent.thresholds.glucoseYMax === null
+			? null
+			: Math.max(
+					recent.thresholds.glucoseYMax,
+					Math.min(400, Math.max(280, olderPeak) + 20)
+				);
 	const iobSeries = swap(current.iobSeries, recent.iobSeries, (p) => p.time);
 	const cobSeries = swap(current.cobSeries, recent.cobSeries, (p) => p.time);
 	const basalSeries = swap(current.basalSeries, recent.basalSeries, (p) => p.timestamp);
@@ -229,6 +248,8 @@ export function replaceWindow(
 		cobSeries,
 		basalSeries,
 		glucoseData,
+		glucoseGapLimitMinutes,
+		invalidGlucoseData,
 		bolusMarkers: swap(current.bolusMarkers, recent.bolusMarkers, (p) => p.time, (p) => p.treatmentId),
 		carbMarkers: swapCarbMarkers(current.carbMarkers, recent.carbMarkers),
 		deviceEventMarkers: swap(
@@ -254,15 +275,20 @@ export function replaceWindow(
 		pumpModeSpans: swapSpans(current.pumpModeSpans, recent.pumpModeSpans),
 		profileSpans: swapSpans(current.profileSpans, recent.profileSpans),
 		overrideSpans: swapSpans(current.overrideSpans, recent.overrideSpans),
+		temporaryTargetSpans: swapSpans(current.temporaryTargetSpans, recent.temporaryTargetSpans),
 		activitySpans: swapSpans(current.activitySpans, recent.activitySpans),
+		dataExclusionSpans: swapSpans(current.dataExclusionSpans, recent.dataExclusionSpans),
 		tempBasalSpans: swapSpans(current.tempBasalSpans, recent.tempBasalSpans),
 		basalDeliverySpans: swapSpans(current.basalDeliverySpans, recent.basalDeliverySpans),
-		lastPumpSyncMills: latestOf(current.lastPumpSyncMills, recent.lastPumpSyncMills),
-		defaultBasalRate: current.defaultBasalRate,
+		lastPumpSyncMills: highestOf(current.lastPumpSyncMills, recent.lastPumpSyncMills),
 		thresholds: { ...current.thresholds, glucoseYMax },
-		maxIob: peak(recent.maxIob ?? 0, iobSeries.map((p) => p.value)),
-		minIob: trough(recent.minIob ?? 0, iobSeries.map((p) => p.value)),
-		maxCob: peak(recent.maxCob ?? 0, cobSeries.map((p) => p.value)),
-		maxBasalRate: peak(recent.maxBasalRate ?? 0, basalSeries.map((p) => p.rate ?? undefined)),
+		maxIob: peak(recent.maxIob, iobSeries.map((p) => p.value)),
+		minIob: trough(recent.minIob, iobSeries.map((p) => p.value)),
+		maxCob: peak(recent.maxCob, cobSeries.map((p) => p.value)),
+		noInsulinActionTime: iobSeries.some((p) => p.value === null),
+		cobMissingSettings: cobSeries.some((p) => p.value === null)
+			? missingInEither(recent.cobMissingSettings, current.cobMissingSettings)
+			: [],
+		maxBasalRate: peak(recent.maxBasalRate, basalSeries.map((p) => Math.max(p.rate ?? 0, p.scheduledRate ?? 0))),
 	};
 }

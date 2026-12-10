@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.ProfileActivations;
+using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -8,6 +9,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -16,6 +18,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
 
@@ -36,8 +39,9 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     private readonly IBodyWeightService _bodyWeightService;
     private readonly IStepCountService _stepCountService;
     private readonly IHeartRateService _heartRateService;
+    private readonly ISleepService _sleepService;
     private readonly ITenantOwnerResolver _tenantOwnerResolver;
-    private readonly IActivityDedupRepository _activityDedup;
+    private readonly IDecomposedActivityKeys _activityKeys;
     private readonly IProfileActivationRepository _profileActivations;
     private readonly ProfileActivationWriter _profileActivationWriter;
 
@@ -52,9 +56,10 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         IBodyWeightService bodyWeightService,
         IStepCountService stepCountService,
         IHeartRateService heartRateService,
+        ISleepService sleepService,
         ITenantOwnerResolver tenantOwnerResolver,
         ITenantAccessor tenantAccessor,
-        IActivityDedupRepository activityDedup,
+        IDecomposedActivityKeys activityKeys,
         IProfileActivationRepository profileActivations,
         ProfileActivationWriter profileActivationWriter,
         IAuditContext auditContext,
@@ -74,8 +79,9 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         _bodyWeightService = bodyWeightService ?? throw new ArgumentNullException(nameof(bodyWeightService));
         _stepCountService = stepCountService ?? throw new ArgumentNullException(nameof(stepCountService));
         _heartRateService = heartRateService ?? throw new ArgumentNullException(nameof(heartRateService));
+        _sleepService = sleepService ?? throw new ArgumentNullException(nameof(sleepService));
         _tenantOwnerResolver = tenantOwnerResolver ?? throw new ArgumentNullException(nameof(tenantOwnerResolver));
-        _activityDedup = activityDedup ?? throw new ArgumentNullException(nameof(activityDedup));
+        _activityKeys = activityKeys ?? throw new ArgumentNullException(nameof(activityKeys));
     }
 
     /// <summary>
@@ -119,8 +125,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             await _profileWriteService.CreateProfilesAsync(profileList, cancellationToken);
             return true;
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogPublishFailure(ex, profileList, source);
             return false;
@@ -138,8 +143,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             await _foodService.CreateFoodAsync(foodList, FoodWriteMode.Native, cancellationToken);
             return true;
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogPublishFailure(ex, foodList, source);
             return false;
@@ -160,8 +164,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 return await _connectorFoodEntryService.ImportAsync(subject, entryList, cancellationToken);
             }
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogPublishFailure(ex, entryList, source);
             return null;
@@ -184,8 +187,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                     subject, source, from, to, presentExternalEntryIds, cancellationToken);
             }
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             Logger.LogError(ex, "Failed to reconcile connector food entries for {Source}", source);
             return null;
@@ -196,12 +198,18 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         IEnumerable<Activity> activities,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-        => await WriteActivityAsync(activities, source, cancellationToken) is not null;
+        => await WriteActivityAsync(activities, source, origin, cancellationToken) is not null;
 
+    /// <summary>
+    /// Writes <paramref name="activities"/> as <paramref name="source"/>'s, each row carrying the
+    /// fingerprint of the activity it came from (<see cref="UpstreamFingerprintScope"/>), which
+    /// <see cref="PublishRecentActivityAsync"/> compares against.
+    /// </summary>
     /// <returns>How many activities were written, or null when the write failed.</returns>
     private async Task<int?> WriteActivityAsync(
         IEnumerable<Activity> activities,
         string source,
+        WriteOrigin origin,
         CancellationToken cancellationToken)
     {
         var activityList = activities.ToList();
@@ -212,11 +220,12 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             foreach (var activity in activityList)
                 activity.DataSource = source;
 
-            var written = await _activityService.CreateActivitiesAsync(activityList, cancellationToken);
+            using var scope = UpstreamFingerprintScope.Open(
+                FingerprintsOf(activityList, source, a => a.DataSource, ActivityDecomposer.UpstreamFingerprint));
+            var written = await _activityService.CreateActivitiesAsync(activityList, origin, cancellationToken);
             return written.Count();
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogPublishFailure(ex, activityList, source);
             return null;
@@ -224,16 +233,67 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     }
 
     /// <inheritdoc />
-    /// <remarks>Held ids are read as <see cref="IActivityDedupRepository"/> describes.</remarks>
-    public Task<int?> PublishRecentActivityAsync(
+    /// <remarks>Held ids and fingerprints are read as <see cref="IDecomposedActivityKeys"/> describes.</remarks>
+    public async Task<int?> PublishRecentActivityAsync(
         IEnumerable<Activity> activities,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-        => PublishUnheldAsync(
-            activities,
-            unheld => WriteActivityAsync(unheld, source, cancellationToken),
-            source,
-            ids => _activityDedup.GetHeldIdsAsync(ids, cancellationToken));
+    {
+        List<Activity> selected;
+        try
+        {
+            using (PushSystemAudit())
+                selected = await SelectForRepublishAsync(
+                    [.. activities.Where(a => a.Id is { Length: > 0 })], source, cancellationToken);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogError(ex, "Failed to compare recent activities with what is stored for {Source}", source);
+            return null;
+        }
+
+        if (selected.Count == 0)
+            return 0;
+
+        return await WriteActivityAsync(selected, source, origin, cancellationToken);
+    }
+
+    /// <summary>
+    /// The activities of <paramref name="activities"/> to write, by <see cref="ConnectorPublisherBase.SelectByFingerprintAsync{TRecord}"/>.
+    /// One nothing holds is written, unless it is a write-back copy returning under the
+    /// <see cref="ProcessableDocumentBase.UpstreamIdentifier"/> of a held record.
+    /// </summary>
+    private async Task<List<Activity>> SelectForRepublishAsync(
+        List<Activity> activities, string source, CancellationToken cancellationToken)
+    {
+        if (activities.Count == 0)
+            return [];
+
+        return await SelectByFingerprintAsync(
+            _activityKeys, source, activities, [], ActivityDecomposer.UpstreamFingerprint,
+            (activity, held) => activity.UpstreamIdentifier is not { Length: > 0 } identifier || !held.Contains(identifier),
+            alwaysWrite: null,
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, DateTime>> GetStoredActivityIdsAsync(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+        => _activityKeys.GetStoredFromSourceAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>Announced as the v1 delete announces its own (<see cref="IActivityService.AnnounceDeletedAsync"/>).</remarks>
+    public async Task<int> DeleteActivityAsync(
+        string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
+    {
+        IReadOnlySet<string> deleted;
+        using (PushSystemAudit())
+            deleted = await _activityKeys.DeleteFromSourceAsync(source, ids, cancellationToken);
+
+        if (deleted.Count > 0)
+            await _activityService.AnnounceDeletedAsync(deleted);
+        return deleted.Count;
+    }
 
     /// <remarks>
     /// A Profile span, as an instance before profile activations replays it, is published as the
@@ -270,8 +330,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             }
             return true;
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogPublishFailure(ex, spans, source);
             return false;
@@ -331,8 +390,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             await _systemEventRepository.BulkUpsertAsync(systemEventList, cancellationToken);
             return true;
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogPublishFailure(ex, systemEventList, source);
             return false;
@@ -348,20 +406,19 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     public async Task<bool> PublishBodyWeightsAsync(
         IEnumerable<BodyWeight> records,
         string source,
-        CancellationToken cancellationToken = default)
+        WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var list = records.ToList();
         try
         {
             if (list.Count == 0) return true;
 
-            await _bodyWeightService.CreateBodyWeightsAsync(list, cancellationToken);
+            await _bodyWeightService.CreateBodyWeightsAsync(list, origin, cancellationToken);
 
             Logger.LogDebug("Published {Count} BodyWeight records for {Source}", list.Count, source);
             return true;
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogPublishFailure(ex, list, source);
             return false;
@@ -371,20 +428,19 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     public async Task<bool> PublishStepCountsAsync(
         IEnumerable<StepCount> records,
         string source,
-        CancellationToken cancellationToken = default)
+        WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var list = records.ToList();
         try
         {
             if (list.Count == 0) return true;
 
-            await _stepCountService.CreateStepCountsAsync(list, cancellationToken);
+            await _stepCountService.CreateStepCountsAsync(list, origin, cancellationToken);
 
             Logger.LogDebug("Published {Count} StepCount records for {Source}", list.Count, source);
             return true;
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogPublishFailure(ex, list, source);
             return false;
@@ -394,6 +450,33 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     public async Task<bool> PublishHeartRatesAsync(
         IEnumerable<HeartRate> records,
         string source,
+        WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        var list = records.ToList();
+        try
+        {
+            if (list.Count == 0) return true;
+
+            await _heartRateService.CreateHeartRatesAsync(list, origin, cancellationToken);
+
+            Logger.LogDebug("Published {Count} HeartRate records for {Source}", list.Count, source);
+            return true;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            LogPublishFailure(ex, list, source);
+            return false;
+        }
+    }
+
+    /// <remarks>
+    /// The sessions are written one by one through <see cref="ISleepService.UpsertSessionAsync"/>, the
+    /// write the Oura and Google Health imports use, which finds an earlier copy by source and
+    /// original id.
+    /// </remarks>
+    public async Task<bool> PublishSleepSessionsAsync(
+        IEnumerable<SleepSession> records,
+        string source,
         CancellationToken cancellationToken = default)
     {
         var list = records.ToList();
@@ -401,13 +484,26 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         {
             if (list.Count == 0) return true;
 
-            await _heartRateService.CreateHeartRatesAsync(list, cancellationToken);
+            var skippedDeleted = 0;
+            using (PushSystemAudit())
+            {
+                foreach (var session in list)
+                {
+                    try
+                    {
+                        await _sleepService.UpsertSessionAsync(session, cancellationToken);
+                    }
+                    catch (RecreationBlockedException)
+                    {
+                        skippedDeleted++;
+                    }
+                }
+            }
 
-            Logger.LogDebug("Published {Count} HeartRate records for {Source}", list.Count, source);
+            RecordSkippedDeleted(skippedDeleted);
             return true;
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogPublishFailure(ex, list, source);
             return false;
@@ -417,12 +513,14 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     /// <inheritdoc />
     public Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default)
-        => _activityService.GetLatestTimestampAsync(source, cancellationToken);
+        => _activityService.GetLatestTimestampAsync(source, notAfter, cancellationToken);
 
     /// <inheritdoc />
     public Task<DateTime?> GetLatestStateSpanTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default)
-        => _stateSpanService.GetLatestNonActivityTimestampAsync(source, cancellationToken);
+        => _stateSpanService.GetLatestNonActivityTimestampAsync(source, notAfter, cancellationToken);
 }

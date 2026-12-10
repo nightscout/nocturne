@@ -13,7 +13,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Integration tests for Echo endpoints using in-memory MongoDB
 /// Tests the complete request/response cycle for debugging and preview functionality
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class EchoInMemoryIntegrationTests : ApiIntegrationTestBase
 {
@@ -69,8 +69,8 @@ public class EchoInMemoryIntegrationTests : ApiIntegrationTestBase
         var result = await response.Content.ReadFromJsonAsync<JsonElement>(
             cancellationToken: CancellationToken.None
         );
-        result.TryGetProperty("error", out var errorProperty).Should().BeTrue();
-        errorProperty.GetString().Should().Contain("Invalid storage type");
+        result.GetProperty("status").GetInt32().Should().Be(400);
+        result.GetProperty("detail").GetString().Should().Contain("Invalid storage type");
     }
 
     [Fact]

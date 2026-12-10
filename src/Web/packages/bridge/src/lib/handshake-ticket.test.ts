@@ -152,6 +152,14 @@ describe('readRealtimeGrant', () => {
     expect(readRealtimeGrant({ tenantRelay: true, mayAck }).mayAck).toBe(expected);
   });
 
+  it.each([
+    ['a canonical id', '0192a3b4-0000-7000-8000-000000000002', '0192a3b4-0000-7000-8000-000000000002'],
+    ['absent', undefined, undefined],
+    ['not an id', 'grant', undefined],
+  ])('reads the grant an ack is relayed for when it is %s', (_case, grantId, expected) => {
+    expect(readRealtimeGrant({ tenantRelay: true, mayAck: true, grantId }).grantId).toBe(expected);
+  });
+
   it('keeps only the string categories of a malformed list', () => {
     expect(
       readRealtimeGrant({ tenantRelay: true, categories: ['care', 7, null], historyClamped: false })

@@ -2,6 +2,7 @@ using System.Globalization;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.Connectors;
 
@@ -24,7 +25,7 @@ public interface IConnectorCursorResetService
     /// in a scope already opened on that tenant (<c>TenantJobScope.Open</c>).
     /// </summary>
     /// <param name="tenantId">The target tenant whose connectors should be re-pulled.</param>
-    /// <param name="from">Optional lower bound. When null, all available history is re-ingested.</param>
+    /// <param name="from">Optional lower bound; null re-pulls from the beginning (<see cref="SyncRequest.From"/>).</param>
     /// <param name="dataTypes">Optional data-type filter. When null/empty, every supported type is reset.</param>
     /// <param name="progress">
     /// Optional sink notified as each connector starts and completes, so a long-running fan-out can
@@ -180,18 +181,14 @@ public class ConnectorCursorResetService : IConnectorCursorResetService
                 var result = await _syncService.TriggerSyncAsync(config.ConnectorName, request, ct);
                 outcome = new ConnectorCursorResetResult(config.ConnectorName, result);
             }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 _logger.LogError(ex,
                     "Cursor reset failed for connector {ConnectorName} in tenant {TenantSlug}",
                     config.ConnectorName, tenant.Slug);
                 outcome = new ConnectorCursorResetResult(
                     config.ConnectorName,
-                    new SyncResult { Success = false, Message = ex.Message });
+                    new SyncResult { Success = false });
             }
 
             results.Add(outcome);

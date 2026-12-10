@@ -82,6 +82,11 @@ public class AddDuplicateFlagToLinkedRecordTypesFixture : IAsyncLifetime
         ("state_spans", "writer_grant_id", "uuid"),
         ("carb_intakes", "write_back_sent_fingerprint", "text"),
         ("state_spans", "upstream_fingerprint", "text"),
+        ("sensor_glucose", "upstream_fingerprint", "text"),
+        ("sensor_glucose", "quality", "character varying(16)"),
+        ("sensor_glucose", "sensor_status", "character varying(64)"),
+        ("state_spans", "sys_created_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
+        ("state_spans", "sys_updated_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
     ];
 
     /// <summary>
@@ -92,10 +97,7 @@ public class AddDuplicateFlagToLinkedRecordTypesFixture : IAsyncLifetime
     /// <returns>The non-primary copies.</returns>
     private async Task<List<Guid>> SeedAsync(Guid tenant)
     {
-        await NpgsqlTestCommands.ExecuteAsync(_migrator, $"""
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES ('{tenant}', 'dup-{tenant:N}', 'duplicate-flag-backfill', true, now(), now())
-            """);
+        await NpgsqlTestCommands.SeedTenantAsync(_migrator, tenant, $"dup-{tenant:N}", "duplicate-flag-backfill");
 
         await using var db = new NocturneDbContext(Options()) { TenantId = tenant };
         var at = DateTime.UtcNow.AddDays(-3);
@@ -181,8 +183,7 @@ public class AddDuplicateFlagToLinkedRecordTypesFixture : IAsyncLifetime
         foreach (var tenant in new[] { TenantA, TenantB })
         {
             await using var transaction = await conn.BeginTransactionAsync();
-            await using (var pin = new NpgsqlCommand($"SELECT set_config('app.current_tenant_id', '{tenant}', true)", conn))
-                await pin.ExecuteNonQueryAsync();
+            await conn.PinTenantAsync(tenant, local: true);
             await using var cmd = new NpgsqlCommand(sql, conn);
             await using var reader = await cmd.ExecuteReaderAsync();
             while (await reader.ReadAsync())

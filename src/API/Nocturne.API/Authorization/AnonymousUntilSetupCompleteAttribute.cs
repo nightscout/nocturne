@@ -6,8 +6,9 @@ using Nocturne.API.Services.Identity;
 namespace Nocturne.API.Authorization;
 
 /// <summary>
-/// Narrows an <c>[AllowAnonymous]</c> endpoint to first-run setup: anonymous while the instance
-/// has no account anyone can sign in with, authenticated callers only once it has.
+/// Narrows an <c>[AllowAnonymous]</c> endpoint to first-run setup: anonymous while no member on the
+/// instance holds a credential (<see cref="IInstanceSetupState.IsSetupCompleteAsync"/>), authenticated
+/// callers only once one does.
 /// </summary>
 /// <remarks>
 /// For endpoints the setup wizard needs before any credential exists, whether or not anything

@@ -1,39 +1,17 @@
 <script lang="ts">
   import "../app.css";
   import { onMount } from "svelte";
+  import { afterNavigate } from "$app/navigation";
+  import { page } from "$app/state";
   import { ModeWatcher } from "mode-watcher";
   import { illustrations } from "#lib/stores/illustrations.svelte.js";
   import NavigationProgress from "#lib/components/ui/NavigationProgress.svelte";
   import { Toaster } from "#lib/components/ui/sonner/index.js";
-  import * as alarmState from "#lib/stores/alarm-state.svelte.js";
   import { setPreferencesContext } from "#lib/stores/appearance-store.svelte.js";
-  import AlarmActiveView from "#lib/components/settings/alarm-preview/AlarmActiveView.svelte";
-  import EmergencyOverlay from "#lib/components/settings/alarm-preview/EmergencyOverlay.svelte";
+  import AlarmOverlays from "#lib/components/settings/alarm-preview/AlarmOverlays.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
-
-  const activeAlarm = $derived(alarmState.getActiveAlarm());
-  const alarmIsFlashing = $derived(alarmState.getIsFlashing());
-  let isEmergencyView = $state(false);
-
-  const showEmergencyButton = $derived(
-    activeAlarm?.profile.visual.showEmergencyContacts ?? false
-  );
-
-  function handleAlarmDismiss() {
-    alarmState.dismiss();
-    isEmergencyView = false;
-  }
-
-  function handleAlarmSnooze(minutes?: number) {
-    alarmState.snooze(minutes ?? activeAlarm?.profile.snooze.defaultMinutes ?? 15);
-    isEmergencyView = false;
-  }
-
-  function handleEmergencyClick() {
-    alarmState.dismiss();
-    isEmergencyView = true;
-  }
+  import { createPageViewBeacon } from "#lib/telemetry/page-view-beacon.js";
 
   let { children, data } = $props();
 
@@ -58,30 +36,22 @@
   onMount(() => {
     document.documentElement.dataset.hydrated = "";
   });
+
+  // The wrapped host reaches no API but its public links, and its views are not counted.
+  const pageViews = createPageViewBeacon();
+  afterNavigate(({ to }) => {
+    if (!data.isWrappedHost) pageViews.arrived(to?.route.id);
+  });
+  onMount(() => {
+    if (!data.isWrappedHost) pageViews.arrived(page.route.id);
+  });
 </script>
 
 <ModeWatcher />
 <NavigationProgress />
 <Toaster />
 
-{#if isEmergencyView && activeAlarm}
-  <EmergencyOverlay
-    profile={activeAlarm.profile}
-    enabledContacts={[]}
-    onClose={() => (isEmergencyView = false)}
-  />
-{/if}
-
-{#if activeAlarm && !isEmergencyView}
-  <AlarmActiveView
-    profile={activeAlarm.profile}
-    isFlashing={alarmIsFlashing}
-    {showEmergencyButton}
-    onSnooze={handleAlarmSnooze}
-    onDismiss={handleAlarmDismiss}
-    onEmergencyClick={handleEmergencyClick}
-  />
-{/if}
+<AlarmOverlays />
 
 {#if confirmIdentityDialog.component}
   <confirmIdentityDialog.component />

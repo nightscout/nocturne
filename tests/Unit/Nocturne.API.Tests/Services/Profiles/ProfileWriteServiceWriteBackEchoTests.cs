@@ -1,0 +1,85 @@
+using System.Net;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Profiles;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.Connectors.Nightscout.Services.WriteBack;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Mocks;
+
+namespace Nocturne.API.Tests.Services.Profiles;
+
+/// <summary>
+/// A profile the Nightscout connector pulled is announced to the write-back sink as it was published,
+/// so the sink can tell it from one made in Nocturne and does not post it back to its own Nightscout.
+/// </summary>
+[Trait("Category", "Unit")]
+public class ProfileWriteServiceWriteBackEchoTests
+{
+    private readonly FakeHttpHandler _upstream = new(_ => new HttpResponseMessage(HttpStatusCode.OK));
+
+    private ProfileWriteService Service()
+    {
+        var decomposer = new Mock<IProfileDecomposer>();
+        decomposer
+            .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new InvalidatingDecomposition<Profile>());
+        var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
+        loader
+            .Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new NightscoutConnectorConfiguration
+            {
+                Url = "https://nightscout.example.com",
+                ApiSecret = "test-secret-12345",
+                WriteBackEnabled = true,
+                WriteBackBatchSize = 50,
+            });
+        var sink = new NightscoutProfileWriteBackSink(
+            new HttpClient(_upstream),
+            loader.Object,
+            new NightscoutCircuitBreaker(new FakeTimeProvider()),
+            NullLogger<NightscoutProfileWriteBackSink>.Instance);
+
+        return new ProfileWriteService(
+            decomposer.Object,
+            Mock.Of<IProfileProjectionService>(),
+            Mock.Of<ITherapySettingsRepository>(),
+            new RecordingDocumentChanges<Profile>(),
+            sink,
+            NullLogger<ProfileWriteService>.Instance);
+    }
+
+    private static Profile Document(string name, string? dataSource) => new()
+    {
+        Id = Guid.CreateVersion7().ToString(),
+        DefaultProfile = name,
+        DataSource = dataSource,
+        Store = new Dictionary<string, ProfileData> { [name] = new() },
+    };
+
+    [Fact]
+    public async Task AProfileTheNightscoutConnectorPulled_IsNotPostedBackToNightscout()
+    {
+        var service = Service();
+        var pulled = Document("Pulled", DataSources.NightscoutConnector);
+
+        await service.CreateProfilesAsync([pulled]);
+        await service.CreateProfilesAsync([pulled]);
+
+        _upstream.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AProfileCreatedInNocturne_IsPostedToNightscout()
+    {
+        await Service().CreateProfilesAsync([Document("Mine", dataSource: null)]);
+
+        _upstream.CallsTo("/api/v1/profile").Should().Be(1);
+    }
+}

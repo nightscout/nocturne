@@ -1,6 +1,4 @@
-using FluentAssertions;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.Statistics.WindowEnd;
 
@@ -599,7 +597,7 @@ public class StatisticsServiceClinicalAccuracyTests
             new Bolus { Insulin = 1.5, Automatic = false, Timestamp = DateTimeOffset.Parse("2024-01-02T20:00:00Z").UtcDateTime },
         };
 
-        var result = _sut.CalculateInsulinDeliveryStatistics(boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), Array.Empty<CarbIntake>(), startDate, endDate, Mills(endDate));
+        var result = _sut.CalculateInsulinDeliveryStatistics(boluses, Array.Empty<Bolus>(), Array.Empty<TempBasal>(), PumpSuspensions.None, Array.Empty<CarbIntake>(), startDate, endDate, Mills(endDate));
 
         // Bolus = 5 + 7 + 2 + 1.5 = 15.5
         result.TotalBolus.Should().Be(15.5);
@@ -622,6 +620,7 @@ public class StatisticsServiceClinicalAccuracyTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             Array.Empty<TempBasal>(),
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             new DateTime(2024, 1, 1),
             new DateTime(2024, 1, 8),
@@ -660,6 +659,7 @@ public class StatisticsServiceClinicalAccuracyTests
             boluses,
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             new DateTime(2024, 1, 1),
             new DateTime(2024, 1, 2),
@@ -684,6 +684,7 @@ public class StatisticsServiceClinicalAccuracyTests
             boluses,
             Array.Empty<Bolus>(),
             Array.Empty<TempBasal>(),
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             new DateTime(2024, 1, 1),
             new DateTime(2024, 1, 3),
@@ -770,7 +771,7 @@ public class StatisticsServiceClinicalAccuracyTests
     [Fact]
     public void AssessAgainstTargets_ElderlyPopulation_ShouldUseDifferentTargets()
     {
-        // Elderly has relaxed targets: TIR >= 50%, TBR <= 1%, VLow <= 0%
+        // Elderly has relaxed targets: TIR >= 50%, TBR <= 1%, and no goal for very low or time above range
         var analytics = CreateAnalyticsWithTIR(
             veryLow: 0, low: 0, target: 55, high: 35, veryHigh: 10, cv: 30
         );
@@ -781,8 +782,7 @@ public class StatisticsServiceClinicalAccuracyTests
         result.TIRAssessment.Status.Should().Be(TargetStatus.Met);
         // TBR 0% <= 1% → Met
         result.TBRAssessment.Status.Should().Be(TargetStatus.Met);
-        // TAR 45% <= 50% → Met
-        result.TARAssessment.Status.Should().Be(TargetStatus.Met);
+        result.TARAssessment.Status.Should().Be(TargetStatus.NotAssessed);
     }
 
     [Fact]
@@ -970,7 +970,7 @@ public class StatisticsServiceClinicalAccuracyTests
             new CarbIntake { Carbs = 45 },
         };
 
-        var result = _sut.AnalyzeGlucoseDataExtended(entries, boluses, carbIntakes, windowDays: 14);
+        var result = _sut.AnalyzeGlucoseDataExtended(entries, boluses, carbIntakes, windowDays: 14, startDate: null, endDate: null);
 
         // Core analytics should be populated
         result.BasicStats.Count.Should().Be(288);
@@ -997,7 +997,7 @@ public class StatisticsServiceClinicalAccuracyTests
         var result = _sut.AnalyzeGlucoseDataExtended(
             Array.Empty<SensorGlucose>(),
             Array.Empty<Bolus>(),
-            Array.Empty<CarbIntake>(), windowDays: 14
+            Array.Empty<CarbIntake>(), windowDays: 14, startDate: null, endDate: null
         );
 
         result.BasicStats.Count.Should().Be(0);

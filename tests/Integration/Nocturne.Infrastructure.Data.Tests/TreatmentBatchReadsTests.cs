@@ -38,6 +38,19 @@ public class TreatmentBatchReadsTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
+    public async Task GetStoredGroupRowsAsync_ReadsNothingForAWriterTheClampDoesNotLimit()
+    {
+        await using var store = await OpenAsync();
+        await Notes(store).BulkCreateAsync([Note("n-0", 0)], WriteOrigin.Live);
+        store.Recorder.Clear();
+
+        var group = await new DecomposedTreatmentKeys(store.Factory, TimeProvider.System).GetStoredGroupRowsAsync(["n-0"]);
+
+        group.Should().BeNull("the writer's own per-table reads already hold every row");
+        store.Recorder.Count("SELECT").Should().Be(0);
+    }
+
+    [Fact]
     public async Task GetByServedIdsAsync_FindsEachKeyOfEachIdInOneStatementPerFifty()
     {
         await using var store = await OpenAsync();
@@ -118,24 +131,10 @@ public class TreatmentBatchReadsTests(RlsCompletenessFixture fx)
     {
         var tenant = Guid.NewGuid();
         await using (var migrator = await fx.OpenMigratorConnectionAsync())
-        await using (var cmd = migrator.CreateCommand())
-        {
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@tid, @slug, 'treatment-batch-reads', true, now(), now())
-                """;
-            cmd.Parameters.AddWithValue("tid", tenant);
-            cmd.Parameters.AddWithValue("slug", $"tbr-{tenant:N}");
-            await cmd.ExecuteNonQueryAsync();
-        }
+            await migrator.SeedTenantAsync(tenant, $"tbr-{tenant:N}", "treatment-batch-reads");
 
         var conn = await fx.OpenAppConnectionAsync();
-        await using (var cmd = conn.CreateCommand())
-        {
-            cmd.CommandText = "SELECT set_config('app.current_tenant_id', @tid, false), set_config('app.is_share', 'false', false)";
-            cmd.Parameters.AddWithValue("tid", tenant.ToString());
-            await cmd.ExecuteNonQueryAsync();
-        }
+        await conn.PinTenantAsync(tenant);
 
         var recorder = new StatementRecorder();
         var context = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()

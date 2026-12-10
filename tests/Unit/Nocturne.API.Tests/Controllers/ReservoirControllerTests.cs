@@ -39,7 +39,7 @@ public class ReservoirControllerTests
     {
         _estimation
             .Setup(s => s.GetEstimateAsync(null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ReservoirEstimate(42.5m, IsLowerBound: false, IsEstimated: true));
+            .ReturnsAsync(new ReservoirEstimate(42.5m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false, Floor: null));
 
         var result = await _controller.GetEstimate(CancellationToken.None);
 
@@ -56,7 +56,7 @@ public class ReservoirControllerTests
     {
         _estimation
             .Setup(s => s.GetEstimateAsync(null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ReservoirEstimate(50m, IsLowerBound: true, IsEstimated: false));
+            .ReturnsAsync(new ReservoirEstimate(50m, IsLowerBound: true, IsEstimated: false, IsUpperBound: false, Floor: null));
 
         var result = await _controller.GetEstimate(CancellationToken.None);
 

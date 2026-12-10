@@ -4,14 +4,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { SetupHubStatus } from "#lib/api/index.js";
 
-vi.mock("water-ui", async () => ({
+vi.mock("water-ui", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("water-ui")>()),
   Artwork: (await import("#lib/test-stubs/Artwork.test-stub.svelte")).default,
   DropSurface: (await import("#lib/test-stubs/DropSurface.test-stub.svelte")).default,
   DropGroup: (await import("#lib/test-stubs/Passthrough.test-stub.svelte")).default,
   ConfirmationBackground: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
   hostSurface: () => "light",
   watchSurface: () => () => {},
-  prefersReducedMotion: () => false,
+  getPresentation: () => "animated",
+  WARM_IDLE_TIMEOUT_MS: 0,
+  getEngineHost: () => ({ ready: true, booting: null }),
 }));
 
 const hub = $state({ status: undefined as unknown });
@@ -50,10 +53,21 @@ vi.mock("#lib/stores/appearance-store.svelte.js", async (importOriginal) => ({
   applyPreferences: vi.fn(),
 }));
 
-import { SetupHubItemKey, SetupHubItemState } from "#lib/api/index.js";
+import {
+  MissingTherapySetting,
+  SetupHubItemKey,
+  SetupHubItemState,
+  TherapyCalculation,
+} from "#lib/api/index.js";
 import SetupHub from "./SetupHub.svelte";
 
-const KEYS = Object.values(SetupHubItemKey);
+/**
+ * The stored items; the lasting therapy-gaps item is listed only while a gap
+ * exists.
+ */
+const KEYS = Object.values(SetupHubItemKey).filter(
+  (key) => key !== SetupHubItemKey.TherapySettingsIncomplete
+);
 
 function hubWith(resolved: number): SetupHubStatus {
   const items = KEYS.map((key, i) => ({
@@ -104,6 +118,56 @@ describe("SetupHub", () => {
     await expect.element(setAside).not.toHaveAttribute("data-mark-shown");
 
     await expect.element(page.getByTestId("hub-item-about")).toHaveAttribute("data-state", "Open");
+  });
+
+  it("lists each missing therapy setting and where it is not known without it", async () => {
+    const stored = hubWith(0);
+    hub.status = {
+      ...stored,
+      items: [
+        ...(stored.items ?? []),
+        {
+          key: SetupHubItemKey.TherapySettingsIncomplete,
+          state: SetupHubItemState.Open,
+          canSetAside: false,
+          gaps: [
+            {
+              setting: MissingTherapySetting.InsulinActionTime,
+              turnsOff: [
+                TherapyCalculation.InsulinOnBoardChart,
+                TherapyCalculation.InsulinOnBoardRetrospective,
+                TherapyCalculation.CarbsOnBoardChart,
+                TherapyCalculation.CarbsOnBoardRetrospective,
+              ],
+            },
+            {
+              setting: MissingTherapySetting.AbsorptionRate,
+              turnsOff: [
+                TherapyCalculation.CarbsOnBoardChart,
+                TherapyCalculation.CarbsOnBoardRetrospective,
+                TherapyCalculation.CarbsOnBoardWidget,
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    render(SetupHub);
+
+    const gaps = page
+      .getByTestId("hub-item-therapy-settings-incomplete")
+      .getByTestId("therapy-setting-gaps");
+    await expect
+      .element(gaps)
+      .toHaveTextContent(
+        "No insulin action time. Not known without it: Insulin on board on the chart, Insulin on board in the retrospective, Carbs on board on the chart, Carbs on board in the retrospective."
+      );
+    await expect
+      .element(gaps)
+      .toHaveTextContent(
+        "No carbs absorbed per hour. Not known without it: Carbs on board on the chart, Carbs on board in the retrospective, Carbs on board on the dashboard."
+      );
+    expect(gaps.element().querySelector("a")).toBeNull();
   });
 
   it("paints one stop per resolved item", async () => {

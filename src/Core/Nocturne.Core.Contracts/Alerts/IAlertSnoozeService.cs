@@ -9,10 +9,33 @@ namespace Nocturne.Core.Contracts.Alerts;
 public interface IAlertSnoozeService
 {
     /// <summary>
-    /// Silences <paramref name="instanceId"/> for <paramref name="minutes"/> from now, replacing
-    /// any snooze already in force, and withdraws its deliveries still waiting to be sent.
+    /// Silences <paramref name="instanceId"/> for <paramref name="minutes"/> from now as the scope's own
+    /// credential: <see cref="SnoozeTogetherAsync"/> for one instance.
     /// </summary>
+    /// <param name="instanceId">The instance to snooze.</param>
+    /// <param name="minutes">How long to snooze it for.</param>
+    /// <param name="ct">The cancellation token.</param>
     Task<SnoozeOutcome> SnoozeAsync(Guid instanceId, int minutes, CancellationToken ct);
+
+    /// <summary>
+    /// Silences every one of <paramref name="instanceIds"/> for <paramref name="minutes"/>, replacing any
+    /// snooze already in force and withdrawing deliveries still waiting to be sent, in one transaction:
+    /// when any of them cannot be snoozed (not found, not active, or at its snooze limit), none is, and
+    /// the outcome is that refusal. Each snoozed instance has its own timeline event.
+    /// </summary>
+    /// <param name="instanceIds">The instances to snooze.</param>
+    /// <param name="minutes">How long to snooze them for.</param>
+    /// <param name="actingFor">
+    /// Who the alarm's timeline records the snooze as, when that is not the scope's own credential:
+    /// the subscriber the Socket.IO bridge snoozed for on its own connection. Null for the caller.
+    /// </param>
+    /// <param name="at">
+    /// When the snooze is made, shared by the instances of one acknowledgement so its timeline reads
+    /// them as one; null for now.
+    /// </param>
+    /// <param name="ct">The cancellation token.</param>
+    Task<SnoozeOutcome> SnoozeTogetherAsync(
+        IReadOnlyCollection<Guid> instanceIds, int minutes, AlertActor? actingFor, DateTime? at, CancellationToken ct);
 
     /// <summary>
     /// Ends the lapsed snooze of <paramref name="instanceId"/>, and re-dispatches the instance to its

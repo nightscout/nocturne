@@ -38,13 +38,15 @@
   import { toast } from "svelte-sonner";
   import { getOAuthScopeDescription } from "#lib/constants/oauth-scopes.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { getDataTypeLabel } from "#lib/utils/data-type-labels.js";
+  import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
   import { formatMediumDate, formatNumber } from "#lib/utils/formatting.js";
   import { accessEndDate } from "#lib/components/members/access-end.js";
   import ConnectionLogo from "./ConnectionLogo.svelte";
   import ConnectionStatusLabel from "./ConnectionStatusLabel.svelte";
   import ConnectionTime from "./ConnectionTime.svelte";
   import DeleteRecordsConfirmDialog from "./DeleteRecordsConfirmDialog.svelte";
+  import SyncRunningNote from "./SyncRunningNote.svelte";
+  import { plural } from "#lib/utils/plural.js";
 
   let {
     open = $bindable(false),
@@ -55,6 +57,7 @@
     canSetUp,
     syncing = false,
     quickSyncing = false,
+    manualSyncRunning = false,
     supportsManualSync = true,
     onQuickSync,
     onConnectorDetails,
@@ -71,6 +74,8 @@
     canSetUp: boolean;
     syncing?: boolean;
     quickSyncing?: boolean;
+    /** Whether a manual sync of any connector is running. One runs at a time. */
+    manualSyncRunning?: boolean;
     supportsManualSync?: boolean;
     onQuickSync: (connectorId: string) => void;
     /** Opens the connector's health and date-range sync. Absent while its status is not loaded. */
@@ -83,14 +88,19 @@
   const timeZoneNote = $derived.by(() => {
     switch (connection?.timeZone?.source) {
       case ConnectorTimeZoneSource.ConnectorZone:
+        // @wc-include
         return "set on this connection";
       case ConnectorTimeZoneSource.ConnectorOffset:
+        // @wc-include
         return "offset set on this connection";
       case ConnectorTimeZoneSource.TenantZone:
+        // @wc-include
         return "from your Timezone setting";
       case ConnectorTimeZoneSource.TenantTimeline:
+        // @wc-include
         return "from your Timezone history";
       case ConnectorTimeZoneSource.Utc:
+        // @wc-include
         return "no time zone is set";
       default:
         return undefined;
@@ -174,7 +184,7 @@
       <span aria-hidden="true">&nbsp;&middot;&nbsp;</span>
     {/if}
     <span class="whitespace-nowrap">
-      {getDataTypeLabel(type)}
+      {dataTypeLabel(type)}
       <span class="tabular-nums text-foreground">{formatNumber(count)}</span>
     </span>
   {/each}
@@ -191,11 +201,7 @@
       <Collapsible.Trigger>
         {#snippet child({ props }: { props: Record<string, unknown> })}
           <Button {...props} variant="subtle" size="inline" class="group">
-            {#if scopes.length === 1}
-              1 permission
-            {:else}
-              {scopes.length} permissions
-            {/if}
+            {plural(scopes.length, ["# permission", "# permissions"])}
             {@render disclosureChevron()}
           </Button>
         {/snippet}
@@ -286,6 +292,11 @@
             No record arrived in the last {activeWithinMinutes} minutes. This
             connection sends glucose or device status all the time. It is
             possible that it stopped.
+          </p>
+        {:else if connection.direction === ConnectionDirection.Fetches && connection.status === ConnectionStatus.Stopped}
+          <p class="text-sm text-muted-foreground">
+            The sync works, but the source sends no glucose readings. Make sure
+            that sharing is on in the app for your sensor.
           </p>
         {:else if connection.direction === ConnectionDirection.Sends && connection.status === ConnectionStatus.Quiet}
           <p class="text-sm text-muted-foreground">
@@ -472,12 +483,11 @@
                         {#if connection.kind === ConnectionKind.App}
                           Revoke the access of {name} to your data? To give access
                           again, authorize the app again.
-                          {#if credential.deviceCount === 1}
-                            Nocturne also removes its 1 paired device, and the
-                            device stops receiving alerts.
-                          {:else if (credential.deviceCount ?? 0) > 1}
-                            Nocturne also removes its {credential.deviceCount} paired
-                            devices, and they stop receiving alerts.
+                          {#if (credential.deviceCount ?? 0) > 0}
+                            {plural(credential.deviceCount ?? 0, [
+                              "Nocturne also removes its # paired device, and the device stops receiving alerts.",
+                              "Nocturne also removes its # paired devices, and they stop receiving alerts.",
+                            ])}
                           {/if}
                         {:else}
                           Revoke "{credential.label ?? name}"? Apps that use this
@@ -588,7 +598,7 @@
               <Button
                 variant="outline"
                 size="sm"
-                disabled={quickSyncing || syncing}
+                disabled={quickSyncing || syncing || manualSyncRunning}
                 onclick={() => onQuickSync(connectorId)}
               >
                 {#if quickSyncing || syncing}
@@ -598,6 +608,9 @@
                 {/if}
                 Sync now
               </Button>
+              {#if manualSyncRunning && !quickSyncing && !syncing}
+                <SyncRunningNote />
+              {/if}
             {/if}
             {#if onConnectorDetails}
               <Button variant="outline" size="sm" onclick={onConnectorDetails}>

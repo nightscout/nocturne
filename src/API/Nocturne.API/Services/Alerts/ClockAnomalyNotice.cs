@@ -99,13 +99,11 @@ internal sealed class ClockAnomalyNotice(
     ILogger<ClockAnomalyNotice> logger)
     : IClockAnomalyNotice
 {
-    internal const string NotificationType = "alerts.deviceClockAhead";
     internal const string NotificationSource = "alert-clock";
     internal const string ReadingFact = "last_reading_at";
     internal const string AheadUntilKey = "aheadUntil";
     private const string PumpModesFact = "active_pump_modes";
     private const string OverrideFact = "active_override";
-    private const string TitleKey = "device_clock_ahead";
 
     /// <summary>Instants the host writes from its own clock (docs/alerts/engine-semantics.md §5.4).</summary>
     internal static readonly IReadOnlySet<string> HostFacts =
@@ -217,7 +215,7 @@ internal sealed class ClockAnomalyNotice(
         }
 
         var active = (await notifications.GetActiveNotificationsAsync(owner, ct))
-            .Where(n => n.Type == NotificationType && n.SourceId is not null)
+            .Where(n => n.Type == InAppNotificationType.AlertsDeviceClockAhead.ToWireString() && n.SourceId is not null)
             .ToList();
         var standing = new Dictionary<string, DateTime?>(StringComparer.Ordinal);
         var sourceOf = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -240,16 +238,16 @@ internal sealed class ClockAnomalyNotice(
             {
                 if (!Covers(fact, stored))
                 {
-                    await notifications.ReplaceMetadataBySourceAsync(owner, NotificationType, sourceOf.GetValueOrDefault(fact, fact), metadata, ct);
+                    await notifications.ReplaceMetadataBySourceAsync(owner, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), sourceOf.GetValueOrDefault(fact, fact), metadata, ct);
                     standing[fact] = aheadUntil;
                 }
                 continue;
             }
             if (await notifications.CreateNotificationUnlessActiveAsync(
-                    owner, NotificationType, TitleKey, fact,
+                    owner, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), NotificationLabel.DeviceClockAhead.ToWireString(), fact,
                     category: NotificationCategory.Alert,
                     source: NotificationSource,
-                    subtitle: TitleKey + "_subtitle",
+                    subtitle: NotificationLabel.DeviceClockAheadSubtitle.ToWireString(),
                     metadata: metadata,
                     cancellationToken: ct))
                 logger.LogWarning(
@@ -260,7 +258,7 @@ internal sealed class ClockAnomalyNotice(
 
         foreach (var (fact, _) in standing.Where(f => Clears(f.Key, f.Value)).ToList())
         {
-            await notifications.ArchiveBySourceAsync(owner, NotificationType, sourceOf.GetValueOrDefault(fact, fact), NotificationArchiveReason.ConditionMet, ct);
+            await notifications.ArchiveBySourceAsync(owner, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), sourceOf.GetValueOrDefault(fact, fact), NotificationArchiveReason.ConditionMet, ct);
             standing.Remove(fact);
         }
 
@@ -287,8 +285,9 @@ internal sealed class ClockAnomalyNotice(
 }
 
 /// <summary>
-/// Reports to <see cref="IClockAnomalyNotice"/> so that its failure (the store down, a lock
-/// timeout) is logged and never stops the alert evaluation around it.
+/// Reports to <see cref="IClockAnomalyNotice"/> so that no failure of it, a defect included, stops the
+/// alert evaluation around it. A report runs after the evaluation it describes, so a failure that
+/// escaped would fail a pass whose rules were all decided. It is logged at error.
 /// </summary>
 internal static class ClockAnomalyNoticeIsolation
 {
@@ -299,9 +298,9 @@ internal static class ClockAnomalyNoticeIsolation
         {
             await notice.ReportReadingAsync(selection, now, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
-            logger.LogWarning(ex, "The clock-anomaly notice could not be updated for a reading selection");
+            logger.LogError(ex, "The clock-anomaly notice could not be updated for a reading selection");
         }
     }
 
@@ -313,9 +312,9 @@ internal static class ClockAnomalyNoticeIsolation
         {
             await notice.ReportAsync(context, anomalies, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
-            logger.LogWarning(ex, "The clock-anomaly notice could not be updated for an evaluation pass");
+            logger.LogError(ex, "The clock-anomaly notice could not be updated for an evaluation pass");
         }
     }
 }

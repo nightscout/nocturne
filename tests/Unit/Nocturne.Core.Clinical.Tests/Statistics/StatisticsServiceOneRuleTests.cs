@@ -1,7 +1,5 @@
-using FluentAssertions;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Constants;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.Statistics.WindowEnd;
 
@@ -17,6 +15,7 @@ public class StatisticsServiceOneRuleTests
     private readonly StatisticsService _sut = new(TimeProvider.System);
 
     private static readonly TimeZoneInfo Kathmandu = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kathmandu");
+    private static readonly TimeZoneInfo Berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
 
     [Fact]
     public void HourOfDay_BasalAnalysisAndHourlyDelivery_SliceOnTheSameLocalHourBoundary()
@@ -30,8 +29,8 @@ public class StatisticsServiceOneRuleTests
             TempBasalAt(3.0, start.AddMinutes(5), start.AddMinutes(25)),
         };
 
-        var analysis = _sut.CalculateBasalAnalysis(tempBasals, start, end, Mills(end), Kathmandu);
-        var delivery = _sut.CalculateHourlyInsulinDelivery(tempBasals, [], [], start, end, Mills(end), Kathmandu);
+        var analysis = _sut.CalculateBasalAnalysis(tempBasals, PumpSuspensions.None, start, end, Mills(end), Kathmandu);
+        var delivery = _sut.CalculateHourlyInsulinDelivery(tempBasals, PumpSuspensions.None, [], [], start, end, Mills(end), Kathmandu);
 
         analysis.HourlyPercentiles[5].Count.Should().Be(1);
         analysis.HourlyPercentiles[6].Count.Should().Be(1);
@@ -53,7 +52,7 @@ public class StatisticsServiceOneRuleTests
         for (var i = 0; i < 4; i++)
             tempBasals.Add(TempBasalAt(0, start.AddHours(3).AddMinutes(10 * i), start.AddHours(3).AddMinutes(10 * i + 5)));
 
-        var analysis = _sut.CalculateBasalAnalysis(tempBasals, start, end, Mills(end));
+        var analysis = _sut.CalculateBasalAnalysis(tempBasals, PumpSuspensions.None, start, end, Mills(end));
 
         analysis.Stats.AvgRate.Should().Be(0.86);
         analysis.Stats.MinRate.Should().Be(0);
@@ -71,7 +70,7 @@ public class StatisticsServiceOneRuleTests
             TempBasalAt(3.0, start.AddMinutes(30), start.AddMinutes(36)),
         };
 
-        var analysis = _sut.CalculateBasalAnalysis(tempBasals, start, end, Mills(end));
+        var analysis = _sut.CalculateBasalAnalysis(tempBasals, PumpSuspensions.None, start, end, Mills(end));
 
         analysis.Stats.AvgRate.Should().Be(1.33);
     }
@@ -87,7 +86,7 @@ public class StatisticsServiceOneRuleTests
             new TempBasal { StartTimestamp = end.AddHours(-2), EndTimestamp = null, Rate = 2.0, Origin = TempBasalOrigin.Algorithm },
         };
 
-        var analysis = _sut.CalculateBasalAnalysis(tempBasals, start, end, Mills(end));
+        var analysis = _sut.CalculateBasalAnalysis(tempBasals, PumpSuspensions.None, start, end, Mills(end));
 
         analysis.Stats.AvgRate.Should().Be(1.67);
     }
@@ -99,7 +98,7 @@ public class StatisticsServiceOneRuleTests
         var end = start.AddDays(1);
         var tempBasals = new[] { TempBasalAt(1.5, start.AddHours(1), start.AddHours(2)) };
 
-        var analysis = _sut.CalculateBasalAnalysis(tempBasals, start, end, Mills(end), null);
+        var analysis = _sut.CalculateBasalAnalysis(tempBasals, PumpSuspensions.None, start, end, Mills(end), null);
 
         analysis.HourlyPercentiles.Should().BeEmpty();
         analysis.Stats.Count.Should().Be(1);
@@ -118,8 +117,8 @@ public class StatisticsServiceOneRuleTests
         var tempBasals = new[] { TempBasalAt(1.0, start.AddHours(1), start.AddHours(2)) };
         var boluses = new[] { new Bolus { Insulin = 2.0, Timestamp = start.AddHours(3) } };
 
-        var delivery = _sut.CalculateInsulinDeliveryStatistics(boluses, [], tempBasals, [], start, end, Mills(end));
-        var analysis = _sut.CalculateBasalAnalysis(tempBasals, start, end, Mills(end));
+        var delivery = _sut.CalculateInsulinDeliveryStatistics(boluses, [], tempBasals, PumpSuspensions.None, [], start, end, Mills(end));
+        var analysis = _sut.CalculateBasalAnalysis(tempBasals, PumpSuspensions.None, start, end, Mills(end));
 
         delivery.WindowDays.Should().Be(expected);
         analysis.WindowDays.Should().Be(expected);
@@ -144,13 +143,105 @@ public class StatisticsServiceOneRuleTests
         var tempBasals = new[] { TempBasalAt(1.0, start.AddDays(1).AddHours(8), start.AddDays(1).AddHours(9)) };
         var boluses = new[] { new Bolus { Insulin = 2.0, Timestamp = start.AddDays(4).AddHours(12) } };
 
-        var ratios = _sut.CalculateDailyBasalBolusRatios(boluses, [], tempBasals, start, Mills(end), TimeZoneInfo.Utc);
-        var hourly = _sut.CalculateHourlyInsulinDelivery(tempBasals, boluses, [], start, end, Mills(end), TimeZoneInfo.Utc);
-        var delivery = _sut.CalculateInsulinDeliveryStatistics(boluses, [], tempBasals, [], start, end, Mills(end));
+        var ratios = _sut.CalculateDailyBasalBolusRatios(boluses, [], tempBasals, PumpSuspensions.None, start, Mills(end), TimeZoneInfo.Utc);
+        var hourly = _sut.CalculateHourlyInsulinDelivery(tempBasals, PumpSuspensions.None, boluses, [], start, end, Mills(end), TimeZoneInfo.Utc);
+        var delivery = _sut.CalculateInsulinDeliveryStatistics(boluses, [], tempBasals, PumpSuspensions.None, [], start, end, Mills(end));
 
         ratios.DaysWithData.Should().Be(2);
         hourly.DaysWithData.Should().Be(2);
         delivery.WindowDays.Should().Be(7);
+    }
+
+    [Fact]
+    public void DailyBasalBolusRatios_ATempAcrossLocalMidnight_CountsToEachDayByTheTimeItRanThere()
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddDays(3);
+        var tempBasals = new[] { TempBasalAt(2.0, start.AddHours(17).AddMinutes(15), start.AddHours(19).AddMinutes(15)) };
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios([], [], tempBasals, PumpSuspensions.None, start, Mills(end), Kathmandu);
+
+        ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2024-01-01", 2.0), ("2024-01-02", 2.0));
+    }
+
+    [Fact]
+    public void DailyBasalBolusRatios_APieceOverSeveralDays_CountsEachDayItsOwnHours()
+    {
+        var start = new DateTime(2024, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var end = start.AddHours(60);
+        var tempBasals = new[] { TempBasalAt(1.0, start, end) };
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios([], [], tempBasals, PumpSuspensions.None, start, Mills(end), TimeZoneInfo.Utc);
+
+        ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2024-01-01", 12.0), ("2024-01-02", 24.0), ("2024-01-03", 24.0));
+    }
+
+    [Fact]
+    public void DailyBasalBolusRatios_OverTheAutumnClockChange_CountsEachLocalDayItsOwnLengthOfDelivery()
+    {
+        var start = new DateTime(2026, 10, 24, 22, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 10, 26, 23, 0, 0, DateTimeKind.Utc);
+        var tempBasals = new[] { TempBasalAt(1.0, start, end) };
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios([], [], tempBasals, PumpSuspensions.None, start, Mills(end), Berlin);
+
+        ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2026-10-25", 25.0), ("2026-10-26", 24.0));
+    }
+
+    [Fact]
+    public void DailyBasalBolusRatios_OverTheSpringClockChange_CountsEachLocalDayItsOwnLengthOfDelivery()
+    {
+        var start = new DateTime(2026, 3, 28, 23, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 3, 30, 22, 0, 0, DateTimeKind.Utc);
+        var tempBasals = new[] { TempBasalAt(1.0, start, end) };
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios([], [], tempBasals, PumpSuspensions.None, start, Mills(end), Berlin);
+
+        ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2026-03-29", 23.0), ("2026-03-30", 24.0));
+    }
+
+    [Fact]
+    public void DailyBasalBolusRatios_APieceThatStartsAtLocalMidnight_CountsToThatDay()
+    {
+        var start = new DateTime(2024, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+        var tempBasals = new[] { TempBasalAt(1.0, start, start.AddHours(6)) };
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios([], [], tempBasals, PumpSuspensions.None, start, Mills(start.AddDays(1)), TimeZoneInfo.Utc);
+
+        ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2024-01-02", 6.0));
+    }
+
+    [Fact]
+    public void DailyBasalBolusRatios_APieceThatEndsAtLocalMidnight_AddsNoEmptyDayAfterIt()
+    {
+        var start = new DateTime(2024, 1, 1, 18, 0, 0, DateTimeKind.Utc);
+        var tempBasals = new[] { TempBasalAt(1.0, start, start.AddHours(6)) };
+
+        var ratios = _sut.CalculateDailyBasalBolusRatios([], [], tempBasals, PumpSuspensions.None, start, Mills(start.AddDays(1)), TimeZoneInfo.Utc);
+
+        ratios.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2024-01-01", 6.0));
+    }
+
+    [Fact]
+    public void InsulinDelivery_CountsTheScheduleFillAsInsulinButNotAsDeliveryRecords()
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddDays(1);
+        var fill = TempBasalAt(1.0, start.AddHours(2), end);
+        fill.Origin = TempBasalOrigin.Scheduled;
+        fill.Device = StatisticsService.ScheduledBasalFillDevice;
+
+        var temp = TempBasalAt(2.0, start, start.AddHours(2));
+        temp.ScheduledRate = 1.0;
+
+        var delivery = _sut.CalculateInsulinDeliveryStatistics(
+            [], [], [temp, fill], PumpSuspensions.None, [], start, end, Mills(end));
+
+        delivery.TotalBasal.Should().Be(26);
+        delivery.ScheduledBasal.Should().Be(24, "the fill, and the temp's hours at its scheduled rate");
+        delivery.AdditionalBasal.Should().Be(2);
+        delivery.BasalCount.Should().Be(1);
+        delivery.InsulinEventCount.Should().Be(1);
     }
 
     [Theory]

@@ -32,9 +32,17 @@ public interface IDataSourceService
         CancellationToken cancellationToken = default
     );
 
+    /// <summary>
+    /// The connector's capabilities. Their history reach is the one the tenant's stored configuration
+    /// answers when <paramref name="readsConfiguration"/> and the tenant has one, else the reach the
+    /// connector declares.
+    /// </summary>
     /// <param name="connectorId">The connector ID (e.g., "dexcom", "glooko")</param>
+    /// <param name="readsConfiguration">Whether the caller may read the tenant's connector configuration.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Connector capabilities if found</returns>
-    ConnectorCapabilities? GetConnectorCapabilities(string connectorId);
+    Task<ConnectorCapabilities?> GetConnectorCapabilitiesAsync(
+        string connectorId, bool readsConfiguration, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Get uploader apps that can push data to Nocturne
@@ -135,9 +143,10 @@ public interface IDataSourceService
 
     /// <summary>
     /// Get the latest entry timestamp across all glucose tables (sensor glucose, meter glucose, calibrations)
-    /// for a given data source.
+    /// for a given data source, read as the source's connector resumes from it
+    /// (<see cref="Nocturne.Core.Models.DeviceClockSkew.LatestCredible"/>).
     /// </summary>
-    /// <returns>The latest timestamp, or null if no records exist.</returns>
+    /// <returns>The latest timestamp, or null if none is at or before that bound.</returns>
     Task<DateTime?> GetLatestGlucoseTimestampBySourceAsync(
         string dataSource,
         CancellationToken cancellationToken = default

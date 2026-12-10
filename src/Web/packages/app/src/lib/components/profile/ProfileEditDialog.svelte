@@ -271,9 +271,14 @@
                   step="0.5"
                   min="0"
                   max="10"
-                  value={storeData.dia ?? 4}
+                  value={storeData.dia ?? ""}
                   onchange={(e: Event & { currentTarget: HTMLInputElement }) =>
-                    updateStoreField("dia", Number(e.currentTarget.value))}
+                    updateStoreField(
+                      "dia",
+                      e.currentTarget.value === ""
+                        ? undefined
+                        : Number(e.currentTarget.value)
+                    )}
                 />
               </div>
 
@@ -286,9 +291,14 @@
                   step="1"
                   min="0"
                   max="100"
-                  value={storeData.carbs_hr ?? 20}
+                  value={storeData.carbs_hr ?? ""}
                   onchange={(e: Event & { currentTarget: HTMLInputElement }) =>
-                    updateStoreField("carbs_hr", Number(e.currentTarget.value))}
+                    updateStoreField(
+                      "carbs_hr",
+                      e.currentTarget.value === ""
+                        ? undefined
+                        : Number(e.currentTarget.value)
+                    )}
                 />
               </div>
             </div>

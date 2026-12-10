@@ -5,17 +5,18 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Constants;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.Connectors.Glooko.Tests.Services;
 
@@ -26,6 +27,10 @@ namespace Nocturne.Connectors.Glooko.Tests.Services;
 internal static class GlookoSyncHarness
 {
     public const string PatientCode = "eu-west-1-indigo-killdeer-4650";
+
+    /// <summary>Where a full walk from <paramref name="now"/> starts, read from the registration's declared reach.</summary>
+    public static DateTime DeclaredFullWalkStart(DateTime now) =>
+        ConnectorRegistrationAttribute.DeclaredOn(typeof(GlookoConnectorConfiguration)).HistoryReach.StartFrom(now)!.Value;
 
     public static GlookoConnectorConfiguration Config(bool useV3Api) => new()
     {
@@ -111,20 +116,6 @@ internal sealed class RecordingGlookoConnectorService : GlookoConnectorService
     }
 
     public List<PublishKind> Published { get; }
-}
-
-/// <summary>Keeps every formatted message a service logs.</summary>
-internal sealed class MessageLogger<T> : ILogger<T>
-{
-    public List<string> Messages { get; } = [];
-
-    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-    public bool IsEnabled(LogLevel logLevel) => true;
-
-    public void Log<TState>(
-        LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-        Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception));
 }
 
 /// <summary>
@@ -219,19 +210,22 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
 
     private readonly TimeProvider _clock;
     private readonly bool _refuses;
+    private readonly string? _region;
 
-    public StaticGlookoTokenProvider(TimeProvider? clock = null, bool refuses = false)
+    /// <param name="region">The region the session records it signed in on; null records none.</param>
+    public StaticGlookoTokenProvider(TimeProvider? clock = null, bool refuses = false, string? region = null)
         : base(
             new HttpClient(),
             new ConnectorTokenCache(clock),
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
-            new FakeTenantAccessor(),
+            ResolvedTenant.Accessor(),
             NullLogger<GlookoAuthTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             clock)
     {
         _clock = clock ?? TimeProvider.System;
         _refuses = refuses;
+        _region = region;
     }
 
     protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
@@ -249,20 +243,16 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
         var userData = JsonSerializer.Serialize(
             new GlookoUserData { User = new GlookoUserLogin { GlookoCode = GlookoSyncHarness.PatientCode } });
 
-        return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
-            (cookie, _clock.GetUtcNow().UtcDateTime.AddHours(1), new Dictionary<string, string>
-            {
-                ["SessionCookie"] = cookie,
-                ["UserData"] = userData,
-            }));
-    }
+        var metadata = new Dictionary<string, string>
+        {
+            ["SessionCookie"] = cookie,
+            ["UserData"] = userData,
+        };
+        if (_region is not null)
+            metadata[RegionMetadataKey] = _region;
 
-    private sealed class FakeTenantAccessor : ITenantAccessor
-    {
-        public bool IsResolved => true;
-        public Guid TenantId => Guid.Empty;
-        public TenantContext? Context => null;
-        public void SetTenant(TenantContext context) { }
+        return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
+            (cookie, _clock.GetUtcNow().UtcDateTime.AddHours(1), metadata));
     }
 }
 
@@ -321,6 +311,7 @@ internal sealed class GlookoEndpointHandler(
     private readonly Func<int, int> _recordsPerWindow = recordsPerWindow ?? (_ => 1);
     private readonly List<(string Start, string End)> _windows = [];
     private readonly List<string> _requested = [];
+    private readonly HashSet<string> _hosts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _gate = new();
     private bool _forbiddenIssued;
     private int _expiredRequests;
@@ -345,6 +336,12 @@ internal sealed class GlookoEndpointHandler(
         get { lock (_gate) return [.. _windows]; }
     }
 
+    /// <summary>The hosts every request went to.</summary>
+    public IReadOnlyCollection<string> Hosts
+    {
+        get { lock (_gate) return [.. _hosts]; }
+    }
+
     /// <summary>How many times an endpoint was asked, over every date window and sync pass.</summary>
     public int RequestsFor(string endpoint)
     {
@@ -360,6 +357,7 @@ internal sealed class GlookoEndpointHandler(
         lock (_gate)
         {
             _requested.Add(path);
+            _hosts.Add(request.RequestUri?.Host ?? string.Empty);
             healed = recoversAfterForbidden && _forbiddenIssued;
         }
 

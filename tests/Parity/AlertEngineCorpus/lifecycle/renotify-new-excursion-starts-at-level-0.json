@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "name": "renotify-new-excursion-starts-at-level-0",
+  "description": "a close clears the count and the clock, so the next excursion's first repeat counts 1 at level 0",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true,
+      "renotify": {
+        "interval_minutes": 5,
+        "steps": [
+          {
+            "after": 2,
+            "level": 3
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:05:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 5,
+        "steps": [
+          {
+            "after": 2,
+            "level": 3
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:10:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 5,
+        "steps": [
+          {
+            "after": 2,
+            "level": 3
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_force_close",
+      "now": "2026-01-05T12:11:00Z",
+      "reason": "manual",
+      "renotify": {
+        "interval_minutes": 5,
+        "steps": [
+          {
+            "after": 2,
+            "level": 3
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:12:00Z",
+      "condition_met": true,
+      "renotify": {
+        "interval_minutes": 5,
+        "steps": [
+          {
+            "after": 2,
+            "level": 3
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:17:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 5,
+        "steps": [
+          {
+            "after": 2,
+            "level": 3
+          }
+        ]
+      }
+    }
+  ]
+}

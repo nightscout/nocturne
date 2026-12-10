@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -159,7 +160,7 @@ public class RoleController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
     }
 
@@ -215,7 +216,7 @@ public class RoleController : ControllerBase
     /// </summary>
     private ObjectResult GrantProblem(GrantCeilingViolation violation) =>
         violation.Code == GrantCeilingViolation.UnknownPermission
-            ? Problem(detail: violation.Description, statusCode: 400, title: "Bad Request")
+            ? this.BadRequestProblem(violation.Description)
             : Problem(detail: violation.Description, statusCode: 403, title: "Forbidden");
 
 }

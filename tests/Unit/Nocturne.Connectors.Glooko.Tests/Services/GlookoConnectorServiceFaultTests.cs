@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text;
 using FluentAssertions;
+using Moq;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
 using Xunit;
@@ -84,6 +86,39 @@ public class GlookoConnectorServiceFaultTests
     }
 
     /// <summary>
+    /// The profile block skips a source that did not answer usably.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_SourceFailureInTheProfileBlock_IsSkippedAsAFetchFailure()
+    {
+        var service = ProfileBlockService(new HttpRequestException("Glooko unreachable"));
+
+        var result = await service.SyncDataAsync(
+            ProfilesRequest(), GlookoSyncHarness.Config(useV3Api: true), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Message.Should().Be("Sync failed while fetching data");
+        result.Errors.Should().ContainSingle().Which.Should().Be("Failed to fetch Profiles");
+    }
+
+    /// <summary>
+    /// A defect in the profile block fails the run, as in
+    /// <see cref="SyncDataAsync_ExceptionOutsideTheRecoverableSet_FailsTheRun"/>.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_DefectInTheProfileBlock_FailsTheRun()
+    {
+        var service = ProfileBlockService(new NullReferenceException("connector defect"));
+
+        var result = await service.SyncDataAsync(
+            ProfilesRequest(), GlookoSyncHarness.Config(useV3Api: true), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Message.Should().Be("Sync failed with exception");
+        result.Errors.Should().ContainSingle().Which.Should().Be("connector defect");
+    }
+
+    /// <summary>
     /// HttpClient reports its own timeout as a <see cref="TaskCanceledException"/> while the caller's
     /// token is still live. That is Glooko not answering, which costs only the endpoint's types.
     /// </summary>
@@ -118,6 +153,23 @@ public class GlookoConnectorServiceFaultTests
         await FluentActions.Awaiting(() => service.SyncDataAsync(
                 Request(), GlookoSyncHarness.Config(useV3Api: false), cts.Token))
             .Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private static SyncRequest ProfilesRequest() => new()
+    {
+        DataTypes = [SyncDataType.Profiles],
+        From = DateTime.UtcNow.AddDays(-3),
+    };
+
+    /// <summary>
+    /// A Glooko that answers its device settings, with a publisher that raises <paramref name="failure"/>
+    /// the moment the profiles publish asks whether it is available.
+    /// </summary>
+    private static RecordingGlookoConnectorService ProfileBlockService(Exception failure)
+    {
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.SetupGet(p => p.IsAvailable).Throws(failure);
+        return GlookoSyncHarness.Service(new GlookoEndpointHandler(), publisher: publisher.Object);
     }
 
     private static async Task<SyncResult> SyncTempBasals(Func<string, string> envelope)

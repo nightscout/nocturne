@@ -22,7 +22,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// and the fixture's cleanup does not empty it. <see cref="DisposeAsync"/> reactivates the subjects;
 /// the fixture's cleanup before the next test restores the passkey and the memberships.
 /// </remarks>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class SetupOwnerIntegrationTests : ApiIntegrationTestBase
 {

@@ -41,6 +41,15 @@ public class DelegatedConfigurationGuardTests
     }
 
     [Fact]
+    public void AChangeOnlyToThePathOrQueryOfTheUrl_IsRefusedWhileASecretIsHeld()
+    {
+        Refused("""{"url":"https://a.example/one"}""", """{"url":"https://a.example/two"}""", holdsSecret: true)
+            .Should().Equal("url");
+        Refused("""{"url":"https://a.example/one"}""", """{"url":"https://a.example/one?token=t"}""", holdsSecret: true)
+            .Should().Equal("url");
+    }
+
+    [Fact]
     public void AnUnchangedUrl_AndARegionChoice_AreNotRefused()
     {
         Refused("""{"url":"https://a.example","server":"US"}""", """{"url":"https://a.example","server":"EU"}""", true)

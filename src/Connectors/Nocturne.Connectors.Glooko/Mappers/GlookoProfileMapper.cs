@@ -228,9 +228,9 @@ public class GlookoProfileMapper
         {
             Id = LegacyIds.Of(mills),
             DefaultProfile = defaultProfile,
-            StartDate = syncTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            StartDate = IsoTimestamp.Format(syncTime),
             Mills = mills,
-            CreatedAt = syncTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            CreatedAt = IsoTimestamp.Format(syncTime),
             Units = "mg/dL",
             EnteredBy = "Glooko",
             IsExternallyManaged = true,
@@ -246,11 +246,9 @@ public class GlookoProfileMapper
         if (store.TryGetValue(profileName, out var existing))
             return existing;
 
-        var dia = settings.GeneralSettings?.ActiveInsulinTime ?? 3.0;
-
         var profileData = new ProfileData
         {
-            Dia = dia,
+            Dia = settings.GeneralSettings?.ActiveInsulinTime is > 0 and var dia ? dia : null,
             Units = "mg/dL"
         };
 

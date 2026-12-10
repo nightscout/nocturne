@@ -18,8 +18,6 @@ internal sealed class CarbRatioResolver : ICarbRatioResolver
     private readonly ProfileVersionCache _versions;
     private readonly ILogger<CarbRatioResolver> _logger;
 
-    private const double DefaultCarbRatio = 12.0;
-
     public CarbRatioResolver(
         ICarbRatioScheduleRepository repo,
         ITherapySettingsRepository therapyRepo,
@@ -36,20 +34,18 @@ internal sealed class CarbRatioResolver : ICarbRatioResolver
         _logger = logger;
     }
 
-    public async Task<double> GetCarbRatioAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
+    public async Task<double?> GetCarbRatioAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
     {
         var schedule = await ActiveSchedule.ResolveAsync(
             timeMills, specProfile, _activeProfileResolver, _repo, _versions,
             s => s.Entries, s => s.CarbRatio, _therapyRepo, _patientRecordRepo, ct);
-        if (schedule is null)
-            return DefaultCarbRatio;
+        if (schedule is null
+            || ScheduleResolution.FindValueAtTime(schedule.Entries, schedule.SecondsFromMidnight) is not { } value
+            || value <= 0)
+            return null;
 
-        var value = ScheduleResolution.FindValueAtTime(schedule.Entries, schedule.SecondsFromMidnight)
-            ?? DefaultCarbRatio;
-
-        if (schedule.Adjustment is { } adjustment)
-            value = value * 100.0 / adjustment.Percentage;
-
-        return value;
+        return schedule.Adjustment is { } adjustment
+            ? value * 100.0 / adjustment.Percentage
+            : value;
     }
 }

@@ -34,10 +34,16 @@
   import IgnoredFiltersNotice from "./IgnoredFiltersNotice.svelte";
   import SettingsEvidenceMarks from "./SettingsEvidenceMarks.svelte";
   import SettingsEvidenceBlock from "./SettingsEvidenceBlock.svelte";
+  import RangeDataFacts from "./RangeDataFacts.svelte";
   import { TimeOfDayCursor } from "./time-of-day-cursor.svelte";
   import { atMinute, signedTwoPlaces as signed, twoPlaces } from "./daily-profile-view";
   import { blockAt, blockSpan, matchingBlock, valueDomain, type EpisodeColumn } from "./settings-evidence-view";
-  import { confidenceLabel, hoursText, unavailableText, type SettingsEvidenceSection } from "./settings-evidence-labels.svelte";
+  import {
+    confidenceLabel,
+    spanHoursText,
+    unavailableText,
+    type SettingsEvidenceSection,
+  } from "./settings-evidence-labels.svelte";
   import { loopAnalysisMark } from "./loop-analysis-tour.svelte";
 
   interface Props {
@@ -155,7 +161,7 @@
           {
             key: "isf",
             title: "Insulin sensitivity (ISF)",
-            caption: `Correction boluses given when glucose was high and steady, with no carbs logged near them. The figure is the glucose decrease in the next ${(rules?.isfMinimumWindowMs ?? 0) / 3_600_000} to ${hoursText(rules?.isfWindowMs)}, per unit of insulin that acted.`,
+            caption: `Correction boluses given when glucose was high and steady, with no carbs logged near them. The figure is the glucose decrease in the next ${(rules?.isfMinimumWindowMs ?? 0) / 3_600_000} to ${spanHoursText(rules?.isfWindowMs)}, per unit of insulin that acted.`,
             direction: "A higher ISF means that each unit decreases glucose more, so less insulin is necessary for the same correction.",
             unit: isfUnit,
             blocks: primary.isf ?? [],
@@ -167,7 +173,7 @@
           {
             key: "carbRatio",
             title: "Carb ratio",
-            caption: `Meals logged with carbs and no other event near them. The figure is the grams for each unit of insulin that the meal needed in ${hoursText(rules?.carbRatioWindowMs)}.`,
+            caption: `Meals logged with carbs and no other event near them. The figure is the grams for each unit of insulin that the meal needed in ${spanHoursText(rules?.carbRatioWindowMs)}.`,
             direction: "A higher carb ratio means less insulin for the same meal.",
             unit: "g/U",
             blocks: primary.carbRatio ?? [],
@@ -252,6 +258,13 @@
         </p>
       </div>
     {:else}
+      <RangeDataFacts
+        mealAnnouncement={primary.mealAnnouncement}
+        rules={response.mealAnnouncementRules}
+        cgmActivePercent={primary.cgmActivePercent}
+        insulinAction={primary.insulinAction}
+      />
+
       {#each sections as section, i (section.key)}
         <section class="space-y-3 rounded-lg border bg-card p-3 @md:p-4" aria-labelledby="settings-evidence-{section.key}" data-testid="loop-analysis-settings-evidence-{section.key}">
           <div class="space-y-1 px-1">

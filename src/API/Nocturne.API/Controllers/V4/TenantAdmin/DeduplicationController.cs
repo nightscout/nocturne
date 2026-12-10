@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Controllers.V4.TenantAdmin;
@@ -38,7 +39,7 @@ public class DeduplicationController : ControllerBase
 
     /// <inheritdoc cref="IDeduplicationAdmin.StartRunAsync"/>
     [HttpPost("run")]
-    [RemoteCommand]
+    [RemoteCommand(Invalidates = ["GetCurrentJobStatus"])]
     [ProducesResponseType(typeof(DeduplicationJobResponse), 202)]
     [ProducesResponseType(500)]
     public async Task<ActionResult<DeduplicationJobResponse>> StartDeduplicationJob(
@@ -61,6 +62,22 @@ public class DeduplicationController : ControllerBase
         {
             return Problem(detail: ex.Message, statusCode: 403, title: "Forbidden");
         }
+    }
+
+    /// <summary>
+    /// The tenant's current deduplication run, with a null run when it has had none, so a reopened
+    /// dialog can follow a run it did not start.
+    /// </summary>
+    [HttpGet("status")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(CurrentDeduplicationRunResponse), 200)]
+    [ProducesResponseType(500)]
+    public async Task<ActionResult<CurrentDeduplicationRunResponse>> GetCurrentJobStatus(
+        CancellationToken cancellationToken = default)
+    {
+        var status = await _deduplication.GetCurrentRunStatusAsync(cancellationToken);
+
+        return Ok(new CurrentDeduplicationRunResponse { Run = status });
     }
 
     /// <inheritdoc cref="IDeduplicationAdmin.GetRunStatusAsync"/>
@@ -87,7 +104,7 @@ public class DeduplicationController : ControllerBase
 
     /// <inheritdoc cref="IDeduplicationAdmin.CancelRunAsync"/>
     [HttpPost("cancel/{jobId:guid}")]
-    [RemoteCommand(Invalidates = ["GetJobStatus"])]
+    [RemoteCommand(Invalidates = ["GetJobStatus", "GetCurrentJobStatus"])]
     [ProducesResponseType(typeof(CancelJobResponse), 200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]
@@ -125,7 +142,7 @@ public class DeduplicationController : ControllerBase
     {
         if (!Guid.TryParse(recordId, out var recordGuid))
         {
-            return Problem(detail: "Invalid record ID format", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Invalid record ID format");
         }
 
         var linkedRecord = await _deduplication.GetLinkedRecordAsync(
@@ -159,6 +176,15 @@ public class DeduplicationJobResponse
     public string Message { get; set; } = string.Empty;
     /// <summary>Gets or sets the relative URL to poll for job status.</summary>
     public string StatusUrl { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Response carrying the tenant's latest deduplication run, which a tenant that has never run one lacks.
+/// </summary>
+public class CurrentDeduplicationRunResponse
+{
+    /// <summary>Gets or sets the status of the latest run, or null when the tenant has had none.</summary>
+    public DeduplicationJobStatus? Run { get; set; }
 }
 
 /// <summary>

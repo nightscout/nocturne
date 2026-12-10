@@ -115,11 +115,11 @@ public class GlookoSettingsProfileMapperTests
     }
 
     [Fact]
-    public void TransformSettingsToProfile_ZeroActiveInsulinTime_DefaultsDiaToThreeHours()
+    public void TransformSettingsToProfile_ZeroActiveInsulinTime_HasNoDia()
     {
         var profile = _mapper.TransformSettingsToProfile([Sample(activeInsulinTime: 0)]);
 
-        profile!.Store["1"].Dia.Should().Be(3.0);
+        profile!.Store["1"].Dia.Should().BeNull();
     }
 
     [Fact]

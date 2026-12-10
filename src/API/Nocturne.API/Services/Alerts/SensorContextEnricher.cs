@@ -1,12 +1,10 @@
-using Microsoft.Extensions.DependencyInjection;
-using Nocturne.API.Configuration;
 using Nocturne.API.Services.Alerts.Conditions;
+using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
-using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -36,7 +34,9 @@ namespace Nocturne.API.Services.Alerts;
 /// passes "now" as the as-of timestamp, and <c>EnrichAsOfAsync</c> passes the replay tick.
 /// Replay skips the prediction service (intrinsically forward-looking) and the active-alerts
 /// repo fetch (the replay walker maintains its own running set across the window and threads
-/// it in via <see cref="SensorContext.ActiveAlerts"/>).
+/// it in via <see cref="SensorContext.ActiveAlerts"/>), and reads no recent readings: the walker
+/// selects <see cref="SensorContext.GlucoseSeries"/> from the readings it walks, by
+/// <see cref="RecentReadings"/> as this does.
 ///
 /// Data-source dependencies are bundled into <see cref="SensorContextEnricherDependencies"/>
 /// so this constructor stays focused on orchestration concerns (service provider for the
@@ -130,6 +130,15 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             enriched = enriched with { Predictions = predictions, PredictionCurves = curves };
         }
 
+        // Replay fills the series per tick from the readings it walks (AlertReplayService).
+        if (needs.NeedsGlucoseSeries && !isReplay && RecentReadings.NewestOf(baseContext) is { } newest)
+        {
+            enriched = enriched with
+            {
+                GlucoseSeries = await RecentReadings.ReadAsync(newest, _deps.CanonicalGlucose, ct),
+            };
+        }
+
         if (needs.NeedsReservoir)
         {
             var estimate = await _deps.Reservoir.GetEstimateAsync(isReplay ? now : null, ct);
@@ -137,6 +146,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             {
                 ReservoirUnits = estimate?.Units,
                 ReservoirIsLowerBound = estimate?.IsLowerBound ?? false,
+                ReservoirIsUpperBound = estimate?.IsUpperBound ?? false,
+                ReservoirFloor = estimate?.Floor,
             };
         }
 
@@ -192,7 +203,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                     var tz = await _deps.TherapySettings.GetTimezoneAsync(ct: ct);
                     enriched = enriched with { TenantTimeZoneId = tz };
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
                     _logger.LogWarning(ex, "Failed to resolve tenant timezone for DND scheduling; scheduled window will fall back to UTC");
                 }
@@ -243,7 +254,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                 var tz = await _deps.TherapySettings.GetTimezoneAsync(ct: ct);
                 enriched = enriched with { TenantTimeZoneId = tz };
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 _logger.LogWarning(ex, "Failed to resolve tenant timezone; time-of-day/day-of-week/glucose-bucket evaluators will fall back to UTC");
             }
@@ -333,7 +344,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             var sessions = await _deps.Sleep.GetSessionsAsync(from: now, to: now, limit: 1, cancellationToken: ct);
             return sessions.Any();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             _logger.LogWarning(ex, "Failed to resolve active sleep session for alert evaluation; treating as inactive");
             return false;
@@ -528,8 +539,9 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// The sensor state the newest recent <see cref="Nocturne.Core.Models.V4.SensorStateReport"/> of the newest reading's source states
     /// (<see cref="SensorStateReports"/>), with the instant the engine stops counting it. A state other
     /// than ok replaces the <see cref="SensorState.NoValue"/> the base context may carry for a newest
-    /// reading with no value, since it says why; an ok one does not. A context whose reading source
-    /// lacks a device or a data source reads no report.
+    /// reading with no value, since it says why, and that <see cref="SensorState.NoValue"/> holds again
+    /// once the report lapses (<see cref="SensorStateSnapshot.OnceLapsed"/>); an ok one does not replace it.
+    /// A context whose reading source lacks a device or a data source reads no report.
     /// </summary>
     private async Task<SensorContext> WithReportedSensorStateAsync(
         SensorContext context, DateTime now, CancellationToken ct)
@@ -537,10 +549,17 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         if (context.LatestSource is not { Device: { Length: > 0 } device, DataSource: { Length: > 0 } dataSource })
             return context;
         var newest = await _deps.SensorStates.GetNewestAsync(
-            device, dataSource, now - SensorStateReports.MaxAge, now, AlertReadings.Bound(now), ct);
+            device, dataSource, now - SensorStateReports.MaxAge, now, ct);
         return SensorStateReports.StateOf(newest) is var (reported, until)
                && (reported != SensorState.Ok || context.SensorState is null)
-            ? context with { SensorState = new SensorStateSnapshot(reported, Since: null, until) }
+            ? context with
+            {
+                SensorState = new SensorStateSnapshot(
+                    reported, Since: null, until,
+                    OnceLapsed: context.SensorState is { State: SensorState.NoValue } noValue
+                        ? new LapsedSensorState(noValue.State, noValue.Since)
+                        : null),
+            }
             : context;
     }
 
@@ -572,7 +591,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         {
             return await _deps.IobCob.ReadInputsAsync(now.ToMills(), ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             _logger.LogWarning(ex, "Failed to read treatments for IOB and COB for alert evaluation; leaving both null");
             return null;
@@ -586,13 +605,13 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         try
         {
             var result = await _deps.Iob.CalculateTotalAsync(
-                inputs.Boluses, inputs.TempBasals, now.ToMills(), live: live, ct: ct);
+                inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct);
             _logger.LogDebug(
                 "IOB compute @ {Now}: boluses={BolusCount}, tempBasals={TempBasalCount}, result.Iob={Iob}, source={Source}",
                 now, inputs.Boluses.Count, inputs.TempBasals.Count, result.Iob, result.Source ?? "(none)");
-            return result.Iob.ToDecimal();
+            return result.Iob?.ToDecimal();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             _logger.LogWarning(ex, "Failed to compute IOB for alert evaluation; leaving null");
             return null;
@@ -604,13 +623,13 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         try
         {
             var result = await _deps.Cob.CalculateTotalAsync(
-                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, now.ToMills(), live: live, ct: ct);
+                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct);
             _logger.LogDebug(
                 "COB compute @ {Now}: carbIntakes={CarbCount}, result.Cob={Cob}, source={Source}",
-                now, inputs.CarbIntakes.Count, result.Cob, result.Source ?? "(none)");
-            return result.Cob.ToDecimal();
+                now, inputs.CarbIntakes.Count, result?.Cob, result?.Source ?? "(none)");
+            return result?.Cob.ToDecimal();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             _logger.LogWarning(ex, "Failed to compute COB for alert evaluation; leaving null");
             return null;
@@ -644,7 +663,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             _logger.LogWarning(ex, "Prediction service had insufficient data; returning empty predictions");
             return NoPredictions;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             _logger.LogWarning(ex, "Prediction service failed; returning empty predictions");
             return NoPredictions;
@@ -707,7 +726,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     }
 
     /// <summary>
-    /// The pump-mode spans the facts read at <paramref name="now"/>: those open at it, and live, per mode with
+    /// The pump-mode spans the facts read at <paramref name="now"/>: those open at it, less the suspensions
+    /// <see cref="InsulinDeliveryReader.InEffectAsync"/> drops, and live, per mode with
     /// none open, the soonest open span starting no later than <see cref="AlertReadings.Bound"/> after it, as
     /// the engine-semantics.md section 5.4 Host paragraph states. The ahead spans are a separate, bounded read,
     /// so no span beyond the bound can use up the cap of the current one or push the one sent out of its page.
@@ -716,10 +736,12 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// </summary>
     private async Task<PumpModeSpans> ReadPumpModeSpansAsync(DateTime now, bool isReplay, CancellationToken ct)
     {
-        var current = (await _deps.StateSpans.GetStateSpansAsync(
+        var current = await _deps.InsulinDelivery.InEffectAsync(
+            (await _deps.StateSpans.GetStateSpansAsync(
                 StateSpanCategory.PumpMode, from: now, to: now, cancellationToken: ct))
-            .Where(s => s.EndTimestamp is null || s.EndTimestamp > now)
-            .ToList();
+            .Where(s => s.EndTimestamp is null || s.EndTimestamp > now),
+            now,
+            ct);
         if (isReplay)
             return new PumpModeSpans(current, null);
 
@@ -729,13 +751,13 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         var newestStored = (await _deps.StateSpans.GetStateSpansAsync(
                 StateSpanCategory.PumpMode, from: now, count: 1, cancellationToken: ct))
             .ToList();
-        var covered = current.Select(s => s.State).ToHashSet(StringComparer.Ordinal);
+        var covered = current.Select(ModeKey).ToHashSet(StringComparer.Ordinal);
         var sent = (IReadOnlyList<StateSpan>)
         [
             .. current,
             .. StartingAhead(ahead, now)
-                .Where(s => !covered.Contains(s.State))
-                .GroupBy(s => s.State, StringComparer.Ordinal)
+                .Where(s => !covered.Contains(ModeKey(s)))
+                .GroupBy(ModeKey, StringComparer.Ordinal)
                 .Select(g => g.MinBy(s => s.StartTimestamp)!),
         ];
         var newest = newestStored.FirstOrDefault()?.StartTimestamp;
@@ -757,6 +779,12 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                 .Where(s => s.Metadata.IsFromDeviceStatus() && (s.EndTimestamp is null || s.EndTimestamp > s.StartTimestamp)),
         ];
 
+    /// <summary>
+    /// The name of the mode a span's state names (<see cref="PumpModeLines.ModeOf"/>), or the state as written
+    /// when it names none: the key <see cref="ActivePumpModes"/> lists a span under.
+    /// </summary>
+    private static string? ModeKey(StateSpan span) => PumpModeLines.ModeOf(span.State)?.ToString() ?? span.State;
+
     private static IEnumerable<StateSpan> StartingAhead(IEnumerable<StateSpan> spans, DateTime now) =>
         spans.Where(s => s.StartTimestamp > now && s.StartTimestamp <= AlertReadings.Bound(now));
 
@@ -765,21 +793,22 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     private sealed record PumpModeSpans(IReadOnlyList<StateSpan> Sent, SpansRead? Read);
 
     /// <summary>
-    /// Every span <see cref="ReadPumpModeSpansAsync"/> sent, its state as written. Spans of different modes
+    /// Every span <see cref="ReadPumpModeSpansAsync"/> sent, its state as the name of the mode it names
+    /// (<see cref="PumpModeLines.ModeOf"/>), or as written when it names none. Spans of different modes
     /// overlap (a Suspended span runs on top of an Automatic or Manual one), so none is chosen over another; the
     /// engine reads the entry for the mode each leaf names.
     /// </summary>
     private static IReadOnlyList<PumpModeSnapshot> ActivePumpModes(IReadOnlyList<StateSpan> spans) =>
         spans
             .Where(s => s.State is { Length: > 0 })
-            .OrderBy(s => s.StartTimestamp)
-            .ThenBy(s => s.State, StringComparer.Ordinal)
-            .Select(s => new PumpModeSnapshot(s.State!, s.StartTimestamp))
+            .Select(s => new PumpModeSnapshot(ModeKey(s)!, s.StartTimestamp))
+            .OrderBy(m => m.StartedAt)
+            .ThenBy(m => m.Mode, StringComparer.Ordinal)
             .ToList();
 
     private static StateSpan? OpenSuspension(IReadOnlyList<StateSpan> spans) =>
         spans
-            .Where(s => string.Equals(s.State, nameof(PumpModeState.Suspended), StringComparison.Ordinal))
+            .Where(s => PumpModeLines.IsSuspension(s.State))
             .MaxBy(s => s.StartTimestamp);
 
     /// <summary>

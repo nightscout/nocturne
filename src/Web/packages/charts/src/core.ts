@@ -20,6 +20,7 @@ export * from "./view/axis-ticks.js";
 export * from "./view/basal-presentation.js";
 export * from "./view/marker-label-layout.js";
 export * from "./view/glucose-gradient-stops.js";
+export * from "./view/glucose-runs.js";
 export * from "./view/plot-padding.js";
 export * from "./view/profile-activation.js";
 export * from "./view/proximity.js";

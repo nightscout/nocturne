@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Connectors.Core.Extensions;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -137,6 +138,52 @@ public class ConnectorClientRetryTests
         using var response = await client.SendAsync(request);
 
         RepeatableRequest.PassedRetryHandler(request).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The guards that refuse a request sit above the retry handler, so this places a refusing
+    /// handler beneath it: the check in <see cref="RepeatableRequest.ShouldRetry"/> is defensive.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_refused_request_is_attempted_again_only_when_the_refusal_is_not_final(bool isFinal)
+    {
+        var attempts = 0;
+        var time = new FakeTimeProvider();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(time);
+        services
+            .AddHttpClient(ClientName)
+            .ConfigureConnectorClient(null, addResilience: true)
+            .ConfigurePrimaryHttpMessageHandler(
+                () => new RefusingHandler(isFinal, () => Interlocked.Increment(ref attempts)));
+        await using var provider = services.BuildServiceProvider();
+        using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName);
+
+        var work = client.GetAsync(Url);
+        await Eventually.UntilAsync(
+            "the request to complete",
+            () => work.IsCompleted,
+            step: TimeSpan.FromMilliseconds(1),
+            eachStep: () => time.Advance(TimeSpan.FromSeconds(5)));
+
+        await FluentActions.Awaiting(() => work).Should().ThrowAsync<OutboundRefusedException>().WithMessage("refused");
+        if (isFinal)
+            attempts.Should().Be(1);
+        else
+            attempts.Should().BeGreaterThan(1);
+    }
+
+    private sealed class RefusingHandler(bool isFinal, Action attempted) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            attempted();
+            return Task.FromException<HttpResponseMessage>(new OutboundRefusedException("refused", isFinal));
+        }
     }
 
     [Theory]

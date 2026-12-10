@@ -6,6 +6,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
@@ -105,6 +106,10 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
                     .DeletedAsync(db, [.. ids], CancellationToken.None)).ToHashSet();
             });
 
+    /// <summary>The last command that read the record table, ahead of the re-creation block lookup that follows it.</summary>
+    private static NpgsqlCommand TableRead(QueryPlans.LastReaderCapture capture) =>
+        capture.Commands.Last(c => !c.CommandText.Contains("recreation_blocks", StringComparison.Ordinal));
+
     private async Task AssertLookupAsync<TEntity>(string table, string columns, string valuesTemplate)
         where TEntity : class, IV4Entity
     {
@@ -118,7 +123,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
             .ToHashSet(StringComparer.Ordinal);
 
         await using var conn = await fx.OpenAppConnectionAsync();
-        await QueryPlans.SetTenantAsync(conn, tenant);
+        await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
         await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
@@ -133,7 +138,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
             "live rows and user tombstones block re-creation; system sweeps and unknown ids do not");
         blocks.DeletedByUser.Should().BeEquivalentTo(lookedUp.Where(id => id.StartsWith("user-")));
 
-        var plan = await QueryPlans.ExplainAsync(conn, capture.Command!);
+        var plan = await QueryPlans.ExplainAsync(conn, TableRead(capture));
         var indexes = plan.Descendants("Index Name").ToList();
         var nodes = plan.Descendants("Node Type").ToList();
 
@@ -160,7 +165,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
             .ToHashSet(StringComparer.Ordinal);
 
         await using var conn = await fx.OpenAppConnectionAsync();
-        await QueryPlans.SetTenantAsync(conn, tenant);
+        await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
         await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
@@ -172,7 +177,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
             lookedUp.Where(id => id.StartsWith("swept-") || id.StartsWith("user-")),
             "a row deleted by the system holds its id as a user tombstone does");
 
-        var plan = await QueryPlans.ExplainAsync(conn, capture.Command!);
+        var plan = await QueryPlans.ExplainAsync(conn, TableRead(capture));
 
         plan.Descendants("Node Type").Should().NotContain("Seq Scan", plan.ToString());
         plan.Descendants("Index Name").Should().Equal(
@@ -183,18 +188,9 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
     private async Task SeedAsync(Guid tenant, string table, string columns, string valuesTemplate)
     {
         await using var conn = await fx.OpenMigratorConnectionAsync();
-        await using (var cmd = conn.CreateCommand())
-        {
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@tid, @slug, 'tombstone-plan-test', true, now(), now())
-                """;
-            cmd.Parameters.AddWithValue("tid", tenant);
-            cmd.Parameters.AddWithValue("slug", $"tomb-{tenant:N}");
-            await cmd.ExecuteNonQueryAsync();
-        }
+        await conn.SeedTenantAsync(tenant, $"tomb-{tenant:N}", "tombstone-plan-test");
 
-        await QueryPlans.SetTenantAsync(conn, tenant);
+        await conn.PinTenantAsync(tenant);
 
         (string Prefix, int Count, string DeletedAt, string ByUser)[] batches =
         [

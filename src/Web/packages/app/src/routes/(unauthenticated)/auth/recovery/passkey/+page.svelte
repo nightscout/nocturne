@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { signInAddress } from "#lib/navigation/sign-in-address.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { FormError } from "#lib/forms/index.js";
@@ -7,7 +8,7 @@
   import Fingerprint from "@lucide/svelte/icons/fingerprint-pattern";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Check from "@lucide/svelte/icons/check";
-  import { Artwork } from "water-ui";
+  import RevealArtwork from "#lib/components/shared/RevealArtwork.svelte";
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
   import {
     startRegistration,
@@ -64,7 +65,7 @@
   let stepUpToken = $state("");
 
   const destination = $derived(recoveredDestination(passkeyId));
-  const loginUrl = $derived(resolve(`auth/login?${new URLSearchParams({ returnUrl: destination })}`));
+  const loginUrl = $derived(signInAddress(destination));
 
   /** A 401 here means this screen's ten minutes ran out or its one enrolment was spent, whatever the call was. */
   function refusalMessage(err: unknown, fallback: string): string {
@@ -192,7 +193,7 @@
 <div class="flex min-h-screen items-center justify-center p-4">
   <Card.Root class="w-full max-w-md">
     <Card.Header class="text-center">
-      <Artwork
+      <RevealArtwork
         icon={fingerprintArtwork}
         palette="water"
         motion="auto"

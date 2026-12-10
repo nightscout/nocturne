@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "name": "supersedes-release-renotifies-once",
+  "description": "an excursion that opens while superseded starts silenced; while the higher stays open nothing changes; once it is closed the release re-notifies once and clears the silence",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "condition_met": true,
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000001": [
+            "00000000-0000-0000-0000-000000000002"
+          ]
+        },
+        "open": [
+          "00000000-0000-0000-0000-000000000001"
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000002"
+            ]
+          },
+          "open": [
+            "00000000-0000-0000-0000-000000000001"
+          ]
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:02:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000002"
+            ]
+          },
+          "open": []
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:03:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000002"
+            ]
+          },
+          "open": []
+        }
+      }
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:04:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "condition_met": true,
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000001": [
+            "00000000-0000-0000-0000-000000000002"
+          ]
+        },
+        "open": []
+      }
+    }
+  ]
+}

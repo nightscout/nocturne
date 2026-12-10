@@ -97,17 +97,27 @@ public partial class TherapySetupService(
         IReadOnlyList<TherapyEntryInput> carbRatio,
         IReadOnlyList<TherapyEntryInput> sensitivity,
         IReadOnlyList<TargetEntryInput> targetRange,
+        int? carbsHr,
         CancellationToken ct)
     {
         var basalValues = Filled(basal, "basal rates");
         var carbRatioValues = Filled(carbRatio, "carb ratios");
         var sensitivityValues = Filled(sensitivity, "insulin sensitivity");
         var targetValues = FilledTargets(targetRange);
-        if (basalValues is null && carbRatioValues is null && sensitivityValues is null && targetValues is null)
-            throw new ArgumentException("Enter at least one schedule.");
+        if (carbsHr is <= 0)
+            throw new ArgumentException("Carbs absorbed per hour needs a value above zero.");
+        var noSchedule = basalValues is null && carbRatioValues is null && sensitivityValues is null
+            && targetValues is null;
+        if (noSchedule && carbsHr is null)
+            throw new ArgumentException("Enter at least one schedule or the carbs absorbed per hour.");
 
         if ((await GetReviewAsync(ct)).Source != TherapySource.None)
             throw new InvalidOperationException("A therapy profile already exists.");
+
+        if (carbsHr is not null)
+            await patientRecords.SetCarbAbsorptionRateAsync(carbsHr, ct);
+        if (noSchedule)
+            return await GetReviewAsync(ct);
 
         var now = time.GetUtcNow().UtcDateTime;
         var correlationId = Guid.CreateVersion7();

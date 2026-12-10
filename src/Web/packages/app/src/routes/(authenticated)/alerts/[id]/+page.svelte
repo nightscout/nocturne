@@ -14,8 +14,14 @@
   } from "#lib/api/generated/alertRules.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { toast } from "svelte-sonner";
-  import { conditionIssuesMessage } from "#lib/components/alerts/conditionIssues.svelte.js";
-  import { holdFactLines, holdSinceText } from "#lib/components/alerts/holdText.svelte.js";
+  import {
+    conditionIssuesMessage,
+    renotifyIntervalRefusal,
+  } from "#lib/components/alerts/conditionIssues.svelte.js";
+  import {
+    holdFactLines,
+    holdSinceText,
+  } from "#lib/components/alerts/holdText.svelte.js";
   import Hourglass from "@lucide/svelte/icons/hourglass";
   import { getAlertHistory } from "#lib/api/generated/alerts.generated.remote.js";
   import { z } from "zod";
@@ -57,9 +63,12 @@
   import ChannelsNotSent from "#lib/components/alerts/ChannelsNotSent.svelte";
   import { channelNotSentMessage } from "#lib/components/alerts/channelState.svelte.js";
   import AdvancedSection from "#lib/components/alerts/AdvancedSection.svelte";
+  import SupersedesSection from "#lib/components/alerts/SupersedesSection.svelte";
+  import RepeatSection from "#lib/components/alerts/RepeatSection.svelte";
   import ReplayPanel from "#lib/components/alerts/ReplayPanel.svelte";
   import HistoryCheck from "#lib/components/alerts/HistoryCheck.svelte";
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
+  import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
   import { severity } from "#lib/components/alerts/severity.js";
   import { endsLowCover, lastLowCoverMessage } from "#lib/components/alerts/lastLowCover.js";
   import {
@@ -71,6 +80,8 @@
     buildBody,
     freshnessIssue,
     markFreshnessSaved,
+    markRenotifySaved,
+    renotifyIssue,
     toReplayRule,
     validateChannels,
     type RuleEditorState,
@@ -101,9 +112,23 @@
   const settingOptionsQuery = getSettingOptions();
   const ruleQuery = $derived(getRule(ruleId));
 
-  const historyQuery = $derived(getAlertHistory({ page: 1, pageSize: 25, alertRuleId: ruleId }));
+  let refusedInterval = $state<{
+    minutes: number | undefined;
+    sentence: string;
+  } | null>(null);
+  const intervalRefusal = $derived(
+    refusedInterval !== null &&
+      refusedInterval.minutes === editor.renotify?.intervalMinutes
+      ? refusedInterval.sentence
+      : undefined
+  );
 
-  const availableRules = $derived<{ id: string; name: string }[]>((rulesQuery.current ?? []).filter((r) => r.id !== ruleId).map((r) => ({ id: r.id ?? "", name: r.name ?? "(unnamed)" })));
+  const historyQuery = $derived(
+    getAlertHistory({ page: 1, pageSize: 25, alertRuleId: ruleId })
+  );
+
+  const otherRules = $derived((rulesQuery.current ?? []).filter((r) => r.id !== ruleId));
+  const availableRules = $derived<{ id: string; name: string }[]>(otherRules.map((r) => ({ id: r.id ?? "", name: r.name ?? "(unnamed)" })));
   const history = $derived<HistoryExcursionResponse[]>(historyQuery.current?.items ?? []);
   const historyLoading = $derived(historyQuery.current === undefined);
 
@@ -134,6 +159,8 @@
       savedBody = buildBody(editor);
       savedEnabled = editor.isEnabled;
       seededId = ruleId;
+      refusedInterval = null;
+      error = null;
     });
   });
 
@@ -151,22 +178,35 @@
 
   async function save(): Promise<void> {
     const issue =
-      validateChannels(editor.channels) ?? freshnessIssue(editor, settingOptionsQuery.current);
+      validateChannels(editor.channels) ??
+      freshnessIssue(editor, settingOptionsQuery.current) ??
+      renotifyIssue(editor, settingOptionsQuery.current);
     if (issue) {
       error = issue;
       return;
     }
     saving = true;
     error = null;
+    refusedInterval = null;
     try {
       await updateRule({ id: ruleId, request: buildBody(editor) });
       markFreshnessSaved(editor);
+      markRenotifySaved(editor);
       savedBody = buildBody(editor);
       savedEnabled = editor.isEnabled;
       toast.success("Alert saved");
     } catch (e) {
-      const described = describeSubmitError(e, "Failed to save the alert rule. Try again.");
-      error = conditionIssuesMessage(e) ?? described;
+      const described = describeSubmitError(
+        e,
+        "Failed to save the alert rule. Try again."
+      );
+      error =
+        conditionIssuesMessage(e, settingOptionsQuery.current) ?? described;
+      const sentence = renotifyIntervalRefusal(e, settingOptionsQuery.current);
+      refusedInterval =
+        sentence === null
+          ? null
+          : { minutes: editor.renotify?.intervalMinutes, sentence };
     } finally {
       saving = false;
     }
@@ -505,6 +545,42 @@
           </CardContent>
         </Card>
 
+        <Card data-testid="alert-repeat-card">
+          <CardHeader>
+            <CardTitle>Repeat</CardTitle>
+            <CardDescription>
+              Send the alert again while it is active and no one acknowledges it, and make it stronger
+              as it continues.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <RepeatSection
+              bind:renotify={editor.renotify}
+              bind:channels={editor.channels}
+              options={settingOptionsQuery.current}
+              {intervalRefusal}
+            />
+          </CardContent>
+        </Card>
+
+        <Card data-testid="alert-supersedes-card">
+          <CardHeader>
+            <CardTitle>Alerts this alert replaces</CardTitle>
+            <CardDescription>
+              While this alert is active, the alerts you select stay in the list but send nothing.
+              When this alert stops, an alert that is still active sends again.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <SupersedesSection
+              bind:supersedes={editor.supersedes}
+              rules={otherRules}
+              channels={editor.channels}
+              blocked={ruleQuery.current?.cannotSupersede ?? []}
+            />
+          </CardContent>
+        </Card>
+
         <!-- Auto-resolve -->
         <Card data-testid="alert-auto-resolve-card">
           <CardHeader>
@@ -675,43 +751,51 @@
           {:else}
             <div class="max-h-72 overflow-y-auto space-y-1">
               {#each history as h (h.id)}
-                <div
-                  class="flex items-center gap-1 rounded-md border bg-background pr-1 hover:bg-muted"
-                >
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    class="flex min-w-0 flex-1 items-center text-left"
-                    onclick={() => openReplay(h.startedAt)}
-                    title="Replay this day"
+                <div class="rounded-md border bg-background">
+                  <div
+                    class="flex items-center gap-1 rounded-md pr-1 hover:bg-muted"
                   >
-                    <span
-                      class="h-1.5 w-1.5 shrink-0 rounded-full {severity(
-                        h.severity,
-                        'dot'
-                      )}"
-                      aria-hidden="true"
-                    ></span>
-                    <span class="min-w-0 flex-1 truncate tabular-nums">
-                      {formatHistoryRow(h.startedAt)}
-                    </span>
-                    {#if h.acknowledgedAt}
-                      <Check class="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-                      <span class="sr-only">Acknowledged</span>
-                    {/if}
-                  </Button>
-                  {#if dayInReviewHref(h.startedAt)}
                     <Button
-                      variant="ghost-muted"
-                      size="icon-xs"
-                      class="shrink-0"
-                      href={dayInReviewHref(h.startedAt)}
-                      title="Open day in review"
-                      aria-label="Open day in review"
+                      variant="ghost"
+                      size="xs"
+                      class="flex min-w-0 flex-1 items-center text-left"
+                      onclick={() => openReplay(h.startedAt)}
+                      title="Replay this day"
                     >
-                      <CalendarDays class="h-3.5 w-3.5" />
+                      <span
+                        class="h-1.5 w-1.5 shrink-0 rounded-full {severity(
+                          h.severity,
+                          'dot'
+                        )}"
+                        aria-hidden="true"
+                      ></span>
+                      <span class="min-w-0 flex-1 truncate tabular-nums">
+                        {formatHistoryRow(h.startedAt)}
+                      </span>
+                      {#if h.acknowledgedAt}
+                        <Check class="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span class="sr-only">Acknowledged</span>
+                      {/if}
                     </Button>
-                  {/if}
+                    {#if dayInReviewHref(h.startedAt)}
+                      <Button
+                        variant="ghost-muted"
+                        size="icon-xs"
+                        class="shrink-0"
+                        href={dayInReviewHref(h.startedAt)}
+                        title="Open day in review"
+                        aria-label="Open day in review"
+                      >
+                        <CalendarDays class="h-3.5 w-3.5" />
+                      </Button>
+                    {/if}
+                  </div>
+                  <AlertTimeline
+                    timeline={h.timeline}
+                    startedAt={h.startedAt}
+                    endedAt={h.endedAt}
+                    class="px-2 pb-1.5"
+                  />
                 </div>
               {/each}
             </div>

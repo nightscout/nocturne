@@ -7,12 +7,12 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Tests.Services.BackgroundServices;
-using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
-using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts;
@@ -31,8 +31,8 @@ public class AlertOrchestratorConditionIssueTests
     private static readonly Guid RuleId = Guid.Parse("85385385-0000-7000-8000-0000000000a1");
     private static readonly DateTime Now = new(2026, 10, 22, 8, 0, 0, DateTimeKind.Utc);
 
-    private const string WizardUrgentLow = """{"threshold": 54, "direction": "below"}""";
-    private const string WizardSensorLost = """{"minutes": 15}""";
+    private const string WizardUrgentLow = """{"schema_version": 2, "threshold": 54, "direction": "below"}""";
+    private const string WizardSensorLost = """{"schema_version": 2, "minutes": 15}""";
 
     private static SensorContext Reading(decimal mgdl, DateTime? lastReadingAt = null) => new()
     {
@@ -57,7 +57,7 @@ public class AlertOrchestratorConditionIssueTests
     {
         var act = () => Evaluate(AlertConditionType.Threshold, WizardUrgentLow, Reading(40));
         act.Should().Throw<RustAlertEngineException>().WithMessage("*field_missing*(field 'value')*");
-        Evaluate(AlertConditionType.Threshold, """{"direction": "below", "value": 54}""", Reading(40))
+        Evaluate(AlertConditionType.Threshold, """{"schema_version": 2, "operator": "<", "value": 54}""", Reading(40))
             .Should().BeTrue("the shape the repair gives it fires");
     }
 
@@ -68,7 +68,7 @@ public class AlertOrchestratorConditionIssueTests
 
         var act = () => Evaluate(AlertConditionType.SignalLoss, WizardSensorLost, gap);
         act.Should().Throw<RustAlertEngineException>().WithMessage("*field_missing*(field 'timeout_minutes')*");
-        Evaluate(AlertConditionType.SignalLoss, """{"timeout_minutes": 15}""", gap)
+        Evaluate(AlertConditionType.SignalLoss, """{"schema_version": 2, "timeout_minutes": 15}""", gap)
             .Should().BeTrue("the shape the repair gives it fires");
     }
 
@@ -76,7 +76,7 @@ public class AlertOrchestratorConditionIssueTests
     public void A_wizard_urgent_low_is_one_a_save_would_reject()
     {
         new AlertRuleConditionValidator()
-            .Validate(AlertConditionType.Threshold, WizardUrgentLow, false, null, null)
+            .Validate(AlertConditionType.Threshold, WizardUrgentLow, false, null, null, null)
             .Select(i => i.Reason)
             .Should().Contain("field_missing");
     }
@@ -86,7 +86,7 @@ public class AlertOrchestratorConditionIssueTests
     {
         var harness = new Harness();
         harness.Validator
-            .Setup(v => v.Validate(AlertConditionType.Threshold, It.IsAny<string>(), false, null, "{}"))
+            .Setup(v => v.Validate(AlertConditionType.Threshold, It.IsAny<string>(), false, null, "{}", It.IsAny<AlertRenotify?>()))
             .Returns([new RustValidationIssue("condition", "threshold", "field_missing", "value")]);
 
         var rule = Rule(WizardUrgentLow);
@@ -101,7 +101,7 @@ public class AlertOrchestratorConditionIssueTests
                 It.IsAny<AlertEngineOptions>(), It.IsAny<CancellationToken>()),
             Times.Exactly(3), "a reported rule still evaluates");
 
-        await harness.EvaluateAsync(Rule("""{"threshold": 55, "direction": "below"}"""));
+        await harness.EvaluateAsync(Rule("""{"schema_version": 2, "threshold": 55, "direction": "below"}"""));
         harness.Logger.Warnings.Should().HaveCount(2, "an edited condition is a new version");
     }
 
@@ -111,11 +111,11 @@ public class AlertOrchestratorConditionIssueTests
         var harness = new Harness();
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([new RustValidationIssue("condition", "alert_state", "invalid_field", "alert_id")]);
 
         await harness.EvaluateAsync(Rule(
-            """{"alert_id": "00000000-0000-0000-0000-0000000000aa", "state": "firing"}""",
+            """{"schema_version": 2, "alert_id": "00000000-0000-0000-0000-0000000000aa", "state": "firing"}""",
             AlertConditionType.AlertState));
 
         harness.Logger.Warnings.Should().ContainSingle().Which.Should().Contain("invalid_field (alert_id)");
@@ -131,10 +131,10 @@ public class AlertOrchestratorConditionIssueTests
         var harness = new Harness();
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
 
-        await harness.EvaluateAsync(Rule("""{"direction": "below", "value": 54}"""));
+        await harness.EvaluateAsync(Rule("""{"schema_version": 2, "operator": "<", "value": 54}"""));
 
         harness.Logger.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning);
     }
@@ -145,15 +145,15 @@ public class AlertOrchestratorConditionIssueTests
         var harness = new Harness();
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([new RustValidationIssue("condition", "composite", "field_missing", "operator")]);
-        const string operatorless = """{"conditions": [{"type": "threshold", "threshold": {"direction": "below", "value": 70}}]}""";
+        const string operatorless = """{"schema_version": 2, "conditions": [{"type": "threshold", "threshold": {"operator": "<", "value": 70}}]}""";
 
         await harness.EvaluateAsync(Rule(operatorless, AlertConditionType.Composite));
 
         harness.Validator.Verify(
             v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()),
             Times.Once);
     }
 
@@ -163,14 +163,14 @@ public class AlertOrchestratorConditionIssueTests
         var harness = new Harness();
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), WizardUrgentLow, It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
-            .Throws(new InvalidOperationException("validator failed"));
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
+            .Throws(new RustAlertEngineException("validator failed"));
         var first = Rule(WizardUrgentLow);
-        var second = Rule("""{"direction": "below", "value": 54}""") with
+        var second = Rule("""{"schema_version": 2, "operator": "<", "value": 54}""") with
         {
             Id = Guid.Parse("85385385-0000-7000-8000-0000000000a2"),
         };
@@ -189,12 +189,27 @@ public class AlertOrchestratorConditionIssueTests
     }
 
     [Fact]
+    public async Task A_defect_in_the_issue_check_is_not_swallowed()
+    {
+        var harness = new Harness();
+        var defect = new InvalidOperationException("a second operation was started on this context");
+        harness.Validator
+            .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
+            .Throws(defect);
+
+        var act = () => harness.EvaluateAsync(Rule(WizardUrgentLow));
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(defect);
+    }
+
+    [Fact]
     public async Task Evaluation_over_a_rule_whose_body_cannot_be_evaluated_records_and_sends_nothing()
     {
         var harness = new Harness();
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([new RustValidationIssue("condition", "threshold", "field_missing", "value")]);
         harness.Delivery
             .Setup(d => d.DispatchAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
@@ -221,7 +236,7 @@ public class AlertOrchestratorConditionIssueTests
                 It.IsAny<AlertEngineOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AlertEngineEvaluation { ConditionUnknown = true, ClockAnomalies = anomalies });
 
-        await harness.EvaluateAsync(Rule("""{"timeout_minutes":20}""", AlertConditionType.SignalLoss));
+        await harness.EvaluateAsync(Rule("""{"schema_version":2,"timeout_minutes":20}""", AlertConditionType.SignalLoss));
 
         harness.ClockNotice.Verify(n => n.ReportAsync(
             It.IsAny<SensorContext>(),
@@ -237,7 +252,7 @@ public class AlertOrchestratorConditionIssueTests
             .Setup(n => n.ReportAsync(It.IsAny<SensorContext>(), It.IsAny<IReadOnlyCollection<ClockAnomaly>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("store down"));
 
-        var pass = () => harness.EvaluateAsync(Rule("""{"timeout_minutes":20}""", AlertConditionType.SignalLoss));
+        var pass = () => harness.EvaluateAsync(Rule("""{"schema_version":2,"timeout_minutes":20}""", AlertConditionType.SignalLoss));
 
         await pass.Should().NotThrowAsync();
         harness.Engine.Verify(e => e.EvaluateRuleAsync(It.IsAny<AlertRuleSnapshot>(), It.IsAny<SensorContext>(),
@@ -250,10 +265,10 @@ public class AlertOrchestratorConditionIssueTests
         var harness = new Harness();
         harness.Validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
         using var shutdown = new CancellationTokenSource();
-        var first = Rule("""{"direction": "below", "value": 54}""");
+        var first = Rule("""{"schema_version": 2, "operator": "<", "value": 54}""");
         var second = first with { Id = Guid.Parse("85385385-0000-7000-8000-0000000000a2") };
         harness.Engine
             .Setup(e => e.EvaluateRuleAsync(It.Is<AlertRuleSnapshot>(r => r.Id == first.Id), It.IsAny<SensorContext>(),
@@ -298,8 +313,7 @@ public class AlertOrchestratorConditionIssueTests
                     It.IsAny<AlertEngineOptions>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new AlertEngineEvaluation());
 
-            var tenant = new Mock<ITenantAccessor>();
-            tenant.SetupGet(t => t.TenantId).Returns(Tenant);
+            var tenant = SettableTenantAccessor.Resolved(Tenant);
 
             var enricher = new Mock<ISensorContextEnricher>();
             enricher
@@ -309,7 +323,7 @@ public class AlertOrchestratorConditionIssueTests
             var notice = new UnevaluableRuleNotice(
                 NoticeRows.Object,
                 Mock.Of<IAlertRuleRepository>(),
-                tenant.Object,
+                tenant,
                 Delivery.Object,
                 enricher.Object,
                 Mock.Of<IExcursionResolutionHandler>(),
@@ -320,14 +334,16 @@ public class AlertOrchestratorConditionIssueTests
 
             _orchestrator = new AlertOrchestrator(
                 Engine.Object,
+                Mock.Of<IAlertRepository>(r => r.GetSupersessionAsync(It.IsAny<CancellationToken>()) == Task.FromResult(AlertSupersession.None)),
                 new AlertRuleEvaluationGate(),
                 new AlertRuleDecisions(TimeProvider.System),
-                tenant.Object,
+                tenant,
                 enricher.Object,
                 Mock.Of<IExcursionOpenedHandler>(),
                 Mock.Of<IExcursionResolutionHandler>(),
                 notice,
                 ClockNotice.Object,
+                Mock.Of<IAlertSupersessionCheck>(),
                 OrchestratorLogger);
         }
 

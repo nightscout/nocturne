@@ -115,7 +115,7 @@ Every condition, with what it means and when to use it, is on the
 
 Channels are where the alert goes. A rule can have several, and they are all
 sent at the same moment. A rule with no channels still fires and is still
-recorded in alert history; it just does not notify anyone.
+recorded in alert history. It does not notify anyone.
 
 <Screenshot id="alert-rule-channels" />
 
@@ -123,7 +123,7 @@ recorded in alert history; it just does not notify anyone.
 |---------|----------------------|
 | **In-app** | The Nocturne notification center of the member chosen as the channel's recipient. A new channel goes to you unless you pick someone else on the site. |
 | **Discord**, **Slack**, **Telegram**, **WhatsApp** | A direct message to a linked account, or a post in a channel or group the Nocturne bot has joined. See [Chat bots](/docs/bots). |
-| **Email** | An email to an address you choose. Needs email set up first; see [Email alerts](/docs/alerts/email). |
+| **Email** | An email to an address you choose. Needs email set up first. See [Email alerts](/docs/alerts/email). |
 | **Webhook** | A message sent to a web address you control, for connecting other systems. |
 | **Device** | An instruction sent to a device you have registered with Nocturne. |
 
@@ -139,6 +139,14 @@ condition changes, or when you disable the rule and enable it again. A
 **Device** channel does not get the notice. The notice clears when you fix the
 condition, disable the rule or delete it.
 
+If Nocturne can evaluate the condition but not the auto-resolve conditions or
+the smart snooze conditions, the rule still fires. But the auto-resolve does
+not close the alert, and the smart snooze does not extend. Nocturne sends a
+different notice for this, through the rule's channels. This notice has the
+**Info** severity, and Do Not Disturb stops it, also for a critical rule. It
+sends it again only when the broken auto-resolve or smart snooze conditions
+change.
+
 ### Webhook messages
 
 A webhook channel sends each message as a JSON object. The `Kind` field tells
@@ -148,13 +156,59 @@ you what the message is:
 |--------|---------|
 | `excursion` | The rule's condition became true. `GlucoseValue`, `Trend` and `TrendRate` hold the reading. `MetBy` gives what made the condition true. It is there for a forecast, eventual glucose or carbs needed condition, and for a glucose condition that compares with a target. Each item has `Kind`, `Curve`, `OffsetMinutes` (minutes ahead) and `Value` (see [Forecast curves](#forecast-curves)). A condition that compares with a target or the latest glucose also gives `Limit`, the limit it compared with. It gives `LimitFact` (`target_low`, `target_high` or `latest_glucose`) and `LimitOffset`, the amount added in mg/dL. `LimitOffset` is left out when it is 0 (see [Compare with a target or the latest glucose](#compare-with-a-target-or-the-latest-glucose)). |
 | `unevaluable` | The rule cannot run until it is edited. `GlucoseValue`, `Trend` and `TrendRate` are null, and `ReadingTimestamp` is the time of the notice. |
+| `partly_unevaluable` | The rule runs, but its auto-resolve or smart snooze conditions cannot run until it is edited. As for `unevaluable`. |
+| `repeat_unevaluable` | The rule runs, but its repeat settings cannot run until it is edited, so it sends each alert one time. As for `unevaluable`. |
+| `no_level_zero_channel` | The rule runs, but no channel at level 0 sends. The first alert goes to the lowest level with a channel that sends (see [Repeat](#repeat)). As for `unevaluable`. |
 | `held` | The rule has waited 24 hours for missing data. As for `unevaluable`, and `HeldFacts` lists each missing data source as `Fact` and `Reason`. |
-| `held_closed` | As `held`, for a rule with an open alert, which Nocturne closes because its data has been missing for 24 hours. |
+| `held_closed` | As `held`, for a rule with an open alert, which Nocturne closes because its data stayed missing for 24 hours. |
 
 The other fields are the same for both kinds: `RuleName`, `Severity`,
 `AlertType`, `ExcursionId`, `InstanceId`, `TenantId`, `SubjectName` and
 `ActiveExcursionCount`. A receiver that does not know a value of `Kind` must
 not show the message as a glucose alert.
+
+`Level` is the level of the message, from 0 to 9 (see [Repeat](#repeat)). The
+first message of an alert is level 0. If no channel at or below the level of
+the alert sends, the message goes to the lowest level with a channel that
+sends. `Level` stays the level of the alert. So a channel can get a message
+with a `Level` that is lower than the level of the channel. A receiver must not
+ignore such a message. A message that sends an alert again also has `Cause`,
+which tells why:
+
+- `interval`: no one acknowledged the alert in the time between alerts.
+- `snooze_lapse`: a snooze ended.
+- `release`: an alert that replaced it stopped.
+
+## Repeat
+
+A rule can send its alert again while the alert is active and no one
+acknowledges it. Set the minutes between alerts, a whole number from 1 to 1440.
+The time starts at the first alert. If you add a repeat to a rule while its
+alert is active, the time starts when you save. A snooze stops the alert from
+repeating until the snooze ends. An acknowledgement stops the repeats of that
+alert for all persons, and a new alert starts again at level 0.
+
+Do Not Disturb holds a repeat until it ends, and the level does not increase
+while nothing is sent. A mute is for one person. It stops the alert only on the
+channels of that person. The other channels get each repeat, and the level
+increases.
+
+Steps make the alert stronger as it continues. Each step sets a level, from 1 to
+9, after the alert repeats a number of times. Each step starts after more
+repeats, and uses a higher level, than the step before it. A rule can have 9
+steps at most. A channel can start at a level. Then it gets the alert only at
+that level or a higher level. For example, send in-app from level 0. Send to a
+webhook that calls a person from level 2. A phone can show a higher level more
+strongly. At least one channel must start at level 0, because the first alert
+is level 0.
+
+A channel can stop after you save the rule. For example, the access of the
+member who added it can end. If no channel at or below the level of an alert
+sends, Nocturne sends the alert to the lowest level with a channel that sends.
+The alert keeps its level. If no channel at level 0 sends, Nocturne also sends
+a notice through the rule's channels. This notice has the **Info** severity,
+and Do Not Disturb stops it, also for a critical rule. When a channel at level
+0 sends again, the notice closes.
 
 ## Auto-resolve
 
@@ -165,7 +219,7 @@ closes by itself as soon as its condition stops being true.
 <Screenshot id="alert-rule-auto-resolve" />
 
 Auto-resolve is for "stop telling me once this has happened". For example: a
-high alert that should stop once glucose has been coming down steadily for 15
+high alert that you want to stop once glucose comes down steadily for 15
 minutes, even though it is still above the line. How it behaves, including what
 happens if things get worse again, is on
 [When an alert fires](/docs/alerts/when-an-alert-fires#auto-resolve).
@@ -178,7 +232,7 @@ alert at the same moment it would have closed anyway.
 
 Snoozing silences an alert for a while. Smart snooze keeps extending that
 snooze, a few minutes at a time, while conditions you choose hold. The usual use
-is "I have treated this low; stay quiet while glucose is climbing back".
+is "I have treated this low. Stay quiet while glucose is climbing back".
 
 <Screenshot id="alert-rule-smart-snooze" />
 
@@ -224,7 +278,8 @@ When a rule with **Wait** cannot know its condition, the rules list and the rule
 page show **Waiting** and the time the wait started. They also show each data
 source that has no usable data, and the cause. The cause is one of these:
 missing, too old, has a time in the future, has a value that Nocturne does not
-know, not exact (for example a pump that reports "50+" units), or not OK. Not OK is for the sensor state (see
+know, not exact (for example a pump that reports "50+" units, or a gap in the
+readings of a [time window](#time-windows)), or not OK. Not OK is for the sensor state (see
 [When the sensor is not OK](#when-the-sensor-is-not-ok)). An open alert that waits
 shows the same in the alert banner.
 
@@ -251,8 +306,8 @@ same device and source.
 When the sensor reports warm-up, a necessary calibration, an error or the end of
 its life, Nocturne does not use the glucose value. Nocturne also does not use a
 glucose value when the newest reading arrives with no value, from any source. The
-conditions on the glucose value, rate of change, trend and glucose range then
-cannot know if they are true.
+conditions on the glucose value, rate of change, trend, glucose range and time
+windows then cannot know if they are true.
 
 - A rule with **Wait** waits and shows **Waiting**, with the cause "Sensor state:
   not OK". It does not open an alert on a value from the warm-up, and it does not
@@ -274,8 +329,10 @@ tells you when readings arrive with no glucose value for 30 minutes.
 
 The rule counts a glucose reading as missing when Nocturne received it more than this
 number of minutes ago. This applies to conditions on the glucose value, rate of
-change, trend and glucose range. It does not apply to signal loss, data age,
-predicted glucose or Smart snooze conditions.
+change, trend, glucose range and time windows. It does not apply to signal loss,
+data age, predicted glucose or Smart snooze conditions. In a time window, a gap in
+the readings that is longer than this can make the condition unknown (see
+[Time windows](#time-windows)).
 
 The same number of minutes applies to the newest result of your loop, for the
 **Eventual glucose** and **Carbs needed** conditions. Nocturne counts the result as
@@ -295,8 +352,10 @@ condition's actions menu and select **Add a clear margin**. A condition can have
 a margin when it compares a value with a number, or with a target or the current
 glucose (see [Compare with a target or the latest glucose](#compare-with-a-target-or-the-latest-glucose)). These are glucose, rate of
 change, predicted glucose, insulin on board, carbs on board and reservoir. Pump
-battery, uploader battery, transmitter, temp basal, sensitivity, eventual glucose
-and carbs needed can also have one. Conditions about time, such as signal loss or site age, cannot have one.
+battery, uploader battery, transmitter, temp basal, sensitivity, eventual glucose,
+carbs needed, glucose change and lowest or highest glucose can also have one.
+Conditions about time, such as signal loss or site age, cannot have one. A reading
+count cannot have one, because it compares a number of readings, not a value.
 
 For example, a condition "glucose below 70 mg/dL" with a clear margin of 5 mg/dL:
 
@@ -324,7 +383,7 @@ The margin has no effect in auto-resolve and Smart snooze conditions, so the
 editor does not show it there. A margin of 0 is the same as no margin. A margin
 cannot be less than 0, and a condition that checks for an exact value cannot have
 one. On a rate of change, the margin cannot be more than the rate. With a margin
-equal to the rate, a "falling" alert stays open until glucose starts to rise. The rule summary shows the margin, for example "Glucose below 70 mg/dL, clear
+equal to the rate, an alert on a fall stays open until glucose starts to rise. The rule summary shows the margin, for example "Glucose below 70 mg/dL, clear
 margin 5 mg/dL".
 
 This section explains what the clear margin does. It does not say if a margin is
@@ -403,7 +462,7 @@ Two examples:
   condition "less than", **Latest glucose**, plus -30 mg/dL (about -1.7 mmol/L). Set
   it to look 30 minutes ahead. The summary shows "Predicted glucose &lt; latest glucose minus 30
   mg/dL in 30 minutes".
-- **Below the target low in your profile**: a glucose condition "below",
+- **Below the target low in your profile**: a glucose condition "less than",
   **Target low**, plus 0. If your profile has a different target at night, the
   condition uses the target that is in the profile at that time. The summary
   shows "Glucose below target low".
@@ -428,13 +487,60 @@ added.
 This section explains what each choice does. It does not say which target, amount
 or condition is right for you. Work these out with your diabetes care team.
 
+### Time windows
+
+The **Glucose change**, **Lowest or highest glucose** and **Reading count**
+conditions read the recent CGM readings in a time window. You set the length of
+the window in minutes, from 5 to 180.
+
+- The window ends at the newest reading, not at the current time. A window of 15
+  minutes holds the readings from 15 minutes before the newest reading up to the
+  newest reading. It includes the readings at the two ends.
+- The newest reading must be usable, as for the **Glucose** condition. If it is
+  missing or too old, or the sensor is not OK, the condition does not know if it
+  is true (see [When the sensor is not OK](#when-the-sensor-is-not-ok)).
+- A gap is a time in the window with no reading that is longer than the
+  [minutes until a glucose reading counts as missing](#minutes-until-a-glucose-reading-counts-as-missing).
+  The time from the start of the window to its first reading is also a gap when
+  it is that long. The time after the newest reading is not part of the window,
+  so it is not a gap.
+
+A gap makes the condition unknown only when the missing readings can change the
+answer:
+
+- **Glucose change** uses the oldest reading in the window. If the first reading
+  comes late in the window, the change is over a shorter time than the rule
+  shows. Then the condition does not know if it is true. A gap between two
+  readings does not change the answer. With fewer than two readings in the
+  window, the condition does not know if it is true.
+- **Lowest or highest glucose**: a missing reading can be lower than the lowest
+  reading or higher than the highest. For example, "highest more than 250" with a
+  reading of 260 is true, because no missing reading can make it false. "Highest
+  less than 250" with a highest reading of 240 is not known.
+- **Reading count**: each missing reading can meet the comparison or not. The
+  condition is known only when all possible counts give the same answer. For
+  example, "3 or more readings below 70" with 3 readings below 70 is true. A
+  percent with a gap is known only when all percents from 0 to 100 give the
+  same answer.
+
+When the condition does not know if it is true, a rule with **Wait** waits and
+shows "Recent glucose readings: not exact" for a gap. It shows "Recent glucose
+readings: missing" when the window has too few readings. The limit of 24 hours
+applies (see [While a rule waits](#while-a-rule-waits)).
+
+When one of these conditions starts an alert, the alert does not show the
+readings that made it true.
+
+This section explains what a time window does. It does not say which window or
+condition is right for you. Work these out with your diabetes care team.
+
 ## Testing a rule
 
 The panel on the right has two ways to check a rule before you rely on it:
 
 - **Send a test alert** sends a real test alert to every channel on the saved
   rule, marked as a test. Use it to check the alert actually reaches the phone
-  or chat it should.
+  or chat where you want it.
 - **Replay a past day** runs the rule, including changes you have not
   saved yet, against your own past readings, and shows when it would have
   fired. Nothing is sent. See [Testing rules](/docs/alerts/testing).
@@ -444,7 +550,7 @@ Pick one to replay that day.
 
 <Callout type="tip" title="Test with a real alert once">
 
-  Replay proves the condition is right; only a real test alert proves the alert
+  Replay proves the condition is right. Only a real test alert proves the alert
   reaches you. After creating or changing an important rule, press **Send a test
   alert** and check it arrives where you expect, including on a locked phone.
 

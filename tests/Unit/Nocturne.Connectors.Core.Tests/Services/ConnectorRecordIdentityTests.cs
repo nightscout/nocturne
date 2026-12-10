@@ -152,6 +152,19 @@ public class ConnectorRecordIdentityTests
     }
 
     [Fact]
+    public async Task A_food_and_a_profile_carry_the_connector_source()
+    {
+        var food = new Food { Name = "Apple", DataSource = "elsewhere" };
+        var profile = new Profile { DefaultProfile = "Default" };
+
+        await _service.Publish([food]);
+        await _service.Publish([profile]);
+
+        food.DataSource.Should().Be(Source);
+        profile.DataSource.Should().Be(Source);
+    }
+
+    [Fact]
     public async Task A_device_status_keeps_what_its_connector_set()
     {
         var status = new DeviceStatus();

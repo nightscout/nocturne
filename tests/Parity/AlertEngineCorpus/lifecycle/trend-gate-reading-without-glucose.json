@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "name": "trend-gate-reading-without-glucose",
+  "description": "a reading with no glucose value, null or zero, is not a point: it is neither the newest reading nor a slot's",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:00:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:05:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100
+          }
+        },
+        "readings": [
+          {
+            "at": "2026-01-05T11:54:00Z",
+            "mgdl": 50
+          },
+          {
+            "at": "2026-01-05T11:59:00Z",
+            "mgdl": 55
+          },
+          {
+            "at": "2026-01-05T12:04:00Z",
+            "mgdl": 60
+          },
+          {
+            "at": "2026-01-05T12:05:00Z",
+            "mgdl": 0
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:20:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:25:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100
+          }
+        },
+        "readings": [
+          {
+            "at": "2026-01-05T12:14:00Z",
+            "mgdl": 50
+          },
+          {
+            "at": "2026-01-05T12:19:00Z",
+            "mgdl": 55
+          },
+          {
+            "at": "2026-01-05T12:24:00Z",
+            "mgdl": 60
+          },
+          {
+            "at": "2026-01-05T12:25:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:40:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:45:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 100
+          }
+        },
+        "readings": [
+          {
+            "at": "2026-01-05T12:35:00Z",
+            "mgdl": 0
+          },
+          {
+            "at": "2026-01-05T12:40:00Z",
+            "mgdl": 61
+          },
+          {
+            "at": "2026-01-05T12:45:00Z",
+            "mgdl": 66
+          }
+        ]
+      }
+    }
+  ]
+}

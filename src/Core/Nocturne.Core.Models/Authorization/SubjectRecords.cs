@@ -54,6 +54,7 @@ public sealed record SubjectRecord(
     bool IsActive,
     bool IsSystemSubject,
     bool IsDemoSubject,
+    SubjectKind Kind,
     bool IsPlatformAdmin,
     string ApprovalStatus,
     string? AccessRequestMessage,
@@ -63,7 +64,11 @@ public sealed record SubjectRecord(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     DateTime? LastLoginAt,
-    IReadOnlyList<Role> Roles);
+    IReadOnlyList<Role> Roles)
+{
+    /// <summary>Whether this is an active account of a person who signs in on this server.</summary>
+    public bool HoldsStanding => SubjectStanding.Holds(IsActive, IsSystemSubject, IsDemoSubject, Kind);
+}
 
 /// <summary>
 /// What a subject edit changes; a null member leaves the stored value as it is. A field that can
@@ -121,9 +126,11 @@ public sealed record LastOwnerTenant(Guid TenantId, string Slug);
 public sealed record LastManagerTeam(Guid TeamId, string Name);
 
 /// <summary>
-/// What a change to a subject that may not leave a tenant without an owner found. It is refused
-/// with <see cref="LastOwnerOf"/> while the subject is the last owner of any tenant, and a deletion
-/// with <see cref="LastManagerOf"/> while the subject is the last manager of a team others belong to.
+/// What a change to a subject that may not leave a tenant without an owner, or the instance without
+/// an active platform admin, found. It is refused with <see cref="LastOwnerOf"/> while the subject is
+/// the last owner of any tenant, a deletion with <see cref="LastManagerOf"/> while the subject is the
+/// last manager of a team others belong to, and with <see cref="LastActivePlatformAdmin"/> while it is
+/// the instance's last active platform admin.
 /// </summary>
 public abstract record SubjectChange
 {
@@ -143,6 +150,8 @@ public abstract record SubjectChange
     public sealed record LastOwnerOf(IReadOnlyList<LastOwnerTenant> OwnedTenants) : SubjectChange;
 
     public sealed record LastManagerOf(IReadOnlyList<LastManagerTeam> ManagedTeams) : SubjectChange;
+
+    public sealed record LastActivePlatformAdmin : SubjectChange;
 }
 
 /// <summary>A notice <paramref name="UserId"/> held on <paramref name="TenantId"/>, which a deletion removed.</summary>
@@ -154,11 +163,13 @@ public sealed record RemovedNotice(Guid TenantId, string UserId, InAppNotificati
 /// </summary>
 public sealed record SubjectDeletionOutcome(SubjectChange Change, IReadOnlyList<LastOwnerTenant> TenantsLeftWithoutOwner);
 
-/// <summary>What keeps a subject's credentials valid between requests.</summary>
-public sealed record SubjectSignInState(bool IsActive, bool IsPlatformAdmin)
+/// <summary>What keeps a subject's credentials valid between requests, and the kind of account its session is of.</summary>
+public sealed record SubjectSignInState(bool IsActive, bool IsPlatformAdmin, SubjectKind Kind)
 {
-    /// <summary>Whether the subject may act as a platform admin now: only an active subject may.</summary>
-    public bool IsActivePlatformAdmin => IsActive && IsPlatformAdmin;
+    /// <summary>
+    /// Platform administration is a right of an active account of this server: the flag alone confers nothing.
+    /// </summary>
+    public bool IsActivePlatformAdmin => IsActive && IsPlatformAdmin && AccountOfThisServer.Is(Kind);
 }
 
 /// <summary>What assigning a global role to a subject found.</summary>

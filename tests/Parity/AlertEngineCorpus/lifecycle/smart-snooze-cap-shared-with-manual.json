@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "name": "smart-snooze-cap-shared-with-manual",
+  "description": "manual snoozes and extensions spend one count: at maxCount a lapse ends the snooze without asking for conditions",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:00:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 2,
+            "conditions": [
+              {
+                "type": "threshold",
+                "threshold": {
+                  "operator": "<",
+                  "value": 80
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:05:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 2,
+            "conditions": [
+              {
+                "type": "threshold",
+                "threshold": {
+                  "operator": "<",
+                  "value": 80
+                }
+              }
+            ]
+          }
+        },
+        "conditions": "met"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:15:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 2,
+            "conditions": [
+              {
+                "type": "threshold",
+                "threshold": {
+                  "operator": "<",
+                  "value": 80
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:15:00Z",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "<",
+          "value": 70
+        },
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 2,
+            "conditions": [
+              {
+                "type": "threshold",
+                "threshold": {
+                  "operator": "<",
+                  "value": 80
+                }
+              }
+            ]
+          }
+        },
+        "conditions": "met"
+      }
+    }
+  ]
+}

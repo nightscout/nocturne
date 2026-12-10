@@ -54,10 +54,15 @@ internal static class RustEnvelopeMapper
     /// Builds the FFI rule object from the stored rule row. Malformed stored condition JSON
     /// throws <see cref="JsonException"/> into the orchestrator's per-rule catch. Auto-resolve
     /// params are sent only when auto-resolve is enabled, and unparseable ones as null. They only
-    /// gate auto-resolve, which the engine never fires for a tree that does not parse.
+    /// gate auto-resolve, which the engine never fires for a tree that does not parse. The rule's
+    /// repeat policy is sent only with <paramref name="opening"/>, a tracker with no active
+    /// excursion, so the engine starts the clock of the excursion it opens; the evaluation tracker
+    /// carries none of the lifecycle a repeat reads, so this host takes repeats from the sweep
+    /// (<see cref="AlertRepeatCheck"/>).
     /// </summary>
-    public static RustAlertRule BuildRule(AlertRule rule) => new()
+    public static RustAlertRule BuildRule(AlertRule rule, bool opening = false) => new()
     {
+        Renotify = opening ? BuildRenotify(rule.Renotify) : null,
         Id = rule.Id,
         ConditionType = AlertConditionTypeNames.ToWireString(rule.ConditionType),
         ConditionParams = ParseJson(rule.ConditionParams),
@@ -67,6 +72,24 @@ internal static class RustEnvelopeMapper
         GlucoseFreshnessMinutes = rule.GlucoseFreshnessMinutes,
         EnabledAt = rule.EnabledAt,
     };
+
+    public static RustRenotify? BuildRenotify(AlertRenotify? renotify) =>
+        renotify is null
+            ? null
+            : new RustRenotify
+            {
+                IntervalMinutes = renotify.IntervalMinutes,
+                Steps = [.. renotify.Steps.Select(s => new RustEscalationStep(s.After, s.Level))],
+            };
+
+    public static RustSupersession? BuildSupersession(AlertSupersession? supersession) =>
+        supersession is null
+            ? null
+            : new RustSupersession
+            {
+                Supersedes = supersession.Supersedes.ToDictionary(r => r.Key, r => r.Value.ToList()),
+                Open = [.. supersession.Open],
+            };
 
     /// <summary>
     /// Maps persisted tracker state into the envelope's tracker object. The stored GUID
@@ -84,6 +107,7 @@ internal static class RustEnvelopeMapper
                 HysteresisStartedAt = Utc(state.HysteresisStartedAt),
                 AwaitingRearm = state.AwaitingRearm,
                 HeldSince = Utc(state.HeldSince),
+                RenotifyFrom = Utc(state.RenotifyFrom),
             };
 
     public static JsonElement ParseJson(string json)
@@ -93,8 +117,11 @@ internal static class RustEnvelopeMapper
     }
 
     /// <summary>
-    /// The full node <c>{"type": wire, wire: payload}</c> for a stored payload-only body, the payload
-    /// copied verbatim; a blank body is JSON <c>null</c>.
+    /// The full node <c>{"type": wire, wire: payload}</c> for a stored payload-only body. The body's
+    /// <see cref="ConditionSchema"/> name, which a body carries at its own root, moves to the node's
+    /// root, where a node carries it; the rest of the payload is copied verbatim. A blank body is JSON
+    /// <c>null</c> under a node naming the current schema, so the engine reports the payload missing,
+    /// as it does for a blank body it is given as a body.
     /// </summary>
     /// <exception cref="JsonException">The payload is not valid JSON.</exception>
     public static string WrapPayload(string wire, string? payloadJson)
@@ -103,12 +130,38 @@ internal static class RustEnvelopeMapper
         using (var writer = new Utf8JsonWriter(buffer))
         {
             writer.WriteStartObject();
-            writer.WriteString("type", wire);
-            writer.WritePropertyName(wire);
             if (string.IsNullOrWhiteSpace(payloadJson))
-                writer.WriteNullValue();
+            {
+                writer.WriteNumber(ConditionSchema.Property, ConditionSchema.Version);
+                writer.WriteString("type", wire);
+                writer.WriteNull(wire);
+            }
             else
-                writer.WriteRawValue(payloadJson);
+            {
+                using var payload = JsonDocument.Parse(payloadJson);
+                var body = payload.RootElement;
+                if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty(ConditionSchema.Property, out var schema))
+                {
+                    writer.WritePropertyName(ConditionSchema.Property);
+                    writer.WriteRawValue(schema.GetRawText());
+                    writer.WriteString("type", wire);
+                    writer.WriteStartObject(wire);
+                    foreach (var property in body.EnumerateObject())
+                    {
+                        if (property.NameEquals(ConditionSchema.Property))
+                            continue;
+                        writer.WritePropertyName(property.Name);
+                        writer.WriteRawValue(property.Value.GetRawText());
+                    }
+                    writer.WriteEndObject();
+                }
+                else
+                {
+                    writer.WriteString("type", wire);
+                    writer.WritePropertyName(wire);
+                    writer.WriteRawValue(payloadJson);
+                }
+            }
             writer.WriteEndObject();
         }
         return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
@@ -164,6 +217,8 @@ internal static class RustEnvelopeMapper
             CobGrams = ctx.CobGrams,
             ReservoirUnits = ctx.ReservoirUnits,
             ReservoirIsLowerBound = ctx.ReservoirIsLowerBound ? true : null,
+            ReservoirIsUpperBound = ctx.ReservoirIsUpperBound ? true : null,
+            ReservoirFloor = ctx.ReservoirFloor,
             LastSiteChangeAt = Utc(ctx.LastSiteChangeAt),
             LastSensorStartAt = Utc(ctx.LastSensorStartAt),
             Predictions = ctx.Predictions.Count == 0 ? null : WirePoints(ctx.Predictions),
@@ -176,6 +231,9 @@ internal static class RustEnvelopeMapper
                 ? new WireApsDetermination(
                     Utc(determination.At)!.Value, determination.EventualMgdl, determination.CarbsRequiredGrams)
                 : null,
+            GlucoseSeries = ctx.GlucoseSeries.Count == 0
+                ? null
+                : ctx.GlucoseSeries.Select(p => new WireSeriesPoint(Utc(p.At)!.Value, p.Mgdl)).ToList(),
             ActiveAlerts = ctx.ActiveAlerts.Count == 0
                 ? null
                 : ctx.ActiveAlerts
@@ -237,7 +295,11 @@ internal static class RustEnvelopeMapper
                     .ToList(),
             SleepSessionActive = ctx.SleepSessionActive,
             SensorState = ctx.SensorState is { } sensor
-                ? new WireSensorState(WireEnum(sensor.State), Utc(sensor.Since), Utc(sensor.Until))
+                ? new WireSensorState(
+                    WireEnum(sensor.State), Utc(sensor.Since), Utc(sensor.Until),
+                    sensor.OnceLapsed is { } lapsed
+                        ? new WireLapsedSensorState(WireEnum(lapsed.State), Utc(lapsed.Since))
+                        : null)
                 : null,
         };
 
@@ -343,7 +405,8 @@ internal static class RustEnvelopeMapper
                 tracker.HysteresisStartedAt,
                 tracker.AwaitingRearm,
                 Utc(tracker.HeldSince),
-                tracker.HeldSince is null ? null : heldFacts);
+                tracker.HeldSince is null ? null : heldFacts,
+                Utc(tracker.RenotifyFrom));
 
     private static DateTime? Utc(DateTime? value) =>
         value is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Utc) : null;
@@ -367,11 +430,14 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("cob_grams")] public decimal? CobGrams { get; init; }
         [JsonPropertyName("reservoir_units")] public decimal? ReservoirUnits { get; init; }
         [JsonPropertyName("reservoir_is_lower_bound")] public bool? ReservoirIsLowerBound { get; init; }
+        [JsonPropertyName("reservoir_is_upper_bound")] public bool? ReservoirIsUpperBound { get; init; }
+        [JsonPropertyName("reservoir_floor")] public decimal? ReservoirFloor { get; init; }
         [JsonPropertyName("last_site_change_at")] public DateTime? LastSiteChangeAt { get; init; }
         [JsonPropertyName("last_sensor_start_at")] public DateTime? LastSensorStartAt { get; init; }
         [JsonPropertyName("predictions")] public List<WirePrediction>? Predictions { get; init; }
         [JsonPropertyName("prediction_curves")] public Dictionary<string, List<WirePrediction>>? PredictionCurves { get; init; }
         [JsonPropertyName("aps_determination")] public WireApsDetermination? ApsDetermination { get; init; }
+        [JsonPropertyName("glucose_series")] public List<WireSeriesPoint>? GlucoseSeries { get; init; }
         [JsonPropertyName("active_alerts")] public List<WireActiveAlert>? ActiveAlerts { get; init; }
         [JsonPropertyName("last_aps_cycle_at")] public DateTime? LastApsCycleAt { get; init; }
         [JsonPropertyName("last_aps_enacted_at")] public DateTime? LastApsEnactedAt { get; init; }
@@ -406,12 +472,21 @@ internal static class RustEnvelopeMapper
     private sealed record WireSensorState(
         [property: JsonPropertyName("state")] string State,
         [property: JsonPropertyName("since")] DateTime? Since,
-        [property: JsonPropertyName("until")] DateTime? Until);
+        [property: JsonPropertyName("until")] DateTime? Until,
+        [property: JsonPropertyName("once_lapsed")] WireLapsedSensorState? OnceLapsed);
+
+    private sealed record WireLapsedSensorState(
+        [property: JsonPropertyName("state")] string State,
+        [property: JsonPropertyName("since")] DateTime? Since);
 
     private sealed record WireApsDetermination(
         [property: JsonPropertyName("at")] DateTime At,
         [property: JsonPropertyName("eventual_mgdl")] decimal? EventualMgdl,
         [property: JsonPropertyName("carbs_required_grams")] decimal? CarbsRequiredGrams);
+
+    private sealed record WireSeriesPoint(
+        [property: JsonPropertyName("at")] DateTime At,
+        [property: JsonPropertyName("mgdl")] decimal Mgdl);
 
     private sealed record WirePrediction(
         [property: JsonPropertyName("offset_minutes")] int OffsetMinutes,

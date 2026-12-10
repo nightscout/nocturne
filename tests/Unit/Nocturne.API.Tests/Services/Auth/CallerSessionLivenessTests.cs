@@ -131,7 +131,7 @@ public sealed class CallerSessionLivenessTests
         var subjects = new Mock<ISubjectRepository>();
         subjects
             .Setup(s => s.GetSignInStateAsync(SubjectId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SubjectSignInState(subjectRowActive, IsPlatformAdmin: false));
+            .ReturnsAsync(new SubjectSignInState(subjectRowActive, IsPlatformAdmin: false, Nocturne.Core.Models.Authorization.SubjectKind.Local));
         var services = new ServiceCollection()
             .AddSingleton(subjects.Object)
             .AddSingleton(_sessions.Object)

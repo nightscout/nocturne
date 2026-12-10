@@ -159,6 +159,8 @@ To draw a glucose chart, call `GET /api/v4/ChartData/dashboard`. It returns the 
 
 Generated clients are published for TypeScript, C#, Python, Java, Kotlin, Swift and Rust. Each one has a typed method for each operation in this document. The install commands are at the top of this page.
 
+The SDKs are licensed under the GNU Affero General Public License, version 3 or (at your option) any later version (AGPL-3.0-or-later). Each package contains the license text.
+
 ## Help
 
 - Source code and issues: [github.com/nightscout/nocturne](https://github.com/nightscout/nocturne)

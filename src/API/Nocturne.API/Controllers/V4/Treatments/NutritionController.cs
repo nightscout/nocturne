@@ -233,20 +233,21 @@ public class NutritionController : ControllerBase, IWriteScopedController
         if (!string.IsNullOrEmpty(request.DataSource) && !string.IsNullOrEmpty(request.SyncIdentifier))
             await GuardRecreationAsync(request.DataSource, request.SyncIdentifier, ct);
 
-        // Peek at an existing bolus with the same (DataSource, SyncIdentifier) BEFORE
-        // the upsert. If one exists, its CorrelationId is authoritative and must be
-        // propagated to both records (the upsert itself will overwrite it in-place).
-        Guid? existingBolusCorrelationId = null;
+        // A stored bolus's correlation id is the meal's: the upsert overwrites the bolus in place, and the
+        // carbs join its group. A bolus the history clamp hides keeps its id itself, and the caller is
+        // answered with its own.
+        SyncKeyCorrelation? stored = null;
         if (!string.IsNullOrEmpty(bolusModel.DataSource) && !string.IsNullOrEmpty(bolusModel.SyncIdentifier))
         {
-            existingBolusCorrelationId = await _bolusRepo.GetCorrelationIdBySyncKeyAsync(
+            stored = await _bolusRepo.GetCorrelationIdBySyncKeyAsync(
                 bolusModel.DataSource, bolusModel.SyncIdentifier, ct);
         }
 
-        if (existingBolusCorrelationId.HasValue)
+        if (stored is not null)
         {
-            bolusModel.CorrelationId = existingBolusCorrelationId;
-            carbModel.CorrelationId = existingBolusCorrelationId;
+            carbModel.CorrelationId = stored.CorrelationId;
+            if (!stored.Hidden)
+                bolusModel.CorrelationId = stored.CorrelationId;
         }
 
         var bolus = await _bolusRepo.UpsertAsync(bolusModel, WriteOrigin.Live, ct);
@@ -257,6 +258,9 @@ public class NutritionController : ControllerBase, IWriteScopedController
             CarbIntake[] carbs = [carb.Record];
             await CommittedWriteEnrichment.RunAsync(this, carbs, () => _treatmentFoodService.ApplyFoodTypesAsync(carbs, ct), ct);
         }
+
+        if (stored is { Hidden: true })
+            carb.Record.CorrelationId = correlationId;
 
         var response = new CreateMealResponse
         {

@@ -62,8 +62,8 @@ public class ConnectorEnabledFlagValidationTests
             .ReturnsAsync(new Dictionary<string, Type> { ["enabled"] = typeof(bool) });
         service
             .Setup(s => s.SaveConfigurationAsync(
-                ConnectorName, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Callback<string, JsonDocument, string?, CancellationToken>((_, document, _, _) => calls.Add(document))
+                ConnectorName, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, JsonDocument, string?, IReadOnlyCollection<UnreadableAddress>?, CancellationToken>((_, document, _, _, _) => calls.Add(document))
             .ReturnsAsync(new ConnectorConfigurationResponse { ConnectorName = ConnectorName });
         return service.Object;
     }
@@ -72,7 +72,7 @@ public class ConnectorEnabledFlagValidationTests
         IConnectorConfigurationService service, string body)
     {
         var controller = new ConfigurationController(
-            service, NullLogger<ConfigurationController>.Instance)
+            service, service as IConnectorConfigurationGuard ?? Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

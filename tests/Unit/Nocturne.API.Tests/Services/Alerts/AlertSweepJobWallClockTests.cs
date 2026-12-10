@@ -11,7 +11,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Services.Alerts.Engines;
-using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
@@ -38,7 +38,7 @@ public class AlertSweepJobWallClockTests
     private static readonly Guid RuleId = Guid.Parse("00000000-0000-0000-0003-000000000002");
     private static readonly DateTime T0 = new(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc);
 
-    private const string SignalLoss15 = """{"timeout_minutes": 15}""";
+    private const string SignalLoss15 = """{"schema_version": 2, "timeout_minutes": 15}""";
 
     [NativeFact]
     public async Task Tenant_with_no_reading_history_does_not_fire()
@@ -60,8 +60,8 @@ public class AlertSweepJobWallClockTests
         // Opened by a low reading. The sweep re-judges that same reading, so it must not feed
         // false and start hysteresis.
         const string lowOrLoss = """
-            {"operator": "or", "conditions": [
-              {"type": "threshold", "threshold": {"direction": "below", "value": 70}},
+            {"schema_version": 2, "operator": "or", "conditions": [
+              {"type": "threshold", "threshold": {"operator": "<", "value": 70}},
               {"type": "signal_loss", "signal_loss": {"timeout_minutes": 15}}
             ]}
             """;
@@ -84,8 +84,8 @@ public class AlertSweepJobWallClockTests
     public async Task A_rate_leaf_judges_the_rate_derived_from_the_previous_reading()
     {
         const string fallOrLoss = """
-            {"operator": "or", "conditions": [
-              {"type": "rate_of_change", "rate_of_change": {"direction": "falling", "rate": 3}},
+            {"schema_version": 2, "operator": "or", "conditions": [
+              {"type": "rate_of_change", "rate_of_change": {"operator": "<=", "value": -3}},
               {"type": "signal_loss", "signal_loss": {"timeout_minutes": 15}}
             ]}
             """;
@@ -103,8 +103,8 @@ public class AlertSweepJobWallClockTests
     public async Task Rule_without_a_wall_clock_leaf_is_not_evaluated()
     {
         const string nightLow = """
-            {"operator": "and", "conditions": [
-              {"type": "threshold", "threshold": {"direction": "below", "value": 70}},
+            {"schema_version": 2, "operator": "and", "conditions": [
+              {"type": "threshold", "threshold": {"operator": "<", "value": 70}},
               {"type": "time_of_day", "time_of_day": {"from": "22:00", "to": "06:00", "timezone": null}}
             ]}
             """;
@@ -134,6 +134,27 @@ public class AlertSweepJobWallClockTests
 
         await fixture.SweepAt(T0.AddMinutes(20.5));
         fixture.InstancesCreated.Should().Be(1, "error readings are not signal: the last usable one is 20 minutes old");
+    }
+
+    [NativeFact]
+    public async Task Measures_signal_loss_from_the_last_trusted_reading_behind_invalid_ones()
+    {
+        var fixture = new Fixture(AlertConditionType.SignalLoss, SignalLoss15);
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0, Mgdl = 110 });
+        for (var minutes = 5; minutes <= 20; minutes += 5)
+            fixture.Readings.Add(new SensorGlucose
+            {
+                Timestamp = T0.AddMinutes(minutes),
+                Mgdl = 50,
+                Quality = SensorGlucoseQuality.Invalid,
+            });
+        fixture.LastReadingAt = T0.AddMinutes(20);
+
+        await fixture.SweepAt(T0.AddMinutes(14));
+        fixture.InstancesCreated.Should().Be(0);
+
+        await fixture.SweepAt(T0.AddMinutes(20.5));
+        fixture.InstancesCreated.Should().Be(1, "a reading the sensor marked invalid has no usable value");
     }
 
     /// <summary>
@@ -209,12 +230,12 @@ public class AlertSweepJobWallClockTests
     [NativeFact]
     public async Task A_wall_clock_auto_resolve_tree_puts_the_rule_on_the_sweep_once_enabled()
     {
-        var fixture = new Fixture(AlertConditionType.Threshold, """{"direction": "below", "value": 70}""")
+        var fixture = new Fixture(AlertConditionType.Threshold, """{"schema_version": 2, "operator": "<", "value": 70}""")
         {
             LastReadingAt = T0,
             LatestMgdl = 50,
         };
-        const string stale = """{"type": "staleness", "staleness": {"operator": ">", "value": 20}}""";
+        const string stale = """{"schema_version": 2, "type": "staleness", "staleness": {"operator": ">", "minutes": 20}}""";
         fixture.Rules[0] = fixture.Rules[0] with { AutoResolveEnabled = false, AutoResolveParams = stale };
 
         await fixture.SweepAt(T0.AddMinutes(1));
@@ -233,7 +254,7 @@ public class AlertSweepJobWallClockTests
     [NativeFact]
     public async Task An_edit_of_on_unknown_alone_moves_the_rule_onto_the_sweep()
     {
-        var fixture = new Fixture(AlertConditionType.Threshold, """{"direction": "below", "value": 70}""")
+        var fixture = new Fixture(AlertConditionType.Threshold, """{"schema_version": 2, "operator": "<", "value": 70}""")
         {
             LastReadingAt = T0,
             LatestMgdl = 50,
@@ -255,8 +276,8 @@ public class AlertSweepJobWallClockTests
     public async Task A_late_reading_is_fresh_on_arrival_and_stale_one_bound_later()
     {
         const string lowOrLoss = """
-            {"operator": "or", "conditions": [
-              {"type": "threshold", "threshold": {"direction": "below", "value": 70}},
+            {"schema_version": 2, "operator": "or", "conditions": [
+              {"type": "threshold", "threshold": {"operator": "<", "value": 70}},
               {"type": "signal_loss", "signal_loss": {"timeout_minutes": 60}}
             ]}
             """;
@@ -283,8 +304,8 @@ public class AlertSweepJobWallClockTests
     public async Task A_stale_reading_holds_or_releases_the_excursion_it_opened(string onUnknown, string state)
     {
         const string lowOrLoss = """
-            {"operator": "or", "conditions": [
-              {"type": "threshold", "threshold": {"direction": "below", "value": 70}},
+            {"schema_version": 2, "operator": "or", "conditions": [
+              {"type": "threshold", "threshold": {"operator": "<", "value": 70}},
               {"type": "signal_loss", "signal_loss": {"timeout_minutes": 60}}
             ]}
             """;
@@ -310,7 +331,7 @@ public class AlertSweepJobWallClockTests
     public async Task An_unevaluable_tree_is_not_swept()
     {
         const string lossAndBroken = """
-            {"operator": "and", "conditions": [
+            {"schema_version": 2, "operator": "and", "conditions": [
               {"type": "signal_loss", "signal_loss": {"timeout_minutes": 15}},
               {"type": "composite"}
             ]}
@@ -336,7 +357,8 @@ public class AlertSweepJobWallClockTests
             Id = Guid.Parse("00000000-0000-0000-0003-0000000000b1"),
             Name = "Unwalkable",
             ConditionType = AlertConditionType.Composite,
-            ConditionParams = null!,
+            ConditionParams = """{"schema_version": 2, "operator": "and", "conditions": []}""",
+            OnUnknown = "no such word",
         };
         var fixture = new Fixture(AlertConditionType.SignalLoss, SignalLoss15, unwalkable)
         {
@@ -361,11 +383,11 @@ public class AlertSweepJobWallClockTests
             Id = parentId,
             Name = "Low",
             ConditionType = AlertConditionType.Threshold,
-            ConditionParams = """{"direction": "below", "value": 70}""",
+            ConditionParams = """{"schema_version": 2, "operator": "<", "value": 70}""",
         };
         var fixture = new Fixture(
             AlertConditionType.AlertState,
-            $$"""{"alert_id": "{{parentId}}", "state": "unacknowledged", "for_minutes": 15}""",
+            $$"""{"schema_version": 2, "alert_id": "{{parentId}}", "state": "unacknowledged", "for_minutes": 15}""",
             parent)
         {
             LastReadingAt = T0,
@@ -419,7 +441,7 @@ public class AlertSweepJobWallClockTests
     public async Task Fires_signal_loss_nested_in_a_night_window()
     {
         const string nightLoss = """
-            {"operator": "and", "conditions": [
+            {"schema_version": 2, "operator": "and", "conditions": [
               {"type": "signal_loss", "signal_loss": {"timeout_minutes": 15}},
               {"type": "time_of_day", "time_of_day": {"from": "22:00", "to": "06:00", "timezone": null}}
             ]}
@@ -546,9 +568,9 @@ public class AlertSweepJobWallClockTests
         var fixture = new Fixture(
             AlertConditionType.Composite,
             """
-            {"operator": "or", "conditions": [
+            {"schema_version": 2, "operator": "or", "conditions": [
               {"type": "signal_loss", "signal_loss": {"timeout_minutes": 60}},
-              {"type": "sustained", "sustained": {"minutes": 5, "child": {"type": "threshold", "threshold": {"direction": "below", "value": 70}}}}
+              {"type": "sustained", "sustained": {"minutes": 5, "child": {"type": "threshold", "threshold": {"operator": "<", "value": 70}}}}
             ]}
             """);
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0, Mgdl = 120 });
@@ -583,7 +605,7 @@ public class AlertSweepJobWallClockTests
     };
 
     private static string Or(string other) =>
-        $$$"""{"operator": "or", "conditions": [{"type": "signal_loss", "signal_loss": {"timeout_minutes": 15}}, {{{other}}}]}""";
+        $$$"""{"schema_version": 2, "operator": "or", "conditions": [{"type": "signal_loss", "signal_loss": {"timeout_minutes": 15}}, {{{other}}}]}""";
 
     [NativeTheory]
     [MemberData(nameof(RulesReadingOtherFacts))]
@@ -608,7 +630,7 @@ public class AlertSweepJobWallClockTests
             state!.NextChangeKnown.Should().BeFalse();
     }
 
-    private const string LoopStale30 = """{"operator": ">", "minutes": 30}""";
+    private const string LoopStale30 = """{"schema_version": 2, "operator": ">", "minutes": 30}""";
 
     /// <summary>
     /// Every write of an APS snapshot announces itself and evaluates the rules that read it, so a
@@ -621,7 +643,7 @@ public class AlertSweepJobWallClockTests
 
         await fixture.SweepAt(T0.AddMinutes(1));
         fixture.Evaluations.Should().Be(1);
-        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.NextChangeAt.Should().BeAfter(T0.AddMinutes(30));
+        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.NextChangeAt.Should().Be(T0.AddMinutes(30), "a strict bound is reported at the tick it is passed from");
         await fixture.SweepAt(T0.AddMinutes(10));
         fixture.Evaluations.Should().Be(1, "nothing but the clock moves the rule before its next change");
 
@@ -655,8 +677,8 @@ public class AlertSweepJobWallClockTests
     /// is evaluated when it lands, and the rule then fires at the moved anchor's bound, not the recorded one.
     /// </summary>
     [NativeTheory]
-    [InlineData(AlertConditionType.SiteAge, """{"operator": ">", "value": 72}""")]
-    [InlineData(AlertConditionType.SensorAge, """{"operator": ">", "value": 3}""")]
+    [InlineData(AlertConditionType.SiteAge, """{"schema_version": 2, "operator": ">", "minutes": 4320}""")]
+    [InlineData(AlertConditionType.SensorAge, """{"schema_version": 2, "operator": ">", "minutes": 4320}""")]
     public async Task A_device_age_rule_waits_for_its_next_change_and_a_re_pick_of_its_anchor_moves_it(
         AlertConditionType type, string seventyTwoHours)
     {
@@ -684,7 +706,7 @@ public class AlertSweepJobWallClockTests
     [NativeFact]
     public async Task A_site_age_rule_whose_anchor_moves_later_waits_for_the_later_bound()
     {
-        var fixture = new Fixture(AlertConditionType.SiteAge, """{"operator": ">", "value": 72}""")
+        var fixture = new Fixture(AlertConditionType.SiteAge, """{"schema_version": 2, "operator": ">", "minutes": 4320}""")
         {
             LastReadingAt = T0, LastSiteChangeAt = T0,
         };
@@ -708,7 +730,7 @@ public class AlertSweepJobWallClockTests
 
     /// <summary>A rule over a fact that moves with the clock (insulin on board) is evaluated by every sweep.</summary>
     [NativeTheory]
-    [InlineData(AlertConditionType.TimeSinceLastBolus, """{"operator": "<", "minutes": 60}""")]
+    [InlineData(AlertConditionType.TimeSinceLastBolus, """{"schema_version": 2, "operator": "<", "minutes": 60}""")]
     public async Task A_rule_over_a_fact_the_sweep_may_not_wait_for_is_evaluated_every_sweep(
         AlertConditionType type, string payload)
     {
@@ -749,8 +771,8 @@ public class AlertSweepJobWallClockTests
     public async Task Behind_a_newest_reading_with_no_value_the_sweep_reads_the_no_value_state()
     {
         const string lowOrLost = """
-            {"operator": "or", "conditions": [
-              {"type": "threshold", "threshold": {"direction": "below", "value": 70}},
+            {"schema_version": 2, "operator": "or", "conditions": [
+              {"type": "threshold", "threshold": {"operator": "<", "value": 70}},
               {"type": "signal_loss", "signal_loss": {"timeout_minutes": 15}}
             ]}
             """;
@@ -780,7 +802,7 @@ public class AlertSweepJobWallClockTests
     [NativeFact]
     public async Task A_low_held_by_a_sensor_error_fires_on_the_status_write_that_says_ok()
     {
-        var fixture = new Fixture(AlertConditionType.Threshold, """{"direction": "below", "value": 70}""")
+        var fixture = new Fixture(AlertConditionType.Threshold, """{"schema_version": 2, "operator": "<", "value": 70}""")
         {
             LatestMgdl = 55,
             ReportedSensorState = new SensorStateSnapshot(SensorState.Error, null, T0.AddMinutes(11)),
@@ -797,6 +819,28 @@ public class AlertSweepJobWallClockTests
     }
 
     /// <summary>
+    /// A sensor state report's record-changed event, as the host maps it to facts, evaluates the low
+    /// rule, and a state that is not ok holds that rule instead of firing it on the reading it has.
+    /// </summary>
+    [NativeFact]
+    public async Task A_sensor_state_report_write_evaluates_the_low_and_a_state_that_is_not_ok_holds_it()
+    {
+        var fixture = new Fixture(AlertConditionType.Threshold, """{"schema_version": 2, "operator": "<", "value": 70}""")
+        {
+            LatestMgdl = 55,
+            ReportedSensorState = new SensorStateSnapshot(SensorState.Error, null, T0.AddMinutes(11)),
+        };
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0, CreatedAt = T0, Mgdl = 55 });
+        var reportWrite = ContextFactWrites.MovedIn(RecordsChanged.Written([typeof(SensorStateReport)])).Facts;
+
+        await fixture.WriteAt(T0, [.. reportWrite]);
+
+        fixture.Evaluations.Should().Be(1, "the report write moves the sensor state, which the low reads");
+        fixture.InstancesCreated.Should().Be(0, "the sensor reported an error, so the low is held");
+        fixture.Dispatches.Should().Be(0);
+    }
+
+    /// <summary>
     /// A wall-clock glucose rule held by a reported state waits for the instant the report lapses,
     /// which the engine gives as its next change, and is evaluated there with no reading.
     /// </summary>
@@ -804,8 +848,8 @@ public class AlertSweepJobWallClockTests
     public async Task A_rule_held_by_a_reported_state_waits_until_the_report_lapses()
     {
         const string lowOrLost = """
-            {"operator": "or", "conditions": [
-              {"type": "threshold", "threshold": {"direction": "below", "value": 70}},
+            {"schema_version": 2, "operator": "or", "conditions": [
+              {"type": "threshold", "threshold": {"operator": "<", "value": 70}},
               {"type": "signal_loss", "signal_loss": {"timeout_minutes": 60}}
             ]}
             """;
@@ -854,7 +898,7 @@ public class AlertSweepJobWallClockTests
         var fixture = new Fixture(AlertConditionType.SignalLoss, SignalLoss15) { LastReadingAt = T0 };
         await fixture.SweepAt(T0.AddMinutes(1));
 
-        const string edited = """{"timeout_minutes": 5}""";
+        const string edited = """{"schema_version": 2, "timeout_minutes": 5}""";
         fixture.Rules[0] = fixture.Rules[0] with { ConditionParams = edited };
         (await fixture.TrackerRepo.GetRuleAsync(RuleId))!.ConditionParams = edited;
         var state = (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!;
@@ -1141,7 +1185,7 @@ public class AlertSweepJobWallClockTests
             var snapshots = otherRules
                 .Select(r => new AlertRuleSnapshot(
                     r.Id, Tenant, r.Name, r.ConditionType, r.ConditionParams,
-                    AlertRuleSeverity.Warning, "{}", 0, false, null))
+                    AlertRuleSeverity.Warning, "{}", 0, false, null) with { OnUnknown = r.OnUnknown })
                 .Prepend(snapshot)
                 .ToList();
 
@@ -1252,9 +1296,8 @@ public class AlertSweepJobWallClockTests
             services.AddScoped<IExcursionOpenedHandler, ExcursionOpenedHandler>();
             services.AddSingleton<ILogger<UnevaluableRuleNotice>>(new ListLogger<UnevaluableRuleNotice>());
             services.AddScoped<IUnevaluableRuleNotice, UnevaluableRuleNotice>();
-            services.AddSingleton(NoHeldRules.Notice());
             services.AddSingleton(ClockNotice.Object);
-            services.AddSingleton(Mock.Of<IAlertChannelNotice>());
+            services.AddSweepServices();
             services.AddSingleton<AlertRuleEvaluationGate>();
             services.AddSingleton<AlertRuleDecisions>();
             services.AddScoped<IAlertOrchestrator, AlertOrchestrator>();

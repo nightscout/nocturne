@@ -27,20 +27,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 public class TeamStaffPostgresTests(TeamStaffPostgresTests.Database database)
     : IClassFixture<TeamStaffPostgresTests.Database>
 {
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var db = await SharedPostgres.CreateMigratedDatabaseAsync("team_staff");
-            AppConnectionString = db.AppConnectionString;
-            MigratorConnectionString = db.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("team_staff");
 
     private sealed record Site(Guid Id, IReadOnlyDictionary<string, Guid> Roles);
 
@@ -76,14 +63,7 @@ public class TeamStaffPostgresTests(TeamStaffPostgresTests.Database database)
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'Site', true, now(), now())
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-            cmd.Parameters.Add(new NpgsqlParameter("@slug", $"team-staff-{tenant:N}"));
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"team-staff-{tenant:N}", "Site");
         }
 
         await Members().SeedRolesAsync(tenant, default);
@@ -207,12 +187,7 @@ public class TeamStaffPostgresTests(TeamStaffPostgresTests.Database database)
         var builder = new NpgsqlConnectionStringBuilder(database.MigratorConnectionString) { Pooling = false };
         await using var conn = new NpgsqlConnection(builder.ConnectionString);
         await conn.OpenAsync();
-        await using (var pin = conn.CreateCommand())
-        {
-            pin.CommandText = "SELECT set_config('app.current_tenant_id', @tenant, false)";
-            pin.Parameters.Add(new NpgsqlParameter("@tenant", tenant.ToString()));
-            await pin.ExecuteScalarAsync();
-        }
+        await conn.PinTenantAsync(tenant);
 
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
@@ -864,7 +839,7 @@ public class TeamStaffPostgresTests(TeamStaffPostgresTests.Database database)
         var current = (await Teams().GetAsync(team, manager, Now, default))!.Staff.Should().ContainSingle().Subject;
         var ended = (await Teams().GetAsync(team, manager, Now.AddHours(2), default))!.Staff.Should().ContainSingle().Subject;
 
-        current.Should().Be(new TeamStaffMember(staff, current.DisplayName, new TeamStaffNarrowing(RoleSeeds.Viewer, true, end), false, 1, 2, 0));
+        current.Should().Be(new TeamStaffMember(staff, current.DisplayName, new TeamStaffNarrowing(RoleSeeds.Viewer, true, end), false, 1, 2, 0, true));
         current.DisplayName.Should().StartWith("staff-");
         ended.HasEnded.Should().BeTrue();
     }

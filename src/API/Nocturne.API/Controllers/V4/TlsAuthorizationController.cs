@@ -9,7 +9,8 @@ namespace Nocturne.API.Controllers.V4;
 
 /// <summary>
 /// Checks whether a hostname may get a TLS certificate from the bundled reverse proxy. Certificates
-/// are issued only for the apex domain, tenant subdomains, and live public share hosts.
+/// are issued only for the apex domain, tenant subdomains, live public share hosts and the public year-in-review
+/// host.
 /// </summary>
 /// <remarks>
 /// Caddy calls this before requesting a certificate for a hostname, through its
@@ -52,7 +53,8 @@ public class TlsAuthorizationController : ControllerBase
 
     /// <summary>
     /// Returns 200 when a certificate should be issued for <paramref name="domain"/>
-    /// (the apex domain, an active tenant subdomain, or a share host whose token is live),
+    /// (the apex domain, an active tenant subdomain, a share host whose token is live, or the public
+    /// year-in-review host),
     /// 404 otherwise.
     /// </summary>
     [HttpGet]
@@ -75,6 +77,10 @@ public class TlsAuthorizationController : ControllerBase
         var slug = SubdomainParser.Extract(host, baseDomain);
         if (slug is null)
             return NotFound();
+
+        // The public year-in-review host is one name for every link, so one certificate serves them all.
+        if (SubdomainParser.IsWrappedHost(slug))
+            return Ok();
 
         // Public share host — {token}.share.{baseDomain}, one label deeper than a tenant.
         // Resolving the token rather than accepting any well-formed share host is what stops a

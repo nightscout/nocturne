@@ -34,7 +34,6 @@ using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
 using Xunit;
 
@@ -52,24 +51,11 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
     : IClassFixture<RuleSaveEvaluationPostgresTests.Database>
 {
     private static readonly DateTime Stored = new(2026, 11, 24, 3, 0, 0, DateTimeKind.Utc);
-    private const string Below70 = """{"direction":"below","value":70}""";
-    private const string Below50 = """{"direction":"below","value":50}""";
+    private const string Below70 = """{"schema_version":2,"operator":"<","value":70}""";
+    private const string Below50 = """{"schema_version":2,"operator":"<","value":50}""";
     private const string TelegramUserId = "864203571";
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("rule_save_evaluation");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("rule_save_evaluation");
 
     /// <summary>Records the rules each pass evaluated, then decides them.</summary>
     private sealed class RecordingOrchestrator(AlertOrchestrator inner, List<IReadOnlyList<Guid>> passes) : IAlertOrchestrator
@@ -132,10 +118,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
             services.AddSingleton(enricher.Object);
             services.AddSingleton(Mock.Of<IExcursionOpenedHandler>());
             services.AddSingleton(Mock.Of<IExcursionResolutionHandler>());
-            services.AddSingleton(Mock.Of<IUnevaluableRuleNotice>());
-            services.AddSingleton(Mock.Of<IClockAnomalyNotice>());
-            services.AddSingleton(Mock.Of<IAlertChannelNotice>());
-            services.AddSingleton(NoHeldRules.Notice());
+            services.AddSweepServices();
             services.AddSingleton<AlertEngineErrors>();
             services.AddSingleton<ConditionVersionLog>();
             services.AddSingleton<NotTrueRecordingFloor>();
@@ -176,7 +159,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
         }
 
         public static AlertRuleRetirement Retirement() =>
-            new(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>());
+            new(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>());
 
         public static IRuleScopeClassifier Classifier()
         {
@@ -205,7 +188,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
             var validator = new Mock<IAlertRuleConditionValidator>();
             validator
                 .Setup(v => v.Validate(
-                    It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+                    It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
                 .Returns([]);
             return new AlertRulesController(
                 Contexts,
@@ -213,7 +196,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
                 new SubjectRepository(Contexts, AccountLinkRoutes.Off),
                 new AlertRepository(Contexts),
                 new AlertRuleRepository(Contexts, TimeProvider.System),
-                MockTenantAccessor.Create(Id).Object,
+                SettableTenantAccessor.Resolved(Id),
                 Mock.Of<IAlertReferenceService>(),
                 Mock.Of<IAlertDeliveryService>(),
                 Classifier(),
@@ -261,14 +244,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'rule-save', true, now(), now())
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-            cmd.Parameters.Add(new NpgsqlParameter("@slug", $"save-{tenant:N}"));
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"save-{tenant:N}", "rule-save");
         }
 
         return new Tenant(tenant, () => Context(tenant));

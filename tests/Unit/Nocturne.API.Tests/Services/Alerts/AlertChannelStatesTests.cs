@@ -46,7 +46,7 @@ public class AlertChannelStatesTests
         [
             new TenantMemberRecord(
                 Id: Guid.CreateVersion7(), TenantId: Tenant, SubjectId: member, SubjectName: "Member",
-                SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: false, IsDemoSubject: false,
+                SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: false, IsDemoSubject: false, SubjectKind: Nocturne.Core.Models.Authorization.SubjectKind.Local, HomeServer: null,
                 IsPlatformAdmin: false, HasConfirmedEmail: true, Roles: [], DirectPermissions: permissions,
                 Label: null, Username: null, LimitTo24Hours: false, AccessEndsAt: null, LastUsedAt: null,
                 CreatedFromInviteId: null, SysCreatedAt: Now, Reasons: []),
@@ -75,7 +75,9 @@ public class AlertChannelStatesTests
         states.Of(WhatsApp("+61499999999")).Should().Be(
             new AlertChannelVerdict(AlertChannelState.Active, null, null) { TypedIn = true });
         states.Of(WhatsApp("+61499999999", stopsAt: Now.AddDays(1))).IsActive.Should().BeTrue();
-        states.Of(WhatsApp("+61499999999", stopsAt: Now.AddDays(-1))).State.Should().Be(AlertChannelState.Stopped);
+        states.Of(WhatsApp("+61499999999", stopsAt: Now.AddDays(-1))).Should().Match<AlertChannelVerdict>(
+            v => v.State == AlertChannelState.Stopped && v.TypedIn,
+            "a stopped typed number is still judged as typed in, so an owner can keep it");
     }
 
     [Theory]

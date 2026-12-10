@@ -73,8 +73,6 @@ internal sealed class AlertTrackerStateEntityConfiguration : IEntityTypeConfigur
         entity.HasKey(e => e.AlertRuleId);
         entity.Property(e => e.AlertRuleId).ValueGeneratedNever();
         entity.Property(e => e.State).HasDefaultValue("idle");
-        // Kept one release so a rollback to the image that still writes it works; a later release drops it (#3798).
-        entity.Property<int>("ConfirmationCount").HasColumnName("confirmation_count").HasDefaultValue(0);
 
         entity.HasOne(e => e.AlertRule)
             .WithOne(r => r.TrackerState)
@@ -145,6 +143,38 @@ internal sealed class AlertExcursionMuteEntityConfiguration : IEntityTypeConfigu
             .IsUnique()
             .HasDatabaseName("ix_alert_excursion_mutes_tenant_subject_excursion");
         entity.HasIndex(e => e.AlertExcursionId);
+    }
+}
+
+internal sealed class AlertExcursionEventEntityConfiguration : IEntityTypeConfiguration<AlertExcursionEventEntity>
+{
+    public void Configure(EntityTypeBuilder<AlertExcursionEventEntity> entity)
+    {
+        entity.Property(e => e.Kind).HasConversion<string>();
+        entity.Property(e => e.ActorKind).HasConversion<string>();
+
+        entity.HasOne(e => e.AlertExcursion)
+            .WithMany()
+            .HasForeignKey(e => e.AlertExcursionId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        entity.HasOne(e => e.AlertInstance)
+            .WithMany()
+            .HasForeignKey(e => e.AlertInstanceId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Leads with the excursion so it also serves the cascade from alert_excursions, which the
+        // partial unique index below cannot.
+        entity.HasIndex(e => new { e.AlertExcursionId, e.OccurredAt })
+            .HasDatabaseName("ix_alert_excursion_events_excursion_occurred");
+        entity.HasIndex(e => e.AlertInstanceId);
+
+        // An excursion is acknowledged once and never un-acknowledged, so of two concurrent
+        // acknowledgements the second save fails here and rolls back its own columns with it.
+        entity.HasIndex(e => e.AlertExcursionId)
+            .IsUnique()
+            .HasFilter("kind = 'Acknowledged'")
+            .HasDatabaseName("ux_alert_excursion_events_acknowledged");
     }
 }
 

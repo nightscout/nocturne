@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -86,7 +87,7 @@ public abstract class ParityTestBase : IAsyncLifetime
             // This matches real-world behavior where clients only send fields they have
             var nsEntry = new Dictionary<string, object?>
             {
-                ["type"] = entry.Type ?? "sgv",
+                ["type"] = entry.Type,
                 ["device"] = entry.Device,
                 ["date"] = entry.Mills,
                 ["dateString"] = entry.DateString,
@@ -173,17 +174,79 @@ public abstract class ParityTestBase : IAsyncLifetime
     }
 
     /// <summary>
-    /// Creates and seeds a sequence of test entries using TestDataFactory
+    /// Seeds a <see cref="TestDataFactory.CreateProfile"/> profile to both systems, then has Nightscout
+    /// reload once the profile is stored.
     /// </summary>
-    protected async Task SeedEntrySequenceAsync(int count = 5, int intervalMinutes = 5)
+    /// <remarks>
+    /// Nightscout requests its reload for a profile before it stores the profile (<c>create</c> in
+    /// <c>lib/server/profile.js</c>), and that reload runs at once when no write came in the second
+    /// before, or when its 5-second limit falls due, so it can read the profiles before this one is
+    /// in. With no later write, no other reload starts until the minute heartbeat. A treatment delete
+    /// requests its reload after the delete, so deleting a treatment that does not exist writes
+    /// nothing and reloads with the profile stored.
+    /// </remarks>
+    protected async Task SeedProfileForTestAsync(bool flat = false)
     {
-        var entries = TestDataFactory.CreateEntrySequence(count, intervalMinutes);
+        var profile = TestDataFactory.CreateProfile(flat: flat);
+        var nsProfile = new
+        {
+            defaultProfile = profile.DefaultProfile,
+            startDate = profile.StartDate,
+            mills = profile.Mills,
+            units = profile.Units,
+            store = profile.Store
+        };
+
+        (await NightscoutClient.PostAsJsonAsync("/api/v1/profile", nsProfile)).EnsureSuccessStatusCode();
+        (await NocturneClient.PostAsJsonAsync("/api/v1/profile", profile)).EnsureSuccessStatusCode();
+        (await NightscoutClient.DeleteAsync("/api/v1/treatments/000000000000000000000000")).EnsureSuccessStatusCode();
+    }
+
+    /// <summary>
+    /// Creates and seeds a sequence of test entries using TestDataFactory, the newest at
+    /// <paramref name="startTime"/> (<see cref="TestTimeProvider.BaseTestTime"/> when null)
+    /// </summary>
+    protected async Task SeedEntrySequenceAsync(int count = 5, int intervalMinutes = 5, DateTimeOffset? startTime = null)
+    {
+        var entries = TestDataFactory.CreateEntrySequence(count, intervalMinutes, startTime);
         await SeedEntriesAsync(entries);
     }
 
     /// <summary>
+    /// Ten seconds before the real clock, so a record seeded at it is already in the past on both
+    /// servers. <see cref="TestTimeProvider.BaseTestTime"/> is fixed when the test process starts, so a
+    /// record dated from it is as much older as the shard has run, and a value that depends on its age
+    /// (insulin on board, a reading's or device status's recency) changes with the test order.
+    /// </summary>
+    protected static DateTimeOffset Recently() => DateTimeOffset.UtcNow.AddSeconds(-10);
+
+    /// <summary>
+    /// A bolus of <paramref name="units"/> given <paramref name="secondsEarlier"/> before
+    /// <see cref="Recently"/>, for a test that compares the insulin on board it leaves. Keep the
+    /// insulin a test has on board to 1 U or less, and give two boluses different times: the last
+    /// bolus of two at one time is a tie the servers break differently.
+    /// </summary>
+    /// <remarks>
+    /// Nightscout computes its properties when a reload finishes and Nocturne computes them at the
+    /// request, a second or two later, or 20 seconds and more when the reload wait times out, and the
+    /// two are compared exactly. So the insulin on board must not cross a rounding step in that time:
+    /// 0.001 U, to which Nightscout rounds it and from which the bolus wizard preview's effect,
+    /// outcome and estimate are computed. Nightscout's curve (<c>calcTreatment</c> in
+    /// <c>lib/plugins/iob.js</c>, DIA 3) leaves <c>1 - 0.001852·x·(x - 1)</c> of each unit, where
+    /// <c>x</c> is the bolus's age in minutes over 5, plus 1, so a fresh bolus loses almost nothing at
+    /// first: <c>B</c> units still round to <c>B</c> while <c>B·0.001852·x·(x - 1) &lt; 0.0005</c>,
+    /// which is 66 seconds for 1 U. Late in the curve the insulin on board and its slope reach zero
+    /// together, so no bolus with insulin left holds still there: 5 U at 165 minutes has 0.04 U on
+    /// board and loses 0.001 U every 9 seconds.
+    /// </remarks>
+    protected static Treatment FreshBolus(string eventType, double units, int secondsEarlier = 0) =>
+        TestDataFactory.CreateTreatment(
+            eventType: eventType, insulin: units, timestamp: Recently().AddSeconds(-secondsEarlier));
+
+    /// <summary>
     /// Waits until the summary Nightscout serves at <paramref name="path"/> lists the seeded
-    /// <paramref name="sgvs"/> and <paramref name="treatments"/>, after the reload
+    /// <paramref name="sgvs"/> and <paramref name="treatments"/>, and a profile when
+    /// <paramref name="withProfile"/> is set, after the reload
     /// <see cref="WaitForNightscoutBodyAsync"/> waits for. Returns on timeout and leaves the
     /// assertion to report the difference.
     /// </summary>
@@ -191,12 +254,14 @@ public abstract class ParityTestBase : IAsyncLifetime
         string path,
         int sgvs,
         int treatments = 0,
+        bool withProfile = false,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default) =>
         WaitForNightscoutBodyAsync(
             path,
             body => body?["sgvs"]?.AsArray().Count == sgvs
-                && body?["treatments"]?["treatments"]?.AsArray().Count == treatments,
+                && body?["treatments"]?["treatments"]?.AsArray().Count == treatments
+                && (!withProfile || body?["profile"] is JsonObject { Count: > 0 }),
             timeout,
             cancellationToken);
 
@@ -223,10 +288,14 @@ public abstract class ParityTestBase : IAsyncLifetime
     /// <remarks>
     /// <para>
     /// Nightscout serves summary, properties and <c>ddata</c> reads from memory it reloads from
-    /// Mongo 5 seconds after the last write (a fixed debounce, <c>UPDATE_THROTTLE</c> in its
-    /// <c>lib/server/bootevent.js</c>), so until then the previous test's data is still served and
-    /// can satisfy <paramref name="ready"/>. A reload that started after this call reads every write
-    /// before it, the cleanup's included, so one wait after the writes covers both.
+    /// Mongo when a write arrives: at once for the first write, again a second after the last of
+    /// any later writes, and at least every 5 seconds while they keep arriving
+    /// (<c>UPDATE_DEBOUNCE_WAIT</c> and <c>UPDATE_MAX_WAIT</c> in its <c>lib/server/bootevent.js</c>),
+    /// and also on its heartbeat, once a minute. Until the reload that reads the last write, the
+    /// previous test's data can still be served and satisfy <paramref name="ready"/>. A reload that
+    /// started after this call reads every write before it, the cleanup's included, so one wait after
+    /// the writes covers both. With no write after the previous wait, only the heartbeat starts such
+    /// a reload, so a test waits once, for every condition it needs.
     /// </para>
     /// <para>
     /// The reload stamps <c>lastUpdated</c> (on <c>/api/v2/ddata/at</c>) when it starts, clears
@@ -370,6 +439,36 @@ public abstract class ParityTestBase : IAsyncLifetime
     }
 
     /// <summary>
+    /// Creates <paramref name="document"/> in a v3 collection on both systems, then asserts that
+    /// each answers its own identifier with an equivalent document.
+    /// </summary>
+    protected async Task AssertReadByIdParityAsync<T>(
+        string collection,
+        T document,
+        ComparisonOptions? options = null,
+        CancellationToken cancellationToken = default,
+        [CallerMemberName] string test = "")
+    {
+        var path = $"/api/v3/{collection}";
+        var nsCreated = await GetNightscoutClientForPath(path).PostAsJsonAsync(path, document, cancellationToken);
+        var nocCreated = await NocturneClient.PostAsJsonAsync(path, document, cancellationToken);
+        var nsIdentifier = await IdentifierOfAsync(nsCreated, cancellationToken);
+        var nocIdentifier = await IdentifierOfAsync(nocCreated, cancellationToken);
+
+        var nsResponse = await GetNightscoutClientForPath(path).GetAsync($"{path}/{nsIdentifier}", cancellationToken);
+        var nocResponse = await NocturneClient.GetAsync($"{path}/{nocIdentifier}", cancellationToken);
+
+        await AssertResponseParityAsync(nsResponse, nocResponse, $"GET {path}/{{id}}", options, test, cancellationToken);
+    }
+
+    private static async Task<string> IdentifierOfAsync(HttpResponseMessage created, CancellationToken cancellationToken)
+    {
+        var body = await created.Content.ReadAsStringAsync(cancellationToken);
+        created.StatusCode.Should().Be(HttpStatusCode.Created, body);
+        return JsonDocument.Parse(body).RootElement.GetProperty("identifier").GetString()!;
+    }
+
+    /// <summary>
     /// Asserts that DELETE requests to both systems return equivalent responses.
     /// Automatically uses V3 JWT client for /api/v3/* paths.
     /// </summary>
@@ -453,10 +552,16 @@ public abstract class ParityTestBase : IAsyncLifetime
         var divergence = ParityDivergences.Find(
             $"{GetType().Namespace![(GetType().Namespace!.LastIndexOf('.') + 1)..]}.{GetType().Name}.{test}",
             context.Split('?')[0]);
-        if (divergence is not null)
+        if (divergence is { IgnoredPaths: null })
         {
             await AssertDivergenceAsync(nocResponse, context, divergence, cancellationToken);
             return;
+        }
+
+        if (divergence is not null)
+        {
+            Output.WriteLine($"{context}: compared with Nightscout except {string.Join(", ", divergence.IgnoredPaths!)}. {divergence.Reason}");
+            options = (options ?? GetComparisonOptions()).WithIgnoredPaths(divergence.IgnoredPaths!);
         }
 
         var comparer = options != null ? new ResponseComparer(options) : Comparer;

@@ -1,3 +1,5 @@
+using Nocturne.Core.Models;
+
 namespace Nocturne.API.Reports;
 
 /// <summary>One binding a mark takes: its key, its words, what it takes and the field kinds it accepts.</summary>
@@ -25,6 +27,7 @@ internal static class ReportMarks
         ReportMark.Points => "Points",
         ReportMark.Markers => "Treatment markers",
         ReportMark.Spans => "Spans in a lane",
+        ReportMark.Steps => "Steps",
         _ => throw new ArgumentOutOfRangeException(nameof(mark), mark, null),
     };
 
@@ -34,7 +37,7 @@ internal static class ReportMarks
         ReportMark.Line or ReportMark.Area or ReportMark.Points => Continuous,
         ReportMark.Band => [ReportXKind.Time, ReportXKind.Offset, ReportXKind.TimeOfDay, ReportXKind.Day],
         ReportMark.Bars => [ReportXKind.Category, ReportXKind.Day, ReportXKind.TimeOfDay, ReportXKind.Time, ReportXKind.Offset, ReportXKind.Lag],
-        ReportMark.Markers or ReportMark.Spans => [ReportXKind.Time],
+        ReportMark.Markers or ReportMark.Spans or ReportMark.Steps => [ReportXKind.Time],
         _ => throw new ArgumentOutOfRangeException(nameof(mark), mark, null),
     };
 
@@ -42,7 +45,7 @@ internal static class ReportMarks
     public static bool HasAxis(ReportMark mark) => mark is not (ReportMark.Markers or ReportMark.Spans);
 
     private static IReadOnlyList<string> Axis(ReportMark mark) =>
-        [.. XKinds(mark).Select(k => ReportWire.Name(Derived.ReportDerivedOps.FieldKindOf(k))).Distinct()];
+        [.. XKinds(mark).Select(k => EnumWireNames<ReportFieldKind>.Of(Derived.ReportDerivedOps.FieldKindOf(k))).Distinct()];
 
     public static IReadOnlyList<ReportMarkSlot> Slots(ReportMark mark) => mark switch
     {
@@ -88,11 +91,18 @@ internal static class ReportMarks
             new("end", "End", "field", ["time"], [], true),
             new("category", "Lane", "field", ["category"], [], true),
         ],
+        ReportMark.Steps =>
+        [
+            new("start", "Start", "field", ["time"], [], true),
+            new("end", "End", "field", ["time"], [], true),
+            new("y", "Steps", "fields", Numbers, [], true),
+            new("reached", "Reached", "field", ["time"], [], false),
+        ],
         _ => throw new ArgumentOutOfRangeException(nameof(mark), mark, null),
     };
 
     /// <summary>Whether <paramref name="field"/> may fill <paramref name="slot"/>.</summary>
     public static bool Accepts(ReportMarkSlot slot, ReportField field) =>
         !field.Companion
-        && (slot.Accepts.Contains("marker") ? field.Marker is not null : slot.Accepts.Contains(ReportWire.Name(field.Kind)));
+        && (slot.Accepts.Contains("marker") ? field.Marker is not null : slot.Accepts.Contains(EnumWireNames<ReportFieldKind>.Of(field.Kind)));
 }

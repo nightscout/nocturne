@@ -9,18 +9,18 @@ namespace Nocturne.API.Helpers;
 public static class ChartColorMapper
 {
     public static ChartColor FromPumpMode(string state) =>
-        state switch
+        PumpModeLines.ModeOf(state) switch
         {
-            "Automatic" => ChartColor.PumpModeAutomatic,
-            "Limited" => ChartColor.PumpModeLimited,
-            "Manual" => ChartColor.PumpModeManual,
-            "Boost" => ChartColor.PumpModeBoost,
-            "EaseOff" => ChartColor.PumpModeEaseOff,
-            "Sleep" => ChartColor.PumpModeSleep,
-            "Exercise" => ChartColor.PumpModeExercise,
-            "Suspended" => ChartColor.PumpModeSuspended,
-            "Off" => ChartColor.PumpModeOff,
-            "Liberty" => ChartColor.PumpModeLiberty,
+            PumpModeState.Automatic => ChartColor.PumpModeAutomatic,
+            PumpModeState.Limited => ChartColor.PumpModeLimited,
+            PumpModeState.Manual => ChartColor.PumpModeManual,
+            PumpModeState.Boost => ChartColor.PumpModeBoost,
+            PumpModeState.EaseOff => ChartColor.PumpModeEaseOff,
+            PumpModeState.Sleep => ChartColor.PumpModeSleep,
+            PumpModeState.Exercise => ChartColor.PumpModeExercise,
+            PumpModeState.Suspended => ChartColor.PumpModeSuspended,
+            PumpModeState.Off => ChartColor.PumpModeOff,
+            PumpModeState.Liberty => ChartColor.PumpModeLiberty,
             _ => ChartColor.PumpModeManual,
         };
 
@@ -75,14 +75,16 @@ public static class ChartColorMapper
         };
 
     public static ChartColor FromOverride(string state) =>
-        state switch
-        {
-            "Boost" => ChartColor.PumpModeBoost,
-            "Exercise" => ChartColor.PumpModeExercise,
-            "Sleep" => ChartColor.PumpModeSleep,
-            "EaseOff" => ChartColor.PumpModeEaseOff,
-            _ => ChartColor.Override,
-        };
+        EnumNames.TryParseDefined<PumpModeState>(state, out var mode)
+            ? mode switch
+            {
+                PumpModeState.Boost => ChartColor.PumpModeBoost,
+                PumpModeState.Exercise => ChartColor.PumpModeExercise,
+                PumpModeState.Sleep => ChartColor.PumpModeSleep,
+                PumpModeState.EaseOff => ChartColor.PumpModeEaseOff,
+                _ => ChartColor.Override,
+            }
+            : ChartColor.Override;
 
     public static ChartColor FillFromBasalOrigin(BasalDeliveryOrigin origin) =>
         origin switch

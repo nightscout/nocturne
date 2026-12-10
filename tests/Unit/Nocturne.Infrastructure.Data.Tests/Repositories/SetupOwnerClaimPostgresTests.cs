@@ -24,20 +24,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
     : IClassFixture<SetupOwnerClaimPostgresTests.Database>
 {
     private static readonly CancellationToken Ct = CancellationToken.None;
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("setup_owner_claim");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("setup_owner_claim");
 
     private static NocturneDbContext Context(string connectionString, Guid tenant, bool retrying = false) =>
         TestContexts.Context(connectionString, tenant, npgsql: retrying ? TestContexts.Retrying : null);
@@ -54,10 +41,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
     {
         var tenant = Guid.NewGuid();
         var slug = $"{name}-{tenant:N}";
-        await NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString, $"""
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES ('{tenant}', '{slug}', 'setup-claim', true, now(), now());
-            """);
+        await NpgsqlTestCommands.SeedTenantAsync(database.MigratorConnectionString, tenant, slug, "setup-claim");
         var seeding = Contexts(retrying: false);
         var owner = await new SubjectRepository(seeding, AccountLinkRoutes.Off)
             .CreateSetupOwnerAsync(tenant, new NewSubject("Owner", Username: $"owner-{tenant:N}"), Ct);

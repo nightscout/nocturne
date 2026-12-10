@@ -2,9 +2,8 @@ using System.Collections.Concurrent;
 using FluentAssertions;
 using Moq;
 using Nocturne.API.Services.Alerts;
-using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Contracts.Alerts;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
@@ -40,7 +39,7 @@ public sealed class AlertOrchestratorSupersededPassTests
     private (Guid Rule, decimal Value)? _engineFailsFor;
 
     private static AlertRuleSnapshot Rule(string name) =>
-        new(Guid.NewGuid(), Tenant, name, AlertConditionType.Threshold, """{"direction":"below","value":70}""",
+        new(Guid.NewGuid(), Tenant, name, AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""",
             AlertRuleSeverity.Critical, "{}", 0, AutoResolveEnabled: false, AutoResolveParams: null);
 
     private static SensorGlucose Reading(int minutes, double mgdl) =>
@@ -59,13 +58,13 @@ public sealed class AlertOrchestratorSupersededPassTests
                 _evaluated.Enqueue((rule.Id, context.LatestValue));
                 return new AlertEngineEvaluation
                 {
-                    Transition = new ExcursionTransition(ExcursionTransitionType.ExcursionOpened, Guid.NewGuid()),
+                    Transition = new ExcursionTransition(ExcursionTransitionType.ExcursionOpened, Guid.NewGuid(), OwedAt: DateTime.UtcNow),
                 };
             });
 
         var opened = new Mock<IExcursionOpenedHandler>();
         opened
-            .Setup(h => h.HandleOpenedAsync(It.IsAny<AlertRuleSnapshot>(), It.IsAny<Guid>(), It.IsAny<SensorContext>(),
+            .Setup(h => h.HandleOpenedAsync(It.IsAny<AlertRuleSnapshot>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<SensorContext>(),
                 It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<IReadOnlyList<AlertMetPoint>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .Returns(async () =>
             {
@@ -82,14 +81,16 @@ public sealed class AlertOrchestratorSupersededPassTests
 
         return new AlertOrchestrator(
             engine.Object,
+            Mock.Of<IAlertRepository>(r => r.GetSupersessionAsync(It.IsAny<CancellationToken>()) == Task.FromResult(AlertSupersession.None)),
             new AlertRuleEvaluationGate(),
             _decisions,
-            Mock.Of<ITenantAccessor>(a => a.TenantId == Tenant),
+            SettableTenantAccessor.Resolved(Tenant),
             enricher.Object,
             opened.Object,
             Mock.Of<IExcursionResolutionHandler>(),
             Mock.Of<IUnevaluableRuleNotice>(),
             Mock.Of<IClockAnomalyNotice>(),
+            Mock.Of<IAlertSupersessionCheck>(),
             new ListLogger<AlertOrchestrator>());
     }
 

@@ -4,7 +4,10 @@
   Body: {
     status: 200,
     result: {
-      srvDate: {Scrubbed}
+      srvDate: {Scrubbed},
+      collections: {
+        entries: 1711458000000
+      }
     }
   }
 }

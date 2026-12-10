@@ -1,15 +1,9 @@
 using System.Net;
-using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
 using Nocturne.API.Tests.GoldenFiles.Infrastructure;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
-using Nocturne.Core.Models;
-using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Filters;
@@ -36,6 +30,7 @@ public class BadRequestOnInvalidInputPipelineTests : IClassFixture<GoldenFileWeb
                     It.IsAny<IEnumerable<Bolus>>(),
                     It.IsAny<IEnumerable<Bolus>>(),
                     It.IsAny<IEnumerable<TempBasal>>(),
+                    It.IsAny<PumpSuspensions>(),
                     It.IsAny<DateTime>(),
                     It.IsAny<long>(),
                     It.IsAny<TimeZoneInfo>(),

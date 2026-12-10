@@ -14,4 +14,15 @@ public static class StateSpanCategories
         StateSpanCategory.Illness,
         StateSpanCategory.Travel,
     ];
+
+    /// <summary>
+    /// The categories of the spans a treatment writes in place of a table row, in the order they are
+    /// served. A profile switch is a profile activation.
+    /// </summary>
+    public static readonly IReadOnlyList<StateSpanCategory> TreatmentSpans =
+    [
+        StateSpanCategory.Override,
+        StateSpanCategory.Exercise,
+        StateSpanCategory.TemporaryTarget,
+    ];
 }

@@ -10,7 +10,7 @@
   import Clock from "@lucide/svelte/icons/clock";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import type { AidSystemMetrics } from "#lib/api/index.js";
-  import { bg, bgLabel } from "#lib/utils/formatting.js";
+  import { bgRange } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
 
   let { metrics }: { metrics: AidSystemMetrics | undefined } = $props();
@@ -64,7 +64,11 @@
       </div>
       <div>
         <div class="text-muted-foreground">Target</div>
-        <div class="font-semibold text-lg">{metrics?.targetLow != null && metrics?.targetHigh != null ? `${bg(metrics.targetLow)}-${bg(metrics.targetHigh)} ${bgLabel()}` : '--'}</div>
+        <div class="font-semibold text-lg">
+          {metrics?.targetLow != null && metrics?.targetHigh != null
+            ? bgRange(metrics.targetLow, metrics.targetHigh)
+            : "--"}
+        </div>
       </div>
       <div>
         <div class="text-muted-foreground">Site changes</div>

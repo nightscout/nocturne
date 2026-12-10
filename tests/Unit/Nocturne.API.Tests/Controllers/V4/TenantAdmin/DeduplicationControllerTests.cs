@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using OpenApi.Remote.Attributes;
 using Nocturne.API.Controllers.V4.TenantAdmin;
 
 namespace Nocturne.API.Tests.Controllers.V4.TenantAdmin;
@@ -24,6 +25,52 @@ public class DeduplicationControllerTests
 
         result.Result.Should().BeOfType<ObjectResult>()
             .Which.StatusCode.Should().Be(403);
+    }
+
+    [Fact]
+    public async Task GetCurrentJobStatus_ReturnsTheTenantsLatestRunWithoutAnId()
+    {
+        var status = new DeduplicationJobStatus
+        {
+            JobId = Guid.CreateVersion7(),
+            State = DeduplicationJobState.Running,
+        };
+        _deduplication
+            .Setup(s => s.GetCurrentRunStatusAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(status);
+
+        var result = await BuildController().GetCurrentJobStatus();
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<CurrentDeduplicationRunResponse>()
+            .Which.Run.Should().BeSameAs(status);
+    }
+
+    [Fact]
+    public async Task GetCurrentJobStatus_AnswersOkWithANullRunWhenTheTenantHasHadNoRun()
+    {
+        _deduplication
+            .Setup(s => s.GetCurrentRunStatusAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DeduplicationJobStatus?)null);
+
+        var result = await BuildController().GetCurrentJobStatus();
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<CurrentDeduplicationRunResponse>()
+            .Which.Run.Should().BeNull();
+    }
+
+    [Fact]
+    public void StartAndCancelInvalidateTheCurrentStatusQuery()
+    {
+        foreach (var action in new[] { nameof(DeduplicationController.StartDeduplicationJob), nameof(DeduplicationController.CancelJob) })
+        {
+            var attribute = typeof(DeduplicationController).GetMethod(action)!
+                .GetCustomAttributes(typeof(RemoteCommandAttribute), false)
+                .Cast<RemoteCommandAttribute>().Single();
+
+            attribute.Invalidates.Should().Contain(nameof(DeduplicationController.GetCurrentJobStatus), action);
+        }
     }
 
     [Fact]

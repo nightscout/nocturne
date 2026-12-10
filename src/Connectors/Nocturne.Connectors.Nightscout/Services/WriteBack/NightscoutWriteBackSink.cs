@@ -1,10 +1,10 @@
-using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 
@@ -149,13 +149,13 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
                 _circuitBreaker.RecordSuccess();
             return body;
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (IsFailedSend(ex, ct))
         {
             RecordFailure(ex, method);
         }
-        catch (TaskCanceledException ex) when (ConnectorFaults.IsTimeout(ex, ct))
+        catch (HttpRequestException ex) when (ConnectorFaults.IsFinalRefusal(ex))
         {
-            RecordFailure(ex, method);
+            LogNotSent(ex, method);
         }
 
         return null;
@@ -168,16 +168,19 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         _logger.LogWarning(ex, "Nightscout write-back failed for {Method} {Endpoint}", method, Endpoint);
     }
 
-    public Task OnDeletedAsync(T? item, CancellationToken ct = default)
-    {
-        // Nightscout v1 DELETE requires an ID, not the full object.
-        // Since the interface only gives us the item (which may be null after deletion),
-        // we skip write-back for deletes. The bidirectional sync handles this
-        // through the connector's next poll cycle.
-        return Task.CompletedTask;
-    }
+    /// <summary>Logs a write that was never sent: the configuration did not load, or its URL is unusable.</summary>
+    protected void LogNotSent(Exception ex, HttpMethod method) =>
+        _logger.LogWarning(ex, "Nightscout write-back could not send {Method} {Endpoint}", method, Endpoint);
 
-    private async Task<NightscoutConnectorConfiguration?> ResolveIfReadyAsync(CancellationToken ct)
+    /// <summary>
+    /// Sends nothing: the event cannot tell a user's delete from a bulk one, nor a record write-back
+    /// sent from one it never did. A treatment's copy is removed through
+    /// <see cref="Nocturne.Core.Contracts.Events.ITreatmentUpstreamDeletion"/>.
+    /// </summary>
+    public Task OnDeletedAsync(T? item, CancellationToken ct = default) => Task.CompletedTask;
+
+    /// <returns>The tenant's configuration, or null when write-back is off or its circuit breaker is open.</returns>
+    protected async Task<NightscoutConnectorConfiguration?> ResolveIfReadyAsync(CancellationToken ct)
     {
         var config = _cachedConfig ??= await _configLoader.LoadForTenantAsync(ct);
 
@@ -301,6 +304,14 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     /// <param name="Refusal">The body a non-success response carried, or null when it was accepted.</param>
     private readonly record struct SendOutcome(string? Refusal);
 
+    /// <summary>
+    /// A send the upstream did not answer. An unusable configured address is a fault of the
+    /// configuration, not of the upstream, so it does not count against the circuit breaker.
+    /// </summary>
+    private static bool IsFailedSend(Exception ex, CancellationToken ct) =>
+        (ex is HttpRequestException or IOException && !ConnectorFaults.IsFinalRefusal(ex))
+        || CallerCancellation.IsTimeout(ex, ct);
+
     /// <returns>The outcome of a write the upstream answered, or null when the request failed.</returns>
     private async Task<SendOutcome?> TrySendAsync<TPayload>(
         NightscoutConnectorConfiguration config,
@@ -321,7 +332,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             _circuitBreaker.RecordSuccess();
             return new SendOutcome(null);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (IsFailedSend(ex, ct))
         {
             RecordFailure(ex, method);
             return null;

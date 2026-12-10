@@ -93,7 +93,6 @@ public class CarbIntakeController(ICarbIntakeRepository repo, ITreatmentFoodServ
     {
         Id = id,
         Carbs = request.Carbs,
-        SyncIdentifier = request.SyncIdentifier,
         CarbTime = request.CarbTime,
         AbsorptionTime = request.AbsorptionTime,
         FatGrams = request.FatGrams,
@@ -118,8 +117,8 @@ public class CarbIntakeController(ICarbIntakeRepository repo, ITreatmentFoodServ
         [FromQuery] string syncIdentifier,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrEmpty(dataSource) || string.IsNullOrEmpty(syncIdentifier))
-            return BadRequest("dataSource and syncIdentifier are required");
+        if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
+            return refusal;
 
         var deleted = await Repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
         return deleted > 0 ? NoContent() : NotFound();

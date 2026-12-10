@@ -22,7 +22,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// (<see cref="ISubjectRepository.CreateAsync"/>, as the invite and tenant-creation options steps
 /// call it), with the rest of its shape seeded directly.
 /// </remarks>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class SetupOwnerResumeIntegrationTests : ApiIntegrationTestBase
 {

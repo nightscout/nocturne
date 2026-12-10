@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -14,7 +15,6 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
@@ -34,7 +34,7 @@ public class AlertRulesControllerTrackerAgeTests
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
             .Setup(v => v.Validate(
-                It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
         var controller = new AlertRulesController(
             new TestNocturneDbContextFactory(db),
@@ -42,20 +42,20 @@ public class AlertRulesControllerTrackerAgeTests
             new SubjectRepository(new TestNocturneDbContextFactory(db), AccountLinkRoutes.Off),
             new AlertRepository(new TestNocturneDbContextFactory(db)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(db), TimeProvider.System),
-            MockTenantAccessor.Create(db.TenantId).Object,
+            SettableTenantAccessor.Resolved(db.TenantId),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),
             Mock.Of<IRuleScopeClassifier>(),
             validator.Object,
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
-            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>()),
+            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
         return (controller, db);
     }
 
     private static JsonElement TrackerAge(Guid definitionId) => JsonSerializer.Deserialize<JsonElement>(
-        $$"""{"tracker_definition_id":"{{definitionId}}","operator":">=","minutes":600}""");
+        $$"""{"schema_version":2,"tracker_definition_id":"{{definitionId}}","operator":">=","minutes":600}""");
 
     [Fact]
     public async Task CreateRule_naming_an_unknown_tracker_definition_is_a_bad_request_and_saves_nothing()
@@ -70,7 +70,7 @@ public class AlertRulesControllerTrackerAgeTests
             ConditionParams = TrackerAge(unknown),
         }, CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest).Detail
             .Should().Be($"Unknown tracker definition '{unknown}'.");
         (await db.AlertRules.CountAsync()).Should().Be(0);
     }
@@ -86,7 +86,7 @@ public class AlertRulesControllerTrackerAgeTests
             TenantId = Tenant,
             Name = "Stored",
             ConditionType = AlertConditionType.Threshold,
-            ConditionParams = """{"direction":"below","value":70}""",
+            ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
         });
         await db.SaveChangesAsync();
         var unknown = Guid.NewGuid();
@@ -98,7 +98,7 @@ public class AlertRulesControllerTrackerAgeTests
             ConditionParams = TrackerAge(unknown),
         }, CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest).Detail
             .Should().Be($"Unknown tracker definition '{unknown}'.");
         (await db.AlertRules.AsNoTracking().SingleAsync()).Name.Should().Be("Stored");
     }

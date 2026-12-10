@@ -73,6 +73,21 @@ public record SensorContext
     public bool ReservoirIsLowerBound { get; init; }
 
     /// <summary>
+    /// True when <see cref="ReservoirUnits"/> is an upper bound: time with no basal schedule
+    /// depleted nothing, so the reservoir holds at most this much.
+    /// Replay emits this fact as 0/1.
+    /// </summary>
+    [ReplayFact("reservoir_is_upper_bound", Scope.DevicesRead, decimals: 0)]
+    public bool ReservoirIsUpperBound { get; init; }
+
+    /// <summary>
+    /// With <see cref="ReservoirIsUpperBound"/>, the least the reservoir can hold: the estimate less the most basal the
+    /// uncounted time could have run. Null when no basal rate is known, and the reservoir may hold any amount down to zero.
+    /// </summary>
+    [ReplayFact("reservoir_floor", Scope.DevicesRead, decimals: 1)]
+    public decimal? ReservoirFloor { get; init; }
+
+    /// <summary>
     /// Timestamp of the most recent infusion site change. Used by the site-age condition.
     /// </summary>
     [ReplayFact("site_age_hours", Scope.DevicesRead, decimals: 1, conversion: ReplayFactConversion.HoursSinceNow)]
@@ -102,6 +117,13 @@ public record SensorContext
     /// <c>carbs_required</c> conditions.
     /// </summary>
     public ApsDetermination? ApsDetermination { get; init; }
+
+    /// <summary>
+    /// The recent readings the <c>glucose_change</c>, <c>glucose_count</c> and <c>glucose_extreme</c>
+    /// conditions read, oldest first (docs/alerts/engine-semantics.md §4, recent readings). Empty
+    /// unless a rule reads them.
+    /// </summary>
+    public IReadOnlyList<GlucoseSeriesPoint> GlucoseSeries { get; init; } = [];
 
     /// <summary>
     /// Live state of other alerts for this tenant, keyed by alert (rule) id. Used by the alert-state condition.
@@ -301,8 +323,19 @@ public record SensorContext
     public SpansRead? OverridesRead { get; init; }
 }
 
-/// <summary>The device and data source a reading was written under.</summary>
-public sealed record ReadingSource(string? DataSource, string? Device);
+/// <summary>
+/// The device and data source a reading was written under, and the registered device it is
+/// attributed to, which with them names its stream (<see cref="V4.CanonicalGlucoseStream.StreamKey"/>).
+/// <paramref name="ReadingId"/> is the reading itself, whose duplicate copies its recent readings
+/// leave out.
+/// </summary>
+public sealed record ReadingSource(
+    string? DataSource, string? Device, Guid? PatientDeviceId = null, Guid? ReadingId = null)
+{
+    /// <summary>Where <paramref name="reading"/> came from.</summary>
+    public static ReadingSource Of(V4.SensorGlucose reading) =>
+        new(reading.DataSource, reading.Device, reading.PatientDeviceId, reading.Id);
+}
 
 /// <summary>What a live pass saw of the stored spans of one context fact.</summary>
 /// <param name="At">The instant the pass chose the spans to send at, which the host judges them against.</param>
@@ -327,6 +360,11 @@ public sealed record ActiveTrackerReference(DateTime ReferenceAt, DateTime? Reco
 /// <param name="OffsetMinutes">Minutes ahead of the most recent reading.</param>
 /// <param name="Mgdl">Predicted glucose in mg/dL.</param>
 public record PredictedGlucosePoint(int OffsetMinutes, decimal Mgdl);
+
+/// <summary>A reading of <see cref="SensorContext.GlucoseSeries"/>.</summary>
+/// <param name="At">When the reading was taken.</param>
+/// <param name="Mgdl">Its glucose value in mg/dL.</param>
+public sealed record GlucoseSeriesPoint(DateTime At, decimal Mgdl);
 
 /// <summary>
 /// Coarse trend bucket of the rate of change, or of the reading's arrow when no rate is known.
@@ -355,9 +393,9 @@ public record ActiveAlertSnapshot(string State, DateTime TriggeredAt, DateTime? 
 // ----- Condition parameter records (deserialized from JSONB) -----
 
 /// <summary>
-/// Threshold-based alert condition. Triggers when glucose crosses its limit in the specified <paramref name="Direction"/>.
+/// Threshold-based alert condition: the latest glucose compared with its limit.
 /// </summary>
-/// <param name="Direction">Comparison direction: "above" or "below".</param>
+/// <param name="Operator">Comparison operator: "&lt;", "&lt;=", "&gt;", "&gt;=", or "==".</param>
 /// <param name="Value">Glucose threshold in mg/dL; exactly one of it and <paramref name="ValueFrom"/>.</param>
 /// <param name="ClearMargin">How far past its limit the condition stays true while the rule's alert
 /// is open, in the unit of its value; absent or 0 for none (docs/alerts/engine-semantics.md §3).</param>
@@ -365,20 +403,21 @@ public record ActiveAlertSnapshot(string State, DateTime TriggeredAt, DateTime? 
 /// §3, a limit from a fact). Never <see cref="AlertLimitFact.LatestGlucose"/>, which would compare the
 /// reading with itself.</param>
 public record ThresholdCondition(
-    string Direction,
+    string Operator,
     decimal? Value,
     [property: JsonPropertyName("clear_margin")] decimal? ClearMargin = null,
     [property: JsonPropertyName("value_from")] AlertLimitReference? ValueFrom = null);
 
 /// <summary>
-/// Rate-of-change alert condition. Triggers when glucose change rate exceeds <paramref name="Rate"/> in the specified <paramref name="Direction"/>.
+/// Rate-of-change alert condition: the glucose trend rate compared with <paramref name="Value"/>.
 /// </summary>
-/// <param name="Direction">Rate direction: "rising" or "falling".</param>
-/// <param name="Rate">Rate threshold in mg/dL per minute.</param>
-/// <param name="ClearMargin">As <see cref="ThresholdCondition.ClearMargin"/>, in mg/dL per minute.</param>
+/// <param name="Operator">Comparison operator: "&lt;", "&lt;=", "&gt;", "&gt;=", or "==".</param>
+/// <param name="Value">Rate in mg/dL per minute, signed: a fall is negative.</param>
+/// <param name="ClearMargin">As <see cref="ThresholdCondition.ClearMargin"/>, in mg/dL per minute; at most
+/// the size of <paramref name="Value"/>.</param>
 public record RateOfChangeCondition(
-    string Direction,
-    decimal Rate,
+    string Operator,
+    decimal Value,
     [property: JsonPropertyName("clear_margin")] decimal? ClearMargin = null);
 
 /// <summary>
@@ -408,11 +447,11 @@ public record NotCondition(ConditionNode Child);
 public record SustainedCondition(int Minutes, ConditionNode Child);
 
 /// <summary>
-/// Generalised signal-loss condition. Compares minutes since the last reading against <paramref name="Value"/>.
+/// Generalised signal-loss condition. Compares the time since the last reading against <paramref name="Minutes"/>.
 /// </summary>
 /// <param name="Operator">Comparison operator: "&lt;", "&lt;=", "&gt;", "&gt;=", or "==".</param>
-/// <param name="Value">Minutes since last reading to compare against.</param>
-public record StalenessCondition(string Operator, int Value);
+/// <param name="Minutes">Whole minutes since the last reading to compare against.</param>
+public record StalenessCondition(string Operator, int Minutes);
 
 /// <summary>
 /// Predicted glucose comparison within a forecast horizon, over the series at most one of
@@ -460,6 +499,58 @@ public record CarbsRequiredCondition(
     string Operator,
     decimal Value,
     [property: JsonPropertyName("clear_margin")] decimal? ClearMargin = null);
+
+/// <summary>
+/// The newest reading less the oldest reading in the window that ends at it, in mg/dL, signed
+/// (docs/alerts/engine-semantics.md §3, windows): <c>&lt;= -30</c> over 15 minutes is a fall of at
+/// least 30 in 15 minutes.
+/// </summary>
+/// <param name="Operator">Comparison operator: "&lt;", "&lt;=", "&gt;", "&gt;=", or "==".</param>
+/// <param name="Value">The change in mg/dL to compare against; negative for a fall.</param>
+/// <param name="WindowMinutes">How far back from the newest reading the window reaches, 5 to 180.</param>
+/// <param name="ClearMargin">As <see cref="ThresholdCondition.ClearMargin"/>.</param>
+public record GlucoseChangeCondition(
+    string Operator,
+    decimal Value,
+    [property: JsonPropertyName("window_minutes")] int WindowMinutes,
+    [property: JsonPropertyName("clear_margin")] decimal? ClearMargin = null);
+
+/// <summary>
+/// The lowest or highest reading in the window that ends at the newest reading, in mg/dL
+/// (docs/alerts/engine-semantics.md §3, windows).
+/// </summary>
+/// <param name="Of">Which end of the window's readings is compared.</param>
+/// <param name="Operator">Comparison operator: "&lt;", "&lt;=", "&gt;", "&gt;=", or "==".</param>
+/// <param name="Value">Glucose value in mg/dL to compare against.</param>
+/// <param name="WindowMinutes">As <see cref="GlucoseChangeCondition.WindowMinutes"/>.</param>
+/// <param name="ClearMargin">As <see cref="ThresholdCondition.ClearMargin"/>.</param>
+public record GlucoseExtremeCondition(
+    AlertWindowExtreme Of,
+    string Operator,
+    decimal Value,
+    [property: JsonPropertyName("window_minutes")] int WindowMinutes,
+    [property: JsonPropertyName("clear_margin")] decimal? ClearMargin = null);
+
+/// <summary>
+/// How many readings in the window that ends at the newest reading meet <paramref name="Reading"/>,
+/// compared with <paramref name="Count"/>, or what percent of them do, compared with
+/// <paramref name="Percent"/>; exactly one of the two (docs/alerts/engine-semantics.md §3, windows).
+/// It takes no clear margin: its tally is not a value in the unit of a reading.
+/// </summary>
+/// <param name="Reading">The comparison a reading meets, in mg/dL.</param>
+/// <param name="WindowMinutes">As <see cref="GlucoseChangeCondition.WindowMinutes"/>.</param>
+/// <param name="Count">The comparison of the number of readings that meet it, a whole number from 0.</param>
+/// <param name="Percent">The comparison of the percent of readings that meet it, 0 to 100.</param>
+public record GlucoseCountCondition(
+    WindowComparison Reading,
+    [property: JsonPropertyName("window_minutes")] int WindowMinutes,
+    WindowComparison? Count = null,
+    WindowComparison? Percent = null);
+
+/// <summary>A comparison inside a <see cref="GlucoseCountCondition"/>.</summary>
+/// <param name="Operator">Comparison operator: "&lt;", "&lt;=", "&gt;", "&gt;=", or "==".</param>
+/// <param name="Value">The value compared against.</param>
+public record WindowComparison(string Operator, decimal Value);
 
 /// <summary>
 /// Trend condition matching a coarse direction bucket.
@@ -512,15 +603,15 @@ public record ReservoirCondition(
 /// Infusion-site age comparison.
 /// </summary>
 /// <param name="Operator">Comparison operator: "&lt;", "&lt;=", "&gt;", "&gt;=", or "==".</param>
-/// <param name="Value">Site age in hours to compare against.</param>
-public record SiteAgeCondition(string Operator, decimal Value);
+/// <param name="Minutes">Site age in whole minutes to compare against.</param>
+public record SiteAgeCondition(string Operator, int Minutes);
 
 /// <summary>
 /// CGM sensor age comparison.
 /// </summary>
 /// <param name="Operator">Comparison operator: "&lt;", "&lt;=", "&gt;", "&gt;=", or "==".</param>
-/// <param name="Value">Sensor age in days to compare against.</param>
-public record SensorAgeCondition(string Operator, decimal Value);
+/// <param name="Minutes">Sensor age in whole minutes to compare against.</param>
+public record SensorAgeCondition(string Operator, int Minutes);
 
 /// <summary>
 /// Cross-alert state condition. True when the referenced alert is in the given state, optionally for at least <paramref name="ForMinutes"/>.
@@ -696,7 +787,7 @@ public enum TransmitterBatteryMetric
 /// <summary>
 /// A polymorphic condition node in the alert rule condition tree.
 /// <paramref name="Type"/> is the discriminator: one of
-/// <c>threshold | rate_of_change | signal_loss | composite | not | sustained | staleness | predicted | trend | time_of_day | iob | cob | reservoir | site_age | sensor_age | alert_state | loop_stale | loop_enaction_stale | pump_suspended | pump_battery | temp_basal | uploader_battery | override_active | sensitivity_ratio | do_not_disturb | transmitter_battery | sensor_state | eventual_glucose | carbs_required</c>.
+/// <c>threshold | rate_of_change | signal_loss | composite | not | sustained | staleness | predicted | trend | time_of_day | iob | cob | reservoir | site_age | sensor_age | alert_state | loop_stale | loop_enaction_stale | pump_suspended | pump_battery | temp_basal | uploader_battery | override_active | sensitivity_ratio | do_not_disturb | transmitter_battery | sensor_state | eventual_glucose | carbs_required | glucose_change | glucose_count | glucose_extreme</c>.
 /// Exactly one of the optional payload parameters is populated based on <paramref name="Type"/>.
 /// </summary>
 public record ConditionNode(
@@ -737,7 +828,10 @@ public record ConditionNode(
     [property: JsonPropertyName("transmitter_battery")] TransmitterBatteryCondition? TransmitterBattery = null,
     [property: JsonPropertyName("sensor_state")] SensorStateCondition? SensorState = null,
     [property: JsonPropertyName("eventual_glucose")] EventualGlucoseCondition? EventualGlucose = null,
-    [property: JsonPropertyName("carbs_required")] CarbsRequiredCondition? CarbsRequired = null
+    [property: JsonPropertyName("carbs_required")] CarbsRequiredCondition? CarbsRequired = null,
+    [property: JsonPropertyName("glucose_change")] GlucoseChangeCondition? GlucoseChange = null,
+    [property: JsonPropertyName("glucose_count")] GlucoseCountCondition? GlucoseCount = null,
+    [property: JsonPropertyName("glucose_extreme")] GlucoseExtremeCondition? GlucoseExtreme = null
 );
 
 /// <summary>
@@ -816,6 +910,12 @@ public class AlertTrackerState
     /// only with <see cref="HeldSince"/>.
     /// </summary>
     public string? HeldFacts { get; set; }
+
+    /// <summary>
+    /// The active excursion's repeat clock (docs/alerts/engine-semantics.md §6.5.7), read from the
+    /// excursion so the engine can move it on a resume from hysteresis; null without one.
+    /// </summary>
+    public DateTime? RenotifyFrom { get; set; }
 }
 
 /// <summary>
@@ -872,6 +972,9 @@ public class AlertRule
     /// </summary>
     public int? GlucoseFreshnessMinutes { get; set; }
 
+    /// <summary>The rule's repeat policy (docs/alerts/engine-semantics.md §6.5.7), or null for none.</summary>
+    public Alerts.AlertRenotify? Renotify { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     /// <summary>When this rule was last modified.</summary>
@@ -914,8 +1017,8 @@ public record AlertPayload
 {
     /// <summary>
     /// What the payload tells its recipients, so a webhook or other consumer can tell a notice
-    /// that the rule cannot run from an excursion. Serialised as <c>"excursion"</c> or
-    /// <c>"unevaluable"</c>; an <see cref="Alerts.AlertPayloadKind.Unevaluable"/> payload has no
+    /// that the rule cannot run from an excursion. Serialised as <c>"excursion"</c>,
+    /// <c>"unevaluable"</c> and so on; a notice (<see cref="Alerts.AlertPayloadKinds.IsNotice"/>) has no
     /// <see cref="GlucoseValue"/>, <see cref="Trend"/> or <see cref="TrendRate"/>, and its
     /// <see cref="ReadingTimestamp"/> is the time of the notice. Documented for webhook receivers
     /// in the portal's alert rule docs (docs/alerts/building-rules).
@@ -979,4 +1082,18 @@ public record AlertPayload
     /// rules bypass quiet hours and render with urgent visual treatment in InApp/push channels.
     /// </summary>
     public required Alerts.AlertRuleSeverity Severity { get; init; }
+
+    /// <summary>
+    /// The escalation level of the send (docs/alerts/engine-semantics.md §6.5.7): 0 for the opening
+    /// and for an alert whose rule has no escalation steps, and up to 9. It reaches the channels whose
+    /// <see cref="AlertRuleChannelSnapshot.FromLevel"/> is at or below it, unless none of those
+    /// delivers: then it reaches the channels at or below the lowest level above it with one that
+    /// does, and keeps this level. A receiver must not drop a send whose level is below its channel's
+    /// <see cref="AlertRuleChannelSnapshot.FromLevel"/>.
+    /// </summary>
+    public int Level { get; init; }
+
+    /// <summary>Why the alert was sent again; absent on the opening's send.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Alerts.AlertRenotifyCause? Cause { get; init; }
 }

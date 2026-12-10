@@ -396,24 +396,27 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
 
     /// <inheritdoc />
     /// <remarks>Resolves an id as <see cref="GetProjectedStateSpanTreatmentAsync"/> does.</remarks>
-    public async Task<bool> IsStateSpanDeletedByUserAsync(string id, CancellationToken ct = default)
+    public async Task<IReadOnlyList<StoredTombstone>> GetStateSpanTombstonesAsync(string id, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        foreach (var table in LegacyTreatmentTables.StateSpanTables)
+        var table = db.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!;
+        var found = new List<StoredTombstone>();
+        foreach (var spans in LegacyTreatmentTables.StateSpanTables)
         {
-            if (await MatchingId(table.UserTombstones(db), id).AnyAsync(ct))
-                return true;
+            found.AddRange(await MatchingId(spans.Tombstones(db), id)
+                .Select(s => new StoredTombstone(
+                    table, s.Id, null, EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)))
+                .ToListAsync(ct));
         }
 
-        return false;
+        return found;
     }
 
     /// <inheritdoc />
     public async Task<long> CountProjectedTreatmentsAsync(
-        long? fromMills, long? toMills, CancellationToken ct = default)
+        DateTime? from, DateTime? to, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var (from, to) = (fromMills?.ToUtcDateTime(), toMills?.ToUtcDateTime());
         long count = 0;
         foreach (var table in LegacyTreatmentTables.All)
             count += await table.CountAsync(_repositories, db, from, to, _logger, ct);
@@ -584,7 +587,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 && noteStamps.TryGetValue(key, out var noteStamp)
                 && noteStamp > stamp)
                 stamp = noteStamp;
-            return historyCursor is { } cursor && stamp > cursor ? cursor : stamp;
+            return TimeBounds.Earlier(stamp, historyCursor);
         }
 
         var foods = await LoadCarbFoodsAsync(rows, ct);

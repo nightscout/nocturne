@@ -40,8 +40,6 @@ public sealed class RejectedUploadRecorder(
     TimeProvider clock,
     ILogger<RejectedUploadRecorder> logger) : IRejectedUploadRecorder
 {
-    public const string NotificationType = "data.rejected_uploads";
-
     internal const int MaxStringLength = 1024;
 
     internal const int MaxPayloadLength = 32 * 1024;
@@ -63,7 +61,7 @@ public sealed class RejectedUploadRecorder(
             {
                 anyNew |= await store.UpsertAsync(upload, CancellationToken.None);
             }
-            catch (Exception ex) when (StoreFailure.Is(ex) || ex is InvalidOperationException) { LogUnrecorded(ex); }
+            catch (Exception ex) when (StoreFailure.Is(ex)) { LogUnrecorded(ex); }
         }
 
         if (anyNew)
@@ -76,7 +74,7 @@ public sealed class RejectedUploadRecorder(
         var left = (await store.GetAsync(1, 0, ct)).Pagination.Total;
         if (left == 0 && await owners.GetOwnerSubjectIdAsync(tenant.TenantId, ct) is { } owner)
             await notifications.ArchiveBySourceAsync(
-                owner, NotificationType, NotificationSource, NotificationArchiveReason.Completed, ct);
+                owner, InAppNotificationType.DataRejectedUploads.ToWireString(), NotificationSource, NotificationArchiveReason.Completed, ct);
         return cleared;
     }
 
@@ -117,7 +115,7 @@ public sealed class RejectedUploadRecorder(
 
         var bounded = (Shortened(node)?.ToJsonString() ?? "null");
         if (bounded.Length > MaxPayloadLength)
-            bounded = new JsonObject { ["excerpt"] = Cut(bounded, MaxPayloadLength) }.ToJsonString();
+            bounded = new JsonObject { ["excerpt"] = ColumnText.Fit(bounded, MaxPayloadLength) }.ToJsonString();
 
         return (bounded, bytes);
     }
@@ -147,12 +145,9 @@ public sealed class RejectedUploadRecorder(
         JsonObject obj => new JsonObject(obj.Select(p => KeyValuePair.Create(p.Key, Shortened(p.Value?.DeepClone())))),
         JsonArray array => new JsonArray([.. array.Select(e => Shortened(e?.DeepClone()))]),
         JsonValue value when value.TryGetValue<string>(out var text) && text.Length > MaxStringLength =>
-            JsonValue.Create(Cut(text, MaxStringLength) + "…"),
+            JsonValue.Create(ColumnText.Fit(text, MaxStringLength) + "…"),
         _ => node?.DeepClone(),
     };
-
-    private static string Cut(string text, int length) =>
-        text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];
 
     /// <summary>Replaces unpaired surrogates and NUL, which jsonb refuses, with U+FFFD.</summary>
     internal static string? Clean(string? text) => text is null ? null : StorableText.ForJsonb(text);
@@ -174,19 +169,19 @@ public sealed class RejectedUploadRecorder(
                 return;
 
             await notifications.ArchiveBySourceAsync(
-                owner, NotificationType, NotificationSource, NotificationArchiveReason.Superseded, CancellationToken.None);
+                owner, InAppNotificationType.DataRejectedUploads.ToWireString(), NotificationSource, NotificationArchiveReason.Superseded, CancellationToken.None);
             await notifications.CreateNotificationAsync(
                 userId: owner,
-                type: NotificationType,
-                title: "rejected_uploads",
+                type: InAppNotificationType.DataRejectedUploads.ToWireString(),
+                title: NotificationLabel.RejectedUploads.ToWireString(),
                 category: NotificationCategory.Informational,
                 source: NotificationSource,
-                subtitle: "rejected_uploads_subtitle",
+                subtitle: NotificationLabel.RejectedUploadsSubtitle.ToWireString(),
                 sourceId: NotificationSource,
-                actions: [new NotificationActionDto { ActionId = "review", Label = "review", Icon = "eye", Variant = "default" }],
+                actions: [new NotificationActionDto { ActionId = "review", Label = NotificationLabel.Review.ToWireString(), Icon = "eye", Variant = "default" }],
                 cancellationToken: CancellationToken.None);
         }
-        catch (Exception ex) when (StoreFailure.Is(ex) || ex is InvalidOperationException) { LogUnnotified(ex); }
+        catch (Exception ex) when (StoreFailure.Is(ex)) { LogUnnotified(ex); }
     }
 
     private void LogUnnotified(Exception ex) =>

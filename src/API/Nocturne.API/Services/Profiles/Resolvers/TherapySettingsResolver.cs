@@ -24,8 +24,6 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
 
     private bool? _hasData;
 
-    private const double DefaultCarbsHr = 20.0;
-
     public TherapySettingsResolver(
         ITherapySettingsRepository repo,
         IPatientInsulinRepository insulinRepo,
@@ -44,14 +42,23 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
         _logger = logger;
     }
 
-    public async Task<double> GetDIAAsync(long timeMills, string? specProfile = null, CancellationToken ct = default) =>
+    public async Task<double?> GetDIAAsync(long timeMills, string? specProfile = null, CancellationToken ct = default) =>
         (await ResolveDiaAsync(timeMills, specProfile, ct)).Hours;
 
     public async Task<InsulinActionTime> GetActionTimeAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
     {
         var (source, hours, primaryBolus) = await ResolveDiaAsync(timeMills, specProfile, ct);
-        primaryBolus ??= await _insulinRepo.GetPrimaryBolusInsulinAsync(ct);
-        return new InsulinActionTime(source, hours, primaryBolus?.Name);
+        var named = primaryBolus ?? await _insulinRepo.GetPrimaryBolusInsulinAsync(ct);
+        if (named is not null || source != InsulinActionTimeSource.Unset)
+            return new InsulinActionTime(source, hours, named?.Name);
+
+        var bolusInsulins = (await _insulinRepo.GetCurrentAsync(ct))
+            .Where(i => i.Role is InsulinRole.Bolus or InsulinRole.Both)
+            .ToList();
+        var timed = bolusInsulins.FirstOrDefault(i => i.Dia > 0);
+        return timed is not null
+            ? new InsulinActionTime(source, hours, timed.Name, InsulinNotPrimary: true)
+            : new InsulinActionTime(source, hours, bolusInsulins.FirstOrDefault()?.Name);
     }
 
     /// <summary>The primary bolus insulin is returned only when the chain reached it.</summary>
@@ -59,7 +66,7 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
     /// Schedules an activation was uploaded with come from an AID that manages the profile, so their
     /// DIA stands as an externally managed profile's does.
     /// </remarks>
-    private async Task<(InsulinActionTimeSource Source, double Hours, PatientInsulin? PrimaryBolus)> ResolveDiaAsync(
+    private async Task<(InsulinActionTimeSource Source, double? Hours, PatientInsulin? PrimaryBolus)> ResolveDiaAsync(
         long timeMills, string? specProfile, CancellationToken ct)
     {
         if (specProfile is null
@@ -83,7 +90,7 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
 
         return settings is { Dia: > 0 }
             ? (InsulinActionTimeSource.Profile, settings.Dia, primaryBolus)
-            : (InsulinActionTimeSource.Default, TherapySnapshot.DefaultDia, primaryBolus);
+            : (InsulinActionTimeSource.Unset, null, primaryBolus);
     }
 
     /// <summary>
@@ -95,7 +102,7 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
         : snapshot.Dia is > 0 and var dia ? dia
         : null;
 
-    public async Task<double> GetCarbAbsorptionRateAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
+    public async Task<double?> GetCarbAbsorptionRateAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
     {
         if (specProfile is null
             && await _activeProfileResolver.GetActiveSchedulesAsync(timeMills, ct) is { CarbsHr: > 0 } snapshot)
@@ -106,7 +113,9 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
         var timestamp = timeMills.ToUtcDateTime();
         var settings = await GetCachedSettingsAsync(profileName, timestamp, ct);
 
-        return settings?.CarbsHr > 0 ? settings.CarbsHr : DefaultCarbsHr;
+        return settings?.CarbsHr is > 0 and var carbsHr
+            ? carbsHr
+            : await _patientRecordRepo.GetCarbAbsorptionRateAsync(ct) is > 0 and var ownRate ? ownRate : null;
     }
 
     public Task<string?> GetTimezoneAsync(string? specProfile = null, CancellationToken ct = default) =>

@@ -35,10 +35,23 @@ import ReportsOverviewPage from "./+page.svelte";
 
 const NOTE = /target range that changes through the day is not shown/;
 
-function respond(timeZoneUnavailableReason?: TimeZoneUnavailableReason) {
+function respond(
+  timeZoneUnavailableReason?: TimeZoneUnavailableReason,
+  targetTIR: number | null = 70
+) {
   resource.current = {
     readingCount: 0,
-    analysis: { reliability: { meetsReliabilityCriteria: false, daysOfData: 3, recommendedMinimumDays: 14 }, timeInRange: { percentages: { target: 70 } }, basicStats: {}, glycemicVariability: {} },
+    analysis: {
+      reliability: {
+        meetsReliabilityCriteria: false,
+        daysOfData: 3,
+        recommendedMinimumDays: 14,
+      },
+      timeInRange: { percentages: { target: 70 } },
+      basicStats: {},
+      glycemicVariability: {},
+      clinicalAssessment: { targets: { targetTIR: targetTIR ?? undefined } },
+    },
     averagedStats: [],
     timeZoneUnavailableReason,
     dateRange: { from: "2026-03-01", to: "2026-03-14", lastUpdated: "2026-03-14T00:00:00Z" },
@@ -68,6 +81,24 @@ describe("reports overview", () => {
 
     await expect.element(page.getByText("Consensus target: at least 70% of time in range.")).toBeVisible();
     await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
+  });
+
+  it("states the time in range target of the person's target group, and none for a group with no such goal", async () => {
+    respond(undefined, 50);
+    const older = render(ReportsOverviewPage);
+    await expect
+      .element(
+        page.getByText("Consensus target: at least 50% of time in range.")
+      )
+      .toBeVisible();
+    await older.unmount();
+
+    respond(undefined, null);
+    render(ReportsOverviewPage);
+    await expect.element(page.getByText(NOTE)).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText(/Consensus target/))
+      .not.toBeInTheDocument();
   });
 
   it("states the cause once and folds the UTC days into the note when reliability falls short", async () => {

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Peers;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.API.Extensions;
 
@@ -93,9 +94,13 @@ public class TenantResolutionMiddleware
         // service pins each tenant itself and never reads as the request's tenant.
         "/api/v4/me/tenants/overview",
         // The same aggregation over a period, reached from the same host.
-        new TenantlessPath("/api/v4/me/tenants/overview/review", HttpMethods.Get),
+        new TenantlessPath("/api/v4/me/tenants/overview/review", HttpMethods.Post),
+        // The staff groups that same page offers as tabs, read on the same terms.
+        new TenantlessPath("/api/v4/me/tenants/overview/groups", HttpMethods.Get),
         // One person of the same aggregation, read for the panel beside the list.
         new TenantlessPath("/api/v4/me/tenants/overview/person", HttpMethods.Get),
+        // That person's period statistics, for the same panel.
+        new TenantlessPath("/api/v4/me/tenants/overview/person/review", HttpMethods.Get),
         // The tenants whose live changes the same page hears about, which the web app signs into
         // the bridge's overview ticket. Keyed on SubjectId and refused to every credential issued
         // for one tenant.
@@ -114,6 +119,19 @@ public class TenantResolutionMiddleware
         new TenantlessPath("/api/v4/me/teams/", HttpMethods.Post, Prefix: true),
         new TenantlessPath("/api/v4/me/teams/", HttpMethods.Put, Prefix: true),
         new TenantlessPath("/api/v4/me/teams/", HttpMethods.Delete, Prefix: true),
+        // The subject's own flag rules, which span every site they follow and belong to none. Keyed on SubjectId
+        // alone and refused to every credential but the person's own session.
+        new TenantlessPath("/api/v4/me/flag-rules", HttpMethods.Get),
+        new TenantlessPath("/api/v4/me/flag-rules", HttpMethods.Post),
+        new TenantlessPath("/api/v4/me/flag-rules/", HttpMethods.Get, Prefix: true),
+        new TenantlessPath("/api/v4/me/flag-rules/", HttpMethods.Put, Prefix: true),
+        new TenantlessPath("/api/v4/me/flag-rules/", HttpMethods.Delete, Prefix: true),
+        // The subject's own saved views of the People page, which belong to no site, on the same terms.
+        new TenantlessPath("/api/v4/me/people-views", HttpMethods.Get),
+        new TenantlessPath("/api/v4/me/people-views", HttpMethods.Post),
+        new TenantlessPath("/api/v4/me/people-views/", HttpMethods.Post, Prefix: true),
+        new TenantlessPath("/api/v4/me/people-views/", HttpMethods.Put, Prefix: true),
+        new TenantlessPath("/api/v4/me/people-views/", HttpMethods.Delete, Prefix: true),
         // The caller's own global subject-role scopes. Tenantless, MemberScopeMiddleware
         // returns before applying tenant-derived scopes, so this reports whatever the JWT
         // carries — empty for an ordinary subject, non-empty for one holding global roles.
@@ -132,6 +150,9 @@ public class TenantResolutionMiddleware
         // The web server's bot reports which chat platforms are online from the apex it was
         // configured with. The instance key authenticates it; the channel read stays per tenant.
         new TenantlessPath("/api/v4/system/heartbeat", HttpMethods.Post),
+        // The page-view beacon. Counts are summed over every tenant and the request's tenant is
+        // never read, so the apex's login and dashboard pages are counted like any other.
+        new TenantlessPath("/api/v4/telemetry/page-view", HttpMethods.Post),
         "/api/v4/chat-identity/directory/resolve",
         "/api/v4/chat-identity/directory/pending-links",
         // OIDC login can be initiated from the apex (no subdomain) — e.g. the
@@ -205,6 +226,9 @@ public class TenantResolutionMiddleware
         // The callback also completes a link under a recovery session, which is a code on the
         // site's tenant, so the apex of a single-tenant install serves it as that tenant.
         new TenantlessPath("/api/auth/oidc/link/callback", HttpMethods.Get, SoleTenantAtApex: true),
+        // The server's identity document for other Nocturne servers. It describes the server, not
+        // a site, and reads nothing of the request, so another server fetches it from the apex.
+        new TenantlessPath(PeerProtocol.IdentityDocumentPath, HttpMethods.Get),
         // GET is [AllowAnonymous] and serves any subject's picture by id on every tenant host
         // already; it is admitted here because the page renders through it.
         "/api/v4/me/avatar",
@@ -216,10 +240,15 @@ public class TenantResolutionMiddleware
         // tenant subdomain yet); the target tenant is resolved from the query string.
         new TenantlessPath("/api/auth/platform-access", Prefix: true),
         new TenantlessPath("/api/v4/admin/demo/", Prefix: true),
+        // The servers this one has linked with, and the operator's lists of them, belong to the
+        // instance and to no tenant.
+        new TenantlessPath("/api/v4/admin/peers", Prefix: true),
         new TenantlessPath("/api/v4/admin/platform-policy", Prefix: true),
         new TenantlessPath("/api/v4/admin/platform-settings", Prefix: true),
         new TenantlessPath("/api/v4/admin/tenant-invites", Prefix: true),
         new TenantlessPath("/api/v4/admin/tenants", Prefix: true),
+        new TenantlessPath("/api/v4/admin/telemetry/page-counts", HttpMethods.Get),
+        new TenantlessPath("/api/v4/admin/telemetry/page-routes", HttpMethods.Get),
         new TenantlessPath("/api/v4/dev-only/", Prefix: true),
         new TenantlessPath("/api/v4/platform/", Prefix: true),
         new TenantlessPath("/api/v4/setup/", Prefix: true),
@@ -292,10 +321,45 @@ public class TenantResolutionMiddleware
     public static bool IsInactiveTenantAllowed(string path, string? method = null) =>
         InactiveTenantAllowedPaths.Any(p => p.Matches(path, method));
 
+    /// <summary>The path prefix of the public year-in-review endpoints, served only on <c>wrapped.{BaseDomain}</c>.</summary>
+    public const string WrappedPublicPrefix = "/api/v4/public/wrapped/";
+
+    /// <summary>
+    /// Whether the public year-in-review host serves a request: a GET or HEAD of <c>/health</c> or of a path under
+    /// <see cref="WrappedPublicPrefix"/>. Every other request on that host is a 404.
+    /// </summary>
+    public static bool IsWrappedHostAllowed(string path, string method) =>
+        (HttpMethods.IsGet(method) || HttpMethods.IsHead(method))
+        && (path.Equals("/health", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith(WrappedPublicPrefix, StringComparison.OrdinalIgnoreCase));
+
     public async Task InvokeAsync(HttpContext context)
     {
         var tenantAccessor = context.RequestServices.GetRequiredService<ITenantAccessor>();
         var slug = SubdomainParser.Extract(context.Request.Host.Host, _config.BaseDomain);
+        var requestPath = context.Request.Path.Value ?? "";
+
+        // The public year-in-review host: wrapped.{baseDomain}/{token}. It carries no tenant, so it sets none and
+        // marks no share; a link resolves by its token inside the public controller. Anything but its own
+        // endpoints is the same 404 as an unknown host, and those endpoints answer on no other host.
+        if (slug != null && SubdomainParser.IsWrappedHost(slug))
+        {
+            if (!IsWrappedHostAllowed(requestPath, context.Request.Method))
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            context.SetWrappedPublicAccess();
+            await _next(context);
+            return;
+        }
+
+        if (requestPath.StartsWith(WrappedPublicPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
 
         // Public share link: {token}.share.{baseDomain}. Resolve the tenant by its share token
         // and mark the request read-only-public. An unknown token returns the same 404 as an
@@ -327,7 +391,7 @@ public class TenantResolutionMiddleware
             return;
         }
 
-        var path = context.Request.Path.Value ?? "";
+        var path = requestPath;
         var isTenantlessAllowedPath = IsTenantlessAllowed(path, context.Request.Method);
 
         // Falls through to the tenantless passthrough when zero or several tenants exist.

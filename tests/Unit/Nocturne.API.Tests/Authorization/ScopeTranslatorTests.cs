@@ -245,6 +245,99 @@ public class ScopeTranslatorTests
         Assert.Empty(ScopeTranslator.FromPermissions([permission]));
     }
 
+    [Theory]
+    [InlineData("api:settings:admin")]
+    [InlineData("api:settings:*")]
+    [InlineData("api:*:admin")]
+    [InlineData("*:*:admin")]
+    [InlineData("*")]
+    [InlineData("admin")]
+    public void FromPermissions_NightscoutSettingsAdmin_GrantsSettingsAdmin(string permission)
+    {
+        Assert.Contains(Scope.SettingsAdmin, ScopeTranslator.FromPermissions([permission]));
+    }
+
+    [Theory]
+    [InlineData("api:*:admin")]
+    [InlineData("*:*:admin")]
+    public void FromPermissions_WildcardAdmin_GrantsTheAdminTierAlone(string permission)
+    {
+        Assert.Equal(new[] { Scope.SettingsAdmin }, ScopeTranslator.FromPermissions([permission]));
+    }
+
+    /// <summary>
+    /// A role imported from Nightscout holding the wildcard admin verb carries settings.admin, so it
+    /// is not a role a team may be given.
+    /// </summary>
+    [Fact]
+    public void FromPermissions_WildcardAdminRole_IsNotDataOnly()
+    {
+        Assert.False(Scope.IsDataOnly(ScopeTranslator.FromPermissions(["api:*:read", "api:*:admin"])));
+    }
+
+    [Fact]
+    public void FromPermissions_SettingsAdmin_GrantsNothingElse()
+    {
+        Assert.Equal(new[] { Scope.SettingsAdmin }, ScopeTranslator.FromPermissions(["api:settings:admin"]));
+    }
+
+    /// <summary>
+    /// Upstream's search of settings needs <c>api:settings:admin</c>, which none of its read or
+    /// write wildcards spell, so neither may list settings here.
+    /// </summary>
+    [Theory]
+    [InlineData("readable")]
+    [InlineData("*:*:read")]
+    [InlineData("api:*:read")]
+    [InlineData("api:*:create")]
+    [InlineData("api:*:update")]
+    [InlineData("api:*:delete")]
+    [InlineData("api:profile:*")]
+    public void FromPermissions_ReadOrWriteWildcard_DoesNotGrantSettingsAdmin(string permission)
+    {
+        Assert.False(Scope.Satisfies(ScopeTranslator.FromPermissions([permission]), Scope.SettingsAdmin));
+    }
+
+    [Theory]
+    [InlineData("api:settings:read", Scope.TherapyRead)]
+    [InlineData("api:settings:create", Scope.TherapyReadWrite)]
+    [InlineData("api:settings:update", Scope.TherapyReadWrite)]
+    [InlineData("api:settings:delete", Scope.TherapyReadWrite)]
+    public void FromPermissions_SettingsVerb_MapsToItsTherapyScopeOnly(string permission, string expected)
+    {
+        Assert.Equal(new[] { expected }, ScopeTranslator.FromPermissions([permission]));
+    }
+
+    [Fact]
+    public void FromPermissions_SettingsWildcard_WritesTherapyAndListsSettings()
+    {
+        Assert.Equal(
+            new[] { Scope.SettingsAdmin, Scope.TherapyReadWrite }.Order(StringComparer.Ordinal),
+            ScopeTranslator.FromPermissions(["api:settings:*"]).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void ToPermissions_TherapyRead_CarriesTheSettingsReadVerb()
+    {
+        var permissions = ScopeTranslator.ToPermissions([Scope.TherapyRead]);
+
+        Assert.Contains("api:settings:read", permissions);
+        Assert.Contains("api:profile:read", permissions);
+        Assert.DoesNotContain("api:settings:admin", permissions);
+    }
+
+    [Fact]
+    public void ToPermissions_SettingsAdmin_IsTheAdminVerb()
+    {
+        Assert.Equal(new[] { "api:settings:admin" }, ScopeTranslator.ToPermissions([Scope.SettingsAdmin]));
+    }
+
+    [Fact]
+    public void ToPermissions_TherapyReadWrite_DoesNotCarryTheSettingsAdminVerb()
+    {
+        Assert.DoesNotContain("api:settings:admin", ScopeTranslator.ToPermissions([Scope.TherapyReadWrite]));
+    }
+
     [Fact]
     public void ToPermissions_AlertsReadWrite_CarriesNightscoutAck()
     {

@@ -32,7 +32,7 @@
   import ChevronUp from "@lucide/svelte/icons/chevron-up";
   import KeyRound from "@lucide/svelte/icons/key-round";
   import Users from "@lucide/svelte/icons/users";
-  import { formatMediumDateTime, formatShortDate } from "#lib/utils/formatting.js";
+  import { formatList, formatMediumDateTime, formatShortDate } from "#lib/utils/formatting.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
   import {
     accessEndDate,
@@ -42,7 +42,12 @@
   } from "#lib/components/members/access-end.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import FormError from "#lib/forms/FormError.svelte";
-  import { MemberReasonKind, type TenantMemberDto, type TenantRoleDto } from "@nocturne/api-client";
+  import {
+    MemberReasonKind,
+    type TenantMemberDto,
+    type TenantRoleDto,
+  } from "@nocturne/api-client";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     member: TenantMemberDto;
@@ -250,10 +255,10 @@
           {/if}
           {#if member.directPermissions?.length}
             <Badge variant="outline">
-              {member.directPermissions.length} direct permission{member
-                .directPermissions.length !== 1
-                ? "s"
-                : ""}
+              {plural(member.directPermissions.length, [
+                "# direct permission",
+                "# direct permissions",
+              ])}
             </Badge>
           {/if}
           {#if endShown && member.hasEnded}
@@ -283,7 +288,7 @@
                   <span>Direct access</span>
                 {/if}
                 {#if reason.roles?.length}
-                  <span>({reason.roles.map((r) => r.name ?? r.slug).join(", ")})</span>
+                  <span>({formatList(reason.roles.flatMap((r) => r.name ?? r.slug ?? []))})</span>
                 {/if}
                 {#if reason.limitTo24Hours}
                   <span>Last 24 hours only</span>

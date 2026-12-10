@@ -25,7 +25,7 @@ public class DeduplicationAdminTests : IDisposable
 
     private static readonly DateTime At = new(2026, 6, 15, 12, 0, 0, DateTimeKind.Utc);
 
-    private static readonly DeduplicationModules.FixedTenantAccessor Tenant =
+    private static readonly SettableTenantAccessor Tenant =
         new(new TenantContext(TestTenantId, "test", "Test", true, false));
 
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(TestTenantId);
@@ -47,7 +47,7 @@ public class DeduplicationAdminTests : IDisposable
     [Fact]
     public async Task StartRunAsync_ThrowsWhenNoTenantIsResolved()
     {
-        var act = () => Admin(new DeduplicationModules.FixedTenantAccessor(null)).StartRunAsync();
+        var act = () => Admin(new SettableTenantAccessor(null)).StartRunAsync();
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*without a resolved tenant*");
     }
@@ -83,6 +83,48 @@ public class DeduplicationAdminTests : IDisposable
 
         second.Should().Be(first);
         (await admin.GetRunStatusAsync(first))!.State.Should().Be(DeduplicationJobState.Pending);
+    }
+
+    [Fact]
+    public async Task GetCurrentRunStatusAsync_IsNullForATenantThatHasNeverRun()
+    {
+        await Admin().StartRunAsync();
+
+        var stranger = DeduplicationModules.Admin(_db.CreateContext(OtherTenantId).AsFactory(), OtherTenantId);
+
+        (await stranger.GetCurrentRunStatusAsync()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetCurrentRunStatusAsync_ReadsTheRunWithoutItsIdWhileItIsPendingAndRunning()
+    {
+        await SeedAsync();
+        var sliced = Sliced();
+        var runId = await sliced.StartRunAsync();
+
+        var pending = await sliced.GetCurrentRunStatusAsync();
+        pending!.JobId.Should().Be(runId);
+        pending.State.Should().Be(DeduplicationJobState.Pending);
+
+        await sliced.RunAsync(null);
+
+        var running = await sliced.GetCurrentRunStatusAsync();
+        running!.JobId.Should().Be(runId);
+        running.State.Should().Be(DeduplicationJobState.Running);
+    }
+
+    [Fact]
+    public async Task GetCurrentRunStatusAsync_ReadsTheFinishedRunWithItsResult()
+    {
+        await SeedAsync();
+        var admin = Admin();
+
+        var finished = await admin.RunToEndAsync();
+
+        var current = await admin.GetCurrentRunStatusAsync();
+        current!.JobId.Should().Be(finished.JobId);
+        current.State.Should().Be(DeduplicationJobState.Completed);
+        current.Result!.TotalRecordsProcessed.Should().Be(4);
     }
 
     [Fact]

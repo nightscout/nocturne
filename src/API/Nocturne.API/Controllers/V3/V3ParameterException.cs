@@ -14,3 +14,6 @@ public sealed class V3ParameterOutOfToleranceException(string parameterName)
 /// <summary>Thrown when a request names both <c>sort</c> and <c>sort$desc</c>.</summary>
 public sealed class V3SortConflictException()
     : V3ParameterException("Parameters sort and sort_desc cannot be combined");
+
+/// <summary>Thrown when the controller's own parse of a request body refuses it. The message is the 400 body's.</summary>
+public sealed class V3InvalidRequestException(string message) : V3ParameterException(message);

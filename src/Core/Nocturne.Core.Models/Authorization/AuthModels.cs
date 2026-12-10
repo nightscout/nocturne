@@ -167,7 +167,7 @@ public class AuthContext
 
     /// <summary>
     /// Whether this subject has platform-level admin access.
-    /// Set by AuthenticationMiddleware from the subject's IsPlatformAdmin flag.
+    /// Set by AuthenticationMiddleware from <see cref="SubjectSignInState.IsActivePlatformAdmin"/>.
     /// </summary>
     public bool IsPlatformAdmin { get; set; }
 
@@ -269,5 +269,12 @@ public enum AuthType
     /// are not a member of, with full (superuser) permissions. Distinct from a normal
     /// session so audit entries are marked as out-of-tenant platform access.
     /// </summary>
-    PlatformAccess
+    PlatformAccess,
+
+    /// <summary>
+    /// A session whose account belongs to another server (<see cref="SubjectKind.Remote"/>). Never
+    /// produced by a handler: <see cref="SessionCredentials.TypeFor"/> gives it to any session of
+    /// such an account. The member name is stored in audit rows.
+    /// </summary>
+    RemoteSession
 }

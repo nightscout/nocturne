@@ -8,12 +8,15 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Migration;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -36,38 +39,31 @@ internal static class MigrationJobHarness
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
-    private sealed class FixedTenantAccessor : ITenantAccessor
+    /// <summary>Answers each request from <paramref name="respond"/>, keyed on the path alone.</summary>
+    internal sealed class RoutedNightscout(Func<string, HttpResponseMessage> respond) : HttpMessageHandler
     {
-        public TenantContext? Context { get; private set; }
-
-        public bool IsResolved => Context is not null;
-
-        public Guid TenantId => Context?.TenantId ?? Guid.Empty;
-
-        public void SetTenant(TenantContext? tenant) => Context = tenant;
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request.RequestUri!.AbsolutePath));
     }
 
-    /// <summary>Marks what it encrypts, so a test can tell stored ciphertext from plaintext, and reads only that back.</summary>
-    internal sealed class MarkingSecrets : ISecretEncryptionService
+    /// <summary>Answers each request from <paramref name="respond"/>, given the whole URI with its query.</summary>
+    internal sealed class RoutedNightscoutWithQuery(Func<Uri, HttpResponseMessage> respond) : HttpMessageHandler
     {
-        private const string Mark = "encrypted:";
-
-        public bool IsConfigured => true;
-
-        public string Encrypt(string plaintext) => Mark + plaintext;
-
-        public string Decrypt(string ciphertext) => CanDecrypt(ciphertext)
-            ? ciphertext[Mark.Length..]
-            : throw new ArgumentException("Invalid ciphertext format");
-
-        public bool CanDecrypt(string? ciphertext) => ciphertext?.StartsWith(Mark, StringComparison.Ordinal) == true;
-
-        public Dictionary<string, string> EncryptSecrets(Dictionary<string, string> secrets) =>
-            secrets.ToDictionary(s => s.Key, s => Encrypt(s.Value));
-
-        public Dictionary<string, string> DecryptSecrets(Dictionary<string, string> encryptedSecrets) =>
-            encryptedSecrets.ToDictionary(s => s.Key, s => Decrypt(s.Value));
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request.RequestUri!));
     }
+
+    internal static HttpResponseMessage Json(System.Net.HttpStatusCode status, string body = "[]") =>
+        new(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+
+    /// <summary>A Nightscout that answers each path in <paramref name="bodies"/> with its body and every other path with a 404.</summary>
+    public static HttpMessageHandler Serving(IReadOnlyDictionary<string, string> bodies) => new RoutedNightscout(path =>
+        bodies.TryGetValue(path, out var body) ? Json(System.Net.HttpStatusCode.OK, body) : Json(System.Net.HttpStatusCode.NotFound));
+
+    public static HttpMessageHandler Serving(string path, string body) =>
+        Serving(new Dictionary<string, string> { [path] = body });
 
     /// <summary>
     /// The service over <paramref name="provider"/>. A provider with no data services gets a factory
@@ -97,14 +93,18 @@ internal static class MigrationJobHarness
     /// <param name="deviceStatusOutcome">What the device status import reports for each page; empty when omitted.</param>
     /// <param name="interceptor">Attached to every <see cref="NocturneDbContext"/> the provider creates.</param>
     /// <param name="database">Configures the store every context opens; a fresh in-memory one when omitted.</param>
+    /// <param name="deviceStatusSources">Receives the data source each device status import page was given.</param>
+    /// <param name="activityPages">Receives every activity the import hands the decomposer.</param>
     public static ServiceProvider BuildProvider(
         HttpMessageHandler handler,
         Func<IReadOnlyList<Entry>, DecompositionResult>? entryOutcome = null,
         Func<IReadOnlyList<Treatment>, DecompositionResult>? treatmentOutcome = null,
-        Func<Profile, DecompositionResult>? profileOutcome = null,
+        Func<Profile, InvalidatingDecomposition<Profile>>? profileOutcome = null,
         IInterceptor? interceptor = null,
         Func<IReadOnlyList<DeviceStatus>, DecompositionResult>? deviceStatusOutcome = null,
-        Action<DbContextOptionsBuilder>? database = null)
+        Action<DbContextOptionsBuilder>? database = null,
+        List<string?>? deviceStatusSources = null,
+        List<Activity>? activityPages = null)
     {
         var inMemory = $"migration-{Guid.NewGuid():N}";
         database ??= o => o.UseInMemoryDatabase(inMemory);
@@ -124,19 +124,26 @@ internal static class MigrationJobHarness
         var deviceStatuses = new Mock<IDeviceStatusService>();
         deviceStatuses
             .Setup(s => s.ImportDeviceStatusesAsync(It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<DeviceStatus> page, string? _, CancellationToken _) =>
-                deviceStatusOutcome?.Invoke(page) ?? new DecompositionResult());
+            .ReturnsAsync((IReadOnlyList<DeviceStatus> page, string? source, CancellationToken _) =>
+            {
+                deviceStatusSources?.Add(source);
+                return deviceStatusOutcome?.Invoke(page) ?? new DecompositionResult();
+            });
 
         var profiles = new Mock<IProfileDecomposer>();
         profiles
             .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<Profile> batch, WriteOrigin _, CancellationToken _) =>
-                profileOutcome?.Invoke(batch.Single()) ?? new DecompositionResult());
+                profileOutcome?.Invoke(batch.Single()) ?? new InvalidatingDecomposition<Profile>());
 
         var activities = new Mock<IActivityDecomposer>();
         activities
             .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ActivityDecomposition());
+            .ReturnsAsync((IReadOnlyList<Activity> page, WriteOrigin _, CancellationToken _) =>
+            {
+                activityPages?.AddRange(page);
+                return new ActivityDecomposition();
+            });
 
         return new ServiceCollection()
             .AddDbContextFactory<NocturneDbContext>(o =>
@@ -147,7 +154,7 @@ internal static class MigrationJobHarness
             })
             .AddDataServices()
             .AddSingleton(AccountLinkRoutes.Off)
-            .AddScoped<ITenantAccessor, FixedTenantAccessor>()
+            .AddScoped<ITenantAccessor, SettableTenantAccessor>()
             .AddScoped<IAuditContext, AuditContext>()
             .AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(handler))
             .AddSingleton(entries.Object)
@@ -155,6 +162,9 @@ internal static class MigrationJobHarness
             .AddSingleton(deviceStatuses.Object)
             .AddSingleton(profiles.Object)
             .AddSingleton(activities.Object)
+            .AddFoodServices()
+            .AddSingleton(Mock.Of<IDocumentProcessingService>())
+            .AddLogging()
             .BuildServiceProvider();
     }
 

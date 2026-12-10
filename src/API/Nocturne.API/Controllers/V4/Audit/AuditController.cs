@@ -191,13 +191,11 @@ public class AuditController : ControllerBase
 
         if (request.MutationAuditRetentionDays is int requested && requested < effectiveSoftDeleteDays)
         {
-            return BadRequest(new
-            {
-                error = $"Mutation audit retention ({requested} days) must be >= the effective "
+            return this.BadRequestProblem(
+                $"Mutation audit retention ({requested} days) must be >= the effective "
                       + $"soft-delete retention ({effectiveSoftDeleteDays} days). Audit rows "
                       + "must outlive the soft-deleted entities they describe, otherwise "
-                      + "user-delete attribution is lost while the entity is still recoverable.",
-            });
+                      + "user-delete attribution is lost while the entity is still recoverable.");
         }
 
         // A null defers to the platform default, which an instance may configure below this

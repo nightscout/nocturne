@@ -1,5 +1,8 @@
 generatorName: rust
 outputDir: ./out
+# Overrides and the reason for each: sdk/rust/templates/README.md.
+# Path is relative to the CI working directory (repo root).
+templateDir: sdk/rust/templates
 globalProperties:
   skipFormModel: true
 additionalProperties:
@@ -8,3 +11,6 @@ additionalProperties:
   library: reqwest
   supportAsync: true
   useSingleRequestParameter: false
+  # Cargo.toml's license comes from licenseInfo only; without it the generator writes Unlicense.
+  licenseInfo: AGPL-3.0-or-later
+  repositoryUrl: https://github.com/nightscout/nocturne

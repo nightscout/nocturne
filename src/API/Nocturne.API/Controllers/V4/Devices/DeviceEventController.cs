@@ -151,7 +151,6 @@ public class DeviceEventController(
         CorrelationId = existing.CorrelationId,
         LegacyId = existing.LegacyId,
         CreatedAt = existing.CreatedAt,
-        SyncIdentifier = existing.SyncIdentifier,
         AdditionalProperties = existing.AdditionalProperties,
     }.WithHeaderFrom(request);
 
@@ -178,7 +177,7 @@ public class DeviceEventController(
                 patientDevices, deviceStamper, group.Key, batchSource: null, ct);
 
             if (error is not null)
-                return Problem(detail: error, statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem(error);
         }
 
         return null;
@@ -194,7 +193,7 @@ public class DeviceEventController(
         var error = await PatientDeviceAttribution.ApplyAsync(
             model, request.PatientDeviceId, existing, patientDevices, deviceStamper, DeviceAttributionCategories.DeviceEvent(model.EventType), ct);
 
-        return error is null ? null : Problem(detail: error, statusCode: 400, title: "Bad Request");
+        return error is null ? null : this.BadRequestProblem(error);
     }
 
     /// <summary>
@@ -211,8 +210,8 @@ public class DeviceEventController(
         [FromQuery] string syncIdentifier,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrEmpty(dataSource) || string.IsNullOrEmpty(syncIdentifier))
-            return BadRequest("dataSource and syncIdentifier are required");
+        if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
+            return refusal;
 
         var deleted = await ((IDeviceEventRepository)Repository).DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
         return deleted > 0 ? NoContent() : NotFound();

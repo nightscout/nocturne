@@ -143,7 +143,8 @@ public class ExcursionTrackerConcurrencyTests
             Task.FromResult(rules.FirstOrDefault(r => r.Id == alertRuleId));
 
         public Task<AlertExcursion> CreateExcursionAsync(
-            Guid alertRuleId, DateTime startedAt, CancellationToken ct = default)
+            Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, DateTime? renotifyFrom,
+        CancellationToken ct = default)
         {
             var excursion = new AlertExcursion
             {
@@ -184,7 +185,7 @@ public class ExcursionTrackerConcurrencyTests
             return Task.CompletedTask;
         }
 
-        public Task ClearHysteresisAsync(Guid excursionId, CancellationToken ct = default)
+        public Task ClearHysteresisAsync(Guid excursionId, DateTime? renotifyFrom, CancellationToken ct = default)
         {
             lock (_sync)
             {

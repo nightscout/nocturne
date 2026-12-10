@@ -73,6 +73,8 @@ public class CareLinkTreatmentMapperTests
             Type = "INSULIN", DateTime = "2026-06-10T11:59:25", Id = 5,
             BolusType = bolusType, ActivationType = "MANUAL",
             ProgrammedFastAmount = 1.0, DeliveredFastAmount = 1.0,
+            ProgrammedExtendedAmount = 1.0,
+            DeliveredExtendedAmount = 1.0,
             ProgrammedDuration = 120,
         });
 
@@ -92,6 +94,173 @@ public class CareLinkTreatmentMapperTests
         });
 
         CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void MapBoluses_SkipsMarker_WithAProgrammedAmountAndNoDeliveredAmount()
+    {
+        var data = Data(new CareLinkMarker
+        {
+            Type = "INSULIN",
+            DateTime = "2026-06-10T11:59:25",
+            Id = 9,
+            ProgrammedFastAmount = 1.5,
+        });
+
+        CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().BeEmpty();
+    }
+
+    private static CareLinkData Bolus(string? bolusType, double? deliveredFast, double? deliveredExtended,
+        double? programmedFast = null, double? programmedExtended = null) =>
+        Data(new CareLinkMarker
+        {
+            Type = "INSULIN",
+            DateTime = "2026-06-10T11:59:25",
+            Id = 9,
+            BolusType = bolusType,
+            ProgrammedFastAmount = programmedFast,
+            ProgrammedExtendedAmount = programmedExtended,
+            DeliveredFastAmount = deliveredFast,
+            DeliveredExtendedAmount = deliveredExtended,
+        });
+
+    [Theory]
+    [InlineData("NORMAL")]
+    [InlineData("FAST")]
+    [InlineData(null)]
+    public void MapBoluses_SkipsANormalBolus_WithNoDeliveredFastAmount(string? bolusType)
+    {
+        var data = Bolus(bolusType, deliveredFast: null, deliveredExtended: 0, programmedFast: 1.5);
+
+        CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void MapBoluses_MapsANormalBolus_WithADeliveredFastAmountOfZero()
+    {
+        var data = Bolus("NORMAL", deliveredFast: 0, deliveredExtended: null, programmedFast: 1.5);
+
+        CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().ContainSingle().Which.Delivered.Should().Be(0);
+    }
+
+    [Fact]
+    public void MapBoluses_SkipsASquareBolus_WithNoDeliveredExtendedAmount()
+    {
+        var data = Bolus("SQUARE", deliveredFast: 0, deliveredExtended: null, programmedExtended: 2);
+
+        CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void MapBoluses_MapsASquareBolus_WithADeliveredExtendedAmount()
+    {
+        var data = Bolus("SQUARE", deliveredFast: null, deliveredExtended: 2, programmedExtended: 2);
+
+        CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().ContainSingle().Which.Delivered.Should().Be(2);
+    }
+
+    [Fact]
+    public void MapBoluses_SkipsADualBolus_WithBothDeliveredAmountsMissing()
+    {
+        var data = Bolus("DUAL", deliveredFast: null, deliveredExtended: null, programmedFast: 1, programmedExtended: 1);
+
+        CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(1.0, null, 1.0)]
+    [InlineData(null, 1.5, 1.5)]
+    public void MapBoluses_StoresTheKnownPartOfADualBolus_WhoseOtherDeliveredPartIsMissing(
+        double? deliveredFast, double? deliveredExtended, double known)
+    {
+        var data = Bolus("DUAL", deliveredFast: deliveredFast, deliveredExtended: deliveredExtended,
+            programmedFast: 1, programmedExtended: 1.5);
+
+        var bolus = CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().ContainSingle().Subject;
+        bolus.Delivered.Should().Be(known);
+        bolus.Insulin.Should().Be(known);
+        bolus.Programmed.Should().Be(2.5);
+    }
+
+    [Fact]
+    public void MapBoluses_SkipsMarker_WhoseDeliveredAmountIsZeroAndNothingWasProgrammed()
+    {
+        var data = Data(new CareLinkMarker
+        {
+            Type = "INSULIN",
+            DateTime = "2026-06-10T11:59:25",
+            Id = 9,
+            DeliveredFastAmount = 0,
+        });
+
+        CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void MapBoluses_StoresZeroDelivered_WhenAProgrammedBolusWasStoppedAtZero()
+    {
+        var data = Data(new CareLinkMarker
+        {
+            Type = "INSULIN",
+            DateTime = "2026-06-10T11:59:25",
+            Id = 9,
+            ProgrammedFastAmount = 1.5,
+            DeliveredFastAmount = 0,
+        });
+
+        var boluses = CareLinkTreatmentMapper.MapBoluses(data, NoOffset);
+
+        boluses.Should().ContainSingle().Which.Delivered.Should().Be(0);
+    }
+
+    [Fact]
+    public void MapCarbIntakes_SkipsMealMarker_WithNoAmount()
+    {
+        var data = Data(new CareLinkMarker { Type = "MEAL", DateTime = "2026-06-10T12:19:35" });
+
+        CareLinkTreatmentMapper.MapCarbIntakes(data, NoOffset).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void MapCarbIntakes_SkipsMealMarker_WithAnAmountOfZero()
+    {
+        var data = Data(new CareLinkMarker { Type = "MEAL", DateTime = "2026-06-10T12:19:35", Amount = 0 });
+
+        CareLinkTreatmentMapper.MapCarbIntakes(data, NoOffset).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void MapTempBasals_SkipsMarker_WithNoBolusAmount()
+    {
+        var data = Data(
+            new CareLinkMarker { Type = "AUTO_BASAL_DELIVERY", DateTime = "2026-06-10T11:54:39", Id = 119 });
+
+        CareLinkTreatmentMapper.MapTempBasals(data, NoOffset).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void MapTempBasals_MapsMarker_WithABolusAmountOfZero()
+    {
+        var data = Data(
+            new CareLinkMarker { Type = "AUTO_BASAL_DELIVERY", DateTime = "2026-06-10T11:54:39", Id = 119, BolusAmount = 0 });
+
+        var basals = CareLinkTreatmentMapper.MapTempBasals(data, NoOffset);
+
+        basals.Should().ContainSingle().Which.Rate.Should().Be(0);
+    }
+
+    [Fact]
+    public void MapTempBasals_AMarkerWithNoAmountStillEndsThePreviousDeliveryAtItsStart()
+    {
+        var data = Data(
+            new CareLinkMarker { Type = "AUTO_BASAL_DELIVERY", DateTime = "2026-06-10T11:54:39", Id = 119, BolusAmount = 0.275 },
+            new CareLinkMarker { Type = "AUTO_BASAL_DELIVERY", DateTime = "2026-06-10T11:58:39", Id = 120 });
+
+        var basals = CareLinkTreatmentMapper.MapTempBasals(data, NoOffset);
+
+        var only = basals.Should().ContainSingle().Subject;
+        only.EndTimestamp.Should().Be(new DateTime(2026, 6, 10, 11, 58, 39, DateTimeKind.Utc));
+        only.Rate.Should().BeApproximately(0.275 * 60.0 / 4, 1e-6);
     }
 
     [Fact]
@@ -129,6 +298,50 @@ public class CareLinkTreatmentMapperTests
 
         // Last micro-bolus has no following marker → bounded by the 5-minute fallback.
         basals[1].EndTimestamp.Should().Be(basals[1].StartTimestamp.AddMinutes(5));
+    }
+
+    /// <summary>
+    /// A 780G that spent four and a half hours in manual mode stored its last automatic delivery
+    /// before it as 275 minutes at 0.022 U/h, bridging the manual stretch, once the first delivery
+    /// after it arrived.
+    /// </summary>
+    [Fact]
+    public void MapTempBasals_AcrossAStretchWithNoAutomaticDelivery_KeepsEachDeliveryToItsOwnCycle()
+    {
+        var data = Data(
+            new CareLinkMarker { Type = "AUTO_BASAL_DELIVERY", DateTime = "2026-11-30T18:48:41", BolusAmount = 0.178571 },
+            new CareLinkMarker { Type = "AUTO_BASAL_DELIVERY", DateTime = "2026-11-30T18:53:35", BolusAmount = 0.1 },
+            new CareLinkMarker { Type = "AUTO_BASAL_DELIVERY", DateTime = "2026-11-30T23:28:35", BolusAmount = 0.075 });
+
+        var basals = CareLinkTreatmentMapper.MapTempBasals(data, NoOffset);
+
+        basals.Should().HaveCount(3);
+        basals[0].EndTimestamp.Should().Be(basals[1].StartTimestamp, "the next delivery came within one cycle");
+        basals[1].StartTimestamp.Should().Be(new DateTime(2026, 11, 30, 18, 53, 35, DateTimeKind.Utc));
+        basals[1].EndTimestamp.Should().Be(basals[1].StartTimestamp.AddMinutes(5));
+        basals[1].Rate.Should().BeApproximately(1.2, 1e-6);
+        basals[2].StartTimestamp.Should().Be(new DateTime(2026, 11, 30, 23, 28, 35, DateTimeKind.Utc));
+    }
+
+    [Theory]
+    [InlineData(6, 6)]
+    [InlineData(7, 5)]
+    [InlineData(10, 5)]
+    public void MapTempBasals_EndsAtTheNextDeliveryOnlyWithinACycleAndAMinute(int minutesToNext, int expectedMinutes)
+    {
+        var data = Data(
+            new CareLinkMarker { Type = "AUTO_BASAL_DELIVERY", DateTime = "2026-06-10T11:00:00", BolusAmount = 0.3 },
+            new CareLinkMarker
+            {
+                Type = "AUTO_BASAL_DELIVERY",
+                DateTime = new DateTime(2026, 6, 10, 11, minutesToNext, 0).ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
+                BolusAmount = 0.1,
+            });
+
+        var first = CareLinkTreatmentMapper.MapTempBasals(data, NoOffset)[0];
+
+        (first.EndTimestamp - first.StartTimestamp).Should().Be(TimeSpan.FromMinutes(expectedMinutes));
+        first.Rate.Should().BeApproximately(0.3 * 60 / expectedMinutes, 1e-9);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { TreatmentFood } from "#lib/api/index.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     food: TreatmentFood;
@@ -13,7 +14,7 @@
 
     // Only show portions if > 0
     if (food.portions) {
-      parts.push(`${food.portions} portion${food.portions !== 1 ? "s" : ""}`);
+      parts.push(plural(food.portions, ["# portion", "# portions"]));
     }
 
     // Always show carbs

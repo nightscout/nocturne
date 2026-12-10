@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts;
@@ -69,9 +70,9 @@ public class AlertSweepJobRunTests
         var rules = new[]
         {
             new AlertRuleSnapshot(Guid.NewGuid(), Tenant, "Urgent low", AlertConditionType.Threshold,
-                """{"threshold": 54}""", AlertRuleSeverity.Critical, "{}", 0, false, null),
+                """{"schema_version": 2, "threshold": 54}""", AlertRuleSeverity.Critical, "{}", 0, false, null),
             new AlertRuleSnapshot(Guid.NewGuid(), Tenant, "High", AlertConditionType.Threshold,
-                """{"direction": "above", "value": 250}""", AlertRuleSeverity.Warning, "{}", 1, false, null),
+                """{"schema_version": 2, "operator": ">", "value": 250}""", AlertRuleSeverity.Warning, "{}", 1, false, null),
         };
         _repository
             .Setup(r => r.ReadEnabledRulesAsync(It.IsAny<CancellationToken>()))
@@ -81,6 +82,7 @@ public class AlertSweepJobRunTests
 
         _notice.Verify(n => n.CheckAsync(
             It.Is<EnabledAlertRules>(checkedRules => checkedRules.Rules.SequenceEqual(rules)),
+            It.IsAny<RuleChannelStates?>(),
             It.IsAny<CancellationToken>()), Times.Once);
         _repository.Verify(r => r.ReadEnabledRulesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -88,7 +90,8 @@ public class AlertSweepJobRunTests
     [Fact]
     public async Task A_notice_left_standing_when_the_tenants_only_rule_was_disabled_is_resolved()
     {
-        var notice = new StandingUnevaluableNotice(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "v1", DateTime.UnixEpoch, Dispatched: true);
+        var notice = new StandingUnevaluableNotice(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "v1", DateTime.UnixEpoch, Dispatched: true, OpenedOwedAt: null);
         _repository
             .Setup(r => r.GetStandingUnevaluableNoticesAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync([notice]);
@@ -98,7 +101,6 @@ public class AlertSweepJobRunTests
         await using var services = new ServiceCollection()
             .AddSingleton(_repository.Object)
             .AddSingleton(Mock.Of<IAlertRuleRepository>())
-            .AddSingleton(Mock.Of<ITenantAccessor>(a => a.TenantId == Tenant))
             .AddSingleton(Mock.Of<IAlertDeliveryService>())
             .AddSingleton(Mock.Of<ISensorContextEnricher>())
             .AddSingleton(resolution.Object)
@@ -107,9 +109,7 @@ public class AlertSweepJobRunTests
             .AddSingleton(TimeProvider.System)
             .AddSingleton(typeof(ILogger<>), typeof(NullLogger<>))
             .AddScoped<IUnevaluableRuleNotice, UnevaluableRuleNotice>()
-            .AddSingleton(NoHeldRules.Notice())
-            .AddSingleton(Mock.Of<IClockAnomalyNotice>())
-            .AddSingleton(Mock.Of<IAlertChannelNotice>())
+            .AddSweepServices()
             .BuildServiceProvider();
         await new AlertSweepJob(NullLogger<AlertSweepJob>.Instance).RunAsync(services, Tenant, Now, active: true);
 
@@ -120,19 +120,135 @@ public class AlertSweepJobRunTests
         validator.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task The_channels_of_the_enabled_rules_are_read_once_and_handed_to_both_notices()
+    {
+        var rule = new AlertRuleSnapshot(Guid.NewGuid(), Tenant, "Urgent low", AlertConditionType.Threshold,
+            "{}", AlertRuleSeverity.Critical, "{}", 0, false, null);
+        _repository
+            .Setup(r => r.ReadEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EnabledAlertRules([rule], []));
+        var channels = new Mock<IAlertRuleRepository>();
+        channels
+            .Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>
+            {
+                [rule.Id] = [new AlertRuleChannelSnapshot(Guid.NewGuid(), rule.Id, ChannelType.Webhook, "https://example.test/hook", null, 0)],
+            });
+        var channelNotice = new Mock<IAlertChannelNotice>();
+        RuleChannelStates? readByConditions = null;
+        RuleChannelStates? readByChannels = null;
+        _notice
+            .Setup(n => n.CheckAsync(It.IsAny<EnabledAlertRules>(), It.IsAny<RuleChannelStates?>(), It.IsAny<CancellationToken>()))
+            .Callback((EnabledAlertRules _, RuleChannelStates? read, CancellationToken _) => readByConditions = read);
+        channelNotice
+            .Setup(n => n.CheckAsync(It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<RuleChannelStates>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyList<AlertRuleSnapshot> _, RuleChannelStates read, CancellationToken _) => readByChannels = read);
+
+        await RunAsync(active: true, channelRepository: channels.Object, channelNotice: channelNotice.Object);
+
+        channels.Verify(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Once);
+        readByConditions.Should().NotBeNull().And.BeSameAs(readByChannels);
+        readByConditions!.Channels.Should().ContainKey(rule.Id);
+    }
+
+    [Fact]
+    public async Task A_failed_read_of_the_channels_leaves_the_level_0_notices_for_the_next_run_and_fails_the_channel_check()
+    {
+        var rule = new AlertRuleSnapshot(Guid.NewGuid(), Tenant, "Urgent low", AlertConditionType.Threshold,
+            "{}", AlertRuleSeverity.Critical, "{}", 0, false, null);
+        _repository
+            .Setup(r => r.ReadEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EnabledAlertRules([rule], []));
+        var channels = new Mock<IAlertRuleRepository>();
+        channels
+            .Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Npgsql.NpgsqlException("The connection pool has been exhausted"));
+        var channelNotice = new Mock<IAlertChannelNotice>();
+
+        var log = new Nocturne.Tests.Shared.Logging.ListLogger<AlertSweepJob>();
+
+        var run = () => RunAsync(active: true, channelRepository: channels.Object, channelNotice: channelNotice.Object, logger: log);
+
+        await run.Should().ThrowAsync<Npgsql.NpgsqlException>();
+        channels.Verify(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Once);
+        _notice.Verify(n => n.CheckAsync(It.IsAny<EnabledAlertRules>(), null, It.IsAny<CancellationToken>()), Times.Once);
+        channelNotice.VerifyNoOtherCalls();
+        log.Errors.Should().Contain(
+            $"Reading the alert channels of tenant {Tenant} failed; their level 0 channels are checked again next run");
+    }
+
+    [Fact]
+    public async Task A_failed_read_of_the_rules_is_not_kept_as_a_failed_read_of_the_channels()
+    {
+        var rule = new AlertRuleSnapshot(Guid.NewGuid(), Tenant, "Urgent low", AlertConditionType.Threshold,
+            "{}", AlertRuleSeverity.Critical, "{}", 0, false, null);
+        _repository
+            .SetupSequence(r => r.ReadEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Npgsql.NpgsqlException("The connection pool has been exhausted"))
+            .ReturnsAsync(new EnabledAlertRules([rule], []));
+        var channels = new Mock<IAlertRuleRepository>();
+        channels
+            .Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>());
+        var channelNotice = new Mock<IAlertChannelNotice>();
+        var log = new Nocturne.Tests.Shared.Logging.ListLogger<AlertSweepJob>();
+
+        var run = () => RunAsync(active: true, channelRepository: channels.Object, channelNotice: channelNotice.Object, logger: log);
+
+        await run.Should().ThrowAsync<Npgsql.NpgsqlException>();
+        channelNotice.Verify(n => n.CheckAsync(
+            It.Is<IReadOnlyList<AlertRuleSnapshot>>(r => r.SequenceEqual(new[] { rule })),
+            It.IsAny<RuleChannelStates>(), It.IsAny<CancellationToken>()), Times.Once);
+        log.Errors.Should().NotContain(
+            $"Reading the alert channels of tenant {Tenant} failed; their level 0 channels are checked again next run");
+    }
+
+    [Fact]
+    public async Task Chat_deliveries_pending_past_five_minutes_are_failed_with_the_settled_text()
+    {
+        await RunAsync(active: true);
+
+        _repository.Verify(r => r.FailUnreportedDeliveriesAsync(
+            It.Is<IReadOnlyCollection<ChannelType>>(types => types.Contains(ChannelType.DiscordDm)
+                && types.Contains(ChannelType.WhatsAppDm) && !types.Contains(ChannelType.Webhook)
+                && !types.Contains(ChannelType.InApp) && !types.Contains(ChannelType.HomeAssistant)),
+            Now.UtcDateTime - TimeSpan.FromMinutes(5),
+            "The chat bot did not report back within 5 minutes; the alert may not have been posted.",
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(0, false)]
+    public async Task Failing_chat_deliveries_is_logged_as_a_warning_only_when_some_were_failed(int failed, bool logged)
+    {
+        _repository
+            .Setup(r => r.FailUnreportedDeliveriesAsync(
+                It.IsAny<IReadOnlyCollection<ChannelType>>(), It.IsAny<DateTime>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(failed);
+        var log = new Nocturne.Tests.Shared.Logging.ListLogger<AlertSweepJob>();
+
+        await RunAsync(active: true, logger: log);
+
+        log.Warnings.Any(w => w.Contains($"Failed {failed} chat deliveries")).Should().Be(logged);
+    }
+
     private readonly Mock<IUnevaluableRuleNotice> _notice = new();
 
-    private async Task<JobOutcome> RunAsync(bool active)
+    private async Task<JobOutcome> RunAsync(
+        bool active, IAlertRuleRepository? channelRepository = null, IAlertChannelNotice? channelNotice = null,
+        ILogger<AlertSweepJob>? logger = null)
     {
-        await using var services = new ServiceCollection()
+        var collection = new ServiceCollection()
             .AddSingleton(_repository.Object)
             .AddSingleton(_notice.Object)
-            .AddSingleton(Mock.Of<ICanonicalGlucoseService>())
-            .AddSingleton(NoHeldRules.Notice())
-            .AddSingleton(Mock.Of<IClockAnomalyNotice>())
-            .AddSingleton(Mock.Of<IAlertChannelNotice>())
-            .AddScoped(_ => Mock.Of<ITenantAccessor>())
-            .BuildServiceProvider();
-        return await new AlertSweepJob(NullLogger<AlertSweepJob>.Instance).RunAsync(services, Tenant, Now, active);
+            .AddSingleton(Mock.Of<ICanonicalGlucoseService>());
+        if (channelRepository is not null)
+            collection.AddSingleton(channelRepository);
+        if (channelNotice is not null)
+            collection.AddSingleton(channelNotice);
+        await using var services = collection.AddSweepServices().BuildServiceProvider();
+        return await new AlertSweepJob(logger ?? NullLogger<AlertSweepJob>.Instance).RunAsync(services, Tenant, Now, active);
     }
 }

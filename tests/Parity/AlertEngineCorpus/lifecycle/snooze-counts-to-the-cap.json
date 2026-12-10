@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "name": "snooze-counts-to-the-cap",
+  "description": "each snooze counts and replaces the end; at max_count the next is refused; maxCount 0 refuses the first; absent configuration caps at 3",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 30,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 2
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:02:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 15,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 2
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:03:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 15,
+        "client_configuration": {
+          "snooze": {
+            "smartSnooze": true,
+            "maxCount": 2
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_force_close",
+      "now": "2026-01-05T12:04:00Z",
+      "reason": "manual"
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:05:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:06:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 30,
+        "client_configuration": {
+          "snooze": {
+            "maxCount": 0
+          }
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:07:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:08:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:09:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:10:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 5
+      }
+    }
+  ]
+}

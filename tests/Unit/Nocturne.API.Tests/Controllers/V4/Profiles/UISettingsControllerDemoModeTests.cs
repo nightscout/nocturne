@@ -2,11 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
+using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -81,16 +81,10 @@ public class UISettingsControllerDemoModeTests
     }
 
     [Fact]
-    public async Task GetAlarmConfiguration_inDemoMode_servesTheSampleProfiles()
+    public async Task GetAlarmConfiguration_inDemoMode_servesTheConfigurationTheDemoServiceServes()
     {
-        var controller = NewController(demoMode: true);
-
-        var config = OkValue<UserAlarmConfiguration>(
-            (await controller.GetAlarmConfiguration()).Result
-        );
-
-        config.Profiles.Should().NotBeEmpty();
-        config.Profiles.Select(p => p.AlarmType).Should().Contain(AlarmTriggerType.UrgentLow);
+        OkValue<UserAlarmConfiguration>((await NewController(demoMode: true).GetAlarmConfiguration()).Result)
+            .Should().BeEquivalentTo(DemoAlarmConfiguration.Create());
     }
 
     [Fact]
@@ -150,7 +144,7 @@ public class UISettingsControllerDemoModeTests
     {
         var demoService = new StubDemoService(HttpStatusCode.OK, ProxiedSettings);
         var controller = NewController(
-            new UISettingsService(NewDatabase().AsFactory(), TimeProvider.System, NullLogger<UISettingsService>.Instance),
+            UISettingsServices.New(NewDatabase().AsFactory()),
             DemoMode(enabled: false, serviceUrl: "http://demo-service"),
             demoService.Factory
         );
@@ -181,7 +175,7 @@ public class UISettingsControllerDemoModeTests
     )
     {
         var controller = NewController(
-            new UISettingsService(NewDatabase().AsFactory(), TimeProvider.System, NullLogger<UISettingsService>.Instance),
+            UISettingsServices.New(NewDatabase().AsFactory()),
             DemoMode(enabled: true, serviceUrl: serviceUrl),
             demoService.Factory
         );

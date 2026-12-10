@@ -70,7 +70,7 @@ public class ExcursionTrackerSeamTests
             Id = RuleId,
             Name = "low",
             ConditionType = AlertConditionType.Threshold,
-            ConditionParams = """{"direction":"below","value":70}""",
+            ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
         };
         var repository = new RecordingTrackerRepository(rule);
         repository.States[RuleId] = new AlertTrackerState
@@ -166,7 +166,7 @@ public class ExcursionTrackerSeamTests
         var closed = await f.Tracker.CloseElapsedHysteresisAsync(RuleId, CancellationToken.None);
 
         closed.Should().Be(new ExcursionTransition(
-            ExcursionTransitionType.ExcursionClosed, opened.ExcursionId, ExcursionCloseReason.Hysteresis));
+            ExcursionTransitionType.ExcursionClosed, opened.ExcursionId, ExcursionCloseReason.Hysteresis, T0.AddMinutes(5)));
         f.Repository.Excursions[opened.ExcursionId!.Value].EndedAt.Should().Be(T0.AddMinutes(5));
         f.State.Should().BeEquivalentTo(new
         {
@@ -260,7 +260,8 @@ public class ExcursionTrackerSeamTests
 
         var fromActive = await f.Tracker.ForceCloseAsync(RuleId, reason, CancellationToken.None);
 
-        fromActive.Should().Be(new ExcursionTransition(ExcursionTransitionType.ExcursionClosed, first.ExcursionId, reason));
+        fromActive.Should().Be(new ExcursionTransition(
+            ExcursionTransitionType.ExcursionClosed, first.ExcursionId, reason, T0.AddMinutes(1)));
         f.Repository.Excursions[first.ExcursionId!.Value].EndedAt.Should().Be(T0.AddMinutes(1));
         f.State.Should().BeEquivalentTo(new
         {
@@ -273,7 +274,8 @@ public class ExcursionTrackerSeamTests
         await f.Process(false);
         var fromHysteresis = await f.Tracker.ForceCloseAsync(RuleId, reason, CancellationToken.None);
 
-        fromHysteresis.Should().Be(new ExcursionTransition(ExcursionTransitionType.ExcursionClosed, second.ExcursionId, reason));
+        fromHysteresis.Should().Be(new ExcursionTransition(
+            ExcursionTransitionType.ExcursionClosed, second.ExcursionId, reason, T0.AddMinutes(1)));
         f.State!.HysteresisStartedAt.Should().BeNull();
     }
 
@@ -380,7 +382,9 @@ internal sealed class RecordingTrackerRepository(params AlertRule[] rules) : IAl
     public Task<AlertRule?> GetRuleAsync(Guid alertRuleId, CancellationToken ct = default) =>
         Task.FromResult(_rules.GetValueOrDefault(alertRuleId));
 
-    public Task<AlertExcursion> CreateExcursionAsync(Guid alertRuleId, DateTime startedAt, CancellationToken ct = default)
+    public Task<AlertExcursion> CreateExcursionAsync(
+        Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, DateTime? renotifyFrom,
+        CancellationToken ct = default)
     {
         Write("create");
         var excursion = new AlertExcursion { Id = Guid.CreateVersion7(), AlertRuleId = alertRuleId, StartedAt = startedAt };
@@ -405,7 +409,7 @@ internal sealed class RecordingTrackerRepository(params AlertRule[] rules) : IAl
         return Task.CompletedTask;
     }
 
-    public Task ClearHysteresisAsync(Guid excursionId, CancellationToken ct = default)
+    public Task ClearHysteresisAsync(Guid excursionId, DateTime? renotifyFrom, CancellationToken ct = default)
     {
         Write("clear_hysteresis");
         Excursions[excursionId].HysteresisStartedAt = null;

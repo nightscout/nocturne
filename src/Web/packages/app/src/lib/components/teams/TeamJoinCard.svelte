@@ -58,7 +58,7 @@
     acceptError = null;
     try {
       const accepted = await accept();
-      await goto(resolve("/(authenticated)/settings/teams/[teamId]", { teamId: accepted.teamId ?? "" }));
+      await goto(resolve("/(authenticated)/people/teams/[teamId]", { teamId: accepted.teamId ?? "" }));
     } catch (err) {
       acceptError = describeSubmitError(
         err,
@@ -114,7 +114,7 @@
         <Button
           class="w-full"
           size="lg"
-          href={resolve("/(authenticated)/settings/teams/[teamId]", { teamId: invite.teamId ?? "" })}
+          href={resolve("/(authenticated)/people/teams/[teamId]", { teamId: invite.teamId ?? "" })}
         >
           Open the team
         </Button>

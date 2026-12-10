@@ -1,8 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Reports;
+using Nocturne.API.Reports.Datasets;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -130,6 +134,34 @@ public class ReportWorkspaceTests
     }
 
     [Fact]
+    public void Every_dataset_with_a_period_fact_is_offered_as_a_source_of_figures()
+    {
+        Workspace().Sources.Figures.Should().Contain(GoalsDataset.FactSources.Select(d => d.Name));
+    }
+
+    [Fact]
+    public void The_web_apps_catalogue_fixture_holds_every_source_the_workspace_offers_with_its_fields()
+    {
+        var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(
+            RepoTree.Root, "src", "Web", "packages", "app", "src", "lib", "components", "reports", "custom", "workspace", "catalogue.fixture.json")))!;
+        var offered = Workspace().Sources;
+        var fixtureSources = fixture["workspace"]!["sources"]!;
+
+        fixtureSources["figures"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal(offered.Figures);
+        fixtureSources["tables"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal(offered.Tables);
+        fixtureSources["comparison"]!.GetValue<string>().Should().Be(offered.Comparison);
+
+        var fixtureFields = fixture["datasets"]!.AsArray().ToDictionary(
+            d => d!["name"]!.GetValue<string>(), d => d!["fields"]!.AsArray().Select(f => f!["name"]!.GetValue<string>()).ToList());
+        var catalogue = ReportCatalogueTests.Catalogue(false);
+        foreach (var name in offered.Figures.Concat(offered.Tables).Append(offered.Comparison).Distinct())
+        {
+            fixtureFields.Should().ContainKey(name, "the fixture carries every source the workspace offers");
+            fixtureFields[name].Should().Equal(catalogue.Datasets.Single(d => d.Name == name).Fields.Select(f => f.Name), name);
+        }
+    }
+
+    [Fact]
     public void Every_cell_names_its_scopes_from_its_dataset_and_fields_and_a_signal_is_permitted_by_its_cells()
     {
         var full = Workspace(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead, Scope.TherapyRead,
@@ -170,7 +202,7 @@ public class ReportWorkspaceTests
             .SelectMany(c => c.Marks.Concat(c.FromStartMarks ?? []).Select(m => (Cell: c, Mark: m)))
             .Where(d => d.Mark.Mark is not ("markers" or "spans"))
             .Select(d => (d.Cell, Layer: ReportTextureTests.Layer($"{d.Cell.Signal}-{d.Mark.Word}", d.Cell.Dataset,
-                ReportWire.Parse<ReportMark>(d.Mark.Mark)!.Value, new ReportLayerBindings
+                EnumWireNames<ReportMark>.Parse(d.Mark.Mark)!.Value, new ReportLayerBindings
                 {
                     X = d.Mark.Bindings.X, Y = d.Mark.Bindings.Y, Edges = d.Mark.Bindings.Edges, Series = d.Mark.Bindings.Series,
                     Stacked = d.Mark.Bindings.Stacked,
@@ -186,7 +218,7 @@ public class ReportWorkspaceTests
                     (layer.Bindings.Y is { Count: > 0 } y ? y : (layer.Bindings.Edges ?? []).Take(1))
                     .Select(name => layer.Fields.FirstOrDefault(f => f.Name == name)).OfType<ReportField>()
                     .Select(f => (Layer: layer.Id, Field: f.Name,
-                        Look: (layer.Color is { } hue ? ReportWire.Name(hue) : f.GlucoseScale ? "glucose" : f.Color is { } c ? ReportWire.Name(c) : "foreground",
+                        Look: (layer.Color is { } hue ? EnumWireNames<ChartColor>.Of(hue) : f.GlucoseScale ? "glucose" : f.Color is { } c ? EnumWireNames<ChartColor>.Of(c) : "foreground",
                             layer.Mark, f.Texture))))
                 .ToList())
             .Where(series => series.Select(s => s.Look).Distinct().Count() != series.Count)
@@ -214,7 +246,7 @@ public class ReportWorkspaceTests
             var colored = ReportWorkspace.Table.Where(c => c.Signal == signal.Id)
                 .Select(c => ReportWorkspace.LeadColor(c, registry)).OfType<Nocturne.Core.Models.ChartColor>().ToList();
             if (colored.Count > 0)
-                signal.Color.Should().Be(ReportWire.Name(colored[0]), signal.Id);
+                signal.Color.Should().Be(EnumWireNames<ChartColor>.Of(colored[0]), signal.Id);
         }
         workspace.Signals.Single(s => s.Id == "sleep").Color.Should().Be("activity-sleep");
     }
@@ -247,9 +279,12 @@ public class ReportWorkspaceTests
 
         workspace.Sections.Select(s => s.Id).Should().Equal(
             "glucose", "insulin", "food", "loop", "pumpDevices", "sleep", "activityBody", "settings", "context", "alerts", "dataQuality");
+        workspace.Signals.Select(s => s.Id).Should().OnlyHaveUniqueItems();
+        workspace.Cells.Select(c => c.Signal).Should().BeSubsetOf(workspace.Signals.Select(s => s.Id), "a cell draws a signal the catalogue lists");
         foreach (var signal in workspace.Signals)
         {
             var cells = workspace.Cells.Where(c => c.Signal == signal.Id).ToList();
+            cells.Should().NotBeEmpty($"{signal.Id} is drawn under a lens");
             workspace.Sections.Single(s => s.Id == signal.Section).Groups.Should().Contain(signal.Group, signal.Id);
             signal.Lenses.Should().Equal(workspace.Lenses.Where(l => cells.Any(c => c.Lens == l)), signal.Id);
             signal.MaxRangeHours.Should().Be(cells.Max(c => c.MaxRangeHours), signal.Id);
@@ -266,9 +301,7 @@ public class ReportWorkspaceTests
     public void Every_signal_names_a_source_of_data_the_availability_check_can_read()
     {
         ReportWorkspace.SignalTable.Should().OnlyContain(s => s.Sources.Length > 0);
-        ReportWorkspace.SignalTable.SelectMany(s => s.Sources).Distinct()
-            .Should().OnlyContain(source => ReportDataSources.All.ContainsKey(source) && ReportDataSources.Scopes[source].Count > 0);
-        ReportDataSources.Scopes.Keys.Should().BeEquivalentTo(ReportDataSources.All.Keys);
+        ReportWorkspace.SignalTable.SelectMany(s => s.Sources).Distinct().Should().OnlyContain(source => source.Scopes.Count > 0);
         ReportWorkspace.SignalTable.Select(s => s.Id).Should().Equal(Workspace().Signals.Select(s => s.Id));
     }
 
@@ -282,7 +315,7 @@ public class ReportWorkspaceTests
 
         var result = await availability.ForRangeAsync(100_000, new HashSet<string>(), historyClamped: false, CancellationToken.None);
 
-        result.Hours.Should().Be(ReportSpec.MaxRangeHours);
+        result.Hours.Should().Be(V4ReadLimits.MaxAnalyticsSpanDays * 24, "no signal covers more, so the probe reads no more");
         result.Signals.Select(s => s.Signal).Should().Equal(ReportWorkspace.SignalTable.Select(s => s.Id));
         result.Signals.Should().OnlyContain(s => s.State == ReportSignalAvailability.NoAccess);
     }

@@ -101,7 +101,7 @@ public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4Tim
     /// Original v1/v3 record ID for migration traceability
     /// </summary>
     [Column("legacy_id")]
-    [MaxLength(255)]
+    [MaxLength(RecordColumnLengths.LegacyId)]
     public string? LegacyId { get; set; }
 
     /// <summary>
@@ -142,7 +142,7 @@ public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4Tim
     public bool RateFromSchedule { get; set; }
 
     /// <summary>
-    /// Origin of this temp basal (stored as string: Algorithm, Scheduled, Manual, Suspended, Inferred)
+    /// Origin of this temp basal (stored as the name of its enum value)
     /// </summary>
     [Column("origin")]
     [MaxLength(32)]

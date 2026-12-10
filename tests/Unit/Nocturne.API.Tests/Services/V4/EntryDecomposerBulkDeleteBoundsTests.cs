@@ -74,6 +74,19 @@ public class EntryDecomposerBulkDeleteBoundsTests : IDisposable
     }
 
     [Theory]
+    [InlineData("find[date][$gte]=-99999999999999")]
+    [InlineData("find[date][$gte]=99999999999999999")]
+    public async Task BulkDeleteAsync_WhenTheOnlyBoundIsOutOfRange_DeletesNothing(string find)
+    {
+        SeedAround(Bound);
+
+        var deleted = await CreateDecomposer().BulkDeleteAsync(find, WriteOrigin.Live);
+
+        deleted.Should().Be(0);
+        (await RemainingOffsetsAsync(Bound)).Should().HaveCount(9);
+    }
+
+    [Theory]
     [InlineData("$lte", "1,1,1")]
     [InlineData("$lt", "0,0,0,1,1,1")]
     [InlineData("$eq", "-1,-1,-1,1,1,1")]
