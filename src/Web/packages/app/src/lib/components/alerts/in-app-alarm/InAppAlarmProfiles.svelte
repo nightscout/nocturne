@@ -52,10 +52,12 @@
           {/if}
         </div>
         <div class="flex items-center justify-between gap-3">
-          <Label for="override-{profile.id}">Sound during Do not disturb</Label>
+          <Label for="override-{profile.id}">
+            Sound and vibration during Do not disturb
+          </Label>
           <Switch
             id="override-{profile.id}"
-            aria-label="Sound during Do not disturb, {profile.name}"
+            aria-label="Sound and vibration during Do not disturb, {profile.name}"
             checked={profile.overrideQuietHours ?? false}
             disabled={!canWrite || saving}
             onCheckedChange={(on: boolean) =>

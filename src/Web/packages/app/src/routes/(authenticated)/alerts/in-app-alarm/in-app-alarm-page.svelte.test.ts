@@ -143,6 +143,21 @@ describe("alerts/in-app-alarm page", () => {
       .toBeVisible();
   });
 
+  it("says vibration works with the sound off and that volume 0 is silent", async () => {
+    render(InAppAlarmPage, {});
+
+    await expect
+      .element(page.getByText("Vibration works when the sound is off."))
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          /0\s+makes\s+the\s+alarm\s+silent,\s+as\s+Sound\s+off\s+does\./
+        )
+      )
+      .toBeVisible();
+  });
+
   it("saves the global volume when the field is committed", async () => {
     render(InAppAlarmPage, {});
 
@@ -301,7 +316,9 @@ describe("alerts/in-app-alarm page", () => {
   it("saves the two switches of a stored profile", async () => {
     render(InAppAlarmPage, {});
 
-    await toggle("Sound during Do not disturb, Night high").click();
+    await toggle(
+      "Sound and vibration during Do not disturb, Night high"
+    ).click();
     await vi.waitFor(() => expect(profileCalls).toHaveLength(1));
     expect(profileCalls[0]).toEqual({ ...nightHigh, overrideQuietHours: true });
 
@@ -319,7 +336,9 @@ describe("alerts/in-app-alarm page", () => {
     await expect.element(page.getByText("Urgent Low")).toBeVisible();
     await expect.element(page.getByText("Low", { exact: true })).toBeVisible();
 
-    await toggle("Sound during Do not disturb, Urgent Low").click();
+    await toggle(
+      "Sound and vibration during Do not disturb, Urgent Low"
+    ).click();
 
     await vi.waitFor(() => expect(profileCalls).toHaveLength(1));
     expect(profileCalls[0]).toEqual({
@@ -351,7 +370,9 @@ describe("alerts/in-app-alarm page", () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     render(InAppAlarmPage, {});
 
-    await toggle("Sound during Do not disturb, Urgent Low").click();
+    await toggle(
+      "Sound and vibration during Do not disturb, Urgent Low"
+    ).click();
 
     await vi.waitFor(() => expect(profileCalls).toHaveLength(1));
     await expect
@@ -416,7 +437,9 @@ describe("alerts/in-app-alarm page", () => {
     await expect.element(page.getByLabelText("Global volume")).toBeDisabled();
     for (const profileName of ["Night high", "Urgent Low", "Low"]) {
       await expect
-        .element(toggle(`Sound during Do not disturb, ${profileName}`))
+        .element(
+          toggle(`Sound and vibration during Do not disturb, ${profileName}`)
+        )
         .toBeDisabled();
       await expect
         .element(toggle(`Show emergency contacts, ${profileName}`))

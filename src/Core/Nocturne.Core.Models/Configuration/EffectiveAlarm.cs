@@ -16,6 +16,10 @@ public class EffectiveAlarm
     [JsonPropertyName("fire")]
     public bool Fire { get; set; }
 
+    /// <summary>
+    /// Whether the device plays the sound: the alarm's sound switch and the profile's audio switch are
+    /// on, and Do not disturb does not mute the profile.
+    /// </summary>
     [JsonPropertyName("playSound")]
     public bool PlaySound { get; set; }
 
@@ -27,7 +31,8 @@ public class EffectiveAlarm
     public bool HasStoredProfile { get; set; }
 
     /// <summary>
-    /// Whether the device vibrates: the alarm's vibration switch and the profile's own are both on.
+    /// Whether the device vibrates: the alarm's vibration switch and the profile's own are both on, and
+    /// Do not disturb does not mute the profile. It does not depend on the sound switches.
     /// </summary>
     [JsonPropertyName("vibrate")]
     public bool Vibrate { get; set; }

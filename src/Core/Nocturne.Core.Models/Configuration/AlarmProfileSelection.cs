@@ -31,8 +31,9 @@ public static class AlarmProfileSelection
     /// The zone a schedule without its own reads the clock in. Without one, UTC.
     /// </param>
     /// <param name="quietHours">
-    /// Whether the tenant's Do not disturb is in effect now, which mutes a profile that does not
-    /// <see cref="AlarmProfileConfiguration.OverrideQuietHours"/>.
+    /// Whether the tenant's Do not disturb is in effect now, which mutes both the sound and the
+    /// vibration of a profile that does not <see cref="AlarmProfileConfiguration.OverrideQuietHours"/>.
+    /// Vibration does not depend on the sound switches.
     /// </param>
     public static EffectiveAlarm Resolve(
         UserAlarmConfiguration config,
@@ -50,7 +51,10 @@ public static class AlarmProfileSelection
             HasStoredProfile = (config.Profiles ?? []).Any(p => UrgencyOf(p.AlarmType) == urgency),
             Fire = config.Enabled,
             PlaySound = PlaysSound(config, profile, quietHours),
-            Vibrate = config.VibrationEnabled && profile.Vibration is not { Enabled: false },
+            Vibrate =
+                config.VibrationEnabled
+                && profile.Vibration is not { Enabled: false }
+                && !MutedByDoNotDisturb(profile, quietHours),
             MaxVolume = ScaledVolume((profile.Audio ?? new()).MaxVolume, config.GlobalVolume),
             StartVolume = ScaledVolume((profile.Audio ?? new()).StartVolume, config.GlobalVolume),
             EmergencyContacts = profile.Visual is { ShowEmergencyContacts: true }
@@ -69,7 +73,10 @@ public static class AlarmProfileSelection
     private static bool PlaysSound(UserAlarmConfiguration config, AlarmProfileConfiguration profile, bool quietHours) =>
         config.SoundEnabled
         && profile.Audio is not { Enabled: false }
-        && (!quietHours || profile.OverrideQuietHours);
+        && !MutedByDoNotDisturb(profile, quietHours);
+
+    private static bool MutedByDoNotDisturb(AlarmProfileConfiguration profile, bool quietHours) =>
+        quietHours && !profile.OverrideQuietHours;
 
     /// <summary>
     /// The first enabled profile, by <see cref="AlarmProfileConfiguration.DisplayOrder"/>, whose type has

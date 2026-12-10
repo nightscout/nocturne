@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("#lib/audio/alarm-sounds.js", () => ({
   playAlarmSound: mocks.play,
+  vibrateAlarm: vi.fn(),
   stopAlarmSound: mocks.stop,
   stopAlarmSoundUpTo: vi.fn(),
 }));

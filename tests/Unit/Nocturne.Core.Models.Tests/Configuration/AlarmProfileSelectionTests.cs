@@ -429,6 +429,48 @@ public class AlarmProfileSelectionTests
     }
 
     [Fact]
+    public void VibrationDoesNotNeedTheSound()
+    {
+        var config = WithUrgentProfile(_ => { });
+        config.SoundEnabled = false;
+
+        var alarm = Resolve(config);
+
+        alarm.Vibrate.Should().BeTrue();
+        alarm.PlaySound.Should().BeFalse();
+    }
+
+    [Fact]
+    public void VibrationDoesNotNeedTheProfileAudio()
+    {
+        var alarm = Resolve(WithUrgentProfile(p => p.Audio.Enabled = false));
+
+        alarm.Vibrate.Should().BeTrue();
+        alarm.PlaySound.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void QuietHoursMuteTheVibrationAndTheSoundTogether(bool quietHours, bool overrides, bool expected)
+    {
+        var alarm = Resolve(WithUrgentProfile(p => p.OverrideQuietHours = overrides), quietHours);
+
+        alarm.Vibrate.Should().Be(expected);
+        alarm.PlaySound.Should().Be(expected);
+    }
+
+    [Fact]
+    public void QuietHoursDoNotBringBackVibrationThatIsSwitchedOff()
+    {
+        var config = WithUrgentProfile(p => p.OverrideQuietHours = true);
+        config.VibrationEnabled = false;
+
+        Resolve(config, quietHours: true).Vibrate.Should().BeFalse();
+    }
+
+    [Fact]
     public void ResolveVibratesForAStoredProfileWithoutVibrationSettings()
     {
         Resolve(WithUrgentProfile(p => p.Vibration = null!)).Vibrate.Should().BeTrue();

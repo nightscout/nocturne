@@ -10,6 +10,7 @@
 import { browser } from "$app/env";
 import {
   playAlarmSound,
+  vibrateAlarm,
   stopAlarmSound,
   stopAlarmSoundUpTo,
 } from "#lib/audio/alarm-sounds.js";
@@ -207,6 +208,7 @@ export async function trigger(event: AlarmEvent) {
   };
   if (answer.playSound !== false)
     playProfileSound(answer.profile, urgency, answer);
+  else if (answer.vibrate) void vibrateWithoutSound(answer.profile, urgency);
   else stopAlarmSoundUpTo(urgency);
   startFlashing(answer.profile);
 }
@@ -229,6 +231,23 @@ function playProfileSound(
     ascendDurationSeconds: profile.audio?.ascendDurationSeconds,
     vibrate: served ? served.vibrate : profile.vibration?.enabled,
   });
+}
+
+/**
+ * Vibration is its own channel: the server's answer can ask for it with the
+ * sound off.
+ */
+async function vibrateWithoutSound(
+  profile: AlarmProfileConfiguration,
+  urgency: AlarmUrgency
+) {
+  try {
+    await vibrateAlarm(profile.audio?.soundId ?? FAILED_READ_SOUND_ID, {
+      urgency,
+    });
+  } catch (error) {
+    console.error("The alarm could not vibrate", error);
+  }
 }
 
 /**

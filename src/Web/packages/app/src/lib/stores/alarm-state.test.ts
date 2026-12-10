@@ -8,6 +8,7 @@ import {
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   play: vi.fn(),
+  vibrate: vi.fn(),
   stop: vi.fn(),
   stopUpTo: vi.fn(),
 }));
@@ -20,6 +21,7 @@ vi.mock("$app/env", () => ({
 }));
 vi.mock("#lib/audio/alarm-sounds.js", () => ({
   playAlarmSound: mocks.play,
+  vibrateAlarm: mocks.vibrate,
   stopAlarmSound: mocks.stop,
   stopAlarmSoundUpTo: mocks.stopUpTo,
 }));
@@ -97,6 +99,7 @@ describe("alarm-state", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.read.mockReset();
     mocks.play.mockReset();
+    mocks.vibrate.mockReset();
     mocks.stop.mockReset();
     mocks.stopUpTo.mockReset();
   });
@@ -675,6 +678,40 @@ describe("alarm-state", () => {
       expect(alarmState.getActiveAlarm()?.profile?.id).toBe("night-low");
       expect(alarmState.getIsFlashing()).toBe(true);
       expect(mocks.play).not.toHaveBeenCalled();
+    });
+
+    it("vibrates without the sound when the answer mutes the sound and asks to vibrate", async () => {
+      mocks.read.mockResolvedValue(answer({ playSound: false, vibrate: true }));
+
+      await alarmState.trigger(urgentEvent);
+
+      expect(mocks.vibrate).toHaveBeenCalledWith("my-sound", {
+        urgency: AlarmUrgency.Urgent,
+      });
+      expect(mocks.play).not.toHaveBeenCalled();
+      expect(mocks.stopUpTo).not.toHaveBeenCalled();
+    });
+
+    it("neither plays nor vibrates when the answer has neither", async () => {
+      mocks.read.mockResolvedValue(
+        answer({ playSound: false, vibrate: false })
+      );
+
+      await alarmState.trigger(urgentEvent);
+
+      expect(mocks.vibrate).not.toHaveBeenCalled();
+      expect(mocks.play).not.toHaveBeenCalled();
+      expect(mocks.stopUpTo).toHaveBeenCalledWith(AlarmUrgency.Urgent);
+    });
+
+    it("logs a vibration that fails and still shows the alarm", async () => {
+      mocks.vibrate.mockRejectedValue(new Error("no vibration"));
+      mocks.read.mockResolvedValue(answer({ playSound: false, vibrate: true }));
+
+      await alarmState.trigger(urgentEvent);
+
+      expect(console.error).toHaveBeenCalled();
+      expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
     });
 
     it("asks to stop a playing urgent sound only up to the muted warning's urgency", async () => {

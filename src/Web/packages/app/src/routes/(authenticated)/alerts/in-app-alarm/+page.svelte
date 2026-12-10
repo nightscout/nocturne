@@ -202,15 +202,20 @@
               saveConfig(config, { soundEnabled: on })}
           />
         </div>
-        <div class="flex items-center justify-between gap-3">
-          <Label for="alarm-vibration">Vibration</Label>
-          <Switch
-            id="alarm-vibration"
-            checked={config.vibrationEnabled ?? true}
-            disabled={!canWrite || saving}
-            onCheckedChange={(on: boolean) =>
-              saveConfig(config, { vibrationEnabled: on })}
-          />
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-3">
+            <Label for="alarm-vibration">Vibration</Label>
+            <Switch
+              id="alarm-vibration"
+              checked={config.vibrationEnabled ?? true}
+              disabled={!canWrite || saving}
+              onCheckedChange={(on: boolean) =>
+                saveConfig(config, { vibrationEnabled: on })}
+            />
+          </div>
+          <p class="text-xs text-muted-foreground">
+            Vibration works when the sound is off.
+          </p>
         </div>
         <div class="space-y-2">
           <Label for="alarm-volume">Global volume</Label>
@@ -230,7 +235,8 @@
           />
           <p class="text-xs text-muted-foreground">
             A number from {volumeMin} to {volumeMax}. Each profile plays at its
-            own volume multiplied by this number as a percentage.
+            own volume multiplied by this number as a percentage. 0 makes the
+            alarm silent, as Sound off does.
           </p>
         </div>
       </CardContent>
