@@ -115,7 +115,7 @@ public class IobCobSeriesTests
     {
         // Now is a minute after the last tick. A snapshot stamped three minutes after it is that
         // tick's device clock running ahead; for the tick five minutes earlier it is later data.
-        var device = DeviceReadings.Of([new ApsIobCobPoint(At(3), 2.5, 20, null)], null);
+        var device = DeviceReadings.Of([SeriesPoints.Aps(At(3), 2.5, 20)], null);
 
         var ticks = TwoTicks(device, nowMills: Now + Minute);
 
@@ -127,7 +127,7 @@ public class IobCobSeriesTests
     [Fact]
     public void APastTick_TakesNoSnapshotStampedAfterIt()
     {
-        var device = DeviceReadings.Of([new ApsIobCobPoint(At(3), 2.5, 20, null)], null);
+        var device = DeviceReadings.Of([SeriesPoints.Aps(At(3), 2.5, 20)], null);
 
         var ticks = TwoTicks(device, nowMills: Now + 60 * Minute);
 
@@ -137,13 +137,30 @@ public class IobCobSeriesTests
     [Fact]
     public void ATick_TakesIobFromThePumpAndCobFromTheAps_WhenTheApsReportsNoIob()
     {
-        var device = DeviceReadings.Of([new ApsIobCobPoint(At(-2), null, 15, null)], [new PumpIobPoint(At(-1), 0.9, null)]);
+        var device = DeviceReadings.Of([SeriesPoints.Aps(At(-2), null, 15)], [SeriesPoints.Pump(At(-1), 0.9)]);
 
         var tick = TwoTicks(device, nowMills: Now + 60 * Minute)[1];
 
         Assert.Equal((0.9, IobCobSource.Device), (tick.Iob, tick.IobSource));
         Assert.Equal((15.0, IobCobSource.Device), (tick.Cob, tick.CobSource));
         Assert.Null(tick.BolusIob);
+    }
+
+    [Fact]
+    public void ATick_TakesTheDeviceIobWithTheLatestIobTime_NotTheLatestStatus()
+    {
+        ApsSnapshot Status(long statusMinutes, long iobMinutes, double iob) => new()
+        {
+            Timestamp = At(statusMinutes),
+            AidAlgorithm = AidAlgorithm.Loop,
+            Iob = iob,
+            LoopJson = $$$"""{"iob":{"timestamp":"{{{At(iobMinutes):O}}}"}}""",
+        };
+        var device = DeviceReadings.Of([.. new[] { Status(-1, -8, 1.1), Status(-5, -5, 2.2) }.Select(ApsStoredColumns.IobCobPoint)], null);
+
+        var tick = TwoTicks(device, nowMills: Now + 60 * Minute)[1];
+
+        Assert.Equal((2.2, IobCobSource.Device), (tick.Iob, tick.IobSource));
     }
 
     [Fact]
@@ -360,7 +377,7 @@ public class IobCobSeriesTests
     [Fact]
     public void NoDia_ADeviceTick_KeepsTheDevicesIob()
     {
-        var device = DeviceReadings.Of([new ApsIobCobPoint(At(-1), 2.5, 20, null)], null);
+        var device = DeviceReadings.Of([SeriesPoints.Aps(At(-1), 2.5, 20)], null);
 
         var tick = IobCobSeries.Build(
             Calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, [BolusAt(Now - 60 * Minute)], [], [],

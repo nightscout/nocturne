@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { formatLocale } from "#lib/utils/formatting.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Item } from "#lib/components/ui/item/index.js";
@@ -7,23 +6,33 @@
   import Download from "@lucide/svelte/icons/download";
   import CheckCircle from "@lucide/svelte/icons/circle-check-big";
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
-  import { EmptyState } from "#lib/components/shared/index.js";
-  import type { SyncResult } from "@nocturne/api-client";
+  import {
+    EmptyState,
+    SkippedRecordsNote,
+  } from "#lib/components/shared/index.js";
+  import { SyncPhase, type SyncResult } from "@nocturne/api-client";
   import type { SyncProgressEvent } from "#lib/websocket/types.js";
   import { formatSyncMessage } from "#lib/utils/sync-messages.svelte.js";
-  import { tick } from "svelte";
+  import { untrack } from "svelte";
   import { plural } from "#lib/utils/plural.js";
-
-  interface LogEntry {
-    time: string;
-    message: string;
-  }
 
   interface Props {
     open: boolean;
     isManualSyncing: boolean;
     manualSyncResults: Record<string, SyncResult> | null;
-    syncProgress: SyncProgressEvent | null;
+    /**
+     * The connectors the person started: one for a single sync, each enabled
+     * one for sync all.
+     */
+    connectorIds: string[];
+    /** Live progress by connector id. Only the ids in `connectorIds` are shown. */
+    syncProgressByConnector: Record<string, SyncProgressEvent>;
+    /**
+     * The progress map as it was when the run started. A new object marks a new
+     * run; an event still the same object as its entry here is from an earlier
+     * run and is not shown.
+     */
+    progressAtStart?: Record<string, SyncProgressEvent>;
     /** Connector names by id, for the results. An id with no name shows as the id. */
     connectorNames?: Record<string, string | undefined>;
   }
@@ -32,31 +41,29 @@
     open = $bindable(false),
     isManualSyncing = false,
     manualSyncResults = null,
-    syncProgress = null,
+    connectorIds = [],
+    syncProgressByConnector = {},
+    progressAtStart = {},
     connectorNames = {},
   }: Props = $props();
 
-  let logEntries = $state<LogEntry[]>([]);
-  let logContainer: HTMLDivElement | undefined = $state();
+  let latestByConnector = $state.raw<Record<string, SyncProgressEvent>>({});
+  let currentRun: Record<string, SyncProgressEvent> | undefined;
 
   $effect(() => {
-    if (syncProgress?.messageType) {
-      const entry: LogEntry = {
-        time: new Date().toLocaleTimeString(formatLocale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-        message: formatSyncMessage(syncProgress.messageType, syncProgress.messageParams),
-      };
-      logEntries = [...logEntries, entry];
-      tick().then(() => {
-        logContainer?.scrollTo({ top: logContainer.scrollHeight, behavior: "smooth" });
-      });
-    }
-  });
-
-  // Clear log when dialog closes
-  $effect(() => {
-    if (!open) {
-      logEntries = [];
-    }
+    const atStart = progressAtStart;
+    const events = connectorIds.flatMap((id) => {
+      const event = syncProgressByConnector[id];
+      return event?.messageType && event !== atStart[id]
+        ? [[id, event] as const]
+        : [];
+    });
+    untrack(() => {
+      const base = currentRun === atStart ? latestByConnector : {};
+      currentRun = atStart;
+      if (events.length === 0 && base === latestByConnector) return;
+      latestByConnector = { ...base, ...Object.fromEntries(events) };
+    });
   });
 
   const connectorResults = $derived(Object.entries(manualSyncResults ?? {}));
@@ -76,6 +83,21 @@
   });
 </script>
 
+<!--
+  A failed sync is usually a partial one, so this total is the only thing that says how much of the
+  run still landed.
+-->
+{#snippet syncedTotal(items: SyncResult["itemsSynced"])}
+  {#if items}
+    <p class="text-xs text-muted-foreground">
+      {plural(
+        Object.values(items).reduce<number>((a, b) => a + (b ?? 0), 0),
+        ["# item synced", "# items synced"]
+      )}
+    </p>
+  {/if}
+{/snippet}
+
 <Dialog.Root bind:open>
   <Dialog.Content class="max-w-2xl max-h-[80vh] overflow-y-auto">
     <Dialog.Header>
@@ -88,34 +110,34 @@
         {/if}
       </Dialog.Title>
       <Dialog.Description>
-        Re-sync data from all enabled connectors for the configured lookback
-        period
+        Progress and results of the connectors you started
       </Dialog.Description>
     </Dialog.Header>
 
     <div class="space-y-4 py-4">
       {#if isManualSyncing}
-        <div class="space-y-3">
-          <div class="flex items-center gap-2">
-            <Loader2 class="h-4 w-4 animate-spin text-primary" />
-            <p class="text-sm text-muted-foreground">
-              {syncProgress?.connectorName ?? "Connector"} is syncing...
-            </p>
-          </div>
-          {#if logEntries.length > 0}
-            <div
-              bind:this={logContainer}
-              class="max-h-48 overflow-y-auto rounded-md border bg-muted/30 p-3 font-mono text-xs space-y-1"
-            >
-              {#each logEntries as entry, i (i)}
-                <div class="flex gap-2">
-                  <span class="text-muted-foreground shrink-0">{entry.time}</span>
-                  <span>{entry.message}</span>
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </div>
+        <ul class="space-y-2" aria-label="Sync progress">
+          {#each connectorIds as id (id)}
+            {@const event = latestByConnector[id]}
+            <li class="flex items-center gap-3 text-sm">
+              {#if event?.phase === SyncPhase.Completed}
+                <CheckCircle class="h-4 w-4 shrink-0 text-success" />
+              {:else if event?.phase === SyncPhase.Failed}
+                <AlertCircle class="h-4 w-4 shrink-0 text-destructive" />
+              {:else if event}
+                <Loader2 class="h-4 w-4 shrink-0 animate-spin text-primary" />
+              {:else}
+                <Loader2 class="h-4 w-4 shrink-0 text-muted-foreground" />
+              {/if}
+              <span class="font-medium">{connectorNames[id] ?? id}</span>
+              <span class="text-muted-foreground">
+                {event?.messageType
+                  ? formatSyncMessage(event.messageType, event.messageParams)
+                  : "Waiting..."}
+              </span>
+            </li>
+          {/each}
+        </ul>
       {:else if manualSyncResults}
         {@const counts = `${successfulConnectors} of ${plural(totalConnectors, ["# connector", "# connectors"])} synced`}
         {#if outcome === "all-succeeded"}
@@ -180,6 +202,12 @@
                           {result.message}
                         </p>
                       {/if}
+                      {@render syncedTotal(result.itemsSynced)}
+                      <SkippedRecordsNote
+                        deleted={result.itemsSkipped}
+                        refused={result.itemsRefused}
+                        class="text-xs text-muted-foreground"
+                      />
                     </div>
                   </div>
                   <div class="text-right text-xs text-muted-foreground">

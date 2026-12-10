@@ -146,6 +146,18 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
     }
 
     [Fact]
+    public async Task AProfileSwitchWhoseDurationWasUploadedKeepsThatDurationOverItsMilliseconds()
+    {
+        var uploaded = TemporarySwitch();
+        uploaded.DurationOnWire = 45;
+        uploaded.DurationInMilliseconds = 3_600_000;
+
+        await _decomposer.DecomposeOneAsync(uploaded, WriteOrigin.Live);
+
+        ProfileActivationMapper.ToDomainModel(await StoredAsync("ps-1")).RequestedDurationMs.Should().Be(2_700_000);
+    }
+
+    [Fact]
     public async Task AProfileSwitchWritesNoProfileSnapshotRows()
     {
         await _decomposer.DecomposeOneAsync(TemporarySwitch(), WriteOrigin.Live);

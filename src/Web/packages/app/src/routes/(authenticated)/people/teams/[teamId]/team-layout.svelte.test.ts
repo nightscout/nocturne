@@ -31,7 +31,10 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
   createGroup: vi.fn(),
 }));
 
-vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto: vi.fn(),
+}));
 
 import TeamLayoutHarness from "./TeamLayoutHarness.test.svelte";
 

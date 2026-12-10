@@ -3,7 +3,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const packages = (path: string) =>
-  fileURLToPath(new URL(`../../../${path}`, import.meta.url));
+  fileURLToPath(
+    new URL(`../../node_modules/@nocturne/${path}`, import.meta.url)
+  );
 
 type Declarations = Map<string, Map<string, string>>;
 

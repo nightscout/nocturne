@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Treatments;
@@ -10,10 +11,7 @@ namespace Nocturne.Core.Contracts.Treatments;
 /// </summary>
 public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
 {
-    /// <summary>
-    /// The ids among <paramref name="legacyIds"/> a re-upload would find stored, from any source, and of
-    /// those the ones held only by a record the user deleted.
-    /// </summary>
+    /// <inheritdoc cref="IFingerprintedLegacyKeys.GetHeldLegacyIdsAsync"/>
     Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
     /// <summary>
@@ -72,10 +70,7 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task<IReadOnlyDictionary<string, IReadOnlyList<StoredFingerprint>>> GetFingerprintsFromSourceAsync(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
-    /// <summary>
-    /// Stamps <paramref name="source"/>'s rows under each legacy id of <paramref name="fingerprints"/>
-    /// that carry no fingerprint yet, in one transaction.
-    /// </summary>
+    /// <inheritdoc cref="IFingerprintedLegacyKeys.StampUnfingerprintedAsync"/>
     Task StampUnfingerprintedAsync(
         string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct = default);
 }

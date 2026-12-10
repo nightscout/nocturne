@@ -155,6 +155,8 @@ public class Ar2Tests
             Mock.Of<IDeviceAgeService>(),
             Mock.Of<ITherapySettingsResolver>(),
             Mock.Of<ICarbRatioResolver>(),
+            Mock.Of<ISensitivityResolver>(),
+            Mock.Of<ICobCalculator>(),
             Mock.Of<IBasalRateResolver>(),
             new BolusWizardPreviewReader(Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<ITargetRangeResolver>(), new BolusWizardService()),
             new OpenApsService(),

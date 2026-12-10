@@ -225,6 +225,52 @@ public class TherapySettingsResolverTests : IDisposable
     }
 
     [Fact]
+    public void SnapshotDia_IsUnset_WhenTheActivationWasUploadedWithoutOne()
+    {
+        TherapySettingsResolver.SnapshotDia(new ProfileActivationSnapshot { Dia = null, Insulin = null })
+            .Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void SnapshotDia_IsUnset_WhenTheActivationsDiaIsNotPositive(double dia)
+    {
+        TherapySettingsResolver.SnapshotDia(new ProfileActivationSnapshot { Dia = dia }).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetActionTime_AnActivationWithoutADia_FallsThroughToThePrimaryInsulin()
+    {
+        _activeProfileResolver
+            .Setup(r => r.GetActiveSchedulesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileActivationSnapshot
+            {
+                Dia = null,
+                CarbRatio = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = 9 }],
+            });
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(new[] { MakeSettings(dia: 6.0) });
+        _insulinRepo.Setup(r => r.GetPrimaryBolusInsulinAsync(default))
+            .ReturnsAsync(new PatientInsulin { Name = "Fiasp", Dia = 4.5, IsPrimary = true });
+
+        (await _sut.GetActionTimeAsync(NoonMills))
+            .Should().Be(new InsulinActionTime(InsulinActionTimeSource.PrimaryInsulin, 4.5, "Fiasp"));
+    }
+
+    [Fact]
+    public async Task GetDIA_AnActivationsOwnDia_WinsOverThePrimaryInsulin()
+    {
+        _activeProfileResolver
+            .Setup(r => r.GetActiveSchedulesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileActivationSnapshot { Dia = 3.5 });
+        _insulinRepo.Setup(r => r.GetPrimaryBolusInsulinAsync(default))
+            .ReturnsAsync(new PatientInsulin { Dia = 4.5, IsPrimary = true });
+
+        (await _sut.GetDIAAsync(NoonMills)).Should().Be(3.5);
+    }
+
+    [Fact]
     public async Task GetDIA_ReturnsPrimaryInsulinDia_WhenNoSettingsExist()
     {
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))

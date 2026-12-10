@@ -250,6 +250,8 @@ public class CountController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
+        // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 counts entries when the storage is unknown. A storage
+        // that holds nothing to count is a mistake in the request, so it is refused with 400.
         if (!CountableStorage.Contains(storage, StringComparer.OrdinalIgnoreCase))
         {
             _logger.LogWarning("Invalid storage type requested: {Storage}", storage);

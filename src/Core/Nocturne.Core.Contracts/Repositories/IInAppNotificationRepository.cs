@@ -30,9 +30,10 @@ public interface IInAppNotificationRepository
     /// <summary>
     /// Stores <paramref name="notification"/> as <see cref="CreateAsync"/> does unless its user already
     /// has an active notification of its type and source id, deciding under a lock on that key so two
-    /// concurrent callers create one.
+    /// concurrent callers create one. A notice that names a person (<see cref="NotificationSubjectNaming"/>)
+    /// holds that person's row against their deletion first, and is not filed once they are gone.
     /// </summary>
-    /// <returns>The created notification, or null when one already stood.</returns>
+    /// <returns>The created notification, or null when one already stood or a person it names is gone.</returns>
     Task<InAppNotification?> CreateUnlessActiveAsync(
         InAppNotification notification,
         CancellationToken cancellationToken = default);
@@ -42,6 +43,7 @@ public interface IInAppNotificationRepository
     /// or not, and stores <paramref name="notifications"/> as they are, ids and timestamps kept, in one
     /// transaction. An unaudited hard delete, for the sample-data seeder's idempotent re-seed only.
     /// </summary>
+    /// <exception cref="ArgumentException">A notification's type names a person (<see cref="NotificationSubjectNaming"/>), which only <see cref="CreateUnlessActiveAsync"/> files.</exception>
     Task ReplaceBySourceAsync(
         string userId,
         string source,

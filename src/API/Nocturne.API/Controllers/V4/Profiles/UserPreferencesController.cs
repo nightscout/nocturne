@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
@@ -22,11 +23,27 @@ public class UserPreferencesController : ControllerBase
     private readonly ISubjectRepository _subjects;
     private readonly ILogger<UserPreferencesController> _logger;
 
-    // Supported language codes - must match supportedLocales.json
-    private static readonly HashSet<string> SupportedLanguages = new(StringComparer.OrdinalIgnoreCase)
+    private const string SupportedLocalesResource = "Nocturne.API.supportedLocales.json";
+
+    /// <summary>
+    /// The language codes the web app offers, read once from the same file it reads. A missing or
+    /// unreadable file throws, since an empty set would refuse every language.
+    /// </summary>
+    internal static readonly HashSet<string> SupportedLanguages = ParseSupportedLanguages(
+        typeof(UserPreferencesController).Assembly.GetManifestResourceStream(SupportedLocalesResource));
+
+    internal static HashSet<string> ParseSupportedLanguages(Stream? stream)
     {
-        "en", "es", "fr", "de", "it", "pt", "nl", "ru", "zh", "ja", "ko", "cs"
-    };
+        if (stream is null)
+            throw new InvalidOperationException($"Embedded resource {SupportedLocalesResource} is missing.");
+
+        using var _ = stream;
+        var codes = JsonSerializer.Deserialize<string[]>(stream);
+        if (codes is not { Length: > 0 })
+            throw new InvalidOperationException($"Embedded resource {SupportedLocalesResource} lists no languages.");
+
+        return new HashSet<string>(codes, StringComparer.OrdinalIgnoreCase);
+    }
 
     public UserPreferencesController(
         ISubjectRepository subjects,

@@ -81,16 +81,10 @@ public class UISettingsControllerDemoModeTests
     }
 
     [Fact]
-    public async Task GetAlarmConfiguration_inDemoMode_servesTheSampleProfiles()
+    public async Task GetAlarmConfiguration_inDemoMode_servesTheConfigurationTheDemoServiceServes()
     {
-        var controller = NewController(demoMode: true);
-
-        var config = OkValue<UserAlarmConfiguration>(
-            (await controller.GetAlarmConfiguration()).Result
-        );
-
-        config.Profiles.Should().NotBeEmpty();
-        config.Profiles.Select(p => p.AlarmType).Should().Contain(AlarmTriggerType.UrgentLow);
+        OkValue<UserAlarmConfiguration>((await NewController(demoMode: true).GetAlarmConfiguration()).Result)
+            .Should().BeEquivalentTo(DemoAlarmConfiguration.Create());
     }
 
     [Fact]

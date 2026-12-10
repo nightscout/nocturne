@@ -151,6 +151,7 @@ public sealed record ChartDataContext
     public List<ChartStateSpanDto> OverrideSpans { get; init; } = [];
     public List<ChartTemporaryTargetDto> TemporaryTargetSpans { get; init; } = [];
     public List<ChartStateSpanDto> ActivitySpans { get; init; } = [];
+    public List<ChartStateSpanDto> DataExclusionSpans { get; init; } = [];
     public List<ChartStateSpanDto> TempBasalSpans { get; init; } = [];
     public List<BasalDeliverySpanDto> BasalDeliverySpans { get; init; } = [];
 

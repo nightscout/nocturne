@@ -105,15 +105,12 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
     }
 
     /// <summary>
-    /// The entries of <paramref name="entries"/> to write. One nothing holds is written, unless it is
-    /// <c>isValid: false</c>, or a write-back copy returning under the
-    /// <see cref="ProcessableDocumentBase.UpstreamIdentifier"/> of a held record or under the 24-hex
-    /// prefix a held uuid legacy id is written back as
-    /// (<see cref="ILegacyKeyedRepository{TRecord}.ResolveUuidLegacyIdsAsync"/>). One
-    /// <paramref name="source"/> holds is written when it is <c>isValid: false</c>, or when its
-    /// fingerprint differs from the one its rows carry, so an edit made in Nocturne survives until the
-    /// source changes the entry. Rows that carry none take the entry as it stands: they are stamped
-    /// here, not written. An entry only another source holds, or one the user deleted, is not written.
+    /// The entries of <paramref name="entries"/> to write, by <see cref="ConnectorPublisherBase.SelectByFingerprintAsync{TRecord}"/>.
+    /// One nothing holds is written, unless it is <c>isValid: false</c>, or a write-back copy returning
+    /// under the <see cref="ProcessableDocumentBase.UpstreamIdentifier"/> of a held record or under the
+    /// 24-hex prefix a held uuid legacy id is written back as
+    /// (<see cref="ILegacyKeyedRepository{TRecord}.ResolveUuidLegacyIdsAsync"/>). One <paramref name="source"/>
+    /// holds is written when it is <c>isValid: false</c>, whatever its fingerprint.
     /// </summary>
     private async Task<List<Entry>> SelectForRepublishAsync(
         List<Entry> entries, string source, CancellationToken cancellationToken)
@@ -121,8 +118,6 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
         if (entries.Count == 0)
             return [];
 
-        var keys = entries.SelectMany(e => new[] { e.Id!, e.UpstreamIdentifier })
-            .OfType<string>().Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal);
         string[] ids = [.. entries.Select(e => e.Id!)];
         List<WireLegacyId> uuids =
         [
@@ -130,40 +125,18 @@ internal sealed class GlucosePublisher : ConnectorPublisherBase, IGlucosePublish
             .. await _meterGlucoseRepository.ResolveUuidLegacyIdsAsync(ids, cancellationToken),
             .. await _calibrationRepository.ResolveUuidLegacyIdsAsync(ids, cancellationToken),
         ];
-        keys.UnionWith(uuids.Select(u => u.LegacyId));
-        var (held, deletedByUser) = await _entryKeys.GetHeldLegacyIdsAsync(keys, cancellationToken);
-        var writtenBack = uuids.Where(u => held.Contains(u.LegacyId)).Select(u => u.WireId).ToHashSet(StringComparer.Ordinal);
-        var stamped = await _entryKeys.GetFingerprintsFromSourceAsync(
-            source, [.. entries.Select(e => e.Id!).Where(held.Contains)], cancellationToken);
+        var writtenBackAs = uuids.ToLookup(u => u.WireId, u => u.LegacyId, StringComparer.Ordinal);
 
-        var selected = new List<Entry>();
-        var baselines = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var entry in entries)
-        {
-            var id = entry.Id!;
-            if (!held.Contains(id))
+        return await SelectByFingerprintAsync(
+            _entryKeys, source, entries, uuids.Select(u => u.LegacyId), UpstreamFingerprint,
+            (entry, held) =>
             {
-                var echo = writtenBack.Contains(id)
+                var echo = writtenBackAs[entry.Id!].Any(held.Contains)
                            || (entry.UpstreamIdentifier is { Length: > 0 } identifier && held.Contains(identifier));
-                if (!echo && entry.IsValid != false)
-                    selected.Add(entry);
-                continue;
-            }
-
-            if (deletedByUser.Contains(id) || !stamped.TryGetValue(id, out var prior))
-                continue;
-
-            var fingerprint = UpstreamFingerprint(entry);
-            if (entry.IsValid == false)
-                selected.Add(entry);
-            else if (prior.All(f => f is null))
-                baselines[id] = fingerprint;
-            else if (!prior.All(f => f == fingerprint))
-                selected.Add(entry);
-        }
-
-        await _entryKeys.StampUnfingerprintedAsync(source, baselines, cancellationToken);
-        return selected;
+                return !echo && entry.IsValid != false;
+            },
+            entry => entry.IsValid == false,
+            cancellationToken);
     }
 
     /// <summary>The <see cref="DecomposerBase.Fingerprint"/> of an upstream entry, <c>isValid</c> included.</summary>

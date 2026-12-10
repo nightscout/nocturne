@@ -16,17 +16,17 @@ vi.mock("wuchale/load-utils/server", () => ({
     return fn();
   },
 }));
-vi.mock("../../../locales/main.loader.server.svelte.js", () => ({
+vi.mock("@nocturne/translations/main.loader.server.svelte.js", () => ({
   key: "main",
   loadCount: 0,
   loadCatalog: () => ({}),
 }));
-vi.mock("../../../locales/js.loader.server.js", () => ({
+vi.mock("@nocturne/translations/js.loader.server.js", () => ({
   key: "js",
   loadCount: 0,
   loadCatalog: () => ({}),
 }));
-vi.mock("../../../locales/data.js", () => ({ locales: ["en"] }));
+vi.mock("@nocturne/translations/data.js", () => ({ locales: ["en"] }));
 vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
   LANGUAGE_COOKIE_NAME: "nocturne-language",
   resolveLanguage: (...candidates: (string | null | undefined)[]) => candidates.find(Boolean) ?? "en",

@@ -7,14 +7,37 @@ use serde_json::{Map, Value};
 
 use crate::model::{ParseError, Reason};
 
+/// The shortest repeat interval.
+pub const MIN_INTERVAL_MINUTES: u32 = 1;
+
 /// The longest repeat interval, a day.
 pub const MAX_INTERVAL_MINUTES: u32 = 1440;
+
+/// The fewest interval repeats a step can wait for.
+pub const MIN_STEP_AFTER: u32 = 1;
+
+/// The lowest escalation level.
+pub const MIN_LEVEL: u8 = 1;
 
 /// The highest escalation level.
 pub const MAX_LEVEL: u8 = 9;
 
 /// The most escalation steps a rule declares.
 pub const MAX_STEPS: usize = 9;
+
+/// The limits a `renotify` is held to, in the wire shape a host serves to an
+/// editor.
+#[must_use]
+pub fn limits_json() -> Value {
+    serde_json::json!({
+        "min_interval_minutes": MIN_INTERVAL_MINUTES,
+        "max_interval_minutes": MAX_INTERVAL_MINUTES,
+        "max_steps": MAX_STEPS,
+        "min_step_after": MIN_STEP_AFTER,
+        "min_level": MIN_LEVEL,
+        "max_level": MAX_LEVEL,
+    })
+}
 
 /// The path every problem with a `renotify` is reported at.
 pub const RENOTIFY_ROOT: &str = "renotify";
@@ -69,7 +92,10 @@ impl Renotify {
                     ));
                     None
                 }
-                Some(n) if (1..=i64::from(MAX_INTERVAL_MINUTES)).contains(&n) => {
+                Some(n)
+                    if (i64::from(MIN_INTERVAL_MINUTES)..=i64::from(MAX_INTERVAL_MINUTES))
+                        .contains(&n) =>
+                {
                     u32::try_from(n).ok()
                 }
                 Some(_) => {
@@ -177,10 +203,24 @@ fn read_steps(list: &[Value], issues: &mut Vec<ParseError>) -> Vec<EscalationSte
         if o.keys().any(|k| k != AFTER && k != LEVEL) {
             issues.push(ParseError::new(path.clone(), Reason::UnknownField));
         }
-        let after = bounded(o, AFTER, 1, i64::from(u32::MAX), &path, issues)
-            .and_then(|n| u32::try_from(n).ok());
-        let level = bounded(o, LEVEL, 1, i64::from(MAX_LEVEL), &path, issues)
-            .and_then(|n| u8::try_from(n).ok());
+        let after = bounded(
+            o,
+            AFTER,
+            i64::from(MIN_STEP_AFTER),
+            i64::from(u32::MAX),
+            &path,
+            issues,
+        )
+        .and_then(|n| u32::try_from(n).ok());
+        let level = bounded(
+            o,
+            LEVEL,
+            i64::from(MIN_LEVEL),
+            i64::from(MAX_LEVEL),
+            &path,
+            issues,
+        )
+        .and_then(|n| u8::try_from(n).ok());
         let (Some(after), Some(level)) = (after, level) else {
             continue;
         };
@@ -269,6 +309,37 @@ mod tests {
             codes(&json!({ "steps": [] })),
             [("renotify".into(), "field_missing", Some("interval_minutes"))]
         );
+    }
+
+    #[test]
+    fn the_served_limits_are_the_ones_validation_enforces() {
+        let limits = limits_json();
+        let n = |k: &str| limits[k].as_i64().unwrap();
+        let interval = |m: i64| codes(&json!({ "interval_minutes": m }));
+        assert!(interval(n("min_interval_minutes")).is_empty());
+        assert!(interval(n("max_interval_minutes")).is_empty());
+        assert!(!interval(n("min_interval_minutes") - 1).is_empty());
+        assert!(!interval(n("max_interval_minutes") + 1).is_empty());
+        let level = |l: i64| {
+            codes(&json!({ "interval_minutes": 5, "steps": [{ "after": 1, "level": l }] }))
+        };
+        assert!(level(n("min_level")).is_empty());
+        assert!(level(n("max_level")).is_empty());
+        assert!(!level(n("min_level") - 1).is_empty());
+        assert!(!level(n("max_level") + 1).is_empty());
+        let steps = |count: i64| {
+            let list: Vec<Value> = (1..=count)
+                .map(|i| json!({ "after": i, "level": i.min(i64::from(MAX_LEVEL)) }))
+                .collect();
+            codes(&json!({ "interval_minutes": 5, "steps": list }))
+        };
+        let after = |a: i64| {
+            codes(&json!({ "interval_minutes": 5, "steps": [{ "after": a, "level": 1 }] }))
+        };
+        assert!(after(n("min_step_after")).is_empty());
+        assert!(!after(n("min_step_after") - 1).is_empty());
+        assert!(steps(n("max_steps")).iter().all(|c| c.1 != "too_many"));
+        assert_eq!(steps(n("max_steps") + 1)[0].1, "too_many");
     }
 
     #[test]

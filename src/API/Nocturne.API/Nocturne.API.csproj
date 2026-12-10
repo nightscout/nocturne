@@ -49,6 +49,7 @@
     <!-- The shared framework supplies this to the API, hence NU1510; the reference is for projects
          that reference the API without the framework and would restore Fido2's vulnerable 9.0.0. -->
     <PackageReference Include="System.Formats.Cbor" NoWarn="NU1510" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" NoWarn="NU1510" />
     <PackageReference Include="dotAPNS" />
     <PackageReference Include="Fido2.AspNet" />
     <PackageReference Include="FluentValidation.AspNetCore" />
@@ -78,6 +79,8 @@
     <EmbeddedResource Include="..\..\Web\packages\ui\src\theme.css" LogicalName="Nocturne.API.ScalarTheme.theme.css" />
     <EmbeddedResource Include="..\..\Web\packages\ui\src\styles\nocturne-theme.css" LogicalName="Nocturne.API.ScalarTheme.nocturne-theme.css" />
     <EmbeddedResource Include="..\..\Web\packages\charts\src\themes\nocturne.css" LogicalName="Nocturne.API.ScalarTheme.charts-theme.css" />
+    <!-- The language codes the web app offers; see UserPreferencesController. -->
+    <EmbeddedResource Include="..\..\Web\packages\locales\supportedLocales.json" LogicalName="Nocturne.API.supportedLocales.json" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Aspire\Nocturne.Aspire.ServiceDefaults\Nocturne.Aspire.ServiceDefaults.csproj" />

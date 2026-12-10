@@ -14,12 +14,11 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// </summary>
 internal static class DuplicateMatching
 {
-
-    internal static readonly TimeSpan MatchingWindow = TimeSpan.FromSeconds(30);
-    internal static readonly long MatchingWindowMillis = (long)MatchingWindow.TotalMilliseconds;
+    /// <summary><see cref="DuplicateMatchingWindow.Width"/> in milliseconds.</summary>
+    internal static readonly long MatchingWindowMillis = (long)DuplicateMatchingWindow.Width.TotalMilliseconds;
 
     /// <summary>
-    /// Second-chance window used only when <see cref="MatchingWindow"/> found no match. Two
+    /// Second-chance window used only when <see cref="MatchingWindowMillis"/> found no match. Two
     /// connectors reporting the same pump can disagree by minutes when one carries the raw pump
     /// clock and the other a corrected one, and that offset drifts without bound. The wide path
     /// buys the extra reach by dropping the tight path's value tolerances for exact equality and

@@ -38,6 +38,7 @@ function chartData(
     overrideSpans: [],
     temporaryTargetSpans: [],
     activitySpans: [],
+    dataExclusionSpans: [],
     tempBasalSpans: [],
     basalDeliverySpans: [],
     lastPumpSyncMills: null,

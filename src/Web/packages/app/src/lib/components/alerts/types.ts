@@ -14,6 +14,15 @@ import {
 	AlertLimitFact,
 	AlertWindowExtreme,
 } from "@nocturne/api-client";
+import {
+  renotifyAfterOrderSentence,
+  renotifyAfterSentence,
+  renotifyIntervalSentence,
+  renotifyLevelOrderSentence,
+  renotifyLevelSentence,
+  renotifyNoFirstChannelSentence,
+  renotifyStepsSentence,
+} from "./renotifyText.svelte";
 import type {
 	AlertRenotify,
 	AlertRuleResponse,
@@ -1046,33 +1055,77 @@ export function highestLevel(renotify: AlertRenotify | null): number {
 	return Math.max(0, ...(renotify?.steps ?? []).map((s) => s.level ?? 0));
 }
 
+/** Whether `n` is a whole number within the bounds that are known. */
+export function wholeWithin(
+  n: number | undefined,
+  min: number | undefined,
+  max: number | undefined
+): boolean {
+  return (
+    n !== undefined &&
+    Number.isInteger(n) &&
+    (min === undefined || n >= min) &&
+    (max === undefined || n <= max)
+  );
+}
+
 /**
- * Why the rule's repeat settings cannot be saved, or `null` when they can: the limits the engine
- * holds a repeat to (docs/alerts/engine-semantics.md §6.5.7), and a channel for the first alert.
+ * Why the rule's repeat settings cannot be saved, or `null` when they can: the
+ * limits the engine holds a repeat to (docs/alerts/engine-semantics.md §6.5.7)
+ * as the options serve them, and a channel for the first alert. Until the
+ * options load, only the server's answer bounds a repeat.
  */
-export function renotifyIssue(state: RuleEditorState): string | null {
-	const renotify = state.renotify;
-	if (renotify === null) return null;
-	const whole = (n: number | undefined, min: number, max: number) =>
-		n !== undefined && Number.isInteger(n) && n >= min && n <= max;
-	if (!whole(renotify.intervalMinutes, 1, 1440))
-		return "The minutes between alerts must be a whole number from 1 to 1440.";
-	const steps = renotify.steps ?? [];
-	if (steps.length > 9) return "An alert can have 9 repeat steps at most.";
-	let after = 0;
-	let level = 0;
-	for (const step of steps) {
-		if (!whole(step.after, after + 1, Number.MAX_SAFE_INTEGER))
-			return "Each repeat step must start after more repeats than the step before it.";
-		if (!whole(step.level, level + 1, 9))
-			return "Each repeat step must use a higher level than the step before it.";
-		after = step.after!;
-		level = step.level!;
-	}
-	const highest = highestLevel(renotify);
-	if (state.channels.length > 0 && !state.channels.some((c) => (c.fromLevel ?? 0) === 0 || (c.fromLevel ?? 0) > highest))
-		return "The first alert goes to no channel. Set one channel to level 0.";
-	return null;
+export function renotifyIssue(
+  state: RuleEditorState,
+  options: AlertRuleSettingOptionsResponse | undefined
+): string | null {
+  const renotify = state.renotify;
+  if (renotify === null) return null;
+  if (
+    !wholeWithin(
+      renotify.intervalMinutes,
+      options?.minRenotifyIntervalMinutes,
+      options?.maxRenotifyIntervalMinutes
+    )
+  )
+    return renotifyIntervalSentence(
+      options,
+      Number.isInteger(renotify.intervalMinutes) ? "out_of_range" : "not_whole"
+    );
+  const steps = renotify.steps ?? [];
+  const maxSteps = options?.maxRenotifySteps;
+  if (maxSteps !== undefined && steps.length > maxSteps)
+    return renotifyStepsSentence(options);
+  let afterFloor = options?.minRenotifyStepAfter;
+  let levelFloor = options?.minRenotifyLevel;
+  for (const [i, step] of steps.entries()) {
+    if (!Number.isInteger(step.after))
+      return renotifyAfterSentence(options, "not_whole");
+    if (!wholeWithin(step.after, afterFloor, undefined))
+      return i === 0
+        ? renotifyAfterSentence(options, "out_of_range")
+        : renotifyAfterOrderSentence();
+    if (!Number.isInteger(step.level))
+      return renotifyLevelSentence(options, "not_whole");
+    const maxLevel = options?.maxRenotifyLevel;
+    if (maxLevel !== undefined && step.level! > maxLevel)
+      return renotifyLevelSentence(options, "out_of_range");
+    if (!wholeWithin(step.level, levelFloor, undefined))
+      return i === 0
+        ? renotifyLevelSentence(options, "out_of_range")
+        : renotifyLevelOrderSentence();
+    afterFloor = step.after! + 1;
+    levelFloor = step.level! + 1;
+  }
+  const highest = highestLevel(renotify);
+  if (
+    state.channels.length > 0 &&
+    !state.channels.some(
+      (c) => (c.fromLevel ?? 0) === 0 || (c.fromLevel ?? 0) > highest
+    )
+  )
+    return renotifyNoFirstChannelSentence();
+  return null;
 }
 
 /** Brings the repeat fields in line with what a save stored. */

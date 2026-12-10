@@ -1,16 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
-import { page as browserPage } from "vitest/browser";
+import { page as browserPage, userEvent } from "vitest/browser";
+import { error } from "@sveltejs/kit";
+import { toast } from "svelte-sonner";
 import { page } from "$app/state";
 import ConnectorsPage from "./+page.svelte";
+import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import {
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
+  SyncPhase,
   GoogleHealthConnectionState,
   OAuthClientIdentity,
   type Connection,
   type ConnectionsOverview,
+  ApiException,
 } from "@nocturne/api-client";
 
 const mocks = vi.hoisted(() => ({
@@ -26,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   revokeToken: vi.fn().mockResolvedValue({ success: true }),
   triggerSync: vi.fn().mockResolvedValue({ success: true }),
   createToken: vi.fn().mockResolvedValue({ id: "grant-new", token: "noc_new" }),
+  syncProgress: {} as Record<string, unknown>,
 }));
 
 vi.mock("#lib/api/generated/googleHealths.generated.remote.js", () => ({
@@ -68,7 +74,11 @@ vi.mock("#lib/api/generated/clientDevices.generated.remote.js", () => ({
   revoke: vi.fn(),
 }));
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
-  getRealtimeStore: () => ({ syncProgressByConnector: {} }),
+  getRealtimeStore: () => ({
+    get syncProgressByConnector() {
+      return mocks.syncProgress;
+    },
+  }),
 }));
 
 const minutesAgo = (minutes: number) =>
@@ -200,6 +210,7 @@ function asManager() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.syncProgress = {};
   asManager();
   page.data.isHandedOffSession = false;
   mocks.statuses.mockReturnValue([]);
@@ -634,6 +645,358 @@ describe("connection detail", () => {
     await expect
       .poll(() => mocks.triggerSync.mock.calls)
       .toEqual([[{ id: "dexcom", request: {} }]]);
+  });
+
+  it("shows only the connector whose sync the person started while another syncs", async () => {
+    mocks.statuses.mockReturnValue([
+      { id: "dexcom", name: "Dexcom", isEnabled: true },
+      { id: "libre", name: "Libre", isEnabled: true },
+    ]);
+    mocks.syncProgress = {
+      libre: {
+        connectorId: "libre",
+        connectorName: "Libre",
+        phase: SyncPhase.Syncing,
+        timestamp: new Date().toISOString(),
+        messageType: "FetchingData",
+        messageParams: null,
+      },
+    };
+    let finish: (result: { success: boolean }) => void = () => {};
+    mocks.triggerSync.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    render(ConnectorsPage);
+    await browserPage.getByRole("button", { name: /Dexcom/ }).click();
+    await browserPage
+      .getByRole("dialog")
+      .getByRole("button", { name: "Sync now" })
+      .click();
+
+    const lines = browserPage
+      .getByRole("list", { name: "Sync progress" })
+      .getByRole("listitem");
+    await expect.element(lines).toHaveLength(1);
+    await expect.element(lines.first()).toHaveTextContent("Dexcom");
+    await expect.element(lines.first()).not.toHaveTextContent("Libre");
+    finish({ success: true });
+  });
+
+  it("allows one manual sync at a time", async () => {
+    const libre: Connection = {
+      ...dexcom,
+      id: "connector:libre",
+      name: "Libre",
+      connectorId: "libre",
+      errorMessage: undefined,
+    };
+    loaded({ connections: [dexcom, libre] });
+    mocks.statuses.mockReturnValue([
+      { id: "dexcom", name: "Dexcom", isEnabled: true },
+      { id: "libre", name: "Libre", isEnabled: true },
+    ]);
+    let finish: (result: { success: boolean }) => void = () => {};
+    mocks.triggerSync.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    render(ConnectorsPage);
+    await browserPage.getByRole("button", { name: /Dexcom/ }).click();
+    await browserPage
+      .getByRole("dialog")
+      .getByRole("button", { name: "Sync now" })
+      .click();
+    const lines = browserPage
+      .getByRole("list", { name: "Sync progress" })
+      .getByRole("listitem");
+    await expect.element(lines).toHaveLength(1);
+    await userEvent.keyboard("{Escape}");
+
+    await browserPage.getByRole("button", { name: /Libre/ }).click();
+    const syncNow = browserPage
+      .getByRole("dialog")
+      .getByRole("button", { name: "Sync now" });
+    await expect.element(syncNow).toBeDisabled();
+    await expect
+      .element(
+        browserPage.getByText("Another sync is running. Wait for it to end.")
+      )
+      .toBeVisible();
+
+    finish({ success: true });
+    await expect.element(syncNow).toBeEnabled();
+    expect(mocks.triggerSync).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("sync from the connector details", () => {
+  const FALLBACK = "We could not start this sync. Try again.";
+
+  beforeEach(() => {
+    mocks.statuses.mockReturnValue([
+      {
+        id: "dexcom",
+        name: "Dexcom",
+        isEnabled: true,
+        isHealthy: true,
+        state: "Configured",
+      },
+    ]);
+  });
+
+  async function openDetails() {
+    render(WithTooltipProvider, { props: { component: ConnectorsPage } });
+    await browserPage.getByRole("button", { name: /Dexcom/ }).click();
+    await browserPage
+      .getByRole("button", { name: "Connector details" })
+      .click();
+  }
+
+  async function syncRange() {
+    await openDetails();
+    await browserPage
+      .getByRole("button", { name: "Sync a date range" })
+      .click();
+  }
+
+  it("runs a date-range sync as one line of the shared manual sync", async () => {
+    let finish: (result: { success: boolean }) => void = () => {};
+    mocks.triggerSync.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    await syncRange();
+
+    const lines = browserPage
+      .getByRole("list", { name: "Sync progress" })
+      .getByRole("listitem");
+    await expect.element(lines).toHaveLength(1);
+    await expect.element(lines.first()).toHaveTextContent("Dexcom");
+    expect(mocks.triggerSync).toHaveBeenCalledTimes(1);
+    const [{ id, request }] = mocks.triggerSync.mock.calls[0];
+    expect(id).toBe("dexcom");
+    expect(request.from).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
+    expect(request.to).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
+    finish({ success: true });
+  });
+
+  it("closes the connector details while the sync runs", async () => {
+    let finish: (result: { success: boolean }) => void = () => {};
+    mocks.triggerSync.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    await syncRange();
+
+    await expect
+      .element(browserPage.getByRole("heading", { name: "Syncing connectors" }))
+      .toBeVisible();
+    await expect
+      .element(browserPage.getByText("Connector health and data metrics"))
+      .not.toBeInTheDocument();
+    finish({ success: true });
+  });
+
+  it("reports the count the sync landed and refreshes the page", async () => {
+    mocks.triggerSync.mockResolvedValueOnce({
+      success: true,
+      itemsSynced: { Glucose: 288 },
+    });
+    await syncRange();
+
+    await expect
+      .element(browserPage.getByText("288 items synced"))
+      .toBeVisible();
+    expect(mocks.refreshStatuses).toHaveBeenCalled();
+  });
+
+  it("keeps a refresh the page could not finish out of the sync's result", async () => {
+    const reported = vi.spyOn(toast, "error").mockImplementation(() => "");
+    mocks.refreshStatuses.mockImplementationOnce(async () =>
+      error(500, "npgsql: connection reset")
+    );
+    mocks.triggerSync.mockResolvedValueOnce({
+      success: true,
+      itemsSynced: { Glucose: 288 },
+    });
+    await syncRange();
+
+    await expect
+      .element(browserPage.getByText("288 items synced"))
+      .toBeVisible();
+    expect(mocks.refreshStatuses).toHaveBeenCalledTimes(1);
+    expect(reported).toHaveBeenCalledTimes(1);
+    expect(String(reported.mock.calls[0][0])).not.toContain("npgsql");
+    expect(browserPage.getByText(FALLBACK).elements()).toHaveLength(0);
+    expect(
+      browserPage.getByText("npgsql: connection reset").elements()
+    ).toHaveLength(0);
+    reported.mockRestore();
+  });
+
+  it("disables the details dialog's sync while a scheduled run of its connector is in progress", async () => {
+    mocks.syncProgress = {
+      dexcom: {
+        connectorId: "dexcom",
+        connectorName: "Dexcom",
+        phase: SyncPhase.Syncing,
+        timestamp: new Date().toISOString(),
+        messageType: "FetchingData",
+        messageParams: null,
+      },
+    };
+    await openDetails();
+
+    await expect
+      .element(browserPage.getByRole("button", { name: "Sync a date range" }))
+      .toBeDisabled();
+    expect(mocks.triggerSync).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's reason when the sync was refused", async () => {
+    mocks.triggerSync.mockImplementationOnce(async () =>
+      error(409, "A sync for this connector is already running.")
+    );
+    await syncRange();
+
+    await expect
+      .element(
+        browserPage.getByText("A sync for this connector is already running.")
+      )
+      .toBeVisible();
+  });
+
+  it("keeps a server fault behind the page's own wording", async () => {
+    mocks.triggerSync.mockImplementationOnce(async () =>
+      error(500, "npgsql: connection reset")
+    );
+    await syncRange();
+
+    await expect.element(browserPage.getByText(FALLBACK)).toBeVisible();
+    expect(
+      browserPage.getByText("npgsql: connection reset").elements()
+    ).toHaveLength(0);
+  });
+
+  /**
+   * The generated client's own rejection is an `Error`, so rendering a caught
+   * `message` reads as safe and is not: it is boilerplate the client wrote, and
+   * a body it could not parse arrives as a `SyntaxError` quoting the body.
+   */
+  it("keeps the generated client's own error text out of the result", async () => {
+    mocks.triggerSync.mockImplementationOnce(async () => {
+      throw new ApiException(
+        "An unexpected server error occurred.",
+        500,
+        "<html><body>502 Bad Gateway</body></html>",
+        {},
+        null
+      );
+    });
+    await syncRange();
+
+    await expect.element(browserPage.getByText(FALLBACK)).toBeVisible();
+    expect(
+      browserPage.getByText("An unexpected server error occurred.").elements()
+    ).toHaveLength(0);
+    expect(
+      browserPage.getByText("502 Bad Gateway", { exact: false }).elements()
+    ).toHaveLength(0);
+  });
+
+  it("keeps an unparsable response body out of the result", async () => {
+    mocks.triggerSync.mockImplementationOnce(async () => {
+      JSON.parse("<html><body>502 Bad Gateway</body></html>");
+      throw new Error("unreachable");
+    });
+    await syncRange();
+
+    await expect.element(browserPage.getByText(FALLBACK)).toBeVisible();
+    expect(
+      browserPage.getByText("502 Bad Gateway", { exact: false }).elements()
+    ).toHaveLength(0);
+  });
+
+  it("disables the details dialog's sync while another manual sync runs", async () => {
+    const libre: Connection = {
+      ...dexcom,
+      id: "connector:libre",
+      name: "Libre",
+      connectorId: "libre",
+      errorMessage: undefined,
+    };
+    loaded({ connections: [dexcom, libre] });
+    mocks.statuses.mockReturnValue([
+      {
+        id: "dexcom",
+        name: "Dexcom",
+        isEnabled: true,
+        isHealthy: true,
+        state: "Configured",
+      },
+      {
+        id: "libre",
+        name: "Libre",
+        isEnabled: true,
+        isHealthy: true,
+        state: "Configured",
+      },
+    ]);
+    let finish: (result: { success: boolean }) => void = () => {};
+    mocks.triggerSync.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    render(WithTooltipProvider, { props: { component: ConnectorsPage } });
+    await browserPage.getByRole("button", { name: /Dexcom/ }).click();
+    await browserPage
+      .getByRole("dialog")
+      .getByRole("button", { name: "Sync now" })
+      .click();
+    await userEvent.keyboard("{Escape}");
+
+    await browserPage.getByRole("button", { name: /Libre/ }).click();
+    await browserPage
+      .getByRole("button", { name: "Connector details" })
+      .click();
+    const syncRangeButton = browserPage
+      .getByRole("dialog")
+      .getByRole("button", { name: "Sync a date range" });
+    await expect.element(syncRangeButton).toBeDisabled();
+
+    finish({ success: true });
+    await expect.element(syncRangeButton).toBeEnabled();
+    expect(mocks.triggerSync).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("sync all connectors", () => {
+  it("sends an empty request to each enabled connector, so each resumes from its own point", async () => {
+    mocks.statuses.mockReturnValue([
+      { id: "dexcom", name: "Dexcom", isEnabled: true },
+      { id: "libre", name: "Libre", isEnabled: true },
+      { id: "glooko", name: "Glooko", isEnabled: false },
+    ]);
+    render(ConnectorsPage);
+
+    await browserPage
+      .getByRole("button", { name: "Sync all connectors" })
+      .click();
+
+    await expect.poll(() => mocks.triggerSync.mock.calls).toHaveLength(2);
+    expect(mocks.triggerSync.mock.calls).toEqual([
+      [{ id: "dexcom", request: {} }],
+      [{ id: "libre", request: {} }],
+    ]);
+    for (const [{ request }] of mocks.triggerSync.mock.calls) {
+      expect(Object.keys(request)).toEqual([]);
+    }
   });
 });
 

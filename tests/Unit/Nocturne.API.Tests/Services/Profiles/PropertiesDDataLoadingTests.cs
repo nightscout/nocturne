@@ -229,6 +229,8 @@ public class PropertiesDDataLoadingTests
             _deviceAge.Object,
             _therapySettings.Object,
             Mock.Of<ICarbRatioResolver>(),
+            _sensitivity.Object,
+            Mock.Of<ICobCalculator>(),
             ScheduledBasal(),
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),

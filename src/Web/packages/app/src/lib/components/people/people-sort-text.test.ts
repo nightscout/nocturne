@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { PeopleSortColumn, PeopleSortDirection, type PeopleSort } from "@nocturne/api-client";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import { SORT_COLUMNS } from "./people-query.js";
-import { RANGE_SORTS, SORT_CHOICES, sortChoiceLabel, sortColumnName } from "./people-sort-text.svelte.js";
+import { sortChoiceLabel, sortColumnName } from "./people-sort-text.svelte.js";
 
 const ascending = (column: PeopleSortColumn): PeopleSort => ({ column, direction: PeopleSortDirection.Ascending });
 const descending = (column: PeopleSortColumn): PeopleSort => ({ column, direction: PeopleSortDirection.Descending });
@@ -11,14 +10,7 @@ afterEach(() => {
   glucoseUnits.current = "mg/dl";
 });
 
-describe("the sorts a select offers", () => {
-  it("offers each lens only the columns that lens can sort by", () => {
-    for (const lens of ["now", "review"] as const) {
-      for (const choice of SORT_CHOICES[lens]) expect(SORT_COLUMNS[lens]).toContain(choice.column);
-    }
-    for (const choice of RANGE_SORTS) expect(SORT_CHOICES.review).toContainEqual(choice);
-  });
-
+describe("the sort names", () => {
   it("names every column", () => {
     for (const column of Object.values(PeopleSortColumn)) expect(sortColumnName(column)).toMatch(/\S/);
   });

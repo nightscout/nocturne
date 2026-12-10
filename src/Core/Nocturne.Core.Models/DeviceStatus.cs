@@ -599,7 +599,7 @@ public class OpenApsIobDataConverter : JsonConverter<OpenApsIobData?>
             return JsonSerializer.Deserialize<OpenApsIobData>(doc.RootElement.GetRawText(), options);
         }
 
-        reader.Skip();
+        // A scalar is already consumed, so there is nothing to skip.
         return null;
     }
 

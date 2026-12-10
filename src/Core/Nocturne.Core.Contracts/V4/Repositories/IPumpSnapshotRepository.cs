@@ -50,6 +50,15 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
         DateTime from, DateTime through, DateTime? storedBy = null, CancellationToken ct = default);
 
     /// <summary>
+    /// The first snapshot that does not read the pump as suspended dated after each of <paramref name="after"/>,
+    /// other than those of <paramref name="except"/>, in one query. Given <paramref name="storedBy"/>, only the
+    /// snapshots the server stored by then are read.
+    /// </summary>
+    Task<IReadOnlyList<PumpSnapshot>> GetFirstDeliveringAfterAsync(
+        IReadOnlyCollection<DateTime> after, IReadOnlyCollection<Guid> except, DateTime? storedBy = null,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// The snapshots dated from <paramref name="from"/> on that were stored after <paramref name="storedAfter"/>,
     /// in the order the server stored them, then by date and id: the first <paramref name="count"/>, and every
     /// other stored at the instant the last of them was, which one save stored with it.

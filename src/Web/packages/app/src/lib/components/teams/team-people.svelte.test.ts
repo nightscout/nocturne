@@ -1,18 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { createQueryResource, type RemoteQueryStub } from "#lib/test-stubs/remote-resource.js";
 import type { TeamPersonStaffList, TeamSiteAccess } from "@nocturne/api-client";
 
 const mocks = vi.hoisted(() => ({
   staff: undefined as unknown as TeamPersonStaffList,
   getTeamPersonStaff: vi.fn(),
+  refresh: vi.fn(),
+  cache: new Map<string, unknown>(),
 }));
 
 vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
   getTeamPersonStaff: (arg: unknown) => {
     mocks.getTeamPersonStaff(arg);
-    return remoteQuery(() => mocks.staff);
+    const key = JSON.stringify(arg);
+    if (!mocks.cache.has(key)) {
+      // Each answer re-reads mocks.staff, and the reads re-render when it lands, as a remote query does.
+      const query = createQueryResource(async () => mocks.staff) as RemoteQueryStub<TeamPersonStaffList> & {
+        changed(): void;
+      };
+      const refresh = query.refresh.bind(query);
+      query.refresh = () => {
+        mocks.refresh();
+        return refresh().then(() => query.changed());
+      };
+      void query.then(() => query.changed());
+      mocks.cache.set(key, query);
+    }
+    return mocks.cache.get(key) as RemoteQueryStub<TeamPersonStaffList>;
   },
 }));
 
@@ -45,6 +61,8 @@ describe("TeamPeopleList", () => {
   beforeEach(() => {
     onInvite.mockReset();
     mocks.getTeamPersonStaff.mockReset();
+    mocks.refresh.mockReset();
+    mocks.cache.clear();
     mocks.staff = { tenantId: "t-sam", displayName: "Sam's site", staff: [] };
   });
 
@@ -109,6 +127,8 @@ describe("TeamPeopleList", () => {
 describe("PersonStaffPanel, opened from the list", () => {
   beforeEach(() => {
     mocks.getTeamPersonStaff.mockReset();
+    mocks.refresh.mockReset();
+    mocks.cache.clear();
   });
 
   // The panel renders its header inside a Sheet; a bare render would lose the Sheet's context.
@@ -164,6 +184,37 @@ describe("PersonStaffPanel, opened from the list", () => {
     await renderPanel(sam);
 
     await expect.element(page.getByText("This team has no staff.")).toBeVisible();
+  });
+
+  it("fetches once on the first open and refreshes the cached answer on a reopen", async () => {
+    mocks.staff = { tenantId: "t-sam", displayName: "Sam's site", staff: [{ subjectId: "a", displayName: "Avery", state: "sees" }] };
+    render(TeamPeopleList, { teamId, sites: [sam], groups: [], onInvite: () => {} });
+    const row = page.getByRole("button", { name: /Sam's site/ });
+
+    await row.click();
+    await expect.element(page.getByText("Avery")).toBeVisible();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByTestId("person-staff-panel")).not.toBeInTheDocument();
+
+    mocks.staff = { tenantId: "t-sam", displayName: "Sam's site", staff: [{ subjectId: "b", displayName: "Blake", state: "cannot" }] };
+    await row.click();
+    await expect.element(page.getByText("Blake")).toBeVisible();
+    expect(page.getByText("Avery").elements()).toHaveLength(0);
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes an open panel when the tab is shown again", async () => {
+    mocks.staff = { tenantId: "t-sam", displayName: "Sam's site", staff: [{ subjectId: "a", displayName: "Avery", state: "sees" }] };
+    await renderPanel(sam);
+    await expect.element(page.getByText("Avery")).toBeVisible();
+
+    mocks.staff = { tenantId: "t-sam", displayName: "Sam's site", staff: [{ subjectId: "b", displayName: "Blake", state: "cannot" }] };
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    await expect.element(page.getByText("Blake")).toBeVisible();
   });
 
   it("asks the API for nothing when the team's access to the person ended", async () => {

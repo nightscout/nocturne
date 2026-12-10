@@ -123,8 +123,9 @@ internal sealed class ReportRunCache
     /// </summary>
     /// <remarks>
     /// The read is the request's own range, never wider, in pieces of at most <see cref="MaxGlucoseReadSpan"/> and
-    /// <see cref="ReportDatasetRequest.MaxWholeRows"/> rows. Every row filter the repository applies is a property of the
-    /// row alone, so the rows of a range inside a read are the rows a read of that range returns.
+    /// <see cref="ReportDatasetRequest.MaxWholeRows"/> rows. Every row filter the repository applies is decided by the
+    /// row and the exclusion spans over its time, never by the range read, so the rows of a range inside a read are the
+    /// rows a read of that range returns.
     /// </remarks>
     /// <exception cref="ReportReadTooLargeException">The read, with the reads it does not replace and the chart payloads
     /// held, holds more than <see cref="MaxHeldReadings"/> glucose points.</exception>

@@ -143,7 +143,7 @@ describe("RetrospectiveStats", () => {
   it.each([
     [Direction.NONE, "unknown"],
     [Direction.NotComputable, "unknown"],
-    [Direction.RateOutOfRange, "out of range"],
+    [Direction.RateOutOfRange, "changing too fast to measure"],
     [Direction.CgmError, "sensor error"],
     [undefined, "unknown"],
   ])("does not render %s as the stable trend", async (direction, label) => {

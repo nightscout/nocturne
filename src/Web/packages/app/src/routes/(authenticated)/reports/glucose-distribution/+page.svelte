@@ -1,6 +1,7 @@
 <script lang="ts">
   import { a1cLabel, formatA1c, formatGmi } from "#lib/utils/a1c-formatting.js";
   import { PieChart, Text } from "layerchart";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Table from "#lib/components/ui/table/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
@@ -144,6 +145,9 @@
           <Card.Content>
             <div class="flex flex-col items-center">
               {#if rangeStats.some((d) => d.value > 0)}
+                <ChartSummary
+                  text={`Ring chart of the time in each glucose range: ${rangeStats.map((s) => `${s.key} ${Math.round(s.value)}%`).join(", ")}.`}
+                />
                 <div class="h-[300px] w-full">
                   <PieChart
                     data={rangeStats}

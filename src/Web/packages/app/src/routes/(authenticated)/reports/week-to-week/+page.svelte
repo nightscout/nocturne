@@ -14,6 +14,7 @@
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { dashClass, type TextureKey } from "@nocturne/charts/core";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
   type Weekday = keyof typeof DayOfWeek;
 
@@ -127,6 +128,9 @@
 
   <div class="w-full space-y-2 rounded-sm border p-4 print:[--weekday-ink:45%]">
     {#if chartData.length > 0}
+      <ChartSummary
+        text={`Line chart of glucose across the day, one line for each of ${DAY_SERIES.length} weekdays: ${DAY_SERIES.map((s) => s.label).join(", ")}.`}
+      />
       <div class="h-[280px] @md:h-[360px] print:h-[520px]">
         <LineChart
           data={chartData}

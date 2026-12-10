@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Jobs;
 
@@ -15,7 +16,6 @@ public class JobLeaseRenewalTests
     private static readonly TimeSpan Beat = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan LeaseLength = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan Jitter = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan QuietFor = TimeSpan.FromMilliseconds(100);
 
     [Fact]
     public async Task A_renewal_the_ledger_grants_keeps_the_lease_past_the_first_lease_end()
@@ -42,7 +42,7 @@ public class JobLeaseRenewalTests
         await renewal.LostAsync();
 
         renewal.Troubles.Should().Equal((HoldTrouble.Refused, (Exception?)null));
-        await renewal.AssertNoMoreBeatsAsync();
+        await renewal.AssertRenewsNoMoreAsync();
         await renewal.StopAsync();
         renewal.Extensions.Should().HaveCount(1);
     }
@@ -145,33 +145,22 @@ public class JobLeaseRenewalTests
         renewal.Troubles.Take(beatsInLease - 1).Should().OnlyContain(t => t.Trouble == HoldTrouble.Retrying);
         renewal.Troubles.Should().HaveCount(beatsInLease);
         renewal.Extensions.Should().HaveCount(beatsInLease + 1);
-        await renewal.AssertNoMoreBeatsAsync();
+        await renewal.AssertRenewsNoMoreAsync();
         await renewal.StopAsync();
     }
 
     [Fact]
     public async Task A_failed_renewal_that_took_a_whole_beat_is_tried_again_at_once()
     {
-        Renewal renewal = null!;
+        var inFlight = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var fail = () => Task.FromException<bool>(new LedgerDown());
-        var answers = new Queue<Func<Task<bool>>>(
-        [
-            fail,
-            fail,
-            fail,
-            async () =>
-            {
-                await Task.Delay(1);
-                renewal.Time.Advance(Beat);
-                throw new LedgerDown();
-            },
-            () => Task.FromResult(true),
-        ]);
-        renewal = new Renewal(answers);
+        var renewal = new Renewal(new Queue<Func<Task<bool>>>([fail, fail, fail, () => inFlight.Task, () => Task.FromResult(true)]));
 
         for (var at = 1; at <= 3; at++)
             await renewal.BeatAsync();
         await renewal.BeatAsync(Beat + Jitter);
+        renewal.Time.Advance(Beat);
+        inFlight.SetException(new LedgerDown());
         await renewal.ExtendedAsync();
 
         renewal.Lost.IsCancellationRequested.Should().BeFalse("the missed beat was due before the lease's end");
@@ -183,26 +172,16 @@ public class JobLeaseRenewalTests
     [Fact]
     public async Task A_failed_renewal_that_overran_the_lease_end_loses_the_lease_once()
     {
-        Renewal renewal = null!;
-        var down = new LedgerDown();
+        var inFlight = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var fail = () => Task.FromException<bool>(new LedgerDown());
-        var answers = new Queue<Func<Task<bool>>>(
-        [
-            fail,
-            fail,
-            fail,
-            async () =>
-            {
-                await Task.Delay(1);
-                renewal.Time.Advance(LeaseLength);
-                throw down;
-            },
-        ]);
-        renewal = new Renewal(answers);
+        var renewal = new Renewal(new Queue<Func<Task<bool>>>([fail, fail, fail, () => inFlight.Task]));
 
         for (var at = 1; at <= 4; at++)
             await renewal.BeatAsync();
+        renewal.Time.Advance(LeaseLength);
         await renewal.LostAsync();
+        inFlight.SetException(new LedgerDown());
+        await renewal.AssertRenewsNoMoreAsync();
 
         renewal.Troubles.Should().HaveCount(4);
         renewal.Troubles.Take(3).Should().OnlyContain(t => t.Trouble == HoldTrouble.Retrying);
@@ -257,10 +236,9 @@ public class JobLeaseRenewalTests
         release.Task.IsCompleted.Should().BeFalse();
         renewal.Troubles.Should().Equal((HoldTrouble.RanOut, (Exception?)null));
         release.SetResult(true);
-        await Task.Delay(QuietFor);
-        renewal.Extensions.Should().HaveCount(1, "a lease already lost is not renewed, though the call that ran over its end was granted");
-        await renewal.AssertNoMoreBeatsAsync();
+        await renewal.AssertRenewsNoMoreAsync();
         await renewal.StopAsync();
+        renewal.Extensions.Should().HaveCount(1, "a lease already lost is not renewed, though the call that ran over its end was granted");
         renewal.Troubles.Should().HaveCount(1);
     }
 
@@ -273,7 +251,6 @@ public class JobLeaseRenewalTests
         await renewal.BeatAsync();
         await renewal.BeatAsync();
         renewal.Time.Advance(LeaseLength - 2 * Beat);
-        await Task.Delay(QuietFor);
         renewal.Lost.IsCancellationRequested.Should().BeFalse("the granted renewal moved the lease end a beat later");
 
         renewal.Time.Advance(Beat);
@@ -314,7 +291,6 @@ public class JobLeaseRenewalTests
         await renewal.BeatAsync();
         await renewal.StopAsync();
         renewal.Time.Advance(LeaseLength * 2);
-        await Task.Delay(QuietFor);
 
         renewal.Lost.IsCancellationRequested.Should().BeFalse();
         renewal.Troubles.Should().BeEmpty();
@@ -372,8 +348,10 @@ public class JobLeaseRenewalTests
         private readonly SemaphoreSlim _extended = new(0);
         private readonly SemaphoreSlim _told = new(0);
         private bool _lastAnswerFailed;
+        private bool _lastAnswerGranted;
         private int _troublesAwaited;
         private int _troublesExpected;
+        private int _deadlineMoves;
         private readonly CancellationTokenSource _stop = new();
         private readonly TimeSpan _beat;
         private readonly Task _renewing;
@@ -389,6 +367,7 @@ public class JobLeaseRenewalTests
                     Extensions.Add(until);
                     var answered = answers.Dequeue()();
                     _lastAnswerFailed = answered is { IsCompleted: true } and ({ IsFaulted: true } or { IsCanceled: true } or { Result: false });
+                    _lastAnswerGranted = answered is { IsCompletedSuccessfully: true, Result: true };
                     _extended.Release();
                     return answered;
                 });
@@ -402,7 +381,7 @@ public class JobLeaseRenewalTests
                 }, LostSource, _stop.Token);
         }
 
-        public FakeTimeProvider Time { get; } = new();
+        public TimerObservingClock Time { get; } = new();
 
         public DateTimeOffset Start { get; }
 
@@ -420,6 +399,8 @@ public class JobLeaseRenewalTests
         {
             Time.Advance(step);
             (await _extended.WaitAsync(Patience)).Should().BeTrue("each beat asks the ledger once");
+            if (_lastAnswerGranted)
+                await GrantHandledAsync();
             if (_lastAnswerFailed)
                 _troublesExpected++;
             for (; _troublesAwaited < _troublesExpected; _troublesAwaited++)
@@ -427,16 +408,23 @@ public class JobLeaseRenewalTests
             await Task.Yield();
         }
 
+        /// <summary>Waits for the loop to have moved the lease end for a renewal the ledger granted.</summary>
+        public Task GrantHandledAsync() => Time.WaitForChangedAsync(
+            ++_deadlineMoves, timer => timer.IsOneShot, "a granted renewal to move the lease end before the clock moves again", Patience);
+
         /// <summary>Waits for the loop to ask the ledger again without moving the clock.</summary>
         public async Task ExtendedAsync() =>
             (await _extended.WaitAsync(Patience)).Should().BeTrue("the loop asks the ledger again");
 
-        /// <summary>Moves the clock another beat and checks that the loop neither asked the ledger nor told anyone.</summary>
-        public async Task AssertNoMoreBeatsAsync()
+        /// <summary>
+        /// Moves the clock another beat, waits for the loop to end at it, and checks that it neither asked the ledger nor
+        /// told anyone. Call it once the loop has handled the last answer.
+        /// </summary>
+        public async Task AssertRenewsNoMoreAsync()
         {
             var (troubles, extensions) = (Troubles.Count, Extensions.Count);
             Time.Advance(_beat);
-            await Task.Delay(QuietFor);
+            await _renewing.WaitAsync(Patience);
             Troubles.Should().HaveCount(troubles);
             Extensions.Should().HaveCount(extensions);
         }

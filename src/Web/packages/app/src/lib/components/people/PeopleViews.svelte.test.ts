@@ -299,6 +299,27 @@ function names() {
     .map((row) => row.querySelector("p")?.textContent?.trim());
 }
 
+function sortedHeader() {
+  return document.querySelector<HTMLElement>("[data-testid='people-column-labels'] [role=columnheader][aria-sort]");
+}
+
+/** The names of the column headings that aria-sort marks. */
+function sortedHeadings() {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>("[data-testid='people-column-labels'] [role=columnheader][aria-sort]")
+  ).map((header) => (header.querySelector("button")?.getAttribute("aria-label") ?? header.textContent)?.replace(/\s+/g, " ").trim());
+}
+
+/** The items of the sort menu, which it opens and closes again. */
+async function sortOptions() {
+  await page.getByTestId("people-sort").click();
+  await expect.element(page.getByRole("option").first()).toBeVisible();
+  const options = itemNames("option");
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => page.getByRole("option").elements()).toHaveLength(0);
+  return options;
+}
+
 /** Picks a kind of filter from the menu: it opens the editor, or adds the filter where the kind takes no value. */
 async function chooseFilter(label: string) {
   await openFilterMenu();
@@ -1053,6 +1074,120 @@ describe("the sort", () => {
     expect(nav.address.searchParams.has("sort")).toBe(false);
   });
 
+  it("keeps the sort menu in step with a heading through its three presses, and marks the heading of a sort from the menu", async () => {
+    openAt("");
+    await expect.element(page.getByText("Amy")).toBeVisible();
+    const menu = page.getByTestId("people-sort");
+    const glucose = page.getByRole("button", { name: "Glucose, mg/dL" });
+    await expect.element(menu).toHaveTextContent("Flagged first, then by name");
+
+    await glucose.click();
+    await expect.element(menu).toHaveTextContent("Glucose, lowest first");
+    await glucose.click();
+    await expect.element(menu).toHaveTextContent("Glucose, highest first");
+    await glucose.click();
+    await expect.element(menu).toHaveTextContent("Flagged first, then by name");
+
+    await menu.click();
+    await page.getByRole("option", { name: "Reservoir, highest first" }).click();
+    await expect.poll(() => sortedHeadings()).toEqual(["Reservoir"]);
+    expect(sortedHeader()?.getAttribute("aria-sort")).toBe("descending");
+    expect(nav.address.searchParams.get("sort")).toBe("reservoir.desc");
+
+    await glucose.click();
+    await expect.element(menu).toHaveTextContent("Glucose, lowest first");
+    await expect.poll(() => sortedHeadings()).toEqual(["Glucose, mg/dL"]);
+  });
+
+  it("shows the sort menu in the toolbar at a narrow and a wide width", async () => {
+    await page.viewport(375, 900);
+    const view = openAt("");
+    await expect.element(page.getByText("Amy")).toBeVisible();
+    const toolbarMenu = page.getByTestId("people-query").getByTestId("people-sort");
+    await expect.element(toolbarMenu).toBeVisible();
+    expect(page.getByTestId("people-column-labels").element()).not.toBeVisible();
+    view.unmount();
+
+    await page.viewport(1100, 900);
+    openAt("");
+    await expect.element(page.getByText("Amy")).toBeVisible();
+    await expect.element(toolbarMenu).toBeVisible();
+    await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
+    expect(page.getByTestId("people-rows").getByTestId("people-sort").elements()).toHaveLength(0);
+  });
+
+  it("shows a saved view's sort as the chosen item in the menu", async () => {
+    openAt(`?view=${LOWS}`);
+    const menu = page.getByTestId("people-sort");
+    await expect.element(menu).toHaveTextContent("Glucose, highest first");
+
+    await menu.click();
+    await expect
+      .element(page.getByRole("option", { name: "Glucose, highest first" }))
+      .toHaveAttribute("aria-selected", "true");
+  });
+
+  it.each([
+    { name: "Now with its own columns", address: "" },
+    { name: "Now with other columns", address: "?cols=reading-age.iob.trackers" },
+    { name: "Review with its own columns", address: "?lens=review&days=14" },
+    { name: "Review with other columns", address: "?lens=review&days=14&cols=time-in-ranges.time-above.gri.goals" },
+  ])("offers in the menu each sort of the headings shown and no other: $name", async ({ address }) => {
+    state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
+    openAt(address);
+    await expect.element(page.getByText("Amy")).toBeVisible();
+    await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
+    const menu = page.getByTestId("people-sort");
+    const offered = (await sortOptions()).slice(1);
+
+    const headingButtons = page
+      .getByTestId("people-column-labels")
+      .getByRole("button")
+      .elements()
+      .filter((button) => button.dataset.testid !== "ranges-sort");
+    expect(headingButtons.length).toBeGreaterThan(1);
+    for (const button of headingButtons) {
+      for (let press = 0; press < 2; press++) {
+        const before = menu.element().textContent;
+        await userEvent.click(button);
+        await expect.poll(() => menu.element().textContent).not.toBe(before);
+        expect(offered).toContain(menu.element().textContent?.replace(/\s+/g, " ").trim());
+      }
+      await userEvent.click(button);
+    }
+
+    for (const option of offered) {
+      await menu.click();
+      await page.getByRole("option", { name: option, exact: true }).click();
+      await expect.element(menu).toHaveTextContent(option!);
+      await expect.poll(() => sortedHeadings()).toHaveLength(1);
+    }
+  });
+
+  it("offers a below band in the menu with the Time below column hidden, and marks the Time in ranges heading", async () => {
+    state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
+    openAt("?lens=review&days=14&cols=time-in-ranges.time-above.gri.goals");
+    await expect.element(page.getByText("Amy")).toBeVisible();
+    const menu = page.getByTestId("people-sort");
+
+    await menu.click();
+    await page.getByRole("option", { name: "Below 70, highest first", exact: true }).click();
+
+    await expect.poll(() => sortedHeadings()).toEqual(["Time in ranges, sort by Glycemia Risk Index"]);
+    expect(sortedHeader()?.getAttribute("aria-sort")).toBe("descending");
+  });
+
+  it("names the GMI and CV sorts in the menu of the Review lens", async () => {
+    state.review = makeReview(PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug }))));
+    openAt("?lens=review&days=14");
+    await expect.element(page.getByText("Amy")).toBeVisible();
+
+    const offered = await sortOptions();
+    for (const name of ["GMI, lowest first", "GMI, highest first", "CV, lowest first", "CV, highest first"]) {
+      expect(offered).toContain(name);
+    }
+  });
+
   it("keeps the list and the header's focus while each sort is read, and says the kept list is being updated", async () => {
     openAt("");
     await expect.element(page.getByText("Amy")).toBeVisible();
@@ -1592,6 +1727,57 @@ describe("managing views", () => {
     await expect.element(page.getByTestId("people-view-draft")).toBeVisible();
     await expect.element(dialog().getByRole("textbox", { name: "Name" })).toHaveFocus();
   }
+
+  it("offers in the editor's Sort what the toolbar menu offers", async () => {
+    state.review = makeReview(
+      PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug })))
+    );
+    openAt("?lens=review&days=14");
+    await expect.element(page.getByText("Amy")).toBeVisible();
+    const inToolbar = await sortOptions();
+
+    await startNewView();
+    await dialog().getByRole("radio", { name: "Review" }).click();
+    await dialog().getByLabelText("Sort").click();
+    await expect.element(page.getByRole("option").first()).toBeVisible();
+    const inEditor = itemNames("option");
+
+    expect(inToolbar).toContain("GMI, highest first");
+    expect(inEditor).toEqual(inToolbar);
+  });
+
+  it("lists in the editor a sort its columns no longer offer, as the toolbar menu does", async () => {
+    state.review = makeReview(
+      PEOPLE.map((slug) => makeReviewEntry(makePerson({ slug })))
+    );
+    openAt(
+      "?lens=review&days=14&sort=gmi.desc&cols=time-in-ranges.time-below.time-in-range-change.hourly-profile.cv.wear"
+    );
+    await expect.element(page.getByText("Amy")).toBeVisible();
+    const inToolbar = await sortOptions();
+    expect(inToolbar).toContain("GMI, highest first");
+    expect(inToolbar).not.toContain("GMI, lowest first");
+
+    await startNewView();
+    await dialog().getByRole("radio", { name: "Review" }).click();
+    await dialog().getByLabelText("Sort").click();
+    await page.getByRole("option", { name: "GMI, highest first" }).click();
+    await dialog().getByTestId("people-columns-menu").click();
+    await page.getByRole("menuitemcheckbox", { name: "GMI" }).click();
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(page.getByRole("menuitemcheckbox", { name: "GMI" }))
+      .not.toBeInTheDocument();
+
+    const sort = dialog().getByLabelText("Sort");
+    await expect.element(sort).toHaveTextContent("GMI, highest first");
+    await sort.click();
+    await expect.element(page.getByRole("option").first()).toBeVisible();
+    expect(itemNames("option")).toEqual(inToolbar);
+    await expect
+      .element(page.getByRole("option", { name: "GMI, highest first" }))
+      .toHaveAttribute("aria-selected", "true");
+  });
 
   it("makes a new view with a name, a search, a filter, the Review lens, a period and a sort, and lists it", async () => {
     calls.create.mockImplementation(async () => {

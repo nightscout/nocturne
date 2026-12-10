@@ -137,6 +137,9 @@ internal static class JsonMergePatch
     /// <remarks>
     /// The record is changed field by field, so a value the serializer cannot read leaves the fields
     /// before it changed.
+    /// For a merge whose failure is the server's own, or whose caller handles a
+    /// <see cref="JsonException"/> itself. A patch a client sent to an endpoint goes through
+    /// <see cref="ApplyClientPatch{T}"/>, so the v3 filter can answer it with a 400.
     /// </remarks>
     /// <exception cref="JsonException">
     /// The patch is not an object, or a named field's value cannot be read as its property's type.
@@ -147,13 +150,38 @@ internal static class JsonMergePatch
         Action<T, JsonElement>? adjust = null,
         IEnumerable<string>? unset = null,
         JsonSerializerOptions? options = null)
+        where T : class =>
+        Apply(target, patch, adjust, unset, options, fromClient: false);
+
+    /// <summary>
+    /// <see cref="ApplyInPlace{T}"/> for a patch a client sent.
+    /// </summary>
+    /// <exception cref="UnreadablePatchException">
+    /// The patch is not an object, or a named field's value cannot be read as its property's type.
+    /// </exception>
+    public static void ApplyClientPatch<T>(
+        T target,
+        JsonElement patch,
+        Action<T, JsonElement>? adjust = null,
+        IEnumerable<string>? unset = null,
+        JsonSerializerOptions? options = null)
+        where T : class =>
+        Apply(target, patch, adjust, unset, options, fromClient: true);
+
+    private static void Apply<T>(
+        T target,
+        JsonElement patch,
+        Action<T, JsonElement>? adjust,
+        IEnumerable<string>? unset,
+        JsonSerializerOptions? options,
+        bool fromClient)
         where T : class
     {
         if (patch.ValueKind != JsonValueKind.Object)
-            throw new JsonException("The patch is not an object.");
+            throw fromClient ? new UnreadablePatchException("The patch is not an object.") : new JsonException("The patch is not an object.");
 
         var plan = NamedFields<T>.PlanFor(options ?? JsonSerializerOptions.Default);
-        plan.Set(target, patch);
+        plan.Set(target, patch, fromClient);
         foreach (var name in unset ?? [])
             plan.Clear(target, name);
         adjust?.Invoke(target, patch);
@@ -204,12 +232,16 @@ internal static class JsonMergePatch
         {
             private readonly ConcurrentDictionary<string, Clearing> _clearings = new();
 
-            public void Set(T target, JsonElement patch)
+            public void Set(T target, JsonElement patch, bool fromClient)
             {
                 _target = target;
                 try
                 {
                     JsonSerializer.Deserialize<T>(patch.GetRawText(), options);
+                }
+                catch (JsonException ex) when (fromClient)
+                {
+                    throw new UnreadablePatchException(ex.Message, ex);
                 }
                 finally
                 {

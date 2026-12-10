@@ -5,6 +5,7 @@
   import { BASAL_BANDS } from "@nocturne/charts/core";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { EmptyState } from "#lib/components/shared/index.js";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
   // Local type definition for hourly basal percentile data
   interface HourlyBasalPercentileData {
@@ -57,6 +58,9 @@
       </div>
     </div>
   {:else if chartData.length > 0 && chartData.some((d) => (d.count ?? 0) > 0)}
+    <ChartSummary
+      text="Area chart of the basal rate for each hour of the day, in units per hour: the median, with bands for the 10th to 90th percentiles."
+    />
     <div class="h-[400px] w-full">
       <AreaChart
         data={chartData}

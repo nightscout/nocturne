@@ -36,9 +36,24 @@ public class IobResult
 
     /// <summary>
     /// Insulin activity of the bolus and net basal insulin, scaled by insulin sensitivity; null while
-    /// <see cref="Iob"/> is unknown or no insulin sensitivity is set.
+    /// <see cref="Iob"/> is unknown or no insulin sensitivity is set. Always null for a device IOB:
+    /// see <see cref="DeviceActivity"/>.
     /// </summary>
     public double? Activity { get; set; }
+
+    /// <summary>
+    /// The <c>activity</c> an OpenAPS device reported with its IOB, as the device sent it and so not
+    /// scaled by insulin sensitivity; null for a calculated IOB and when the device sent none.
+    /// </summary>
+    [JsonIgnore]
+    public double? DeviceActivity { get; set; }
+
+    /// <summary>
+    /// The <c>basaliob</c> an OpenAPS device reported with its IOB; null for a calculated IOB, a Loop
+    /// or pump IOB, and when the device sent none.
+    /// </summary>
+    [JsonIgnore]
+    public double? DeviceBasaliob { get; set; }
 
     /// <summary>Most recent <see cref="Bolus"/>.</summary>
     public Bolus? LastBolus { get; set; }

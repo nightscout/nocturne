@@ -365,7 +365,7 @@ internal class TreatmentService : ITreatmentService
         {
             return await _store.ReadBackAsync(stored, CancellationToken.None);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogWarning(ex, "{Count} created treatments could not be read back", stored.Count);
             return null;
@@ -511,7 +511,7 @@ internal class TreatmentService : ITreatmentService
     {
         var originalId = treatment.Id;
 
-        JsonMergePatch.ApplyInPlace(treatment, patchData);
+        JsonMergePatch.ApplyClientPatch(treatment, patchData);
 
         // A PATCH updates the record identified by the URL; it never changes identity. Restore the
         // upsert key even if the client echoed an _id in the body (AAPS sends the derived ObjectId,

@@ -2,6 +2,7 @@ using FluentAssertions;
 using Nocturne.API.Reports;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -13,6 +14,10 @@ public class GlucoseSummaryTests
     private static readonly StatisticsService Statistics = new(TimeProvider.System);
 
     private static long At(int minutes) => From.AddMinutes(minutes).ToUnixTimeMilliseconds();
+
+    /// <summary>The chart's points as the readings statistics use, which the dataset reads apart from the chart.</summary>
+    private static SensorGlucose[] Readings(DashboardChartData chart) =>
+        [.. chart.GlucoseData.Select(p => new SensorGlucose { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(p.Time).UtcDateTime, Mgdl = p.Sgv })];
 
     private static DashboardChartData Fixture() => new()
     {
@@ -31,7 +36,7 @@ public class GlucoseSummaryTests
     [Fact]
     public void States_the_figures_the_chart_shows()
     {
-        var text = GlucoseSummary.Build(Fixture(), Statistics, useMmol: false, From, To);
+        var text = GlucoseSummary.Build(Fixture().Thresholds, Readings(Fixture()), Statistics, useMmol: false, From, To);
 
         text.Should().Be(
             """
@@ -46,7 +51,7 @@ public class GlucoseSummaryTests
     [Fact]
     public void Writes_mmol_to_one_decimal()
     {
-        var text = GlucoseSummary.Build(Fixture(), Statistics, useMmol: true, From, To);
+        var text = GlucoseSummary.Build(Fixture().Thresholds, Readings(Fixture()), Statistics, useMmol: true, From, To);
 
         text.Should().Contain("Min 3.3, max 11.1, mean 6.9 mmol/L.")
             .And.Contain("Time in range (3.9-10.0 mmol/L): 50%.");
@@ -55,7 +60,7 @@ public class GlucoseSummaryTests
     [Fact]
     public void Names_its_omitted_fields_and_no_marker_counts()
     {
-        var text = GlucoseSummary.Build(Fixture(), Statistics, useMmol: false, From, To, omittedFields: ["iob", "cob"]);
+        var text = GlucoseSummary.Build(Fixture().Thresholds, Readings(Fixture()), Statistics, useMmol: false, From, To, omittedFields: ["iob", "cob"]);
 
         text.Should().EndWith("Fields omitted: iob, cob (scope not granted).").And.NotContain("Boluses");
     }
@@ -63,7 +68,7 @@ public class GlucoseSummaryTests
     [Fact]
     public void Says_so_when_there_are_no_readings()
     {
-        var text = GlucoseSummary.Build(new DashboardChartData(), Statistics, useMmol: false, From, To);
+        var text = GlucoseSummary.Build(new ChartThresholdsDto(), [], Statistics, useMmol: false, From, To);
 
         text.Should().Contain("No glucose readings in this period.");
     }

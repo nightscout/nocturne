@@ -169,9 +169,12 @@ internal static class ReportDataSources
                 .AnyAsync(ct);
         });
 
-    /// <summary>The sensor readings a report reads: the canonical stream's, as <see cref="Datasets.ReportRunCache.GlucoseAsync"/> asks for them.</summary>
+    /// <summary>
+    /// The trusted readings of the canonical stream. Time under a data exclusion span still counts:
+    /// the chart draws those readings, so a signal over them has data.
+    /// </summary>
     private static IQueryable<SensorGlucoseEntity> Canonical(NocturneDbContext db) =>
-        db.SensorGlucose.ExcludeDuplicates().Where(e => !e.IsSecondaryStream).CountedInStatistics();
+        db.SensorGlucose.ExcludeDuplicates().Where(e => !e.IsSecondaryStream).Trusted();
 
     private static ReportDataSource DeviceEventsOf(string id, ReportDeviceEventGroup group)
     {

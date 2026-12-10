@@ -3,10 +3,12 @@
   it; a site's own decisions about a staff member are never named (TeamPersonStaffState).
 -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import * as Sheet from "#lib/components/ui/sheet/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { getTeamPersonStaff } from "#lib/api/generated/teams.generated.remote.js";
   import { plural } from "#lib/utils/plural.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
   import TeamSiteTerms from "#lib/components/teams/TeamSiteTerms.svelte";
   import {
     PERSON_STAFF_CANNOT,
@@ -24,6 +26,18 @@
   let { teamId, site }: Props = $props();
 
   const query = $derived(site.hasEnded ? null : getTeamPersonStaff({ teamId, tenantId: site.tenantId ?? "" }));
+
+  // A reopened panel can hold a cached answer from before a change made elsewhere; a first open has none.
+  $effect(() => {
+    const opened = query;
+    if (!opened) return;
+    untrack(() => {
+      if (opened.current !== undefined || opened.error !== undefined) void opened.refresh().catch(() => {});
+    });
+  });
+
+  refreshOnVisible(() => void query?.refresh().catch(() => {}), undefined, () => !site.hasEnded);
+
   const staff = $derived(query?.current?.staff ?? []);
   const sees = $derived(staff.filter((s) => s.state === PERSON_STAFF_SEES));
   const waits = $derived(staff.filter((s) => s.state === PERSON_STAFF_WAITS));

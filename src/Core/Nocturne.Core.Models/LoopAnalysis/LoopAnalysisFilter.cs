@@ -230,7 +230,7 @@ public class LoopAnalysisResponse
 
     /// <summary>
     /// What this request counted as exercise besides exercise spans. A share reads no marks, so for
-    /// it both counts are 0.
+    /// it all counts are 0.
     /// </summary>
     public AppliedExerciseAdjustments AppliedExercise { get; set; } = new();
 
@@ -268,10 +268,18 @@ public class AppliedExerciseAdjustments
 
     public int MarkedOverrides { get; set; }
 
-    public static AppliedExerciseAdjustments Of(IEnumerable<AdjustmentIdentity> marks)
+    /// <summary>How many overrides the tenant opted out, which their names would otherwise count as exercise.</summary>
+    public int ClearedOverrides { get; set; }
+
+    /// <param name="marks">The tenant's saved marks.</param>
+    /// <param name="clearedOverrides">
+    /// How many of <paramref name="marks"/>' opt-outs are named like exercise; an opt-out whose name no keyword
+    /// matches changes nothing, so it is not counted.
+    /// </param>
+    public static AppliedExerciseAdjustments Of(ExerciseMarks marks, int clearedOverrides)
     {
-        var applied = new AppliedExerciseAdjustments();
-        foreach (var mark in marks)
+        var applied = new AppliedExerciseAdjustments { ClearedOverrides = clearedOverrides };
+        foreach (var mark in marks.Marked)
         {
             if (mark.Kind == AdjustmentKind.TemporaryTarget)
                 applied.MarkedTemporaryTargets++;

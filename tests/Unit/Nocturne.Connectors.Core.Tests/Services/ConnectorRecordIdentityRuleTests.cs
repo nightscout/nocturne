@@ -24,9 +24,6 @@ public partial class ConnectorRecordIdentityRuleTests
     /// </summary>
     private static readonly Dictionary<string, (int Count, string Reason)> MintsIds = new()
     {
-        ["Nocturne.Connectors.CareLink/Mappers/CareLinkDeviceStatusMapper.cs"] = (1,
-            "a device status's id is the legacy key its decomposed snapshots are stored under; CareLink " +
-            "mints one per snapshot and Tandem sends none, so the publish leaves device status ids alone"),
         ["Nocturne.Connectors.Glooko/Mappers/GlookoV4TreatmentMapper.cs"] = (2,
             "a decomposition batch's id is the correlation id of the bolus and carb intake it groups"),
         ["Nocturne.Connectors.MyLife/Mappers/Handlers/BolusHandler.cs"] = (1,

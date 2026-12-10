@@ -1,9 +1,16 @@
 <script lang="ts">
-  /** A band behind the glucose trace for each episode, so its extent shows on a whole day. */
+  /**
+   * A band behind the glucose trace for each episode, so its extent shows on a
+   * whole day. A period a person marked has the colour of the chart's
+   * selection.
+   */
   import { getChartContext } from "layerchart";
   import { getGlucoseChartContext } from "@nocturne/charts";
 
-  let { spans }: { spans: { key: string; from: number; to: number }[] } = $props();
+  let {
+    spans,
+  }: { spans: { key: string; from: number; to: number; marked?: boolean }[] } =
+    $props();
 
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext();
@@ -21,6 +28,6 @@
     y={ctx.layout.glucose.top}
     width={Math.max(1, x1 - x0)}
     height={ctx.layout.glucose.height}
-    class="fill-muted-foreground/15"
+    class={span.marked ? "fill-warning/20" : "fill-muted-foreground/15"}
   />
 {/each}

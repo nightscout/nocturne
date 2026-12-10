@@ -9,7 +9,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// Maps to Nocturne.Core.Models.StateSpan
 /// </summary>
 [Table("state_spans")]
-public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped, IDuplicateFlagged, IWriterStamped, IWriteBackTracked, IUpstreamFingerprinted
+public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped, ISystemTimestamped, IDuplicateFlagged, IWriterStamped, IWriteBackTracked, IUpstreamFingerprinted
 {
     /// <inheritdoc />
     [AuditIgnored]
@@ -118,4 +118,18 @@ public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped
     [AuditIgnored]
     [Column("updated_at")]
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("sys_created_at")]
+    public DateTime SysCreatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The v3 history cursor. <see cref="UpdatedAt"/> is the edit time a person sees and stays put when a
+    /// duplicate group's served copy changes.
+    /// </remarks>
+    [AuditIgnored]
+    [Column("sys_updated_at")]
+    public DateTime SysUpdatedAt { get; set; } = DateTime.UtcNow;
 }

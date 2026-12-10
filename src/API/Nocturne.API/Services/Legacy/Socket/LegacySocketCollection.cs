@@ -118,6 +118,9 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     {
     }
 
+    /// <summary>The patch <paramref name="set"/> applies as, which a collection may narrow to what its record reads.</summary>
+    protected virtual JsonElement PatchOf(JsonObject set) => JsonSerializer.SerializeToElement(set);
+
     /// <summary>Sanitizes the sanitizable properties of <paramref name="record"/> that <paramref name="named"/> names.</summary>
     protected static void SanitizeNamed(
         ProcessableDocumentBase record, IReadOnlyCollection<string> named, IDocumentProcessingService processing)
@@ -174,7 +177,7 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         if (retimed)
             Retime(record);
         JsonMergePatch.ApplyInPlace(
-            record, JsonSerializer.SerializeToElement(set), unset: unset, options: NightscoutJsonBody.Options);
+            record, PatchOf(set), unset: unset, options: NightscoutJsonBody.Options);
         PrepareChange(record, named, retimed);
         SetId(record, id);
         return await UpdateAsync(id, record, cancellationToken);

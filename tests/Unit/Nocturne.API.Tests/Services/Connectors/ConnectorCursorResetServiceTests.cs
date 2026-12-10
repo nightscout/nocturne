@@ -147,6 +147,74 @@ public class ConnectorCursorResetServiceTests
     }
 
     [Fact]
+    public async Task ResetTenantCursors_AConnectorThatThrows_IsRecordedWithFixedTextAndTheRestStillRun()
+    {
+        var db = CreateDb();
+        var syncService = new Mock<IConnectorSyncService>();
+        syncService
+            .Setup(s => s.TriggerSyncAsync("nightscout", It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NullReferenceException("secret-token-123"));
+        syncService
+            .Setup(s => s.TriggerSyncAsync("dexcom", It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SyncResult { Success = true });
+
+        var result = await NewService(db, syncService.Object).ResetTenantCursorsAsync(
+            _targetTenantId, from: null, dataTypes: null, progress: null, CancellationToken.None);
+
+        var failed = result!.Connectors.Single(c => c.ConnectorName == "nightscout").Result;
+        failed.Success.Should().BeFalse();
+        failed.Message.Should().BeEmpty().And.NotContain("secret-token-123");
+        result.Connectors.Single(c => c.ConnectorName == "dexcom").Result.Success.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ResetTenantCursors_ACallerCancellation_StopsTheFanOutInsteadOfBeingRecorded()
+    {
+        var db = CreateDb();
+        using var cts = new CancellationTokenSource();
+        var syncService = new Mock<IConnectorSyncService>();
+        syncService
+            .Setup(s => s.TriggerSyncAsync(It.IsAny<string>(), It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()))
+            .Returns<string, SyncRequest, CancellationToken>((_, _, ct) =>
+            {
+                cts.Cancel();
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(new SyncResult());
+            });
+
+        var act = () => NewService(db, syncService.Object).ResetTenantCursorsAsync(
+            _targetTenantId, from: null, dataTypes: null, progress: null, cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        syncService.Verify(
+            s => s.TriggerSyncAsync(It.IsAny<string>(), It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ResetTenantCursors_ATimeoutOfOneConnector_IsRecordedAsItsFailure()
+    {
+        var db = CreateDb();
+        var syncService = new Mock<IConnectorSyncService>();
+        syncService
+            .Setup(s => s.TriggerSyncAsync(It.IsAny<string>(), It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException("timed out"));
+
+        var result = await NewService(db, syncService.Object).ResetTenantCursorsAsync(
+            _targetTenantId, from: null, dataTypes: null, progress: null, CancellationToken.None);
+
+        result!.Connectors.Should().HaveCount(2).And.OnlyContain(c => !c.Result.Success);
+    }
+
+    private ConnectorCursorResetService NewService(NocturneDbContext db, IConnectorSyncService syncService) => new(
+        new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)),
+        new TenantRepository(new TestNocturneDbContextFactory(db)),
+        syncService,
+        ScopeOn(_targetTenantId),
+        TimeProvider.System,
+        Mock.Of<ILogger<ConnectorCursorResetService>>());
+
+    [Fact]
     public async Task ResetTenantCursors_ReportsStartedAndCompletedForEachConnector()
     {
         var db = CreateDb();
