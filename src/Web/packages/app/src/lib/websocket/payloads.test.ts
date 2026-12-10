@@ -296,10 +296,10 @@ describe("parseAnnouncement", () => {
 
 describe("parseArchivedNotification", () => {
   it("reads the notification from the archive payload the server sends", () => {
-    const notification = { id: "n1", title: "t" };
+    const notification = { id: "n1", title: "t", shownInBell: true };
     expect(
       parseArchivedNotification({ notification, archiveReason: "Expired" })
-    ).toBe(notification);
+    ).toEqual(notification);
   });
 
   it("rejects a flat notification, a wrapper with no usable notification and non-records", () => {
