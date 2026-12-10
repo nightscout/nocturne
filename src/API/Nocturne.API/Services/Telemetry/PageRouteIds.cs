@@ -22,6 +22,7 @@ public static class PageRouteIds
         "/(authenticated)/alerts/history",
         "/(authenticated)/alerts/new",
         "/(authenticated)/alerts/simulator",
+        "/(authenticated)/alerts/sounds",
         "/(authenticated)/calendar",
         "/(authenticated)/clock",
         "/(authenticated)/clock/config/[id]",
