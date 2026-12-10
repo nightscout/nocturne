@@ -22,7 +22,7 @@ public enum ZoneFailure
 /// <param name="Resolution">What the alert engine suppresses by: the scopes in force and the tenant-wide projection.</param>
 /// <param name="ScheduleActive">The recurring schedule is in effect.</param>
 /// <param name="ManualWindow">The earliest-started manual all-scope window in effect, or null.</param>
-/// <param name="ZoneId">The zone id the schedule was read in. Null when none is set or the read failed.</param>
+/// <param name="ZoneId">The zone id the schedule was read in. Null when none is set, the read failed, or the schedule is off and no zone was handed in, so none was read.</param>
 public sealed record DoNotDisturbState(
     DndResolution Resolution,
     bool ScheduleActive,
