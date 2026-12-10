@@ -51,6 +51,29 @@ describe("visibleTrackers", () => {
     expect(names({ type: "tracker", definitionId: SITE, visibilityThreshold: "always" })).toEqual(["Site"]);
   });
 
+  it("shows a tracker at exactly the element's visibility threshold", () => {
+    expect(names({ type: "trackers", visibilityThreshold: "hazard" })).toEqual([
+      "Sensor",
+    ]);
+    expect(names({ type: "trackers", visibilityThreshold: "info" })).toEqual([
+      "Site",
+      "Sensor",
+    ]);
+  });
+
+  it("shows a tracker with no urgency only when the threshold is always", () => {
+    const unscheduled: ClockFaceData = {
+      trackers: [{ definitionId: SITE, name: "Site" }],
+    };
+    expect(visibleTrackers({ type: "trackers" }, unscheduled)).toHaveLength(1);
+    expect(
+      visibleTrackers(
+        { type: "trackers", visibilityThreshold: "info" },
+        unscheduled
+      )
+    ).toEqual([]);
+  });
+
   it("shows nothing before the face's values are read", () => {
     expect(visibleTrackers({ type: "trackers" }, null)).toEqual([]);
   });

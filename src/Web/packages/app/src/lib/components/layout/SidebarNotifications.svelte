@@ -11,6 +11,7 @@
   import { markAllAsRead } from "#lib/api/generated/notifications.generated.remote.js";
   import CheckCheck from "@lucide/svelte/icons/check-check";
   import { NotificationUrgency } from "@nocturne/api-client";
+  import { urgencyRank } from "#lib/utils/notification-urgency.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import NotificationItem from "./NotificationItem.svelte";
   import NotificationDialogs from "./NotificationDialogs.svelte";
@@ -37,10 +38,13 @@
   const unreadCount = $derived(unread.length);
 
   // Badge color reflects the highest urgency among unread notifications
+  const highestUnread = $derived(
+    Math.max(-1, ...unread.map((n) => urgencyRank(n.urgency)))
+  );
   const badgeVariant = $derived<"destructive" | "warning" | "secondary">(
-    unread.some((n) => n.urgency === NotificationUrgency.Urgent)
+    highestUnread >= urgencyRank(NotificationUrgency.Urgent)
       ? "destructive"
-      : unread.some((n) => n.urgency === NotificationUrgency.Hazard)
+      : highestUnread >= urgencyRank(NotificationUrgency.Hazard)
         ? "warning"
         : "secondary"
   );

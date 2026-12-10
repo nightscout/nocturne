@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { URGENCIES_BY_RANK } from "#lib/utils/notification-urgency.js";
   import { plural } from "#lib/utils/plural.js";
   import { NotificationUrgency, TrackerMode } from "#lib/api/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -34,13 +35,6 @@
 
   let { notification, index, mode, lifespanHours, canOpenRule, onChange, onRemove }: Props =
     $props();
-
-  const URGENCIES = [
-    NotificationUrgency.Info,
-    NotificationUrgency.Warn,
-    NotificationUrgency.Hazard,
-    NotificationUrgency.Urgent,
-  ];
 
   const URGENCY_COLORS: Record<NotificationUrgency, string> = {
     [NotificationUrgency.Info]: "text-severity-info",
@@ -135,7 +129,7 @@
           </span>
         </Select.Trigger>
         <Select.Content>
-          {#each URGENCIES as urgency (urgency)}
+          {#each URGENCIES_BY_RANK as urgency (urgency)}
             <Select.Item value={urgency}>
               <span class={URGENCY_COLORS[urgency]}>{urgencyLabel(urgency)}</span>
             </Select.Item>
