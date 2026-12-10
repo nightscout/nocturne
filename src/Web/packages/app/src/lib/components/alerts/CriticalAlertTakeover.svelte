@@ -4,6 +4,7 @@
   import BellOff from "@lucide/svelte/icons/bell-off";
   import Check from "@lucide/svelte/icons/check";
   import { playAlarmSound, stopAlarmSound } from "#lib/audio/alarm-sounds.js";
+  import { AlarmUrgency } from "#lib/api/index.js";
   import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import { formatDateTimeCompact, relativeAge, toDate } from "#lib/utils/formatting.js";
@@ -35,7 +36,10 @@
   // the screen still shows.
   $effect(() => {
     if (!currentId) return;
-    void playAlarmSound("alarm-urgent", { minDurationSeconds: 60 }).catch((err: unknown) => {
+    void playAlarmSound("alarm-urgent", {
+      urgency: AlarmUrgency.Urgent,
+      minDurationSeconds: 60,
+    }).catch((err: unknown) => {
       console.warn("Critical alert sound did not play", err);
     });
     return () => stopAlarmSound();
