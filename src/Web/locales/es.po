@@ -381,7 +381,7 @@ msgstr "Error de conexión"
 
 #: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
 msgid "Alarm"
-msgstr ""
+msgstr "Alarma"
 
 #: src/routes/(legal)/+layout.svelte
 msgid "N"
@@ -60396,234 +60396,234 @@ msgstr "Aquí puedes añadir, reproducir y eliminar sonidos. Por el momento, las
 
 #: src/lib/stores/alarm-state.svelte.ts
 msgid "The alarm profile read timed out"
-msgstr ""
+msgstr "Se agotó el tiempo de espera al leer el perfil de alarmas"
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "The start date must be before the end date."
-msgstr ""
+msgstr "La fecha de inicio debe ser anterior a la fecha de fin."
 
 #: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
 msgid "The reset did not run. Try again."
-msgstr ""
+msgstr "No se ejecutó el restablecimiento. Inténtalo de nuevo."
 
 #: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
 msgid "The tenant no longer exists."
-msgstr ""
+msgstr "La instancia ya no existe."
 
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "# step"
 msgid_plural "# steps"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# paso"
+msgstr[1] "# pasos"
 
 #. 0: plural(maxSteps, ["# step", "# steps"])
 #. 0: plural(max, ["# repeat step", "# repeat steps"])
 #: src/lib/components/alerts/RepeatSection.svelte
 #: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "An alert can have {0} at most."
-msgstr ""
+msgstr "Una alerta puede tener como máximo {0}."
 
 #. 0: maxLevel
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "The last step uses level {0}, the highest level."
-msgstr ""
+msgstr "El último paso utiliza el nivel {0}, el más alto."
 
 #. 0: minInterval; 1: maxInterval
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "Use a whole number from {0} to {1}."
-msgstr ""
+msgstr "Utiliza un número entero entre {0} y {1}."
 
 #: src/lib/components/alerts/RepeatSection.svelte
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "Use a whole number."
-msgstr ""
+msgstr "Utiliza un número entero."
 
 #. 0: floor
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "Use a whole number, {0} or more."
-msgstr ""
+msgstr "Utiliza un número entero igual o superior a {0}."
 
 #. 0: minInterval; 1: maxInterval
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "A whole number from {0} to {1}."
-msgstr ""
+msgstr "Un número entero entre {0} y {1}."
 
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "A whole number of minutes."
-msgstr ""
+msgstr "Un número entero de minutos."
 
 #. 0: intervalBounded ? `A whole number from ${minInterval} to ${maxInterval}.` \\: "A whole number of minutes."
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "{0} A snooze stops the alert from repeating until the snooze ends."
-msgstr ""
+msgstr "{0} Al posponer una alerta, esta deja de repetirse hasta que finaliza el aplazamiento."
 
 #. 0: min; 1: max
 #: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "The minutes between alerts must be a whole number from {0} to {1}."
-msgstr ""
+msgstr "Los minutos entre alertas deben ser un número entero entre {0} y {1}."
 
 #: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "The minutes between alerts are out of range."
-msgstr ""
+msgstr "Los minutos entre alertas están fuera del intervalo permitido."
 
 #: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "The minutes between alerts must be a whole number."
-msgstr ""
+msgstr "Los minutos entre alertas deben ser un número entero."
 
 #. 0: min
 #: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "Each repeat step needs a whole number of repeats, {0} or more."
-msgstr ""
+msgstr "Cada paso de repetición necesita un número entero de repeticiones igual o superior a {0}."
 
 #: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "A repeat step has a number of repeats that is out of range."
-msgstr ""
+msgstr "Un paso de repetición tiene un número de repeticiones fuera del intervalo permitido."
 
 #: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "Each repeat step needs a whole number of repeats."
-msgstr ""
+msgstr "Cada paso de repetición necesita un número entero de repeticiones."
 
 #. 0: min; 1: max
 #: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "Each repeat step needs a level from {0} to {1}."
-msgstr ""
+msgstr "Cada paso de repetición necesita un nivel entre {0} y {1}."
 
 #: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "A repeat step has a level that is out of range."
-msgstr ""
+msgstr "Un paso de repetición tiene un nivel fuera del intervalo permitido."
 
 #: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "Each repeat step needs a whole number for its level."
-msgstr ""
+msgstr "El nivel de cada paso de repetición debe ser un número entero."
 
 #: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "An alert has too many repeat steps."
-msgstr ""
+msgstr "Una alerta tiene demasiados pasos de repetición."
 
 #: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "# repeat step"
 msgid_plural "# repeat steps"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# paso de repetición"
+msgstr[1] "# pasos de repetición"
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/+page.svelte
 msgid "Only members who can manage this site's settings can change meal matching."
-msgstr ""
+msgstr "Solo los miembros que pueden gestionar la configuración de este sitio pueden cambiar la correspondencia de comidas."
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "We could not read the match settings. Try again."
-msgstr ""
+msgstr "No se pudo leer la configuración de correspondencia. Inténtalo de nuevo."
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "We could not save the match settings. Try again."
-msgstr ""
+msgstr "No se pudo guardar la configuración de correspondencia. Inténtalo de nuevo."
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Match settings saved"
-msgstr ""
+msgstr "Configuración de correspondencia guardada"
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "<0/> Meal matching"
-msgstr ""
+msgstr "<0/> Correspondencia de comidas"
 
 #~ msgid "Choose if Nocturne tells you when a MyFitnessPal meal possibly matches a treatment"
 #~ msgstr ""
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Tell me about a possible match"
-msgstr ""
+msgstr "Avísame de una posible coincidencia"
 
 #. 0: min; 1: max
 #. 0: range.min; 1: range.max
 #: src/lib/components/alerts/ruleIssueText.svelte.ts
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Enter a whole number from {0} to {1}."
-msgstr ""
+msgstr "Introduce un número entero entre {0} y {1}."
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Match window in minutes"
-msgstr ""
+msgstr "Intervalo de coincidencia en minutos"
 
 #~ msgid "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
 #~ msgstr ""
 
 #: src/lib/components/clock-builder/ElementInspector.svelte
 msgid "Main"
-msgstr ""
+msgstr "Principal"
 
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
 msgid "Line color"
-msgstr ""
+msgstr "Color de la línea"
 
 #: src/lib/components/clock-builder/ElementInspector.svelte
 msgid "Prediction range"
-msgstr ""
+msgstr "Intervalo de predicción"
 
 #: src/lib/components/clock-builder/ElementInspector.svelte
 msgid "Prediction style"
-msgstr ""
+msgstr "Estilo de predicción"
 
 #: src/lib/components/settings/DataMaintenanceCard.svelte
 msgid "Deduplication is not available. It reads all of your history, and this access is limited to the last 24 hours."
-msgstr ""
+msgstr "La deduplicación no está disponible. Requiere leer todo tu historial y este acceso está limitado a las últimas 24 horas."
 
 #: src/lib/components/alerts/lastLowCover.svelte.ts
 msgid "This is the only rule that alerts for low glucose. No alert for low glucose will remain."
-msgstr ""
+msgstr "Esta es la única regla que avisa de glucemia baja. No quedará ninguna alerta de glucemia baja."
 
 #: src/lib/components/alerts/reviewReason.svelte.ts
 msgid "This rule is from before the alerts redesign, and Nocturne converted it. Nocturne could not carry over its confirmation readings and hysteresis, so it alerts on the first reading that meets its condition. Check its conditions and save it."
-msgstr ""
+msgstr "Esta regla es anterior al rediseño de las alertas y Nocturne la ha convertido. Nocturne no pudo conservar sus lecturas de confirmación ni su histéresis, por lo que avisa con la primera lectura que cumple su condición. Revisa sus condiciones y guárdala."
 
 #: src/lib/components/alerts/reviewReason.svelte.ts
 msgid "This rule is from before the alerts redesign, and Nocturne converted it. Its glucose threshold is missing, is not a number, or is below 40 mg/dL. The value is possibly in mmol/L. Nocturne could not carry over its confirmation readings and hysteresis either. Check its threshold and save it."
-msgstr ""
+msgstr "Esta regla es anterior al rediseño de las alertas y Nocturne la ha convertido. Su umbral de glucemia no existe, no es un número o es inferior a 40 mg/dL. Es posible que el valor esté expresado en mmol/L. Nocturne tampoco pudo conservar sus lecturas de confirmación ni su histéresis. Revisa su umbral y guárdala."
 
 #: src/lib/components/alerts/reviewReason.svelte.ts
 msgid "Nocturne does not know the condition type of this rule, so the rule does not run. Edit its conditions and save it."
-msgstr ""
+msgstr "Nocturne no reconoce el tipo de condición de esta regla, por lo que no se ejecuta. Edita sus condiciones y guárdala."
 
 #: src/lib/components/alerts/reviewReason.svelte.ts
 msgid "An update rounded the site age or sensor age of this rule to a whole minute. Check the age and save the rule."
-msgstr ""
+msgstr "Una actualización redondeó la antigüedad del sitio de infusión o del sensor de esta regla a un minuto entero. Revisa la antigüedad y guarda la regla."
 
 #: src/lib/components/alerts/reviewReason.svelte.ts
 msgid "Nocturne does not know the severity of this rule, so the rule shows it as critical. Check its severity and save it."
-msgstr ""
+msgstr "Nocturne no reconoce la gravedad de esta regla, por lo que la muestra como crítica. Revisa su gravedad y guárdala."
 
 #: src/lib/components/alerts/reviewReason.svelte.ts
 msgid "This rule was changed by an update. Check it and save it."
-msgstr ""
+msgstr "Una actualización modificó esta regla. Revísala y guárdala."
 
 #: src/lib/components/alerts/ruleIssueText.svelte.ts
 msgid "Enter a whole number of minutes."
-msgstr ""
+msgstr "Introduce un número entero de minutos."
 
 #: src/lib/components/alerts/ruleIssueText.svelte.ts
 msgid "The Device channel has no device kind selected. Choose a kind or remove the channel."
-msgstr ""
+msgstr "El canal de dispositivo no tiene seleccionado ningún tipo de dispositivo. Elige un tipo o elimina el canal."
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Choose when a MyFitnessPal meal matches a treatment, and if Nocturne tells you."
-msgstr ""
+msgstr "Elige cuándo una comida de MyFitnessPal coincide con un tratamiento y si Nocturne debe avisarte."
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "A meal and a treatment can match when they are this many minutes apart or less."
-msgstr ""
+msgstr "Una comida y un tratamiento pueden coincidir cuando la diferencia de tiempo entre ambos no supera este número de minutos."
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Carb tolerance in percent"
-msgstr ""
+msgstr "Tolerancia de carbohidratos en porcentaje"
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "A meal and a treatment can match when their carbs differ by this percent of the treatment's carbs or less. A match needs only one of the two carb tolerances."
-msgstr ""
+msgstr "Una comida y un tratamiento pueden coincidir cuando la diferencia de carbohidratos no supera este porcentaje de los carbohidratos del tratamiento. Basta con cumplir una de las dos tolerancias de carbohidratos."
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Carb tolerance in grams"
-msgstr ""
+msgstr "Tolerancia de carbohidratos en gramos"
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "A meal and a treatment can match when their carbs differ by this many grams or less. A match needs only one of the two carb tolerances."
-msgstr ""
+msgstr "Una comida y un tratamiento pueden coincidir cuando la diferencia de carbohidratos no supera este número de gramos. Basta con cumplir una de las dos tolerancias de carbohidratos."
