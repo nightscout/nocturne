@@ -26,6 +26,7 @@ public static partial class AlertsInterop
     private const string ClockToleranceExport = "nocturne_alerts_clock_tolerance_ms";
     private const string HoldBoundExport = "nocturne_alerts_hold_bound_ms";
     private const string SnoozeTrendHistoryExport = "nocturne_alerts_snooze_trend_history_ms";
+    private const string RenotifyLimitsExport = "nocturne_alerts_renotify_limits";
     private const string EvaluateExport = "nocturne_alerts_evaluate";
     private const string EvaluateNodeExport = "nocturne_alerts_evaluate_node";
     private const string LeafPathsExport = "nocturne_alerts_leaf_paths";
@@ -40,7 +41,7 @@ public static partial class AlertsInterop
     /// <summary>Every export bound below; <see cref="Probe"/> resolves each one.</summary>
     private static readonly string[] BoundExports =
     [
-        FreeStringExport, VersionExport, TzdbVersionExport, ClockToleranceExport, HoldBoundExport, SnoozeTrendHistoryExport,
+        FreeStringExport, VersionExport, TzdbVersionExport, ClockToleranceExport, HoldBoundExport, SnoozeTrendHistoryExport, RenotifyLimitsExport,
         EvaluateExport, EvaluateNodeExport,
         LeafPathsExport, ClassifyExport, ValidateExport, ReplayExport, DescribeExport,
         ReferencesWallClockExport, RuleReadsExport, MigrateExport,
@@ -149,6 +150,12 @@ public static partial class AlertsInterop
     private static partial long SnoozeTrendHistoryNative();
 
     /// <summary>
+    /// The limits a rule's repeat is held to, as a JSON object. Must be freed with FreeString.
+    /// </summary>
+    [LibraryImport(LibraryName, EntryPoint = RenotifyLimitsExport)]
+    private static partial IntPtr RenotifyLimitsNative();
+
+    /// <summary>
     /// Evaluates one rule for one tick. Request/response are the JSON envelopes
     /// documented in crates/nocturne-alerts-ffi/README.md. Must be freed with FreeString.
     /// </summary>
@@ -238,6 +245,9 @@ public static partial class AlertsInterop
 
     /// <summary>The trend gate's reading history (docs/alerts/engine-semantics.md §6.5).</summary>
     public static TimeSpan GetSnoozeTrendHistory() => TimeSpan.FromMilliseconds(SnoozeTrendHistoryNative());
+
+    /// <summary>The limits a rule's repeat is held to, as a JSON object.</summary>
+    public static string GetRenotifyLimits() => ConsumeString(RenotifyLimitsNative(), "{}");
 
     /// <summary>Raw evaluate call: request envelope JSON in, response envelope JSON out.</summary>
     public static string Evaluate(string requestJson) => ConsumeString(EvaluateNative(requestJson), "{}");

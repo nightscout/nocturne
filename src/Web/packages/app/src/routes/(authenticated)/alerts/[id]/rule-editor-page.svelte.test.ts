@@ -207,6 +207,50 @@ describe("alert rule editor", () => {
     await expect.element(row.getByRole("button", { name: "Comparison" })).toHaveTextContent("less than");
   });
 
+  describe("a save refused over the repeat interval", () => {
+    const sentence = () =>
+      `The minutes between alerts must be a whole number from ${settingOptions.minRenotifyIntervalMinutes} to ${settingOptions.maxRenotifyIntervalMinutes}.`;
+
+    it("shows the sentence beside the interval field until the interval changes", async () => {
+      rule = {
+        ...original,
+        renotify: { intervalMinutes: 10, steps: [] },
+      } as unknown as AlertRuleResponse;
+      refusal.update = () =>
+        Promise.reject({
+          status: 400,
+          body: {
+            message: "The rule cannot be saved.",
+            issues: [
+              {
+                scope: "renotify",
+                path: "renotify",
+                reason: "out_of_range",
+                field: "interval_minutes",
+              },
+            ],
+          },
+        });
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      const interval = page.getByLabelText("Minutes between alerts");
+      await expect.element(interval).toBeVisible();
+      await expect
+        .element(interval)
+        .not.toHaveAttribute("aria-invalid", "true");
+      await page.getByLabelText("Name").fill("Night low");
+      await page.getByRole("button", { name: "Save" }).click();
+
+      await expect.element(interval).toHaveAttribute("aria-invalid", "true");
+      await expect.element(interval).toHaveAccessibleDescription(sentence());
+
+      await interval.fill("11");
+      await expect.element(interval).toHaveAttribute("aria-invalid", "false");
+    });
+  });
+
   describe("the last rule that covers low glucose", () => {
     const warning = () => page.getByText(/No alert for low glucose will remain/);
 

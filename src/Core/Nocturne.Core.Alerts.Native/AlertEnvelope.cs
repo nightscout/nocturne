@@ -842,3 +842,11 @@ public sealed record RustDescribeResponse : IRustResponseEnvelope
     [JsonPropertyName("auto_resolve_tree")]
     public JsonElement? AutoResolveTree { get; init; }
 }
+
+/// <summary>The limits a rule's repeat (<c>renotify</c>) is held to (docs/alerts/engine-semantics.md §6.5.7).</summary>
+/// <param name="MinIntervalMinutes">The shortest repeat interval.</param>
+/// <param name="MaxIntervalMinutes">The longest repeat interval.</param>
+/// <param name="MaxSteps">The most escalation steps a rule declares.</param>
+/// <param name="MinLevel">The lowest escalation level a step names.</param>
+/// <param name="MaxLevel">The highest escalation level a step names.</param>
+public sealed record RenotifyLimits(int MinIntervalMinutes, int MaxIntervalMinutes, int MaxSteps, int MinLevel, int MaxLevel);

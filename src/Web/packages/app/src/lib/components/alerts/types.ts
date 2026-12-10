@@ -1047,32 +1047,97 @@ export function highestLevel(renotify: AlertRenotify | null): number {
 }
 
 /**
- * Why the rule's repeat settings cannot be saved, or `null` when they can: the limits the engine
- * holds a repeat to (docs/alerts/engine-semantics.md §6.5.7), and a channel for the first alert.
+ * The words for a range the engine bounds, or `undefined` until the limits have
+ * loaded.
  */
-export function renotifyIssue(state: RuleEditorState): string | null {
-	const renotify = state.renotify;
-	if (renotify === null) return null;
-	const whole = (n: number | undefined, min: number, max: number) =>
-		n !== undefined && Number.isInteger(n) && n >= min && n <= max;
-	if (!whole(renotify.intervalMinutes, 1, 1440))
-		return "The minutes between alerts must be a whole number from 1 to 1440.";
-	const steps = renotify.steps ?? [];
-	if (steps.length > 9) return "An alert can have 9 repeat steps at most.";
-	let after = 0;
-	let level = 0;
-	for (const step of steps) {
-		if (!whole(step.after, after + 1, Number.MAX_SAFE_INTEGER))
-			return "Each repeat step must start after more repeats than the step before it.";
-		if (!whole(step.level, level + 1, 9))
-			return "Each repeat step must use a higher level than the step before it.";
-		after = step.after!;
-		level = step.level!;
-	}
-	const highest = highestLevel(renotify);
-	if (state.channels.length > 0 && !state.channels.some((c) => (c.fromLevel ?? 0) === 0 || (c.fromLevel ?? 0) > highest))
-		return "The first alert goes to no channel. Set one channel to level 0.";
-	return null;
+export function limitRange(
+  min: number | undefined,
+  max: number | undefined
+): string | undefined {
+  return min !== undefined && max !== undefined
+    ? `from ${min} to ${max}`
+    : undefined;
+}
+
+/** Whether `n` is a whole number within the bounds that are known. */
+export function wholeWithin(
+  n: number | undefined,
+  min: number | undefined,
+  max: number | undefined
+): boolean {
+  return (
+    n !== undefined &&
+    Number.isInteger(n) &&
+    (min === undefined || n >= min) &&
+    (max === undefined || n <= max)
+  );
+}
+
+/**
+ * What the engine holds a repeat interval to, as the sentence for a refused
+ * interval.
+ */
+export function renotifyIntervalSentence(
+  options: AlertRuleSettingOptionsResponse | undefined
+): string {
+  const range = limitRange(
+    options?.minRenotifyIntervalMinutes,
+    options?.maxRenotifyIntervalMinutes
+  );
+  return range === undefined
+    ? "The minutes between alerts must be a whole number of minutes."
+    : `The minutes between alerts must be a whole number ${range}.`;
+}
+
+/**
+ * Why the rule's repeat settings cannot be saved, or `null` when they can: the
+ * limits the engine holds a repeat to (docs/alerts/engine-semantics.md §6.5.7)
+ * as the options serve them, and a channel for the first alert. Until the
+ * options load, only the server's answer bounds a repeat.
+ */
+export function renotifyIssue(
+  state: RuleEditorState,
+  options: AlertRuleSettingOptionsResponse | undefined
+): string | null {
+  const renotify = state.renotify;
+  if (renotify === null) return null;
+  if (
+    !wholeWithin(
+      renotify.intervalMinutes,
+      options?.minRenotifyIntervalMinutes,
+      options?.maxRenotifyIntervalMinutes
+    )
+  )
+    return renotifyIntervalSentence(options);
+  const steps = renotify.steps ?? [];
+  const maxSteps = options?.maxRenotifySteps;
+  if (maxSteps !== undefined && steps.length > maxSteps)
+    return `An alert can have ${maxSteps} repeat steps at most.`;
+  let after = 0;
+  let level = 0;
+  for (const step of steps) {
+    if (!wholeWithin(step.after, after + 1, undefined))
+      return "Each repeat step must start after more repeats than the step before it.";
+    if (
+      !wholeWithin(
+        step.level,
+        Math.max(level + 1, options?.minRenotifyLevel ?? 0),
+        options?.maxRenotifyLevel
+      )
+    )
+      return "Each repeat step must use a higher level than the step before it.";
+    after = step.after!;
+    level = step.level!;
+  }
+  const highest = highestLevel(renotify);
+  if (
+    state.channels.length > 0 &&
+    !state.channels.some(
+      (c) => (c.fromLevel ?? 0) === 0 || (c.fromLevel ?? 0) > highest
+    )
+  )
+    return "The first alert goes to no channel. Set one channel to level 0.";
+  return null;
 }
 
 /** Brings the repeat fields in line with what a save stored. */

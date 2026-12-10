@@ -168,4 +168,10 @@ public class LifecycleBindingTests
     {
         RustAlertEngine.SnoozeTrendHistory().Should().Be(TimeSpan.FromMinutes(23.5));
     }
+
+    [NativeFact]
+    public void The_renotify_limits_are_the_ones_the_engine_validates_a_repeat_by()
+    {
+        RustAlertEngine.RenotifyLimits().Should().Be(new RenotifyLimits(1, 1440, 9, 1, 9));
+    }
 }
