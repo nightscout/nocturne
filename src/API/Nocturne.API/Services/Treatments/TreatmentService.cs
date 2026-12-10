@@ -365,7 +365,7 @@ internal class TreatmentService : ITreatmentService
         {
             return await _store.ReadBackAsync(stored, CancellationToken.None);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogWarning(ex, "{Count} created treatments could not be read back", stored.Count);
             return null;
