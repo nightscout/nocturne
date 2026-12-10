@@ -89,8 +89,6 @@ public class TreatmentsController : ControllerBase
             HttpContext?.GetClientAddress() ?? "unknown"
         );
 
-        count = LegacyReadLimits.ZeroAsAbsent(count);
-
         // Validate skip parameter (negative is not valid)
         if (skip < 0)
         {

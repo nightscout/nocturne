@@ -265,8 +265,6 @@ public class EntriesController : ControllerBase
         CancellationToken cancellationToken
     )
     {
-        count = LegacyReadLimits.ZeroAsAbsent(count);
-
         // The raw query string keeps every find[...] parameter, which model binding would collapse.
         var queryString = (HttpContext?.Request?.QueryString.ToString() ?? string.Empty).TrimStart('?');
         if (type is not null)
