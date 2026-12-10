@@ -532,6 +532,7 @@ public interface IStatisticsService
     /// <param name="basalInjections">MDI basal doses.</param>
     /// <param name="carbs">Carb intakes.</param>
     /// <param name="deviceEvents">Device events.</param>
+    /// <param name="population">The group whose range the period's time in range is judged by.</param>
     /// <param name="timeZone">The zone the days are counted in.</param>
     PeriodStatistics CalculatePeriodStatistics(
         int periodDays,
@@ -545,6 +546,7 @@ public interface IStatisticsService
         IReadOnlyCollection<BasalInjection> basalInjections,
         IReadOnlyCollection<CarbIntake> carbs,
         IReadOnlyCollection<DeviceEvent> deviceEvents,
+        DiabetesPopulation population,
         long untilMills,
         TimeZoneInfo? timeZone);
 

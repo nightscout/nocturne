@@ -69,6 +69,7 @@ public partial class StatisticsService
         IReadOnlyCollection<BasalInjection> basalInjections,
         IReadOnlyCollection<CarbIntake> carbs,
         IReadOnlyCollection<DeviceEvent> deviceEvents,
+        DiabetesPopulation population,
         long untilMills,
         TimeZoneInfo? timeZone)
     {
@@ -90,7 +91,7 @@ public partial class StatisticsService
             carbs,
             deviceEvents: deviceEvents,
             windowDays: periodDays,
-            population: TargetGroups.Default,
+            population: population,
             timeZone: timeZone);
 
         statistics.Analytics = analytics;

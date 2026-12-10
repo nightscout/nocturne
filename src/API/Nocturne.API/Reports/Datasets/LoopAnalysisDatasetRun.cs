@@ -71,9 +71,9 @@ internal static class LoopAnalysisDatasetRun
     /// <summary>
     /// The only way a report panel calls the Loop Analysis service. The service is called when the request
     /// resolved a filter and <paramref name="when"/> holds, and the masks it loads (the state span categories
-    /// of <see cref="LoopAnalysisService.MaskCategories"/> and the marked exercise adjustments) are recorded in
-    /// the read log then, whether or not the caller's scopes later withhold a series. Otherwise the result is
-    /// <paramref name="empty"/> and nothing is recorded. The response is not yet served.
+    /// of <see cref="LoopAnalysisService.MaskCategories"/>, the marked exercise adjustments and the APS and pump
+    /// snapshots) are recorded in the read log then, whether or not the caller's scopes later withhold a series.
+    /// Otherwise the result is <paramref name="empty"/> and nothing is recorded. The response is not yet served.
     /// </summary>
     public static async Task<T> CallServiceAsync<T>(
         ReportDatasetRequest request,
@@ -88,6 +88,7 @@ internal static class LoopAnalysisDatasetRun
         foreach (var category in LoopAnalysisService.MaskCategories)
             request.ReadLog.Record(ReportReadCategory.Of(category), 0);
         request.ReadLog.Record(ReportReadCategory.ExerciseMarks, 0);
+        request.ReadLog.Record(ReportReadCategory.DeviceStatus, 0);
         return report;
     }
 
