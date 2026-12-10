@@ -1,5 +1,8 @@
 <script lang="ts">
-  import type { AlertRenotify } from "@nocturne/api-client";
+  import type {
+    AlertRenotify,
+    AlertRuleSettingOptionsResponse,
+  } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -7,40 +10,70 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
+  import { plural } from "#lib/utils/plural.js";
   import { channelLabel } from "./channelText.svelte";
   import { isNotSending } from "./channelState.svelte";
   import { findChannelMeta } from "./channelMeta";
-  import { highestLevel, type ChannelDef } from "./types";
+  import { highestLevel, wholeWithin, type ChannelDef } from "./types";
 
   interface Props {
     /** How often the open alert is sent again, and its escalation steps; null sends it once. */
     renotify: AlertRenotify | null;
     /** This rule's channels, as edited; each carries the level it starts at. */
     channels: ChannelDef[];
+    /** The limits the engine holds a repeat to; undefined until they load. */
+    options?: AlertRuleSettingOptionsResponse;
+    /** Why a save was refused over the interval, until the interval changes. */
+    intervalRefusal?: string;
   }
 
-  let { renotify = $bindable(), channels = $bindable() }: Props = $props();
+  let {
+    renotify = $bindable(),
+    channels = $bindable(),
+    options,
+    intervalRefusal,
+  }: Props = $props();
 
-  const MAX_STEPS = 9;
-  const MAX_LEVEL = 9;
-  const MAX_INTERVAL_MINUTES = 1440;
   const DEFAULT_INTERVAL_MINUTES = 15;
 
+  const minInterval = $derived(options?.minRenotifyIntervalMinutes);
+  const maxInterval = $derived(options?.maxRenotifyIntervalMinutes);
+  const minAfter = $derived(options?.minRenotifyStepAfter);
+  const minLevel = $derived(options?.minRenotifyLevel);
+  const maxSteps = $derived(options?.maxRenotifySteps);
+  const maxLevel = $derived(options?.maxRenotifyLevel);
+  const intervalBounded = $derived(
+    minInterval !== undefined && maxInterval !== undefined
+  );
   const steps = $derived(renotify?.steps ?? []);
   const highest = $derived(highestLevel(renotify));
   const levels = $derived(Array.from({ length: highest + 1 }, (_, l) => l));
+  const levelOptions = $derived(
+    options?.minRenotifyLevel !== undefined && maxLevel !== undefined
+      ? Array.from(
+          { length: maxLevel - options.minRenotifyLevel + 1 },
+          (_, i) => options.minRenotifyLevel! + i
+        )
+      : [
+          ...new Set(
+            steps.flatMap((s) => (s.level === undefined ? [] : [s.level]))
+          ),
+        ]
+  );
   const lastLevel = $derived(steps.at(-1)?.level ?? 0);
   const addBlocked = $derived(
-    steps.length >= MAX_STEPS
-      ? "An alert can have 9 steps at most."
-      : lastLevel >= MAX_LEVEL
-        ? "The last step uses level 9, the highest level."
+    maxSteps !== undefined && steps.length >= maxSteps
+      ? `An alert can have ${plural(maxSteps, ["# step", "# steps"])} at most.`
+      : maxLevel !== undefined && lastLevel >= maxLevel
+        ? `The last step uses level ${maxLevel}, the highest level.`
         : undefined
   );
   const intervalError = $derived(
-    renotify && !wholeIn(renotify.intervalMinutes, 1, MAX_INTERVAL_MINUTES)
-      ? "Use a whole number from 1 to 1440."
-      : undefined
+    renotify && !wholeWithin(renotify.intervalMinutes, minInterval, maxInterval)
+      ? intervalBounded
+        ? `Use a whole number from ${minInterval} to ${maxInterval}.`
+        : "Use a whole number."
+      : intervalRefusal
   );
   const effectiveLevels = $derived(
     channels.map((c) => ((c.fromLevel ?? 0) <= highest ? (c.fromLevel ?? 0) : 0))
@@ -52,25 +85,28 @@
       channels.some((c, i) => effectiveLevels[i] > 0 && !isNotSending(c))
   );
 
-  function wholeIn(value: number | undefined, min: number, max: number): boolean {
-    return value !== undefined && Number.isInteger(value) && value >= min && value <= max;
+  function afterFloor(i: number): number | undefined {
+    return i === 0 ? minAfter : (steps[i - 1].after ?? 0) + 1;
   }
 
   function afterError(i: number): string | undefined {
-    const floor = i === 0 ? 1 : (steps[i - 1].after ?? 0) + 1;
-    return wholeIn(steps[i].after, floor, Number.MAX_SAFE_INTEGER)
-      ? undefined
-      : i === 0
-        ? "Use a whole number, 1 or more."
-        : `Use a whole number more than ${floor - 1}.`;
+    const floor = afterFloor(i);
+    if (wholeWithin(steps[i].after, floor, undefined)) return undefined;
+    if (i > 0) return `Use a whole number more than ${(floor ?? 1) - 1}.`;
+    return floor === undefined
+      ? "Use a whole number."
+      : `Use a whole number, ${floor} or more.`;
   }
 
-  function levelFloor(i: number): number {
-    return i === 0 ? 1 : (steps[i - 1].level ?? 0) + 1;
+  function levelFloor(i: number): number | undefined {
+    return i === 0 ? minLevel : (steps[i - 1].level ?? 0) + 1;
   }
 
   function levelError(i: number): string | undefined {
-    return (steps[i].level ?? 0) >= levelFloor(i) ? undefined : `Use a level higher than level ${levelFloor(i) - 1}.`;
+    const floor = levelFloor(i);
+    return floor === undefined || (steps[i].level ?? 0) >= floor
+      ? undefined
+      : `Use a level higher than level ${floor - 1}.`;
   }
 
   function setOn(on: boolean): void {
@@ -98,7 +134,13 @@
     const last = steps.at(-1);
     renotify = {
       ...renotify,
-      steps: [...steps, { after: (last?.after ?? 0) + 1, level: (last?.level ?? 0) + 1 }],
+      steps: [
+        ...steps,
+        {
+          after: last ? (last.after ?? 0) + 1 : (minAfter ?? 1),
+          level: last ? (last.level ?? 0) + 1 : (minLevel ?? 1),
+        },
+      ],
     };
   }
 
@@ -153,8 +195,8 @@
         id="alert-repeat-interval"
         type="number"
         class="max-w-32"
-        min="1"
-        max={MAX_INTERVAL_MINUTES}
+        min={minInterval}
+        max={maxInterval}
         step="1"
         aria-invalid={intervalError !== undefined}
         aria-describedby={intervalError ? "alert-repeat-interval-error" : "alert-repeat-interval-help"}
@@ -164,8 +206,14 @@
       {#if intervalError}
         <p id="alert-repeat-interval-error" class="text-xs text-destructive">{intervalError}</p>
       {:else}
-        <p id="alert-repeat-interval-help" class="text-xs text-muted-foreground">
-          A whole number from 1 to 1440. A snooze stops the alert from repeating until the snooze ends.
+        <p
+          id="alert-repeat-interval-help"
+          class="text-xs text-muted-foreground"
+        >
+          {intervalBounded
+            ? `A whole number from ${minInterval} to ${maxInterval}.`
+            : "A whole number of minutes."}
+          A snooze stops the alert from repeating until the snooze ends.
         </p>
       {/if}
     </div>
@@ -187,7 +235,7 @@
                 id="alert-repeat-after-{i}"
                 type="number"
                 class="max-w-20"
-                min={i === 0 ? 1 : (steps[i - 1].after ?? 0) + 1}
+                min={afterFloor(i)}
                 step="1"
                 aria-invalid={after !== undefined}
                 aria-describedby={after ? `alert-repeat-after-${i}-error` : undefined}
@@ -198,7 +246,7 @@
               <Label size="sm" for="alert-repeat-level-{i}">times, use</Label>
               <Select.Root
                 type="single"
-                value={String(step.level ?? levelFloor(i))}
+                value={String(step.level ?? levelFloor(i) ?? 0)}
                 onValueChange={(v) => setStep(i, "level", Number(v))}
               >
                 <Select.Trigger
@@ -208,14 +256,14 @@
                   aria-invalid={level !== undefined}
                   aria-describedby={level ? `alert-repeat-level-${i}-error` : undefined}
                 >
-                  {levelLabel(step.level ?? levelFloor(i))}
+                  {levelLabel(step.level ?? levelFloor(i) ?? 0)}
                 </Select.Trigger>
                 <Select.Content>
-                  {#each Array.from({ length: MAX_LEVEL }, (_, l) => l + 1) as option (option)}
+                  {#each levelOptions as option (option)}
                     <Select.Item
                       value={String(option)}
                       label={levelLabel(option)}
-                      disabled={option < levelFloor(i)}
+                      disabled={option < (levelFloor(i) ?? 0)}
                     />
                   {/each}
                 </Select.Content>

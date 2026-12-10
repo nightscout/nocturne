@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Tests.Rls;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 using static Nocturne.Infrastructure.Data.Tests.ConnectorFoodEntryRaceData;
 
 namespace Nocturne.Infrastructure.Data.Tests;
@@ -83,6 +85,36 @@ public class PatientTargetGroupTests
         await Repository(first).SetTargetGroupAsync(DiabetesPopulation.Pregnancy);
 
         (await Repository(second).GetTargetPopulationAsync()).Should().Be(TargetGroups.Default);
+    }
+
+    [Fact]
+    public async Task A_public_share_cannot_read_the_group_so_the_people_who_ask_it_judge_by_the_default()
+    {
+        var tenant = await SeedTenantAsync(_fx, "target-group-share");
+        await Repository(tenant).SetTargetGroupAsync(DiabetesPopulation.PregnancyType1);
+
+        await using var conn = await _fx.OpenAppConnectionAsync();
+        await conn.PinTenantAsync(tenant);
+
+        (await CountRecordsAsync(conn, tenant, isShare: false)).Should().Be(1L, "a member of the tenant reads its record");
+        (await CountRecordsAsync(conn, tenant, isShare: true)).Should().Be(0L, "a share reads no record, so the group falls back to the default");
+    }
+
+    private static async Task<long> CountRecordsAsync(NpgsqlConnection conn, Guid tenant, bool isShare)
+    {
+        await using (var reader = conn.CreateCommand())
+        {
+            reader.CommandText =
+                "SELECT set_config('app.is_share', @share, false), " +
+                "set_config('app.visible_categories', 'glucose.read,treatments.read', false)";
+            reader.Parameters.AddWithValue("share", isShare ? "true" : "false");
+            await reader.ExecuteNonQueryAsync();
+        }
+
+        await using var count = conn.CreateCommand();
+        count.CommandText = "SELECT count(*) FROM patient_records WHERE tenant_id = @tid";
+        count.Parameters.AddWithValue("tid", tenant);
+        return (long)(await count.ExecuteScalarAsync())!;
     }
 
     private sealed class TenantFactory(string connectionString, Guid tenant) : INocturneDbContextFactory

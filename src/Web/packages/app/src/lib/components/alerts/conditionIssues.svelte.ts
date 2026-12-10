@@ -1,5 +1,21 @@
-import type { RustValidationIssue } from "@nocturne/api-client";
+import type {
+  AlertRuleSettingOptionsResponse,
+  RustValidationIssue,
+} from "@nocturne/api-client";
 import { errorIssues } from "#lib/forms/submit-error.js";
+import {
+  renotifyAfterSentence,
+  renotifyIntervalSentence,
+  renotifyLevelSentence,
+  renotifyStepsSentence,
+} from "./renotifyText.svelte";
+
+/**
+ * The limits the engine holds a repeat to; absent until the setting options
+ * load.
+ */
+type Options = AlertRuleSettingOptionsResponse | undefined;
+type Sentence = string | ((options: Options) => string);
 
 const MALFORMED = "Part of this rule's conditions is malformed, so it cannot be saved.";
 const STORED_MALFORMED = "Part of this rule's conditions is malformed, so the rule cannot run as set. Edit its conditions and save it.";
@@ -22,28 +38,40 @@ const PART_SENTENCES: Record<string, { lead: string; oldFormat: string; malforme
 };
 
 const RENOTIFY_MALFORMED = "The repeat settings of this rule are malformed, so they cannot be saved.";
-const RENOTIFY_INTERVAL = "The minutes between alerts must be a whole number from 1 to 1440.";
-const RENOTIFY_AFTER = "Each repeat step needs a whole number of repeats, 1 or more.";
-const RENOTIFY_LEVEL = "Each repeat step needs a level from 1 to 9.";
+const RENOTIFY_INTERVAL_RANGE = (options: Options): string =>
+  renotifyIntervalSentence(options, "out_of_range");
+const RENOTIFY_INTERVAL_WHOLE = (options: Options): string =>
+  renotifyIntervalSentence(options, "not_whole");
+const RENOTIFY_AFTER_RANGE = (options: Options): string =>
+  renotifyAfterSentence(options, "out_of_range");
+const RENOTIFY_AFTER_WHOLE = (options: Options): string =>
+  renotifyAfterSentence(options, "not_whole");
+const RENOTIFY_LEVEL_RANGE = (options: Options): string =>
+  renotifyLevelSentence(options, "out_of_range");
+const RENOTIFY_LEVEL_WHOLE = (options: Options): string =>
+  renotifyLevelSentence(options, "not_whole");
 
 /**
  * Sentences for the issues reported under the `renotify` scope
  * (docs/alerts/engine-semantics.md §6.5.7), by reason and field, then by reason.
  */
-const RENOTIFY_MESSAGES: Record<string, string> = {
-	"out_of_range:interval_minutes": RENOTIFY_INTERVAL,
-	"invalid_field:interval_minutes": RENOTIFY_INTERVAL,
-	"field_missing:interval_minutes": RENOTIFY_INTERVAL,
-	"out_of_range:after": RENOTIFY_AFTER,
-	"invalid_field:after": RENOTIFY_AFTER,
-	"field_missing:after": RENOTIFY_AFTER,
-	"out_of_range:level": RENOTIFY_LEVEL,
-	"invalid_field:level": RENOTIFY_LEVEL,
-	"field_missing:level": RENOTIFY_LEVEL,
-	"not_increasing:after": "Each repeat step must start after more repeats than the step before it.",
-	"not_increasing:level": "Each repeat step must use a higher level than the step before it.",
-	"too_many:steps": "An alert can have 9 repeat steps at most.",
-	unknown_field: "The repeat settings of this rule have a setting that Nocturne does not know, so they cannot be saved.",
+const RENOTIFY_MESSAGES: Record<string, Sentence> = {
+  "out_of_range:interval_minutes": RENOTIFY_INTERVAL_RANGE,
+  "invalid_field:interval_minutes": RENOTIFY_INTERVAL_WHOLE,
+  "field_missing:interval_minutes": RENOTIFY_INTERVAL_WHOLE,
+  "out_of_range:after": RENOTIFY_AFTER_RANGE,
+  "invalid_field:after": RENOTIFY_AFTER_WHOLE,
+  "field_missing:after": RENOTIFY_AFTER_WHOLE,
+  "out_of_range:level": RENOTIFY_LEVEL_RANGE,
+  "invalid_field:level": RENOTIFY_LEVEL_WHOLE,
+  "field_missing:level": RENOTIFY_LEVEL_WHOLE,
+  "not_increasing:after":
+    "Each repeat step must start after more repeats than the step before it.",
+  "not_increasing:level":
+    "Each repeat step must use a higher level than the step before it.",
+  "too_many:steps": renotifyStepsSentence,
+  unknown_field:
+    "The repeat settings of this rule have a setting that Nocturne does not know, so they cannot be saved.",
 };
 
 const STORED_RENOTIFY_LEAD = "The repeat settings of this rule cannot run as set, so the alert does not repeat.";
@@ -123,17 +151,20 @@ const ISSUE_MESSAGES: Record<string, string> = {
  * What to tell the person when a rule save was rejected for its conditions, or
  * `null` when the rejection was for something else.
  */
-export function conditionIssuesMessage(err: unknown): string | null {
-	const issues = errorIssues(err);
-	if (issues === undefined || issues.length === 0) return null;
+export function conditionIssuesMessage(
+  err: unknown,
+  options?: Options
+): string | null {
+  const issues = errorIssues(err);
+  if (issues === undefined || issues.length === 0) return null;
 
-	const sentences: string[] = [];
-	for (const issue of issues) {
-		const sentence = sentenceFor(issue);
-		if (sentence === undefined) return null;
-		sentences.push(sentence);
-	}
-	return distinct(sentences).join(" ");
+  const sentences: string[] = [];
+  for (const issue of issues) {
+    const sentence = sentenceFor(issue, options);
+    if (sentence === undefined) return null;
+    sentences.push(sentence);
+  }
+  return distinct(sentences).join(" ");
 }
 
 /**
@@ -141,46 +172,91 @@ export function conditionIssuesMessage(err: unknown): string | null {
  * reject, or `null` when there is nothing wrong with them.
  */
 export function storedConditionIssuesMessage(
-	issues: RustValidationIssue[] | undefined
+  issues: RustValidationIssue[] | undefined,
+  options?: Options
 ): string | null {
-	if (issues === undefined || issues.length === 0) return null;
-	return distinct(issues.flatMap(storedSentences)).join(" ");
+  if (issues === undefined || issues.length === 0) return null;
+  return distinct(
+    issues.flatMap((issue) => storedSentences(issue, options))
+  ).join(" ");
 }
 
-function storedSentences(issue: RustValidationIssue): string[] {
-	if (issue.scope === "renotify") return [STORED_RENOTIFY_LEAD, renotifySentence(issue) ?? STORED_RENOTIFY_FIX];
-	const part =
-		issue.scope !== undefined && Object.hasOwn(PART_SENTENCES, issue.scope)
-			? PART_SENTENCES[issue.scope]
-			: undefined;
-	if (part === undefined) return [sentenceFor(issue) ?? STORED_MALFORMED];
-	if (issue.reason === "unsupported_schema") return [part.oldFormat];
-	return [part.lead, sentenceFor(issue) ?? part.malformed];
+/**
+ * The sentence for a rule save refused over the repeat interval, to show beside
+ * that field, or `null` when the save was refused for something else.
+ */
+export function renotifyIntervalRefusal(
+  err: unknown,
+  options?: Options
+): string | null {
+  const issue = errorIssues(err)?.find(
+    (i) => i.scope === "renotify" && i.field === "interval_minutes"
+  );
+  return issue === undefined
+    ? null
+    : (renotifySentence(issue, options) ?? null);
+}
+
+function storedSentences(
+  issue: RustValidationIssue,
+  options: Options
+): string[] {
+  if (issue.scope === "renotify")
+    return [
+      STORED_RENOTIFY_LEAD,
+      renotifySentence(issue, options) ?? STORED_RENOTIFY_FIX,
+    ];
+  const part =
+    issue.scope !== undefined && Object.hasOwn(PART_SENTENCES, issue.scope)
+      ? PART_SENTENCES[issue.scope]
+      : undefined;
+  if (part === undefined)
+    return [sentenceFor(issue, options) ?? STORED_MALFORMED];
+  if (issue.reason === "unsupported_schema") return [part.oldFormat];
+  return [part.lead, sentenceFor(issue, options) ?? part.malformed];
 }
 
 /** The sentence for one reason code, and the field it is on when there is one. */
-export function conditionIssueSentence(reason: string, field?: string): string | undefined {
-	return sentenceFor({ reason, field });
+export function conditionIssueSentence(
+  reason: string,
+  field?: string
+): string | undefined {
+  return sentenceFor({ reason, field }, undefined);
 }
 
 function distinct(sentences: string[]): string[] {
 	return sentences.filter((sentence, i) => sentences.indexOf(sentence) === i);
 }
 
-function sentenceFor(issue: RustValidationIssue): string | undefined {
-	if (issue.scope === "renotify") return renotifySentence(issue) ?? RENOTIFY_MALFORMED;
-	return lookup(ISSUE_MESSAGES, issue);
+function sentenceFor(
+  issue: RustValidationIssue,
+  options: Options
+): string | undefined {
+  if (issue.scope === "renotify")
+    return renotifySentence(issue, options) ?? RENOTIFY_MALFORMED;
+  return lookup(ISSUE_MESSAGES, issue, options);
 }
 
-function renotifySentence(issue: RustValidationIssue): string | undefined {
-	return lookup(RENOTIFY_MESSAGES, issue);
+function renotifySentence(
+  issue: RustValidationIssue,
+  options: Options
+): string | undefined {
+  return lookup(RENOTIFY_MESSAGES, issue, options);
 }
 
-function lookup(messages: Record<string, string>, issue: RustValidationIssue): string | undefined {
-	const reason = issue.reason;
-	const key = reason && issue.field ? `${reason}:${issue.field}` : undefined;
-	return (
-		(key !== undefined && Object.hasOwn(messages, key) ? messages[key] : undefined) ??
-		(reason !== undefined && Object.hasOwn(messages, reason) ? messages[reason] : undefined)
-	);
+function lookup(
+  messages: Record<string, Sentence>,
+  issue: RustValidationIssue,
+  options: Options
+): string | undefined {
+  const reason = issue.reason;
+  const key = reason && issue.field ? `${reason}:${issue.field}` : undefined;
+  const found =
+    (key !== undefined && Object.hasOwn(messages, key)
+      ? messages[key]
+      : undefined) ??
+    (reason !== undefined && Object.hasOwn(messages, reason)
+      ? messages[reason]
+      : undefined);
+  return typeof found === "function" ? found(options) : found;
 }

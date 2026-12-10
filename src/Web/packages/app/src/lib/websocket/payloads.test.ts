@@ -4,6 +4,7 @@ import {
   isRecordDocument,
   parseAlarm,
   parseAnnouncement,
+  parseArchivedNotification,
   parseDataUpdate,
   parseNotification,
   parseStorageEvent,
@@ -290,5 +291,26 @@ describe("parseAnnouncement", () => {
 
   it("reads a numeric info level as info", () => {
     expect(parseAnnouncement(bridgePayload(0)).level).toBe("info");
+  });
+});
+
+describe("parseArchivedNotification", () => {
+  it("reads the notification from the archive payload the server sends", () => {
+    const notification = { id: "n1", title: "t" };
+    expect(
+      parseArchivedNotification({ notification, archiveReason: "Expired" })
+    ).toBe(notification);
+  });
+
+  it("rejects a flat notification, a wrapper with no usable notification and non-records", () => {
+    expect(parseArchivedNotification({ id: "n1", title: "t" })).toBeNull();
+    expect(
+      parseArchivedNotification({
+        notification: { title: "t" },
+        archiveReason: "Expired",
+      })
+    ).toBeNull();
+    expect(parseArchivedNotification({ archiveReason: "Expired" })).toBeNull();
+    expect(parseArchivedNotification(null)).toBeNull();
   });
 });

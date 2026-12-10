@@ -632,8 +632,9 @@ public class StatisticsController : ControllerBase
     /// computes <see cref="GlucoseAnalytics"/>, <see cref="TreatmentSummary"/>, and
     /// <see cref="InsulinDeliveryStatistics"/>, and caches the result for 5 minutes. Profile basal
     /// stands in for the time a period's temp basals leave uncovered. GMI reliability is
-    /// assessed per period against a recommended-days minimum suited to the period's length. Each
-    /// response is narrowed to the caller's read scopes.
+    /// assessed per period against a recommended-days minimum suited to the period's length. Time in range
+    /// is judged by the person's target group, which a public share never reads (it gets the default
+    /// 70-180 group). Each response is narrowed to the caller's read scopes.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A <see cref="MultiPeriodStatistics"/> containing a <see cref="PeriodStatistics"/>
@@ -685,6 +686,7 @@ public class StatisticsController : ControllerBase
         var allCarbs = (await carbTask).ToList();
         var allDeviceEvents = await sessionTask;
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
+        var population = await _patientRecords.GetTargetPopulationAsync(cancellationToken);
         var overrides = await ScheduledBasal.OverridesAsync(
             _stateSpanRepository, widestStart.ToMills(), now.ToMills(), cancellationToken);
 
@@ -718,6 +720,7 @@ public class StatisticsController : ControllerBase
                 basalInjections,
                 filteredCarbs,
                 allDeviceEvents.Where(e => e.Timestamp >= startDate).ToList(),
+                population,
                 UntilMills(endDate),
                 clock.Zone);
             if (statistics.InsulinDelivery is { } delivery)

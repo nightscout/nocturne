@@ -1,7 +1,8 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { sourceFiles } from "./test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "./test-utils/tree-scan";
 
 /**
@@ -70,16 +71,10 @@ function escapesOf(file: string, text: string, root: string): Escape[] {
   return [...found.values()].sort((a, b) => a.line - b.line);
 }
 
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory())
-      return entry.name === "node_modules" || entry.name === ".svelte-kit"
-        ? []
-        : sourceFiles(path);
-    return /\.(?:ts|js|mjs|svelte)$/.test(entry.name) ? [path] : [];
+const appSources = () =>
+  sourceFiles(join(APP_ROOT, "src"), {
+    extensions: [".ts", ".js", ".mjs", ".svelte"],
   });
-}
 
 describe("the package boundary", () => {
   const root = "/app";
@@ -144,16 +139,14 @@ ${form(specifier)}
   });
 
   it("walks every kind of source file of the app", () => {
-    const kinds = new Set(
-      sourceFiles(join(APP_ROOT, "src")).map((path) => path.split(".").pop())
-    );
+    const kinds = new Set(appSources().map((path) => path.split(".").pop()));
 
     expect([...kinds]).toEqual(expect.arrayContaining(["svelte", "js", "ts"]));
   });
 
   const escapesByFile = () =>
     new Map(
-      sourceFiles(join(APP_ROOT, "src")).flatMap((path) => {
+      appSources().flatMap((path) => {
         const found = escapesOf(path, readFileSync(path, "utf8"), APP_ROOT);
         return found.length
           ? [[relative(APP_ROOT, path).replaceAll(sep, "/"), found] as const]

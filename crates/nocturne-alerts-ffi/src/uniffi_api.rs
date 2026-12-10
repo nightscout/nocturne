@@ -150,6 +150,13 @@ pub(crate) fn hold_bound_ms() -> i64 {
     nocturne_alerts_core::excursion::HOLD_BOUND.num_milliseconds()
 }
 
+/// `nocturne_alerts_renotify_limits`: a JSON object.
+#[uniffi::export]
+#[must_use]
+pub(crate) fn renotify_limits() -> String {
+    nocturne_alerts_core::renotify::limits_json().to_string()
+}
+
 /// `nocturne_alerts_snooze_trend_history_ms`.
 #[uniffi::export]
 #[must_use]

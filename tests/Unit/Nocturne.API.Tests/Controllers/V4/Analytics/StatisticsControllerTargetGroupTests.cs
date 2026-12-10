@@ -73,4 +73,36 @@ public partial class StatisticsControllerTests
             .Value.Should().BeOfType<GlucoseAnalytics>().Subject;
         analytics.TimeInRange.Percentages.Target.Should().BeApproximately(100, 0.5);
     }
+
+    private async Task<GlucoseAnalytics> LastDayOfMultiPeriodFor(DiabetesPopulation group)
+    {
+        var now = DefaultNow.UtcDateTime;
+        SetupGlucose(Enumerable.Range(1, 288)
+            .Select(i => new SensorGlucose { Timestamp = now.AddMinutes(-5 * i), Mgdl = i % 2 == 0 ? 120 : 160 })
+            .ToList());
+        SetupEmptyTreatments();
+
+        var result = await ControllerForTargetGroup(group).GetMultiPeriodStatistics();
+
+        return result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<MultiPeriodStatistics>().Subject.LastDay!.Analytics!;
+    }
+
+    [Fact]
+    public async Task MultiPeriod_ForAPersonOnAPregnancyGroup_JudgesTimeInRangeAgainstThatGroupsBand()
+    {
+        var analytics = await LastDayOfMultiPeriodFor(DiabetesPopulation.PregnancyType1);
+
+        analytics.TimeInRange.Thresholds!.TargetTop.Should().Be(140);
+        analytics.TimeInRange.Percentages.Target.Should().BeApproximately(50, 0.5);
+    }
+
+    [Fact]
+    public async Task MultiPeriod_ForAPersonOnTheDefaultGroup_JudgesBy70To180()
+    {
+        var analytics = await LastDayOfMultiPeriodFor(TargetGroups.Default);
+
+        analytics.TimeInRange.Thresholds!.TargetTop.Should().Be(180);
+        analytics.TimeInRange.Percentages.Target.Should().BeApproximately(100, 0.5);
+    }
 }

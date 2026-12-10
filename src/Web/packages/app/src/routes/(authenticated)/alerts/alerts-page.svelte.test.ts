@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
 import { page as pageState } from "$app/state";
 import type { AlertRuleResponse, TenantAlertSettingsResponse } from "@nocturne/api-client";
+import { ALERT_SETTING_OPTIONS } from "#lib/test-stubs/alert-setting-options.js";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
@@ -36,6 +37,7 @@ let testFireImpl: (id: unknown) => Promise<unknown>;
 
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getRules: () => remoteQuery(() => rules),
+  getSettingOptions: () => remoteQuery(() => ALERT_SETTING_OPTIONS),
   deleteRule: remoteCommand(() => deleteImpl()),
   toggleRule: remoteCommand(() => toggleImpl()),
   testFire: remoteCommand((id) => testFireImpl(id)),

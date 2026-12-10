@@ -122,6 +122,13 @@ export function parseNotification(data: unknown): InAppNotificationDto | null {
   return { ...data, id: data.id, shownInBell: data.shownInBell };
 }
 
+/** The archive broadcast wraps the notification with the reason it was archived. */
+export function parseArchivedNotification(
+  data: unknown
+): InAppNotificationDto | null {
+  return parseNotification(fieldsOf(data).notification);
+}
+
 /** A tracker event needs both a known action and an identifiable instance, since
  *  the store keys every action on `instance.id`. */
 export function parseTrackerUpdate(data: unknown): TrackerUpdateEvent | null {

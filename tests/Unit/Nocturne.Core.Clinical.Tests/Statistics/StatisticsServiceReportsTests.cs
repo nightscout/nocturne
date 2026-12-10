@@ -81,12 +81,30 @@ public class StatisticsServiceReportsTests
     private PeriodStatistics Period(
         int readings,
         IReadOnlyCollection<Bolus>? boluses = null,
-        IReadOnlyCollection<CarbIntake>? carbs = null) =>
+        IReadOnlyCollection<CarbIntake>? carbs = null,
+        DiabetesPopulation? population = null,
+        IReadOnlyCollection<SensorGlucose>? entries = null) =>
         _service.CalculatePeriodStatistics(
             1, June1, June1.AddDays(1),
-            Enumerable.Range(0, readings).Select(i => Reading(June1.AddMinutes(5 * i), 120)).ToList(),
-            boluses ?? [], [], [], PumpSuspensions.None, [], carbs ?? [], [],
+            entries ?? Enumerable.Range(0, readings).Select(i => Reading(June1.AddMinutes(5 * i), 120)).ToList(),
+            boluses ?? [], [], [], PumpSuspensions.None, [], carbs ?? [], [], population ?? TargetGroups.Default,
             new DateTimeOffset(June1.AddDays(1), TimeSpan.Zero).ToUnixTimeMilliseconds(), TimeZoneInfo.Utc);
+
+    [Theory]
+    [InlineData(DiabetesPopulation.PregnancyType1, 140, 50)]
+    [InlineData(DiabetesPopulation.Type1Adult, 180, 100)]
+    public void PeriodStatistics_JudgeTimeInRangeByThePopulationTheyAreGiven(
+        DiabetesPopulation population, double targetTop, double percentInTarget)
+    {
+        var entries = Enumerable.Range(0, 288)
+            .Select(i => Reading(June1.AddMinutes(5 * i), i % 2 == 0 ? 120 : 160))
+            .ToList();
+
+        var analytics = Period(288, population: population, entries: entries).Analytics!;
+
+        analytics.TimeInRange.Thresholds!.TargetTop.Should().Be(targetTop);
+        analytics.TimeInRange.Percentages.Target.Should().BeApproximately(percentInTarget, 0.5);
+    }
 
     [Fact]
     public void PeriodStatistics_BelowTheReadingMinimumCarriesOnlyItsCounts()
@@ -393,7 +411,7 @@ public class StatisticsServiceReportsTests
             .ToList();
 
         var statistics = _service.CalculatePeriodStatistics(
-            1, June1, June1.AddDays(1), entries, [], [], [extended], PumpSuspensions.None, [], [meal], [],
+            1, June1, June1.AddDays(1), entries, [], [], [extended], PumpSuspensions.None, [], [meal], [], TargetGroups.Default,
             new DateTimeOffset(June1.AddDays(1)).ToUnixTimeMilliseconds(), TimeZoneInfo.Utc);
 
         statistics.InsulinDelivery!.IcRatio.Should().Be(25.0);

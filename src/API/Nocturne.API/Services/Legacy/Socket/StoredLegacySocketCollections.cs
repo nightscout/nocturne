@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Services.Health;
@@ -24,6 +25,16 @@ public sealed class EntrySocketCollection(IEntryService entries, IDocumentProces
         if (retimed)
             processing.ProcessTimestamp(record);
         SanitizeNamed(record, named, processing);
+    }
+
+    protected override JsonElement PatchOf(JsonObject set)
+    {
+        var patch = base.PatchOf(set);
+        if (!EntryTypePatch.KeepsStoredType(patch))
+            return patch;
+        var withoutType = (JsonObject)set.DeepClone();
+        withoutType.Remove("type");
+        return JsonSerializer.SerializeToElement(withoutType);
     }
 
     protected override void Retime(Entry record)

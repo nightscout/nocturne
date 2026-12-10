@@ -35,8 +35,7 @@ public class LoopTargetRangeConverter : JsonConverter<LoopTargetRange?>
                 return null;
 
             default:
-                // Skip the value and return null for unexpected types
-                reader.Skip();
+                // A scalar is already consumed, so there is nothing to skip.
                 return null;
         }
     }
@@ -48,7 +47,7 @@ public class LoopTargetRangeConverter : JsonConverter<LoopTargetRange?>
         while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
         {
             if (reader.TokenType is JsonTokenType.StartArray or JsonTokenType.StartObject)
-                reader.Skip();
+                reader.TrySkip();
 
             values.Add(ReadNullableDouble(ref reader));
         }
@@ -79,7 +78,7 @@ public class LoopTargetRangeConverter : JsonConverter<LoopTargetRange?>
                         result.MaxValue = ReadNullableDouble(ref reader);
                         break;
                     default:
-                        reader.Skip(); // Skip unknown properties
+                        reader.TrySkip(); // Skip unknown properties
                         break;
                 }
             }

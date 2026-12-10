@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -860,7 +861,7 @@ public class DataSourceService : IDataSourceService
 
             return await PurgeConnectorDataAsync(metadata, connectorId, allowReimport, cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ConnectorStoreFailure.IsRawOrTranslated(ex))
         {
             _logger.LogError(ex, "Error deleting data for connector: {ConnectorId}", connectorId);
             return DataSourceDeleteResult.Failed(
@@ -1087,7 +1088,7 @@ public class DataSourceService : IDataSourceService
                 DeletedCounts = deletedCounts,
             };
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ConnectorStoreFailure.IsRawOrTranslated(ex))
         {
             _logger.LogError(
                 ex,
@@ -1153,7 +1154,7 @@ public class DataSourceService : IDataSourceService
                 DeletedCounts = deletedCounts,
             };
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ConnectorStoreFailure.IsRawOrTranslated(ex))
         {
             _logger.LogError(ex, "Error deleting demo data");
             return DataSourceDeleteResult.Failed(

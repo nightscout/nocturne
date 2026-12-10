@@ -395,6 +395,16 @@ public class SignalDatasetTests
     }
 
     [Fact]
+    public void Data_exclusion_spans_are_audited_under_the_category_the_lows_day_filter_reads_them_by()
+    {
+        var span = new StateSpansDataset.Span(ReportSpanKind.DataExclusion, "Compression low", 0, 1, ChartColor.SystemEventWarning);
+
+        StateSpansDataset.ReadOf(span).Should().Be(ReportReadCategory.DataExclusions);
+        DailyProfileDataset.DayFilterCategories(new ReportDayFilter { Kind = ReportDayKind.Low })
+            .Should().Contain(ReportReadCategory.DataExclusions).And.NotContain(ReportReadCategory.StateSpans);
+    }
+
+    [Fact]
     public void The_state_spans_the_chart_does_not_draw_are_read_under_their_categorys_scope_and_only_when_asked()
     {
         StateSpansDataset.ScopeOf(ReportSpanKind.DataExclusion).Should().Be(Scope.GlucoseRead);

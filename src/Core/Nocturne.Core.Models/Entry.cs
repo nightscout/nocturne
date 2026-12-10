@@ -196,8 +196,14 @@ public class Entry : ProcessableDocumentBase
     /// Entry type (e.g., "sgv", "cal", "mbg")
     /// </summary>
     [JsonPropertyName("type")]
+    [JsonConverter(typeof(StringOrMissingConverter))]
     [Sanitizable]
-    public string Type { get; set; } = "sgv";
+    public string Type
+    {
+        get => _type;
+        set => _type = value ?? "sgv";
+    }
+    private string _type = "sgv";
 
     [JsonPropertyName("device")]
     [JsonConverter(typeof(FlexibleStringConverter))]

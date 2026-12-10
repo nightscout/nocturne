@@ -2664,6 +2664,36 @@ public class DeviceStatusDecomposerTests : IDisposable
     }
 
     [Fact]
+    public async Task DecomposeAsync_AnAmaIobArray_StoresTheFirstElementAsAnObject_WhoseTimeTheDeviceIobReads()
+    {
+        var ds = JsonSerializer.Deserialize<DeviceStatus>("""
+            {
+              "device": "openaps://rig",
+              "openaps": {
+                "iob": [
+                  { "iob": 1.2, "activity": 0.01, "time": "2023-11-14T22:10:00Z" },
+                  { "iob": 0.9, "activity": 0.02, "time": "2023-11-14T22:15:00Z" }
+                ]
+              }
+            }
+            """)!;
+        ds.Id = "ama-iob-array";
+        ds.Mills = 1700000000000;
+
+        var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
+
+        var aps = result.CreatedRecords.OfType<V4Models.ApsSnapshot>().Single();
+        aps.AdditionalProperties = JsonSerializer.Deserialize<Dictionary<string, object?>>(
+            JsonSerializer.Serialize(aps.AdditionalProperties));
+        JsonSerializer.SerializeToElement(aps.AdditionalProperties![ApsStoredColumns.OpenApsExtrasKey])
+            .GetProperty("iob").ValueKind.Should().Be(JsonValueKind.Object);
+        var point = ApsStoredColumns.IobCobPoint(aps);
+        point.Iob.Should().Be(1.2);
+        point.IobMills.Should().Be(DateTimeOffset.Parse("2023-11-14T22:10:00Z").ToUnixTimeMilliseconds());
+        point.IobActivity.Should().Be(0.01);
+    }
+
+    [Fact]
     public void ProjectFromSnapshots_StoredModelledFieldsOfTheWrongKind_ComeBackAsStoredWithoutFailingTheRead()
     {
         var aps = new V4Models.ApsSnapshot

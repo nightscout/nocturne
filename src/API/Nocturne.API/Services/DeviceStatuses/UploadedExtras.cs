@@ -26,7 +26,7 @@ internal static class UploadedExtras
     private const string BatteryName = "battery";
     private const string StatusName = "status";
     private const string SerialName = "serial";
-    private const string ActivityName = "activity";
+    private const string ActivityName = ApsStoredColumns.ActivityName;
     private const string TimeName = ApsStoredColumns.TimeName;
     private const string TimestampName = ApsStoredColumns.TimestampName;
     private const string MillsName = "mills";

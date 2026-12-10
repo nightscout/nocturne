@@ -6,6 +6,7 @@ using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
+using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Profiles;
 
@@ -41,10 +42,11 @@ public class MyFitnessPalSettingsController : ControllerBase
     /// Get global MyFitnessPal matching settings.
     /// </summary>
     [HttpGet]
+    [RemoteQuery]
     [Authorize]
     [ProducesResponseType(typeof(MyFitnessPalMatchingSettings), 200)]
     [ProducesResponseType(503)]
-    public async Task<ActionResult<MyFitnessPalMatchingSettings>> GetSettings()
+    public async Task<ActionResult<MyFitnessPalMatchingSettings>> GetMyFitnessPalSettings()
     {
         // Defaults served for a read that failed are what the settings form then saves back.
         // <see cref="SettingsReadFailure"/>.
@@ -65,9 +67,11 @@ public class MyFitnessPalSettingsController : ControllerBase
     /// Update global MyFitnessPal matching settings.
     /// </summary>
     [HttpPut]
+    [RemoteCommand(Invalidates = [nameof(GetMyFitnessPalSettings)])]
     [Authorize]
     [ProducesResponseType(typeof(MyFitnessPalMatchingSettings), 200)]
-    public async Task<ActionResult<MyFitnessPalMatchingSettings>> SaveSettings(
+    [ProducesResponseType(400)]
+    public async Task<ActionResult<MyFitnessPalMatchingSettings>> SaveMyFitnessPalSettings(
         [FromBody] MyFitnessPalMatchingSettings settings
     )
     {

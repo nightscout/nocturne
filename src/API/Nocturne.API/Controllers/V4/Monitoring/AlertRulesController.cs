@@ -156,22 +156,31 @@ public class AlertRulesController : ControllerBase
             .ToList());
 
     /// <summary>
-    /// The values a rule's missing-data behaviour and glucose freshness bound may take.
+    /// The values a rule's missing-data behaviour, glucose freshness bound and repeat may take.
     /// </summary>
     [HttpGet("setting-options")]
     [RequireScope(Scope.AlertsRead)]
     [RemoteQuery]
     [ErrorEnvelope]
     [ProducesResponseType(typeof(AlertRuleSettingOptionsResponse), StatusCodes.Status200OK)]
-    public ActionResult<AlertRuleSettingOptionsResponse> GetSettingOptions() =>
-        Ok(new AlertRuleSettingOptionsResponse
+    public ActionResult<AlertRuleSettingOptionsResponse> GetSettingOptions()
+    {
+        var renotify = RustAlertEngine.RenotifyLimits();
+        return Ok(new AlertRuleSettingOptionsResponse
         {
             OnUnknownValues = [.. AlertRuleOnUnknown.All],
             DefaultOnUnknown = AlertRuleOnUnknown.Hold,
             DefaultGlucoseFreshnessMinutes = AlertRuleGlucoseFreshness.DefaultMinutes,
             MinGlucoseFreshnessMinutes = AlertRuleGlucoseFreshness.MinMinutes,
             MaxGlucoseFreshnessMinutes = AlertRuleGlucoseFreshness.MaxMinutes,
+            MinRenotifyIntervalMinutes = renotify.MinIntervalMinutes,
+            MaxRenotifyIntervalMinutes = renotify.MaxIntervalMinutes,
+            MaxRenotifySteps = renotify.MaxSteps,
+            MinRenotifyStepAfter = renotify.MinStepAfter,
+            MinRenotifyLevel = renotify.MinLevel,
+            MaxRenotifyLevel = renotify.MaxLevel,
         });
+    }
 
     /// <summary>
     /// The condition that closes an alert at once: the opposite of the given condition tree. The
@@ -886,7 +895,7 @@ public class AutoResolveSuggestionResponse
     public object? Condition { get; set; }
 }
 
-/// <summary>The accepted values of <see cref="AlertRuleResponse.OnUnknown"/> and <see cref="AlertRuleResponse.GlucoseFreshnessMinutes"/>.</summary>
+/// <summary>The accepted values of <see cref="AlertRuleResponse.OnUnknown"/>, <see cref="AlertRuleResponse.GlucoseFreshnessMinutes"/> and <see cref="AlertRuleResponse.Renotify"/>.</summary>
 public class AlertRuleSettingOptionsResponse
 {
     public List<string> OnUnknownValues { get; set; } = [];
@@ -895,6 +904,18 @@ public class AlertRuleSettingOptionsResponse
     public int DefaultGlucoseFreshnessMinutes { get; set; }
     public int MinGlucoseFreshnessMinutes { get; set; }
     public int MaxGlucoseFreshnessMinutes { get; set; }
+    /// <summary>The shortest repeat interval, in minutes.</summary>
+    public int MinRenotifyIntervalMinutes { get; set; }
+    /// <summary>The longest repeat interval, in minutes.</summary>
+    public int MaxRenotifyIntervalMinutes { get; set; }
+    /// <summary>The most escalation steps a repeat declares.</summary>
+    public int MaxRenotifySteps { get; set; }
+    /// <summary>The fewest interval repeats an escalation step can wait for.</summary>
+    public int MinRenotifyStepAfter { get; set; }
+    /// <summary>The lowest level an escalation step names.</summary>
+    public int MinRenotifyLevel { get; set; }
+    /// <summary>The highest level an escalation step names.</summary>
+    public int MaxRenotifyLevel { get; set; }
 }
 
 /// <summary>An <see cref="AlertPreset"/>, with its condition as a JSON object.</summary>
@@ -993,9 +1014,9 @@ public class CreateAlertRuleRequest
     public string? OnUnknown { get; set; }
     /// <summary>In <see cref="AlertRuleGlucoseFreshness"/>'s range; null is the engine's default.</summary>
     public int? GlucoseFreshnessMinutes { get; set; }
-    /// <summary>The rule's repeat interval, 1 to 1440 minutes, and escalation steps, each starting at a
-    /// higher repeat count and level from 1 to 9, at most 9 of them; null repeats nothing. The engine
-    /// checks it (docs/alerts/engine-semantics.md §6.5.7).</summary>
+    /// <summary>The rule's repeat interval and escalation steps, each starting at a higher repeat
+    /// count and level; null repeats nothing. The engine checks it against
+    /// <see cref="AlertRuleSettingOptionsResponse"/> (docs/alerts/engine-semantics.md §6.5.7).</summary>
     public AlertRenotify? Renotify { get; set; }
     public object? ClientConfiguration { get; set; }
     public List<CreateAlertRuleChannelRequest>? Channels { get; set; }

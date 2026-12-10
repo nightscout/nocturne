@@ -1955,7 +1955,10 @@ strictly increasing from step to step. Anything else is an error: `validate` rep
 under the scope `renotify` (`field_missing`, `invalid_field`, `out_of_range`, `not_increasing`,
 `too_many`, `unknown_field`, `not_an_object`), and `evaluate`, `tracker_process` and `tracker_act`
 refuse an envelope whose `renotify` is invalid. The level after `count` interval repeats is the
-`level` of the last step whose `after` is at most `count`, and 0 before the first step.
+`level` of the last step whose `after` is at most `count`, and 0 before the first step. The bounds
+are one set of constants of the crate (`renotify::MIN_INTERVAL_MINUTES`, `MAX_INTERVAL_MINUTES`,
+`MAX_STEPS`, `MIN_STEP_AFTER`, `MIN_LEVEL`, `MAX_LEVEL`), exported to hosts as
+`nocturne_alerts_renotify_limits`; a host serves them to an editor rather than copying them.
 
 **Lifecycle.** The tracker carries two more lifecycle fields, cleared on open and close as those of
 §6.5.1 are:
