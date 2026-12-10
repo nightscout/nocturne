@@ -193,39 +193,19 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         // DND window.
         if (!isReplay)
         {
-            // Force the timezone fetch even when no other leaf demands it — scheduled DND
-            // needs the patient's tz to interpret window hours, and Phase 2 only fetches
-            // when NeedsTenantTimeZone is set.
-            if (!needs.NeedsTenantTimeZone && string.IsNullOrEmpty(enriched.TenantTimeZoneId))
-            {
-                try
-                {
-                    var tz = await _deps.TherapySettings.GetTimezoneAsync(ct: ct);
-                    enriched = enriched with { TenantTimeZoneId = tz };
-                }
-                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
-                {
-                    _logger.LogWarning(ex, "Failed to resolve tenant timezone for DND scheduling; scheduled window will fall back to UTC");
-                }
-            }
-
-            var settings = await _deps.AlertSettings.GetAsync(ct);
-            // No row yet means DND has never been configured for this tenant — treat as off.
-            // Scheduled DND is tenant-wide, i.e. == scope=all (manual DND is a scope=all window,
-            // resolved below); this projects the active scheduled window if any (ADR 0004 D5).
-            var scheduled = settings?.Resolve(now, enriched.TenantTimeZoneId);
-
-            // Scoped DND windows + scheduled DND, folded into the active scope set and the
-            // tenant-wide projection by the shared resolver — the same call replay makes (there
-            // receipt-gated), so the live gate and replay cannot drift on how a window resolves.
-            // The read's bound is stated on IDndWindowRepository.GetUnexpiredSnapshotsAsync.
-            var windows = await _deps.DndWindowRepository.GetUnexpiredSnapshotsAsync(now, ct);
-            var dnd = DndWindowResolver.Resolve(windows, now, receiptGated: false, scheduled);
+            // Phase 2 already read the zone when a leaf needed it, failed or not; otherwise the
+            // service reads it, since the schedule needs it.
+            KnownZone? knownZone = needs.NeedsTenantTimeZone || !string.IsNullOrEmpty(enriched.TenantTimeZoneId)
+                ? new KnownZone(enriched.TenantTimeZoneId)
+                : null;
+            var dnd = await _deps.DoNotDisturb.ReadAsync(now, knownZone: knownZone, ct: ct);
+            if (string.IsNullOrEmpty(enriched.TenantTimeZoneId))
+                enriched = enriched with { TenantTimeZoneId = dnd.ZoneId };
 
             enriched = enriched with
             {
-                ActiveDoNotDisturb = dnd.ActiveDoNotDisturb,
-                ActiveDndScopes = dnd.Scopes,
+                ActiveDoNotDisturb = dnd.Resolution.ActiveDoNotDisturb,
+                ActiveDndScopes = dnd.Resolution.Scopes,
             };
         }
 

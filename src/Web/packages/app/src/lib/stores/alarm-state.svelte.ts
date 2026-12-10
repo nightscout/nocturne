@@ -10,6 +10,7 @@
 import { browser } from "$app/env";
 import {
   playAlarmSound,
+  vibrateAlarm,
   stopAlarmSound,
   stopAlarmSoundUpTo,
 } from "#lib/audio/alarm-sounds.js";
@@ -205,23 +206,45 @@ export async function trigger(event: AlarmEvent) {
     emergencyContacts: answer.emergencyContacts ?? [],
     triggeredAt,
   };
-  if (answer.playSound !== false) playProfileSound(answer.profile, urgency);
+  if (answer.playSound !== false)
+    playProfileSound(answer.profile, urgency, answer);
+  else if (answer.vibrate) void vibrateWithoutSound(answer.profile, urgency);
   else stopAlarmSoundUpTo(urgency);
   startFlashing(answer.profile);
 }
 
+/**
+ * The volumes and the vibration are the server's to give once it has answered;
+ * a profile carried over from an earlier alarm has no answer of its own, so it
+ * plays as it is stored.
+ */
 function playProfileSound(
   profile: AlarmProfileConfiguration,
-  urgency: AlarmUrgency
+  urgency: AlarmUrgency,
+  served?: Pick<EffectiveAlarm, "maxVolume" | "startVolume" | "vibrate">
 ) {
   void playSound(profile.audio?.soundId ?? FAILED_READ_SOUND_ID, {
     urgency,
-    volume: profile.audio?.maxVolume,
+    volume: served ? served.maxVolume : profile.audio?.maxVolume,
     ascending: profile.audio?.ascendingVolume,
-    startVolume: profile.audio?.startVolume,
+    startVolume: served ? served.startVolume : profile.audio?.startVolume,
     ascendDurationSeconds: profile.audio?.ascendDurationSeconds,
-    vibrate: profile.vibration?.enabled,
+    vibrate: served ? served.vibrate : profile.vibration?.enabled,
   });
+}
+
+/** The server's answer can ask for vibration with the sound off. */
+async function vibrateWithoutSound(
+  profile: AlarmProfileConfiguration,
+  urgency: AlarmUrgency
+) {
+  try {
+    await vibrateAlarm(profile.audio?.soundId ?? FAILED_READ_SOUND_ID, {
+      urgency,
+    });
+  } catch (error) {
+    console.error("The alarm could not vibrate", error);
+  }
 }
 
 /**

@@ -26,10 +26,18 @@
   const READ_FALLBACK = "We could not read the match settings. Try again.";
   const SAVE_FALLBACK = "We could not save the match settings. Try again.";
 
-  const windowRule =
-    MyFitnessPalMatchingSettingsSchema.shape.matchTimeWindowMinutes.unwrap();
-  const minMinutes = windowRule.minValue ?? undefined;
-  const maxMinutes = windowRule.maxValue ?? undefined;
+  type Field =
+    | "matchTimeWindowMinutes"
+    | "matchCarbTolerancePercent"
+    | "matchCarbToleranceGrams";
+
+  const bounds = (field: Field) => {
+    const rule = MyFitnessPalMatchingSettingsSchema.shape[field].unwrap();
+    return {
+      min: rule.minValue ?? undefined,
+      max: rule.maxValue ?? undefined,
+    };
+  };
 
   const query = getMyFitnessPalSettings();
   const settings = $derived(query.current);
@@ -38,30 +46,32 @@
   );
 
   let editedEnabled = $state<boolean | undefined>(undefined);
-  let editedMinutes = $state<number | undefined>(undefined);
+  let edited = $state<Partial<Record<Field, number>>>({});
   let isSaving = $state(false);
   let saveError = $state<string | null>(null);
 
   const enabled = $derived(
     editedEnabled ?? settings?.enableMatchNotifications ?? false
   );
-  const minutes = $derived(editedMinutes ?? settings?.matchTimeWindowMinutes);
+  const value = (field: Field) => edited[field] ?? settings?.[field];
+  const isValid = (field: Field) =>
+    MyFitnessPalMatchingSettingsSchema.shape[field].safeParse(value(field))
+      .success && value(field) !== undefined;
 
-  const minutesValid = $derived(
-    minutes !== undefined &&
-      MyFitnessPalMatchingSettingsSchema.shape.matchTimeWindowMinutes.safeParse(
-        minutes
-      ).success
+  const fieldsValid = $derived(
+    isValid("matchTimeWindowMinutes") &&
+      isValid("matchCarbTolerancePercent") &&
+      isValid("matchCarbToleranceGrams")
   );
   const dirty = $derived(
-    editedEnabled !== undefined || editedMinutes !== undefined
+    editedEnabled !== undefined || Object.keys(edited).length > 0
   );
   const canSave = $derived(
-    settings !== undefined && dirty && minutesValid && !isSaving
+    settings !== undefined && dirty && fieldsValid && !isSaving
   );
 
-  function readMinutes(value: string) {
-    editedMinutes = value.trim() === "" ? Number.NaN : Number(value);
+  function read(field: Field, text: string) {
+    edited[field] = text.trim() === "" ? Number.NaN : Number(text);
   }
 
   async function save() {
@@ -72,10 +82,12 @@
       await saveMyFitnessPalSettings({
         ...settings,
         enableMatchNotifications: enabled,
-        matchTimeWindowMinutes: minutes,
+        matchTimeWindowMinutes: value("matchTimeWindowMinutes"),
+        matchCarbTolerancePercent: value("matchCarbTolerancePercent"),
+        matchCarbToleranceGrams: value("matchCarbToleranceGrams"),
       });
       editedEnabled = undefined;
-      editedMinutes = undefined;
+      edited = {};
       toast.success("Match settings saved");
     } catch (err) {
       saveError = describeSubmitError(err, SAVE_FALLBACK);
@@ -85,6 +97,31 @@
   }
 </script>
 
+{#snippet numberField(id: string, label: string, field: Field, help: string)}
+  {@const range = bounds(field)}
+  <div class="space-y-2">
+    <Label for={id}>{label}</Label>
+    <Input
+      {id}
+      type="number"
+      step="1"
+      min={range.min}
+      max={range.max}
+      value={Number.isNaN(value(field)) ? "" : value(field)}
+      disabled={isSaving}
+      oninput={(event) => read(field, event.currentTarget.value)}
+      aria-invalid={!isValid(field)}
+      class="w-full @md:w-40"
+    />
+    <p class="text-xs text-muted-foreground">
+      {help}
+      {#if range.min !== undefined && range.max !== undefined}
+        Enter a whole number from {range.min} to {range.max}.
+      {/if}
+    </p>
+  </div>
+{/snippet}
+
 <Card data-testid="myfitnesspal-matching">
   <CardHeader>
     <CardTitle class="flex items-center gap-2">
@@ -92,8 +129,8 @@
       Meal matching
     </CardTitle>
     <CardDescription>
-      Choose if Nocturne tells you when a MyFitnessPal meal possibly matches a
-      treatment
+      Choose when a MyFitnessPal meal matches a treatment, and if Nocturne tells
+      you.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4">
@@ -121,28 +158,24 @@
         />
       </div>
 
-      <div class="space-y-2">
-        <Label for="myfitnesspal-match-window">Match window in minutes</Label>
-        <Input
-          id="myfitnesspal-match-window"
-          type="number"
-          step="1"
-          min={minMinutes}
-          max={maxMinutes}
-          value={Number.isNaN(minutes) ? "" : minutes}
-          disabled={isSaving}
-          oninput={(event) => readMinutes(event.currentTarget.value)}
-          aria-invalid={!minutesValid}
-          class="w-full @md:w-40"
-        />
-        <p class="text-xs text-muted-foreground">
-          A meal and a treatment can match when they are this many minutes apart
-          or less.
-          {#if minMinutes !== undefined && maxMinutes !== undefined}
-            Enter a whole number from {minMinutes} to {maxMinutes}.
-          {/if}
-        </p>
-      </div>
+      {@render numberField(
+        "myfitnesspal-match-window",
+        "Match window in minutes",
+        "matchTimeWindowMinutes",
+        "A meal and a treatment can match when they are this many minutes apart or less."
+      )}
+      {@render numberField(
+        "myfitnesspal-match-percent",
+        "Carb tolerance in percent",
+        "matchCarbTolerancePercent",
+        "A meal and a treatment can match when their carbs differ by this percent of the treatment's carbs or less. A match needs only one of the two carb tolerances."
+      )}
+      {@render numberField(
+        "myfitnesspal-match-grams",
+        "Carb tolerance in grams",
+        "matchCarbToleranceGrams",
+        "A meal and a treatment can match when their carbs differ by this many grams or less. A match needs only one of the two carb tolerances."
+      )}
 
       {#if saveError}
         <Alert.Root

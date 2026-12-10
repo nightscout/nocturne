@@ -17,6 +17,9 @@ public interface IGlucoseStatusClassifier
     /// <summary>Configured thresholds, before any tenant rule overrides them.</summary>
     TenantOverviewThresholds Defaults { get; }
 
+    /// <summary>How old a reading may be before <see cref="Classify"/> returns <see cref="GlucoseStatus.Stale"/>.</summary>
+    TimeSpan StaleAfter { get; }
+
     /// <summary>
     /// Resolves the thresholds from the tenant's enabled alert rules. Rules other than threshold
     /// rules are ignored. A caller that cannot read <c>alert_rules</c>, such as a public share,
@@ -54,6 +57,8 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
     }
 
     public TenantOverviewThresholds Defaults { get; }
+
+    public TimeSpan StaleAfter => _staleAfter;
 
     public TenantOverviewThresholds ResolveThresholds(IEnumerable<AlertRuleSnapshot> enabledRules) =>
         ResolveThresholds(

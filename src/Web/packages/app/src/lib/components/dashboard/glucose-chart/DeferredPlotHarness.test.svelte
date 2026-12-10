@@ -15,6 +15,12 @@
     glucoseUnits?: GlucoseUnits;
     carbMarkers?: { time: number; carbs: number; mealPeriod?: MealPeriod }[];
     bgCheckMarkers?: { time: number; glucose: number }[];
+    bolusMarkers?: { time: number; insulin: number }[];
+    /**
+     * The readings in the window; none leaves a plot with nothing for the
+     * pointer to find.
+     */
+    glucoseData?: { time: number; sgv: number }[];
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;
   }
@@ -26,12 +32,16 @@
     glucoseUnits,
     carbMarkers = [],
     bgCheckMarkers = [],
+    bolusMarkers = [],
+    glucoseData = [
+      { time: Date.now() - 10 * 60 * 1000, sgv: 110 },
+      { time: Date.now() - 5 * 60 * 1000, sgv: 120 },
+    ],
     onready,
   }: Props = $props();
 
   createTestRealtimeStore();
 
-  const now = Date.now();
   // svelte-ignore state_referenced_locally
   const initialChartData = transformChartData({
     maxBasalRate: 0,
@@ -39,10 +49,8 @@
     minIob: 0,
     maxCob: 0,
     thresholds: { glucoseYMax: 300 },
-    glucoseData: [
-      { time: now - 10 * 60 * 1000, sgv: 110 },
-      { time: now - 5 * 60 * 1000, sgv: 120 },
-    ],
+    glucoseData,
+    bolusMarkers,
     carbMarkers,
     bgCheckMarkers,
   });

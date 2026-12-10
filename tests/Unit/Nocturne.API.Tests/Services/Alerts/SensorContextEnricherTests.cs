@@ -68,6 +68,9 @@ public class SensorContextEnricherTests
         _dndWindows
             .Setup(r => r.GetUnexpiredSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<DndWindowSnapshot>());
+        _alertSettings
+            .Setup(r => r.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TenantAlertSettingsSnapshot.Empty);
     }
 
     private static readonly ReadingSource CareLink = new("carelink-connector", "CareLink MiniMed 780G");
@@ -1837,7 +1840,8 @@ public class SensorContextEnricherTests
             _iobCalculator.Object, _cobCalculator.Object, _treatmentService.Object,
             _deviceEventRepository.Object, _pumpSnapshotRepository.Object,
             apsRepo2.Object, _tempBasalRepository.Object, _uploaderSnapshotRepository.Object,
-            _stateSpanService.Object, _alertRepository.Object, _alertSettings.Object, _dndWindows.Object,
+            _stateSpanService.Object, _alertRepository.Object,
+            DoNotDisturbNows.Over(_alertSettings.Object, _dndWindows.Object, _therapySettingsResolver.Object),
             _targetRangeScheduleRepository.Object,
             _activeProfileResolver.Object,
             _profileActivations.Object,
@@ -2231,6 +2235,69 @@ public class SensorContextEnricherTests
         enriched.ActiveDoNotDisturb.Should().NotBeNull();
         enriched.ActiveDoNotDisturb!.StartedAt.Should().Be(manualStartedAt);
         enriched.ActiveDoNotDisturb.Source.Should().Be("manual");
+    }
+
+    private static readonly TenantAlertSettingsSnapshot SydneyEveningSchedule =
+        new(true, new TimeOnly(22, 0), new TimeOnly(7, 0));
+
+    [Fact]
+    public async Task ScheduledDnd_isReadInTheTenantZone_evenWhenNoRuleNeedsTheZone()
+    {
+        // 12:00 UTC is 23:00 in Sydney (AEDT), inside a 22:00-07:00 schedule.
+        _alertSettings.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(SydneyEveningSchedule);
+        _therapySettingsResolver.Setup(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Australia/Sydney");
+        var rule = MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""");
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.ActiveDoNotDisturb.Should().NotBeNull();
+        enriched.ActiveDoNotDisturb!.Source.Should().Be("scheduled");
+        enriched.TenantTimeZoneId.Should().Be("Australia/Sydney");
+        _therapySettingsResolver.Verify(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ScheduledDnd_readsTheZoneWhenTheContextCarriesAnEmptyOne()
+    {
+        _alertSettings.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(SydneyEveningSchedule);
+        _therapySettingsResolver.Setup(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Australia/Sydney");
+        var rule = MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""");
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext() with { TenantTimeZoneId = "" }, new[] { rule }, CancellationToken.None);
+
+        enriched.ActiveDoNotDisturb.Should().NotBeNull();
+        enriched.TenantTimeZoneId.Should().Be("Australia/Sydney");
+    }
+
+    [Fact]
+    public async Task ScheduledDnd_reusesTheZoneAPhase2LeafAlreadyRead()
+    {
+        _alertSettings.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(SydneyEveningSchedule);
+        _therapySettingsResolver.Setup(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Australia/Sydney");
+        var rule = MakeRule(AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}""");
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.ActiveDoNotDisturb.Should().NotBeNull();
+        _therapySettingsResolver.Verify(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ScheduledDnd_doesNotReadAZoneAgainWhenAPhase2LeafFailedToReadIt()
+    {
+        _alertSettings.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(SydneyEveningSchedule);
+        _therapySettingsResolver.Setup(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("no profile"));
+        var rule = MakeRule(AlertConditionType.GlucoseBucket, """{"schema_version":2,"buckets":["low"]}""");
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.TenantTimeZoneId.Should().BeNull();
+        _therapySettingsResolver.Verify(s => s.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private static readonly AlertRuleSnapshot ForecastRule =
@@ -2776,8 +2843,7 @@ public class SensorContextEnricherTests
             _uploaderSnapshotRepository.Object,
             _stateSpanService.Object,
             _alertRepository.Object,
-            _alertSettings.Object,
-            _dndWindows.Object,
+            DoNotDisturbNows.Over(_alertSettings.Object, _dndWindows.Object, _therapySettingsResolver.Object),
             _targetRangeScheduleRepository.Object,
             _activeProfileResolver.Object,
             _profileActivations.Object,

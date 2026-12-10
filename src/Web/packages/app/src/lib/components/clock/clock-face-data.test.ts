@@ -51,6 +51,29 @@ describe("visibleTrackers", () => {
     expect(names({ type: "tracker", definitionId: SITE, visibilityThreshold: "always" })).toEqual(["Site"]);
   });
 
+  it("shows a tracker at exactly the element's visibility threshold", () => {
+    expect(names({ type: "trackers", visibilityThreshold: "hazard" })).toEqual([
+      "Sensor",
+    ]);
+    expect(names({ type: "trackers", visibilityThreshold: "info" })).toEqual([
+      "Site",
+      "Sensor",
+    ]);
+  });
+
+  it("shows a tracker with no urgency only when the threshold is always", () => {
+    const unscheduled: ClockFaceData = {
+      trackers: [{ definitionId: SITE, name: "Site" }],
+    };
+    expect(visibleTrackers({ type: "trackers" }, unscheduled)).toHaveLength(1);
+    expect(
+      visibleTrackers(
+        { type: "trackers", visibilityThreshold: "info" },
+        unscheduled
+      )
+    ).toEqual([]);
+  });
+
   it("shows nothing before the face's values are read", () => {
     expect(visibleTrackers({ type: "trackers" }, null)).toEqual([]);
   });
@@ -113,7 +136,7 @@ describe("chartShapeOf", () => {
   };
 
   it("keeps only the charts, with what decides the window they draw", () => {
-    expect(chartShapeOf(face)).toEqual({
+    expect(chartShapeOf(face)).toStrictEqual({
       rows: [{ elements: [{ type: "chart", hours: 6, chartConfig: { showBolus: true } }] }],
     });
   });
@@ -125,6 +148,37 @@ describe("chartShapeOf", () => {
     restyled.settings!.glucoseUnits = "mg/dl";
 
     expect(JSON.stringify(chartShapeOf(restyled))).toBe(JSON.stringify(chartShapeOf(face)));
+  });
+
+  it("ignores the drawing settings and the background flag, which the server does not read", () => {
+    const restyled = structuredClone(face);
+    Object.assign(restyled.rows![0].elements![1].chartConfig!, {
+      predictionMinutes: 120,
+      predictionDisplayMode: "lines",
+      lineColorMode: "single",
+      lineColor: "#ff0000",
+      asBackground: true,
+    });
+
+    expect(chartShapeOf(restyled)).toEqual(chartShapeOf(face));
+  });
+
+  it("reads a chart saved without a chart config as one with no flags", () => {
+    expect(
+      chartShapeOf({ rows: [{ elements: [{ type: "chart", hours: 3 }] }] })
+    ).toStrictEqual({
+      rows: [{ elements: [{ type: "chart", hours: 3, chartConfig: {} }] }],
+    });
+  });
+
+  it("changes with the hours or a track flag", () => {
+    const hours = structuredClone(face);
+    hours.rows![0].elements![1].hours = 12;
+    const flag = structuredClone(face);
+    flag.rows![0].elements![1].chartConfig!.showIob = true;
+
+    expect(chartShapeOf(hours)).not.toEqual(chartShapeOf(face));
+    expect(chartShapeOf(flag)).not.toEqual(chartShapeOf(face));
   });
 });
 

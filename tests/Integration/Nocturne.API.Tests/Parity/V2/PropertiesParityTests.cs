@@ -61,7 +61,7 @@ public class PropertiesParityTests : ParityTestBase
     private static JsonObject LoopStatus(
         DateTimeOffset at, double? reservoir, int pumpBattery, bool failed,
         string manufacturer = "Medtronic", string model = "723", JsonObject? loopOverride = null,
-        TimeSpan readingAge = default, double cob = 12.4)
+        TimeSpan readingAge = default, double cob = 12.4, bool cobDated = true)
     {
         var loop = new JsonObject
         {
@@ -69,7 +69,9 @@ public class PropertiesParityTests : ParityTestBase
             ["version"] = "3.4.1",
             ["timestamp"] = Iso(at),
             ["iob"] = new JsonObject { ["iob"] = 1.35, ["timestamp"] = Iso(at - readingAge) },
-            ["cob"] = new JsonObject { ["cob"] = cob, ["timestamp"] = Iso(at - readingAge) },
+            ["cob"] = cobDated
+                ? new JsonObject { ["cob"] = cob, ["timestamp"] = Iso(at - readingAge) }
+                : new JsonObject { ["cob"] = cob },
             ["predicted"] = new JsonObject
             {
                 ["startDate"] = Iso(at),
@@ -118,7 +120,7 @@ public class PropertiesParityTests : ParityTestBase
     private static JsonObject OpenApsStatus(
         DateTimeOffset at, double reservoir, bool? received, string device = "openaps://samsung SM-G973F",
         TimeSpan commandAge = default, TimeSpan iobAge = default, bool commandHasCob = true, double? topLevelCob = null,
-        double iob = 1.21)
+        double iob = 1.21, bool iobDated = true)
     {
         JsonObject Command(bool enacted)
         {
@@ -151,17 +153,19 @@ public class PropertiesParityTests : ParityTestBase
             return command;
         }
 
+        var iobObject = new JsonObject
+        {
+            ["iob"] = iob,
+            ["basaliob"] = 0.31,
+            ["bolusiob"] = 0.9,
+            ["activity"] = 0.0123,
+        };
+        if (iobDated)
+            iobObject["time"] = Iso(at - iobAge);
         var openAps = new JsonObject
         {
             ["suggested"] = Command(enacted: false),
-            ["iob"] = new JsonObject
-            {
-                ["iob"] = iob,
-                ["basaliob"] = 0.31,
-                ["bolusiob"] = 0.9,
-                ["activity"] = 0.0123,
-                ["time"] = Iso(at - iobAge),
-            },
+            ["iob"] = iobObject,
         };
         if (received is not null)
             openAps["enacted"] = Command(enacted: true);
@@ -439,6 +443,38 @@ public class PropertiesParityTests : ParityTestBase
             "/api/v2/properties/iob",
             body => body?["iob"]?["iob"]?.GetValue<double>() == 2.2);
         await AssertGetParityAsync("/api/v2/properties/iob", GetComparisonOptions().WithExactFields("mills").WithValueFields("activity"));
+    }
+
+    /// <summary>The case <see cref="Nocturne.Core.Clinical.Treatments.DeviceReportedValues"/> records as NIGHTSCOUT-COMPAT; Nocturne answers the dated IOB.</summary>
+    [Fact]
+    public async Task GetSpecificProperty_Iob_WithAnUndatedDeviceIobOfAnOlderStatus_TakesTheDatedOne()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await SeedRawDeviceStatusAsync(
+            OpenApsStatus(now.AddMinutes(-20), reservoir: 120, received: true, iob: 1.1, iobDated: false),
+            OpenApsStatus(now.AddMinutes(-5), reservoir: 120, received: true, iob: 2.2));
+
+        await AssertGetParityAsync("/api/v2/properties/iob");
+
+        var nocturne = await NocturneClient.GetFromJsonAsync<JsonNode>("/api/v2/properties/iob");
+        Assert.Equal(2.2, nocturne?["iob"]?["iob"]?.GetValue<double>());
+    }
+
+    /// <summary>
+    /// An undated Loop COB is dated by its status, in Nightscout 15.0.9 as in Nocturne, so the dated COB of the newer status holds.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Cob_WithAnUndatedDeviceCobOfAnOlderStatus_TakesTheDatedOne()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await SeedRawDeviceStatusAsync(
+            LoopStatus(now.AddMinutes(-9), reservoir: 50, pumpBattery: 75, failed: false, cob: 22, cobDated: false),
+            LoopStatus(now.AddMinutes(-3), reservoir: 50, pumpBattery: 75, failed: false, cob: 11));
+
+        await AssertGetParityAsync("/api/v2/properties/cob");
+
+        var nocturne = await NocturneClient.GetFromJsonAsync<JsonNode>("/api/v2/properties/cob");
+        Assert.Equal(11, nocturne?["cob"]?["cob"]?.GetValue<double>());
     }
 
     [Fact]

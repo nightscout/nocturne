@@ -53,6 +53,9 @@ export interface InspectionContext {
     treatmentId?: string;
     dataSource?: string;
   };
+  nearbyBgCheck?: {
+    glucose: number;
+  };
   previousGlucoseValue?: number;
   dataSource?: string;
 }
@@ -69,6 +72,11 @@ export interface PointInspection {
   readonly context: InspectionContext | null;
   readonly activeDialog: InspectionDialog;
   readonly pickerOptions: InspectionPickerOption[];
+  /**
+   * The fingerstick reading near the point, in the person's unit; it has no
+   * view of its own to open.
+   */
+  readonly bgCheckSummary: string | null;
   inspect(
     time: Date,
     glucosePoint: InspectedGlucose,
@@ -147,6 +155,12 @@ export function createPointInspection(
     return opts;
   });
 
+  const bgCheckSummary = $derived(
+    context?.nearbyBgCheck
+      ? `${bg(context.nearbyBgCheck.glucose, glucoseUnits())} ${bgLabel(glucoseUnits())}`
+      : null
+  );
+
   function gatherContext(
     time: Date,
     point: InspectedGlucose,
@@ -165,6 +179,7 @@ export function createPointInspection(
     const basalDelivery = finders.findActiveBasalDelivery(time);
     const nearbyBol = finders.findNearbyBolus(time);
     const nearbyCarb = finders.findNearbyCarbs(time);
+    const nearbyCheck = finders.findNearbyBgCheck(time);
     const prevPoint = finders.findPreviousGlucose(time);
     const isStale = finders.isStaleBasalTime(time);
 
@@ -200,6 +215,7 @@ export function createPointInspection(
             dataSource: nearbyCarb.dataSource,
           }
         : undefined,
+      nearbyBgCheck: nearbyCheck ? { glucose: nearbyCheck.glucose } : undefined,
       // A delta from an invalid reading measures the sensor's error, not a change in glucose.
       previousGlucoseValue: point.invalid ? undefined : prevPoint?.sgv,
       dataSource,
@@ -209,7 +225,7 @@ export function createPointInspection(
     const hasDelivery = basal != null || basalDelivery != null;
     const hasTreatment = nearbyBol != null || nearbyCarb != null;
 
-    if (!hasDelivery && !hasTreatment && !alwaysPick()) {
+    if (!hasDelivery && !hasTreatment && nearbyCheck == null && !alwaysPick()) {
       activeDialog = "glucose";
     } else {
       activeDialog = "picker";
@@ -262,6 +278,9 @@ export function createPointInspection(
     },
     get pickerOptions() {
       return pickerOptions;
+    },
+    get bgCheckSummary() {
+      return bgCheckSummary;
     },
     inspect,
     inspectFromTrack,

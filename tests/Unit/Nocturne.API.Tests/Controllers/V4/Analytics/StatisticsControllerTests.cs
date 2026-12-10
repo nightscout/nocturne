@@ -3900,9 +3900,9 @@ public partial class StatisticsControllerTests
     }
 
     [Fact]
-    public void CalculateTimeInRange_LeavesOutPostedInvalidReadings()
+    public async Task CalculateTimeInRange_LeavesOutPostedInvalidReadings()
     {
-        CreateController().CalculateTimeInRange(new TimeInRangeRequest { Entries = PostedWithAnInvalidReading() });
+        await CreateController().CalculateTimeInRange(new TimeInRangeRequest { Entries = PostedWithAnInvalidReading() });
 
         _statsServiceMock.Verify(s => s.CalculateTimeInRange(
             It.Is<IEnumerable<SensorGlucose>>(e => AreTheCountedReadings(e)),

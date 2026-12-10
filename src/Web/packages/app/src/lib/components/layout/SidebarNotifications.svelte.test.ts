@@ -343,4 +343,37 @@ describe("SidebarNotifications", () => {
     await expect.element(toSee).not.toBeInTheDocument();
     await expect.element(bell).toHaveTextContent("1");
   });
+
+  it.each([
+    [[NotificationUrgency.Info, NotificationUrgency.Warn], "bg-severity-warn"],
+    [
+      [NotificationUrgency.Warn, NotificationUrgency.Hazard],
+      "bg-severity-hazard",
+    ],
+    [
+      [
+        NotificationUrgency.Hazard,
+        NotificationUrgency.Urgent,
+        NotificationUrgency.Info,
+      ],
+      "bg-severity-urgent",
+    ],
+  ])(
+    "colours the badge by the highest unread urgency %j",
+    async (levels, colour) => {
+      render(Harness, {
+        notifications: levels.map((urgency, n) => ({
+          ...changeSite,
+          id: `u${n}`,
+          urgency,
+        })),
+      });
+
+      const badge = page
+        .getByRole("button", { name: "Notifications" })
+        .getByText(String(levels.length));
+      await expect.element(badge).toBeVisible();
+      expect(badge.element().className).toContain(colour);
+    }
+  );
 });

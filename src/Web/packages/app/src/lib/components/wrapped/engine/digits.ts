@@ -24,9 +24,12 @@ export const digits =
     if (!ctx) return out;
 
     let size = h * 0.95;
+    // @wc-ignore
+    // A CSS font shorthand, not copy.
     ctx.font = `${weight} ${size}px Montserrat, sans-serif`;
     const width = ctx.measureText(text).width;
     if (width > w) size *= w / width;
+    // @wc-ignore
     ctx.font = `${weight} ${size}px Montserrat, sans-serif`;
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#fff";

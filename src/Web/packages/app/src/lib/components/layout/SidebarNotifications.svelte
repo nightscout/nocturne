@@ -14,6 +14,7 @@
   import X from "@lucide/svelte/icons/x";
   import { getTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import { NotificationUrgency } from "@nocturne/api-client";
+  import { urgencyRank } from "#lib/utils/notification-urgency.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import NotificationItem from "./NotificationItem.svelte";
   import NotificationDialogs from "./NotificationDialogs.svelte";
@@ -46,10 +47,13 @@
   const badgeCount = $derived(unreadCount + toSee.length);
 
   // Badge color reflects the highest urgency among unread notifications
+  const highestUnread = $derived(
+    Math.max(-1, ...unread.map((n) => urgencyRank(n.urgency)))
+  );
   const badgeVariant = $derived<"destructive" | "warning" | "secondary">(
-    unread.some((n) => n.urgency === NotificationUrgency.Urgent)
+    highestUnread >= urgencyRank(NotificationUrgency.Urgent)
       ? "destructive"
-      : unread.some((n) => n.urgency === NotificationUrgency.Hazard)
+      : highestUnread >= urgencyRank(NotificationUrgency.Hazard)
         ? "warning"
         : "secondary"
   );

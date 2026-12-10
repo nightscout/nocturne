@@ -25,6 +25,7 @@ public class MyFitnessPalSettingsValidationIntegrationTests(ApiIntegrationTestFi
     [InlineData(30, -1, 10, "MatchCarbTolerancePercent")]
     [InlineData(30, 101, 10, "MatchCarbTolerancePercent")]
     [InlineData(30, 20, -1, "MatchCarbToleranceGrams")]
+    [InlineData(30, 20, 1001, "MatchCarbToleranceGrams")]
     public async Task AnOutOfRangeSettingIsRefusedNamingTheFieldAndStoresNothing(
         int window, int percent, int grams, string field)
     {

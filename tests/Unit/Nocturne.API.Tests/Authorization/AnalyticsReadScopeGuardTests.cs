@@ -679,6 +679,7 @@ public partial class AnalyticsReadScopeGuardTests
         CobKnown = true,
         Alarm = new V4AlarmState(),
         Predictions = new V4Predictions(),
+        Thresholds = new V4GlucoseThresholds { UrgentLow = 55, Low = 70, High = 180, UrgentHigh = 250 },
         BasalInjection = new V4BasalInjectionStatus { Units = 18, EstimatedRate = 0.75 },
         Trackers = [new V4TrackerStatus()],
     };
@@ -691,6 +692,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.Current.Should().NotBeNull();
         data.History.Should().HaveCount(1);
         data.Predictions.Should().NotBeNull();
+        data.Thresholds.Should().NotBeNull();
         data.Iob.Should().Be(0);
         data.Cob.Should().Be(0);
         data.IobKnown.Should().BeFalse();
@@ -708,6 +710,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.Current.Should().BeNull();
         data.History.Should().BeEmpty();
         data.Predictions.Should().BeNull();
+        data.Thresholds.Should().BeNull("the threshold band belongs to the glucose category");
         data.Iob.Should().Be(0);
         data.BasalInjection.Should().BeNull();
     }

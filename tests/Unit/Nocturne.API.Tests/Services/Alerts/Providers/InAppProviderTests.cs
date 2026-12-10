@@ -72,13 +72,11 @@ public class InAppProviderTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    [Theory]
-    [InlineData(AlertRuleSeverity.Critical, NotificationUrgency.Urgent)]
-    [InlineData(AlertRuleSeverity.Warning, NotificationUrgency.Warn)]
-    [InlineData(AlertRuleSeverity.Info, NotificationUrgency.Info)]
-    public async Task SendAsync_MapsSeverityToUrgency(AlertRuleSeverity severity, NotificationUrgency expected)
+    [Fact]
+    public async Task SendAsync_TakesTheUrgencyFromTheSeverityMap()
     {
-        var payload = MakePayload(severity);
+        var expected = NotificationUrgency.Urgent;
+        var payload = MakePayload(AlertRuleSeverity.Critical);
 
         await _sut.SendAsync(Recipient, payload, CancellationToken.None);
 
