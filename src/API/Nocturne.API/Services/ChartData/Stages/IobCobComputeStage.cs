@@ -274,7 +274,13 @@ internal sealed class IobCobComputeStage(
                     sb.Append(deviceCob.Cob).Append('@').Append(deviceCob.Mills);
                 else
                     sb.Append('~');
-                sb.Append('|');
+                sb.Append(':')
+                    .Append(s.IobMills?.ToString() ?? "~")
+                    .Append(':')
+                    .Append(s.CorrelationId?.ToString() ?? "~")
+                    .Append(':')
+                    .Append(s.CobFacts.Algorithm)
+                    .Append('|');
             }
         }
         sb.Append('#');
@@ -290,6 +296,8 @@ internal sealed class IobCobComputeStage(
                     .Append(p.Iob?.ToString() ?? "~")
                     .Append(':')
                     .Append(p.BolusIob?.ToString() ?? "~")
+                    .Append(':')
+                    .Append(p.CorrelationId?.ToString() ?? "~")
                     .Append('|');
             }
         }

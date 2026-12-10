@@ -117,7 +117,8 @@ public class PropertiesParityTests : ParityTestBase
 
     private static JsonObject OpenApsStatus(
         DateTimeOffset at, double reservoir, bool? received, string device = "openaps://samsung SM-G973F",
-        TimeSpan commandAge = default, TimeSpan iobAge = default, bool commandHasCob = true, double? topLevelCob = null)
+        TimeSpan commandAge = default, TimeSpan iobAge = default, bool commandHasCob = true, double? topLevelCob = null,
+        double iob = 1.21)
     {
         JsonObject Command(bool enacted)
         {
@@ -155,7 +156,7 @@ public class PropertiesParityTests : ParityTestBase
             ["suggested"] = Command(enacted: false),
             ["iob"] = new JsonObject
             {
-                ["iob"] = 1.21,
+                ["iob"] = iob,
                 ["basaliob"] = 0.31,
                 ["bolusiob"] = 0.9,
                 ["activity"] = 0.0123,
@@ -419,6 +420,24 @@ public class PropertiesParityTests : ParityTestBase
         await WaitForNightscoutBodyAsync(
             "/api/v2/properties/iob",
             body => body?["iob"]?["mills"] is not null);
+        await AssertGetParityAsync("/api/v2/properties/iob", GetComparisonOptions().WithExactFields("mills").WithValueFields("activity"));
+    }
+
+    /// <summary>
+    /// Of two device IOBs in the window, Nightscout takes the one computed last, which is not always the one
+    /// uploaded last.
+    /// </summary>
+    [Fact]
+    public async Task GetSpecificProperty_Iob_WithTwoDeviceIobs_TakesTheOneComputedLast()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await SeedRawDeviceStatusAsync(
+            OpenApsStatus(now.AddMinutes(-5), reservoir: 120, received: true, iob: 2.2),
+            OpenApsStatus(now.AddMinutes(-1), reservoir: 120, received: true, iobAge: TimeSpan.FromMinutes(7), iob: 1.1));
+
+        await WaitForNightscoutBodyAsync(
+            "/api/v2/properties/iob",
+            body => body?["iob"]?["iob"]?.GetValue<double>() == 2.2);
         await AssertGetParityAsync("/api/v2/properties/iob", GetComparisonOptions().WithExactFields("mills").WithValueFields("activity"));
     }
 
