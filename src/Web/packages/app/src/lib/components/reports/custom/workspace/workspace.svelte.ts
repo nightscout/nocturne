@@ -1,5 +1,5 @@
 import type { CustomReportCatalogue } from "@nocturne/api-client";
-import { formatList, listSeparators } from "#lib/utils/formatting.js";
+import { bgLabel, formatList, listSeparators } from "#lib/utils/formatting.js";
 import {
   daysText,
   hoursText,
@@ -1305,7 +1305,7 @@ function momentNarrowings(
   if (since) parts.push(since);
   const glucose = boundsText(
     toDisplay(moment.startGlucose, units),
-    unitLabel(units)
+    bgLabel(units)
   );
   if (glucose)
     // @wc-include
@@ -1361,11 +1361,6 @@ export function momentHeading(
     : // @wc-include
       // @wc-context: moment-heading
       `${anchorHeading(moment.what)} ${narrowings}`;
-}
-
-/** The label of a glucose unit, as the API writes it. */
-export function unitLabel(units: GlucoseUnits): string {
-  return units === "mmol" ? "mmol/L" : "mg/dL";
 }
 
 /** Glucose bounds in mg/dL, in the given display unit. */
@@ -1884,7 +1879,7 @@ export class Workspace {
   }
 
   get glucoseUnit(): string {
-    return unitLabel(this.glucoseUnits);
+    return bgLabel(this.glucoseUnits);
   }
 
   /**
