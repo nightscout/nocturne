@@ -58,7 +58,11 @@ public class RawMmolProfileNotifierTests : IDisposable
                 sp.GetRequiredService<IInAppNotificationRepository>(),
                 Mock.Of<ISignalRBroadcastService>(),
                 Templates,
-                new NotificationBell(new NotificationBellMuteRepository(contexts), Templates),
+                new NotificationBell(
+                    new NotificationBellMuteRepository(contexts),
+                    Templates,
+                    sp.GetRequiredService<IInAppNotificationRepository>(),
+                    Mock.Of<ISignalRBroadcastService>()),
                 [],
                 NullLogger<InAppNotificationService>.Instance))
             .BuildServiceProvider();

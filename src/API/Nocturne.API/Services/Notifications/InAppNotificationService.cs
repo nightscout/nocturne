@@ -185,8 +185,7 @@ public class InAppNotificationService : IInAppNotificationService
         InAppNotification created,
         CancellationToken cancellationToken)
     {
-        var shownInBell = await _bell.ForRecipientAsync(userId, cancellationToken);
-        var dto = created.ToDto(shownInBell(type));
+        var dto = created.ToDto(await _bell.ShowsAsync(userId, type, cancellationToken));
 
         _logger.LogInformation(
             "Created in-app notification {NotificationId} of type {Type} for user {UserId}",
@@ -309,7 +308,7 @@ public class InAppNotificationService : IInAppNotificationService
             return false;
         }
 
-        await BroadcastUpdatedAsync(updated, await _bell.ForRecipientAsync(userId, cancellationToken));
+        await BroadcastUpdatedAsync(updated, await _bell.ShowsAsync(userId, updated.Type, cancellationToken));
         return true;
     }
 
@@ -325,7 +324,7 @@ public class InAppNotificationService : IInAppNotificationService
             var shownInBell = await _bell.ForRecipientAsync(userId, cancellationToken);
             foreach (var notification in updated)
             {
-                await BroadcastUpdatedAsync(notification, shownInBell);
+                await BroadcastUpdatedAsync(notification, shownInBell(notification.Type));
             }
         }
 
@@ -338,8 +337,8 @@ public class InAppNotificationService : IInAppNotificationService
         return updated.Count;
     }
 
-    private Task BroadcastUpdatedAsync(InAppNotification notification, Func<string, bool> shownInBell) =>
-        _broadcastService.BroadcastNotificationUpdatedAsync(notification.UserId, notification.ToDto(shownInBell(notification.Type)));
+    private Task BroadcastUpdatedAsync(InAppNotification notification, bool shownInBell) =>
+        _broadcastService.BroadcastNotificationUpdatedAsync(notification.UserId, notification.ToDto(shownInBell));
 
     /// <inheritdoc />
     public async Task<string?> GetNotificationTypeAsync(

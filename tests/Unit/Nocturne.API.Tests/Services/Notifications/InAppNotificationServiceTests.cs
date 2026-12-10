@@ -31,6 +31,8 @@ public class InAppNotificationServiceTests
     {
         _bell.Setup(b => b.ForRecipientAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns(Task.FromResult<Func<string, bool>>(_ => true));
+        _bell.Setup(b => b.ShowsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
         _service = new InAppNotificationService(
             _repository.Object,
             _broadcast.Object,

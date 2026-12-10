@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.NotificationTemplates;
+using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models.Authorization;
@@ -16,17 +17,23 @@ public class NotificationsControllerBellSettingsTests
     private static readonly Guid Subject = Guid.CreateVersion7();
 
     private readonly Mock<INotificationBellMuteRepository> _mutes = new();
+    private readonly Mock<IInAppNotificationRepository> _notifications = new();
 
     private NotificationsController CreateController(Guid? subjectId)
     {
         _mutes.Setup(m => m.GetMutedTypesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<string>());
+        _notifications.Setup(r => r.GetActiveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var httpContext = new DefaultHttpContext();
         httpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = subjectId };
 
         return new NotificationsController(
             Mock.Of<IInAppNotificationService>(),
-            new NotificationBell(_mutes.Object, new NotificationTemplateRegistry().AddBuiltInTemplates()),
+            new NotificationBell(
+                _mutes.Object,
+                new NotificationTemplateRegistry().AddBuiltInTemplates(),
+                _notifications.Object,
+                Mock.Of<ISignalRBroadcastService>()),
             Mock.Of<ILogger<NotificationsController>>())
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },

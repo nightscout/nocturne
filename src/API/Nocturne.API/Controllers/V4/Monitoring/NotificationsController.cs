@@ -163,6 +163,7 @@ public class NotificationsController : ControllerBase
     /// </summary>
     [HttpPut("bell-settings")]
     [DenyDemoSubject]
+    [RequireInteractiveSession]
     [RemoteCommand(Invalidates = ["GetBellSettings", "GetNotifications"])]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

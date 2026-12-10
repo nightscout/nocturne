@@ -136,8 +136,9 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
             OwnerUserId, InAppNotificationType.TrackerAlert.ToWireString(), "Change site"));
         var approved = await WithServiceAsync(s => s.CreateNotificationAsync(
             OwnerUserId, InAppNotificationType.MembershipApproved.ToWireString(), "Approved"));
+        using var owner = await OwnerSessionClientAsync();
 
-        var off = await AuthenticatedClient.PutAsJsonAsync(
+        var off = await owner.PutAsJsonAsync(
             "/api/v4/notifications/bell-settings", new { type = "tracker.alert", shownInBell = false });
         off.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
@@ -149,7 +150,7 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
             "/api/v4/notifications/bell-settings");
         settings!.Where(s => !s.ShownInBell).Select(s => s.Type).Should().Equal(InAppNotificationType.TrackerAlert);
 
-        var on = await AuthenticatedClient.PutAsJsonAsync(
+        var on = await owner.PutAsJsonAsync(
             "/api/v4/notifications/bell-settings", new { type = "tracker.alert", shownInBell = true });
         on.StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await GetActiveOverHttpAsync()).Should().ContainSingle(n => n.Id == due.Id).Which.ShownInBell.Should().BeTrue();
@@ -158,7 +159,9 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
     [Fact]
     public async Task ATypeThatAlwaysShowsCannotBeTurnedOff()
     {
-        var response = await AuthenticatedClient.PutAsJsonAsync(
+        using var owner = await OwnerSessionClientAsync();
+
+        var response = await owner.PutAsJsonAsync(
             "/api/v4/notifications/bell-settings", new { type = "alert.held", shownInBell = false });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -167,6 +170,22 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
         settings!.Single(s => s.Type == InAppNotificationType.AlertHeld).Should().BeEquivalentTo(
             new NotificationBellSetting(InAppNotificationType.AlertHeld, NotificationCategory.Alert, AlwaysInBellReason.Safety, true));
     }
+
+    [Fact]
+    public async Task OnlyThePersonsOwnSignInChangesTheirBell()
+    {
+        var response = await AuthenticatedClient.PutAsJsonAsync(
+            "/api/v4/notifications/bell-settings", new { type = "api-key-rotation", shownInBell = false });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var settings = await AuthenticatedClient.GetFromJsonAsync<List<NotificationBellSetting>>(
+            "/api/v4/notifications/bell-settings");
+        settings!.Should().OnlyContain(s => s.ShownInBell);
+    }
+
+    private async Task<HttpClient> OwnerSessionClientAsync() =>
+        AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
 
     #endregion
 

@@ -65,7 +65,7 @@ describe("SidebarNotifications", () => {
     server.read = [];
   });
 
-  it("opens the notifications page from Manage when the bell lists notifications", async () => {
+  it("opens the notification settings from Manage when the bell lists notifications", async () => {
     render(Harness, { notifications: [changeSite] });
 
     await page.getByRole("button", { name: "Notifications" }).click();
@@ -73,7 +73,7 @@ describe("SidebarNotifications", () => {
     await expect.element(page.getByText("Change site")).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "Manage", exact: true }))
-      .toHaveAttribute("href", "/notifications");
+      .toHaveAttribute("href", "/settings/notifications");
   });
 
   it("opens the notifications page from the empty-state action", async () => {
@@ -332,7 +332,7 @@ describe("SidebarNotifications", () => {
     expect(page.getByText("Access approved").elements()).toHaveLength(0);
   });
 
-  it("shows the empty bell when every notification is turned off", async () => {
+  it("says where the notifications are when every one is hidden from the bell", async () => {
     render(Harness, { notifications: [{ ...changeSite, shownInBell: false }] });
 
     const bell = page.getByRole("button", { name: "Notifications" });
@@ -340,9 +340,24 @@ describe("SidebarNotifications", () => {
     await bell.click();
 
     await expect
-      .element(page.getByText("No active notifications"))
+      .element(
+        page.getByText(
+          "Notifications you hid from the bell are on the notifications page."
+        )
+      )
       .toBeVisible();
+    expect(page.getByText("No active notifications").elements()).toHaveLength(
+      0
+    );
     expect(page.getByText("Change site").elements()).toHaveLength(0);
+    await expect
+      .element(
+        page.getByRole("link", { name: "View notifications", exact: true })
+      )
+      .toHaveAttribute("href", "/notifications");
+    await expect
+      .element(page.getByRole("link", { name: "Manage", exact: true }))
+      .toHaveAttribute("href", "/settings/notifications");
   });
 
   it("marks everything read at once and restores the badge when that fails", async () => {

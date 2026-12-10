@@ -1087,6 +1087,23 @@ describe("RealtimeStore optimistic notification removal", () => {
     store.destroy();
   });
 
+  it("takes the bell flag of an update sent after a switch is saved in another tab", () => {
+    const store = makeStore();
+    store.inAppNotifications = [notification("a"), notification("b")];
+
+    emit(store, "notificationUpdated", {
+      ...notification("a"),
+      shownInBell: false,
+    });
+
+    expect(
+      Object.fromEntries(
+        store.inAppNotifications.map((n) => [n.id, n.shownInBell])
+      )
+    ).toEqual({ a: false, b: true });
+    store.destroy();
+  });
+
   it("puts a removed notification back when restored", () => {
     const store = makeStore();
     store.inAppNotifications = [notification("a"), notification("b")];
