@@ -81,7 +81,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         var unsupported = 0;
         foreach (var entry in entries)
         {
-            switch (entry.Type?.ToLowerInvariant())
+            switch (entry.Type.ToLowerInvariant())
             {
                 case "sgv":
                     sensorGlucose.Add(await BuildSensorGlucoseAsync(entry, Guid.CreateVersion7(), ct));
@@ -143,7 +143,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         var echoes = new HashSet<Entry>(ReferenceEqualityComparer.Instance);
         if (!edit)
         {
-            echoes.UnionWith(entries.Where(e => !PulledFromNightscout(e) && (e.Type?.ToLowerInvariant() switch
+            echoes.UnionWith(entries.Where(e => !PulledFromNightscout(e) && (e.Type.ToLowerInvariant() switch
             {
                 "sgv" => sensor.Echoes(e.Id),
                 "mbg" => meter.Echoes(e.Id),
@@ -167,7 +167,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         var unsupportedTypes = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in entries.Where(e => !echoes.Contains(e) && !invalid.Contains(e)))
         {
-            switch (entry.Type?.ToLowerInvariant())
+            switch (entry.Type.ToLowerInvariant())
             {
                 case "sgv":
                     await sensor.AddAsync(entry, edit, correlationIds, result);
@@ -235,7 +235,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     private async Task<HashSet<Entry>> PointEntriesAtStoredRecordsAsync(IEnumerable<Entry> entries, CancellationToken ct)
     {
         var echoes = new HashSet<Entry>(ReferenceEqualityComparer.Instance);
-        foreach (var byType in entries.GroupBy(e => e.Type?.ToLowerInvariant()))
+        foreach (var byType in entries.GroupBy(e => e.Type.ToLowerInvariant()))
         {
             var table = byType.Key switch
             {
@@ -571,7 +571,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// <c>sgv</c> and <c>mbg</c> are the fields a legacy client edits; a PATCH or GET-edit-PUT carries a
     /// stale <c>mgdl</c> beside them.
     /// </remarks>
-    internal static double WrittenMgdl(Entry entry) => entry.Type?.ToLowerInvariant() switch
+    internal static double WrittenMgdl(Entry entry) => entry.Type.ToLowerInvariant() switch
     {
         "mbg" => entry.Mbg ?? entry.Mgdl,
         "cal" => 0,

@@ -42,7 +42,7 @@ public class FlexibleStringConverter : JsonConverter<string?>
 
             default:
                 // A converter must consume exactly one value, or the whole document fails to read.
-                reader.Skip();
+                reader.TrySkip();
                 return null;
         }
     }

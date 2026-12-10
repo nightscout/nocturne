@@ -147,6 +147,20 @@ public class StoredLegacySocketCollectionsTests
         saved!.Type.Should().Be(new Entry().Type);
     }
 
+    [Theory]
+    [InlineData("""{"type":5}""", "mbg")]
+    [InlineData("""{"type":{"a":1}}""", "mbg")]
+    [InlineData("""{"type":null}""", "sgv")]
+    [InlineData("""{"type":"cal"}""", "cal")]
+    public async Task A_set_of_an_entrys_type_keeps_the_stored_type_unless_it_is_a_string_or_null(string set, string type)
+    {
+        var (collection, saved) = StoredEntry(new Entry { Id = "e1", Mills = 1780000000000, Type = "mbg", Mgdl = 100 });
+
+        (await collection.ChangeAsync("e1", JsonNode.Parse(set)!.AsObject(), [], CancellationToken.None)).Should().BeTrue();
+
+        saved()!.Type.Should().Be(type);
+    }
+
     [Fact]
     public async Task An_unset_of_a_foods_unit_reads_as_a_food_without_one()
     {

@@ -222,13 +222,11 @@ msgstr "Check now"
 #~ msgid "Error Loading Data"
 #~ msgstr "Error Loading Data"
 
-#: src/lib/stores/alarm-state.svelte.ts
-msgid "UrgentLow"
-msgstr "UrgentLow"
+#~ msgid "UrgentLow"
+#~ msgstr "UrgentLow"
 
-#: src/lib/stores/alarm-state.svelte.ts
-msgid "UrgentHigh"
-msgstr "UrgentHigh"
+#~ msgid "UrgentHigh"
+#~ msgstr "UrgentHigh"
 
 #: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/alerts/wizard/templates.svelte.ts
@@ -242,9 +240,6 @@ msgstr "UrgentHigh"
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
 #: src/lib/components/reports/sleep/single-night/OvernightLowsCard.svelte
 #: src/lib/components/schedule/ScheduleView.svelte
-#: src/lib/stores/alarm-state.svelte.ts
-#: src/lib/stores/alarm-state.svelte.ts
-#: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/utils/glucose-reading-text.svelte.ts
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
@@ -266,8 +261,6 @@ msgstr "Low"
 #: src/lib/components/reports/TIRStackedChart.svelte
 #: src/lib/components/reports/sensor-integrity/format.svelte.ts
 #: src/lib/components/schedule/ScheduleView.svelte
-#: src/lib/stores/alarm-state.svelte.ts
-#: src/lib/stores/alarm-state.svelte.ts
 #: src/lib/utils/glucose-reading-text.svelte.ts
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
@@ -381,8 +374,9 @@ msgstr "Failed to create socket connection"
 msgid "Connection error"
 msgstr "Connection error"
 
-#~ msgid "Alarm"
-#~ msgstr "Alarm"
+#: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
+msgid "Alarm"
+msgstr "Alarm"
 
 #: src/routes/(legal)/+layout.svelte
 msgid "N"
@@ -9558,10 +9552,8 @@ msgstr "<0/> Loading {0} data..."
 msgid "No data for {0}"
 msgstr "No data for {0}"
 
-#. 0: profile.name
-#: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
-msgid "Alarm: {0}"
-msgstr "Alarm: {0}"
+#~ msgid "Alarm: {0}"
+#~ msgstr "Alarm: {0}"
 
 #~ msgid "StaleData"
 #~ msgstr "StaleData"
@@ -35794,13 +35786,11 @@ msgstr "Average glucose: Year overview"
 msgid "All data sources"
 msgstr "All data sources"
 
-#: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
-msgid "No data received"
-msgstr "No data received"
+#~ msgid "No data received"
+#~ msgstr "No data received"
 
-#: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
-msgid "Glucose alert"
-msgstr "Glucose alert"
+#~ msgid "Glucose alert"
+#~ msgstr "Glucose alert"
 
 #: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
 msgid "<0/> Emergency contacts"
@@ -59493,3 +59483,7 @@ msgstr "Sounds · Alerts · Nocturne"
 #: src/routes/(authenticated)/alerts/sounds/+page.svelte
 msgid "Add, play, and delete sounds here. Alert rules cannot use them at this time."
 msgstr "Add, play, and delete sounds here. Alert rules cannot use them at this time."
+
+#: src/lib/stores/alarm-state.svelte.ts
+msgid "The alarm profile read timed out"
+msgstr "The alarm profile read timed out"

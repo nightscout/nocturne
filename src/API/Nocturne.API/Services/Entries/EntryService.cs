@@ -120,7 +120,7 @@ internal class EntryService : IEntryService
         CancellationToken cancellationToken = default)
     {
         var probes = processed
-            .Select(entry => new EntryDuplicateProbe(entry.Device, entry.Type ?? "sgv", entry.Mills))
+            .Select(entry => new EntryDuplicateProbe(entry.Device, entry.Type, entry.Mills))
             .ToArray();
 
         var duplicates = await _store.CheckDuplicatesAsync(probes, cancellationToken);
@@ -333,10 +333,13 @@ internal class EntryService : IEntryService
         // The id the request named resolves the stored reading, so it must survive the merge, even when
         // the patch names _id.
         var originalId = entry.Id;
+        var originalType = entry.Type;
 
         JsonMergePatch.ApplyClientPatch(entry, patchData, CarrySgvAndMgdl);
 
         entry.Id = originalId;
+        if (EntryTypePatch.KeepsStoredType(patchData))
+            entry.Type = originalType;
     }
 
     private static void CarrySgvAndMgdl(Entry patched, JsonElement patchData)
