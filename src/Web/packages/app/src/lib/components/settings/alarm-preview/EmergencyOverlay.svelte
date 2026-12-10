@@ -32,7 +32,8 @@
         <AlertCircle class="h-12 w-12" />
         <h1
           id="emergency-contacts-title"
-          class="text-4xl font-black uppercase tracking-wider"
+          tabindex="-1"
+          class="text-4xl font-black uppercase tracking-wider outline-none"
         >
           Emergency contacts
         </h1>

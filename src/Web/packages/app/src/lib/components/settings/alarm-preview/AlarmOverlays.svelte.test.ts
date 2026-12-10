@@ -77,11 +77,50 @@ describe("AlarmOverlays", () => {
     }
   }
 
-  it("starts focus on Dismiss and keeps Tab off the page behind the alarm", async () => {
+  async function keystrokesInFlightPressNothing() {
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard(" ");
+  }
+
+  it("starts focus on the heading, so a keystroke in flight presses nothing, and keeps Tab in the alarm", async () => {
     await raise(answer());
 
     await expect
+      .element(page.getByRole("heading", { name: "Urgent low" }))
+      .toHaveFocus();
+    mocks.stop.mockClear();
+    await keystrokesInFlightPressNothing();
+
+    expect(mocks.stop).not.toHaveBeenCalled();
+    expect(alarmState.getIsSnoozed()).toBe(false);
+    expect(alarmState.getEmergencyView()).toBeNull();
+    await expect
       .element(page.getByRole("button", { name: "Dismiss alarm" }))
+      .toBeVisible();
+
+    await userEvent.tab();
+    await expect
+      .element(page.getByRole("button", { name: "Emergency contacts" }))
+      .toHaveFocus();
+    await tabNeverReachesThePageBehind();
+  });
+
+  it("starts the emergency view's focus on its heading, so a keystroke in flight presses nothing", async () => {
+    await raise(answer());
+    await page.getByRole("button", { name: "Emergency contacts" }).click();
+
+    await expect
+      .element(page.getByRole("heading", { name: "Emergency contacts" }))
+      .toHaveFocus();
+    await keystrokesInFlightPressNothing();
+
+    await expect
+      .element(page.getByRole("button", { name: "Close emergency view" }))
+      .toBeVisible();
+
+    await userEvent.tab();
+    await expect
+      .element(page.getByRole("link", { name: "+1 555-0123" }))
       .toHaveFocus();
     await tabNeverReachesThePageBehind();
   });

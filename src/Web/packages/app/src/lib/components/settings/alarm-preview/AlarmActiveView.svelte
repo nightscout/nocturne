@@ -25,12 +25,6 @@
     onDismiss,
     onEmergencyClick,
   }: Props = $props();
-
-  let primaryAction = $state<HTMLElement | null>(null);
-
-  $effect(() => {
-    primaryAction?.focus();
-  });
 </script>
 
 <!-- Screen flash overlay -->
@@ -57,7 +51,9 @@
         class="flex items-center justify-center gap-2 text-xl font-bold uppercase tracking-wider opacity-90 animate-pulse"
       >
         <AlertCircle class="h-6 w-6" />
-        <span id="alarm-title">{event.title || "Alarm"}</span>
+        <h2 id="alarm-title" tabindex="-1" class="outline-none">
+          {event.title || "Alarm"}
+        </h2>
         <AlertCircle class="h-6 w-6" />
       </div>
 
@@ -102,7 +98,6 @@
     {/if}
 
     <Button
-      bind:ref={primaryAction}
       variant="destructive"
       size="xl"
       onclick={onDismiss}
