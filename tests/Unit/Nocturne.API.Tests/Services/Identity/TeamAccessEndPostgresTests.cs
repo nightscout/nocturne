@@ -47,20 +47,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
         RemoveStaff,
     }
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("team_access_end");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("team_access_end");
 
     private sealed record Site(Guid Tenant, Guid Owner, Guid ViewerRole, Guid CaretakerRole);
 
@@ -117,7 +104,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
             RolesThatMayBeGiven(),
             new FakeTimeProvider(new DateTimeOffset(Now)),
             contexts,
-            new GrantRevocationService(sessions ?? NewSessions()),
+            new GrantRevocationService(sessions ?? NewSessions(), new MemoryCache(new MemoryCacheOptions())),
             Announcer(contexts));
     }
 
@@ -146,7 +133,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
             contexts,
             new SubjectRepository(contexts, AccountLinkRoutes.Off),
             AccountLinkRoutes.Off,
-            new GrantRevocationService(NewSessions()),
+            new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
             Mock.Of<IAuthAuditService>(),
             new FakeTimeProvider(new DateTimeOffset(Now)),
             Announcer(contexts),
@@ -160,10 +147,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
     private async Task<Site> SiteAsync(string slug)
     {
         var tenant = Guid.NewGuid();
-        await NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString, $"""
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES ('{tenant}', '{slug}-{tenant:N}', 'team-access-end', true, now(), now());
-            """);
+        await NpgsqlTestCommands.SeedTenantAsync(database.MigratorConnectionString, tenant, $"{slug}-{tenant:N}", "team-access-end");
         var members = Members(tenant);
         await members.SeedRolesAsync(tenant, Ct);
         var ownerRole = (await members.FindRoleIdBySlugAsync(tenant, RoleSeeds.Owner, Ct))!.Value;
@@ -272,7 +256,7 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
             TenantId = site.Tenant,
             Name = "High",
             ConditionType = AlertConditionType.Threshold,
-            ConditionParams = """{"direction":"above","value":180}""",
+            ConditionParams = """{"schema_version":2,"operator":">","value":180}""",
             IsEnabled = true,
         };
         db.AlertRules.Add(rule);
@@ -414,6 +398,76 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
         rows.Should().Contain(r => r.EventType == AuthAuditEventType.DeviceCredentialCapped);
         if (path != Path.RemoveStaff)
             (await AccessExistsAsync(access)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(Path.Stop)]
+    [InlineData(Path.DeleteTeam)]
+    [InlineData(Path.RemoveStaff)]
+    public async Task Ending_a_members_only_reason_stops_a_number_the_owner_typed_in_that_the_member_linked(Path path)
+    {
+        var (site, team, _, staff) = await StaffWithReasonAsync($"typed-linked-{path}");
+        var number = $"614{Random.Shared.Next(10_000_000, 99_999_999)}";
+        var ownersNumber = $"614{Random.Shared.Next(10_000_000, 99_999_999)}";
+        Guid channel;
+        Guid ownersChannel;
+        await using (var db = Context(site.Tenant, null))
+        {
+            var rule = new AlertRuleEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = site.Tenant,
+                Name = "Urgent low",
+                ConditionType = AlertConditionType.Threshold,
+                ConditionParams = """{"schema_version":2,"operator":"<","value":55}""",
+                IsEnabled = true,
+            };
+            db.AlertRules.Add(rule);
+            channel = Guid.CreateVersion7();
+            db.AlertRuleChannels.Add(new AlertRuleChannelEntity
+            {
+                Id = channel,
+                TenantId = site.Tenant,
+                AlertRuleId = rule.Id,
+                ChannelType = ChannelType.WhatsAppDm,
+                Destination = $"+{number}",
+                AddedBySubjectId = site.Owner,
+            });
+            ownersChannel = Guid.CreateVersion7();
+            db.AlertRuleChannels.Add(new AlertRuleChannelEntity
+            {
+                Id = ownersChannel,
+                TenantId = site.Tenant,
+                AlertRuleId = rule.Id,
+                ChannelType = ChannelType.WhatsAppDm,
+                Destination = $"+{ownersNumber}",
+                AddedBySubjectId = site.Owner,
+            });
+            foreach (var (holder, account) in new[] { (staff, number), (site.Owner, ownersNumber) })
+            {
+                db.ChatIdentityDirectory.Add(new ChatIdentityDirectoryEntry
+                {
+                    Id = Guid.CreateVersion7(),
+                    Platform = "whatsapp",
+                    PlatformUserId = account,
+                    TenantId = site.Tenant,
+                    NocturneUserId = holder,
+                    Label = "home",
+                    DisplayName = "home",
+                    IsDefault = true,
+                    IsActive = true,
+                    CreatedAt = Now,
+                });
+            }
+            await db.SaveChangesAsync(Ct);
+        }
+
+        await EndAsync(path, site, team, staff);
+
+        await using var read = Context(site.Tenant, null);
+        (await read.AlertRuleChannels.AsNoTracking().SingleAsync(c => c.Id == channel, Ct)).StopsAt.Should().Be(Now);
+        (await read.AlertRuleChannels.AsNoTracking().SingleAsync(c => c.Id == ownersChannel, Ct)).StopsAt
+            .Should().BeNull("the number is linked to the owner, who keeps their access");
     }
 
     [Theory]

@@ -68,7 +68,9 @@
   const filteredApps = $derived(
     platformFilter === "all"
       ? uploaderApps
-      : uploaderApps.filter((app) => app.platform === platformFilter),
+      : uploaderApps.filter(
+          (app) => app.platform === platformFilter || app.platform === UploaderPlatform.Mobile,
+        ),
   );
 
   const groupedApps = $derived.by(() => {
@@ -100,6 +102,8 @@
         return "Desktop";
       case UploaderPlatform.Web:
         return "Web";
+      case UploaderPlatform.Mobile:
+        return "Android and iOS";
       default:
         return "Unknown";
     }

@@ -18,8 +18,8 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -38,15 +38,7 @@ namespace Nocturne.API.Tests.Services.Jobs;
 public sealed class SweepJobsPostgresTests(SweepJobsPostgresTests.Database database, ITestOutputHelper output)
     : IClassFixture<SweepJobsPostgresTests.Database>, IAsyncLifetime
 {
-    public sealed class Database : IAsyncLifetime
-    {
-        public TestDatabase Created { get; private set; } = null!;
-
-        public async Task InitializeAsync() =>
-            Created = await SharedPostgres.CreateMigratedDatabaseAsync("sweep_jobs");
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("sweep_jobs");
 
     private const int Tenants = 50;
 
@@ -54,8 +46,8 @@ public sealed class SweepJobsPostgresTests(SweepJobsPostgresTests.Database datab
     private const int MergeLockClass = 0x4E44_5550;
 
     private readonly List<ServiceProvider> _providers = [];
-    private readonly string _app = database.Created.AppConnectionString;
-    private readonly string _migrator = database.Created.MigratorConnectionString;
+    private readonly string _app = database.AppConnectionString;
+    private readonly string _migrator = database.MigratorConnectionString;
 
     public async Task InitializeAsync()
     {
@@ -221,7 +213,7 @@ public sealed class SweepJobsPostgresTests(SweepJobsPostgresTests.Database datab
         await ledger.EnrolPlatformAsync("a-healthy", clock.GetUtcNow(), default);
         await ledger.EnrolPlatformAsync("b-failing", clock.GetUtcNow(), default);
         var now = clock.GetUtcNow();
-        var lease = (await ledger.ClaimDueAsync("test", new Dictionary<string, int> { ["b-failing"] = 1 }, new Dictionary<string, string>(), 1, now, now.AddMinutes(1), default)).Single();
+        var lease = (await ledger.ClaimDueAsync("test", new Dictionary<string, int> { ["b-failing"] = 1 }, new Dictionary<string, string>(), new HashSet<string>(), 1, now, now.AddMinutes(1), default)).Single();
         await ledger.FailAsync(lease, "boom", now.AddMinutes(1), default);
 
         var listing = await ledger.ListAsync(10, default);
@@ -259,10 +251,7 @@ public sealed class SweepJobsPostgresTests(SweepJobsPostgresTests.Database datab
         services.AddScoped<IAlertRepository, AlertRepository>();
         services.AddScoped<IInAppNotificationRepository, InAppNotificationRepository>();
         services.AddScoped(_ => Mock.Of<ISignalRBroadcastService>());
-        services.AddScoped(_ => Mock.Of<Nocturne.API.Services.Alerts.IUnevaluableRuleNotice>());
-        services.AddScoped(_ => Nocturne.API.Tests.Services.Alerts.NoHeldRules.Notice());
-        services.AddScoped(_ => Mock.Of<Nocturne.API.Services.Alerts.IClockAnomalyNotice>());
-        services.AddScoped(_ => Mock.Of<Nocturne.API.Services.Alerts.IAlertChannelNotice>());
+        Nocturne.API.Tests.Services.Alerts.SweepServices.AddSweepServices(services);
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);
 
@@ -281,11 +270,7 @@ public sealed class SweepJobsPostgresTests(SweepJobsPostgresTests.Database datab
         var tenant = Guid.CreateVersion7();
         await using var conn = new NpgsqlConnection(_migrator);
         await conn.OpenAsync();
-        await using var insert = new NpgsqlCommand(
-            "INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at) VALUES (@id, @slug, 'T', true, now(), now())", conn);
-        insert.Parameters.AddWithValue("id", tenant);
-        insert.Parameters.AddWithValue("slug", tenant.ToString("N"));
-        await insert.ExecuteNonQueryAsync();
+        await conn.SeedTenantAsync(tenant, tenant.ToString("N"), "T");
         return tenant;
     }
 
@@ -301,8 +286,7 @@ public sealed class SweepJobsPostgresTests(SweepJobsPostgresTests.Database datab
     {
         await using var conn = new NpgsqlConnection(_migrator);
         await conn.OpenAsync();
-        await using (var pin = new NpgsqlCommand($"SELECT set_config('app.current_tenant_id', '{tenant}', false);", conn))
-            await pin.ExecuteNonQueryAsync();
+        await conn.PinTenantAsync(tenant);
         await using var cmd = new NpgsqlCommand(
             $"SELECT count(*) FROM dedup_reconcile_state WHERE tenant_id = '{tenant}' AND last_reconciled_link_id IS NOT NULL;", conn);
         return (long)(await cmd.ExecuteScalarAsync())! > 0;

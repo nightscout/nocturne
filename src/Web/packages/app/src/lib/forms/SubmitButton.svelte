@@ -5,11 +5,11 @@
   import {
     DropSurface,
     hostSurface,
-    prefersReducedMotion,
     watchSurface,
     type Surface,
   } from "water-ui";
   import { buttonVariants, type ButtonVariant } from "#lib/components/ui/button/index.js";
+  import { artworkMotionReduced } from "#lib/stores/illustrations.svelte.js";
   import { cn } from "#lib/utils/index.js";
 
   /**
@@ -81,7 +81,7 @@
     if (next === played) return;
     played = next;
     // A glaze that cannot move would only flash on and off.
-    if (prefersReducedMotion()) return;
+    if (untrack(artworkMotionReduced)) return;
     generation = next;
     playing = true;
     const timer = setTimeout(() => (playing = false), HOLD_MS);

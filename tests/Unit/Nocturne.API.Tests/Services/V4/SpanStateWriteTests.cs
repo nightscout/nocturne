@@ -1,0 +1,59 @@
+using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+
+namespace Nocturne.API.Tests.Services.V4;
+
+[Trait("Category", "Unit")]
+public class SpanStateWriteTests
+{
+    private static readonly DateTime Start = new(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    private static StateSpan Span(string id, int hour) => new()
+    {
+        Category = StateSpanCategory.PumpMode,
+        State = PumpModeState.Suspended.ToString(),
+        StartTimestamp = Start.AddHours(hour),
+        OriginalId = id,
+    };
+
+    /// <summary>
+    /// A write that fails after its commit, as the repository's report of it can, carries what it
+    /// committed. That is folded, the failure propagates, and nothing is written again one span at a time.
+    /// </summary>
+    [Fact]
+    public async Task AnUpsertThatThrowsAfterItsCommit_FoldsWhatItCommitted_ThenFails_WithNoRetry()
+    {
+        var first = Span("first", 0);
+        var second = Span("second", 1);
+        var spans = new SpanState([]);
+        spans.Open(first);
+        spans.Open(second);
+
+        var failure = new InvalidOperationException("report failed");
+        CommittedWrite.Attach(failure, (IReadOnlyList<StateSpanUpsert>)
+        [
+            new StateSpanUpsert(first, UpsertOutcome.Created),
+            new StateSpanUpsert(second, UpsertOutcome.Unchanged),
+        ]);
+        var service = new Mock<IStateSpanService>();
+        service
+            .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+        var result = new DecompositionResult();
+        var rejected = 0;
+
+        var act = () => spans.WriteAsync(service.Object, result, [], default, (_, _) => rejected++);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(failure);
+        result.CreatedRecords.Should().Equal(first);
+        result.UnchangedRecords.Should().Equal(second);
+        rejected.Should().Be(0);
+        service.Verify(
+            s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+}

@@ -10,6 +10,8 @@
   import BasalTrack from "./tracks/BasalTrack.svelte";
   import SwimLaneTrack from "./tracks/SwimLaneTrack.svelte";
   import ThresholdRules from "./tracks/ThresholdRules.svelte";
+  import TemporaryTargetTrack from "./tracks/TemporaryTargetTrack.svelte";
+  import DataExclusionTrack from "./tracks/DataExclusionTrack.svelte";
   import GlucoseTrack from "./tracks/GlucoseTrack.svelte";
   import PredictionTrack from "./tracks/PredictionTrack.svelte";
   import IobCobTrack from "./tracks/IobCobTrack.svelte";
@@ -145,6 +147,7 @@
       {#snippet tracks()}
         {#if variant === "nightscout"}
           <BasalTrack variant="nightscout" />
+          <DataExclusionTrack />
           <ThresholdRules variant="nightscout" />
           <GlucoseTrack
             showLine={false}
@@ -172,7 +175,9 @@
         {:else}
         <BasalTrack />
         <SwimLaneTrack />
+        <DataExclusionTrack />
         <ThresholdRules />
+        <TemporaryTargetTrack />
         <GlucoseTrack {...appearance} />
         {#if predictions?.show}
           <PredictionTrack displayMode={predictions.displayMode} enabled={predictions.enabled} />
@@ -201,6 +206,7 @@
 <ChartLegend
   omitted={omittedTracks}
   {glucoseUnits}
+  locale={format.locale}
   {labels}
   {printing}
   glucoseData={view.glucoseData}
@@ -238,8 +244,10 @@
   uniquePumpModes={view.uniquePumpModes}
   expandedPumpModes={legend.expandedPumpModes}
   hasBgChecks={view.bgCheckMarkers.length > 0}
+  hasInvalidReadings={view.invalidGlucoseData.length > 0}
+  hasExcludedTime={view.displayDataExclusionSpans.length > 0}
   {hasUnreportedBasal}
-  hasScheduledBasal={legend.basal && view.scheduledBasalData.length > 0}
+  hasScheduledBasal={legend.basal && view.hasScheduledBasal}
   targetLow={view.thresholds.targetLow}
   targetHigh={view.thresholds.targetHigh}
   onToggleExpandedPumpModes={() => legend.toggle("expandedPumpModes")}

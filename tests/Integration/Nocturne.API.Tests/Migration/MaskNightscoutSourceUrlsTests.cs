@@ -94,10 +94,7 @@ public class MaskNightscoutSourceUrlsFixture : IAsyncLifetime
         _migrator = database.MigratorConnectionString;
 
         foreach (var tenant in new[] { TenantA, TenantB, TenantC })
-            await NpgsqlTestCommands.ExecuteAsync(_migrator, $"""
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES ('{tenant}', 'mask-{tenant:N}', 'mask', true, now(), now());
-                """);
+            await NpgsqlTestCommands.SeedTenantAsync(_migrator, tenant, $"mask-{tenant:N}", "mask");
 
         await InsertSourceAsync(Current, TenantA, "Api", CurrentUrl, CurrentUrl,
             createdAt: "2026-01-01", lastMigrationAt: "2026-02-01", lastData: "2026-01-31");
@@ -239,7 +236,7 @@ public class MaskNightscoutSourceUrlsTests(MaskNightscoutSourceUrlsFixture fixtu
         var winner = Source(MaskNightscoutSourceUrlsFixture.Current);
 
         winner.Identifier.Should().Be(MigrationJob.ApiSourceIdentifier(url));
-        winner.Url.Should().Be(NightscoutAddress.Masked(url)).And.Be(MaskedUrl);
+        winner.Url.Should().Be(MaskedUrl);
     }
 
     [Fact]
@@ -273,8 +270,7 @@ public class MaskNightscoutSourceUrlsTests(MaskNightscoutSourceUrlsFixture fixtu
         var source = Source(MaskNightscoutSourceUrlsFixture.Schemeless);
 
         source.Identifier.Should().Be(MigrationJob.ApiSourceIdentifier(MaskNightscoutSourceUrlsFixture.SchemelessLegacyUrl));
-        source.Url.Should().Be("ns.other.example:8443/nightscout/Long…")
-            .And.Be(NightscoutAddress.Masked(MaskNightscoutSourceUrlsFixture.SchemelessLegacyUrl));
+        source.Url.Should().Be("ns.other.example:8443/nightscout/Long…");
         fixture.Runs.Single(r => r.SourceId == MaskNightscoutSourceUrlsFixture.Schemeless).Description.Should().Be(source.Url);
     }
 
@@ -318,7 +314,7 @@ public class MaskNightscoutSourceUrlsTests(MaskNightscoutSourceUrlsFixture fixtu
     {
         var source = fixture.Sources.Single(s => s.Identifier == MigrationJob.ApiSourceIdentifier(url));
 
-        source.Url.Should().Be(NightscoutAddress.Masked(url)).And.Be(masked);
+        source.Url.Should().Be(masked);
         fixture.Runs.Single(r => r.SourceId == source.Id).Description.Should().Be(masked);
     }
 

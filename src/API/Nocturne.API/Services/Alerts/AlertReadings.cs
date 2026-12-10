@@ -16,8 +16,11 @@ internal static class AlertReadings
     /// <summary>How far before a reading with no value an alert context looks for one with a value.</summary>
     internal static readonly TimeSpan UsableReadingLookback = TimeSpan.FromHours(24);
 
-    /// <summary>Whether <paramref name="reading"/> carries a glucose value.</summary>
-    public static bool HasValue(SensorGlucose reading) => reading.Mgdl > 0;
+    /// <summary>
+    /// Whether <paramref name="reading"/> carries a glucose value an alert reads
+    /// (<see cref="SensorGlucoseQualityRules.HasUsableValue"/>): an untrusted reading has none.
+    /// </summary>
+    public static bool HasValue(SensorGlucose reading) => reading.HasUsableValue();
 
     /// <summary>
     /// The <see cref="UsableLookBack"/> for <paramref name="newest"/>, a reading with no value,
@@ -41,6 +44,13 @@ internal static class AlertReadings
 
     /// <summary>The latest timestamp a reading an alert context reads at <paramref name="now"/> may have.</summary>
     public static DateTime Bound(DateTime now) => now + RustAlertEngine.ClockTolerance();
+
+    /// <summary>
+    /// Whether a record dated <paramref name="at"/> was dated beyond the <see cref="Bound"/> when the
+    /// server stored it at <paramref name="storedAt"/>. Judged at arrival, it does not change when the
+    /// record is read or folded again.
+    /// </summary>
+    public static bool AheadOfArrival(DateTime at, DateTime storedAt) => at > Bound(storedAt);
 
     /// <summary>
     /// The selected reading and the newest stored one. One read when the newest is within the

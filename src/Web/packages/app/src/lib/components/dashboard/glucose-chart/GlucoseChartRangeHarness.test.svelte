@@ -2,7 +2,7 @@
   // Mounts a real chart component so the props-to-engine wiring under test is the
   // production one. A harness that built the engine itself would pass whether or
   // not the component keeps its `dateRange` prop reactive.
-  import { createRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { createTestRealtimeStore } from "#lib/test-stubs/test-realtime-store.js";
   import GlucoseChart from "./GlucoseChart.svelte";
   import GlucoseChartCard from "./GlucoseChartCard.svelte";
 
@@ -15,14 +15,7 @@
 
   let { component, initialRange, onready }: Props = $props();
 
-  createRealtimeStore({
-    url: "",
-    reconnectAttempts: 0,
-    reconnectDelay: 0,
-    maxReconnectDelay: 0,
-    pingTimeout: 0,
-    pingInterval: 0,
-  });
+  createTestRealtimeStore();
 
   // svelte-ignore state_referenced_locally
   let dateRange = $state(initialRange);

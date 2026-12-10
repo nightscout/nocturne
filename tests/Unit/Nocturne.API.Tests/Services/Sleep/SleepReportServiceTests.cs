@@ -76,13 +76,13 @@ public class SleepReportServiceTests
 
         var ordered = readings.OrderBy(r => r.Mills).ToArray();
         _glucoseRepo
-            .Setup(r => r.GetAsync(
+            .Setup(r => r.GetForAnalyticsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
                 It.IsAny<int>(), 0, false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
                 It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(ordered);
         _glucoseRepo
-            .Setup(r => r.GetAsync(
+            .Setup(r => r.GetForAnalyticsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
                 It.IsAny<int>(), 0, false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
                 It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
@@ -179,7 +179,7 @@ public class SleepReportServiceTests
             .ReturnsAsync(session);
 
         _glucoseRepo
-            .Setup(r => r.GetAsync(
+            .Setup(r => r.GetForAnalyticsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
                 It.IsAny<int>(), 0, false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
                 It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
@@ -214,7 +214,7 @@ public class SleepReportServiceTests
             .ReturnsAsync(session);
 
         _glucoseRepo
-            .Setup(r => r.GetAsync(
+            .Setup(r => r.GetForAnalyticsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
                 It.IsAny<int>(), 0, false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
                 It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
@@ -222,7 +222,7 @@ public class SleepReportServiceTests
 
         await _sut.GetSingleNightReportAsync(Guid.NewGuid());
 
-        _glucoseRepo.Verify(r => r.GetAsync(
+        _glucoseRepo.Verify(r => r.GetForAnalyticsAsync(
             start, end, null, null,
             int.MaxValue, 0, false, null, null,
             It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()), Times.Once);
@@ -239,7 +239,7 @@ public class SleepReportServiceTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(sessions);
         _glucoseRepo
-            .Setup(r => r.GetAsync(
+            .Setup(r => r.GetForAnalyticsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
                 It.IsAny<int>(), 0, false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
                 It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
@@ -352,7 +352,7 @@ public class SleepReportServiceTests
         result.Summary.DaysInRange.Should().Be(31); // Jan 1 – Jan 31 inclusive
         result.Summary.CoveragePct.Should().Be(0);
 
-        _glucoseRepo.Verify(r => r.GetAsync(
+        _glucoseRepo.Verify(r => r.GetForAnalyticsAsync(
             It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()),
@@ -392,7 +392,7 @@ public class SleepReportServiceTests
             .ReturnsAsync(sessions);
 
         _glucoseRepo
-            .Setup(r => r.GetAsync(
+            .Setup(r => r.GetForAnalyticsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
                 It.IsAny<int>(), 0, false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
                 It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
@@ -429,7 +429,7 @@ public class SleepReportServiceTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync([session]);
         _glucoseRepo
-            .Setup(r => r.GetAsync(
+            .Setup(r => r.GetForAnalyticsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
                 It.IsAny<int>(), 0, false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
                 It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
@@ -517,7 +517,7 @@ public class SleepReportServiceTests
             .ReturnsAsync(sessions);
 
         _glucoseRepo
-            .Setup(r => r.GetAsync(
+            .Setup(r => r.GetForAnalyticsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
                 It.IsAny<int>(), 0, false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
                 It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
@@ -553,7 +553,7 @@ public class SleepReportServiceTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(sessions);
         _glucoseRepo
-            .Setup(r => r.GetAsync(
+            .Setup(r => r.GetForAnalyticsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
                 It.IsAny<int>(), 0, false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
                 It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))

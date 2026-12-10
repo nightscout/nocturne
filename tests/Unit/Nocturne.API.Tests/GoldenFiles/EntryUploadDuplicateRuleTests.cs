@@ -31,7 +31,7 @@ public class EntryUploadDuplicateRuleTests : GoldenFileTestBase
 
         var response = await PostJsonAsync("/api/v1/entries", new[] { Sgv(120, mills, Device) });
 
-        response.IsSuccessStatusCode.Should().BeTrue();
+        await response.ShouldSucceedAsync();
         (await EchoedDates(response)).Should().Equal(mills);
         SensorGlucoseRows().Should().Be(2);
     }
@@ -45,7 +45,7 @@ public class EntryUploadDuplicateRuleTests : GoldenFileTestBase
 
         var response = await PostJsonAsync("/api/v1/entries", new[] { Sgv(sgv, StoredMills, Device) });
 
-        response.IsSuccessStatusCode.Should().BeTrue();
+        await response.ShouldSucceedAsync();
         var echoed = (await ReadArray(response)).Single();
         echoed.GetProperty("_id").GetString().Should().Be("aaaaaaaaaaaaaaaaaaaaa001");
         echoed.GetProperty("date").GetInt64().Should().Be(StoredMills);
@@ -61,7 +61,7 @@ public class EntryUploadDuplicateRuleTests : GoldenFileTestBase
 
         var response = await PostJsonAsync("/api/v1/entries", new[] { Sgv(120, StoredMills, "Juggluco") });
 
-        response.IsSuccessStatusCode.Should().BeTrue();
+        await response.ShouldSucceedAsync();
         SensorGlucoseRows().Should().Be(2);
     }
 
@@ -82,7 +82,7 @@ public class EntryUploadDuplicateRuleTests : GoldenFileTestBase
             new { type = "mbg", mbg = 150, date = StoredMills + 60_000, device = Device },
         });
 
-        response.IsSuccessStatusCode.Should().BeTrue();
+        await response.ShouldSucceedAsync();
         Count("meter_glucose").Should().Be(2);
     }
 
@@ -93,7 +93,7 @@ public class EntryUploadDuplicateRuleTests : GoldenFileTestBase
 
         var response = await PostJsonAsync("/api/v3/entries", Sgv(120, StoredMills + 60_000, Device));
 
-        response.IsSuccessStatusCode.Should().BeTrue();
+        await response.ShouldSucceedAsync();
         SensorGlucoseRows().Should().Be(2);
     }
 
@@ -122,7 +122,7 @@ public class EntryUploadDuplicateRuleTests : GoldenFileTestBase
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var identifier = body.RootElement.GetProperty("identifier").GetString();
         identifier.Should().Be("aaaaaaaaaaaaaaaaaaaaa001");
-        (await Client.GetAsync($"/api/v3/entries/{identifier}")).IsSuccessStatusCode.Should().BeTrue();
+        await (await Client.GetAsync($"/api/v3/entries/{identifier}")).ShouldSucceedAsync();
     }
 
     private static object Sgv(double sgv, long mills, string device) =>

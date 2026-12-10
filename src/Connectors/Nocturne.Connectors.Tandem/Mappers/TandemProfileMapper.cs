@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -37,8 +36,8 @@ public sealed class TandemProfileMapper(ILogger logger)
         {
             DefaultProfile = active?.Name ?? pumpProfiles[0].Name,
             Mills = now.ToMills(),
-            CreatedAt = now.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
-            StartDate = now.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            CreatedAt = IsoTimestamp.Format(now),
+            StartDate = IsoTimestamp.Format(now),
             Units = "mg/dl",
             EnteredBy = TandemMapHelpers.Source,
             Store = store,

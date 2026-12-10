@@ -11,6 +11,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Xunit;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Entries;
 
@@ -255,7 +256,7 @@ public class EntryReadServiceHistoryTests
         });
 
     private EntryReadService CreateSut() =>
-        new(_sgRepo.Object, _mgRepo.Object, _calRepo.Object, _demoMode.Object,
+        new(_sgRepo.Object, _mgRepo.Object, _calRepo.Object, new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()),
             NullLogger<EntryReadService>.Instance);
 
     private static HistoryRecord<T> Live<T>(T record) => new(record, Deleted: false);

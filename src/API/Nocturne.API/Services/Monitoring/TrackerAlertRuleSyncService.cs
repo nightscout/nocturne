@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Conditions;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -81,23 +82,44 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     public static string ManagedByTag(Guid definitionId) => $"tracker:{definitionId}";
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Runs in one transaction under the tenant's relation lock (<see cref="AlertRuleRepository.LockRelationsAsync"/>),
+    /// taken before the managed rules are read, as the rule editor and the setup hub take it: an
+    /// owner's save waits for the sync or the sync for it, so a stand-in or review reason the sync
+    /// keeps is judged on the value it writes over.
+    /// </remarks>
     public async Task SyncDefinitionAsync(Guid definitionId, CancellationToken ct = default)
     {
         await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
-        await SyncAsync(unit, definitionId, ct);
+        var disabled = await unit.CommitAsync(
+            async token =>
+            {
+                await new AlertRuleRepository(unit, _time).LockRelationsAsync(token);
+                return await SyncAsync(unit, definitionId, token);
+            },
+            ct: ct);
+        _rearm.Committed();
+        if (disabled.Count > 0)
+            await _retirement.CloseAsync(disabled, unit.Context.TenantId, CancellationToken.None);
     }
 
     /// <inheritdoc />
     public async Task CreateRulesAsync(DbUnitOfWork unit, Guid definitionId, CancellationToken ct = default)
     {
         var tag = ManagedByTag(definitionId);
-        if ((await new AlertRuleRepository(unit, _time).GetManagedRulesAsync(tag, ct)).Count > 0)
+        var rules = new AlertRuleRepository(unit, _time);
+        await rules.LockRelationsAsync(ct);
+        if ((await rules.GetManagedRulesAsync(tag, ct)).Count > 0)
             throw new InvalidOperationException($"Tracker definition {definitionId} already has managed rules");
 
         await SyncAsync(unit, definitionId, ct);
     }
 
-    private async Task SyncAsync(DbUnitOfWork unit, Guid definitionId, CancellationToken ct)
+    /// <summary>
+    /// Syncs the definition's managed rules on <paramref name="unit"/>, whose transaction holds the
+    /// relation lock, and returns the rules it disabled, which the caller closes once it commits.
+    /// </summary>
+    private async Task<IReadOnlyList<Guid>> SyncAsync(DbUnitOfWork unit, Guid definitionId, CancellationToken ct)
     {
         var tenantId = unit.Context.TenantId;
         var trackers = new TrackerRepository(unit, _time);
@@ -106,7 +128,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         if (definition is null)
         {
             _logger.LogWarning("Tracker definition {DefinitionId} not found; skipping rule sync", definitionId);
-            return;
+            return [];
         }
 
         var tag = ManagedByTag(definitionId);
@@ -115,7 +137,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         if (managedRules.Count == 0
             && definition.NotificationThresholds.Count == 0
             && !(definition.LowReservoirUnits is not null && TrackerCoverage.HoldsInsulin(definition)))
-            return;
+            return [];
 
         var recipient = await InAppRecipientOfAsync(new TenantMembershipRepository(unit, _linkRoute), tenantId, definition, _time.GetUtcNow().UtcDateTime, ct);
 
@@ -179,24 +201,23 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
                 continue;
             }
 
-            var conditionParams = JsonSerializer.Serialize(new
+            var conditionParams = ConditionSchema.Stamp(JsonSerializer.Serialize(new
             {
                 tracker_definition_id = definitionId,
                 @operator = ">=",
                 minutes = minutes.Value,
-            });
+            }));
 
-            var name = Truncate($"{definition.Name}: {ThresholdLabel(definition, threshold)}", 128);
+            var name = Truncate($"{definition.Name}: {ThresholdLabel(definition, threshold)}", ColumnLengths.AlertRule.Name);
             var severity = MapSeverity(threshold.Urgency);
             var scopeClass = _scopeClassifier.Classify(AlertConditionType.TrackerAge, conditionParams);
 
+            var written = false;
             if (ruleOf[threshold.Id] is { } ruleId && managedRules.TryGetValue(ruleId, out var rule))
             {
                 var same = rule.Rule.ConditionType == AlertConditionType.TrackerAge
                     && ConditionTreeEquality.Same(rule.Rule.ConditionParams, conditionParams);
-                if (!same)
-                    changed.Add(ruleId);
-                await rules.UpdateAsync(ruleId, AlertRuleWrite.Of(rule) with
+                written = await rules.SetManagedFieldsAsync(ruleId, (AlertRuleWrite.Of(rule) with
                 {
                     Name = name,
                     Description = threshold.Description,
@@ -204,10 +225,16 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
                     ConditionParams = same ? rule.Rule.ConditionParams : conditionParams,
                     ScopeClass = scopeClass,
                     Severity = severity,
-                }, ct);
-                keptRuleIds.Add(ruleId);
+                }).ManagedFields(), ct);
+                if (written)
+                {
+                    if (!same)
+                        changed.Add(ruleId);
+                    keptRuleIds.Add(ruleId);
+                }
             }
-            else
+
+            if (!written)
             {
                 var createdId = await rules.CreateAsync(
                     ManagedRule(name, threshold.Description, AlertConditionType.TrackerAge, conditionParams, scopeClass, severity, tag, recipient),
@@ -229,39 +256,53 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             await _retirement.CloseAsync(deleted, tenantId, ct);
 
         await _rearm.SaveAndClearAsync(unit, [.. changed, .. disabled], ct);
-        if (disabled.Count > 0)
-            await _retirement.CloseAsync(disabled, tenantId, CancellationToken.None);
 
         _logger.LogInformation(
             "Synced {ThresholdCount} threshold(s) to managed alert rules for tracker definition {DefinitionId} ({Orphaned} removed)",
             definition.NotificationThresholds.Count, definitionId, removed);
+        return disabled;
     }
 
     /// <inheritdoc />
+    /// <remarks>Runs under the relation lock, as <see cref="SyncDefinitionAsync"/> does.</remarks>
     public async Task DeleteRulesForDefinitionAsync(Guid definitionId, CancellationToken ct = default)
     {
         await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
-        var db = unit.Context;
+        var tenantId = unit.Context.TenantId;
         var tag = ManagedByTag(definitionId);
 
-        var rules = new AlertRuleRepository(unit, _time);
-        var managed = (await rules.GetManagedRulesAsync(tag, ct)).Values.ToList();
-        if (managed.Count == 0) return;
+        var outcome = await unit.CommitAsync(
+            async token =>
+            {
+                var rules = new AlertRuleRepository(unit, _time);
+                await rules.LockRelationsAsync(token);
+                var managed = (await rules.GetManagedRulesAsync(tag, token)).Values.ToList();
+                if (managed.Count == 0)
+                    return null;
 
-        var disabled = new List<Guid>();
-        var deleted = new List<Guid>();
-        var removed = await RemoveOrDisableAsync(rules, managed, disabled, deleted, ct);
-        // AlertRuleRetirement's remarks: a delete closes before the save that removes the rule.
-        if (deleted.Count > 0)
-            await _retirement.CloseAsync(deleted, db.TenantId, ct);
-        await _rearm.SaveAndClearAsync(unit, disabled, ct);
-        if (disabled.Count > 0)
-            await _retirement.CloseAsync(disabled, db.TenantId, CancellationToken.None);
+                var disabled = new List<Guid>();
+                var deleted = new List<Guid>();
+                var removed = await RemoveOrDisableAsync(rules, managed, disabled, deleted, token);
+                // AlertRuleRetirement's remarks: a delete closes before the save that removes the rule.
+                if (deleted.Count > 0)
+                    await _retirement.CloseAsync(deleted, tenantId, token);
+                await _rearm.SaveAndClearAsync(unit, disabled, token);
+                return new RemovedRules(disabled, removed);
+            },
+            ct: ct);
+        if (outcome is null)
+            return;
+
+        _rearm.Committed();
+        if (outcome.Disabled.Count > 0)
+            await _retirement.CloseAsync(outcome.Disabled, tenantId, CancellationToken.None);
 
         _logger.LogInformation(
             "Deleted {Count} managed alert rule(s) for removed tracker definition {DefinitionId}",
-            removed, definitionId);
+            outcome.Removed, definitionId);
     }
+
+    private sealed record RemovedRules(IReadOnlyList<Guid> Disabled, int Removed);
 
     /// <summary>
     /// Deletes the given managed rules — except rules that another rule's
@@ -284,18 +325,22 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             var referencing = await _referenceService.FindReferencingRulesAsync(ruleId, ct);
             if (referencing.Count > 0)
             {
+                if (!await rules.SetManagedFieldsAsync(ruleId, AlertRuleManagedFields.ReasonsOf(rule) with { IsEnabled = false }, ct))
+                    continue;
+
                 if (rule.IsEnabled)
                     disabled.Add(ruleId);
-                await rules.UpdateAsync(ruleId, AlertRuleWrite.Of(rule) with { IsEnabled = false }, ct);
                 _logger.LogWarning(
                     "Managed rule {RuleId} ('{RuleName}') is referenced by alert_state rule(s) {ReferencingIds}; disabled instead of deleted",
                     ruleId, rule.Rule.Name, string.Join(", ", referencing));
                 continue;
             }
 
+            if (!await rules.DeleteAsync(ruleId, ct))
+                continue;
+
             if (rule.IsEnabled)
                 deleted.Add(ruleId);
-            await rules.DeleteAsync(ruleId, ct);
             removed++;
         }
 
@@ -326,8 +371,8 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             return;
 
         // Snake_case, the condition models' wire form (ReservoirCondition).
-        var conditionParams = JsonSerializer.Serialize(new { @operator = "<", value = units });
-        var name = Truncate($"{definition.Name}: below {units} U", 128);
+        var conditionParams = ConditionSchema.Stamp(JsonSerializer.Serialize(new { @operator = "<", value = units }));
+        var name = Truncate($"{definition.Name}: below {units} U", ColumnLengths.AlertRule.Name);
         var severity = MapSeverity(definition.LowReservoirUrgency);
         var scopeClass = _scopeClassifier.Classify(AlertConditionType.Reservoir, conditionParams);
 
@@ -336,15 +381,18 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         if (existing is not null)
         {
             var same = ConditionTreeEquality.Same(existing.Rule.ConditionParams, conditionParams);
-            if (!same)
-                changed.Add(existing.Rule.Id);
-            await rules.UpdateAsync(existing.Rule.Id, AlertRuleWrite.Of(existing) with
+            var owned = (AlertRuleWrite.Of(existing) with
             {
                 Name = name,
                 ConditionParams = same ? existing.Rule.ConditionParams : conditionParams,
                 ScopeClass = scopeClass,
                 Severity = severity,
-            }, ct);
+            }).ManagedFields();
+            if (!await rules.SetManagedFieldsAsync(existing.Rule.Id, owned with { Description = null }, ct))
+                return;
+
+            if (!same)
+                changed.Add(existing.Rule.Id);
             keptRuleIds.Add(existing.Rule.Id);
             return;
         }

@@ -32,13 +32,21 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// team access lock. An owner's stop of one person through every team, set or removed, takes the rows of that
 /// person and the owner, the owners lock and the team access lock. It and that person joining another team that
 /// follows the site are ordered by the site's team access lock, which each takes first, and again by the
-/// membership lock their syncs take before they read; the person's row (<c>KEY SHARE</c>) orders neither. A role edit takes the rows of the
-/// staff it may sync, the owners lock and the team access lock; a role deletion takes the owners lock, the
+/// membership lock their syncs take before they read; the person's row (<c>KEY SHARE</c>) orders neither. A role edit, and a grant of a role
+/// to an account not of this server, take their locks in the order
+/// <see cref="Services.MembershipReasons.RefuseRemoteHoldersAsync"/> states; a role deletion takes the owners lock, the
 /// team access lock, then the locks of the members who hold it. A staff member joining or being edited
 /// takes their row, the team's manager lock and the team access lock of every site the team follows. A
+/// manager putting a site or a staff member in a group of the team or taking one out, deleting a group, or
+/// setting which people the team's staff reach, takes the rows of the staff it may sync, the team's manager
+/// lock and the team access lock of every site it touches; making or renaming a group takes only the manager
+/// lock. A group change and a staff member joining the team, and a group change and the switch, are ordered
+/// by the manager lock; a group change and a site's stop of one person by the site's team access lock. A
 /// site's stop of a team's access, the team's deletion and a staff member's removal take the team's
 /// manager lock and the team access lock of each site they touch; they only remove reasons and insert no
-/// row naming a subject. The startup sync takes one subject's row, then one site's team access lock. A
+/// row naming a subject. The demo clinic's provision (<see cref="Repositories.TeamRepository.LockProvisionAsync"/>)
+/// takes its staff member's row, the team's manager lock and the team access lock of every site in ascending
+/// tenant id, then syncs the member's team reasons there. The startup sync takes one subject's row, then one site's team access lock. A
 /// write that can change whether a subject owns a site (a role change, a step-down, a removal, an access
 /// end, an invite accepted, a request or an access request approved, a member added by the platform)
 /// takes the subject's row, the owners lock and the team access lock, then syncs the subject's team

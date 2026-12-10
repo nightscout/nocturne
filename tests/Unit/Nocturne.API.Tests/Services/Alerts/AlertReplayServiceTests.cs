@@ -1,28 +1,23 @@
 using System.Globalization;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
-using Nocturne.Core.Clinical.Treatments;
-using FluentAssertions;
 using Nocturne.Alerts.Corpus;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
-using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
-using Xunit;
+using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Alerts;
 
@@ -33,7 +28,7 @@ public class AlertReplayServiceTests
     private readonly Mock<IDndWindowRepository> _dndWindows = new();
     private readonly Mock<ITenantAlertSettingsRepository> _alertSettings = new();
     private readonly Mock<ISensorGlucoseRepository> _glucoseRepository = new();
-    private readonly Mock<ITenantAccessor> _tenantAccessor = new();
+    private readonly ITenantAccessor _tenantAccessor;
     // Looping-fact mocks plumbed through the real SensorContextEnricher so replay walks
     // the same code path as the live engine. Default-empty Moq returns mean cold-start
     // semantics by default; individual tests override what they care about.
@@ -48,6 +43,7 @@ public class AlertReplayServiceTests
     private readonly Mock<ITempBasalRepository> _tempBasalRepository = new();
     private readonly Mock<IUploaderSnapshotRepository> _uploaderSnapshotRepository = new();
     private readonly Mock<IStateSpanService> _stateSpanService = new();
+    private readonly Mock<Nocturne.Core.Contracts.Repositories.IStateSpanRepository> _suspensionStore = MockStateSpans.Empty();
     private readonly Mock<Nocturne.API.Services.Devices.IReservoirEstimationService> _reservoirEstimation = new();
     private readonly SensorContextEnricher _enricher;
     private readonly AlertReplayService _sut;
@@ -56,7 +52,7 @@ public class AlertReplayServiceTests
 
     public AlertReplayServiceTests()
     {
-        _tenantAccessor.Setup(t => t.TenantId).Returns(_tenantId);
+        _tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
         _glucoseRepository
             .Setup(r => r.GetHiddenAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(),
                 It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
@@ -73,7 +69,7 @@ public class AlertReplayServiceTests
 
         var enricherDeps = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
-                _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), Mock.Of<IStateSpanRepository>(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+                _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
                 TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
@@ -95,6 +91,8 @@ public class AlertReplayServiceTests
             new Mock<Nocturne.Core.Contracts.Repositories.ITrackerRepository>().Object,
             _reservoirEstimation.Object,
             Mock.Of<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository>(),
+            Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
+            Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(stateSpans: _suspensionStore.Object),
             Options.Create(new AlertEvaluationOptions()));
         _enricher = new SensorContextEnricher(
             enricherDeps,
@@ -107,7 +105,7 @@ public class AlertReplayServiceTests
             _dndWindows.Object,
             _glucoseRepository.Object,
             _enricher,
-            _tenantAccessor.Object,
+            _tenantAccessor,
             Options.Create(new AlertEvaluationOptions()),
             new RustAlertReplayEngine(new AlertEngineErrors(
                 new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
@@ -115,10 +113,10 @@ public class AlertReplayServiceTests
             TimeProvider.System);
     }
 
-    private static AlertRuleSnapshot ThresholdRule(Guid id, string direction, decimal value,
+    private static AlertRuleSnapshot ThresholdRule(Guid id, string @operator, decimal value,
         AlertRuleSeverity severity = AlertRuleSeverity.Warning) =>
-        new(id, Guid.NewGuid(), $"{direction}-{value}", AlertConditionType.Threshold,
-            $$"""{"direction":"{{direction}}","value":{{value}}}""", severity, "{}", 0,
+        new(id, Guid.NewGuid(), $"{@operator}{value}", AlertConditionType.Threshold,
+            $$"""{"schema_version":2,"operator":"{{@operator}}","value":{{value}}}""", severity, "{}", 0,
             AutoResolveEnabled: false, AutoResolveParams: null);
 
     private static SensorGlucose Reading(DateTime at, double mgdl) => new()
@@ -169,7 +167,7 @@ public class AlertReplayServiceTests
 
     private static AlertRuleSnapshot SignalLoss(Guid id, int minutes) =>
         new(id, Guid.NewGuid(), "signal-loss", AlertConditionType.SignalLoss,
-            $$"""{"timeout_minutes":{{minutes}}}""", AlertRuleSeverity.Warning, "{}", 0, false, null);
+            $$"""{"schema_version":2,"timeout_minutes":{{minutes}}}""", AlertRuleSeverity.Warning, "{}", 0, false, null);
 
     /// <summary>
     /// Every rule is evaluated at the window's start and at each reading where live evaluated it:
@@ -184,7 +182,7 @@ public class AlertReplayServiceTests
         var windowStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
         var windowEnd = windowStart.AddMinutes(40);
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "below", 70m) });
+            .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
         var import = Arriving(windowStart.AddMinutes(30), 130, TimeSpan.FromDays(1));
         SetupReadings(
             Reading(windowStart.AddMinutes(2.5), 100),
@@ -195,7 +193,7 @@ public class AlertReplayServiceTests
         var engine = new CapturingReplayEngine();
         var sut = new AlertReplayService(
             _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
-            _tenantAccessor.Object, Options.Create(new AlertEvaluationOptions()), engine,
+            _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
 
         await sut.ReplayAsync(null, null, windowStart, windowEnd, CancellationToken.None);
@@ -215,6 +213,137 @@ public class AlertReplayServiceTests
     }
 
     /// <summary>
+    /// Each tick carries the recent readings of its newest reading, selected as live selects them
+    /// from the readings replay walks: its stream and uploader with a value, back 180 minutes from it,
+    /// those before the window included, and only those that had arrived by the tick
+    /// (docs/alerts/engine-semantics.md §4, recent readings).
+    /// </summary>
+    [NativeFact]
+    public async Task Each_tick_carries_the_recent_readings_that_had_arrived_by_it()
+    {
+        var windowStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[]
+            {
+                new AlertRuleSnapshot(Guid.NewGuid(), Guid.NewGuid(), "fall", AlertConditionType.GlucoseChange,
+                    """{"schema_version":2,"operator":"<=","value":-30,"window_minutes":15}""", AlertRuleSeverity.Warning, "{}", 0,
+                    AutoResolveEnabled: false, AutoResolveParams: null),
+            });
+        var otherUploader = Reading(windowStart.AddMinutes(3), 300);
+        otherUploader.DataSource = "xdrip";
+        SetupReadings(
+            Reading(windowStart.AddMinutes(-171), 155),
+            Reading(windowStart.AddMinutes(-170), 150),
+            Reading(windowStart.AddMinutes(2), 0),
+            otherUploader,
+            Reading(windowStart.AddMinutes(5), 120),
+            Arriving(windowStart.AddMinutes(8), 115, TimeSpan.FromMinutes(12)),
+            Reading(windowStart.AddMinutes(10), 100));
+        var engine = new CapturingReplayEngine();
+        var sut = new AlertReplayService(
+            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
+
+        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(25), CancellationToken.None);
+
+        IEnumerable<(double, decimal)> SeriesAt(double minutes) => engine.Input!.Ticks
+            .Single(t => t.At == windowStart.AddMinutes(minutes)).Context.GlucoseSeries
+            .Select(p => ((p.At - windowStart).TotalMinutes, p.Mgdl));
+        SeriesAt(5).Should().Equal((-171d, 155m), (-170d, 150m), (5d, 120m));
+        SeriesAt(10).Should().Equal((-170d, 150m), (5d, 120m), (10d, 100m));
+        SeriesAt(20).Should().Equal((-170d, 150m), (5d, 120m), (8d, 115m), (10d, 100m));
+        _glucoseRepository.Verify(r => r.GetAsync(
+            windowStart.AddMinutes(-180), windowStart.AddMinutes(25), null, null, It.IsAny<int>(), It.IsAny<int>(), false,
+            It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical));
+    }
+
+    private static SensorGlucose From(string dataSource, SensorGlucose reading)
+    {
+        reading.DataSource = dataSource;
+        return reading;
+    }
+
+    /// <summary>
+    /// Two apps upload one CGM and the primary of each duplicate group is whichever copy came first,
+    /// so it alternates between them. An uploader's recent readings hold its own copies the canonical
+    /// read hides, a 65 behind the other app's 66 among them, and a reading of a bucket its stream
+    /// lost to another stream, but not a copy in its newest reading's own duplicate group, nor a
+    /// hidden copy before it arrived. A reading it sent twice is one point, its group's primary
+    /// (docs/alerts/engine-semantics.md §4, recent readings).
+    /// </summary>
+    [NativeFact]
+    public async Task A_ticks_recent_readings_hold_the_uploaders_own_hidden_copies()
+    {
+        var windowStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[]
+            {
+                new AlertRuleSnapshot(Guid.NewGuid(), Guid.NewGuid(), "lowest", AlertConditionType.GlucoseExtreme,
+                    """{"schema_version":2,"of":"min","operator":"<","value":70,"window_minutes":30}""", AlertRuleSeverity.Warning, "{}", 0,
+                    AutoResolveEnabled: false, AutoResolveParams: null),
+            });
+        const string Dexcom = "dexcom-connector";
+        const string Xdrip = "xdrip";
+        var d0 = From(Dexcom, Reading(windowStart, 66));
+        var x5 = From(Xdrip, Reading(windowStart.AddMinutes(5), 90));
+        var d10 = From(Dexcom, Reading(windowStart.AddMinutes(10), 95));
+        var x15 = From(Xdrip, Reading(windowStart.AddMinutes(15), 100));
+        SetupReadings(d0, x5, d10, x15);
+        _glucoseRepository
+            .Setup(r => r.GetHiddenAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new (SensorGlucose, Guid?)[]
+            {
+                (From(Xdrip, Reading(windowStart.AddMinutes(-30), 120)), null),
+                (From(Xdrip, Reading(windowStart, 65)), d0.Id),
+                (From(Dexcom, Reading(windowStart.AddMinutes(5), 90)), x5.Id),
+                (From(Xdrip, Reading(windowStart.AddMinutes(5).AddSeconds(5), 91)), x5.Id),
+                (From(Xdrip, Reading(windowStart.AddMinutes(10), 95)), d10.Id),
+                (From(Xdrip, Arriving(windowStart.AddMinutes(12), 97, TimeSpan.FromMinutes(18))), null),
+                (From(Xdrip, Reading(windowStart.AddMinutes(15), 101)), x15.Id),
+            });
+        var engine = new CapturingReplayEngine();
+        var sut = new AlertReplayService(
+            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
+
+        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(35), CancellationToken.None);
+
+        IEnumerable<(double, decimal)> SeriesAt(double minutes) => engine.Input!.Ticks
+            .Single(t => t.At == windowStart.AddMinutes(minutes)).Context.GlucoseSeries
+            .Select(p => ((p.At - windowStart).TotalMinutes, p.Mgdl));
+        SeriesAt(15).Should().Equal((-30d, 120m), (0d, 65m), (5d, 90m), (10d, 95m), (15d, 100m));
+        SeriesAt(30).Should().Equal((-30d, 120m), (0d, 65m), (5d, 90m), (10d, 95m), (12d, 97m), (15d, 100m));
+        _glucoseRepository.Verify(r => r.GetHiddenAsync(
+            windowStart.AddMinutes(-180), windowStart.AddMinutes(35), It.IsAny<int>(),
+            It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()));
+    }
+
+    /// <summary>A replay with no rule that reads the recent readings sends none and reads none before the trend's gap.</summary>
+    [NativeFact]
+    public async Task A_replay_with_no_windowed_rule_carries_no_recent_readings()
+    {
+        var windowStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
+        SetupReadings(Reading(windowStart.AddMinutes(-10), 150), Reading(windowStart.AddMinutes(5), 120));
+        var engine = new CapturingReplayEngine();
+        var sut = new AlertReplayService(
+            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
+
+        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(10), CancellationToken.None);
+
+        engine.Input!.Ticks.Should().OnlyContain(t => t.Context.GlucoseSeries.Count == 0);
+        _glucoseRepository.Verify(r => r.GetAsync(
+            windowStart - ReadingTrend.MaxGap, windowStart.AddMinutes(10), null, null, It.IsAny<int>(), It.IsAny<int>(), false,
+            It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical));
+    }
+
+    /// <summary>
     /// A reading with no glucose value is replayed as live reads it: no value, the sensor's
     /// no_value state from the first such reading, and signal loss measured from the last reading
     /// with a value (docs/alerts/engine-semantics.md §8).
@@ -224,7 +353,7 @@ public class AlertReplayServiceTests
     {
         var windowStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "below", 70m) });
+            .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
         SetupReadings(
             Reading(windowStart.AddMinutes(5), 60),
             Reading(windowStart.AddMinutes(10), 0),
@@ -233,7 +362,7 @@ public class AlertReplayServiceTests
         var engine = new CapturingReplayEngine();
         var sut = new AlertReplayService(
             _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
-            _tenantAccessor.Object, Options.Create(new AlertEvaluationOptions()), engine,
+            _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
 
         await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(25), CancellationToken.None);
@@ -338,7 +467,7 @@ public class AlertReplayServiceTests
         var ruleId = Guid.NewGuid();
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { ThresholdRule(ruleId, "below", 70m) with { OnUnknown = onUnknown } });
+            .ReturnsAsync(new[] { ThresholdRule(ruleId, "<", 70m) with { OnUnknown = onUnknown } });
         var backfill = TimeSpan.FromDays(1);
         SensorGlucose[] readings =
         [
@@ -362,9 +491,15 @@ public class AlertReplayServiceTests
     [NativeFact]
     public async Task EmptyTenantId_ReturnsEmpty()
     {
-        _tenantAccessor.Setup(t => t.TenantId).Returns(Guid.Empty);
+        var sut = new AlertReplayService(
+            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            new SettableTenantAccessor(), Options.Create(new AlertEvaluationOptions()),
+            new RustAlertReplayEngine(new AlertEngineErrors(
+                new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()),
+            TimeProvider.System);
 
-        var result = await _sut.ReplayAsync(null, null, null, null, CancellationToken.None);
+        var result = await sut.ReplayAsync(null, null, null, null, CancellationToken.None);
 
         result.Events.Should().BeEmpty();
     }
@@ -387,7 +522,7 @@ public class AlertReplayServiceTests
     public async Task ThresholdBelow_LowReading_FiresOneEventAtLeadingEdge()
     {
         var ruleId = Guid.NewGuid();
-        var rule = ThresholdRule(ruleId, "below", 70m);
+        var rule = ThresholdRule(ruleId, "<", 70m);
         var date = new DateOnly(2026, 4, 28);
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
 
@@ -417,7 +552,7 @@ public class AlertReplayServiceTests
     [NativeFact]
     public async Task ContinuouslyMet_ProducesSingleLeadingEdgeEvent()
     {
-        var rule = ThresholdRule(Guid.NewGuid(), "below", 70m);
+        var rule = ThresholdRule(Guid.NewGuid(), "<", 70m);
         var date = new DateOnly(2026, 4, 28);
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
 
@@ -443,7 +578,7 @@ public class AlertReplayServiceTests
     public async Task ScopedDnd_LowsWindow_SuppressesALowRuleInReplay()
     {
         var rule = new AlertRuleSnapshot(Guid.NewGuid(), _tenantId, "low", AlertConditionType.Threshold,
-            """{"direction":"below","value":70}""", AlertRuleSeverity.Warning, "{}", 0,
+            """{"schema_version":2,"operator":"<","value":70}""", AlertRuleSeverity.Warning, "{}", 0,
             AutoResolveEnabled: false, AutoResolveParams: null, AllowThroughDnd: false,
             ScopeClass: RuleScopeClass.Low);
         var date = new DateOnly(2026, 4, 28);
@@ -477,7 +612,7 @@ public class AlertReplayServiceTests
     public async Task ScopedDnd_WindowReceivedAfterTheFire_DoesNotSuppress_ReceiptGating()
     {
         var rule = new AlertRuleSnapshot(Guid.NewGuid(), _tenantId, "low", AlertConditionType.Threshold,
-            """{"direction":"below","value":70}""", AlertRuleSeverity.Warning, "{}", 0,
+            """{"schema_version":2,"operator":"<","value":70}""", AlertRuleSeverity.Warning, "{}", 0,
             AutoResolveEnabled: false, AutoResolveParams: null, AllowThroughDnd: false,
             ScopeClass: RuleScopeClass.Low);
         var date = new DateOnly(2026, 4, 28);
@@ -516,7 +651,7 @@ public class AlertReplayServiceTests
         // itself suppressed by the same all-window that makes the leaf true.
         var ruleId = Guid.NewGuid();
         var rule = new AlertRuleSnapshot(ruleId, _tenantId, "dnd-on", AlertConditionType.DoNotDisturb,
-            """{"is_active":true}""", AlertRuleSeverity.Info, "{}", 0,
+            """{"schema_version":2,"is_active":true}""", AlertRuleSeverity.Info, "{}", 0,
             AutoResolveEnabled: false, AutoResolveParams: null, AllowThroughDnd: true);
         var date = new DateOnly(2026, 4, 28);
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
@@ -555,10 +690,10 @@ public class AlertReplayServiceTests
         // Rule B: alert_state(A, "firing") — should fire at the SAME tick as A, but only after.
         var ruleAId = Guid.NewGuid();
         var ruleBId = Guid.NewGuid();
-        var ruleA = ThresholdRule(ruleAId, "below", 70m);
+        var ruleA = ThresholdRule(ruleAId, "<", 70m);
         var ruleB = new AlertRuleSnapshot(ruleBId, _tenantId, "B-chains-A",
             AlertConditionType.AlertState,
-            $$"""{"alert_id":"{{ruleAId}}","state":"firing"}""",
+            $$"""{"schema_version":2,"alert_id":"{{ruleAId}}","state":"firing"}""",
             AlertRuleSeverity.Critical, "{}", 0, false, null);
 
         var date = new DateOnly(2026, 4, 28);
@@ -597,10 +732,10 @@ public class AlertReplayServiceTests
         var rule = new AlertRuleSnapshot(
             ruleId, _tenantId, "open-and-resolve",
             AlertConditionType.Threshold,
-            """{"direction":"below","value":80}""",
+            """{"schema_version":2,"operator":"<","value":80}""",
             AlertRuleSeverity.Warning, "{}", 0,
             AutoResolveEnabled: true,
-            AutoResolveParams: """{"type":"threshold","threshold":{"direction":"above","value":70}}""");
+            AutoResolveParams: """{"schema_version":2,"type":"threshold","threshold":{"operator":">","value":70}}""");
 
         var date = new DateOnly(2026, 4, 28);
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
@@ -649,7 +784,7 @@ public class AlertReplayServiceTests
         var ruleId = Guid.NewGuid();
         var rule = new AlertRuleSnapshot(ruleId, _tenantId, "loop-stale-5",
             AlertConditionType.LoopStale,
-            """{"operator":">","minutes":5}""",
+            """{"schema_version":2,"operator":">","minutes":5}""",
             AlertRuleSeverity.Warning, "{}", 0, false, null);
 
         var date = new DateOnly(2026, 4, 28);
@@ -686,7 +821,7 @@ public class AlertReplayServiceTests
         var ruleId = Guid.NewGuid();
         var rule = new AlertRuleSnapshot(ruleId, _tenantId, "pump-suspended",
             AlertConditionType.PumpSuspended,
-            """{"is_active":true}""",
+            """{"schema_version":2,"is_active":true}""",
             AlertRuleSeverity.Warning, "{}", 0, false, null);
 
         var date = new DateOnly(2026, 4, 28);
@@ -710,6 +845,7 @@ public class AlertReplayServiceTests
             State = PumpModeState.Suspended.ToString(),
             StartTimestamp = spanStart,
         };
+        Nocturne.API.Tests.TestDoubles.PumpDeliveryStores.HoldPumpModeLikeTheRepository(_suspensionStore, suspension);
         _stateSpanService.Setup(s => s.GetStateSpansAsync(
                 StateSpanCategory.PumpMode, It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                 It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
@@ -735,7 +871,7 @@ public class AlertReplayServiceTests
     [NativeFact]
     public async Task FactTimelines_LatestGlucose_EmitsOnReadingChange()
     {
-        var rule = ThresholdRule(Guid.NewGuid(), "below", 70m);
+        var rule = ThresholdRule(Guid.NewGuid(), "<", 70m);
         var date = new DateOnly(2026, 4, 28);
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
 
@@ -772,7 +908,7 @@ public class AlertReplayServiceTests
     {
         var rule = new AlertRuleSnapshot(
             Guid.NewGuid(), Guid.NewGuid(), "reservoir-low", AlertConditionType.Reservoir,
-            """{"operator":"<","value":10}""", AlertRuleSeverity.Warning, "{}", 0,
+            """{"schema_version":2,"operator":"<","value":10}""", AlertRuleSeverity.Warning, "{}", 0,
             AutoResolveEnabled: false, AutoResolveParams: null);
         var date = new DateOnly(2026, 4, 28);
 
@@ -784,12 +920,42 @@ public class AlertReplayServiceTests
             .ReturnsAsync(Array.Empty<SensorGlucose>());
         _reservoirEstimation.Setup(s => s.GetEstimateAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Nocturne.API.Services.Devices.ReservoirEstimate(
-                50m, IsLowerBound: true, IsEstimated: false));
+                50m, IsLowerBound: true, IsEstimated: false, IsUpperBound: false, Floor: null));
 
         var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
 
         result.FactTimelines.Should().ContainKey("reservoir_is_lower_bound");
         result.FactTimelines["reservoir_is_lower_bound"].Select(p => p.Value).Should().Equal(1m);
+    }
+
+    /// <summary>
+    /// <c>ReservoirIsUpperBound</c> surfaces in the <c>reservoir_is_upper_bound</c> timeline as 0/1,
+    /// so the FE can tell an estimate that left basal uncounted from an exact level.
+    /// </summary>
+    [NativeFact]
+    public async Task FactTimelines_ReservoirIsUpperBound_EmitsBoolAsOne()
+    {
+        var rule = new AlertRuleSnapshot(
+            Guid.NewGuid(), Guid.NewGuid(), "reservoir-low", AlertConditionType.Reservoir,
+            """{"schema_version":2,"operator":"<","value":10}""", AlertRuleSeverity.Warning, "{}", 0,
+            AutoResolveEnabled: false, AutoResolveParams: null);
+        var date = new DateOnly(2026, 4, 28);
+
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { rule });
+        _glucoseRepository.Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
+                It.IsAny<int>(), It.IsAny<int>(), false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync(Array.Empty<SensorGlucose>());
+        _reservoirEstimation.Setup(s => s.GetEstimateAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Nocturne.API.Services.Devices.ReservoirEstimate(
+                50m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 36.5m));
+
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+
+        result.FactTimelines.Should().ContainKey("reservoir_is_upper_bound");
+        result.FactTimelines["reservoir_is_upper_bound"].Select(p => p.Value).Should().Equal(1m);
+        result.FactTimelines["reservoir_floor"].Select(p => p.Value).Should().Equal(36.5m);
     }
 
     /// <summary>
@@ -802,13 +968,13 @@ public class AlertReplayServiceTests
         var ruleId = Guid.NewGuid();
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { ThresholdRule(ruleId, "below", 70m) });
+            .ReturnsAsync(new[] { ThresholdRule(ruleId, "<", 70m) });
         _glucoseRepository.Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
                 It.IsAny<int>(), It.IsAny<int>(), false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(new[] { Reading(dayStart.AddHours(1), 90) });
         var ruleOverride = new ReplayRuleOverride(
-            ruleId, "tightened", AlertConditionType.Threshold, """{"direction":"below","value":100}""",
+            ruleId, "tightened", AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":100}""",
             AlertRuleSeverity.Warning, AllowThroughDnd: false, AutoResolveEnabled: false, AutoResolveParams: null);
         var result = await _sut.ReplayDryRunAsync(
             null, null, dayStart, dayStart.AddHours(2), ruleOverride, CancellationToken.None);
@@ -831,7 +997,7 @@ public class AlertReplayServiceTests
     {
         var ruleId = Guid.NewGuid();
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
-        var stored = ThresholdRule(ruleId, "below", 70m) with { OnUnknown = storedWord };
+        var stored = ThresholdRule(ruleId, "<", 70m) with { OnUnknown = storedWord };
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { stored });
         _alertRepository.Setup(r => r.GetRuleAsync(ruleId, It.IsAny<CancellationToken>()))
@@ -841,7 +1007,7 @@ public class AlertReplayServiceTests
                 It.IsAny<int>(), It.IsAny<int>(), false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(new[] { Reading(dayStart.AddHours(1), 90) });
         var ruleOverride = new ReplayRuleOverride(
-            ruleId, "low", AlertConditionType.Threshold, """{"direction":"below","value":70}""",
+            ruleId, "low", AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""",
             AlertRuleSeverity.Warning, AllowThroughDnd: false, AutoResolveEnabled: false, AutoResolveParams: null,
             OnUnknown: overrideWord);
 
@@ -866,7 +1032,7 @@ public class AlertReplayServiceTests
     {
         var ruleId = Guid.NewGuid();
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
-        var stored = ThresholdRule(ruleId, "below", 70m) with
+        var stored = ThresholdRule(ruleId, "<", 70m) with
         {
             OnUnknown = AlertRuleOnUnknown.Met,
             GlucoseFreshnessMinutes = storedMinutes,
@@ -881,7 +1047,7 @@ public class AlertReplayServiceTests
                 It.IsAny<int>(), It.IsAny<int>(), false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(new[] { Reading(reading, 90) });
         var ruleOverride = new ReplayRuleOverride(
-            ruleId, "low", AlertConditionType.Threshold, """{"direction":"below","value":70}""",
+            ruleId, "low", AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""",
             AlertRuleSeverity.Warning, AllowThroughDnd: false, AutoResolveEnabled: false, AutoResolveParams: null,
             GlucoseFreshnessMinutes: overrideMinutes);
 
@@ -908,7 +1074,7 @@ public class AlertReplayServiceTests
     {
         var ruleId = Guid.NewGuid();
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
-        var stored = ThresholdRule(ruleId, "below", 70m) with { OnUnknown = AlertRuleOnUnknown.Met };
+        var stored = ThresholdRule(ruleId, "<", 70m) with { OnUnknown = AlertRuleOnUnknown.Met };
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { stored });
         _alertRepository.Setup(r => r.GetRuleAsync(ruleId, It.IsAny<CancellationToken>()))
@@ -921,7 +1087,7 @@ public class AlertReplayServiceTests
                 It.IsAny<int>(), It.IsAny<int>(), false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
             .ReturnsAsync(new[] { late });
         var ruleOverride = new ReplayRuleOverride(
-            ruleId, "low", AlertConditionType.Threshold, """{"direction":"below","value":70}""",
+            ruleId, "low", AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""",
             AlertRuleSeverity.Warning, AllowThroughDnd: false, AutoResolveEnabled: false, AutoResolveParams: null);
 
         var result = await _sut.ReplayDryRunAsync(
@@ -941,7 +1107,7 @@ public class AlertReplayServiceTests
             _dndWindows.Object,
             _glucoseRepository.Object,
             _enricher,
-            _tenantAccessor.Object,
+            _tenantAccessor,
             Options.Create(options ?? new AlertEvaluationOptions()),
             new RustAlertReplayEngine(new AlertEngineErrors(
                 new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
@@ -961,7 +1127,7 @@ public class AlertReplayServiceTests
                     .ToList()));
 
     private static ReplayRuleOverride LowDraft() => new(
-        Id: null, "draft", AlertConditionType.Threshold, """{"direction":"below","value":70}""",
+        Id: null, "draft", AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""",
         AlertRuleSeverity.Warning, AllowThroughDnd: false, AutoResolveEnabled: false, AutoResolveParams: null);
 
     [NativeFact]

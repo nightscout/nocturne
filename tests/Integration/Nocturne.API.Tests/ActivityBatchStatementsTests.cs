@@ -22,7 +22,7 @@ namespace Nocturne.API.Tests.Integration;
 /// An activity batch runs the same statements against PostgreSQL whatever its size: one read of the
 /// ids and one of the sync keys per table, and one save for both tables.
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class ActivityBatchStatementsTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

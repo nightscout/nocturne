@@ -125,7 +125,8 @@ public class ActivityService : IActivityService
             );
 
             var query = FindQuery.Parse(find);
-            (from, to) = Window(query, from, to);
+            if (!TryWindow(query, ref from, ref to))
+                return [];
 
             // Over-fetch from each source so we can merge and re-paginate. Clamped into range: a
             // large skip overflows the sum, and a non-positive fetch count faults every source
@@ -197,6 +198,7 @@ public class ActivityService : IActivityService
     /// <inheritdoc />
     public async Task<DateTime?> GetLatestTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default
     )
     {
@@ -204,9 +206,9 @@ public class ActivityService : IActivityService
         // when that is all of them.
         var candidates = new[]
         {
-            await _stateSpanService.GetLatestActivityTimestampAsync(source, cancellationToken),
-            await _heartRateService.GetLatestTimestampAsync(source, cancellationToken),
-            await _stepCountService.GetLatestTimestampAsync(source, cancellationToken),
+            await _stateSpanService.GetLatestActivityTimestampAsync(source, notAfter, cancellationToken),
+            await _heartRateService.GetLatestTimestampAsync(source, notAfter, cancellationToken),
+            await _stepCountService.GetLatestTimestampAsync(source, notAfter, cancellationToken),
         };
 
         return candidates.Max();
@@ -245,7 +247,7 @@ public class ActivityService : IActivityService
                 ? await _sleepService.GetSessionByIdAsync(sessionId, cancellationToken)
                 : null;
             var byRecord = await _sleepService.GetSessionBySourceRecordAsync(
-                ActivityStateSpanMapper.SleepSessionSource, id, cancellationToken);
+                ActivityRouting.SleepSessionSource, id, cancellationToken);
             foreach (var session in new[] { byKey, byRecord }.OfType<SleepSession>().DistinctBy(s => s.Id))
                 stored.Add((ActivityDestination.SleepSession, ActivityStateSpanMapper.SleepSessionToActivity(session)));
 
@@ -267,6 +269,7 @@ public class ActivityService : IActivityService
     /// <inheritdoc />
     public async Task<IEnumerable<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
     )
     {
@@ -306,14 +309,22 @@ public class ActivityService : IActivityService
             if (sensorDataActivities.Count + sleepActivities.Count > 0)
             {
                 // Sensor activities come first, so their indexes in the batch are their own.
+                List<Activity> batch = [.. sensorDataActivities, .. sleepActivities];
                 var decomposed = await _activityDecomposer.DecomposeBatchAsync(
-                    [.. sensorDataActivities, .. sleepActivities], WriteOrigin.Live, cancellationToken);
+                    batch, origin, cancellationToken);
                 var wrote = decomposed.Wrote;
                 var sleepGroups = decomposed.Groups.Skip(sensorDataActivities.Count).ToHashSet();
                 var storedSleep = decomposed.CreatedRecords
                     .Where(r => decomposed.GroupOf(r) is { } group && sleepGroups.Contains(group))
                     .Cast<Activity>()
                     .ToList();
+                // The write-back sink tells a connector's own activities by the data source, which a
+                // stored session keeps none of.
+                var inputOf = new Dictionary<Guid, int>();
+                for (var index = 0; index < decomposed.Groups.Count; index++)
+                    inputOf.TryAdd(decomposed.Groups[index], index);
+                foreach (var session in storedSleep)
+                    session.DataSource = batch[inputOf[decomposed.GroupOf(session)!.Value]].DataSource;
                 results.AddRange(sensorDataActivities.Where((_, index) => !decomposed.IsDeletedByUser(index)));
                 results.AddRange(storedSleep);
                 announced.AddRange(sensorDataActivities.Where((_, index) => wrote[index]));
@@ -331,7 +342,7 @@ public class ActivityService : IActivityService
                 announced.AddRange(createdActivities);
             }
 
-            if (announced.Count > 0)
+            if (origin == WriteOrigin.Live && announced.Count > 0)
             {
                 await _signalRBroadcastService.BroadcastStorageCreateAsync(
                     "activity",
@@ -377,10 +388,6 @@ public class ActivityService : IActivityService
                 if (existingSession != null)
                 {
                     var session = ActivityStateSpanMapper.ToSleepSession(activity);
-                    // Keep the stored row's dedup key (Source + OriginalId); the v1 payload
-                    // carries the session Guid, not the original source record id
-                    session.Source = existingSession.Source;
-                    session.OriginalId = existingSession.OriginalId;
 
                     var updatedSession = await _sleepService.UpdateSessionAsync(
                         sleepGuid,
@@ -516,7 +523,7 @@ public class ActivityService : IActivityService
                 // replace the storage failure that is rethrown.
                 try
                 {
-                    await BroadcastDeletedAsync(deletedIds);
+                    await AnnounceDeletedAsync(deletedIds);
                 }
                 catch (Exception broadcastFailure) when (broadcastFailure is not OperationCanceledException)
                 {
@@ -527,7 +534,7 @@ public class ActivityService : IActivityService
             }
 
             if (deletedIds.Count > 0)
-                await BroadcastDeletedAsync(deletedIds);
+                await AnnounceDeletedAsync(deletedIds);
 
             _logger.LogDebug("Deleted {Count} activity records for ID: {Id}", deletedIds.Count, id);
             return deletedIds.Count > 0;
@@ -539,7 +546,8 @@ public class ActivityService : IActivityService
         }
     }
 
-    private async Task BroadcastDeletedAsync(IEnumerable<string> deletedIds)
+    /// <inheritdoc />
+    public async Task AnnounceDeletedAsync(IEnumerable<string> deletedIds)
     {
         foreach (var deletedId in deletedIds.Distinct())
         {
@@ -580,7 +588,9 @@ public class ActivityService : IActivityService
                 LogText.Sanitize(find));
 
             var query = FindQuery.Parse(find);
-            (from, to) = Window(query, from, to);
+            if (!TryWindow(query, ref from, ref to))
+                return categories.Where(CountableCategories.Contains).ToDictionary(c => c, _ => 0L, StringComparer.Ordinal);
+
             var structured = !query.IsEmpty || from is not null || to is not null;
 
             var fetchCount = query.HasFieldFilters ? MaxFilteredFetch : int.MaxValue;
@@ -654,15 +664,16 @@ public class ActivityService : IActivityService
 
     /// <summary>
     /// The window a read covers: the find's <c>created_at</c> bounds and the explicit ones, whichever
-    /// is narrower on each side.
+    /// is narrower on each side. False when no instant falls in it.
     /// </summary>
-    private static (DateTime? From, DateTime? To) Window(FindQuery query, DateTime? from, DateTime? to)
+    private static bool TryWindow(FindQuery query, ref DateTime? from, ref DateTime? to)
     {
-        var findFrom = query.FromMills?.ToUtcDateTime();
-        var findTo = query.ToMills?.ToUtcDateTime();
-        return (
-            from is { } f && findFrom is { } ff ? (f > ff ? f : ff) : from ?? findFrom,
-            to is { } t && findTo is { } ft ? (t < ft ? t : ft) : to ?? findTo);
+        if (!query.TryGetTimeWindow(out var findFrom, out var findTo))
+            return false;
+
+        from = TimeBounds.Later(from, findFrom);
+        to = TimeBounds.Earlier(to, findTo);
+        return true;
     }
 
     /// <summary>Every activity is bounded by its start, though the sleep read bounds by overlap.</summary>

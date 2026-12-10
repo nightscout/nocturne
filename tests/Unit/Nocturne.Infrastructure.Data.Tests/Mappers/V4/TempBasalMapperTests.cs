@@ -219,6 +219,31 @@ public class TempBasalMapperTests
         model.Origin.Should().Be(TempBasalOrigin.Inferred);
     }
 
+    [Theory]
+    [InlineData("99")]
+    [InlineData("-1")]
+    [InlineData("1,2")]
+    [InlineData(" Manual")]
+    [Trait("Category", "Unit")]
+    public void ToDomainModel_UndefinedOrigin_ReadsAsInferredAndStillMapsToADeliveryOrigin(string stored)
+    {
+        var entity = new TempBasalEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime,
+            Rate = 1.0,
+            Origin = stored,
+            OriginEvidence = stored
+        };
+
+        var model = TempBasalMapper.ToDomainModel(entity);
+
+        model.Origin.Should().Be(TempBasalOrigin.Inferred);
+        model.OriginEvidence.Should().BeNull();
+        var delivery = () => model.Origin.ToDeliveryOrigin();
+        delivery.Should().NotThrow();
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public void ToDomainModel_NullEndMills_ReturnsNull()

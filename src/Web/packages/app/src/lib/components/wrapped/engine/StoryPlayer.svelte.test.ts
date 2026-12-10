@@ -1,0 +1,217 @@
+import { createRawSnippet } from "svelte";
+import { render } from "vitest-browser-svelte";
+import { page, userEvent } from "vitest/browser";
+import { describe, expect, it, vi } from "vitest";
+import type { SlideEntry, StorySlide } from "./story.js";
+
+vi.mock("water-ui", async () => {
+  const fake = await import("#lib/test-stubs/Watercolour.test-stub.svelte");
+  return { mountPlayer: fake.mountPlayer };
+});
+vi.mock("./horizon-wash.js", () => ({ horizonScene: () => "{}" }));
+
+import StoryPlayer from "./StoryPlayer.svelte";
+
+interface TestSlide {
+  kind: string;
+  chapter: string;
+  seconds: number;
+}
+
+const kindOf = (entry: SlideEntry<StorySlide>) => (entry.slide as TestSlide).kind;
+
+const slide_snippet = createRawSnippet((entry: () => SlideEntry<StorySlide>) => ({
+  render: () => `<div style="position:absolute;inset:0"><p>Slide ${kindOf(entry())}</p></div>`,
+}));
+
+const linked_snippet = createRawSnippet((entry: () => SlideEntry<StorySlide>) => ({
+  render: () => `<div><p>Slide ${kindOf(entry())}</p><a href="#more">More about it</a></div>`,
+}));
+
+const story: TestSlide[] = [
+  { kind: "cover", chapter: "Cover", seconds: 10 },
+  { kind: "readings", chapter: "Numbers", seconds: 10 },
+  { kind: "kit", chapter: "Numbers", seconds: 10 },
+  { kind: "coda", chapter: "Coda", seconds: 30 },
+];
+
+function player(
+  props: Partial<{ slides: TestSlide[]; paused: boolean; index: number; slide: typeof slide_snippet }> = {},
+) {
+  return render(StoryPlayer, {
+    slides: story,
+    year: 2026,
+    dots: [
+      { day: 0, minute: 300, mgdl: 110 },
+      { day: 1, minute: 700, mgdl: 160 },
+    ],
+    days: 365,
+    rangeLowMgdl: 70,
+    rangeHighMgdl: 180,
+    slide: slide_snippet,
+    ...props,
+  });
+}
+
+describe("StoryPlayer", () => {
+  it("opens on the first slide", async () => {
+    player();
+
+    await expect.element(page.getByText("Slide cover")).toBeVisible();
+    await expect.element(page.getByRole("region", { name: "Your year" })).toBeInTheDocument();
+  });
+
+  it("titles the Crew chapter by the story: the crew, or the setup alone", async () => {
+    const alone: TestSlide[] = [
+      { kind: "cover", chapter: "Cover", seconds: 10 },
+      { kind: "lineup", chapter: "Crew", seconds: 10 },
+    ];
+    const shown = player({ slides: alone, index: 1, paused: true });
+    await expect.element(page.getByRole("heading", { name: "Your setup" })).toBeVisible();
+    await expect.element(page.getByRole("region", { name: "Your setup" })).toBeInTheDocument();
+    shown.unmount();
+
+    player({ slides: [alone[0]!, { kind: "crew", chapter: "Crew", seconds: 10 }, alone[1]!], index: 1, paused: true });
+    await expect.element(page.getByRole("heading", { name: "Your crew" })).toBeVisible();
+  });
+
+  it("puts a chapter card where the chapter changes, then the chapter's slides", async () => {
+    player();
+    await expect.element(page.getByText("Slide cover")).toBeVisible();
+
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(page.getByRole("heading", { name: "The year in numbers" })).toBeVisible();
+
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(page.getByText("Slide readings")).toBeVisible();
+
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(page.getByText("Slide kit")).toBeVisible();
+  });
+
+  it("puts no card before the coda", async () => {
+    player({ index: 3 });
+    await expect.element(page.getByText("Slide kit")).toBeVisible();
+
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(page.getByText("Slide coda")).toBeVisible();
+  });
+
+  it("goes back with the left arrow and the previous slide button", async () => {
+    player({ index: 2 });
+    await expect.element(page.getByText("Slide readings")).toBeVisible();
+
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect.element(page.getByRole("heading", { name: "The year in numbers" })).toBeVisible();
+
+    // The button shows only under keyboard focus, so a keyboard presses it.
+    (page.getByRole("button", { name: "Previous slide" }).element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByText("Slide cover")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Previous slide" })).toBeDisabled();
+  });
+
+  it("moves on with a tap on the right and back with a tap on the left", async () => {
+    player({ index: 2 });
+    await expect.element(page.getByText("Slide readings")).toBeVisible();
+
+    // The slide's text fills the stage's width, so a position on it is a position on the stage.
+    await page.getByText("Slide readings").click({ position: { x: 300, y: 4 } });
+    await expect.element(page.getByText("Slide kit")).toBeVisible();
+
+    await page.getByText("Slide kit").click({ position: { x: 4, y: 4 } });
+    await expect.element(page.getByText("Slide readings")).toBeVisible();
+  });
+
+  it("moves on by itself after a slide's seconds", async () => {
+    player({
+      slides: [
+        { kind: "cover", chapter: "Cover", seconds: 0.2 },
+        { kind: "coda", chapter: "Coda", seconds: 30 },
+      ],
+    });
+
+    await expect.element(page.getByText("Slide coda")).toBeVisible();
+  });
+
+  it("stays on a slide while paused, and space plays it again", async () => {
+    player({
+      paused: true,
+      slides: [
+        { kind: "cover", chapter: "Cover", seconds: 0.2 },
+        { kind: "coda", chapter: "Coda", seconds: 30 },
+      ],
+    });
+    await expect.element(page.getByRole("button", { name: "Play" })).toBeVisible();
+    await new Promise((done) => setTimeout(done, 600));
+    await expect.element(page.getByText("Slide cover")).toBeVisible();
+
+    await userEvent.keyboard(" ");
+    await expect.element(page.getByRole("button", { name: "Pause" })).toBeVisible();
+    await expect.element(page.getByText("Slide coda")).toBeVisible();
+  });
+
+  it("pauses with space and with the pause button", async () => {
+    player();
+    await expect.element(page.getByRole("button", { name: "Pause" })).toBeVisible();
+
+    await userEvent.keyboard(" ");
+    await expect.element(page.getByRole("button", { name: "Play" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Play" }).click();
+    await expect.element(page.getByRole("button", { name: "Pause" })).toBeVisible();
+  });
+
+  it("announces the position politely", async () => {
+    player({ index: 1 });
+
+    await expect.element(page.getByText("Slide 2 of 5: The year in numbers")).toBeInTheDocument();
+  });
+
+  it("closes back to the dashboard", async () => {
+    player();
+
+    await expect.element(page.getByRole("link", { name: "Close" })).toHaveAttribute("href", "/");
+  });
+
+  it("does not skip the slide when frames stop while the tab is hidden", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const frame = (now: number) => frames.splice(0).forEach((callback) => callback(now));
+    try {
+      player({ index: 2 });
+      await expect.element(page.getByText("Slide readings")).toBeVisible();
+
+      const start = performance.now();
+      frame(start + 16);
+      // No frames run for ten seconds, then the tab comes back.
+      frame(start + 10_016);
+      frame(start + 10_032);
+
+      await expect.element(page.getByText("Slide readings")).toBeVisible();
+      expect(page.getByText("Slide kit").query()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("waits while focus is on a control in the slide", async () => {
+    player({
+      slide: linked_snippet,
+      slides: [
+        { kind: "cover", chapter: "Cover", seconds: 0.2 },
+        { kind: "coda", chapter: "Coda", seconds: 30 },
+      ],
+    });
+    const link = page.getByRole("link", { name: "More about it" });
+    await expect.element(link).toBeVisible();
+    (link.element() as HTMLElement).focus();
+
+    await new Promise((done) => setTimeout(done, 600));
+    await expect.element(page.getByText("Slide cover")).toBeVisible();
+
+    (page.getByRole("main").element() as HTMLElement).focus();
+    await expect.element(page.getByText("Slide coda")).toBeVisible();
+  });
+});

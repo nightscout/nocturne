@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Storage;
 using SkiaSharp;
@@ -27,6 +28,7 @@ public class AvatarController(IAvatarStore avatarStore, ILogger<AvatarController
     /// </summary>
     [HttpPost]
     [DenyDemoSubject]
+    [DenyRemoteSession]
     [RemoteCommand]
     [RequestSizeLimit(MaxUploadBytes)]
     [ProducesResponseType(typeof(AvatarUploadResponse), StatusCodes.Status200OK)]
@@ -37,14 +39,14 @@ public class AvatarController(IAvatarStore avatarStore, ILogger<AvatarController
         if (subjectId is null) return Unauthorized();
 
         if (file.Length > MaxUploadBytes)
-            return Problem(detail: "File exceeds 5 MB limit", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("File exceeds 5 MB limit");
 
         using var input = new MemoryStream();
         await file.CopyToAsync(input, ct);
 
         using var avatar = AvatarImage.Encode(input.ToArray(), OutputSize, MaxSourcePixels);
         if (avatar is null)
-            return Problem(detail: "File must be a PNG, JPEG, or WebP image of at most 40 megapixels", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("File must be a PNG, JPEG, or WebP image of at most 40 megapixels");
 
         using var output = avatar.AsStream();
         var avatarUrl = await avatarStore.SaveAsync(subjectId.Value, output, "image/webp", ct);
@@ -79,6 +81,7 @@ public class AvatarController(IAvatarStore avatarStore, ILogger<AvatarController
     /// </summary>
     [HttpDelete]
     [DenyDemoSubject]
+    [DenyRemoteSession]
     [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> Delete(CancellationToken ct)

@@ -139,8 +139,8 @@ public class ActivityV1WriteScopeTests
         var service = new Mock<IActivityService>();
         service.Setup(s => s.GetStoredActivitiesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        service.Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Activity> a, CancellationToken _) => a.ToList());
+        service.Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Activity> a, WriteOrigin _, CancellationToken _) => a.ToList());
         service.Setup(s => s.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, Activity a, CancellationToken _) => a);
         var decomposer = new Mock<IActivityDecomposer>();

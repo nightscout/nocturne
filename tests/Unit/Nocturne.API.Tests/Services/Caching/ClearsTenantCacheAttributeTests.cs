@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Devices;
 using Nocturne.API.Controllers.V4.Glucose;
 using Nocturne.API.Controllers.V4.Treatments;
@@ -59,6 +60,7 @@ public class ClearsTenantCacheAttributeTests
         { typeof(CarbIntakeController), [TenantCacheFamily.Statistics] },
         { typeof(NutritionController), [TenantCacheFamily.Statistics] },
         { typeof(TempBasalController), [TenantCacheFamily.Statistics] },
+        { typeof(GoalsController), [TenantCacheFamily.Goals] },
     };
 
     [Theory]

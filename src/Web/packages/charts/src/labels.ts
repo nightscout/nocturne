@@ -26,12 +26,17 @@ export interface ChartLabels {
 	automatic: string;
 	override: string;
 	overrides: string;
+	temporaryTarget: string;
 	profile: string;
 	activity: string;
 	sleep: string;
 	lastPumpSync: string;
 	notReportedByPump: string;
 	fingerstickBg: string;
+	/** A reading the sensor marked invalid, which no statistic counts. */
+	sensorError: string;
+	/** A period statistics leave out, which the chart shades. */
+	excludedFromStatistics: string;
 	inRange: string;
 	veryHigh: string;
 	high: string;

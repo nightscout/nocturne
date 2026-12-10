@@ -102,6 +102,19 @@ describe("YearHeatmap", () => {
     expect(cells[timeDay.count(START_OF_2024, DEC_31)]).toBeDefined();
   });
 
+  it.each([
+    [yearData, "2 days with data"],
+    [
+      new Map([[2024, yearData.get(2024)?.slice(0, 1) ?? []]]),
+      "1 day with data",
+    ],
+  ])("counts the days with data in the year heading", async (data, text) => {
+    const { container } = render(Harness, { yearData: data });
+    await waitForCells(container, 366);
+
+    await expect.element(page.getByText(text, { exact: true })).toBeVisible();
+  });
+
   it("navigates the leap day and 31 December cells to their dates", async () => {
     const navigated: string[] = [];
     const { container } = render(Harness, {
@@ -316,5 +329,16 @@ describe("YearHeatmap month scrolling", () => {
       expect(page.getByRole("button", { name: "Next month" }).query()).toBeNull()
     );
     expect(page.getByRole("button", { name: "Previous month" }).query()).toBeNull();
+  });
+});
+
+describe("YearHeatmap summary", () => {
+  it("describes the heatmap for a screen reader, with the year it shows", async () => {
+    const { container } = render(Harness, { yearData });
+    await waitForCells(container, 366);
+
+    const summary = container.querySelector("[data-testid='chart-summary']");
+    expect(summary?.className).toContain("sr-only");
+    expect(summary?.textContent).toContain("Heatmap of 2024");
   });
 });

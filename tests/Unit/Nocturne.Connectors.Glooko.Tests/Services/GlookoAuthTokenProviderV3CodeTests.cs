@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
+using Nocturne.Infrastructure.Outbound;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 
@@ -75,6 +76,20 @@ public class GlookoAuthTokenProviderV3CodeTests
     }
 
     [Fact]
+    public async Task GetValidTokenAsync_V3ProfileFinallyRefused_IsNotSentAgainAndNamesTheRefusal()
+    {
+        const string reason = "Nocturne will not send requests to that address.";
+        var handler = new V3Handler(() => throw new OutboundRefusedException(reason, isFinal: true), CodeProfile);
+
+        var (token, failure) = await AuthenticateAsync(handler, maxRetryAttempts: 3);
+
+        token.Should().BeNull();
+        handler.SignInCount.Should().Be(1);
+        handler.ProfileCount.Should().Be(1);
+        failure.Should().Be(reason);
+    }
+
+    [Fact]
     public async Task GetValidTokenAsync_NoHandler_V3ProfileUnavailableEveryTime_SpendsTheBudgetAndSaysNothingAboutTheCredentials()
     {
         var handler = new V3Handler(() => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
@@ -127,6 +142,7 @@ public class GlookoAuthTokenProviderV3CodeTests
         {
             Email = "someone@example.com",
             Password = "hunter2",
+            Server = GlookoConstants.RegionUS,
             UseV3Api = true,
             MaxRetryAttempts = maxRetryAttempts,
         };

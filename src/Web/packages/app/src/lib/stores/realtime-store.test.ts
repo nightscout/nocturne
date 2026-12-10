@@ -14,7 +14,7 @@ const api = vi.hoisted(() => ({
 vi.mock("#lib/api/browser-clients.js", () => ({
   currentTherapyStateClient: () => ({ getCurrentTherapyState: api.getCurrentTherapyState }),
   apsSnapshotClient: () => ({ getAll: api.apsGetAll }),
-  sensorGlucoseClient: () => ({ getAll: api.emptyPage }),
+  sensorGlucoseClient: () => ({ getTrusted: api.emptyPage }),
   bolusClient: () => ({ getAll: api.emptyPage }),
   carbIntakeClient: () => ({ getAll: api.emptyPage }),
   bgCheckClient: () => ({ getAll: api.emptyPage }),
@@ -100,6 +100,7 @@ type TestStore = StoreInternals &
   Pick<
     RealtimeStore,
     | "connectionUnavailable"
+    | "trackerHistoryRevision"
     | "connectionPresentation"
     | "currentReservoir"
     | "chartThresholds"
@@ -205,6 +206,19 @@ describe("RealtimeStore connection presentation", () => {
     };
     return { store, show: () => flip("visible"), hide: () => flip("hidden") };
   }
+
+  it("bumps the tracker history revision when the page becomes visible again", async () => {
+    const { store, hide, show } = await onPage();
+    hide();
+    expect(store.trackerHistoryRevision).toBe(0);
+
+    show();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(store.trackerHistoryRevision).toBe(1);
+
+    store.destroy();
+  });
 
   it("waits before presenting a foreground disconnect and clears it on reconnect", async () => {
     const store = makeStore();
@@ -1047,6 +1061,35 @@ describe("RealtimeStore optimistic notification removal", () => {
     store.websocketClient.eventHandlers[event]?.(n);
   }
 
+  it("drops a notification from the list when the archive arrives as the server serializes it", () => {
+    const store = makeStore();
+    store.inAppNotifications = [notification("a"), notification("b")];
+    const socket = new Map<string, (data: unknown) => void>();
+    const client = store.websocketClient as unknown as {
+      socket: {
+        on(event: string, handler: (data: unknown) => void): void;
+        disconnect(): void;
+      };
+      setupEventListeners(handshake: {
+        attempt: number;
+        ticketPresented: boolean;
+      }): void;
+    };
+    client.socket = {
+      on: (event, handler) => void socket.set(event, handler),
+      disconnect: () => {},
+    };
+    client.setupEventListeners({ attempt: 0, ticketPresented: true });
+
+    socket.get("notificationArchived")?.({
+      notification: notification("a"),
+      archiveReason: "Expired",
+    });
+
+    expect(store.inAppNotifications.map((n) => n.id)).toEqual(["b"]);
+    store.destroy();
+  });
+
   it("puts a removed notification back when restored", () => {
     const store = makeStore();
     store.inAppNotifications = [notification("a"), notification("b")];
@@ -1224,6 +1267,24 @@ describe("RealtimeStore tracker updates", () => {
 
     store.destroy();
   });
+
+  it.each([TrackerRealtimeAction.Complete, TrackerRealtimeAction.Delete])(
+    "bumps the history revision on %s only",
+    (action) => {
+      const store = makeStore();
+      store.trackerInstances = [trackerInstance("site")];
+      expect(store.trackerHistoryRevision).toBe(0);
+
+      emit(store, { action: TrackerRealtimeAction.Ack, instance: trackerInstance("site") });
+      emit(store, { action: TrackerRealtimeAction.Create, instance: trackerInstance("sensor") });
+      expect(store.trackerHistoryRevision).toBe(0);
+
+      emit(store, { action, instance: trackerInstance("site") });
+      expect(store.trackerHistoryRevision).toBe(1);
+
+      store.destroy();
+    }
+  );
 });
 
 describe("RealtimeStore tracker definition updates", () => {
@@ -1277,6 +1338,19 @@ describe("RealtimeStore tracker definition updates", () => {
     await settled();
 
     expect(store.trackerInstances).toEqual([]);
+
+    store.destroy();
+  });
+
+  it("bumps the history revision when a definition update re-reads the trackers", async () => {
+    const store = makeStore();
+    api.getTrackerDefinitions.mockResolvedValue([definition("site")]);
+    api.getActiveTrackerInstances.mockResolvedValue([]);
+
+    emit(store, "site");
+    await settled();
+
+    expect(store.trackerHistoryRevision).toBe(1);
 
     store.destroy();
   });
@@ -1582,6 +1656,25 @@ describe("RealtimeStore legacy fallbacks", () => {
 
     expect(store.trackerDefinitions.map((d) => d.id)).toEqual(["site"]);
     expect(store.legacyFallbacks.map((f) => f.kind)).toEqual([LegacyConsumableKind.Sensor]);
+
+    store.destroy();
+  });
+
+  it("bumps the history revision on a reconnection, not on the first connect", async () => {
+    const store = makeStore();
+    api.emptyPage.mockResolvedValue({ data: [] });
+    api.getCurrentTherapyState.mockResolvedValue({ reservoir: null });
+    api.apsGetAll.mockResolvedValue({ data: [] });
+    const info: ConnectionInfo = { clientId: "socket", serverTime: "", version: "" };
+
+    store.websocketClient.eventHandlers.connect?.(info);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.trackerHistoryRevision).toBe(0);
+
+    store.websocketClient.eventHandlers.connect?.(info);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(store.trackerHistoryRevision).toBe(1);
 
     store.destroy();
   });
@@ -2061,8 +2154,8 @@ describe("RealtimeStore starting reads", () => {
 describe("loadInitialGlucose", () => {
   const FROM = "2026-10-04T00:00:00.000Z";
 
-  function clientWith(getAll: ReturnType<typeof vi.fn>) {
-    return { getAll } as unknown as Parameters<typeof loadInitialGlucose>[0];
+  function clientWith(getTrusted: ReturnType<typeof vi.fn>) {
+    return { getTrusted } as unknown as Parameters<typeof loadInitialGlucose>[0];
   }
 
   const readings = (...mgdl: number[]) => ({
@@ -2071,12 +2164,12 @@ describe("loadInitialGlucose", () => {
 
   it("asks only for the given window when it holds a full recent list", async () => {
     const window = readings(100, 101, 102, 103, 104, 105).data.slice(0, RECENT_READINGS);
-    const getAll = vi.fn().mockResolvedValue({ data: window });
+    const getTrusted = vi.fn().mockResolvedValue({ data: window });
 
-    const entries = await loadInitialGlucose(clientWith(getAll), FROM);
+    const entries = await loadInitialGlucose(clientWith(getTrusted), FROM);
 
-    expect(getAll).toHaveBeenCalledTimes(1);
-    expect(getAll).toHaveBeenCalledWith(FROM, undefined, 1000);
+    expect(getTrusted).toHaveBeenCalledTimes(1);
+    expect(getTrusted).toHaveBeenCalledWith(FROM, undefined, 1000);
     expect(entries).toHaveLength(RECENT_READINGS);
   });
 
@@ -2090,50 +2183,50 @@ describe("loadInitialGlucose", () => {
       mills: NOW - i * FIVE_MINUTES,
       mgdl: 100 + i,
     }));
-    const getAll = vi.fn(async (from?: string) => ({
+    const getTrusted = vi.fn(async (from?: string) => ({
       data: window.filter((r) => r.mills >= Date.parse(from ?? "0")),
     }));
 
-    const entries = await loadInitialGlucose(clientWith(getAll as never), glucoseFrom);
+    const entries = await loadInitialGlucose(clientWith(getTrusted as never), glucoseFrom);
 
     expect(Math.min(...entries.map((e) => e.mills ?? 0))).toBe(NOW - GLUCOSE_WINDOW_HOURS * 3_600_000);
     expect(entries).toHaveLength(window.length);
   });
 
   it("tops up a window holding a single reading so the delta has a previous reading", async () => {
-    const getAll = vi
+    const getTrusted = vi
       .fn()
       .mockResolvedValueOnce(readings(120))
       .mockResolvedValueOnce(readings(120, 115, 110));
 
-    const entries = await loadInitialGlucose(clientWith(getAll), FROM);
+    const entries = await loadInitialGlucose(clientWith(getTrusted), FROM);
 
-    expect(getAll).toHaveBeenLastCalledWith(undefined, undefined, RECENT_READINGS);
+    expect(getTrusted).toHaveBeenLastCalledWith(undefined, undefined, RECENT_READINGS);
     expect(entries.map((e) => e.sgv)).toEqual([120, 115, 110]);
   });
 
   it("keeps every window reading when the newest include ones outside it", async () => {
-    const getAll = vi
+    const getTrusted = vi
       .fn()
       .mockResolvedValueOnce(readings(120, 118))
       .mockResolvedValueOnce(readings(130, 125, 122, 120, 118));
 
-    const entries = await loadInitialGlucose(clientWith(getAll), FROM);
+    const entries = await loadInitialGlucose(clientWith(getTrusted), FROM);
 
     expect(entries.map((e) => e.sgv).sort()).toEqual([118, 120, 122, 125, 130]);
   });
 
   it("falls back to the newest readings when the window is empty, so a tenant with only old readings has a current one", async () => {
-    const getAll = vi.fn().mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce(readings(140));
+    const getTrusted = vi.fn().mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce(readings(140));
 
-    const entries = await loadInitialGlucose(clientWith(getAll), FROM);
+    const entries = await loadInitialGlucose(clientWith(getTrusted), FROM);
 
     expect(entries.map((e) => e.sgv)).toEqual([140]);
   });
 
   it("returns no readings when the request fails", async () => {
-    const getAll = vi.fn().mockRejectedValue(new Error("offline"));
+    const getTrusted = vi.fn().mockRejectedValue(new Error("offline"));
 
-    await expect(loadInitialGlucose(clientWith(getAll), FROM)).resolves.toEqual([]);
+    await expect(loadInitialGlucose(clientWith(getTrusted), FROM)).resolves.toEqual([]);
   });
 });

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
@@ -84,6 +85,59 @@ public class ProfileDecomposerTests
             .ToList();
 
         rows.Should().HaveCount(2).And.AllSatisfy(r => r.IsAPNSProduction.Should().Be(isApnsProduction));
+    }
+
+    [Fact]
+    public void MapToTherapySettings_KeepsTheUploadersAppDateAndUtcOffsetOnEveryStore()
+    {
+        var profile = BuildProfile(stores: ["Default", "Weekday"]);
+        profile.App = "AAPS";
+        profile.Date = 1_700_000_000_000;
+        profile.UtcOffset = -330;
+
+        var rows = profile.Store
+            .Select(s => ProfileDecomposer.MapToTherapySettings(profile, s.Value, s.Key, "profile1:" + s.Key, false, null))
+            .ToList();
+
+        rows.Should().HaveCount(2).And.AllSatisfy(r =>
+        {
+            r.App.Should().Be("AAPS");
+            r.UtcOffset.Should().Be(-330);
+        });
+        var served = new Profile();
+        ProfileUploaderFields.Restore(served, rows[0].AdditionalProperties);
+        served.Date.Should().Be(1_700_000_000_000);
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_AStoreUploadedWithoutDia_StoresNoDia()
+    {
+        var repos = new Repositories();
+
+        await repos.Decomposer.DecomposeBatchAsync(
+            [Upload("doc", "\"startDate\": \"2025-10-01T06:00:00.000Z\"", withDia: false)], WriteOrigin.Live);
+
+        repos.Written.OfType<TherapySettings>().Single().Dia.Should().Be(0, "0 is how therapy settings say no DIA is set");
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_AStoreUploadedWithoutCarbsHr_StoresNoAbsorptionRate()
+    {
+        var repos = new Repositories();
+
+        await repos.Decomposer.DecomposeBatchAsync([Upload("doc", "\"startDate\": \"2025-10-01T06:00:00.000Z\"")], WriteOrigin.Live);
+
+        repos.Written.OfType<TherapySettings>().Single().CarbsHr.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_AStoreUploadedWithADia_StoresIt()
+    {
+        var repos = new Repositories();
+
+        await repos.Decomposer.DecomposeBatchAsync([Upload("doc", "\"startDate\": \"2025-10-01T06:00:00.000Z\"")], WriteOrigin.Live);
+
+        repos.Written.OfType<TherapySettings>().Single().Dia.Should().Be(4);
     }
 
     /// <summary>
@@ -170,12 +224,12 @@ public class ProfileDecomposerTests
     }
 
     /// <summary>A one-store document as a client posts it, with <paramref name="header"/>'s time fields.</summary>
-    private static Profile Upload(string id, string header) =>
+    private static Profile Upload(string id, string header, bool withDia = true) =>
         System.Text.Json.JsonSerializer.Deserialize<Profile>($$"""
             {
               "_id": "{{id}}", "defaultProfile": "Default", "units": "mg/dl", {{header}},
               "store": { "Default": {
-                "dia": 4, "timezone": "UTC",
+                {{(withDia ? "\"dia\": 4," : "")}} "timezone": "UTC",
                 "basal": [{ "time": "00:00", "value": 1.0 }],
                 "carbratio": [{ "time": "00:00", "value": 10 }],
                 "sens": [{ "time": "00:00", "value": 50 }],
@@ -500,6 +554,7 @@ public class ProfileDecomposerTests
                 Mock<ITargetRangeScheduleRepository, TargetRangeSchedule>(null, [], onUpsert),
                 TempBasalRates.Object,
                 ClosedLoop.Object,
+                Moq.Mock.Of<IProfileProjectionService>(),
                 new AuditContext(),
                 NullLogger<ProfileDecomposer>.Instance);
         }
@@ -650,6 +705,38 @@ public class ProfileDecomposerTests
             [new TimeValue { Time = "00:00", Value = mmol }], "mmol")[0].Value;
 
         ProfileDecomposer.FromMgdl(stored, "mmol").Should().Be(mmol);
+    }
+
+    [Theory]
+    [InlineData("mmoll")]
+    [InlineData(" mmol")]
+    [InlineData("mmol/L ")]
+    [InlineData("MMOL/L")]
+    public void EveryMmolSpelling_ConvertsTargetsAndSensitivityToMgdlOnWriteAndBackOnRead(string units)
+    {
+        var sens = ProfileDecomposer.ConvertSensitivityValues([new TimeValue { Time = "00:00", Value = 2.8 }], units);
+        var targets = ProfileDecomposer.MergeTargets(At(5.0), At(7.0), units);
+
+        sens[0].Value.Should().Be(50);
+        targets.Should().ContainSingle().Which.Should().Match<TargetRangeEntry>(t => t.Low == 90 && t.High == 126);
+        ProfileDecomposer.FromMgdl(sens[0].Value, units).Should().Be(2.8);
+        ProfileDecomposer.FromMgdl(targets[0].Low, units).Should().Be(5.0);
+        ProfileDecomposer.FromMgdl(targets[0].High, units).Should().Be(7.0);
+    }
+
+    [Theory]
+    [InlineData("mg/dl")]
+    [InlineData("mgdl")]
+    [InlineData(" mg/dL ")]
+    [InlineData(null)]
+    public void MgdlProfile_IsNotConvertedOrRounded(string? units)
+    {
+        var sens = ProfileDecomposer.ConvertSensitivityValues([new TimeValue { Time = "00:00", Value = 45.5 }], units);
+        var targets = ProfileDecomposer.MergeTargets(At(90), At(120), units);
+
+        sens[0].Value.Should().Be(45.5);
+        targets.Should().ContainSingle().Which.Should().Match<TargetRangeEntry>(t => t.Low == 90 && t.High == 120);
+        ProfileDecomposer.FromMgdl(sens[0].Value, units).Should().Be(45.5);
     }
 
     private static List<TimeValue> At(params double[] values) =>

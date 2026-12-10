@@ -147,6 +147,7 @@ public class GlookoSignInRetryOwnershipTests
             {
                 Email = "someone@example.com",
                 Password = "hunter2",
+                Server = GlookoConstants.RegionUS,
                 UseV3Api = useV3Api,
                 MaxRetryAttempts = maxRetryAttempts,
             },

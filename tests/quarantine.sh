@@ -14,6 +14,6 @@ case $mode in
 esac
 
 sed -e 's/#.*//' -e 's/|.*//' -e 's/[[:space:]]*$//' -e 's/^[[:space:]]*//' "$list" \
-  | grep -v '^$' \
+  | { grep -v '^$' || true; } \
   | sed "s/^/FullyQualifiedName$op/" \
   | paste -sd "$join" -

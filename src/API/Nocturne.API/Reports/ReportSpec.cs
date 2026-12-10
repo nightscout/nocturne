@@ -1,8 +1,12 @@
+using System.Buffers;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Reports.Derived;
 using System.Text.Json;
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.API.Reports;
@@ -49,8 +53,11 @@ internal sealed record ReportSpec
         return bytes <= MaxSpecBytes;
     }
 
-    /// <summary>The longest range any dataset covers; each dataset may allow less.</summary>
-    public const int MaxRangeHours = V4ReadLimits.MaxAnalyticsSpanDays * 24;
+    /// <summary>
+    /// The longest range any dataset covers: a <c>rolling_figures</c> series. Each dataset may allow less
+    /// (<see cref="IReportDataset.MaxRange"/>); most cover <see cref="V4ReadLimits.MaxAnalyticsSpanDays"/> days.
+    /// </summary>
+    public const int MaxRangeHours = RollingFiguresParameters.MaxRangeDays * 24;
 
     [Description("The spec format version. Send 1.")]
     [JsonRequired]
@@ -165,17 +172,17 @@ internal sealed record ReportPanelSpec
 internal enum ReportPanelKind
 {
     /// <summary>Tracks of layers over one horizontal axis.</summary>
-    [JsonStringEnumMemberName("chart")]
+    [EnumMember(Value = "chart"), JsonStringEnumMemberName("chart")]
     Chart,
 
-    [JsonStringEnumMemberName("stat_tiles")]
+    [EnumMember(Value = "stat_tiles"), JsonStringEnumMemberName("stat_tiles")]
     StatTiles,
 
-    [JsonStringEnumMemberName("table")]
+    [EnumMember(Value = "table"), JsonStringEnumMemberName("table")]
     Table,
 
     /// <summary>Two periods side by side: each one's time in range bar, then each figure's two values and the change.</summary>
-    [JsonStringEnumMemberName("comparison")]
+    [EnumMember(Value = "comparison"), JsonStringEnumMemberName("comparison")]
     Comparison,
 }
 
@@ -228,7 +235,7 @@ internal sealed record ReportLayerSpec
     [Description("A series the API derives from one or two sources, chosen by 'op'. Send this or 'dataset'.")]
     public ReportDerivedSpec? Derived { get; init; }
 
-    [Description("How the layer is drawn: line, area, band, bars, points, markers or spans. Optional; the first the data allows.")]
+    [Description("How the layer is drawn: line, area, band, bars, points, markers, spans or steps. Optional; the first the data allows.")]
     public ReportMark? Mark { get; init; }
 
     [Description("Which fields the mark draws. Optional; each dataset and mark has defaults.")]
@@ -254,7 +261,8 @@ internal sealed record ReportLayerSpec
     "A layer's field bindings. line, area and points: 'x' and 'y' (fields in one unit); points also 'fit' (a line through them). "
     + "band: 'x', 'edges' (two fields, or four: outer low, inner low, inner high, outer high), optional 'y' (one middle line) "
     + "and 'series' (a category; one set of bands per value). bars: 'x', 'y', 'stacked', 'orientation'. markers: 'x' and 'y' "
-    + "(marker fields). spans: 'start', 'end' and 'category'.")]
+    + "(marker fields). spans: 'start', 'end' and 'category'. steps: 'start', 'end', 'y' (fields in one unit) and optional "
+    + "'reached' (a time drawn as a filled mark).")]
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ReportLayerBindings
 {
@@ -279,14 +287,17 @@ internal sealed record ReportLayerBindings
     [Description("bars only: vertical (the default) or horizontal.")]
     public ReportBarOrientation? Orientation { get; init; }
 
-    [Description("spans only: the field where a span starts.")]
+    [Description("spans and steps only: the field where a span or a step starts.")]
     public string? Start { get; init; }
 
-    [Description("spans only: the field where a span ends.")]
+    [Description("spans and steps only: the field where a span or a step ends.")]
     public string? End { get; init; }
 
     [Description("spans only: the category field that names each span.")]
     public string? Category { get; init; }
+
+    [Description("steps only: the time field where a step was reached, drawn as a filled mark with its date. Optional.")]
+    public string? Reached { get; init; }
 }
 
 [Description("stat_tiles, table and comparison: 'columns', the fields to show, in order. Optional; every field the token can read.")]
@@ -301,10 +312,10 @@ internal sealed record ReportBindings
 [JsonConverter(typeof(JsonStringEnumConverter<ReportBarOrientation>))]
 internal enum ReportBarOrientation
 {
-    [JsonStringEnumMemberName("vertical")]
+    [EnumMember(Value = "vertical"), JsonStringEnumMemberName("vertical")]
     Vertical,
 
-    [JsonStringEnumMemberName("horizontal")]
+    [EnumMember(Value = "horizontal"), JsonStringEnumMemberName("horizontal")]
     Horizontal,
 }
 
@@ -312,30 +323,37 @@ internal enum ReportBarOrientation
 [JsonConverter(typeof(JsonStringEnumConverter<ReportMark>))]
 internal enum ReportMark
 {
-    [JsonStringEnumMemberName("line")]
+    [EnumMember(Value = "line"), JsonStringEnumMemberName("line")]
     Line,
 
     /// <summary>A line with a fill to zero.</summary>
-    [JsonStringEnumMemberName("area")]
+    [EnumMember(Value = "area"), JsonStringEnumMemberName("area")]
     Area,
 
     /// <summary>A shaded range between two edges, or two ranges between four, with an optional middle line.</summary>
-    [JsonStringEnumMemberName("band")]
+    [EnumMember(Value = "band"), JsonStringEnumMemberName("band")]
     Band,
 
-    [JsonStringEnumMemberName("bars")]
+    [EnumMember(Value = "bars"), JsonStringEnumMemberName("bars")]
     Bars,
 
-    [JsonStringEnumMemberName("points")]
+    [EnumMember(Value = "points"), JsonStringEnumMemberName("points")]
     Points,
 
     /// <summary>The dashboard's bolus, carb, BG check and injection glyphs at their amounts; no axis.</summary>
-    [JsonStringEnumMemberName("markers")]
+    [EnumMember(Value = "markers"), JsonStringEnumMemberName("markers")]
     Markers,
 
     /// <summary>State spans in a lane, each from its start to its end, named by its category; no axis.</summary>
-    [JsonStringEnumMemberName("spans")]
+    [EnumMember(Value = "spans"), JsonStringEnumMemberName("spans")]
     Spans,
+
+    /// <summary>
+    /// Each row's value held from its start to its end, drawn dashed, and a filled mark with its date where the row was
+    /// reached: a person's goal steps.
+    /// </summary>
+    [EnumMember(Value = "steps"), JsonStringEnumMemberName("steps")]
+    Steps,
 }
 
 /// <summary>What a chart track's horizontal axis holds; every layer on the track lies along it (<see cref="ReportAxes"/>).</summary>
@@ -343,30 +361,30 @@ internal enum ReportMark
 internal enum ReportXKind
 {
     /// <summary>An instant, Unix milliseconds.</summary>
-    [JsonStringEnumMemberName("time")]
+    [EnumMember(Value = "time"), JsonStringEnumMemberName("time")]
     Time,
 
     /// <summary>Minutes from an event's anchor.</summary>
-    [JsonStringEnumMemberName("offset")]
+    [EnumMember(Value = "offset"), JsonStringEnumMemberName("offset")]
     Offset,
 
     /// <summary>Minutes after local midnight.</summary>
-    [JsonStringEnumMemberName("time_of_day")]
+    [EnumMember(Value = "time_of_day"), JsonStringEnumMemberName("time_of_day")]
     TimeOfDay,
 
     /// <summary>A local calendar day, its midnight in Unix milliseconds.</summary>
-    [JsonStringEnumMemberName("day")]
+    [EnumMember(Value = "day"), JsonStringEnumMemberName("day")]
     Day,
 
-    [JsonStringEnumMemberName("category")]
+    [EnumMember(Value = "category"), JsonStringEnumMemberName("category")]
     Category,
 
     /// <summary>A value of a scatter's first source, in its unit.</summary>
-    [JsonStringEnumMemberName("value")]
+    [EnumMember(Value = "value"), JsonStringEnumMemberName("value")]
     Value,
 
     /// <summary>Minutes one source is shifted against the other.</summary>
-    [JsonStringEnumMemberName("lag")]
+    [EnumMember(Value = "lag"), JsonStringEnumMemberName("lag")]
     Lag,
 }
 
@@ -394,101 +412,88 @@ internal static class ReportAxes
     private static bool Calendar(ReportXKind kind) => kind is ReportXKind.Time or ReportXKind.Day;
 }
 
-/// <summary>Enum values as a spec writes them.</summary>
-internal static class ReportWire
-{
-    public static string Name<T>(T value) where T : struct, Enum =>
-        JsonSerializer.Serialize(value).Trim('"');
-
-    public static T? Parse<T>(string? name) where T : struct, Enum =>
-        name is null ? null : Enum.GetValues<T>().Cast<T?>().FirstOrDefault(v => Name(v!.Value) == name);
-
-    public static string List<T>(IEnumerable<T> values) where T : struct, Enum => string.Join(", ", values.Select(Name));
-}
-
 /// <summary>
-/// A dataset and its parameters. The <c>name</c> discriminator selects the dataset; each
-/// registered <see cref="IReportDataset"/> names its parameter type here, and
-/// <c>ReportSpecSchemaTests</c> holds the two lists equal.
+/// A dataset and its parameters, written as the parameters with the dataset's <c>name</c> first. The name is the
+/// <c>Name</c> constant a parameters type declares, and nothing lists the types: a dataset is named by its
+/// parameters (<see cref="ReportDataset{TParameters}"/>), and <see cref="TypesByName"/> finds every one in this assembly.
 /// </summary>
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "name")]
-[JsonDerivedType(typeof(GlucoseSeriesParameters), GlucoseSeriesParameters.Name)]
-[JsonDerivedType(typeof(GlucoseStatisticsParameters), GlucoseStatisticsParameters.Name)]
-[JsonDerivedType(typeof(EventResponseParameters), EventResponseParameters.Name)]
-[JsonDerivedType(typeof(EventOutcomesParameters), EventOutcomesParameters.Name)]
-[JsonDerivedType(typeof(EventOutcomeSpreadParameters), EventOutcomeSpreadParameters.Name)]
-[JsonDerivedType(typeof(EventOccurrenceParameters), EventOccurrenceParameters.Name)]
-[JsonDerivedType(typeof(SettingsEvidenceParameters), SettingsEvidenceParameters.Name)]
-[JsonDerivedType(typeof(DailyProfileParameters), DailyProfileParameters.Name)]
-[JsonDerivedType(typeof(GlucoseDistributionByHourParameters), GlucoseDistributionByHourParameters.Name)]
-[JsonDerivedType(typeof(TreatmentsParameters), TreatmentsParameters.Name)]
-[JsonDerivedType(typeof(BasalDeliveryParameters), BasalDeliveryParameters.Name)]
-[JsonDerivedType(typeof(DeviceStatusParameters), DeviceStatusParameters.Name)]
-[JsonDerivedType(typeof(GlucoseDistributionParameters), GlucoseDistributionParameters.Name)]
-[JsonDerivedType(typeof(DailySummaryParameters), DailySummaryParameters.Name)]
-[JsonDerivedType(typeof(HeartRateParameters), HeartRateParameters.Name)]
-[JsonDerivedType(typeof(StepsParameters), StepsParameters.Name)]
-[JsonDerivedType(typeof(SleepParameters), SleepParameters.Name)]
-[JsonDerivedType(typeof(PeriodComparisonParameters), PeriodComparisonParameters.Name)]
-[JsonDerivedType(typeof(StateSpansParameters), StateSpansParameters.Name)]
-[JsonDerivedType(typeof(DeviceEventsParameters), DeviceEventsParameters.Name)]
-[JsonDerivedType(typeof(SystemEventsParameters), SystemEventsParameters.Name)]
-[JsonDerivedType(typeof(TrackersParameters), TrackersParameters.Name)]
-[JsonDerivedType(typeof(SleepStagesParameters), SleepStagesParameters.Name)]
-[JsonDerivedType(typeof(SleepNightsParameters), SleepNightsParameters.Name)]
-[JsonDerivedType(typeof(SleepBiometricsParameters), SleepBiometricsParameters.Name)]
-[JsonDerivedType(typeof(LabHbA1cParameters), LabHbA1cParameters.Name)]
-[JsonDerivedType(typeof(BodyWeightParameters), BodyWeightParameters.Name)]
-[JsonDerivedType(typeof(AlertExcursionsParameters), AlertExcursionsParameters.Name)]
-[JsonDerivedType(typeof(AlertInstancesParameters), AlertInstancesParameters.Name)]
-[JsonDerivedType(typeof(DndWindowsParameters), DndWindowsParameters.Name)]
-[JsonDerivedType(typeof(SensorDetailParameters), SensorDetailParameters.Name)]
-[JsonDerivedType(typeof(MeterGlucoseParameters), MeterGlucoseParameters.Name)]
-[JsonDerivedType(typeof(CompressionLowsParameters), CompressionLowsParameters.Name)]
-[JsonDerivedType(typeof(GlucoseEpisodesParameters), GlucoseEpisodesParameters.Name)]
+[JsonConverter(typeof(Converter))]
 internal abstract record ReportDatasetParameters
 {
-    [JsonIgnore]
-    public abstract string DatasetName { get; }
-}
+    private static readonly ConcurrentDictionary<Type, string> Names = new();
 
-[Description(
-    "glucose_series: glucose readings over time, with the target range and, where the token allows, "
-    + "insulin on board, carbs on board and the basal rate at each reading.")]
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record GlucoseSeriesParameters : ReportDatasetParameters
-{
-    public const string Name = "glucose_series";
+    private static readonly Lazy<IReadOnlyDictionary<string, Type>> Union = new(() =>
+        typeof(ReportDatasetParameters).Assembly.GetTypes()
+            .Where(t => !t.IsAbstract && t.IsSubclassOf(typeof(ReportDatasetParameters)))
+            .ToDictionary(NameOf, StringComparer.Ordinal));
+
+    /// <summary>Every parameters type, by the dataset it names: the values the <c>name</c> of a written spec takes.</summary>
+    public static IReadOnlyDictionary<string, Type> TypesByName => Union.Value;
 
     [JsonIgnore]
-    public override string DatasetName => Name;
+    public virtual string DatasetName => NameOf(GetType());
+
+    /// <summary>The dataset <paramref name="parameters"/> binds to: the <c>Name</c> constant the type itself declares.</summary>
+    public static string NameOf(Type parameters) => Names.GetOrAdd(parameters, static type =>
+        type.GetField("Name", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly)
+            ?.GetRawConstantValue() as string
+        ?? throw new InvalidOperationException($"{type.Name} declares no Name constant."));
+
+    /// <remarks>
+    /// The attribute is not inherited, so a parameters type written or read as itself has no <c>name</c>: the validator
+    /// reads it so, and the read keys are written so.
+    /// </remarks>
+    private sealed class Converter : JsonConverter<ReportDatasetParameters>
+    {
+        private const string Discriminator = "name";
+
+        public override ReportDatasetParameters? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            using var document = JsonDocument.ParseValue(ref reader);
+            var json = document.RootElement;
+            if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty(Discriminator, out var name)
+                || name.ValueKind != JsonValueKind.String || !TypesByName.TryGetValue(name.GetString()!, out var type))
+                throw new JsonException("A dataset is an object whose name is a dataset's.");
+
+            var parameters = new ArrayBufferWriter<byte>();
+            using (var writer = new Utf8JsonWriter(parameters))
+            {
+                writer.WriteStartObject();
+                foreach (var property in json.EnumerateObject().Where(p => !p.NameEquals(Discriminator)))
+                    property.WriteTo(writer);
+                writer.WriteEndObject();
+            }
+            return (ReportDatasetParameters?)JsonSerializer.Deserialize(parameters.WrittenSpan, type, options);
+        }
+
+        public override void Write(Utf8JsonWriter writer, ReportDatasetParameters value, JsonSerializerOptions options)
+        {
+            var type = value.GetType();
+            if (!TypesByName.TryGetValue(value.DatasetName, out var named) || named != type)
+                throw new NotSupportedException($"{type.Name} is not the parameters of a dataset.");
+
+            writer.WriteStartObject();
+            writer.WriteString(Discriminator, value.DatasetName);
+            foreach (var property in JsonSerializer.SerializeToElement(value, type, options).EnumerateObject())
+                property.WriteTo(writer);
+            writer.WriteEndObject();
+        }
+    }
 }
 
 /// <summary>A treatment marker the dashboard chart draws, which a markers layer draws.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ReportMarkerKind>))]
 internal enum ReportMarkerKind
 {
-    [JsonStringEnumMemberName("bolus")]
+    [EnumMember(Value = "bolus"), JsonStringEnumMemberName("bolus")]
     Bolus,
 
-    [JsonStringEnumMemberName("carbs")]
+    [EnumMember(Value = "carbs"), JsonStringEnumMemberName("carbs")]
     Carbs,
 
-    [JsonStringEnumMemberName("bg_check")]
+    [EnumMember(Value = "bg_check"), JsonStringEnumMemberName("bg_check")]
     BgCheck,
 
-    [JsonStringEnumMemberName("basal_injection")]
+    [EnumMember(Value = "basal_injection"), JsonStringEnumMemberName("basal_injection")]
     BasalInjection,
-}
-
-[Description(
-    "glucose_statistics: one row of glucose statistics over the range: time in range, below and above, "
-    + "mean, GMI, CV, SD and the number of readings.")]
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record GlucoseStatisticsParameters : ReportDatasetParameters
-{
-    public const string Name = "glucose_statistics";
-
-    [JsonIgnore]
-    public override string DatasetName => Name;
 }

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -20,7 +19,6 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
@@ -57,14 +55,14 @@ public class AlertRulesControllerChannelDestinationTests
             new SubjectRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off),
             new AlertRepository(new TestNocturneDbContextFactory(ctx)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(ctx), TimeProvider.System),
-            MockTenantAccessor.Create(ctx.TenantId).Object,
+            SettableTenantAccessor.Resolved(ctx.TenantId),
             Mock.Of<IAlertReferenceService>(),
             deliveryService ?? Mock.Of<IAlertDeliveryService>(),
             Mock.Of<IRuleScopeClassifier>(),
             new NoConditionIssues(),
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
-            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>()),
+            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
 
         var http = new DefaultHttpContext();
@@ -96,8 +94,8 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(ChannelType.DiscordChannel, "https://discord.com/api/webhooks/123/abc"),
             CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain("\"message\"").And.Contain("discord_channel");
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain("discord_channel");
     }
 
     [Fact]
@@ -126,7 +124,7 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(ChannelType.DiscordChannel, destination),
             CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -138,8 +136,8 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(ChannelType.Webhook, "   "),
             CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain("\"message\"").And.Contain("webhook");
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain("webhook");
     }
 
     [Fact]
@@ -151,8 +149,8 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(ChannelType.DiscordDm, null),
             CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain("\"message\"").And.Contain("Discord");
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain("Discord");
     }
 
     private static async Task LinkIdentityAsync(
@@ -209,8 +207,8 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(channelType, null),
             CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain(platform);
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain(platform);
     }
 
     [Theory]
@@ -253,7 +251,7 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(channelType, destination),
             CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Theory]
@@ -296,7 +294,7 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(ChannelType.WhatsAppDm, destination),
             CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Theory]
@@ -312,8 +310,8 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(channelType, "anything"),
             CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain(replacement);
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain(replacement);
     }
 
     [Fact]
@@ -332,7 +330,7 @@ public class AlertRulesControllerChannelDestinationTests
             ]),
             CancellationToken.None);
 
-        result.Should().BeOfType<BadRequestObjectResult>();
+        result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -370,7 +368,7 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(ChannelType.DiscordDm, null),
             CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     private static async Task AddMemberAsync(
@@ -456,7 +454,7 @@ public class AlertRulesControllerChannelDestinationTests
         var result = await controller.CreateRule(
             RuleWith(ChannelType.InApp, outsider.ToString()), CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Theory]
@@ -469,7 +467,7 @@ public class AlertRulesControllerChannelDestinationTests
 
         var result = await controller.CreateRule(RuleWith(ChannelType.InApp, destination), CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -483,7 +481,7 @@ public class AlertRulesControllerChannelDestinationTests
         var result = await controller.CreateRule(
             RuleWith(ChannelType.InApp, devices.ToString()), CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -493,7 +491,7 @@ public class AlertRulesControllerChannelDestinationTests
 
         var result = await controller.CreateRule(RuleWith(ChannelType.InApp, null), CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -582,7 +580,7 @@ public class AlertRulesControllerChannelDestinationTests
         var result = await controller.UpdateRule(
             rule.Id, RenameWithInApp("Low", Guid.CreateVersion7().ToString()), CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -632,7 +630,7 @@ public class AlertRulesControllerChannelDestinationTests
         var result = await controller.CreateRule(
             RuleWith(ChannelType.InApp, denied.ToString()), CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -770,7 +768,7 @@ public class AlertRulesControllerChannelDestinationTests
             ],
         }, CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     private const string SlackChannelId = "C00FAKECHAN1";

@@ -38,7 +38,7 @@ public class V3CreateResponseTests
         writer
             .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Profile> p, CancellationToken _) =>
-                p.Select(x => { x.Id = StoredId; return x; }).ToList());
+                [.. p.Select(x => { x.Id = StoredId; return x; })]);
         var controller = WithContext(new ProfileController(
             Mock.Of<IProfileProjectionService>(),
             writer.Object,
@@ -55,8 +55,8 @@ public class V3CreateResponseTests
     {
         var repository = new Mock<IFoodRepository>();
         repository
-            .Setup(r => r.CreateFoodAsync(It.IsAny<IEnumerable<Food>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Food> f, CancellationToken _) =>
+            .Setup(r => r.CreateFoodAsync(It.IsAny<IEnumerable<Food>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Food> f, WriteOrigin _, CancellationToken _) =>
                 f.Select(x => { x.Id = StoredId; return x; }).ToList());
         var controller = WithContext(new FoodController(
             repository.Object,
@@ -67,6 +67,24 @@ public class V3CreateResponseTests
         var result = await controller.CreateFood(Json("""{"name":"Apple","carbs":12,"date":1727654400000}"""));
 
         AssertCreated(result, controller, "GetFoodById");
+    }
+
+    [Fact]
+    public async Task A_food_create_that_stores_nothing_throws_for_the_storage_error_envelope()
+    {
+        var repository = new Mock<IFoodRepository>();
+        repository
+            .Setup(r => r.CreateFoodAsync(It.IsAny<IEnumerable<Food>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var controller = WithContext(new FoodController(
+            repository.Object,
+            FoodServices.Over(repository.Object),
+            Mock.Of<IDocumentProcessingService>(),
+            NullLogger<FoodController>.Instance));
+
+        var act = () => controller.CreateFood(Json("""{"name":"Apple","carbs":12,"date":1727654400000}"""));
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*stored no document*");
     }
 
     [Fact]
@@ -143,7 +161,7 @@ public class V3CreateResponseTests
         var writer = new Mock<IProfileWriteService>();
         writer
             .Setup(w => w.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Profile> p, CancellationToken _) => p.ToList());
+            .ReturnsAsync((IEnumerable<Profile> p, CancellationToken _) => [.. p]);
         var controller = WithContext(new ProfileController(
             Mock.Of<IProfileProjectionService>(),
             writer.Object,

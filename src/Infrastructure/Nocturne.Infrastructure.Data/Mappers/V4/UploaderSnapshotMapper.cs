@@ -24,6 +24,7 @@ public static class UploaderSnapshotMapper
             IsCharging = model.IsCharging,
             Temperature = model.Temperature,
             Type = model.Type,
+            HasUploaderBlock = model.HasUploaderBlock,
             DeviceId = model.DeviceId,
         }.WithHeaderFrom(model);
     }
@@ -44,6 +45,7 @@ public static class UploaderSnapshotMapper
             IsCharging = entity.IsCharging,
             Temperature = entity.Temperature,
             Type = entity.Type,
+            HasUploaderBlock = entity.HasUploaderBlock,
             DeviceId = entity.DeviceId,
         }.WithHeaderFrom(entity);
     }
@@ -63,6 +65,7 @@ public static class UploaderSnapshotMapper
         entity.IsCharging = model.IsCharging;
         entity.Temperature = model.Temperature;
         entity.Type = model.Type;
+        entity.HasUploaderBlock = model.HasUploaderBlock;
         entity.DeviceId = model.DeviceId;
     }
 }

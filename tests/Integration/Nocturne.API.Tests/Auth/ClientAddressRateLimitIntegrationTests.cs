@@ -15,7 +15,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// An address-keyed rate limit counts one IPv6 network as one client, through the pipeline: the
 /// signed address header, the limiter middleware and the endpoint.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class ClientAddressRateLimitIntegrationTests : ApiIntegrationTestBase
 {

@@ -102,6 +102,8 @@
         return "Resolved";
       case AlertReplayEventKind.SuppressedByDnd:
         return "DND";
+      case AlertReplayEventKind.Superseded:
+        return "Silent";
       case AlertReplayEventKind.Fired:
       default:
         return severityLabel(ev.severity);
@@ -330,7 +332,8 @@
           {#each firedMarkers as m, i (`${m.ev.ruleId ?? "x"}:${m.tMs}:${m.ev.kind ?? ""}:${i}`)}
             {@const dimmed = currentTimeMs != null && m.tMs > currentTimeMs}
             {@const isResolved = m.ev.kind === AlertReplayEventKind.AutoResolved}
-            {@const isSuppressed = m.ev.kind === AlertReplayEventKind.SuppressedByDnd}
+            {@const isSuppressed =
+              m.ev.kind === AlertReplayEventKind.SuppressedByDnd || m.ev.kind === AlertReplayEventKind.Superseded}
             {@const isEditing = !!editingRuleId && m.ev.ruleId === editingRuleId}
             <div
               class="flex items-center gap-3 px-3 py-2 text-sm transition-opacity duration-150 {isEditing

@@ -34,7 +34,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     a crawl publishes, not under <see cref="ITreatmentPublisher.PublishRecentTreatmentsAsync"/>'s
     ///     rule, which takes a span stored with no fingerprint as it stands and so would leave it open.
     ///     A document marked
-    ///     <c>isValid: false</c>, or confirmed gone (<see cref="ConfirmGoneAsync"/>), is deleted. A span
+    ///     <c>isValid: false</c>, or confirmed gone (<see cref="ConfirmGoneByShapeAsync"/>), is deleted. A span
     ///     not deleted is not read again until <see cref="LookUpAgainAfter"/> has passed, or
     ///     <see cref="RunningLookUpAgainAfter"/> for one running now. Past <see cref="FewMissing"/>
     ///     spans the reads by <c>_id</c> did not find, none is looked up further and none is deleted. A
@@ -42,7 +42,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// </summary>
     /// <param name="recent">
     ///     What the crawl's read returned, a source of ids known to be present for
-    ///     <see cref="ConfirmGoneAsync"/>.
+    ///     <see cref="ConfirmGoneByShapeAsync"/>.
     /// </param>
     /// <returns>How many treatments were published, and whether the publish succeeded.</returns>
     private async Task<PagedCrawlOutcome> RecheckOpenSpansAsync(
@@ -84,20 +84,28 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                     .Where(span => found.Any(t => Names(t, span.LegacyId)))
                     .Select(span => (span.LegacyId, span.At))
                     .Concat(recent?.Served.Select(s => (s.Key, s.Value)) ?? []);
-                gone = await ConfirmGoneAsync(missing, present, found, cancellationToken);
+                var confirmed = await ConfirmGoneByShapeAsync(
+                    "treatments",
+                    missing.Select(span => (span.LegacyId, span.At)),
+                    present,
+                    TreatmentExistsUpstreamAsync,
+                    async (id, at, ct) =>
+                    {
+                        var copies = await ReadAroundAsync(id, at, ct);
+                        found.AddRange(copies);
+                        return copies.Count > 0;
+                    },
+                    cancellationToken);
+                if (confirmed is null)
+                    return new PagedCrawlOutcome(0, true);
+
+                gone = confirmed;
             }
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
             _logger.LogWarning(ex,
                 "[{ConnectorSource}] Reading open overrides and temporary targets again failed; reading them next sync",
-                ConnectorSource);
-            return new PagedCrawlOutcome(0, true);
-        }
-        catch (OperationCanceledException ex) when (ConnectorFaults.IsTimeout(ex, cancellationToken))
-        {
-            _logger.LogWarning(ex,
-                "[{ConnectorSource}] Reading open overrides and temporary targets again timed out; reading them next sync",
                 ConnectorSource);
             return new PagedCrawlOutcome(0, true);
         }
@@ -173,66 +181,21 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     }
 
     /// <summary>
-    ///     The spans of <paramref name="missing"/> to delete as gone from the source, which no find by id
-    ///     found. As <see cref="DeleteTreatmentsGoneUpstreamAsync"/> does, a miss is trusted only once
-    ///     the lookup finds a treatment known to be there with an id of the same shape. Each is then
-    ///     looked for in the <c>created_at</c> range around its start (<see cref="ReadAroundAsync"/>):
-    ///     15.0.7 and 15.0.8 cast a 24-hex value in every find by <c>_id</c>, so they cannot find a
-    ///     document an older release stored under a string 24-hex <c>_id</c>.
-    /// </summary>
-    /// <param name="present">Ids the source is known to hold, each with its created_at.</param>
-    /// <param name="found">Takes each document the range read finds.</param>
-    private async Task<HashSet<string>> ConfirmGoneAsync(
-        List<StoredTreatmentKey> missing,
-        IEnumerable<(string LegacyId, DateTime At)> present,
-        List<Treatment> found,
-        CancellationToken cancellationToken)
-    {
-        var gone = new HashSet<string>(StringComparer.Ordinal);
-        if (missing.Count == 0)
-            return gone;
-
-        var known = present.ToList();
-        foreach (var kind in missing.GroupBy(span => IsObjectId(span.LegacyId)))
-        {
-            if (known.FirstOrDefault(p => IsObjectId(p.LegacyId) == kind.Key) is not { LegacyId: not null } canary)
-                continue;
-
-            if (!await TreatmentExistsUpstreamAsync(canary.LegacyId, canary.At, cancellationToken))
-            {
-                _logger.LogWarning(
-                    "[{ConnectorSource}] The source could not find a treatment it holds by id; deleting none",
-                    ConnectorSource);
-                return [];
-            }
-
-            foreach (var span in kind)
-            {
-                var copies = await ReadAroundAsync(span, cancellationToken);
-                if (copies.Count > 0)
-                    found.AddRange(copies);
-                else
-                    gone.Add(span.LegacyId);
-            }
-        }
-
-        return gone;
-    }
-
-    /// <summary>
     ///     The documents with a <c>created_at</c> within <see cref="ReconcileReadMargin"/> of
-    ///     <paramref name="span"/>'s start that name it, by <c>_id</c> in either case, <c>id</c> or
-    ///     <c>identifier</c>.
+    ///     <paramref name="at"/> that name <paramref name="legacyId"/>, by <c>_id</c> in either case,
+    ///     <c>id</c> or <c>identifier</c>. A miss is confirmed this way because 15.0.7 and 15.0.8 cast a
+    ///     24-hex value in every find by <c>_id</c>, so they cannot find a document an older release stored
+    ///     under a string 24-hex <c>_id</c>.
     /// </summary>
-    private async Task<List<Treatment>> ReadAroundAsync(StoredTreatmentKey span, CancellationToken cancellationToken)
+    private async Task<List<Treatment>> ReadAroundAsync(string legacyId, DateTime at, CancellationToken cancellationToken)
     {
         var copies = new List<Treatment>();
         await foreach (var page in FetchCreatedAtPagesAsync<Treatment>(
-            span.At - ReconcileReadMargin, span.At + ReconcileReadMargin, "treatments", t => t.CreatedAt,
+            at - ReconcileReadMargin, at + ReconcileReadMargin, "treatments", t => t.CreatedAt,
             "ConfirmTreatmentGone", cancellationToken))
         {
             copies.AddRange(page.Where(t =>
-                Names(t, span.LegacyId) || string.Equals(t.Id, span.LegacyId, StringComparison.OrdinalIgnoreCase)));
+                Names(t, legacyId) || string.Equals(t.Id, legacyId, StringComparison.OrdinalIgnoreCase)));
         }
 
         return copies;

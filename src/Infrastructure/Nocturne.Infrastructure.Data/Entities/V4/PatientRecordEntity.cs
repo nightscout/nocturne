@@ -1,6 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
+using Nocturne.Core.Constants;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
@@ -35,7 +37,7 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// Free-text description when DiabetesType is "Other"
     /// </summary>
     [Column("diabetes_type_other")]
-    [MaxLength(256)]
+    [MaxLength(ColumnLengths.PatientRecord.DiabetesTypeOther)]
     public string? DiabetesTypeOther { get; set; }
 
     /// <summary>
@@ -62,21 +64,21 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// Patient preferred name
     /// </summary>
     [Column("preferred_name")]
-    [MaxLength(256)]
+    [MaxLength(ColumnLengths.PatientRecord.PreferredName)]
     public string? PreferredName { get; set; }
 
     /// <summary>
     /// Patient pronouns
     /// </summary>
     [Column("pronouns")]
-    [MaxLength(64)]
+    [MaxLength(ColumnLengths.PatientRecord.Pronouns)]
     public string? Pronouns { get; set; }
 
     /// <summary>
     /// URL to patient avatar image
     /// </summary>
     [Column("avatar_url")]
-    [MaxLength(2048)]
+    [MaxLength(ColumnLengths.PatientRecord.AvatarUrl)]
     public string? AvatarUrl { get; set; }
 
     /// <summary>
@@ -87,7 +89,7 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// fall back gracefully.
     /// </summary>
     [Column("timezone")]
-    [MaxLength(64)]
+    [MaxLength(ColumnLengths.PatientRecord.Timezone)]
     public string? Timezone { get; set; }
 
     /// <summary>
@@ -96,6 +98,20 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// </summary>
     [Column("takes_no_insulin")]
     public bool TakesNoInsulin { get; set; }
+
+    /// <summary>
+    /// Carbs absorbed per hour, in grams, for when the active therapy profile sets none; the
+    /// profile's own rate wins. Kept out of the profile so a synced profile never carries it.
+    /// </summary>
+    [Column("carb_absorption_rate")]
+    public int? CarbAbsorptionRate { get; set; }
+
+    /// <summary>
+    /// The <see cref="DiabetesPopulation"/> whose consensus targets the person's review is judged against;
+    /// null is <see cref="TargetGroups.Default"/>. Chosen by the person, never inferred.
+    /// </summary>
+    [Column("target_group")]
+    public DiabetesPopulation? TargetGroup { get; set; }
 
     /// <summary>
     /// System tracking: when record was inserted

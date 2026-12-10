@@ -21,6 +21,15 @@ public class IobResultDisplayTests
         Assert.Equal(expected, result.Display);
         Assert.Equal($"IOB: {expected}U", result.DisplayLine);
     }
+
+    [Fact]
+    public void AnUnknownIob_HasNoDisplay_AsNightscoutGivesNoneWithoutAnIob()
+    {
+        var result = new IobResult();
+
+        Assert.Null(result.Display);
+        Assert.Null(result.DisplayLine);
+    }
 }
 
 public class JsNumberToFixed2Tests

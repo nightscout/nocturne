@@ -19,7 +19,7 @@ Settings evidence compares your profile with your data, for three settings:
 
 The [Loop Analysis overview](/docs/reports/loop-analysis) tells you about the
 filters, net loop correction and how to read the charts. They are the same on
-all five pages.
+all the pages.
 
 <Screenshot id="loop-analysis-settings-evidence" />
 
@@ -89,7 +89,7 @@ fails. The page shows how many it did not use for each reason.
 
 - The loop was open, or an override, temporary target, exercise or illness was
   active.
-- Carbs were logged in the 4 hours before the block or during it, or carbs were
+- Carbs were recorded in the 4 hours before the block or during it, or carbs were
   on board.
 - Glucose increased as it does after a meal, in the 4 hours before the block or
   during it.

@@ -24,7 +24,7 @@ public class RecoveryEmailPromptControllerTests
     private readonly Guid _subjectId = Guid.NewGuid();
 
     private SubjectRecord Subject(bool confirmed = false, bool demo = false, string? email = "a@example.test") => new(
-        _subjectId, "Rhys", null, email, confirmed ? Now.UtcDateTime : null, null, true, false, demo, false,
+        _subjectId, "Rhys", null, email, confirmed ? Now.UtcDateTime : null, null, true, false, demo, Nocturne.Core.Models.Authorization.SubjectKind.Local, false,
         "approved", null, null, null, null, Now.UtcDateTime, Now.UtcDateTime, null, []);
 
     private RecoveryEmailPromptController Controller(

@@ -8,6 +8,7 @@
   import Activity from "@lucide/svelte/icons/activity";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
@@ -142,10 +143,10 @@
             <Syringe class="h-4 w-4 text-insulin" />
             <span class="text-xs font-medium">IOB</span>
           </div>
-          {#if data?.iob}
+          {#if data?.iob?.total != null}
             <div class="flex items-center gap-1">
               <span class="text-lg font-semibold tabular-nums">
-                {(data.iob.total ?? 0).toFixed(2)}
+                {data.iob.total.toFixed(2)}
               </span>
               <span class="text-sm text-muted-foreground">U</span>
             </div>
@@ -159,7 +160,9 @@
             </div>
           {:else}
             <span class="text-lg font-semibold text-muted-foreground">—</span>
-            <span class="text-xs text-muted-foreground">No data</span>
+            <span class="text-xs text-muted-foreground">
+              {data?.noInsulinActionTime ? "No insulin action time" : "No data"}
+            </span>
           {/if}
         </div>
 
@@ -180,7 +183,11 @@
             <div class="text-xs text-muted-foreground">Carbs on board</div>
           {:else}
             <span class="text-lg font-semibold text-muted-foreground">—</span>
-            <span class="text-xs text-muted-foreground">No data</span>
+            <span class="text-xs text-muted-foreground">
+              {data?.cobMissingSettings?.length
+                ? missingSettingLabels(data.cobMissingSettings)
+                : "No data"}
+            </span>
           {/if}
         </div>
 

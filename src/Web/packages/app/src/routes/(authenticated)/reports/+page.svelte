@@ -92,11 +92,12 @@
       firstEntry.high !== undefined;
     const rangeLabel = singleEntry
       ? formatGlucoseRange(firstEntry.low!, firstEntry.high!, units)
+      // @wc-include
       : "your schedule";
     return {
       belowPercent: singleEntry ? personalRange.belowRangePercent : undefined,
       abovePercent: singleEntry ? personalRange.aboveRangePercent : undefined,
-      label: `Your range: ${rangeLabel} · ${Math.round(personalRange.inRangePercent ?? 0)}% of time`,
+      label: `Personal range: ${rangeLabel} · ${Math.round(personalRange.inRangePercent ?? 0)}% of time`,
     };
   });
 
@@ -198,6 +199,7 @@
       <div class="space-y-10">
         {#if analysis}
           {@const tirValue = tir?.target}
+          {@const tirGoal = analysis.clinicalAssessment?.targets?.targetTIR}
           <Card size="flush">
             <div class="grid @3xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
               <div class="flex flex-col gap-4 p-6">
@@ -209,7 +211,12 @@
                 {:else}
                   <p class="text-xl text-muted-foreground">No data</p>
                 {/if}
-                <p class="text-sm text-muted-foreground">Consensus target: at least 70% of time in range.</p>
+                {#if tirGoal != null}
+                  <p class="text-sm text-muted-foreground">
+                    Consensus target: at least {formatNumber(tirGoal)}% of time
+                    in range.
+                  </p>
+                {/if}
                 {#if analysisData?.timeZoneUnavailableReason}
                   <p class="text-sm text-muted-foreground">
                     <TimeZoneNote reason={analysisData.timeZoneUnavailableReason}>
@@ -267,7 +274,11 @@
             </CardHeader>
             <CardContent>
               <div class="h-64">
-                <AmbulatoryGlucoseProfile {averagedStats} thresholds={analysis?.timeInRange?.thresholds} />
+                <AmbulatoryGlucoseProfile
+                  {averagedStats}
+                  thresholds={analysis?.timeInRange?.thresholds}
+                  personalTarget={analysisData?.personalTargetSteps}
+                />
               </div>
             </CardContent>
           </Card>

@@ -6,9 +6,6 @@ public enum NoticeSubjectPointer
     /// <summary>The source id is the id of one of the person's membership requests.</summary>
     MembershipRequestId,
 
-    /// <summary>The source id is the person's subject id.</summary>
-    SubjectId,
-
     /// <summary>
     /// The notice's metadata holds the person's subject id under
     /// <see cref="NotificationSubjectNaming.MemberSubjectIdKey"/> or
@@ -28,21 +25,6 @@ public enum NoticeSubjectPointer
 /// </remarks>
 public static class NotificationSubjectNaming
 {
-    /// <summary>
-    /// Tells a member who can decide it that a request was filed. The title names the requester and
-    /// the subtitle is the requester's message.
-    /// </summary>
-    public const string MembershipRequested = "membership.requested";
-
-    /// <summary>Tells an owner that a person asked to sign in. The notice is about the person.</summary>
-    public const string AnonymousLoginRequest = "passkey.anonymous_login_request";
-
-    /// <summary>
-    /// Tells an owner that a channel of an enabled rule does not send. It carries the channel's label,
-    /// which can name a contact, and the member it reaches and the member who added it.
-    /// </summary>
-    public const string AlertChannelNotSending = "alerts.channelNotSending";
-
     /// <summary>The metadata key of the member a notice is about.</summary>
     public const string MemberSubjectIdKey = "memberSubjectId";
 
@@ -52,19 +34,26 @@ public static class NotificationSubjectNaming
     public static IReadOnlyDictionary<string, NoticeSubjectPointer> Pointers { get; } =
         new Dictionary<string, NoticeSubjectPointer>(StringComparer.Ordinal)
         {
-            [MembershipRequested] = NoticeSubjectPointer.MembershipRequestId,
-            [AnonymousLoginRequest] = NoticeSubjectPointer.SubjectId,
-            [AlertChannelNotSending] = NoticeSubjectPointer.MetadataSubject,
+            [InAppNotificationType.MembershipRequested.ToWireString()] = NoticeSubjectPointer.MembershipRequestId,
+            [InAppNotificationType.AlertChannelNotSending.ToWireString()] = NoticeSubjectPointer.MetadataSubject,
         };
 
     /// <summary>The types whose source id is one of the person's membership request ids.</summary>
     public static IReadOnlyList<string> PointingAtRequests { get; } = TypesPointing(NoticeSubjectPointer.MembershipRequestId);
 
-    /// <summary>The types whose source id is the person's subject id.</summary>
-    public static IReadOnlyList<string> PointingAtSubject { get; } = TypesPointing(NoticeSubjectPointer.SubjectId);
-
     /// <summary>The types whose metadata names the person.</summary>
     public static IReadOnlyList<string> PointingAtMetadata { get; } = TypesPointing(NoticeSubjectPointer.MetadataSubject);
+
+    /// <summary>
+    /// Refuses a type that names a person, for a path that files notices without holding that person's row
+    /// against their deletion.
+    /// </summary>
+    /// <exception cref="ArgumentException">The type is in <see cref="Pointers"/>.</exception>
+    public static void RequireTypeNamesNoOne(string type)
+    {
+        if (Pointers.ContainsKey(type))
+            throw new ArgumentException($"A notice of type '{type}' names a person, so this path cannot file it.", nameof(type));
+    }
 
     private static string[] TypesPointing(NoticeSubjectPointer pointer) =>
         [.. Pointers.Where(p => p.Value == pointer).Select(p => p.Key)];

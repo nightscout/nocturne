@@ -1,4 +1,3 @@
-using System.Globalization;
 using Nocturne.API.Services.Health;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
@@ -7,13 +6,12 @@ using Microsoft.EntityFrameworkCore;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Nocturne.API.Helpers;
-using Nocturne.API.Multitenancy;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using NightscoutAddress = Nocturne.Connectors.Nightscout.Services.NightscoutAddress;
+using NightscoutProfileHistory = Nocturne.Connectors.Nightscout.Services.NightscoutProfileHistory;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
-using Nocturne.Core.Contracts.Auth;
 using AuthRole = Nocturne.Core.Models.Authorization.Role;
 using Nocturne.Core.Models.Authorization;
 using DecompositionResult = Nocturne.Core.Models.V4.DecompositionResult;
@@ -26,6 +24,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 
 namespace Nocturne.API.Services.Migration;
@@ -611,8 +610,6 @@ internal class MigrationJob
     /// </summary>
     private DateTime? _newestMigratedData;
 
-    private static readonly System.Text.Json.JsonSerializerOptions s_caseInsensitiveJson = new() { PropertyNameCaseInsensitive = true };
-
     /// <summary>
     /// The one shape <see cref="MigrationRunEntity.CollectionOutcomes"/> is written and read in.
     /// Writing with one set of options and reading with another would silently lose every field.
@@ -800,16 +797,21 @@ internal class MigrationJob
 
             if (!_paused)
             {
+                ct.ThrowIfCancellationRequested();
+
                 // A run that got some collections through stays Completed rather than gaining a state
                 // the UI's badge switch does not know; the summary is what stops it reading as a clean
                 // import.
                 var summary = FailureSummary();
                 lock (_statusLock)
                 {
-                    _errorMessage = summary;
-                    _progressPercentage = 100;
-                    _completedAt = UtcNow;
-                    _state = MigrationJobState.Completed;
+                    if (_state.IsLive())
+                    {
+                        _errorMessage = summary;
+                        _progressPercentage = 100;
+                        _completedAt = UtcNow;
+                        _state = MigrationJobState.Completed;
+                    }
                 }
             }
         }
@@ -817,8 +819,11 @@ internal class MigrationJob
         {
             lock (_statusLock)
             {
-                _completedAt = UtcNow;
-                _state = MigrationJobState.Cancelled;
+                if (_state.IsLive())
+                {
+                    _completedAt = UtcNow;
+                    _state = MigrationJobState.Cancelled;
+                }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -833,9 +838,12 @@ internal class MigrationJob
             };
             lock (_statusLock)
             {
-                _errorMessage = message;
-                _completedAt = UtcNow;
-                _state = MigrationJobState.Failed;
+                if (_state.IsLive())
+                {
+                    _errorMessage = message;
+                    _completedAt = UtcNow;
+                    _state = MigrationJobState.Failed;
+                }
             }
             _logger.LogError(ex, "Migration job {JobId} failed", _id);
         }
@@ -1380,8 +1388,7 @@ internal class MigrationJob
         if (ReadFirst is not { } recent)
             return null;
 
-        var split = _window.To - recent;
-        split = split.AddTicks(-(split.Ticks % TimeSpan.TicksPerMillisecond));
+        var split = RecordTime.AtMillisecond(_window.To - recent);
 
         return _window.From is { } from && from >= split ? null : split;
     }
@@ -1398,7 +1405,7 @@ internal class MigrationJob
             return new ImportWindow(start, end ?? DateTime.MaxValue);
 
         var now = UtcNow;
-        return new ImportWindow(start, end is { } requested && requested < now ? requested : now);
+        return new ImportWindow(start, TimeBounds.Earlier(now, end));
     }
 
     /// <summary>
@@ -1451,7 +1458,8 @@ internal class MigrationJob
             ("treatments", true, (client, pass, token) => MigratePagedCollectionAsync(client, s_treatmentsCollection, pass, token)),
             ("devicestatus", true, (client, pass, token) => MigratePagedCollectionAsync(client, s_deviceStatusCollection, pass, token)),
             ("profile", false, (client, _, token) => MigrateProfilesViaApiAsync(client, token)),
-            ("food", false, (client, _, token) => MigrateFoodViaApiAsync(client, dbContext, token)),
+            ("food", false, (client, _, token) => MigrateFoodViaApiAsync(
+                client, dbContext, scope.ServiceProvider.GetRequiredService<IFoodService>(), token)),
             ("activity", true, (client, pass, token) => MigratePagedCollectionAsync(client, s_activityCollection, pass, token)),
         };
 
@@ -1562,9 +1570,7 @@ internal class MigrationJob
     /// </summary>
     private void RecordHistoryAbandoned(MigrationFailureCause cause)
     {
-        var reason = cause is MigrationFailureCause.Unreachable
-            ? "The older history was not imported because the connection to Nightscout had already failed."
-            : "The older history was not imported because Nightscout had already refused this credential.";
+        var reason = "The older history was not imported because " + EarlierFailure(cause);
 
         foreach (var name in _answered.Where(name => !Progress(name).IsComplete).ToList())
             RecordCollectionFailure(name, reason);
@@ -1572,7 +1578,16 @@ internal class MigrationJob
 
     /// <summary>A cause that belongs to the connection, so every remaining collection would meet it too.</summary>
     private static bool IsConnectionLevel(MigrationFailureCause cause) =>
-        cause is MigrationFailureCause.ApiSecretRejected or MigrationFailureCause.Unreachable;
+        cause is MigrationFailureCause.ApiSecretRejected or MigrationFailureCause.Unreachable
+            or MigrationFailureCause.NotSent;
+
+    /// <summary>The end of a sentence that says why a collection was not read: a connection-level cause.</summary>
+    private static string EarlierFailure(MigrationFailureCause cause) => cause switch
+    {
+        MigrationFailureCause.Unreachable => "the connection to Nightscout had already failed.",
+        MigrationFailureCause.NotSent => "Nocturne had already stopped a request to Nightscout.",
+        _ => "Nightscout had already refused this credential.",
+    };
 
     /// <summary>Set when a connection-level failure ended the run's remaining collections early.</summary>
     private MigrationFailureCause? _abandonedAfter;
@@ -1675,9 +1690,7 @@ internal class MigrationJob
 
         if (_abandonedAfter is { } cause && notAttempted > 0)
         {
-            detail.Add(cause is MigrationFailureCause.Unreachable
-                ? "The rest were not attempted because the connection to Nightscout had already failed."
-                : "The rest were not attempted because Nightscout had already refused this credential.");
+            detail.Add("The rest were not attempted because " + EarlierFailure(cause));
         }
 
         return $"{counts}. " + string.Join(" ", detail);
@@ -1700,7 +1713,7 @@ internal class MigrationJob
         ReadBodyFromSourceAsync(httpClient, url, label, NightscoutRead.ImportCollection, async (content, token) =>
         {
             await using var stream = await content.ReadAsStreamAsync(token);
-            return await System.Text.Json.JsonSerializer.DeserializeAsync<T[]>(stream, cancellationToken: token) ?? [];
+            return await System.Text.Json.JsonSerializer.DeserializeAsync<T[]>(stream, JsonDefaults.CaseInsensitive, token) ?? [];
         }, ct);
 
     /// <summary>
@@ -1739,7 +1752,8 @@ internal class MigrationJob
         }
         catch (Nocturne.Infrastructure.Outbound.OutboundRefusedException ex)
         {
-            throw new MigrationSourceException(ex.Message, MigrationFailureCause.Unreachable, ex);
+            throw new MigrationSourceException(
+                ex.Message, ex.IsFinal ? MigrationFailureCause.NotSent : MigrationFailureCause.Unreachable, ex);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !jobToken.IsCancellationRequested)
         {
@@ -1808,7 +1822,7 @@ internal class MigrationJob
                 httpClient, $"api/v1/count/{collectionName}/where?{filter}", collectionName, budget.Token);
 
             // Nightscout returns [{"_id": null, "count": N}], and [] when nothing matches.
-            var results = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement[]>(content);
+            var results = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement[]>(content, JsonDefaults.CaseInsensitive);
             return results is { Length: > 0 } && results[0].TryGetProperty("count", out var count)
                 ? count.GetInt64()
                 : 0;
@@ -1972,7 +1986,7 @@ internal class MigrationJob
         BackwardTimePager.CreatedAtOffsetEnvelope,
         // Millisecond precision sorts at or below both spellings of its instant ("...:00.000Z" and
         // "...:00Z") in a source that compares created_at as a string.
-        from => $"&find[created_at][$gte]={from.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture)}",
+        from => $"&find[created_at][$gte]={IsoTimestamp.Format(from.ToUniversalTime())}",
         // A value that will not parse is kept: a crawl never drops records it cannot date.
         (d, window) => !UploaderTimestamp.TryParse(d.CreatedAt, out var at) || window.Holds(at.UtcDateTime),
         page => page
@@ -2005,13 +2019,13 @@ internal class MigrationJob
         string Label,
         PageCursor Cursor,
         bool OneRecordPerDocument,
-        Func<IServiceProvider, Func<T[], CancellationToken, Task<DecompositionResult>>> Decompose,
+        Func<IServiceProvider, string, Func<T[], CancellationToken, Task<DecompositionResult>>> Decompose,
         int PageSize = ApiPageSize
     ) where T : ProcessableDocumentBase;
 
     private static readonly PagedCollection<Entry> s_entriesCollection = new(
         "entries", "entries", s_dateCursor, OneRecordPerDocument: true,
-        sp =>
+        (sp, _) =>
         {
             var entries = sp.GetRequiredService<IEntryService>();
             return (page, ct) => entries.ImportEntriesAsync(page, ct);
@@ -2019,7 +2033,7 @@ internal class MigrationJob
 
     private static readonly PagedCollection<Treatment> s_treatmentsCollection = new(
         "treatments", "treatments", s_createdAtCursor, OneRecordPerDocument: false,
-        sp =>
+        (sp, _) =>
         {
             var treatments = sp.GetRequiredService<ITreatmentService>();
             return (page, ct) => treatments.ImportTreatmentsAsync(page, ct);
@@ -2027,16 +2041,16 @@ internal class MigrationJob
 
     private static readonly PagedCollection<DeviceStatus> s_deviceStatusCollection = new(
         "devicestatus", "device statuses", s_createdAtCursor, OneRecordPerDocument: false,
-        sp =>
+        (sp, importSource) =>
         {
             var deviceStatuses = sp.GetRequiredService<IDeviceStatusService>();
-            return (page, ct) => deviceStatuses.ImportDeviceStatusesAsync(page, source: null, ct);
+            return (page, ct) => deviceStatuses.ImportDeviceStatusesAsync(page, importSource, ct);
         },
         DeviceStatusPageSize);
 
     private static readonly PagedCollection<Activity> s_activityCollection = new(
         "activity", "activities", s_createdAtCursor, OneRecordPerDocument: false,
-        sp =>
+        (sp, _) =>
         {
             var decomposer = sp.GetRequiredService<IActivityDecomposer>();
             return async (page, ct) => await decomposer.DecomposeBatchAsync(page, WriteOrigin.Backfill, ct);
@@ -2063,8 +2077,9 @@ internal class MigrationJob
         {
             try
             {
-                if (System.Text.Json.JsonSerializer.Deserialize<T>(documents[i]) is { } document)
+                if (ReadDocument<T>(documents[i]) is { } document)
                 {
+                    StampImportSource(document);
                     parsed.Add(document);
                     continue;
                 }
@@ -2087,6 +2102,45 @@ internal class MigrationJob
 
         return ([.. parsed], newlyFailed);
     }
+
+    /// <summary>
+    /// The data source a record of this run carries when its document names none, so an imported
+    /// record is never the <see cref="DeduplicationInput.UnknownDataSource"/> a direct upload is.
+    /// </summary>
+    private string ImportSource => ImportSourceFor(_request.Mode);
+
+    internal static string ImportSourceFor(MigrationMode mode) =>
+        mode == MigrationMode.Api ? DataSources.NightscoutApiImport : DataSources.MongoDbImport;
+
+    /// <summary>
+    /// Gives a document that stores its data source and names none the run's <see cref="ImportSource"/>.
+    /// Device statuses take it as the decomposer's <c>source</c>; profiles and foods keep none, since
+    /// neither stores a record's origin.
+    /// </summary>
+    private void StampImportSource(object document)
+    {
+        switch (document)
+        {
+            case Entry { DataSource: null or "" } entry:
+                entry.DataSource = ImportSource;
+                break;
+            case Treatment { DataSource: null or "" } treatment:
+                treatment.DataSource = ImportSource;
+                break;
+            case Activity { DataSource: null or "" } activity:
+                activity.DataSource = ImportSource;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// A document as Nightscout serves it, read as <typeparamref name="T"/>. A number in a string, a
+    /// <c>null</c> number and a boolean in a string are read as the connectors read them
+    /// (<see cref="JsonDefaults.CaseInsensitive"/>): a <c>null</c> number is zero, or absent for a
+    /// nullable one.
+    /// </summary>
+    private static T? ReadDocument<T>(System.Text.Json.JsonElement document) where T : class =>
+        System.Text.Json.JsonSerializer.Deserialize<T>(document, JsonDefaults.CaseInsensitive);
 
     /// <summary>
     /// What a paged collection has done so far, carried from one <see cref="ImportPass"/> to the next
@@ -2134,7 +2188,7 @@ internal class MigrationJob
             _pulls[collection.Name] = pull = new PagedPull { KnownTotal = Progress(collection.Name).TotalDocuments };
 
         using var scope = CreateTenantScope();
-        var decompose = collection.Decompose(scope.ServiceProvider);
+        var decompose = collection.Decompose(scope.ServiceProvider, ImportSource);
 
         // The count reaches as far as the envelope, so what the window turns away comes off it.
         long Expected() => pull.KnownTotal > 0 ? Math.Max(pull.KnownTotal - pull.OutsideWindow, pull.Seen) : 0;
@@ -2194,7 +2248,7 @@ internal class MigrationJob
                     pull.Migrated += page.Length - (pull.Tally.DocumentsSkipped - before);
                     ObserveDataWatermark(collection.Cursor.Newest(page));
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
                     _logger.LogError(ex, "Failed to decompose {Collection} page", collection.Label);
                     pull.Failed += page.Length;
@@ -2239,18 +2293,30 @@ internal class MigrationJob
         var totalFailed = 0L;
         var tally = new DecompositionTally();
 
-        System.Text.Json.JsonElement[] documents;
-        try
-        {
-            documents = await ReadPageFromSourceAsync<System.Text.Json.JsonElement>(
-                httpClient, "api/v1/profile.json", collectionName, ct);
-        }
-        catch (MigrationSourceException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        var history = await NightscoutProfileHistory.ReadAllAsync(
+            async (path, token) =>
+            {
+                try
+                {
+                    return await ReadPageFromSourceAsync<System.Text.Json.JsonElement>(httpClient, path, collectionName, token);
+                }
+                catch (MigrationSourceException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    return null;
+                }
+            },
+            doc => StringProperty(doc, "_id"),
+            doc => StringProperty(doc, "startDate"),
+            ct);
+
+        if (history is null)
         {
             _logger.LogInformation("Skipping profile migration: the source has no profile endpoint");
             RecordCollectionSkipped(collectionName, NoProfileEndpointMessage);
             return;
         }
+
+        var documents = history.ToArray();
         var (profiles, newlyFailed) = ParseDocuments<Profile>(documents, collectionName, 1, []);
         totalFailed += newlyFailed;
 
@@ -2277,7 +2343,7 @@ internal class MigrationJob
                 UpdateCollectionProgress(collectionName, documents.Length, totalMigrated, totalFailed, false, tally);
                 UpdateOverallProgress();
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 totalFailed++;
             }
@@ -2290,9 +2356,17 @@ internal class MigrationJob
             "Migrated {Count} profiles via API, skipped {Deleted} deleted records", totalMigrated, tally.RecordsSkippedDeleted);
     }
 
+    private static string? StringProperty(System.Text.Json.JsonElement document, string name) =>
+        document.ValueKind == System.Text.Json.JsonValueKind.Object
+        && document.TryGetProperty(name, out var value)
+        && value.ValueKind == System.Text.Json.JsonValueKind.String
+            ? value.GetString()
+            : null;
+
     private async Task MigrateFoodViaApiAsync(
         HttpClient httpClient,
         NocturneDbContext dbContext,
+        IFoodService foodService,
         CancellationToken ct
     )
     {
@@ -2327,44 +2401,22 @@ internal class MigrationJob
 
             var foods = parsed.Where(f => f.Id is not { Length: > 0 } id || servedIds.Add(id)).ToArray();
 
+            List<Food> importing = [];
             foreach (var food in foods)
             {
                 try
                 {
-                    if (!await FoodImportBlockedAsync(dbContext, food.Id, food.Name ?? "", food.Type ?? "food", ct))
-                    {
-                        dbContext.Foods.Add(
-                            new Infrastructure.Data.Entities.FoodEntity
-                            {
-                                Id = Guid.CreateVersion7(),
-                                OriginalId = food.Id,
-                                Type = food.Type ?? "food",
-                                Category = food.Category ?? "",
-                                Subcategory = food.Subcategory ?? "",
-                                Name = food.Name ?? "",
-                                Portion = food.Portion,
-                                Carbs = food.Carbs,
-                                Fat = food.Fat,
-                                Protein = food.Protein,
-                                Energy = food.Energy,
-                                Gi = (Infrastructure.Data.Entities.GlycemicIndex)(food.Gi > 0 ? food.Gi : 2),
-                                Unit = food.Unit ?? "g",
-                                Foods = food.Foods != null ? System.Text.Json.JsonSerializer.Serialize(food.Foods) : null,
-                                HideAfterUse = food.HideAfterUse,
-                                Hidden = food.Hidden,
-                                Position = food.Position,
-                            }
-                        );
-                    }
+                    if (await ImportableAsync(dbContext, food, ct))
+                        importing.Add(food);
                     totalMigrated++;
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
                     totalFailed++;
                 }
             }
 
-            await dbContext.SaveChangesAsync(ct);
+            await foodService.ImportFoodAsync(importing, ct);
             totalSkipped += documents.Length;
 
             UpdateCollectionProgress(collectionName, 0, totalMigrated, totalFailed, false);
@@ -2452,7 +2504,8 @@ internal class MigrationJob
                     await MigrateMongoDecomposedCollectionAsync(database, s_activityCollection, ct);
                     break;
                 case "devicestatus" or "profile" or "food":
-                    await MigrateMongoCollectionAsync(database, collectionName, dbContext, ct);
+                    await MigrateMongoCollectionAsync(
+                        database, collectionName, dbContext, scope.ServiceProvider.GetRequiredService<IFoodService>(), ct);
                     break;
                 default:
                     _logger.LogWarning("MongoDB migration cannot import the {Collection} collection; skipping it", collectionName);
@@ -2507,7 +2560,7 @@ internal class MigrationJob
         var failedIds = new HashSet<string>(StringComparer.Ordinal);
 
         using var scope = CreateTenantScope();
-        var decompose = collection.Decompose(scope.ServiceProvider);
+        var decompose = collection.Decompose(scope.ServiceProvider, ImportSource);
 
         using var cursor = await source.FindAsync(
             FilterDefinition<BsonDocument>.Empty,
@@ -2586,8 +2639,7 @@ internal class MigrationJob
             value.AsBsonDocument.Select(e => KeyValuePair.Create(e.Name, ToJsonNode(e.Value)))),
         BsonType.Array => new System.Text.Json.Nodes.JsonArray([.. value.AsBsonArray.Select(ToJsonNode)]),
         BsonType.ObjectId => value.AsObjectId.ToString(),
-        BsonType.DateTime => value.ToUniversalTime().ToString(
-            "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture),
+        BsonType.DateTime => IsoTimestamp.Format(value.ToUniversalTime()),
         BsonType.String => value.AsString,
         BsonType.Boolean => value.AsBoolean,
         BsonType.Int32 => value.AsInt32,
@@ -2603,6 +2655,7 @@ internal class MigrationJob
         IMongoDatabase database,
         string collectionName,
         NocturneDbContext dbContext,
+        IFoodService foodService,
         CancellationToken ct
     )
     {
@@ -2634,7 +2687,7 @@ internal class MigrationJob
 
                 try
                 {
-                    await TransformAndSaveDocumentAsync(collectionName, doc, dbContext, ct);
+                    await TransformAndSaveDocumentAsync(collectionName, doc, dbContext, foodService, ct);
                     totalMigrated++;
                 }
                 catch (Exception ex)
@@ -2681,6 +2734,7 @@ internal class MigrationJob
         string collectionName,
         BsonDocument doc,
         NocturneDbContext dbContext,
+        IFoodService foodService,
         CancellationToken ct
     )
     {
@@ -2693,7 +2747,7 @@ internal class MigrationJob
                 await TransformProfileAsync(doc, dbContext, ct);
                 break;
             case "food":
-                await TransformFoodAsync(doc, dbContext, ct);
+                await TransformFoodAsync(doc, dbContext, foodService, ct);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(collectionName), collectionName, null);
@@ -2706,24 +2760,13 @@ internal class MigrationJob
         CancellationToken ct
     )
     {
-        // Convert BSON to JSON, then deserialize to DeviceStatus domain model and decompose
-        var jsonWriterSettings = new MongoDB.Bson.IO.JsonWriterSettings
-        {
-            OutputMode = MongoDB.Bson.IO.JsonOutputMode.RelaxedExtendedJson
-        };
-        var json = doc.ToJson(jsonWriterSettings);
-        var status = System.Text.Json.JsonSerializer.Deserialize<DeviceStatus>(json, JsonDefaults.CaseInsensitive);
-
+        var status = ReadDocument<DeviceStatus>(ToNightscoutJson(doc));
         if (status == null)
             return;
 
-        // Set the original ID from MongoDB _id
-        if (doc.Contains("_id"))
-            status.Id = doc["_id"].AsObjectId.ToString();
-
         using var scope = CreateTenantScope();
         await scope.ServiceProvider.GetRequiredService<IDeviceStatusService>()
-            .CreateDeviceStatusesAsync([status], source: null, WriteOrigin.Backfill, ct);
+            .CreateDeviceStatusesAsync([status], ImportSource, WriteOrigin.Backfill, ct);
     }
 
     private async Task TransformProfileAsync(
@@ -2732,47 +2775,17 @@ internal class MigrationJob
         CancellationToken ct
     )
     {
-        var mills =
-            doc.Contains("mills") ? doc["mills"].ToInt64()
-            : doc.Contains("created_at")
-              && UploaderTimestamp.TryParse(doc["created_at"].AsString, out var createdAt)
+        var profile = ReadDocument<Profile>(ToNightscoutJson(doc))!;
+        if (string.IsNullOrEmpty(profile.Id))
+            profile.Id = Guid.CreateVersion7().ToString();
+        profile.DefaultProfile ??= "Default";
+        profile.Store ??= [];
+        if (profile.Mills == 0)
+        {
+            profile.Mills = UploaderTimestamp.TryParse(profile.CreatedAt, out var createdAt)
                 ? createdAt.ToUnixTimeMilliseconds()
-            : _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
-
-        var defaultProfile = doc.Contains("defaultProfile") ? doc["defaultProfile"].AsString : "Default";
-        var originalId = doc.Contains("_id") ? doc["_id"].AsObjectId.ToString() : null;
-
-        // Build a domain Profile and decompose into V4 records
-        var storeJson = doc.Contains("store") ? doc["store"].ToJson() : "{}";
-        var store = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, ProfileData>>(storeJson)
-            ?? new Dictionary<string, ProfileData>();
-
-        LoopProfileSettings? loopSettings = null;
-        if (doc.Contains("loopSettings"))
-        {
-            loopSettings = System.Text.Json.JsonSerializer.Deserialize<LoopProfileSettings>(doc["loopSettings"].ToJson());
+                : _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         }
-
-        var profile = new Profile
-        {
-            Id = originalId ?? Guid.CreateVersion7().ToString(),
-            DefaultProfile = defaultProfile,
-            StartDate = doc.GetValue("startDate", BsonNull.Value) switch
-            {
-                { IsString: true } value => value.AsString,
-                { IsValidDateTime: true } value => value.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
-                _ => null,
-            },
-            Mills = mills,
-            CreatedAt = doc.Contains("created_at") ? doc["created_at"].AsString : null,
-            Units = doc.Contains("units") ? doc["units"].AsString : "mg/dl",
-            Store = store,
-            EnteredBy = doc.Contains("enteredBy") ? doc["enteredBy"].AsString : null,
-            LoopSettings = loopSettings,
-            IsAPNSProduction = doc.Contains("isAPNSProduction") && doc["isAPNSProduction"].IsBoolean
-                ? doc["isAPNSProduction"].AsBoolean
-                : null,
-        };
 
         using var scope = CreateTenantScope();
         var decomposer = scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.V4.IProfileDecomposer>();
@@ -2782,50 +2795,48 @@ internal class MigrationJob
     private async Task TransformFoodAsync(
         BsonDocument doc,
         NocturneDbContext dbContext,
+        IFoodService foodService,
         CancellationToken ct
     )
     {
-        var name = doc.Contains("name") ? doc["name"].AsString : "";
-        var type = doc.Contains("type") ? doc["type"].AsString : "food";
-
-        var originalId = doc.Contains("_id") ? doc["_id"].AsObjectId.ToString() : null;
-        if (await FoodImportBlockedAsync(dbContext, originalId, name, type, ct))
+        var food = ReadDocument<Food>(ToNightscoutJson(doc))!;
+        if (!await ImportableAsync(dbContext, food, ct))
             return;
 
-        var entity = new Infrastructure.Data.Entities.FoodEntity
-        {
-            Id = Guid.CreateVersion7(),
-            OriginalId = originalId,
-            Type = type,
-            Category = doc.Contains("category") ? doc["category"].AsString : "",
-            Subcategory = doc.Contains("subcategory") ? doc["subcategory"].AsString : "",
-            Name = name,
-            Portion = doc.Contains("portion") ? doc["portion"].ToDouble() : 0,
-            Carbs = doc.Contains("carbs") ? doc["carbs"].ToDouble() : 0,
-            Fat = doc.Contains("fat") ? doc["fat"].ToDouble() : 0,
-            Protein = doc.Contains("protein") ? doc["protein"].ToDouble() : 0,
-            Energy = doc.Contains("energy") ? doc["energy"].ToDouble() : 0,
-            Gi = doc.Contains("gi") ? (Infrastructure.Data.Entities.GlycemicIndex)doc["gi"].ToInt32() : Infrastructure.Data.Entities.GlycemicIndex.Medium,
-            Unit = doc.Contains("unit") ? doc["unit"].AsString : "g",
-            Foods = doc.Contains("foods") ? doc["foods"].ToJson() : null,
-            HideAfterUse = doc.Contains("hideAfterUse") && doc["hideAfterUse"].AsBoolean,
-            Hidden = doc.Contains("hidden") && doc["hidden"].AsBoolean,
-            Position = doc.Contains("position") ? doc["position"].ToInt32() : 99999,
-        };
+        await foodService.ImportFoodAsync([food], ct);
+    }
 
-        dbContext.Foods.Add(entity);
+    /// <summary>
+    /// Gives <paramref name="food"/> the defaults a v1 upload gets for the fields it leaves out, and
+    /// answers whether the migration writes it: not when <see cref="FoodImportBlockedAsync"/> finds it held.
+    /// </summary>
+    private static async Task<bool> ImportableAsync(NocturneDbContext dbContext, Food food, CancellationToken ct)
+    {
+        food.Type ??= "food";
+        food.Category ??= "";
+        food.Subcategory ??= "";
+        food.Name ??= "";
+        food.ApplyUnitAndGiDefaults();
+        return !await FoodImportBlockedAsync(dbContext, food.Id, food.Name, food.Type, ct);
     }
 
     /// <summary>
     /// Whether a migrated food is already held: live, or deleted by the user, whose delete a
     /// re-import must not undo (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>).
+    /// A food is held under its id as the food write path stores it (<see cref="RecordIdKey.Matching{T}"/>),
+    /// or under its name and type.
     /// </summary>
-    internal static Task<bool> FoodImportBlockedAsync(
-        NocturneDbContext dbContext, string? originalId, string name, string type, CancellationToken ct) =>
-        dbContext.Foods.IncludingDeleted()
-            .Where(f => (originalId != null && f.OriginalId == originalId) || (f.Name == name && f.Type == type))
-            .WhereBlocksRecreation()
-            .AnyAsync(ct);
+    internal static async Task<bool> FoodImportBlockedAsync(
+        NocturneDbContext dbContext, string? originalId, string name, string type, CancellationToken ct)
+    {
+        var held = dbContext.Foods.IncludingDeleted().WhereBlocksRecreation();
+        return (originalId is not null && await held.AnyAsync(RecordIdKey.Matching<FoodEntity>(originalId), ct))
+            || (!string.IsNullOrEmpty(originalId)
+                && ((await dbContext.HeldKeysAsync<FoodEntity>(RecreationBlockKind.OriginalId, [originalId], ct)).Count > 0
+                    || (await dbContext.HeldKeysAsync<FoodEntity>(
+                        RecreationBlockKind.Id, [RecordIdKey.ParseIdToGuid(originalId).ToString()], ct)).Count > 0))
+            || await held.AnyAsync(f => f.Name == name && f.Type == type, ct);
+    }
 
     /// <summary>
     /// Nightscout expects the api-secret header to be the SHA1 hash of the
@@ -2880,7 +2891,7 @@ internal class MigrationJob
             content = await ReadFromSourceAsync(
                 httpClient, "api/v2/authorization/subjects", collectionName, ct);
         }
-        catch (MigrationSourceException ex) when (ex.Cause is not MigrationFailureCause.Unreachable)
+        catch (MigrationSourceException ex) when (ex.Cause is not (MigrationFailureCause.Unreachable or MigrationFailureCause.NotSent))
         {
             if (ex.Cause is MigrationFailureCause.ApiSecretRejected)
             {
@@ -2899,7 +2910,7 @@ internal class MigrationJob
 
         var subjects = System.Text.Json.JsonSerializer.Deserialize<NightscoutSubject[]>(
             content,
-            s_caseInsensitiveJson) ?? [];
+            JsonDefaults.CaseInsensitive) ?? [];
 
         UpdateCollectionProgress(collectionName, subjects.Length, 0, 0, false);
         UpdateOverallProgress();
@@ -3064,7 +3075,7 @@ internal class MigrationJob
                 httpClient, "api/v2/authorization/roles", "roles", ct);
             var roles = System.Text.Json.JsonSerializer.Deserialize<NightscoutRole[]>(
                 content,
-                s_caseInsensitiveJson) ?? [];
+                JsonDefaults.CaseInsensitive) ?? [];
 
             foreach (var role in roles)
             {

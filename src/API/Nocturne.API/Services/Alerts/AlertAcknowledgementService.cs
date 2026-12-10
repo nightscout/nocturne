@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -18,7 +20,10 @@ namespace Nocturne.API.Services.Alerts;
 /// (<see cref="AcknowledgeAllAsync"/>) or one excursion at a time
 /// (<see cref="AcknowledgeExcursionAsync"/>), which decides between acknowledging for everyone
 /// and muting for the caller. Acknowledgement halts escalation but does not close the
-/// excursion; hysteresis still runs.
+/// excursion; hysteresis still runs. The engine decides each acknowledgement
+/// (<see cref="ExcursionLifecycle"/>); a mute and the instances' status stay with the host. A committed
+/// acknowledgement is announced (<see cref="IRecordChangePublisher"/>) as <see cref="AlertExcursion"/>,
+/// naming no record; a mute is not, since no alert fact reads it.
 /// </summary>
 /// <seealso cref="IAlertAcknowledgementService"/>
 /// <seealso cref="ISignalRBroadcastService"/>
@@ -27,8 +32,10 @@ internal sealed class AlertAcknowledgementService(
     ISignalRBroadcastService broadcastService,
     ITenantMemberService memberService,
     IEngineAlarmRelay alarmRelay,
+    ExcursionLifecycle lifecycle,
     ILogger<AlertAcknowledgementService> logger,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IRecordChangePublisher? changes = null)
     : IAlertAcknowledgementService
 {
     /// <summary>
@@ -45,11 +52,37 @@ internal sealed class AlertAcknowledgementService(
     /// test fires carry a short future <c>EndedAt</c> so they surface in the active-intents
     /// snapshot; see <see cref="AlertDeliveryService.TestFireAsync"/>), applies the
     /// per-excursion mutation via <see cref="ApplyAcknowledgement"/>, saves once,
-    /// and broadcasts one <c>alert_acknowledged</c> event, naming every excursion it acknowledged,
-    /// through <see cref="ISignalRBroadcastService.BroadcastAlertAcknowledgedAsync"/>. Broadcast
-    /// failures are swallowed and logged so the acknowledgement is not rolled back.
+    /// leaves an excursion already acknowledged with its first acknowledgement,
+    /// and broadcasts one <c>alert_acknowledged</c> event naming only the excursions it newly
+    /// acknowledged, whose stored acknowledgement is then this caller's at this instant, through
+    /// <see cref="ISignalRBroadcastService.BroadcastAlertAcknowledgedAsync"/>; none when every one
+    /// already was. Broadcast failures are swallowed and logged so the acknowledgement is not rolled back.
     /// </remarks>
     public async Task AcknowledgeAllAsync(Guid tenantId, string acknowledgedBy, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await AcknowledgeAllOnceAsync(tenantId, acknowledgedBy, ct);
+                return;
+            }
+            catch (DbUpdateException ex) when (ex.IsUniqueViolation() && attempt < MaxAcknowledgeAllAttempts)
+            {
+                // Another acknowledgement of one of the excursions won; the next attempt leaves it be.
+                logger.LogDebug(ex, "Acknowledge-all for tenant {TenantId} lost a race; retrying", tenantId);
+            }
+        }
+    }
+
+    /// <summary>
+    /// How many times <see cref="AcknowledgeAllAsync"/> starts again after losing an excursion to a
+    /// concurrent acknowledgement. Each loss acknowledges at least one excursion for good, so a
+    /// retry only fails again when yet another acknowledgement lands in its few milliseconds.
+    /// </summary>
+    private const int MaxAcknowledgeAllAttempts = 3;
+
+    private async Task AcknowledgeAllOnceAsync(Guid tenantId, string acknowledgedBy, CancellationToken ct)
     {
         await using var db = await CreateContextForAsync(tenantId, ct);
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -78,21 +111,28 @@ internal sealed class AlertAcknowledgementService(
             .GroupBy(i => i.AlertExcursionId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
+        var actor = AlertExcursionEventLog.ActorOf(db.AuditContext);
+        var newlyAcknowledged = new List<Guid>();
         foreach (var excursion in excursions)
         {
             instancesByExcursion.TryGetValue(excursion.Id, out var excursionInstances);
-            ApplyAcknowledgement(excursion, excursionInstances, acknowledgedBy, now);
+            if (ApplyAcknowledgement(db, excursion, excursionInstances, acknowledgedBy, actor, now))
+                newlyAcknowledged.Add(excursion.Id);
         }
 
         await db.SaveChangesAsync(ct);
 
-        await broadcastService.BroadcastAlertAcknowledgedAsync(new AlertAcknowledgedEvent
+        if (newlyAcknowledged.Count > 0)
         {
-            TenantId = tenantId,
-            ExcursionIds = excursions.Select(e => e.Id).ToList(),
-            AcknowledgedBy = acknowledgedBy,
-            AcknowledgedAt = now,
-        });
+            await changes.PublishWrittenAsync([typeof(AlertExcursion)]);
+            await broadcastService.BroadcastAlertAcknowledgedAsync(new AlertAcknowledgedEvent
+            {
+                TenantId = tenantId,
+                ExcursionIds = newlyAcknowledged,
+                AcknowledgedBy = acknowledgedBy,
+                AcknowledgedAt = now,
+            });
+        }
 
         await alarmRelay.ClearIfQuietAsync(excursionIds, ct);
 
@@ -145,9 +185,23 @@ internal sealed class AlertAcknowledgementService(
             .Where(i => i.AlertExcursionId == excursionId && i.ResolvedAt == null)
             .ToListAsync(ct);
 
-        ApplyAcknowledgement(excursion, instances, acknowledgedBy, now);
+        var actor = ReferenceEquals(caller, AlertAcknowledgementAuthority.System)
+            ? AlertActor.System(acknowledgedBy)
+            : caller.Actor ?? AlertExcursionEventLog.ActorOf(db.AuditContext, caller.SubjectId);
+        ApplyAcknowledgement(db, excursion, instances, acknowledgedBy, actor, now);
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            // A concurrent acknowledgement won; its columns and its event stand.
+            logger.LogDebug(ex, "Excursion {ExcursionId} was acknowledged by a concurrent request", excursionId);
+            return AlertAcknowledgementOutcome.Acknowledged;
+        }
+
+        await changes.PublishWrittenAsync([typeof(AlertExcursion)]);
 
         await alarmRelay.ClearIfQuietAsync([excursionId], ct);
 
@@ -190,9 +244,7 @@ internal sealed class AlertAcknowledgementService(
         if (membership is null)
             return false;
 
-        var membershipScopes = MemberScopeResolver.Resolve(
-            membership.EffectivePermissions, AuthType.SessionCookie, new HashSet<string>());
-        return Scope.Satisfies(membershipScopes, Scope.AlertsReadWrite);
+        return Scope.Satisfies(MemberScopeResolver.ResolveForMember(membership.EffectivePermissions), Scope.AlertsReadWrite);
     }
 
     private async Task MuteAsync(
@@ -211,6 +263,9 @@ internal sealed class AlertAcknowledgementService(
                 AlertExcursionId = excursion.Id,
                 CreatedAt = now,
             });
+            AlertExcursionEventLog.Add(
+                db, excursion.TenantId, excursion.Id, AlertExcursionEventKind.Muted,
+                AlertExcursionEventLog.ActorOf(db.AuditContext, subjectId), now);
             try
             {
                 await db.SaveChangesAsync(ct);
@@ -235,20 +290,34 @@ internal sealed class AlertAcknowledgementService(
             "Subject {SubjectId} muted excursion {ExcursionId} for themselves", subjectId, excursion.Id);
     }
 
-    private static void ApplyAcknowledgement(
+    /// <summary>
+    /// Acknowledges <paramref name="excursion"/>, which the caller loaded as not ended, through the
+    /// engine, and marks its unresolved instances acknowledged. An acknowledgement the engine makes
+    /// goes on the alarm's timeline as <paramref name="actor"/>'s, in the same save, whose
+    /// one-acknowledgement-per-excursion index refuses the save of a request that lost a race.
+    /// </summary>
+    private bool ApplyAcknowledgement(
+        NocturneDbContext db,
         AlertExcursionEntity excursion,
         List<AlertInstanceEntity>? instances,
         string acknowledgedBy,
+        AlertActor actor,
         DateTime now)
     {
-        excursion.AcknowledgedAt = now;
-        excursion.AcknowledgedBy = acknowledgedBy;
+        var tracker = ExcursionLifecycle.Tracker(
+            open: true, excursion.HysteresisStartedAt, excursion.AcknowledgedAt,
+            snoozedUntil: null, snoozeCount: 0, now);
+        var response = lifecycle.Act(
+            tracker, new RustLifecycleAction { Type = RustLifecycleActionType.Acknowledge }, now);
+        ExcursionLifecycle.Store(response, excursion, acknowledgedBy);
 
-        if (instances is null) return;
-
-        foreach (var instance in instances)
-        {
+        foreach (var instance in instances ?? [])
             instance.Status = "acknowledged";
-        }
+
+        var acknowledged = response.Transition!.Type == RustLifecycleOutcome.Acknowledged;
+        if (acknowledged)
+            AlertExcursionEventLog.Add(
+                db, excursion.TenantId, excursion.Id, AlertExcursionEventKind.Acknowledged, actor, now);
+        return acknowledged;
     }
 }

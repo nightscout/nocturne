@@ -1,5 +1,5 @@
 import { isInternalOnlyApiPath } from "#lib/server/internal-only-api-paths.js";
-import { isCrossSiteFormRequest, isProxiedApiPath } from "#lib/server/csrf.js";
+import { isCrossSiteFormRequest, isProxiedApiPath, isWebAppApiPath } from "#lib/server/csrf.js";
 import { randomUUID } from "#lib/utils/index.js";
 import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
 import { applySecurityHeaders, parseFrameAncestors } from "#lib/server/security-headers.js";
@@ -10,6 +10,7 @@ import {
   getApiBaseUrl,
   createServerApiClient,
 } from "#lib/server/api-client-factory.js";
+import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
 import { isApiOutage } from "#lib/server/api-outage.js";
 import { forgetSession, getCachedSession, sessionCacheKey } from "#lib/server/session-cache.js";
 import { authenticateGuestSession } from "#lib/server/guest-session-auth.js";
@@ -26,6 +27,10 @@ import {
   getOriginalHost,
   isShareHost
 } from "#lib/server/request-host.js";
+import { isWrappedHost } from "#lib/wrapped-host.js";
+import { WRAPPED_HOST_ATTRIBUTE } from "#lib/wrapped-host-document.js";
+import { wrappedHostAllows } from "#lib/server/wrapped-host-gate.js";
+import { redactCapabilityUrl } from "#lib/server/telemetry-redaction.js";
 
 import {
   STATIC_ASSET_PREFIXES,
@@ -38,13 +43,13 @@ import {
   withFreshBitsIdCounter,
 } from "#lib/server/bits-id.js";
 import { runWithLocale, loadLocales } from 'wuchale/load-utils/server';
-import * as main from '../../../locales/main.loader.server.svelte.js'
-import * as js from '../../../locales/js.loader.server.js'
-import { locales } from '../../../locales/data.js'
-import supportedLocales from '../../../supportedLocales.json';
+import * as main from "@nocturne/translations/main.loader.server.svelte.js";
+import * as js from "@nocturne/translations/js.loader.server.js";
+import { locales } from "@nocturne/translations/data.js";
+import supportedLocales from "@nocturne/locales";
 import { renderRootClasses } from "#lib/server/root-class-html.js";
 import { dropModulepreloads } from "#lib/server/link-header.js";
-import { LANGUAGE_COOKIE_NAME } from "#lib/stores/appearance-store.svelte.js";
+import { LANGUAGE_COOKIE_NAME, resolveLanguage } from "#lib/stores/appearance-store.svelte.js";
 
 // Await so no request can render before catalogs are registered: a lookup
 // against an unloaded runtime silently renders every message as ''.
@@ -79,8 +84,9 @@ const authHandle: Handle = async ({ event, resolve }) => {
   // scoped to ".{base-domain}", so the browser now presents them here too — leave them
   // unread. The API applies the same rule (AuthenticationMiddleware returns an unauthenticated
   // context whenever ShareAccess is set), so this keeps SSR agreeing with it rather than
-  // rendering a signed-in shell over an anonymous API.
-  if (event.locals.isShareHost) {
+  // rendering a signed-in shell over an anonymous API. The wrapped host holds one published
+  // snapshot and no tenant, so the same holds there.
+  if (event.locals.isAnonymousHost) {
     return resolve(event);
   }
 
@@ -162,6 +168,8 @@ const authHandle: Handle = async ({ event, resolve }) => {
         event.locals.effectivePermissions = grant.scopes ?? [];
         event.locals.limitTo24Hours = grant.limitTo24Hours ?? false;
         event.locals.refusedAsDemoSubject = grant.refusedAsDemoSubject ?? false;
+        event.locals.refusedStaffWritesAsDemoSubject = grant.refusedStaffWritesAsDemoSubject ?? false;
+        event.locals.demoPersona = grant.demoPersona ?? null;
       }
     }
   } catch (error) {
@@ -212,7 +220,7 @@ function cacheReadyStatus(host: string | null, body: App.TenantStatus): void {
  * cannot follow HTML redirects and will treat any non-2xx as a hard failure.
  */
 function skipsStatusProbe(pathname: string): boolean {
-  return STATIC_ASSET_PREFIXES.some((p) => pathname.startsWith(p)) || pathname.startsWith(SHARE_UNAVAILABLE_PATH) || pathname.startsWith(TENANT_INACTIVE_PATH) || pathname.startsWith("/setup") || pathname.startsWith("/auth") || pathname.startsWith("/api/v4/webhooks") || pathname.startsWith("/api/v4/bot") || pathname.startsWith("/api/otel");
+  return STATIC_ASSET_PREFIXES.some((p) => pathname.startsWith(p)) || pathname.startsWith(SHARE_UNAVAILABLE_PATH) || pathname.startsWith(TENANT_INACTIVE_PATH) || pathname.startsWith("/setup") || pathname.startsWith("/auth") || isWebAppApiPath(pathname);
 }
 
 /**
@@ -223,7 +231,8 @@ function skipsStatusProbe(pathname: string): boolean {
  */
 const statusProbeHandle: Handle = async ({ event, resolve }) => {
   const apiBaseUrl = getApiBaseUrl();
-  if (!apiBaseUrl || skipsStatusProbe(event.url.pathname)) {
+  // The wrapped host has no tenant whose setup or recovery state could redirect it.
+  if (!apiBaseUrl || event.locals.isWrappedHost || skipsStatusProbe(event.url.pathname)) {
     return resolve(event);
   }
 
@@ -338,6 +347,7 @@ const proxyHandle: Handle = async ({ event, resolve }) => {
       effectiveHost: getEffectiveHost(event.request, event.cookies),
       proto: getOriginalProto(event.request),
       isShareHost: event.locals.isShareHost,
+      isWrappedHost: event.locals.isWrappedHost,
       cookies: event.cookies,
     });
 
@@ -369,10 +379,10 @@ const apiClientHandle: Handle = async ({ event, resolve }) => {
     );
   }
 
-  // Get auth tokens from cookies to forward to the backend. None are read on a share host (see
-  // authHandle), which also keeps a token rotation from being triggered by a page that is meant
-  // to be credential-free.
-  const onShareHost = event.locals.isShareHost;
+  // Get auth tokens from cookies to forward to the backend. None are read on a share or wrapped
+  // host (see authHandle), which also keeps a token rotation from being triggered by a page that
+  // is meant to be credential-free.
+  const onShareHost = event.locals.isAnonymousHost;
   const minted = event.locals.mintedSession;
   const accessToken = onShareHost
     ? undefined
@@ -425,9 +435,12 @@ const apiClientHandle: Handle = async ({ event, resolve }) => {
 /** Runs once at server start, before the first request. Nothing here may delay that request. */
 export const init: ServerInit = () => {
   if (building) return;
-  import("#lib/server/bot/thread-history.js")
-    .then((history) => history.purgeKeptThreadHistory())
-    .catch((err: unknown) => console.warn("[bot] could not load the bot to delete its kept thread history:", err));
+  import("#lib/server/bot/index.js")
+    .then((bot) => bot.startBot())
+    .catch((err: unknown) => console.warn("[bot] could not load the bot to start it:", err));
+  import("#lib/server/bot/state-upkeep.js")
+    .then((upkeep) => upkeep.startBotStateUpkeep())
+    .catch((err: unknown) => console.warn("[bot] could not load the bot to keep its state tidy:", err));
 };
 
 export const handleError: HandleServerError = async ({ kind, error, event }) => {
@@ -512,6 +525,9 @@ function parseAcceptLanguage(header: string | null, supported: Set<string>): str
  * 6. Ultimate fallback: 'en'
  */
 function resolveLocale(event: Parameters<Handle>[0]["event"]): string {
+  // The wrapped host's page is cached publicly by URL alone, so nothing a viewer sends may change it.
+  if (event.locals.isWrappedHost) return resolveLanguage(PUBLIC_DEFAULT_LANGUAGE);
+
   const supported = new Set(supportedLocales);
 
   // 1. Query param override
@@ -568,14 +584,27 @@ const resetBitsId: Handle = ({ event, resolve }) =>
  * client each have to stay credential-free there (see authHandle), and three separate readings
  * of the same host are three chances to drift.
  *
- * It also drains the raw Set-Cookie sink on the way out; see propagateAuthCookies.
+ * It also drains the raw Set-Cookie sink on the way out; see
+ * propagateAuthCookies. The wrapped host sets no cookie at all, so there every
+ * cookie is dropped instead. And it takes the credential of a capability link
+ * out of SvelteKit's root trace span (see telemetry-redaction).
  */
 const requestContextHandle: Handle = async ({ event, resolve }) => {
-  event.locals.isShareHost = isShareHost(getOriginalHost(event.request));
+  const host = getOriginalHost(event.request);
+  event.locals.isShareHost = isShareHost(host);
+  event.locals.isWrappedHost = isWrappedHost(host, process.env.BASE_DOMAIN);
+  event.locals.isAnonymousHost = event.locals.isShareHost || event.locals.isWrappedHost;
   event.locals.rawSetCookies = [];
+  event.locals.signInAddress = () => signInAddressForRequest(event);
+  const tracedUrl = redactCapabilityUrl(event.url.href);
+  if (tracedUrl !== undefined) event.tracing?.root?.setAttribute("http.url", tracedUrl);
 
   const response = await resolve(event);
 
+  if (event.locals.isWrappedHost) {
+    response.headers.delete("set-cookie");
+    return response;
+  }
   for (const header of event.locals.rawSetCookies) {
     response.headers.append("set-cookie", header);
   }
@@ -588,16 +617,32 @@ const securityHeadersHandle: Handle = async ({ event, resolve }) => {
   const response = await resolve(event);
   applySecurityHeaders(response.headers, {
     isShareHost: event.locals.isShareHost,
+    isWrappedHost: event.locals.isWrappedHost,
     pathname: event.url.pathname,
     frameAncestors: parseFrameAncestors(ALLOWED_FRAME_ANCESTORS),
   });
   return response;
 };
 
+const NO_COOKIES = { get: () => undefined };
+
+/** Marks the document as the wrapped host's for code that runs before any layout data (isWrappedHostDocument). */
+function markWrappedHostDocument(html: string): string {
+  return html.replace("<html ", `<html ${WRAPPED_HOST_ATTRIBUTE} `);
+}
+
 // The head keeps its modulepreload tags; only the header is trimmed, so Early Hints carry CSS and fonts.
 const rootClassHandle: Handle = async ({ event, resolve }) => {
+  // The wrapped host renders the default look for every viewer; see resolveLocale.
+  const cookies = event.locals.isWrappedHost ? NO_COOKIES : event.cookies;
+  let marked = !event.locals.isWrappedHost;
   const response = await resolve(event, {
-    transformPageChunk: ({ html }) => renderRootClasses(html, event.cookies, event.locals),
+    transformPageChunk: ({ html }) => {
+      const rendered = renderRootClasses(html, cookies, event.locals);
+      if (marked || !rendered.includes("<html ")) return rendered;
+      marked = true;
+      return markWrappedHostDocument(rendered);
+    },
   });
   const link = response.headers.get("link");
   if (link === null) return response;
@@ -620,6 +665,18 @@ const healthHandle: Handle = async ({ event, resolve }) => {
   return resolve(event);
 };
 
+/** Keeps the wrapped host to its own routes, and its routes to it (see wrappedHostAllows). */
+const wrappedHostHandle: Handle = async ({ event, resolve }) => {
+  const allowed = wrappedHostAllows({
+    isWrappedHost: event.locals.isWrappedHost,
+    requestPathname: new URL(event.request.url).pathname,
+    routeId: event.route.id,
+    isRemoteRequest: event.isRemoteRequest,
+    method: event.request.method,
+  });
+  return allowed ? resolve(event) : new Response(null, { status: 404 });
+};
+
 // SvelteKit skips its own check in dev too.
 const csrfHandle: Handle = async ({ event, resolve }) => {
   if (!dev && isCrossSiteFormRequest(event.request)) {
@@ -638,4 +695,4 @@ const csrfHandle: Handle = async ({ event, resolve }) => {
 // none of the locals they set and the API authenticates it and answers its setup/recovery state
 // itself, so running them first cost every browser /api call three serial API round-trips, and let
 // a session refresh in authHandle rotate the refresh token the proxy then forwarded stale.
-export const handle: Handle = sequence(healthHandle, requestContextHandle, securityHeadersHandle, csrfHandle, proxyHandle, resetBitsId, rootClassHandle, statusProbeHandle, authHandle, readinessHandle, apiClientHandle, locale);
+export const handle: Handle = sequence(healthHandle, requestContextHandle, securityHeadersHandle, wrappedHostHandle, csrfHandle, proxyHandle, resetBitsId, rootClassHandle, statusProbeHandle, authHandle, readinessHandle, apiClientHandle, locale);

@@ -26,7 +26,7 @@ import { browser } from "$app/env";
 import { getContext, setContext } from "svelte";
 import { PersistedState } from "runed";
 import { setMode, mode, userPrefersMode } from "mode-watcher";
-import supportedLocales from "../../../../../supportedLocales.json";
+import supportedLocales from "@nocturne/locales";
 import {
   LegacyConsumableKind,
   WidgetId,
@@ -38,6 +38,7 @@ import { parseRailPreference } from "../components/status-pills/rail";
 import { weekStartName } from "../components/calendar/calendar-date";
 import { resolveCookieDomain } from "../utils/tenant-host";
 import { isRecord } from "../utils/type-guards";
+import { isWrappedHostDocument } from "../wrapped-host-document";
 import { ENERGY_UNITS, type EnergyUnit } from "@nocturne/ui/energy";
 
 // ==========================================
@@ -191,8 +192,7 @@ export function registerPreferenceCookieDomain(
   if (domain === preferenceCookieDomain) return;
   preferenceCookieDomain = domain;
 
-  const prefs = readDevicePreferences();
-  if (prefs) writePrefsCookie(prefs);
+  if (readDevicePreferences()) rewritePrefsCookie(false);
   syncLanguageCookie(preferredLanguage.current);
 }
 
@@ -563,28 +563,25 @@ export const hiddenLegacyFallbacks = new SyncedPref<LegacyConsumableKind[]>(
 // Color Theme Management (Nocturne/Trio)
 // ==========================================
 
-/** All theme CSS classes that can be applied to the document root */
-const THEME_CLASSES = ["trio-theme", "aaps-theme", "classic-theme", "nightscout-theme"] as const;
+/** The class each colour theme puts on the document root; the default theme puts none. */
+export const THEME_ROOT_CLASS: Record<ColorTheme, string | null> = {
+  nocturne: null,
+  trio: "trio-theme",
+  aaps: "aaps-theme",
+  classic: "classic-theme",
+  nightscout: "nightscout-theme",
+};
 
 /**
- * Apply color theme class to document
+ * Apply color theme class to document. A class already right is left alone, so hydrating over
+ * server-rendered markup changes nothing.
  */
 function applyColorTheme(theme: ColorTheme): void {
   if (!browser) return;
 
   const root = document.documentElement;
-  root.classList.remove(...THEME_CLASSES);
-
-  if (theme === "trio") root.classList.add("trio-theme");
-  else if (theme === "aaps") root.classList.add("aaps-theme");
-  else if (theme === "classic") root.classList.add("classic-theme");
-  else if (theme === "nightscout") root.classList.add("nightscout-theme");
-
-  // Classic theme uses minimal border radius (2015 utilitarian aesthetic)
-  if (theme === "classic") {
-    root.style.setProperty("--radius", "0.25rem");
-  } else {
-    root.style.removeProperty("--radius");
+  for (const [name, className] of Object.entries(THEME_ROOT_CLASS)) {
+    if (className) root.classList.toggle(className, name === theme);
   }
 }
 
@@ -620,21 +617,10 @@ export function getColorTheme(): ColorTheme {
   return colorTheme.current;
 }
 
-/**
- * Initialize color theme on app load
- */
-export function initColorTheme(): void {
-  if (!browser) return;
+/** Put the current theme's and range palette's classes on the document root. */
+function applyRootClasses(): void {
   applyColorTheme(colorTheme.current);
   applyGlucoseRangePalette(glucoseRangePalette.current);
-}
-
-// Apply theme on module load in browser
-if (browser) {
-  // Use setTimeout to ensure DOM is ready
-  setTimeout(() => {
-    applyColorTheme(colorTheme.current);
-  }, 0);
 }
 
 // ==========================================
@@ -647,7 +633,7 @@ if (browser) {
  */
 export function setColorScheme(value: ColorScheme): void {
   setMode(value);
-  mirrorColorScheme();
+  rewritePrefsCookie(false);
 }
 
 /**
@@ -943,10 +929,7 @@ export function applyPreferences(
 
   hydratePreferences(prefs);
 
-  if (browser) {
-    applyColorTheme(colorTheme.current);
-    applyGlucoseRangePalette(glucoseRangePalette.current);
-  }
+  applyRootClasses();
   if (options.refreshCookie) writePrefsCookie(collectPreferences());
 }
 
@@ -962,8 +945,7 @@ export function applyTenantPresentation(prefs: UserDisplayPreferences | null | u
   // the tenant's values.
   if (prefs) hydrateResolvedEnergyUnit(prefs);
   for (const pref of syncedRegistry.values()) pref.fallBackTo(prefs ?? {});
-  applyColorTheme(colorTheme.current);
-  applyGlucoseRangePalette(glucoseRangePalette.current);
+  applyRootClasses();
 }
 
 /**
@@ -1032,8 +1014,7 @@ export function presentOwnerPreferences(prefs: UserDisplayPreferences | null | u
 
   if (prefs) hydrateResolvedEnergyUnit(prefs);
   for (const pref of syncedRegistry.values()) pref.presentFrom(prefs ?? {});
-  applyColorTheme(colorTheme.current);
-  applyGlucoseRangePalette(glucoseRangePalette.current);
+  applyRootClasses();
 }
 
 /** True if any synced preference has a stored value on this device (legacy localStorage / prior sync). */
@@ -1069,14 +1050,17 @@ export function preferenceCookieWrites(
   return [`${name}=;path=/;max-age=0;SameSite=Lax`, `${write};domain=${domain}`];
 }
 
-/** The one writer for every preference cookie; each caller names the cookie's scope. */
+/**
+ * The one writer for every preference cookie; each caller names the cookie's scope. It writes none
+ * on the wrapped host, which sets no cookie.
+ */
 function writePreferenceCookie(
   name: string,
   value: string,
   maxAge: number,
   domain: string | null
 ): void {
-  if (!browser) return;
+  if (!browser || isWrappedHostDocument()) return;
   for (const assignment of preferenceCookieWrites(name, value, maxAge, domain)) {
     document.cookie = assignment;
   }
@@ -1090,14 +1074,47 @@ function writePreferenceCookie(
 const COLOR_SCHEME_COOKIE_KEY = "colorScheme";
 
 /**
+ * The fields of the current `nocturne-prefs` cookie the store has no preference for, at the top
+ * level and inside `prediction` and `chart`: written by a newer build, and not the store's to drop.
+ * The store's own shape is what {@link collectPreferences} returns, so a field added there is
+ * known without a second list.
+ */
+function unknownCookieFields(): { top: Record<string, unknown>; prediction: object; chart: object } {
+  const cookie = parsePrefsCookie(readCookie(PREFS_COOKIE_NAME));
+  const shape = collectPreferences();
+  const unknownIn = (source: object | null | undefined, known: object, skip?: string): Record<string, unknown> => {
+    const fields: Record<string, unknown> = {};
+    if (!isRecord(source)) return fields;
+    for (const key of Object.keys(source)) {
+      if (!(key in known) && key !== skip) fields[key] = Reflect.get(source, key);
+    }
+    return fields;
+  };
+  return {
+    top: unknownIn(cookie, shape, COLOR_SCHEME_COOKIE_KEY),
+    prediction: unknownIn(cookie?.prediction, shape.prediction ?? {}),
+    chart: unknownIn(cookie?.chart, shape.chart ?? {}),
+  };
+}
+
+/**
  * Mirror a preference set into this device's cookies: units into the host-only
- * {@link UNITS_COOKIE_NAME}, everything else into `nocturne-prefs` on the base domain.
+ * {@link UNITS_COOKIE_NAME}, everything else into `nocturne-prefs` on the base domain. A known
+ * field takes the payload's value, absent when the payload has none; a field the cookie holds that
+ * the store has no preference for, nested ones included, is carried over.
  */
 function writePrefsCookie(prefs: UserDisplayPreferences): void {
   const { glucoseUnits: units, ...shared } = prefs;
+  const carried = unknownCookieFields();
+  const written: Record<string, unknown> = { ...carried.top, ...shared };
+  for (const key of ["prediction", "chart"] as const) {
+    const nested = { ...carried[key], ...definedFields(shared[key]) };
+    if (Object.keys(nested).length > 0) written[key] = nested;
+  }
+  written[COLOR_SCHEME_COOKIE_KEY] = getColorScheme();
   writePreferenceCookie(
     PREFS_COOKIE_NAME,
-    encodeURIComponent(JSON.stringify({ ...shared, [COLOR_SCHEME_COOKIE_KEY]: getColorScheme() })),
+    encodeURIComponent(JSON.stringify(written)),
     PREFS_COOKIE_MAX_AGE,
     preferenceCookieDomain
   );
@@ -1155,8 +1172,49 @@ export function parseColorSchemeCookie(value: string | null | undefined): ColorS
   return COLOR_SCHEMES.find((scheme) => scheme === raw) ?? null;
 }
 
-function mirrorColorScheme(): void {
-  writePrefsCookie(readDevicePreferences() ?? {});
+function definedFields(value: object | null | undefined): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  if (!value) return fields;
+  for (const key of Object.keys(value)) {
+    const field: unknown = Reflect.get(value, key);
+    if (field !== undefined) fields[key] = field;
+  }
+  return fields;
+}
+
+function overlayNested<T extends object>(base: T | undefined, over: T | undefined): T | undefined {
+  const nested = Object.assign({}, base, definedFields(over));
+  return Object.keys(nested).length > 0 ? nested : undefined;
+}
+
+/**
+ * `over`'s defined fields laid over `base`. `prediction` and `chart` merge field by field, so a key
+ * of either that only `base` holds survives.
+ */
+function overlayPreferences(
+  base: UserDisplayPreferences,
+  over: UserDisplayPreferences
+): UserDisplayPreferences {
+  return {
+    ...base,
+    ...definedFields(over),
+    prediction: overlayNested(base.prediction, over.prediction),
+    chart: overlayNested(base.chart, over.chart),
+  };
+}
+
+/**
+ * Rewrites the cookie from its own fields. With `fillFromHeld` the fields this device holds
+ * (localStorage, never a default) are laid over them too: a device whose cookie predates a field
+ * then renders it on the server as well. Hydration has already applied every cookie field the
+ * store can read, so a device value differs from the cookie's only where the cookie lacks the
+ * field or holds it unreadably, and there the device's wins. Units stay as the units cookie has
+ * them. Call after the cookie has been hydrated.
+ */
+function rewritePrefsCookie(fillFromHeld: boolean): void {
+  const device = readDevicePreferences() ?? {};
+  const rewritten = fillFromHeld ? overlayPreferences(device, collectPreferences()) : device;
+  writePrefsCookie({ ...rewritten, glucoseUnits: device.glucoseUnits });
 }
 
 function readCookie(name: string): string | null {
@@ -1174,11 +1232,8 @@ if (browser) {
   const devicePreferences = readDevicePreferences();
   // localStorage can hold units another tenant's cookie put there, which SSR never sees.
   if (!devicePreferences?.glucoseUnits) glucoseUnits.forget();
-  if (devicePreferences) {
-    hydratePreferences(devicePreferences);
-    applyColorTheme(colorTheme.current);
-  }
-  mirrorColorScheme();
+  if (devicePreferences) hydratePreferences(devicePreferences);
+  rewritePrefsCookie(true);
 
   // Cross-tab sync: mirror another tab's change into this tab's store.
   window.addEventListener("storage", (event) => {

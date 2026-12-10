@@ -50,7 +50,7 @@ public class GuestLinkServiceTests : IDisposable
         _service = new GuestLinkService(
             _dbContext.AsFactory(), new OAuthGrantRepository(_dbContext.AsFactory()),
             _sessionCache,
-            new GrantRevocationService(_sessionCache),
+            new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())),
             _time,
             NullLogger<GuestLinkService>.Instance);
     }

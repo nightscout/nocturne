@@ -28,6 +28,7 @@ public class CompatibilityController : ControllerBase
     private readonly IDiscrepancyPersistenceService _persistenceService;
     private readonly IDiscrepancyAnalysisRepository _repository;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IRequestPathRedactor _pathRedactor;
 
     private readonly CompatibilityProxyConfiguration _configuration;
     private readonly NightscoutConnectorConfiguration? _nightscoutConfig;
@@ -40,6 +41,7 @@ public class CompatibilityController : ControllerBase
         IDiscrepancyPersistenceService persistenceService,
         IDiscrepancyAnalysisRepository repository,
         IHttpClientFactory httpClientFactory,
+        IRequestPathRedactor pathRedactor,
         IOptions<CompatibilityProxyConfiguration> configuration,
         ILogger<CompatibilityController> logger,
         NightscoutConnectorConfiguration? nightscoutConfig = null
@@ -48,6 +50,7 @@ public class CompatibilityController : ControllerBase
         _persistenceService = persistenceService;
         _repository = repository;
         _httpClientFactory = httpClientFactory;
+        _pathRedactor = pathRedactor;
 
         _configuration = configuration.Value;
         _nightscoutConfig = nightscoutConfig;
@@ -248,28 +251,34 @@ public class CompatibilityController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ManualTestResult>> TestApiComparison(
         [FromBody] ManualTestRequest request,
+        [FromServices] CredentialPathRedactor credentialRoutes,
         CancellationToken cancellationToken = default
     )
     {
         if (string.IsNullOrWhiteSpace(request.NightscoutUrl))
         {
-            return Problem(detail: "NightscoutUrl is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("NightscoutUrl is required");
         }
 
         if (string.IsNullOrWhiteSpace(request.QueryPath))
         {
-            return Problem(detail: "QueryPath is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("QueryPath is required");
         }
 
         if (!NightscoutAddress.TryResolve(request.NightscoutUrl, out var address))
         {
-            return Problem(detail: NightscoutAddress.InvalidUrlMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(NightscoutAddress.InvalidUrlMessage);
         }
 
         var queryPath = request.QueryPath.StartsWith("/") ? request.QueryPath : "/" + request.QueryPath;
+        if (credentialRoutes.CarriesCredentialRoute(queryPath))
+        {
+            return this.BadRequestProblem(CredentialPathRedactor.CredentialRouteMessage);
+        }
+
         if (!address.TryFor(queryPath, out var nightscoutUrl))
         {
-            return Problem(detail: NightscoutAddress.OutsideBaseMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(NightscoutAddress.OutsideBaseMessage);
         }
 
         var result = new ManualTestResult
@@ -302,6 +311,7 @@ public class CompatibilityController : ControllerBase
                 request.Method?.ToUpperInvariant() == "POST" ? HttpMethod.Post : HttpMethod.Get,
                 nightscoutUrl
             );
+            nsRequest.ShowRedacted(address, queryPath, _pathRedactor);
 
             if (!string.IsNullOrWhiteSpace(request.ApiSecret))
             {

@@ -1,5 +1,7 @@
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Analytics;
+using Nocturne.Core.Clinical.Schedules;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
@@ -34,7 +36,10 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
 {
     public async Task<ChartDataContext> ExecuteAsync(ChartDataContext context, CancellationToken cancellationToken)
     {
-        var (glucoseData, glucoseYMax) = ChartDataService.BuildGlucoseData(context.SensorGlucoseList.ToList());
+        var runs = GlucoseGaps.Mark(context.SensorGlucoseList.OrderBy(r => r.Mills).ToList(), context.SensorGlucoseBefore);
+        var (glucoseData, trustedYMax) = ChartDataService.BuildGlucoseData(context.SensorGlucoseList.ToList(), runs);
+        var (invalidGlucoseData, invalidYMax) = ChartDataService.BuildGlucoseData(context.InvalidSensorGlucoseList.ToList());
+        var glucoseYMax = Math.Max(trustedYMax, invalidYMax);
 
         var bolusMarkers = ChartDataService.BuildBolusMarkers(context.DisplayBoluses.ToList());
         var carbMarkers = ChartDataService.BuildCarbMarkers(context.DisplayCarbIntakes.ToList(), context.Zone);
@@ -45,11 +50,14 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
         await ProcessFoodOffsetsAsync(carbMarkers, carbIntakeIds, context.DisplayCarbIntakes.ToList(), cancellationToken);
 
         var pumpModeSpans = context.StateSpans.TryGetValue(StateSpanCategory.PumpMode, out var pumpModeRaw)
-            ? MapStateSpans(pumpModeRaw, StateSpanCategory.PumpMode)
+            ? MapStateSpans(pumpModeRaw, StateSpanCategory.PumpMode, span => context.Suspensions.EndOf(span, context.NowMills))
             : [];
         var profileSpans = MapProfileSegments(context.ProfileSegments);
         var overrideSpans = context.StateSpans.TryGetValue(StateSpanCategory.Override, out var overrideRaw)
             ? MapStateSpans(overrideRaw, StateSpanCategory.Override)
+            : [];
+        var temporaryTargetSpans = context.StateSpans.TryGetValue(StateSpanCategory.TemporaryTarget, out var temporaryTargetRaw)
+            ? MapTemporaryTargets(temporaryTargetRaw)
             : [];
 
         var activitySpans = StateSpanCategories.DrawnActivities
@@ -59,6 +67,13 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
 
         // Project sleep sessions into activity spans
         activitySpans.AddRange(MapSleepSessions(context.SleepSessions));
+
+        // Only the spans statistics leave out: DataExclusionTime drops an empty or inverted one.
+        var dataExclusionSpans = context.StateSpans.TryGetValue(StateSpanCategory.DataExclusion, out var dataExclusionRaw)
+            ? MapStateSpans(
+                dataExclusionRaw.Where(s => s.EndMills is null || s.EndMills > s.StartMills),
+                StateSpanCategory.DataExclusion)
+            : [];
 
         var basalDeliverySpans = ChartDataService.MapBasalDeliverySpans(context.DisplayTempBasals.ToList());
         var lastPumpSyncMills = ChartDataService.LastPumpSyncMills(context.TempBasalList, context.LatestPumpSnapshot);
@@ -95,7 +110,9 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
         return context with
         {
             GlucoseData = glucoseData,
+            InvalidGlucoseData = invalidGlucoseData,
             GlucoseYMax = glucoseYMax,
+            GlucoseGapLimitMinutes = runs.LimitMinutes,
             BolusMarkers = bolusMarkers,
             CarbMarkers = carbMarkers,
             BgCheckMarkers = bgCheckMarkers,
@@ -104,7 +121,9 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
             PumpModeSpans = pumpModeSpans,
             ProfileSpans = profileSpans,
             OverrideSpans = overrideSpans,
+            TemporaryTargetSpans = temporaryTargetSpans,
             ActivitySpans = activitySpans,
+            DataExclusionSpans = dataExclusionSpans,
             BasalDeliverySpans = basalDeliverySpans,
             LastPumpSyncMills = lastPumpSyncMills,
             TempBasalSpans = tempBasalSpans,
@@ -115,7 +134,8 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
         };
     }
 
-    private static List<ChartStateSpanDto> MapStateSpans(IEnumerable<StateSpan> spans, StateSpanCategory category)
+    private static List<ChartStateSpanDto> MapStateSpans(
+        IEnumerable<StateSpan> spans, StateSpanCategory category, Func<StateSpan, long?>? endOf = null)
     {
         return spans
             .Select(span => new ChartStateSpanDto
@@ -124,7 +144,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                 Category = category,
                 State = span.State ?? "Unknown",
                 StartMills = span.StartMills,
-                EndMills = span.EndMills,
+                EndMills = endOf is null ? span.EndMills : endOf(span),
                 Color = category switch
                 {
                     StateSpanCategory.PumpMode => ChartColorMapper.FromPumpMode(span.State ?? ""),
@@ -135,6 +155,36 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                 Metadata = span.Metadata,
             })
             .ToList();
+    }
+
+    /// <summary>
+    /// Reads each target's bounds into mg/dL as the profile timeline does
+    /// (<see cref="TemporaryTargetUnits.ToMgdl"/>); a target with one bound uses it for both.
+    /// </summary>
+    private static List<ChartTemporaryTargetDto> MapTemporaryTargets(IEnumerable<StateSpan> spans)
+    {
+        var targets = new List<ChartTemporaryTargetDto>();
+        foreach (var span in spans
+            .Where(s => !TemporaryTargetStates.IsCancelled(s.State))
+            .OrderBy(s => s.StartMills))
+        {
+            var (top, bottom) = TemporaryTargetUnits.ToMgdl(
+                (double?)span.Metadata.TryReadDecimal("targetTop"),
+                (double?)span.Metadata.TryReadDecimal("targetBottom"),
+                span.Metadata.TryReadString("units"));
+            if ((bottom ?? top, top ?? bottom) is (double low, double high))
+                targets.Add(new ChartTemporaryTargetDto
+                {
+                    Id = span.Id ?? "",
+                    StartMills = span.StartMills,
+                    EndMills = span.EndMills,
+                    Low = low,
+                    High = high,
+                    Reason = span.Metadata.TryReadString("reason"),
+                });
+        }
+
+        return targets;
     }
 
     /// <remarks>

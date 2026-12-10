@@ -17,7 +17,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// opens it and approves it there, the team reads the site's name and what it was given, and the site
 /// lists the team, keeps its roles to data, stops the access and finds both in its member history.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class TeamAccessIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

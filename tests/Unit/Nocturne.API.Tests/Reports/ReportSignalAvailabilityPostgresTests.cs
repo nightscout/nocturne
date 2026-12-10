@@ -36,16 +36,25 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
         Scope.SleepRead, Scope.AlertsRead,
     ];
 
-    public sealed class Database : IAsyncLifetime
+    public sealed class Database() : MigratedDatabase("report_availability")
     {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
         /// <summary>A loop snapshot two hours ago, a profile activation an hour ago and one glucose reading three days ago.</summary>
         public Guid Tenant { get; private set; }
 
         /// <summary>No rows.</summary>
         public Guid Other { get; private set; }
+
+        /// <summary>One reading at <see cref="At"/> with a trend rate and noise.</summary>
+        public Guid Edges { get; private set; }
+
+        /// <summary>One reading at <see cref="At"/> with neither a trend rate nor noise.</summary>
+        public Guid Bare { get; private set; }
+
+        /// <summary>One reading at <see cref="At"/>, under a data exclusion span.</summary>
+        public Guid Excluded { get; private set; }
+
+        /// <summary>The time of the edge readings, two hours ago at a whole second.</summary>
+        public DateTime At { get; } = DateTime.UnixEpoch.AddSeconds(DateTimeOffset.UtcNow.AddHours(-2).ToUnixTimeSeconds());
 
         /// <summary>
         /// A heart rate, a step count, a body weight with no body fat, a sleep session with a stage and a sample, and a
@@ -53,14 +62,30 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
         /// </summary>
         public Guid Modules { get; private set; }
 
-        public async Task InitializeAsync()
+        public override async Task InitializeAsync()
         {
-            var db = await SharedPostgres.CreateMigratedDatabaseAsync("report_availability");
-            AppConnectionString = db.AppConnectionString;
-            MigratorConnectionString = db.MigratorConnectionString;
+            await base.InitializeAsync();
             Tenant = await TenantAsync();
             Other = await TenantAsync();
             Modules = await TenantAsync();
+            Edges = await TenantAsync();
+            Bare = await TenantAsync();
+            Excluded = await TenantAsync();
+            await ReadingAtAsync(Edges, trendRate: 1.5, noise: 1);
+            await ReadingAtAsync(Bare, trendRate: null, noise: null);
+            await ReadingAtAsync(Excluded, trendRate: 1.5, noise: 1);
+            await using (var spans = new NocturneDbContext(Options) { TenantId = Excluded })
+            {
+                spans.StateSpans.Add(new StateSpanEntity
+                {
+                    Id = Guid.CreateVersion7(),
+                    Category = nameof(StateSpanCategory.DataExclusion),
+                    State = nameof(DataExclusionState.SensorError),
+                    StartTimestamp = At.AddMinutes(-1),
+                    EndTimestamp = At.AddMinutes(1),
+                });
+                await spans.SaveChangesAsync();
+            }
 
             var now = DateTime.UtcNow;
             await using (var modules = new NocturneDbContext(Options) { TenantId = Modules })
@@ -102,24 +127,22 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
             await seed.SaveChangesAsync();
         }
 
-        public Task DisposeAsync() => Task.CompletedTask;
-
         public DbContextOptions<NocturneDbContext> Options =>
             TestContexts.Options(AppConnectionString);
+
+        private async Task ReadingAtAsync(Guid tenant, double? trendRate, int? noise)
+        {
+            await using var db = new NocturneDbContext(Options) { TenantId = tenant };
+            db.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = At, Mgdl = 120, TrendRate = trendRate, Noise = noise });
+            await db.SaveChangesAsync();
+        }
 
         private async Task<Guid> TenantAsync()
         {
             var tenant = Guid.NewGuid();
             await using var conn = new NpgsqlConnection(MigratorConnectionString);
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'report-availability-test', true, now(), now())
-                """;
-            cmd.Parameters.AddWithValue("id", tenant);
-            cmd.Parameters.AddWithValue("slug", $"report-availability-{tenant:N}");
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"report-availability-{tenant:N}", "report-availability-test");
             return tenant;
         }
     }
@@ -238,5 +261,51 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
         states["glucose"].Should().Be(ReportSignalAvailability.None);
         states["iob"].Should().Be(ReportSignalAvailability.None);
         states["basalScheduled"].Should().Be(ReportSignalAvailability.None);
+    }
+
+    public static TheoryData<string> SensorSources => ["sensorGlucose", "sensorTrendRates", "sensorNoise"];
+
+    /// <summary>A sensor source has a reading in [from, to): one at the start counts, one at the end does not.</summary>
+    [Theory]
+    [MemberData(nameof(SensorSources))]
+    public async Task A_sensor_source_counts_a_reading_at_the_start_of_the_range_and_not_at_its_end(string source)
+    {
+        var at = database.At;
+
+        (await AnyInAsync(database.Edges, source, at, at.AddHours(1))).Should().BeTrue();
+        (await AnyInAsync(database.Edges, source, at.AddHours(-1), at)).Should().BeFalse();
+        (await AnyInAsync(database.Edges, source, at.AddHours(1), at.AddHours(2))).Should().BeFalse();
+        (await AnyInAsync(database.Edges, source, at.AddHours(-2), at.AddHours(-1))).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_trend_and_noise_sources_need_a_reading_that_holds_them()
+    {
+        var at = database.At;
+
+        (await AnyInAsync(database.Bare, "sensorGlucose", at, at.AddHours(1))).Should().BeTrue();
+        (await AnyInAsync(database.Bare, "sensorTrendRates", at, at.AddHours(1))).Should().BeFalse();
+        (await AnyInAsync(database.Bare, "sensorNoise", at, at.AddHours(1))).Should().BeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(SensorSources))]
+    public async Task A_sensor_source_counts_a_reading_under_a_data_exclusion(string source)
+    {
+        var at = database.At;
+
+        (await AnyInAsync(database.Excluded, source, at.AddHours(-1), at.AddHours(1))).Should().BeTrue();
+    }
+
+    private async Task<bool> AnyInAsync(Guid tenant, string source, DateTime from, DateTime to)
+    {
+        await using var context = new NocturneDbContext(database.Options) { TenantId = tenant }.ReadingFrom(reader: null);
+        var read = source switch
+        {
+            "sensorGlucose" => ReportDataSources.SensorGlucose,
+            "sensorTrendRates" => ReportDataSources.SensorTrendRates,
+            _ => ReportDataSources.SensorNoise,
+        };
+        return await read.AnyInAsync(context, Repositories(context.AsFactory()), from, to, TimeZoneInfo.Utc, CancellationToken.None);
     }
 }

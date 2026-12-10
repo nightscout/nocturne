@@ -276,10 +276,11 @@ public class ClientDeviceService : IClientDeviceService
             // A mute is the owner's own acknowledgement, so their devices read it as one.
             var acknowledged = e.AcknowledgedAt is not null || mutedByOwner.Contains(e.Id);
             var snoozed = e.Instances.Any(i => i.ResolvedAt == null && AlertSnooze.IsSnoozed(i.SnoozedUntil, now));
+            var silenced = e.SilencedAt is not null;
 
             intents.Add(new DeviceActionIntent
             {
-                Intent = acknowledged ? "acknowledged" : snoozed ? "snoozed" : "opened",
+                Intent = acknowledged ? "acknowledged" : snoozed ? "snoozed" : silenced ? "silenced" : "opened",
                 ExcursionId = e.Id,
                 RuleName = e.AlertRule.Name,
                 Severity = AlertRuleMapper.Readable(e.AlertRule.Severity),

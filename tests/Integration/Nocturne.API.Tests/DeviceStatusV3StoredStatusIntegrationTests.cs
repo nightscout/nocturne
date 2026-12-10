@@ -20,7 +20,7 @@ namespace Nocturne.API.Tests.Integration;
 /// carries in place under the status's identifier and removes each one it omits, and a DELETE
 /// removes them all.
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
 {
@@ -70,10 +70,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         });
 
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
-        var result = (await ReadJsonAsync(put))!["result"]!;
-        result["identifier"]!.GetValue<string>().Should().Be(identifier);
-        result["pump"]!["reservoir"]!.GetValue<double>().Should().Be(95.0);
-        result["uploader"].Should().BeNull();
+        (await ReadJsonAsync(put))!["status"]!.GetValue<int>().Should().Be(200);
 
         var pumps = await ListV4Async(client, "pump", device);
         pumps.Should().ContainSingle();
@@ -83,7 +80,8 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         (await ListV4Async(client, "uploader", device)).Should().BeEmpty();
 
         var fetched = await GetV3Async(client, identifier);
-        fetched!["pump"]!["reservoir"]!.GetValue<double>().Should().Be(95.0);
+        fetched!["identifier"]!.GetValue<string>().Should().Be(identifier);
+        fetched["pump"]!["reservoir"]!.GetValue<double>().Should().Be(95.0);
         fetched["uploader"].Should().BeNull();
     }
 
@@ -174,7 +172,7 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         delete.StatusCode.Should().Be(HttpStatusCode.OK, await delete.Content.ReadAsStringAsync());
         delete.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
         (await delete.Content.ReadAsStringAsync()).Should().Be("{\"status\":200}");
-        (await client.GetAsync($"/api/v3/devicestatus/{identifier}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.GetAsync($"/api/v3/devicestatus/{identifier}")).StatusCode.Should().Be(HttpStatusCode.Gone);
         (await ListV4Async(client, "pump", device)).Should().BeEmpty();
         (await ListV4Async(client, "uploader", device)).Should().BeEmpty();
 
@@ -187,7 +185,13 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         audit.StatusCode.Should().Be(HttpStatusCode.OK, await audit.Content.ReadAsStringAsync());
         (await ReadJsonAsync(audit))!["data"]!.AsArray().Should().ContainSingle();
 
-        (await client.DeleteAsync($"/api/v3/devicestatus/{identifier}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.DeleteAsync($"/api/v3/devicestatus/{identifier}")).StatusCode
+            .Should().Be(HttpStatusCode.OK, "a repeat delete of a deleted document deletes it again");
+
+        (await client.DeleteAsync($"/api/v3/devicestatus/{identifier}?permanent=true")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync($"/api/v3/devicestatus/{identifier}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.PostAsJsonAsync("/api/v4/device-status/pump", new[] { pump })).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await ListV4Async(client, "pump", device)).Should().BeEmpty("the erasure's block holds the connector's sync key");
     }
 
     /// <summary>

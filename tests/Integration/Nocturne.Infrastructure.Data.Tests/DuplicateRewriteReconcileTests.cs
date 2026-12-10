@@ -30,20 +30,7 @@ public class DuplicateRewriteReconcileTests(DuplicateRewriteReconcileTests.Datab
     /// <summary><see cref="Wide"/> before the pump copy rather than after it.</summary>
     private const int WideBefore = -Wide;
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("duplicate_rewrite_reconcile");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("duplicate_rewrite_reconcile");
 
     public enum SharedKey { LegacyId, SyncIdentifier, UpstreamFingerprint }
 
@@ -214,14 +201,7 @@ public class DuplicateRewriteReconcileTests(DuplicateRewriteReconcileTests.Datab
         var tenant = Guid.NewGuid();
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES (@id, @slug, 'duplicate-rewrite-reconcile-test', true, now(), now())
-            """;
-        cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-        cmd.Parameters.Add(new NpgsqlParameter("@slug", $"dedup-rewrite-{tenant:N}"));
-        await cmd.ExecuteNonQueryAsync();
+        await conn.SeedTenantAsync(tenant, $"dedup-rewrite-{tenant:N}", "duplicate-rewrite-reconcile-test");
         return tenant;
     }
 }

@@ -120,7 +120,7 @@ internal class EntryService : IEntryService
         CancellationToken cancellationToken = default)
     {
         var probes = processed
-            .Select(entry => new EntryDuplicateProbe(entry.Device, entry.Type ?? "sgv", entry.Mills))
+            .Select(entry => new EntryDuplicateProbe(entry.Device, entry.Type, entry.Mills))
             .ToArray();
 
         var duplicates = await _store.CheckDuplicatesAsync(probes, cancellationToken);
@@ -279,6 +279,12 @@ internal class EntryService : IEntryService
         await _decomposer.DecomposeBatchAsync(entries, WriteOrigin.Backfill, cancellationToken);
 
     /// <inheritdoc />
+    public Task ImportSeededEntriesAsync(
+        IReadOnlyList<Entry> entries,
+        CancellationToken cancellationToken = default) =>
+        _decomposer.ImportSeededAsync(entries, cancellationToken);
+
+    /// <inheritdoc />
     /// <returns>The updated <see cref="Entry"/>, or <see langword="null"/> if no entry with the given <paramref name="id"/> exists.</returns>
     /// <remarks>
     /// Verifies the entry exists via the store, then writes the edit onto the stored reading
@@ -327,10 +333,13 @@ internal class EntryService : IEntryService
         // The id the request named resolves the stored reading, so it must survive the merge, even when
         // the patch names _id.
         var originalId = entry.Id;
+        var originalType = entry.Type;
 
-        JsonMergePatch.ApplyInPlace(entry, patchData, CarrySgvAndMgdl);
+        JsonMergePatch.ApplyClientPatch(entry, patchData, CarrySgvAndMgdl);
 
         entry.Id = originalId;
+        if (EntryTypePatch.KeepsStoredType(patchData))
+            entry.Type = originalType;
     }
 
     private static void CarrySgvAndMgdl(Entry patched, JsonElement patchData)
@@ -359,6 +368,11 @@ internal class EntryService : IEntryService
 
         return await _decomposer.DeleteStoredAsync(stored, WriteOrigin.Live, cancellationToken) > 0;
     }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StoredTombstone>> GetEntryTombstonesAsync(
+        string id, CancellationToken cancellationToken = default)
+        => _store.GetTombstonesAsync(id, cancellationToken);
 
     /// <inheritdoc />
     /// <returns>The number of entries deleted.</returns>

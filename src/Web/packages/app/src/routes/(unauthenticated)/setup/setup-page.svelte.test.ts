@@ -15,6 +15,7 @@ vi.mock("water-ui", async (importOriginal) => ({
   Artwork: (await import("#lib/test-stubs/Artwork.test-stub.svelte")).default,
   hostSurface: () => "light",
   watchSurface: () => () => {},
+  getEngineHost: () => ({ ready: true, booting: null }),
 }));
 const migrationHistory = vi.hoisted(() => ({ jobs: [] as { id: string; state: MigrationJobState }[] }));
 vi.mock("#lib/api/generated/migrations.generated.remote.js", () => ({
@@ -139,7 +140,7 @@ describe("setup who-for step", () => {
 
   it("asks the patient's name only for someone else", async () => {
     render(SetupPage);
-    const name = page.getByLabelText("What's their name?");
+    const name = page.getByLabelText("What is their name?");
 
     await page.getByRole("radio", { name: /^Me/ }).click();
     await expect.element(name).not.toBeInTheDocument();
@@ -158,7 +159,7 @@ describe("setup who-for step", () => {
     render(SetupPage);
 
     await page.getByRole("radio", { name: new RegExp(label) }).click();
-    await page.getByLabelText("What's their name?").fill(" Sam ");
+    await page.getByLabelText("What is their name?").fill(" Sam ");
     await continueButton().click();
 
     expect(relationship.set).toHaveBeenCalledWith({ relationship: value, patientName: "Sam" });
@@ -195,14 +196,14 @@ describe("setup who-for step", () => {
     await expect
       .element(page.getByRole("radio", { name: /Someone I care for/ }))
       .toHaveAttribute("aria-checked", "true");
-    await expect.element(page.getByLabelText("What's their name?")).toHaveValue("Sam");
+    await expect.element(page.getByLabelText("What is their name?")).toHaveValue("Sam");
   });
 
   it("saves a changed name under the stored answer", async () => {
     relationship.stored = { relationship: "Caregiver", patientName: "Sam" };
     render(SetupPage);
 
-    await page.getByLabelText("What's their name?").fill("Alex");
+    await page.getByLabelText("What is their name?").fill("Alex");
     await continueButton().click();
 
     expect(relationship.set).toHaveBeenCalledWith({ relationship: "Caregiver", patientName: "Alex" });
@@ -215,7 +216,7 @@ describe("setup who-for step", () => {
     relationship.stored = { relationship: "Helper", patientName: "Sam" };
     render(SetupPage);
 
-    await expect.element(page.getByLabelText("What's their name?")).toHaveValue("Sam");
+    await expect.element(page.getByLabelText("What is their name?")).toHaveValue("Sam");
     await continueButton().click();
 
     expect(relationship.set).not.toHaveBeenCalled();
@@ -449,9 +450,9 @@ describe("setup units step", () => {
     await expect.element(mmolCard()).toHaveAttribute("aria-checked", "true");
     await expect.element(mgdlCard()).toHaveAttribute("aria-checked", "false");
     await expect.element(mmolCard()).toHaveTextContent(/6\.1\s*mmol\/L/);
-    await expect.element(mmolCard()).toHaveTextContent(/3\.9-10 mmol\/L/);
+    await expect.element(mmolCard()).toHaveTextContent(/3\.9–10\.0 mmol\/L/);
     await expect.element(mgdlCard()).toHaveTextContent(/110\s*mg\/dL/);
-    await expect.element(mgdlCard()).toHaveTextContent(/70-180 mg\/dL/);
+    await expect.element(mgdlCard()).toHaveTextContent(/70–180 mg\/dL/);
     expect(unitsAnswer.asked).toContainEqual({ locale: navigator.language, fromNightscout: false });
   });
 

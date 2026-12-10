@@ -80,13 +80,14 @@ public static class DeviceSubjectFilter
         await db.ExecuteInTransactionAsync(async token =>
         {
             await db.LockMembershipAsync(tenantId, subjectId, token);
-            StageDeviceSubject(db, tenantId, subjectId);
+            await StageDeviceSubjectAsync(db, tenantId, subjectId, token);
             await db.SaveChangesAsync(token);
         }, ct);
         return subjectId;
     }
 
-    private static void StageDeviceSubject(NocturneDbContext db, Guid tenantId, Guid subjectId)
+    private static async Task StageDeviceSubjectAsync(
+        NocturneDbContext db, Guid tenantId, Guid subjectId, CancellationToken ct)
     {
         db.Subjects.Add(new SubjectEntity
         {
@@ -98,11 +99,11 @@ public static class DeviceSubjectFilter
             ApprovalStatus = "Approved",
         });
 
-        MembershipReasons.AddMember(
+        await MembershipReasons.AddNewMemberAsync(
             db,
             new TenantMemberEntity { Id = Guid.CreateVersion7(), TenantId = tenantId, SubjectId = subjectId },
             new MembershipGrant([], [Scope.FullAccess], LimitTo24Hours: false, AccessEndsAt: null),
-            createdFromInviteId: null, MembershipJoinHow.System, by: null, source: null);
+            createdFromInviteId: null, MembershipJoinHow.System, by: null, source: null, ct);
         MemberAccessAudit.StagePermissions(db, tenantId, subjectId, null, [Scope.FullAccess]);
     }
 }

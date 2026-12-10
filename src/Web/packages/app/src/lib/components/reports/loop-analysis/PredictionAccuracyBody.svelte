@@ -13,13 +13,13 @@
   } from "#lib/api/index.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import HistoryClampNote from "./HistoryClampNote.svelte";
-  import { hoursText } from "./settings-evidence-labels.svelte";
+  import { spanHoursText } from "./settings-evidence-labels.svelte";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import FigureStrip, { type Figure } from "#lib/components/reports/FigureStrip.svelte";
   import ChartKey, { type ChartKeyItem } from "#lib/components/charts/print/ChartKey.svelte";
   import { aidAlgorithmLabels } from "#lib/components/patient/labels.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { bgDelta, bgLabel, convertToDisplayUnits } from "#lib/utils/formatting.js";
+  import { bgDelta, bgLabel, convertToDisplayUnits, formatList } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import Info from "@lucide/svelte/icons/info";
@@ -105,17 +105,18 @@
   ]);
 
   const figures = $derived.by<Figure[]>(() => {
-    const list: Figure[] = [
-      {
+    const list: Figure[] = [];
+    if (primary?.predictions != null)
+      list.push({
         label: "Predictions analyzed",
-        value: (primary?.predictions ?? 0).toLocaleString(),
-        note: comparing
-          ? `${(comparison?.predictions ?? 0).toLocaleString()} in the compared range`
-          : "One per device per five minutes",
-      },
-    ];
+        value: primary.predictions.toLocaleString(),
+        note:
+          comparing && comparison?.predictions != null
+            ? `${comparison.predictions.toLocaleString()} in the compared range`
+            : "One per device per five minutes",
+      });
     if ((primary?.algorithms?.length ?? 0) > 0)
-      list.push({ label: "From", value: (primary?.algorithms ?? []).map((a) => aidAlgorithmLabels[a]).join(", ") });
+      list.push({ label: "From", value: formatList((primary?.algorithms ?? []).map((a) => aidAlgorithmLabels[a])) });
     return list;
   });
 </script>
@@ -152,7 +153,7 @@
         <p class="flex items-start gap-1.5 px-1 text-sm text-muted-foreground">
           <EyeOff class="mt-0.5 size-4 shrink-0" />
           {plural(hiddenCurves.length, ["This curve is hidden", "These curves are hidden"])}:
-          {hiddenCurves.map(curveLabel).join(", ")}. The report reads each curve only in the contexts
+          {formatList(hiddenCurves.map(curveLabel))}. The report reads each curve only in the contexts
           where the algorithm uses it. These contexts come from treatments, and your access does not
           include treatments.
         </p>
@@ -306,7 +307,9 @@
                 </p>
               {:else}
                 <p class="px-1 text-xs text-muted-foreground">
-                  The context of a prediction is what occurred in the {hoursText(response.contextLookbackMs)} before it.
+                  The context of a prediction is what occurred in the {spanHoursText(
+                    response.contextLookbackMs
+                  )} before it.
                   {#if (detail.contexts ?? []).includes(PredictionContext.Adjusted)}
                     Override, temporary target or exercise includes low "eating soon" temporary targets.
                     So some predictions made just before a meal are in that context, not in After a

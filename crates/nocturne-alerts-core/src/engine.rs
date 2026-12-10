@@ -18,9 +18,12 @@ use crate::excursion::{
     hysteresis_window,
 };
 use crate::leaf_identity::collect_leaves_with_polarity;
+use crate::lifecycle::Renotification;
 use crate::model::{ConditionKind, Node, ParseResult, parse_payload};
 use crate::next_change::next_change_at;
 use crate::paths::AUTO_RESOLVE_ROOT;
+use crate::renotify::Renotify;
+use crate::supersession::Supersession;
 use crate::sustained::{TimerOp, TimerStore};
 use crate::truth::Truth;
 use crate::unknown::UnknownFacts;
@@ -63,6 +66,12 @@ pub struct Rule {
     pub glucose_freshness: TimeDelta,
     /// When the rule was last enabled (engine-semantics.md §3).
     pub enabled_at: Option<DateTime<Utc>>,
+    /// The rules this one silences while it is open (engine-semantics.md
+    /// §6.5.6).
+    pub supersedes: Vec<Uuid>,
+    /// How often an open alert is sent again, and how it escalates
+    /// (engine-semantics.md §6.5.7); none repeats nothing.
+    pub renotify: Option<Renotify>,
 }
 
 impl Rule {
@@ -111,10 +120,15 @@ pub struct WireRule {
     pub glucose_freshness_minutes: Option<i64>,
     #[serde(default)]
     pub enabled_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub supersedes: Vec<Uuid>,
+    /// `{interval_minutes, steps?}`; absent or `null` repeats nothing.
+    #[serde(default)]
+    pub renotify: Option<Value>,
 }
 
-/// Only the `condition_type`, `on_unknown`, `glucose_freshness_minutes` and
-/// `enabled_at` are checked, not the body.
+/// Only the `condition_type`, `on_unknown`, `glucose_freshness_minutes`,
+/// `enabled_at` and `renotify` are checked, not the body.
 impl TryFrom<WireRule> for Rule {
     type Error = String;
 
@@ -143,6 +157,11 @@ impl TryFrom<WireRule> for Rule {
             }
         };
         let enabled_at = opt_ts(w.enabled_at, "enabled_at")?;
+        let renotify = w
+            .renotify
+            .filter(|v| !v.is_null())
+            .map(Renotify::try_from)
+            .transpose()?;
         Ok(Rule {
             id: w.id,
             condition_type,
@@ -152,16 +171,20 @@ impl TryFrom<WireRule> for Rule {
             on_unknown,
             glucose_freshness,
             enabled_at,
+            supersedes: w.supersedes,
+            renotify,
         })
     }
 }
 
 /// Evaluation state carried across ticks: sustained timers and the excursion
-/// tracker.
+/// tracker, and the supersession an opening reads (engine-semantics.md
+/// §6.5.6), which is empty until the host sets it.
 #[derive(Debug, Default)]
 pub struct EngineState {
     pub timers: TimerStore,
     pub tracker: ExcursionTracker,
+    pub supersession: Supersession,
 }
 
 impl EngineState {
@@ -199,6 +222,9 @@ pub struct Evaluation {
     pub held_too_long: bool,
     pub tracker: Option<TrackerState>,
     pub auto_resolved: bool,
+    /// The interval repeat this evaluation found due (engine-semantics.md
+    /// §6.5.7).
+    pub renotify: Option<Renotification>,
     /// Timer mutations from the root evaluation then auto-resolve, in order.
     pub timer_ops: Vec<TimerOp>,
     /// When an evaluation from the state this one left can next differ with
@@ -268,6 +294,9 @@ impl RuleOutcome {
         if let Some(reason) = e.transition.close_reason {
             o.insert("close_reason".into(), reason.wire().into());
         }
+        if e.transition.silent {
+            o.insert("silent".into(), true.into());
+        }
         if e.held_too_long {
             o.insert("held_too_long".into(), true.into());
         }
@@ -286,10 +315,14 @@ impl RuleOutcome {
             if let Some(at) = tracker.held_since {
                 t.insert("held_since".into(), format_instant(at).into());
             }
+            tracker.lifecycle.write(&mut t);
             o.insert("tracker".into(), Value::Object(t));
         }
         if e.auto_resolved {
             o.insert("auto_resolved".into(), true.into());
+        }
+        if let Some(renotification) = e.renotify {
+            o.insert("renotify".into(), renotification.to_json());
         }
         if !e.timer_ops.is_empty() {
             o.insert(
@@ -407,9 +440,19 @@ pub fn evaluate_parsed_rule(
             (held.transition, held.held_too_long)
         }
     };
+    let transition = state
+        .tracker
+        .silence_opening(rule.id, transition, &state.supersession, now);
+    state
+        .tracker
+        .start_renotify_clock(rule.id, transition, rule.renotify.as_ref(), now);
     let auto_resolved = !awaiting
         && rule.auto_resolve_enabled
         && try_auto_resolve(rule, ctx, now, state, &mut clock_anomaly);
+    let renotify = rule
+        .renotify
+        .as_ref()
+        .and_then(|policy| state.tracker.repeat(rule.id, policy, now));
     let next_change_at = next_change_at(rule, body, ctx, now, state, excursion_open);
 
     RuleOutcome {
@@ -423,6 +466,7 @@ pub fn evaluate_parsed_rule(
             held_too_long,
             tracker: state.tracker.state(rule.id).copied(),
             auto_resolved,
+            renotify,
             timer_ops: state.timers.drain_ops(),
             next_change_at,
             clock_anomaly,

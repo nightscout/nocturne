@@ -351,6 +351,46 @@ public sealed class AuthenticationMiddlewareShareAccessTests
         auth.SubjectId.Should().Be(TestDatabaseSeeder.TestSubjectId);
     }
 
+    /// <summary>A request on the public year-in-review host as tenant resolution leaves it: no tenant, no share.</summary>
+    private DefaultHttpContext WrappedHostContext()
+    {
+        var ctx = ContextFor(shareAccess: false);
+        ctx.Items.Remove("TenantContext");
+        ctx.SetWrappedPublicAccess();
+        return ctx;
+    }
+
+    [Fact]
+    public async Task Wrapped_host_ignores_a_real_session_cookie()
+    {
+        // Sensitivity: Bare_host_honours_the_same_session_cookie authenticates this credential elsewhere.
+        var (handler, scopeFactory, token) = RealSessionCredential();
+        var ctx = WrappedHostContext();
+        ctx.Request.Headers.Cookie = $".Nocturne.AccessToken={token}";
+
+        await Build(scopeFactory, handler).InvokeAsync(ctx);
+
+        var auth = ctx.GetAuthContext();
+        auth!.IsAuthenticated.Should().BeFalse("a session cookie scoped to the base domain reaches the wrapped host");
+        auth.SubjectId.Should().BeNull("the wrapped host serves no subject, not even the Public one");
+        ctx.User.Identity?.IsAuthenticated.Should().NotBe(true);
+        ctx.RequestServices.GetRequiredService<ICategoryReadContext>().IsShare.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Wrapped_host_ignores_an_authorization_header()
+    {
+        var ctx = WrappedHostContext();
+        ctx.Request.Headers.Authorization = "Bearer anything";
+
+        await Build(new AlwaysAuthHandler()).InvokeAsync(ctx);
+
+        var auth = ctx.GetAuthContext();
+        auth!.IsAuthenticated.Should().BeFalse();
+        auth.SubjectId.Should().BeNull();
+        auth.Permissions.Should().NotContain("*");
+    }
+
     private sealed class AlwaysAuthHandler : IAuthHandler
     {
         public int Priority => 50;

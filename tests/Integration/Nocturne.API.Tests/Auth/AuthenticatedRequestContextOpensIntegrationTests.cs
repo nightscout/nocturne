@@ -16,7 +16,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// An authenticated request resolves its membership in one statement before its controller runs, and
 /// keeps nothing past the request: a removal, a revocation or a clamp applies on the next one.
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class AuthenticatedRequestContextOpensIntegrationTests : ApiIntegrationTestBase
 {
@@ -87,10 +87,10 @@ public class AuthenticatedRequestContextOpensIntegrationTests : ApiIntegrationTe
         (await SendAsync(client, Bearer(token))).Response.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var otherTenant = Guid.CreateVersion7();
+        await using (var seed = await OpenPostgresAsync())
+            await seed.SeedTenantAsync(otherTenant, $"other-{otherTenant:N}", "Other");
         await ExecuteAsync(
             $"""
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES ('{otherTenant}', 'other-{otherTenant:N}', 'Other', true, now(), now());
             UPDATE tenant_members SET tenant_id = '{otherTenant}' WHERE subject_id = @subject;
             """,
             subjectId);

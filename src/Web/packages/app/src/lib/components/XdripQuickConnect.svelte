@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount } from "svelte";
   import { browser } from "$app/env";
   import QRCode from "qrcode";
   import { getActiveDataSources } from "#lib/api/generated/services.generated.remote.js";
@@ -11,6 +11,7 @@
   import CheckCircle from "@lucide/svelte/icons/circle-check-big";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { buildXdripDeepLink, buildConnectPageUrl } from "#lib/utils/xdrip-links.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 
   interface Props {
     /** Origin URL of the Nocturne instance (trailing slash tolerated). */
@@ -25,8 +26,7 @@
   // ── Connection polling state ───────────────────────────────────
   type ConnectionState = "waiting" | "connected" | "timeout";
   let connectionState = $state<ConnectionState>("waiting");
-  let pollInterval: ReturnType<typeof setInterval> | null = null;
-  let pollStartTime = 0;
+  let pollStartTime = Date.now();
   const POLL_INTERVAL_MS = 10_000;
   const POLL_TIMEOUT_MS = 60_000;
 
@@ -48,11 +48,7 @@
     } catch (err) {
       console.warn("[XdripQuickConnect] QR code generation failed:", err);
     }
-    startPolling();
-  });
-
-  onDestroy(() => {
-    stopPolling();
+    beginWaiting();
   });
 
   function isXdripDetected(sources: DataSourceInfo[]): boolean {
@@ -65,36 +61,27 @@
       const sources = dataSourcesQuery.current ?? [];
       if (isXdripDetected(sources)) {
         connectionState = "connected";
-        stopPolling();
         return;
       }
       if (Date.now() - pollStartTime > POLL_TIMEOUT_MS) {
         connectionState = "timeout";
-        stopPolling();
       }
     } catch (err) {
       console.warn("[XdripQuickConnect] Data source poll failed:", err);
     }
   }
 
-  function startPolling() {
-    stopPolling();
+  function beginWaiting() {
     connectionState = "waiting";
     pollStartTime = Date.now();
-    checkStatus();
-    pollInterval = setInterval(checkStatus, POLL_INTERVAL_MS);
+    void checkStatus();
   }
 
-  function stopPolling() {
-    if (pollInterval !== null) {
-      clearInterval(pollInterval);
-      pollInterval = null;
-    }
-  }
-
-  function retryCheck() {
-    startPolling();
-  }
+  refreshOnVisible(
+    () => void checkStatus(),
+    POLL_INTERVAL_MS,
+    () => connectionState === "waiting"
+  );
 </script>
 
 <div class="space-y-4">
@@ -161,7 +148,7 @@
       </p>
     </div>
 
-    <DeviceCodeApproval onApproved={startPolling} />
+    <DeviceCodeApproval onApproved={beginWaiting} />
   </div>
 
   <Separator />
@@ -195,7 +182,7 @@
       class="bg-muted space-y-2 rounded p-3 text-sm"
     >
       <p>No data from xDrip+ yet. This is normal when xDrip+ has no new reading.</p>
-      <Button variant="outline" size="sm" onclick={retryCheck}>
+      <Button variant="outline" size="sm" onclick={beginWaiting}>
         Check now
       </Button>
     </div>

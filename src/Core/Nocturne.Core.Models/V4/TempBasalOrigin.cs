@@ -20,5 +20,14 @@ public enum TempBasalOrigin
     Suspended,
 
     /// <summary>Temp basal was inferred from pump history rather than directly reported.</summary>
-    Inferred
+    Inferred,
+
+    /// <summary>
+    /// An extended bolus a pump without native extended boluses delivers as a temp basal (AAPS
+    /// <c>FAKE_EXTENDED</c>). Its rate is the schedule plus the bolus, and the part above the schedule is bolus insulin.
+    /// </summary>
+    ExtendedBolus,
+
+    /// <summary>A zero temp basal the user runs in place of the basal after a bolus (AAPS <c>SUPERBOLUS</c>), not the algorithm's.</summary>
+    Superbolus
 }

@@ -30,20 +30,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
     private static readonly DateTime Now = new(2026, 11, 30, 12, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime Ends = new(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("membership_team_reason");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("membership_team_reason");
 
     private sealed record Site(
         Guid Tenant, SuppliedContextFactory Factory, TenantMembershipRepository Members, Guid Owner, Guid OwnerRole, Guid ViewerRole,
@@ -66,10 +53,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
     private async Task<Site> SiteAsync(string slug)
     {
         var tenant = Guid.NewGuid();
-        await NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString, $"""
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES ('{tenant}', '{slug}-{tenant:N}', 'team-reason', true, now(), now());
-            """);
+        await NpgsqlTestCommands.SeedTenantAsync(database.MigratorConnectionString, tenant, $"{slug}-{tenant:N}", "team-reason");
         var factory = new SuppliedContextFactory(() => Context(tenant));
         var members = new TenantMembershipRepository(factory, AccountLinkRoutes.Off);
         await members.SeedRolesAsync(tenant, Ct);
@@ -121,8 +105,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
         var reason = Guid.CreateVersion7();
         var ends = endsAt is { } end ? $"'{end:O}'" : "NULL";
         var limit = limitTo24Hours ? "true" : "false";
-        await NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString, $"""
-            SELECT set_config('app.current_tenant_id', '{site.Tenant}', false);
+        await NpgsqlTestCommands.ExecuteAsTenantAsync(database.MigratorConnectionString, site.Tenant, $"""
             {(member is null ? $"""
                 INSERT INTO tenant_members (id, tenant_id, subject_id, limit_to_24_hours, access_ends_at, sys_created_at, sys_updated_at)
                 VALUES ('{memberId}', '{site.Tenant}', '{subject}', {limit}, {ends}, now(), now());
@@ -423,8 +406,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
         var site = await SiteAsync("fk");
         var (_, member, access) = await MixedAsync(site, "fk-mixed");
 
-        var deleteAccess = () => NpgsqlTestCommands.ExecuteAsync(database.MigratorConnectionString, $"""
-            SELECT set_config('app.current_tenant_id', '{site.Tenant}', false);
+        var deleteAccess = () => NpgsqlTestCommands.ExecuteAsTenantAsync(database.MigratorConnectionString, site.Tenant, $"""
             DELETE FROM team_tenant_access WHERE id = '{access}';
             """);
         (await deleteAccess.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
@@ -485,7 +467,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
         member.Roles.Select(r => r.RoleId).Should().Equal(site.CaretakerRole);
 
         (await InUnitAsync(site, unit => TenantMembershipRepository.StageRemoveTeamReasonAsync(
-            unit, site.Tenant, subject, access, bySelf, Now, Ct))).Should().BeEmpty();
+            unit, site.Tenant, subject, access, bySelf, Now, Ct)))!.Grants.Should().BeEmpty();
 
         var rows = await RowsAsync(site, subject);
         rows.Select(r => r.EventType).Should().Equal(
@@ -503,7 +485,7 @@ public class MembershipTeamReasonPostgresTests(MembershipTeamReasonPostgresTests
         var (subject, member, access) = await MixedAsync(site, "team-end-mixed-member");
 
         (await InUnitAsync(site, unit => TenantMembershipRepository.StageRemoveTeamReasonAsync(
-            unit, site.Tenant, subject, access, MemberAccessSource.System, Now, Ct))).Should().BeEmpty();
+            unit, site.Tenant, subject, access, MemberAccessSource.System, Now, Ct)))!.Grants.Should().BeEmpty();
 
         (await ReasonsAsync(member)).Should().Equal((MembershipReasonKind.Direct, (Guid?)null));
         await RowIsTheSumAsync(site, member);

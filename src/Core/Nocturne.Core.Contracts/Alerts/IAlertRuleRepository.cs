@@ -11,7 +11,8 @@ namespace Nocturne.Core.Contracts.Alerts;
 /// <remarks>
 /// Every method runs as the scope's reader on its tenant, except <see cref="SetScopeClassAsync"/>,
 /// which pins the tenant it is given. A write that returns <c>false</c> or null found no such rule
-/// of the tenant and changed nothing.
+/// of the tenant and changed nothing, including a rule deleted since a caller's unit of work read it
+/// (the implementation's unit constructor says what the unit does with it).
 /// </remarks>
 public interface IAlertRuleRepository
 {
@@ -23,6 +24,13 @@ public interface IAlertRuleRepository
     /// rule's tags and channels are left as they are.
     /// </summary>
     Task<bool> UpdateAsync(Guid ruleId, AlertRuleWrite rule, CancellationToken ct);
+
+    /// <summary>
+    /// Sets the fields of <paramref name="fields"/> that are not null on the stored rule and stamps it
+    /// updated, and writes no other column, so a change another writer made to the rest since the
+    /// caller read the rule is kept. False when the rule is not of the tenant.
+    /// </summary>
+    Task<bool> SetManagedFieldsAsync(Guid ruleId, AlertRuleManagedFields fields, CancellationToken ct);
 
     /// <summary>
     /// Replaces the rule's channels with <paramref name="channels"/>, stored in the order given,
@@ -86,15 +94,24 @@ public interface IAlertRuleRepository
     Task<IReadOnlySet<string>> GetInAppDestinationsAsync(CancellationToken ct);
 
     /// <summary>
-    /// Sets <paramref name="scopeClass"/> on each of <paramref name="ruleIds"/> of
-    /// <paramref name="tenantId"/> in one statement, and returns how many rows it reached. Stamps
-    /// nothing else: a reclassification is not an edit.
+    /// Sets <paramref name="scopeClass"/> on each of <paramref name="rules"/> of <paramref name="tenantId"/>
+    /// that still holds the condition type and params it was classified from, and returns how many rows it
+    /// wrote. A rule edited since is left to the class its editor's save stored. Stamps nothing else: a
+    /// reclassification is not an edit.
     /// </summary>
     /// <exception cref="InvalidOperationException">
     /// The repository runs on a caller's unit of work, whose tenant it cannot replace.
     /// </exception>
     Task<int> SetScopeClassAsync(
-        Guid tenantId, RuleScopeClass scopeClass, IReadOnlyCollection<Guid> ruleIds, CancellationToken ct);
+        Guid tenantId, RuleScopeClass scopeClass, IReadOnlyCollection<ClassifiedRule> rules, CancellationToken ct);
+
+    /// <summary>
+    /// Sets <paramref name="renotify"/> on the rule if it has none, holding the row from the check to the
+    /// commit so that a repeat stored by another writer is never replaced, and stamps it updated. False when
+    /// the rule has a repeat or is not of the tenant.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The repository is built over a unit of work.</exception>
+    Task<bool> SetRenotifyIfNoneAsync(Guid ruleId, AlertRenotify renotify, CancellationToken ct);
 
     /// <summary>
     /// Stores each of <paramref name="rules"/> whose name the tenant has no rule with yet, and

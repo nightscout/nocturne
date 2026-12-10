@@ -45,7 +45,8 @@ public enum ConnectionStatus
 
     /// <summary>
     /// A connection that sent glucose or device status inside the window and has sent no record
-    /// recently: a source of continuous data that went silent.
+    /// recently: a source of continuous data that went silent. For a connector, a CGM whose syncs
+    /// succeed but have stored no reading for too long (the connector state <c>Stalled</c>).
     /// </summary>
     [JsonStringEnumMemberName("stopped")] Stopped,
 

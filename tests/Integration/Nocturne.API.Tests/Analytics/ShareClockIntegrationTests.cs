@@ -22,7 +22,7 @@ namespace Nocturne.API.Tests.Integration.Analytics;
 /// A public share reads the tenant's zone and timezone timeline past the RLS that hides the rows
 /// they are stored in.
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class ShareClockIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

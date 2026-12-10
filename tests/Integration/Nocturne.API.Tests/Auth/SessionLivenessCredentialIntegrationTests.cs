@@ -21,7 +21,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// A session caller mints a credential only while its session is live, and a caller whose session
 /// has ended is answered as an anonymous caller is.
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public partial class SessionLivenessCredentialIntegrationTests : ApiIntegrationTestBase
 {

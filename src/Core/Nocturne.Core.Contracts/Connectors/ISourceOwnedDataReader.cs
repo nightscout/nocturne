@@ -27,10 +27,22 @@ public interface ISourceOwnedDataReader
 
     /// <summary>
     /// The rows of every table a connection is listed by, from <paramref name="windowStart"/> on,
-    /// one bucket per table, writer and pair of origin handles.
+    /// one bucket per table, writer and pair of origin handles. With <paramref name="shownOnly"/>, only
+    /// the rows a read shows: none that deduplication marked a copy of another, and of sensor glucose only the
+    /// canonical stream's readings.
     /// </summary>
     Task<IReadOnlyList<WriterBucket>> WriterBucketsAsync(
-        DateTime windowStart, DateTime last24Hours, CancellationToken ct);
+        DateTime windowStart, DateTime last24Hours, bool shownOnly, CancellationToken ct);
+
+    /// <summary>
+    /// For every table deduplication links, the live groups whose primary is from <paramref name="windowStart"/> on, is a
+    /// row a read shows (<see cref="WriterBucketsAsync"/> with <c>shownOnly</c>) and is a stream named in
+    /// <paramref name="relayStreams"/> (<see cref="StreamKey.Of"/>), and that hold a live copy
+    /// from a stream that is not: one credit per pair of streams, moving the primaries' count to the group's first
+    /// linked such copy. It does not change what <see cref="WriterBucketsAsync"/> counts.
+    /// </summary>
+    Task<IReadOnlyList<DuplicateCredit>> DuplicateCreditsAsync(
+        DateTime windowStart, DateTime last24Hours, IReadOnlyCollection<string> relayStreams, CancellationToken ct);
 
     /// <summary>
     /// Whether any table holds a row whose <c>DataSource</c> is <paramref name="dataSource"/> exactly.

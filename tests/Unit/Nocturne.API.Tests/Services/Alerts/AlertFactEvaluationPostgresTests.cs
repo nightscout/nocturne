@@ -3,7 +3,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
@@ -15,7 +18,8 @@ namespace Nocturne.API.Tests.Services.Alerts;
 /// A committed glucose write, through the real repository and record-changed event, is evaluated in
 /// a scope of its own pinned to the writer's tenant: on PostgreSQL under the runtime role and Row
 /// Level Security, it reads that tenant's rules and readings and no other tenant's. A deduplication
-/// re-pick of the site change a site-age rule waits on evaluates it against the site change reads now show.
+/// re-pick of the site change a site-age rule waits on evaluates it against the site change reads now show,
+/// and a pump suspension evaluates a pump-suspended rule on write.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class AlertFactEvaluationPostgresTests(AlertFactEvaluationDatabase database)
@@ -58,7 +62,7 @@ public sealed class AlertFactEvaluationPostgresTests(AlertFactEvaluationDatabase
         waiting.SiteChangeAt.Should().Be(later);
         RuleTrees.WaitsForNextChange(waiting.Rules.Single()).Should().BeTrue();
 
-        await using (var scope = TenantJobScope.Open(_stack.Provider, tenant, "job:dedup-reconciliation"))
+        await using (var scope = TenantJobScope.Open(_stack.Provider, tenant, JobScheduler.AuditEndpointOf(DeduplicationReconciliationJob.JobName)))
             (await scope.ServiceProvider.GetRequiredService<IDuplicateReconciler>()
                 .ReconcileNewLinksAsync(5000, 4, 3, CancellationToken.None)).GroupsMerged.Should().Be(1);
         _stack.PassTheDebounce();
@@ -66,6 +70,27 @@ public sealed class AlertFactEvaluationPostgresTests(AlertFactEvaluationDatabase
         var moved = await _stack.NextPassAsync(tenant.TenantId);
         moved.Rules.Select(r => r.Id).Should().Equal(rule);
         moved.SiteChangeAt.Should().Be(earlier, "the re-pick hides the later copy");
+    }
+
+    [NativeFact]
+    public async Task A_pump_suspension_evaluates_the_pump_suspended_rule_without_waiting_for_the_sweep()
+    {
+        var (tenant, rule) = await _stack.SeedTenantAsync(
+            "suspend", AlertConditionType.PumpSuspended, """{"schema_version":2,"is_active":true}""");
+        await _stack.WriteReadingAsync(tenant, 120, TimeSpan.Zero);
+        await _stack.NextPassAsync(tenant.TenantId);
+
+        await using (var scope = TenantJobScope.Open(_stack.Provider, tenant, "connector:test-pump"))
+            await scope.ServiceProvider.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(new StateSpan
+            {
+                Category = StateSpanCategory.PumpMode,
+                State = nameof(PumpModeState.Suspended),
+                StartTimestamp = _stack.WholeSecondsAgo(TimeSpan.FromMinutes(1)),
+                Source = "test-pump",
+            });
+        _stack.PassTheDebounce();
+
+        (await _stack.NextPassAsync(tenant.TenantId)).Rules.Select(r => r.Id).Should().Equal(rule);
     }
 
     /// <summary>

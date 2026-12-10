@@ -26,20 +26,7 @@ public class GlobalRolePermissionsMemberHistoryPostgresTests(GlobalRolePermissio
     private static readonly CancellationToken Ct = CancellationToken.None;
     private static readonly DateTime Now = new(2026, 11, 23, 12, 0, 0, DateTimeKind.Utc);
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var created = await SharedPostgres.CreateMigratedDatabaseAsync("global_role_permissions_history");
-            AppConnectionString = created.AppConnectionString;
-            MigratorConnectionString = created.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("global_role_permissions_history");
 
     private NocturneDbContext Context(Guid tenant, Guid? actor = null) =>
         TestContexts.Context(database.AppConnectionString, tenant)
@@ -54,14 +41,7 @@ public class GlobalRolePermissionsMemberHistoryPostgresTests(GlobalRolePermissio
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'global-role-permissions-history-test', true, now(), now())
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-            cmd.Parameters.Add(new NpgsqlParameter("@slug", roleName));
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, roleName, "global-role-permissions-history-test");
         }
 
         await using (var db = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()

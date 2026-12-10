@@ -57,20 +57,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 22, 9, 0, 0, TimeSpan.Zero);
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("device_credential_access_end");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("device_credential_access_end");
 
     private NocturneDbContext Context(Guid tenant) =>
         TestContexts.Context(database.AppConnectionString, tenant);
@@ -84,14 +71,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'device-credential-test', true, now(), now())
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-            cmd.Parameters.Add(new NpgsqlParameter("@slug", $"{slug}-{tenant:N}"));
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"{slug}-{tenant:N}", "device-credential-test");
         }
 
         var contexts = new SuppliedContextFactory(() => Context(tenant));
@@ -196,7 +176,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 
     private static GuestSessionCacheService Sessions() => new(new MemoryCache(new MemoryCacheOptions()));
 
-    private static GrantRevocationService Revocation(GuestSessionCacheService sessions) => new(sessions);
+    private static GrantRevocationService Revocation(GuestSessionCacheService sessions) => new(sessions, new MemoryCache(new MemoryCacheOptions()));
 
     private async Task<List<(string EventType, Guid? Target, string Details)>> DeviceCredentialAuditAsync(Seeded seeded)
     {
@@ -342,7 +322,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),
         Mock.Of<ITenantRoleService>(),
-        new GrantRevocationService(sessions),
+        new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())),
         new FakeTimeProvider(Now),
         Mock.Of<ILogger<TenantService>>(),
         AccountLinkRoutes.Off, InertTeamStaff.Announcer());
@@ -975,16 +955,10 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
     {
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            SELECT set_config('app.current_tenant_id', @tenant, false);
-            SELECT row_to_json(g)::text FROM oauth_grants g WHERE g.id = @id;
-            """;
-        cmd.Parameters.Add(new NpgsqlParameter("@tenant", seeded.Tenant.ToString()));
-        cmd.Parameters.Add(new NpgsqlParameter("@id", id));
-        await using var reader = await cmd.ExecuteReaderAsync();
-        await reader.NextResultAsync();
-        (await reader.ReadAsync()).Should().BeTrue();
-        return reader.GetString(0);
+        await conn.PinTenantAsync(seeded.Tenant);
+        var rows = await conn.QueryAsync(
+            "SELECT row_to_json(g)::text FROM oauth_grants g WHERE g.id = @id;", r => r.GetString(0), ("id", id));
+        rows.Should().NotBeEmpty();
+        return rows[0];
     }
 }

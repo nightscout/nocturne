@@ -63,6 +63,8 @@ internal sealed class UploaderSnapshotEntityConfiguration : IEntityTypeConfigura
             .IsDescending(false, false, true)
             .HasFilter("deleted_at IS NULL");
 
+        entity.Property(e => e.HasUploaderBlock).HasDefaultValue(true);
+
         entity
             .HasOne<DeviceEntity>()
             .WithMany()
@@ -81,20 +83,6 @@ internal sealed class SensorStateReportEntityConfiguration : IEntityTypeConfigur
             .HasIndex(e => new { e.TenantId, e.DataSource, e.Device, e.Timestamp })
             .HasDatabaseName("ix_sensor_state_reports_tenant_source_device_timestamp")
             .IsDescending(false, false, false, true)
-            .HasFilter("deleted_at IS NULL");
-    }
-}
-
-internal sealed class DeviceStatusExtrasEntityConfiguration : IEntityTypeConfiguration<DeviceStatusExtrasEntity>
-{
-    public void Configure(EntityTypeBuilder<DeviceStatusExtrasEntity> entity)
-    {
-        // The device status list walks extras newest-first beside the snapshots; see
-        // DeviceStatusGroupRepository.GetAsync.
-        entity
-            .HasIndex(e => new { e.TenantId, e.Timestamp })
-            .HasDatabaseName("ix_device_status_extras_tenant_timestamp")
-            .IsDescending(false, true)
             .HasFilter("deleted_at IS NULL");
     }
 }

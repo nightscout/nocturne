@@ -22,20 +22,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfigurationRepositoryPostgresTests.Database database)
     : IClassFixture<ConnectorConfigurationRepositoryPostgresTests.Database>
 {
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("connector_config_repo");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("connector_config_repo");
 
     private NocturneDbContext Context(Guid tenant) =>
         TestContexts.Context(database.AppConnectionString, tenant);
@@ -47,14 +34,7 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
         var tenant = Guid.NewGuid();
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES (@id, @slug, 'connector-config-repo-test', true, now(), now())
-            """;
-        cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-        cmd.Parameters.Add(new NpgsqlParameter("@slug", $"connector-{tenant:N}"));
-        await cmd.ExecuteNonQueryAsync();
+        await conn.SeedTenantAsync(tenant, $"connector-{tenant:N}", "connector-config-repo-test");
         return tenant;
     }
 
@@ -63,8 +43,8 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     {
         var a = await SeedTenantAsync();
         var b = await SeedTenantAsync();
-        await Configurations(a).SaveConfigurationAsync("dexcom", "{}", null, CancellationToken.None);
-        await Configurations(b).SaveConfigurationAsync("glooko", "{}", null, CancellationToken.None);
+        await Configurations(a).SaveConfigurationAsync("dexcom", "{}", null, null, CancellationToken.None);
+        await Configurations(b).SaveConfigurationAsync("glooko", "{}", null, null, CancellationToken.None);
 
         var fromA = Configurations(a);
 
@@ -80,8 +60,8 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     {
         var a = await SeedTenantAsync();
         var b = await SeedTenantAsync();
-        await Configurations(a).SaveConfigurationAsync("glooko", "{}", null, CancellationToken.None);
-        await Configurations(b).SaveConfigurationAsync("glooko", "{}", null, CancellationToken.None);
+        await Configurations(a).SaveConfigurationAsync("glooko", "{}", null, null, CancellationToken.None);
+        await Configurations(b).SaveConfigurationAsync("glooko", "{}", null, null, CancellationToken.None);
         var configurations = Configurations(a);
 
         (await configurations.SetVendorStateAsync("Glooko", "cgm", JsonNode.Parse("""{"LastGuid":"g1"}""")!, CancellationToken.None))
@@ -106,7 +86,7 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     public async Task AVendorStateWriteOverStoredStateThatIsNotAnObjectStartsAFreshObject()
     {
         var a = await SeedTenantAsync();
-        await Configurations(a).SaveConfigurationAsync("glooko", "{}", null, CancellationToken.None);
+        await Configurations(a).SaveConfigurationAsync("glooko", "{}", null, null, CancellationToken.None);
         await using (var db = Context(a))
             await db.Database.ExecuteSqlAsync($"UPDATE connector_configurations SET sync_cursors = '[1]'::jsonb WHERE tenant_id = {a}");
 
@@ -121,8 +101,8 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     {
         var a = await SeedTenantAsync();
         var b = await SeedTenantAsync();
-        await Configurations(a).SaveConfigurationAsync("nightscout", "{}", null, CancellationToken.None);
-        await Configurations(b).SaveConfigurationAsync("nightscout", "{}", null, CancellationToken.None);
+        await Configurations(a).SaveConfigurationAsync("nightscout", "{}", null, null, CancellationToken.None);
+        await Configurations(b).SaveConfigurationAsync("nightscout", "{}", null, null, CancellationToken.None);
         var configurations = Configurations(a);
         var glucose = new DateTime(2024, 6, 1, 12, 30, 15, 123, DateTimeKind.Utc);
         var treatments = new DateTime(2024, 5, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -151,7 +131,7 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     public async Task OneResumeStateStatementStoresAndRemovesSeveralKeysTogether()
     {
         var a = await SeedTenantAsync();
-        await Configurations(a).SaveConfigurationAsync("nocturneremote", "{}", null, CancellationToken.None);
+        await Configurations(a).SaveConfigurationAsync("nocturneremote", "{}", null, null, CancellationToken.None);
         var configurations = Configurations(a);
         var mark = new DateTime(2024, 6, 1, 0, 0, 0, DateTimeKind.Utc);
         var gapFrom = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -175,7 +155,7 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
         var b = await SeedTenantAsync();
         foreach (var tenant in new[] { a, b })
         {
-            await Configurations(tenant).SaveConfigurationAsync("glooko", "{}", null, CancellationToken.None);
+            await Configurations(tenant).SaveConfigurationAsync("glooko", "{}", null, null, CancellationToken.None);
             await Configurations(tenant).SetVendorStateAsync("glooko", "cgm", JsonValue.Create(1), CancellationToken.None);
             await SetMarkAsync(Configurations(tenant), "glooko", "full-walk", new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         }
@@ -197,9 +177,9 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 7, 1, 8, 0, 0, TimeSpan.Zero));
         var configurations = new ConnectorConfigurationRepository(new SuppliedContextFactory(() => Context(a)), time);
         await configurations.SaveConfigurationAsync(
-            "glooko", """{"Enabled":true,"region":"eu","retries":3}""", "owner", CancellationToken.None);
+            "glooko", """{"Enabled":true,"region":"eu","retries":3}""", null, "owner", CancellationToken.None);
         await configurations.SaveSecretsAsync("glooko", """{"password":"x"}""", "owner", CancellationToken.None);
-        await Configurations(b).SaveConfigurationAsync("glooko", """{"enabled":true}""", "owner", CancellationToken.None);
+        await Configurations(b).SaveConfigurationAsync("glooko", """{"enabled":true}""", null, "owner", CancellationToken.None);
 
         var toggled = await configurations.SetActiveAsync("Glooko", false, "rhys", CancellationToken.None);
 
@@ -235,16 +215,16 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     public async Task AToggleBlockedByAConfigurationSaveKeepsTheSavedConfigurationAndSetsTheFlag()
     {
         var a = await SeedTenantAsync();
-        await Configurations(a).SaveConfigurationAsync("glooko", """{"enabled":true,"region":"eu"}""", "owner", CancellationToken.None);
+        await Configurations(a).SaveConfigurationAsync("glooko", """{"enabled":true,"region":"eu"}""", null, "owner", CancellationToken.None);
 
         await using var saver = new NpgsqlConnection(database.MigratorConnectionString);
         await saver.OpenAsync();
         await using var save = await saver.BeginTransactionAsync();
+        await saver.PinTenantAsync(a, local: true);
         await using (var cmd = saver.CreateCommand())
         {
             cmd.Transaction = save;
             cmd.CommandText = """
-                SELECT set_config('app.current_tenant_id', @tenant, true);
                 UPDATE connector_configurations SET configuration = '{"enabled":true,"region":"us"}'::jsonb
                 WHERE tenant_id = @tenant::uuid AND connector_name = 'glooko'
                 """;
@@ -270,10 +250,10 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     {
         var a = await SeedTenantAsync();
         var configurations = Configurations(a);
-        await configurations.SaveConfigurationAsync("glooko", """{"enabled":true,"region":"eu"}""", "owner", CancellationToken.None);
+        await configurations.SaveConfigurationAsync("glooko", """{"enabled":true,"region":"eu"}""", null, "owner", CancellationToken.None);
         await configurations.SetActiveAsync("glooko", false, "rhys", CancellationToken.None);
 
-        var record = await configurations.SaveConfigurationAsync("glooko", saved, "erik", CancellationToken.None);
+        var record = await configurations.SaveConfigurationAsync("glooko", saved, null, "erik", CancellationToken.None);
 
         var config = JsonNode.Parse(record.ConfigurationJson)!.AsObject();
         config.ToDictionary(p => p.Key, p => p.Value!.ToJsonString()).Should().BeEquivalentTo(
@@ -283,12 +263,51 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     }
 
     [Fact]
+    public async Task AConfigurationSaveStoresTheEncryptedAddressesBesideTheConfigurationAndAnotherSaveReplacesThem()
+    {
+        var a = await SeedTenantAsync();
+        var configurations = Configurations(a);
+        await configurations.SaveConfigurationAsync(
+            "nightscout", """{"url":"mine.example/…"}""", """{"url":"sealed-one"}""", "owner", CancellationToken.None);
+
+        var record = await configurations.SaveConfigurationAsync(
+            "nightscout", """{"url":"other.example/…"}""", """{"url":"sealed-two"}""", "owner", CancellationToken.None);
+
+        JsonNode.Parse(record.EncryptedAddressesJson!)!["url"]!.GetValue<string>().Should().Be("sealed-two");
+        var cleared = await configurations.SaveConfigurationAsync("nightscout", """{"maxCount":5}""", null, "owner", CancellationToken.None);
+        cleared.EncryptedAddressesJson.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SealingAddressesWritesOnlyTheRowAsItWasReadAndKeepsWhoModifiedIt()
+    {
+        var a = await SeedTenantAsync();
+        var configurations = Configurations(a);
+        var saved = await configurations.SaveConfigurationAsync(
+            "nightscout", """{"enabled":true,"url":"https://mine.example/s3cr3t"}""", null, "owner", CancellationToken.None);
+
+        (await configurations.SealAddressesAsync(
+                "nightscout", """{"url":"https://other.example"}""", """{"url":"x"}""", """{"url":"y"}""", CancellationToken.None))
+            .Should().BeFalse();
+        (await configurations.SealAddressesAsync(
+                "nightscout", saved.ConfigurationJson, """{"enabled":true,"url":"mine.example/…"}""", """{"url":"sealed"}""",
+                CancellationToken.None))
+            .Should().BeTrue();
+
+        var row = await configurations.FindAsync("nightscout", CancellationToken.None);
+        JsonNode.Parse(row!.ConfigurationJson)!["url"]!.GetValue<string>().Should().Be("mine.example/…");
+        JsonNode.Parse(row.EncryptedAddressesJson!)!["url"]!.GetValue<string>().Should().Be("sealed");
+        row.ModifiedBy.Should().Be("owner");
+        row.LastModified.Should().Be(saved.LastModified);
+    }
+
+    [Fact]
     public async Task AConfigurationSaveKeepsTheStoredFlagWhateverCaseItIsStoredIn()
     {
         var a = await SeedTenantAsync();
-        await Configurations(a).SaveConfigurationAsync("glooko", """{"Enabled":false,"region":"eu"}""", "owner", CancellationToken.None);
+        await Configurations(a).SaveConfigurationAsync("glooko", """{"Enabled":false,"region":"eu"}""", null, "owner", CancellationToken.None);
 
-        var record = await Configurations(a).SaveConfigurationAsync("glooko", """{"region":"us"}""", "erik", CancellationToken.None);
+        var record = await Configurations(a).SaveConfigurationAsync("glooko", """{"region":"us"}""", null, "erik", CancellationToken.None);
 
         JsonNode.Parse(record.ConfigurationJson)!.AsObject().ToDictionary(p => p.Key, p => p.Value!.ToJsonString())
             .Should().BeEquivalentTo(new Dictionary<string, string> { ["enabled"] = "false", ["region"] = "\"us\"" });
@@ -303,7 +322,7 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
         await Configurations(a).SaveSecretsAsync("glooko", """{"password":"x"}""", "owner", CancellationToken.None);
 
         var record = await Configurations(a).SaveConfigurationAsync(
-            "glooko", $$"""{"{{spelling}}":false,"region":"us"}""", "erik", CancellationToken.None);
+            "glooko", $$"""{"{{spelling}}":false,"region":"us"}""", null, "erik", CancellationToken.None);
 
         JsonNode.Parse(record.ConfigurationJson)!.AsObject().ToDictionary(p => p.Key, p => p.Value!.ToJsonString())
             .Should().BeEquivalentTo(new Dictionary<string, string> { ["enabled"] = "false", ["region"] = "\"us\"" });
@@ -316,7 +335,7 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
         var a = await SeedTenantAsync();
         await Configurations(a).SaveSecretsAsync("glooko", """{"password":"x"}""", "owner", CancellationToken.None);
 
-        var record = await Configurations(a).SaveConfigurationAsync("glooko", """{"region":"us"}""", "erik", CancellationToken.None);
+        var record = await Configurations(a).SaveConfigurationAsync("glooko", """{"region":"us"}""", null, "erik", CancellationToken.None);
 
         JsonNode.Parse(record.ConfigurationJson)!.AsObject().Select(p => p.Key).Should().Equal("region");
     }
@@ -326,7 +345,7 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     {
         var a = await SeedTenantAsync();
 
-        var record = await Configurations(a).SaveConfigurationAsync("glooko", """{"Enabled":false,"region":"us"}""", "erik", CancellationToken.None);
+        var record = await Configurations(a).SaveConfigurationAsync("glooko", """{"Enabled":false,"region":"us"}""", null, "erik", CancellationToken.None);
 
         JsonNode.Parse(record.ConfigurationJson)!.AsObject().ToDictionary(p => p.Key, p => p.Value!.ToJsonString())
             .Should().BeEquivalentTo(new Dictionary<string, string> { ["enabled"] = "false", ["region"] = "\"us\"" });
@@ -336,16 +355,16 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
     public async Task AConfigurationSaveBlockedByAToggleKeepsTheToggledFlagAndSavesTheConfiguration()
     {
         var a = await SeedTenantAsync();
-        await Configurations(a).SaveConfigurationAsync("glooko", """{"enabled":true,"region":"eu"}""", "owner", CancellationToken.None);
+        await Configurations(a).SaveConfigurationAsync("glooko", """{"enabled":true,"region":"eu"}""", null, "owner", CancellationToken.None);
 
         await using var toggler = new NpgsqlConnection(database.MigratorConnectionString);
         await toggler.OpenAsync();
         await using var toggle = await toggler.BeginTransactionAsync();
+        await toggler.PinTenantAsync(a, local: true);
         await using (var cmd = toggler.CreateCommand())
         {
             cmd.Transaction = toggle;
             cmd.CommandText = """
-                SELECT set_config('app.current_tenant_id', @tenant, true);
                 UPDATE connector_configurations SET configuration = '{"enabled":false,"region":"eu"}'::jsonb
                 WHERE tenant_id = @tenant::uuid AND connector_name = 'glooko'
                 """;
@@ -354,7 +373,7 @@ public class ConnectorConfigurationRepositoryPostgresTests(ConnectorConfiguratio
         }
 
         var save = Task.Run(() => Configurations(a).SaveConfigurationAsync(
-            "glooko", """{"enabled":true,"region":"us"}""", "erik", CancellationToken.None));
+            "glooko", """{"enabled":true,"region":"us"}""", null, "erik", CancellationToken.None));
         await PostgresLockWaits.UntilBlockedByAsync(database.MigratorConnectionString, toggler.ProcessID, save);
         await toggle.CommitAsync();
         var saved = await save;

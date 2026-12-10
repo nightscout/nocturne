@@ -104,6 +104,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import ReadOnlyNotice from "#lib/components/settings/ReadOnlyNotice.svelte";
+  import { plural } from "#lib/utils/plural.js";
 
   const realtimeStore = getRealtimeStore();
 
@@ -1143,7 +1144,10 @@
                 {#if sourceDefaults.length === 0}
                   No source rules configured. All uploads use the default processing.
                 {:else}
-                  {sourceDefaults.length} rule{sourceDefaults.length === 1 ? '' : 's'} configured
+                  {plural(sourceDefaults.length, [
+                    "# rule configured",
+                    "# rules configured",
+                  ])}
                 {/if}
               </p>
             </div>

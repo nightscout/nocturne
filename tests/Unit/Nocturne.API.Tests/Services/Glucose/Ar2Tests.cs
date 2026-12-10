@@ -154,9 +154,11 @@ public class Ar2Tests
             _ar2Service,
             Mock.Of<IDeviceAgeService>(),
             Mock.Of<ITherapySettingsResolver>(),
+            Mock.Of<ICarbRatioResolver>(),
             Mock.Of<ISensitivityResolver>(),
-            Mock.Of<ITargetRangeResolver>(),
-            new BolusWizardService(),
+            Mock.Of<ICobCalculator>(),
+            Mock.Of<IBasalRateResolver>(),
+            new BolusWizardPreviewReader(Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<ITargetRangeResolver>(), new BolusWizardService()),
             new OpenApsService(),
             TimeProvider.System,
             Options.Create(new DbSizeOptions())

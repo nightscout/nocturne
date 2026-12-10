@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
@@ -634,6 +635,130 @@ public class SubjectRepositoryTests : IDisposable
         (await Enrolling(Guid.CreateVersion7(), new EnrolmentMatch.Invite("inv"))).Should().BeFalse("no such subject");
     }
 
+    [Fact]
+    public async Task AnAbandonedEnrolmentIsDeletedWithItsPasskeyAndTheSessionAndCodesItsSignInLeft()
+    {
+        var abandoned = await CreateAsync(new NewSubject("Inv", Username: "inv"));
+        var stored = AddPasskey(abandoned);
+        AddRefreshToken(abandoned, DateTime.UtcNow.AddDays(1));
+        using (var db = _db.CreateContext())
+        {
+            db.RecoveryCodes.Add(new RecoveryCodeEntity { Id = Guid.CreateVersion7(), SubjectId = abandoned, CodeHash = "hash" });
+            db.SaveChanges();
+        }
+
+        (await Subjects().DeleteAbandonedEnrolmentAsync(abandoned, new EnrolmentMatch.Invite("inv"), stored, CancellationToken.None))
+            .Should().BeTrue();
+
+        using var after = _db.CreateContext();
+        after.Subjects.Any(s => s.Id == abandoned).Should().BeFalse();
+        after.PasskeyCredentials.Any(c => c.SubjectId == abandoned).Should().BeFalse();
+        after.RefreshTokens.Any(t => t.SubjectId == abandoned).Should().BeFalse();
+        after.RecoveryCodes.Any(c => c.SubjectId == abandoned).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("a membership")]
+    [InlineData("another passkey")]
+    [InlineData("a provider link")]
+    [InlineData("an authenticator")]
+    [InlineData("another username")]
+    [InlineData("a system subject")]
+    [InlineData("an access request")]
+    public async Task AnEnrolmentIsNotDeletedWhileItHolds(string held)
+    {
+        var subject = held switch
+        {
+            "a system subject" => await CreateAsync(new NewSubject("Inv", Username: "inv", IsSystemSubject: true)),
+            "an access request" => await CreateAsync(new NewSubject("Inv", Username: "inv", IsActive: false, ApprovalStatus: "Pending")),
+            _ => await CreateAsync(new NewSubject("Inv", Username: held == "another username" ? "other" : "inv")),
+        };
+        switch (held)
+        {
+            case "a membership":
+                AddMember(_otherTenant, subject);
+                break;
+            case "another passkey":
+                AddPasskey(subject);
+                break;
+            case "a provider link":
+                await LinkAsync(subject, _disabledProvider, "ext", "https://old.example");
+                break;
+            case "an authenticator":
+                using (var db = _db.CreateContext())
+                {
+                    db.TotpCredentials.Add(new TotpCredentialEntity { Id = Guid.CreateVersion7(), SubjectId = subject, SecretKey = [0] });
+                    db.SaveChanges();
+                }
+                break;
+        }
+
+        var stored = AddPasskey(subject);
+
+        (await Subjects().DeleteAbandonedEnrolmentAsync(subject, new EnrolmentMatch.Invite("inv"), stored, CancellationToken.None))
+            .Should().BeFalse();
+
+        using var after = _db.CreateContext();
+        after.Subjects.Any(s => s.Id == subject).Should().BeTrue();
+        after.PasskeyCredentials.Any(c => c.Id == stored).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ASessionThatEndsAtThisInstantLeavesTheSubjectEnrolling()
+    {
+        var invitee = await CreateAsync(new NewSubject("Inv", Username: "inv"));
+        AddRefreshToken(invitee, Now);
+        var subjects = new SubjectRepository(
+            new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), AccountLinkRoutes.Off, new FakeTimeProvider(Now));
+
+        (await subjects.IsEnrollingSubjectAsync(invitee, new EnrolmentMatch.Invite("inv"), CancellationToken.None))
+            .Should().BeTrue();
+    }
+
+    private SubjectRepository SubjectsWith(FirstTransactionFault fault) =>
+        new(new TestNocturneDbContextFactory(
+                new NocturneDbContext(TransactionFaultOptions.RetryingSqlite(_db.Connection, fault)) { TenantId = _tenant }),
+            AccountLinkRoutes.Off);
+
+    [Fact]
+    public async Task ADeleteWhoseCommitIsReportedLostIsReportedAsDone()
+    {
+        var bystander = await CreateAsync(new NewSubject("Other", Username: "other"));
+        var abandoned = await CreateAsync(new NewSubject("Inv", Username: "inv"));
+        var stored = AddPasskey(abandoned);
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+
+        (await SubjectsWith(fault).DeleteAbandonedEnrolmentAsync(
+                abandoned, new EnrolmentMatch.Invite("inv"), stored, CancellationToken.None))
+            .Should().BeTrue();
+
+        fault.Fired.Should().BeTrue();
+        using var after = _db.CreateContext();
+        after.Subjects.Any(s => s.Id == abandoned).Should().BeFalse();
+        after.Subjects.Any(s => s.Id == bystander).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ARefusalWhoseCommitIsReportedLostIsNotRunAgain()
+    {
+        var member = await CreateAsync(new NewSubject("Inv", Username: "inv"));
+        var stored = AddPasskey(member);
+        AddMember(_otherTenant, member);
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit, async () =>
+        {
+            await using var db = _db.CreateContext();
+            await db.TenantMembers.IgnoreQueryFilters().Where(m => m.SubjectId == member).ExecuteDeleteAsync();
+        });
+
+        (await SubjectsWith(fault).DeleteAbandonedEnrolmentAsync(
+                member, new EnrolmentMatch.Invite("inv"), stored, CancellationToken.None))
+            .Should().BeFalse();
+
+        fault.Fired.Should().BeTrue();
+        using var after = _db.CreateContext();
+        after.Subjects.Any(s => s.Id == member).Should().BeTrue();
+    }
+
     /// <summary>
     /// An enrolment that was abandoned leaves a subject with the username and no membership, so a
     /// member lookup by that username still finds only the member.
@@ -663,7 +788,9 @@ public class SubjectRepositoryTests : IDisposable
             Name = "New", Username = "old", Email = "old@x.example", Notes = "keep", IsPlatformAdmin = true, LastLoginAt = Now,
         });
 
-        await Subjects().UpdateAsync(id, new SubjectEdit(PreferredLanguage: "fr", Preferences: "{}", ApprovalStatus: "Pending", IsActive: false), CancellationToken.None);
+        await Subjects().GrantPlatformAdminAsync([await CreateAsync(new NewSubject("Other admin"))], CancellationToken.None);
+        (await Subjects().UpdateAsync(id, new SubjectEdit(PreferredLanguage: "fr", Preferences: "{}", ApprovalStatus: "Pending", IsActive: false), CancellationToken.None))
+            .Should().BeOfType<SubjectChange.Changed>();
         (await GetAsync(id)).Should().BeEquivalentTo(new { PreferredLanguage = "fr", Preferences = "{}" });
         (await GetAsync(id)).Should().BeEquivalentTo(new { ApprovalStatus = "Pending", IsActive = false });
 
@@ -677,7 +804,7 @@ public class SubjectRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task ThePlatformAdminFlagIsReadCountedAndGranted()
+    public async Task ThePlatformAdminFlagIsReadAndGranted()
     {
         var a = await CreateAsync(new NewSubject("A"));
         var b = await CreateAsync(new NewSubject("B"));
@@ -687,15 +814,78 @@ public class SubjectRepositoryTests : IDisposable
         (await Subjects().GrantPlatformAdminAsync([a, b, Guid.CreateVersion7()], CancellationToken.None)).Should().Be(2);
         (await Subjects().GrantPlatformAdminAsync([], CancellationToken.None)).Should().Be(0);
         (await Subjects().AnyPlatformAdminAsync(CancellationToken.None)).Should().BeTrue();
-        (await Subjects().CountPlatformAdminsAsync(CancellationToken.None)).Should().Be(2);
         (await Subjects().IsPlatformAdminAsync(a, CancellationToken.None)).Should().BeTrue();
         (await Subjects().IsPlatformAdminAsync(demo, CancellationToken.None)).Should().BeFalse();
         (await Subjects().IsPlatformAdminAsync(Guid.CreateVersion7(), CancellationToken.None)).Should().BeFalse();
         (await Subjects().IsDemoSubjectAsync(demo, CancellationToken.None)).Should().BeTrue();
         (await Subjects().IsDemoSubjectAsync(a, CancellationToken.None)).Should().BeFalse();
         (await Subjects().IsDemoSubjectAsync(Guid.CreateVersion7(), CancellationToken.None)).Should().BeNull("a missing row is not 'not a demo subject'");
-        (await Subjects().GetSignInStateAsync(a, CancellationToken.None)).Should().Be(new SubjectSignInState(true, true));
+        (await Subjects().GetSignInStateAsync(a, CancellationToken.None)).Should().Be(new SubjectSignInState(true, true, Nocturne.Core.Models.Authorization.SubjectKind.Local));
         (await Subjects().GetSignInStateAsync(Guid.CreateVersion7(), CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PlatformAdministrationIsARightOfAnActiveSubject()
+    {
+        var active = await CreateAsync(new NewSubject("Active"));
+        var deactivated = await CreateAsync(new NewSubject("Deactivated"));
+        await Subjects().GrantPlatformAdminAsync([active, deactivated], CancellationToken.None);
+        await Subjects().UpdateAsync(deactivated, new SubjectEdit(IsActive: false), CancellationToken.None);
+
+        (await Subjects().IsPlatformAdminAsync(active, CancellationToken.None)).Should().BeTrue();
+        (await Subjects().IsPlatformAdminAsync(deactivated, CancellationToken.None)).Should().BeFalse();
+        (await Subjects().GetSignInStateAsync(deactivated, CancellationToken.None))!.IsActivePlatformAdmin.Should().BeFalse();
+        (await Subjects().GetSignInStateAsync(active, CancellationToken.None))!.IsActivePlatformAdmin.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TheLastActivePlatformAdminCannotBeDemotedDeactivatedOrDeleted()
+    {
+        var last = await CreateAsync(new NewSubject("Last"));
+        var deactivated = await CreateAsync(new NewSubject("Deactivated", IsActive: false));
+        await Subjects().GrantPlatformAdminAsync([last, deactivated], CancellationToken.None);
+
+        (await Subjects().UpdateAsync(last, new SubjectEdit(IsPlatformAdmin: false), CancellationToken.None))
+            .Should().BeOfType<SubjectChange.LastActivePlatformAdmin>();
+        (await Subjects().UpdateAsync(last, new SubjectEdit(IsActive: false), CancellationToken.None))
+            .Should().BeOfType<SubjectChange.LastActivePlatformAdmin>();
+        (await SubjectDeletions.DeleteAsync(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), AccountLinkRoutes.Off, last, CancellationToken.None))
+            .Should().BeOfType<SubjectChange.LastActivePlatformAdmin>();
+        (await GetAsync(last)).Should().BeEquivalentTo(new { IsActive = true, IsPlatformAdmin = true });
+
+        (await Subjects().UpdateAsync(deactivated, new SubjectEdit(IsPlatformAdmin: false), CancellationToken.None))
+            .Should().BeOfType<SubjectChange.Changed>("an inactive admin is not the one that keeps the instance administered");
+        (await Subjects().UpdateAsync(last, new SubjectEdit(Name: "Renamed"), CancellationToken.None))
+            .Should().BeOfType<SubjectChange.Changed>();
+    }
+
+    [Fact]
+    public async Task APlatformAdminCanBeDemotedDeactivatedOrDeletedWhileAnotherActiveAdminRemains()
+    {
+        var keeper = await CreateAsync(new NewSubject("Keeper"));
+        var demoted = await CreateAsync(new NewSubject("Demoted"));
+        var deactivated = await CreateAsync(new NewSubject("Deactivated"));
+        var deleted = await CreateAsync(new NewSubject("Deleted"));
+        await Subjects().GrantPlatformAdminAsync([keeper, demoted, deactivated, deleted], CancellationToken.None);
+
+        (await Subjects().UpdateAsync(demoted, new SubjectEdit(IsPlatformAdmin: false), CancellationToken.None)).Should().BeOfType<SubjectChange.Changed>();
+        (await Subjects().UpdateAsync(deactivated, new SubjectEdit(IsActive: false), CancellationToken.None)).Should().BeOfType<SubjectChange.Changed>();
+        (await SubjectDeletions.DeleteAsync(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), AccountLinkRoutes.Off, deleted, CancellationToken.None)).Should().BeOfType<SubjectChange.Changed>();
+        (await Subjects().UpdateAsync(keeper, new SubjectEdit(IsActive: false), CancellationToken.None))
+            .Should().BeOfType<SubjectChange.LastActivePlatformAdmin>();
+    }
+
+    [Fact]
+    public async Task ASystemSubjectDoesNotKeepTheInstanceAdministered()
+    {
+        var person = await CreateAsync(new NewSubject("Person"));
+        var system = await CreateAsync(new NewSubject("System", IsSystemSubject: true));
+        await Subjects().GrantPlatformAdminAsync([person, system], CancellationToken.None);
+
+        (await Subjects().UpdateAsync(person, new SubjectEdit(IsPlatformAdmin: false), CancellationToken.None))
+            .Should().BeOfType<SubjectChange.LastActivePlatformAdmin>();
+        (await Subjects().UpdateAsync(system, new SubjectEdit(IsPlatformAdmin: false), CancellationToken.None))
+            .Should().BeOfType<SubjectChange.Changed>();
     }
 
     [Fact]

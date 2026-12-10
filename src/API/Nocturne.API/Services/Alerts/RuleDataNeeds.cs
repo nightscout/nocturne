@@ -38,6 +38,7 @@ public sealed record DataNeedsSet(
     bool NeedsSensorState,
     bool NeedsApsDetermination,
     bool NeedsTargetRange,
+    bool NeedsGlucoseSeries,
     IReadOnlySet<(StateSpanCategory Category, string? State)> ReferencedStateSpans,
     IReadOnlySet<Guid> ReferencedTrackerDefinitions)
 // Note: there is intentionally no `NeedsDoNotDisturb` here. DND state must be available for
@@ -50,7 +51,7 @@ public sealed record DataNeedsSet(
     public static DataNeedsSet None { get; } =
         new(false, false, false, false, false, false, false,
             false, false, false, false, false, false, false, false,
-            false, false, false, false, false, false, false, false,
+            false, false, false, false, false, false, false, false, false,
             new HashSet<(StateSpanCategory, string?)>(),
             new HashSet<Guid>());
 }
@@ -133,14 +134,7 @@ public static class RuleDataNeeds
             case AlertConditionType.SensorAge: b.SensorAge = true; break;
             case AlertConditionType.AlertState: b.ActiveAlerts = true; break;
             case AlertConditionType.LoopStale: b.LastApsCycle = true; break;
-            case AlertConditionType.LoopEnactionStale:
-                b.LastApsEnacted = true;
-                // Co-fetch LastApsCycle so HasEverApsCycled is populated. The evaluator's
-                // cold-start guard reads HasEverApsCycled (there is no separate
-                // HasEverApsEnacted flag); without this co-fetch a tenant whose only
-                // enabled rule is LoopEnactionStale would never fire.
-                b.LastApsCycle = true;
-                break;
+            case AlertConditionType.LoopEnactionStale: b.LastApsEnacted = true; break;
             case AlertConditionType.PumpSuspended: b.PumpStatus = true; break;
             case AlertConditionType.PumpBattery: b.PumpStatus = true; break;
             case AlertConditionType.TempBasal: b.TempBasal = true; break;
@@ -173,6 +167,11 @@ public static class RuleDataNeeds
             case AlertConditionType.CarbsRequired:
                 b.ApsDetermination = true;
                 break;
+            case AlertConditionType.GlucoseChange:
+            case AlertConditionType.GlucoseCount:
+            case AlertConditionType.GlucoseExtreme:
+                b.GlucoseSeries = true;
+                break;
             // DoNotDisturb deliberately not handled here — see DataNeedsSet docs above.
             // SignalLoss, Staleness, Composite, Not, Sustained require no extra context: the base
             // SensorContext carries what they read.
@@ -185,6 +184,9 @@ public static class RuleDataNeeds
             case AlertConditionType.RateOfChange:
             case AlertConditionType.Trend:
             case AlertConditionType.GlucoseBucket:
+            case AlertConditionType.GlucoseChange:
+            case AlertConditionType.GlucoseCount:
+            case AlertConditionType.GlucoseExtreme:
                 b.SensorState = true;
                 break;
         }
@@ -219,6 +221,7 @@ public static class RuleDataNeeds
         public bool SensorState;
         public bool ApsDetermination;
         public bool TargetRange;
+        public bool GlucoseSeries;
         public readonly HashSet<(StateSpanCategory Category, string? State)> StateSpans = new();
         public readonly HashSet<Guid> TrackerDefinitionIds = new();
 
@@ -227,7 +230,7 @@ public static class RuleDataNeeds
                 LastApsCycle, LastApsEnacted, PumpStatus, TempBasal, UploaderStatus, TransmitterStatus, Override,
                 SensitivityRatio,
                 GlucoseBucket, Treatments, TenantTimeZone, SleepSession, PumpModes, SensorState, ApsDetermination,
-                TargetRange,
+                TargetRange, GlucoseSeries,
                 StateSpans,
                 TrackerDefinitionIds);
     }

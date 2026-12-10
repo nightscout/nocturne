@@ -91,3 +91,11 @@ describe("BasalBolusRatioChart", () => {
     await expect.element(page.getByText("Loading data...")).toBeVisible();
   });
 });
+
+describe("BasalBolusRatioChart summary", () => {
+  it("describes the chart for a screen reader when it has data", async () => {
+    render(BasalBolusRatioChart, { props: { data: { dailyData: [day("Mon", 20, 10)] } } });
+
+    await expect.element(page.getByTestId("chart-summary")).toHaveTextContent(/insulin delivered each day/);
+  });
+});

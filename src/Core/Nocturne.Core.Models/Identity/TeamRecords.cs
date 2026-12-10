@@ -43,6 +43,20 @@ public static class TeamStaffRule
     public static bool IsKnown(string? rule) => rule is OwnerApproves or TeamDecides or TeamTrusted;
 }
 
+/// <summary>Which of the people a team follows its staff reach, as the team sets it.</summary>
+public static class TeamStaffReach
+{
+    /// <summary>Every staff member reaches every site the team follows, as each site allows.</summary>
+    public const string EveryPerson = "every_person";
+
+    /// <summary>A staff member reaches a site only while both are in the same group of the team.</summary>
+    public const string TheirGroups = "their_groups";
+
+    public static IReadOnlyList<string> All { get; } = [EveryPerson, TheirGroups];
+
+    public static bool IsKnown(string? reach) => reach is EveryPerson or TheirGroups;
+}
+
 /// <summary>A team the caller is a member of.</summary>
 /// <param name="Kind">What the caller is in the team, a <see cref="TeamMemberKind"/> value.</param>
 public sealed record TeamSummary(Guid Id, string Name, string Kind);
@@ -61,12 +75,19 @@ public sealed record TeamStaffNarrowing(string? RoleCeilingSlug, bool LimitTo24H
 /// A staff member of a team, as a manager of the team reads them.
 /// </summary>
 /// <param name="HasEnded">Whether <see cref="TeamStaffNarrowing.EndsAt"/> has passed.</param>
-/// <param name="SitesApproved">The sites the team follows where the staff member is approved and not stopped.</param>
-/// <param name="SitesPending">The sites the team follows where the staff member waits for approval and is not stopped.</param>
+/// <param name="SitesApproved">
+/// The sites the team follows that the staff member reaches: approved or trusted, not stopped, and while the
+/// team narrows to groups (<see cref="TeamStaffReach.TheirGroups"/>), in a group with them.
+/// </param>
+/// <param name="SitesPending">
+/// The sites the team follows where the staff member waits for approval, is not stopped, and while the team
+/// narrows to groups, is in a group with them.
+/// </param>
 /// <param name="SitesBlocked">
 /// The sites the team follows that stopped the staff member reaching them through any team. Never which
 /// sites, and never why.
 /// </param>
+/// <param name="InNoGroup">Whether the staff member is in none of the team's groups.</param>
 public sealed record TeamStaffMember(
     Guid SubjectId,
     string DisplayName,
@@ -74,7 +95,64 @@ public sealed record TeamStaffMember(
     bool HasEnded,
     int SitesApproved,
     int SitesPending,
-    int SitesBlocked);
+    int SitesBlocked,
+    bool InNoGroup);
+
+/// <summary>A site in a team's group, as a manager of the team reads it.</summary>
+/// <param name="HasEnded">Whether the team's access to the site has ended.</param>
+public sealed record TeamGroupPerson(Guid TenantId, string DisplayName, bool HasEnded);
+
+/// <summary>A staff member in a team's group, as a manager of the team reads them.</summary>
+/// <param name="HasEnded">Whether the staff member's end has passed.</param>
+public sealed record TeamGroupStaff(Guid SubjectId, string DisplayName, bool HasEnded);
+
+/// <summary>
+/// A group of a team, as a manager of the team reads it: the sites the team follows that are in it, and its
+/// staff. A site the team no longer follows keeps its place, unlisted, until the team follows it again.
+/// </summary>
+/// <param name="HasNobodyCurrent">
+/// Whether no site in it has access that has not ended and no staff member in it has an end that has not
+/// passed, so a manager may want to remove it. Nothing removes it on its own.
+/// </param>
+public sealed record TeamGroup(
+    Guid Id,
+    string Name,
+    IReadOnlyList<TeamGroupPerson> People,
+    IReadOnlyList<TeamGroupStaff> Staff,
+    bool HasNobodyCurrent);
+
+/// <summary>A group the caller is in as staff of a team whose end has not passed, as the People page lists it.</summary>
+/// <param name="SharesName">
+/// Whether another of the caller's groups has the same name, ignoring case, so the team's name has to tell them apart.
+/// </param>
+public sealed record StaffGroup(Guid Id, string Name, string TeamName, bool SharesName);
+
+/// <summary>
+/// A team the caller is a member of whose end has not passed, with the people it follows: the sites its access to
+/// has not ended. Not the people the caller follows through it, since a site's block or decline of the caller and
+/// the groups that narrow the caller are not applied. A team's flag rules apply to these people for all its staff.
+/// </summary>
+/// <param name="CallerIsStaff">Whether the caller is the team's staff, rather than a manager of it.</param>
+public sealed record TeamAndItsPeople(Guid Id, string Name, bool CallerIsStaff, IReadOnlySet<Guid> People);
+
+/// <summary>What a manager's change to a team's groups, or to which people its staff reach, found.</summary>
+public enum TeamGroupChange
+{
+    /// <summary>The change was made, or there was nothing to change.</summary>
+    Changed,
+
+    /// <summary>
+    /// The caller does not manage the team, the team has no such group, the site is not one the team follows
+    /// with access that has not ended, or the subject is not current staff of the team.
+    /// </summary>
+    NotFound,
+
+    /// <summary>Another group of the team has the name, ignoring case.</summary>
+    NameTaken,
+}
+
+/// <summary>What creating a group found: the group made, or why not.</summary>
+public sealed record TeamGroupCreation(TeamGroupChange Change, Guid? GroupId);
 
 /// <summary>A staff invite that can still be accepted, as a manager reads it. The token is never read back.</summary>
 public sealed record TeamStaffInviteSummary(
@@ -120,6 +198,13 @@ public sealed record TeamManagerInvite(
 /// <param name="CanDelete">Whether the caller may delete the team now.</param>
 /// <param name="CallerKind">What the caller is in the team, a <see cref="TeamMemberKind"/> value.</param>
 /// <param name="OwnStaff">What narrows the caller; null unless the caller is a staff member.</param>
+/// <param name="StaffReach">Which people the team's staff reach, a <see cref="TeamStaffReach"/> value; null unless the caller is a manager.</param>
+/// <param name="Groups">The team's groups, by name; empty unless the caller is a manager.</param>
+/// <param name="AccessesOutsideGroups">
+/// How many pairs of a staff member and a site reach each other through the team now and share no group, so
+/// lose that access if the team narrows to groups (<see cref="TeamStaffReach.TheirGroups"/>). 0 while it
+/// narrows, and unless the caller is a manager.
+/// </param>
 public sealed record TeamDetail(
     Guid Id,
     string Name,
@@ -134,7 +219,10 @@ public sealed record TeamDetail(
     bool IsLastManager,
     bool CanDelete,
     string CallerKind,
-    TeamStaffSelf? OwnStaff);
+    TeamStaffSelf? OwnStaff,
+    string? StaffReach,
+    IReadOnlyList<TeamGroup> Groups,
+    int AccessesOutsideGroups);
 
 /// <summary>A seed role an access link may suggest, with its permissions as every new site is seeded with it.</summary>
 public sealed record TeamSuggestableRole(string Slug, string Name, IReadOnlyList<string> Permissions);
@@ -282,6 +370,46 @@ public sealed record TeamSiteAccess(
     int PendingStaffCount,
     int DeclinedStaffCount);
 
+/// <summary>Whether a staff member of a team sees a site the team follows, as a manager of the team reads it.</summary>
+public static class TeamPersonStaffState
+{
+    public const string Sees = "sees";
+
+    /// <summary>Waits for an owner of the site to approve them.</summary>
+    public const string Waits = "waits";
+
+    /// <summary>
+    /// Neither sees the site nor waits for it. Why is told only when the team caused it
+    /// (<see cref="TeamPersonStaffReason"/>), never when the site did.
+    /// </summary>
+    public const string Cannot = "cannot";
+}
+
+/// <summary>Why a staff member cannot see a site the team follows, when the team caused it.</summary>
+public static class TeamPersonStaffReason
+{
+    /// <summary>The team narrows to groups (<see cref="TeamStaffReach.TheirGroups"/>) and they share none with the site.</summary>
+    public const string NotInGroup = "not_in_group";
+
+    /// <summary>Their end, or the end of the team's access to the site, has passed.</summary>
+    public const string Ended = "ended";
+}
+
+/// <summary>A staff member of a team, as a manager reads them for one site the team follows.</summary>
+/// <param name="State">A <see cref="TeamPersonStaffState"/> value.</param>
+/// <param name="Reason">
+/// A <see cref="TeamPersonStaffReason"/> value when they cannot see the site and the team caused it; otherwise
+/// null, so a site's stop or decline reads as any other cause on the site's side.
+/// </param>
+public sealed record TeamPersonStaff(Guid SubjectId, string DisplayName, string State, string? Reason);
+
+/// <summary>
+/// The current staff of a team for one site it follows, as a manager of the team reads them: those who see it,
+/// then those who wait for it, then those who cannot, each by name.
+/// </summary>
+/// <param name="DisplayName">The site's name, as <see cref="TeamSiteAccess.DisplayName"/> reads it.</param>
+public sealed record TeamPersonStaffList(Guid TenantId, string DisplayName, IReadOnlyList<TeamPersonStaff> Staff);
+
 /// <summary>An access link, read by the person holding its token.</summary>
 /// <param name="Refusal">Why it cannot be used, or null when it can.</param>
 public sealed record TeamAccessLinkInfo(
@@ -365,6 +493,7 @@ public sealed record TeamAccessEdit(OwnerDecision Decision, TeamAccessRefusal? R
 /// <param name="HasEnded">Whether <paramref name="AccessEndsAt"/> has passed.</param>
 /// <param name="ApprovedBySubjectId">Who approved it; null once that subject is deleted.</param>
 /// <param name="StaffRule">Who decides which of the team's staff reach the site, a <see cref="TeamStaffRule"/> value.</param>
+/// <param name="StaffReach">Which people the team's staff reach, a <see cref="TeamStaffReach"/> value.</param>
 /// <param name="Staff">The team's staff, each with whether the site approved them.</param>
 public sealed record TenantTeamAccess(
     Guid TeamId,
@@ -377,6 +506,7 @@ public sealed record TenantTeamAccess(
     string? ApprovedByName,
     DateTime GivenAt,
     string StaffRule,
+    string StaffReach,
     IReadOnlyList<TenantTeamStaff> Staff);
 
 /// <summary>A staff member of a team with access to a site, as the site reads them.</summary>
@@ -387,9 +517,13 @@ public sealed record TenantTeamAccess(
 /// Whether the site stopped them reaching it through any team, so <paramref name="Status"/> gives nothing
 /// while the stop stands.
 /// </param>
+/// <param name="OutsideTeamGroups">
+/// Whether the team narrows to groups (<see cref="TeamStaffReach.TheirGroups"/>) and they share none of its
+/// groups with the site, so <paramref name="Status"/> gives nothing until the team puts them in one.
+/// </param>
 public sealed record TenantTeamStaff(
     Guid SubjectId, string DisplayName, string Status, TeamStaffNarrowing Narrowing, bool HasEnded, string? RoleCeilingName,
-    bool Blocked);
+    bool Blocked, bool OutsideTeamGroups);
 
 /// <summary>A person a site stopped reaching it through any team, as the site reads the stop.</summary>
 /// <param name="DisplayName">The person's name.</param>
@@ -435,3 +569,14 @@ public sealed record TeamAccessApprover(Guid TenantId, Guid SubjectId, string Te
 /// </summary>
 public sealed record TeamAccessApproverCredential(
     Guid SubjectId, Authorization.AuthType AuthType, IReadOnlySet<string> Scopes, bool LimitTo24Hours);
+
+/// <summary>
+/// A team the instance keeps itself, with no manager: its groups, one staff member, and the sites it follows. Nobody
+/// approves it, so it is only ever for synthetic sites.
+/// </summary>
+/// <param name="TeamId">The team as provisioned before; null, or one that no longer exists, for a new team.</param>
+public sealed record TeamProvision(
+    Guid? TeamId, string Name, IReadOnlyList<string> Groups, Guid StaffSubjectId, IReadOnlyList<TeamProvisionSite> Sites);
+
+/// <summary>A site a <see cref="TeamProvision"/> follows: the seed role its access gives, and the team's groups the site is in.</summary>
+public sealed record TeamProvisionSite(Guid TenantId, string RoleSlug, bool LimitTo24Hours, IReadOnlyList<string> Groups);

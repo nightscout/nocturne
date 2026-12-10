@@ -16,6 +16,7 @@ using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.V4;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Controllers.V4;
 
@@ -29,12 +30,12 @@ public class PatientRecordControllerTests
     private readonly Mock<IDeviceReattributionService> _reattribution;
     private readonly Mock<ISensorSessionInferenceRunner> _sessionInference = new();
     private readonly Mock<ISensorSessionInferenceService> _inference = new();
-    private readonly Mock<ITenantAccessor> _tenantAccessor = new();
     private readonly Mock<ITenantCache> _tenantCache = new();
     private readonly Mock<IDeviceTrackerProvisioner> _trackerProvisioner = new();
     private readonly PatientRecordController _controller;
 
     private static readonly TenantContext Tenant = new(Guid.NewGuid(), "sleepy", "Sleepy", true, IsDemo: false);
+    private readonly SettableTenantAccessor _tenantAccessor = new(Tenant);
 
     public PatientRecordControllerTests()
     {
@@ -54,7 +55,7 @@ public class PatientRecordControllerTests
             _reattribution.Object,
             _sessionInference.Object,
             _trackerProvisioner.Object,
-            _tenantAccessor.Object,
+            _tenantAccessor,
             _tenantCache.Object,
             TempBasalTestDeps.NoReresolution(),
             NullLogger<PatientRecordController>.Instance)
@@ -62,7 +63,6 @@ public class PatientRecordControllerTests
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
 
-        _tenantAccessor.Setup(t => t.Context).Returns(Tenant);
         _sessionInference
             .Setup(r => r.RunAsync(
                 It.IsAny<TenantContext>(), It.IsAny<Func<ISensorSessionInferenceService, CancellationToken, Task>>(),
@@ -83,6 +83,90 @@ public class PatientRecordControllerTests
     {
         Id = Guid.NewGuid(), DeviceCategory = DeviceCategory.CGM, Manufacturer = "Dexcom", Model = "G7", CatalogId = "dexcom-g7",
     };
+
+    [Fact]
+    public async Task GetCarbAbsorptionRate_ReadsTheTenantsOwnRate()
+    {
+        _recordRepo.Setup(r => r.GetCarbAbsorptionRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(25);
+
+        var result = await _controller.GetCarbAbsorptionRate(CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should()
+            .Be(new CarbAbsorptionRateSetting { GramsPerHour = 25 });
+    }
+
+    [Fact]
+    public async Task SetCarbAbsorptionRate_StoresIt()
+    {
+        var result = await _controller.SetCarbAbsorptionRate(new CarbAbsorptionRateSetting { GramsPerHour = 25 }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        _recordRepo.Verify(r => r.SetCarbAbsorptionRateAsync(25, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetTargetGroup_ReadsTheGroupThePersonIsJudgedAgainst()
+    {
+        _recordRepo.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(DiabetesPopulation.Elderly);
+
+        var result = await _controller.GetTargetGroup(CancellationToken.None);
+
+        var state = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<TargetGroupState>().Subject;
+        state.Group.Should().Be(DiabetesPopulation.Elderly);
+        state.Default.Should().Be(TargetGroups.Default);
+        state.Choices.Select(c => c.Group).Should().Equal(TargetGroups.Choices);
+        state.Choices.Should().OnlyContain(c => c.Targets.TargetLow == ClinicalTargets.ForPopulation(c.Group).TargetLow
+            && c.Targets.TargetHigh == ClinicalTargets.ForPopulation(c.Group).TargetHigh
+            && c.Targets.TargetTIR == ClinicalTargets.ForPopulation(c.Group).TargetTIR);
+    }
+
+    [Fact]
+    public async Task SetTargetGroup_StoresItAndClearsTheStatisticsCache()
+    {
+        _recordRepo.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(DiabetesPopulation.Pregnancy);
+
+        var result = await _controller.SetTargetGroup(new TargetGroupSetting { Group = DiabetesPopulation.Pregnancy }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<TargetGroupState>()
+            .Which.Group.Should().Be(DiabetesPopulation.Pregnancy);
+        _recordRepo.Verify(r => r.SetTargetGroupAsync(DiabetesPopulation.Pregnancy, It.IsAny<CancellationToken>()), Times.Once);
+        _tenantCache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SetTargetGroup_ClearingItReadsAsTheDefault()
+    {
+        _recordRepo.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(TargetGroups.Default);
+
+        var result = await _controller.SetTargetGroup(new TargetGroupSetting { Group = null }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<TargetGroupState>()
+            .Which.Group.Should().Be(TargetGroups.Default);
+        _recordRepo.Verify(r => r.SetTargetGroupAsync(null, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SetTargetGroup_AGroupThePersonCannotChoose_IsA400AndKeepsTheCache()
+    {
+        _recordRepo.Setup(r => r.SetTargetGroupAsync((DiabetesPopulation)2, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ArgumentException("not a choice"));
+
+        var result = await _controller.SetTargetGroup(new TargetGroupSetting { Group = (DiabetesPopulation)2 }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        _tenantCache.Verify(c => c.RemoveFamilyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SetCarbAbsorptionRate_ARefusedValue_IsA400()
+    {
+        _recordRepo.Setup(r => r.SetCarbAbsorptionRateAsync(0, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ArgumentException("Carbs absorbed per hour needs a value above zero."));
+
+        var result = await _controller.SetCarbAbsorptionRate(new CarbAbsorptionRateSetting { GramsPerHour = 0 }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+    }
 
     [Fact]
     public async Task CreateDevice_ForACgm_InfersItsSensorSessionHistoryForTheTenant()
@@ -453,5 +537,30 @@ public class PatientRecordControllerTests
         captured.Should().NotBeNull();
         captured.Should().Contain((a, 0));
         captured.Should().Contain((b, 1));
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task CreateInsulin_IsPrimaryWhenNoCurrentPrimarySharesItsRoleOrWhenAsked(
+        bool primaryRecorded, bool askedPrimary, bool expectedPrimary)
+    {
+        var basal = new PatientInsulin { Id = Guid.NewGuid(), Role = InsulinRole.Basal, IsCurrent = true, IsPrimary = true, Dia = 24 };
+        var bolus = new PatientInsulin { Id = Guid.NewGuid(), Role = InsulinRole.Bolus, IsCurrent = true, IsPrimary = primaryRecorded, Dia = 4 };
+        _insulinRepo.Setup(r => r.GetCurrentAsync(It.IsAny<CancellationToken>())).ReturnsAsync([basal, bolus]);
+        PatientInsulin? sent = null;
+        _insulinRepo
+            .Setup(r => r.CreateAsync(It.IsAny<PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<PatientInsulin, WriteOrigin, CancellationToken>((m, _, _) => sent = m)
+            .ReturnsAsync((PatientInsulin m, WriteOrigin _, CancellationToken _) => m);
+
+        await _controller.CreateInsulin(new PatientInsulin
+        {
+            Id = Guid.NewGuid(), Name = "Humalog", Role = InsulinRole.Bolus, IsCurrent = true, Dia = 4, IsPrimary = askedPrimary,
+        });
+
+        sent!.IsPrimary.Should().Be(expectedPrimary);
+        _insulinRepo.Verify(r => r.SetPrimaryAsync(sent.Id, It.IsAny<CancellationToken>()), expectedPrimary ? Times.Once() : Times.Never());
     }
 }

@@ -31,44 +31,47 @@ vi.mock("#lib/stores/appearance-store.svelte.js", () => ({
 
 // Dynamic import so mocks are established first
 const {
-	convertToDisplayUnits,
-	convertFromDisplayUnits,
-	formatGlucoseValue,
-	formatGlucoseDelta,
-	getUnitLabel,
-	formatGlucoseRange,
-	formatLocale,
-	formatList,
-	prefersHour12,
-	formatLongDate,
-	formatMediumDate,
-	formatMediumDateTime,
-	formatMonthYear,
-	formatMonthLabel,
-	formatWeekdayLabel,
-	formatClock,
-	formatDayTime,
-	formatFileSize,
-	formatInsulinToCarbRatio,
-	writesUnitsPerTenGrams,
-	formatNumber,
-	formatNumericDate,
-	formatMediumDateRange,
-	time,
-	formatShortDate,
-	formatWeekdayDate,
-	formatDateTime,
-	formatDateDetailed,
-	formatDateForInput,
-	formatDateTimeCompact,
-	relativeAge,
-	relativeTime,
-	formatInsulinDisplay,
-	formatCarbDisplay,
-	formatPercentageDisplay,
-	formatGlucose,
-	formatEventType,
-	formatNotes,
+  convertToDisplayUnits,
+  convertFromDisplayUnits,
+  formatGlucoseValue,
+  formatGlucoseDelta,
+  getUnitLabel,
+  formatGlucoseRange,
+  bgEdges,
+  bgText,
+  formatLocale,
+  formatList,
+  listSeparators,
+  prefersHour12,
+  formatLongDate,
+  formatMediumDate,
+  formatMediumDateTime,
+  formatMonthYear,
+  formatMonthLabel,
+  formatWeekdayLabel,
+  formatClock,
+  formatDayTime,
+  formatFileSize,
+  formatInsulinToCarbRatio,
+  writesUnitsPerTenGrams,
+  formatNumber,
+  formatNumericDate,
+  formatMediumDateRange,
+  time,
+  formatShortDate,
+  formatWeekdayDate,
+  formatDateTime,
+  formatDateDetailed,
+  formatDateForInput,
+  formatDateTimeCompact,
+  relativeAge,
+  relativeTime,
+  formatInsulinDisplay,
+  formatCarbDisplay,
+  formatPercentageDisplay,
+  formatGlucose,
+  formatEventType,
+  formatNotes,
 } = await import("./formatting");
 
 // The mocked store holds plain objects, so a test can move a preference and read
@@ -130,95 +133,161 @@ describe("formatList", () => {
 		expect(formatList(["a"])).toBe("a");
 		expect(formatList([])).toBe("");
 	});
+
+	it("gives the unit list its English commas", () => {
+		expect(formatList(["a", "b", "c"], "unit")).toBe("a, b, c");
+	});
+});
+
+describe("listSeparators", () => {
+	it("gives the text between each item and the next, as formatList writes it", () => {
+		expect(listSeparators(["a", "b", "c"], "unit")).toEqual([", ", ", "]);
+		expect(listSeparators(["a", "b", "c"], "conjunction")).toEqual([", ", ", and "]);
+	});
+
+	it("follows the interface language, one separator for each pair of items", () => {
+		const previous = store.preferredLanguage.current;
+		store.preferredLanguage.current = "de";
+		try {
+			expect(listSeparators(["a", "b", "c"], "conjunction")).toEqual([", ", " und "]);
+			expect(listSeparators(["a", "b"], "unit")).toHaveLength(1);
+		} finally {
+			store.preferredLanguage.current = previous;
+		}
+	});
+
+	it("gives none for fewer than two items", () => {
+		expect(listSeparators(["a"])).toEqual([]);
+		expect(listSeparators([])).toEqual([]);
+	});
 });
 
 describe("Glucose conversion", () => {
-	describe("convertToDisplayUnits", () => {
-		it("returns rounded mg/dL for mg/dl units", () => {
-			expect(convertToDisplayUnits(120.7, "mg/dl")).toBe(121);
-			expect(convertToDisplayUnits(100, "mg/dl")).toBe(100);
-		});
+  describe("bgText", () => {
+    it("keeps the one place of a mmol/L value that ends in zero", () => {
+      expect(bgText(54, "mmol")).toBe("3.0");
+      expect(bgText(70, "mmol")).toBe("3.9");
+      expect(bgText(180, "mmol")).toBe("10.0");
+      expect(bgText(250, "mmol")).toBe("13.9");
+    });
 
-		it("converts mg/dL to mmol/L", () => {
-			expect(convertToDisplayUnits(180, "mmol")).toBe(10);
-			expect(convertToDisplayUnits(90, "mmol")).toBe(5);
-		});
+    it("writes mg/dL as a whole number", () => {
+      expect(bgText(70, "mg/dl")).toBe("70");
+      expect(bgText(180.4, "mg/dl")).toBe("180");
+    });
+  });
 
-		it("rounds mmol values to 1 decimal", () => {
-			const result = convertToDisplayUnits(120, "mmol");
-			expect(result).toBe(6.7);
-		});
-	});
+  describe("convertToDisplayUnits", () => {
+    it("returns rounded mg/dL for mg/dl units", () => {
+      expect(convertToDisplayUnits(120.7, "mg/dl")).toBe(121);
+      expect(convertToDisplayUnits(100, "mg/dl")).toBe(100);
+    });
 
-	describe("convertFromDisplayUnits", () => {
-		it("returns rounded value for mg/dl", () => {
-			expect(convertFromDisplayUnits(120, "mg/dl")).toBe(120);
-		});
+    it("converts mg/dL to mmol/L", () => {
+      expect(convertToDisplayUnits(180, "mmol")).toBe(10);
+      expect(convertToDisplayUnits(90, "mmol")).toBe(5);
+    });
 
-		it("converts mmol/L back to mg/dL", () => {
-			expect(convertFromDisplayUnits(10, "mmol")).toBe(180);
-		});
+    it("rounds mmol values to 1 decimal", () => {
+      const result = convertToDisplayUnits(120, "mmol");
+      expect(result).toBe(6.7);
+    });
+  });
 
-		it("is roughly inverse of convertToDisplayUnits", () => {
-			const original = 120;
-			const mmol = convertToDisplayUnits(original, "mmol");
-			const back = convertFromDisplayUnits(mmol, "mmol");
-			expect(Math.abs(back - original)).toBeLessThanOrEqual(2);
-		});
-	});
+  describe("convertFromDisplayUnits", () => {
+    it("returns rounded value for mg/dl", () => {
+      expect(convertFromDisplayUnits(120, "mg/dl")).toBe(120);
+    });
 
-	describe("formatGlucoseValue", () => {
-		it("returns integer for mg/dl", () => {
-			expect(formatGlucoseValue(120.5, "mg/dl")).toBe(121);
-		});
+    it("converts mmol/L back to mg/dL", () => {
+      expect(convertFromDisplayUnits(10, "mmol")).toBe(180);
+    });
 
-		it("returns 1 decimal for mmol", () => {
-			expect(formatGlucoseValue(180, "mmol")).toBe(10);
-		});
-	});
+    it("is roughly inverse of convertToDisplayUnits", () => {
+      const original = 120;
+      const mmol = convertToDisplayUnits(original, "mmol");
+      const back = convertFromDisplayUnits(mmol, "mmol");
+      expect(Math.abs(back - original)).toBeLessThanOrEqual(2);
+    });
+  });
 
-	describe("formatGlucoseDelta", () => {
-		it("includes + sign for positive values in mg/dl", () => {
-			expect(formatGlucoseDelta(10, "mg/dl")).toBe("+10");
-		});
+  describe("formatGlucoseValue", () => {
+    it("returns integer for mg/dl", () => {
+      expect(formatGlucoseValue(120.5, "mg/dl")).toBe(121);
+    });
 
-		it("includes - sign for negative values", () => {
-			expect(formatGlucoseDelta(-15, "mg/dl")).toBe("-15");
-		});
+    it("returns 1 decimal for mmol", () => {
+      expect(formatGlucoseValue(180, "mmol")).toBe(10);
+    });
+  });
 
-		it("omits sign when includeSign is false", () => {
-			expect(formatGlucoseDelta(10, "mg/dl", false)).toBe("10");
-		});
+  describe("formatGlucoseDelta", () => {
+    it("includes + sign for positive values in mg/dl", () => {
+      expect(formatGlucoseDelta(10, "mg/dl")).toBe("+10");
+    });
 
-		it("formats mmol deltas with 1 decimal", () => {
-			expect(formatGlucoseDelta(18, "mmol")).toBe("+1.0");
-		});
+    it("includes - sign for negative values", () => {
+      expect(formatGlucoseDelta(-15, "mg/dl")).toBe("-15");
+    });
 
-		it("handles zero delta", () => {
-			expect(formatGlucoseDelta(0, "mg/dl")).toBe("0");
-		});
-	});
+    it("omits sign when includeSign is false", () => {
+      expect(formatGlucoseDelta(10, "mg/dl", false)).toBe("10");
+    });
 
-	describe("getUnitLabel", () => {
-		it("returns mg/dL for mg/dl", () => {
-			expect(getUnitLabel("mg/dl")).toBe("mg/dL");
-		});
+    it("formats mmol deltas with 1 decimal", () => {
+      expect(formatGlucoseDelta(18, "mmol")).toBe("+1.0");
+    });
 
-		it("returns mmol/L for mmol", () => {
-			expect(getUnitLabel("mmol")).toBe("mmol/L");
-		});
-	});
+    it("handles zero delta", () => {
+      expect(formatGlucoseDelta(0, "mg/dl")).toBe("0");
+    });
+  });
 
-	describe("formatGlucoseRange", () => {
-		it("formats range in mg/dL", () => {
-			expect(formatGlucoseRange(70, 180, "mg/dl")).toBe("70-180 mg/dL");
-		});
+  describe("getUnitLabel", () => {
+    it("returns mg/dL for mg/dl", () => {
+      expect(getUnitLabel("mg/dl")).toBe("mg/dL");
+    });
 
-		it("formats range in mmol/L", () => {
-			const result = formatGlucoseRange(70, 180, "mmol");
-			expect(result).toContain("mmol/L");
-		});
-	});
+    it("returns mmol/L for mmol", () => {
+      expect(getUnitLabel("mmol")).toBe("mmol/L");
+    });
+  });
+
+  describe("formatGlucoseRange", () => {
+    it("formats range in mg/dL", () => {
+      expect(formatGlucoseRange(70, 180, "mg/dl")).toBe("70–180 mg/dL");
+    });
+
+    it("formats range in mmol/L with the trailing zero kept", () => {
+      expect(formatGlucoseRange(70, 180, "mmol")).toBe("3.9–10.0 mmol/L");
+    });
+
+    it("keeps the fixed digit on a low edge as well", () => {
+      expect(formatGlucoseRange(54, 250, "mmol")).toBe("3.0–13.9 mmol/L");
+    });
+
+    it("writes the decimal mark of the regional format", () => {
+      withRegion("de-DE", () => {
+        expect(formatGlucoseRange(70, 180, "mmol")).toBe("3,9–10,0 mmol/L");
+        expect(formatGlucoseRange(70, 180, "mg/dl")).toBe("70–180 mg/dL");
+      });
+    });
+  });
+
+  describe("bgEdges", () => {
+    it("writes the edges in the preferred unit with no label", () => {
+      const previous = store.glucoseUnits.current;
+      try {
+        store.glucoseUnits.current = "mmol";
+        expect(bgEdges(70, 180)).toBe("3.9–10.0");
+        withRegion("de-DE", () => expect(bgEdges(70, 180)).toBe("3,9–10,0"));
+        store.glucoseUnits.current = "mg/dl";
+        expect(bgEdges(70, 180)).toBe("70–180");
+      } finally {
+        store.glucoseUnits.current = previous;
+      }
+    });
+  });
 });
 
 describe("Date formatting", () => {

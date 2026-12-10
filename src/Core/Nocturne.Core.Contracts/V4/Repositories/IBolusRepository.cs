@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
 
@@ -58,7 +59,9 @@ public interface IBolusRepository
     /// </summary>
     /// <remarks>Used by connectors to resume per-source sync without re-fetching already-stored data.</remarks>
     /// <param name="source">Optional data source filter. Pass <c>null</c> to search across all sources.</param>
-    Task<DateTime?> GetLatestTimestampAsync(string? source = null, CancellationToken ct = default);
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>Every <see cref="Bolus"/> sharing one of <paramref name="correlationIds"/>, in one query.</summary>
     Task<IEnumerable<Bolus>> GetByCorrelationIdsAsync(
@@ -75,11 +78,18 @@ public interface IBolusRepository
 
     /// <summary>
     /// The correlation identifier of the live bolus holding <paramref name="dataSource"/> and
-    /// <paramref name="syncIdentifier"/>, or null when none does or it carries none.
+    /// <paramref name="syncIdentifier"/>, or null when none does or it carries none. The bolus is
+    /// found whether or not the caller's history clamp shows it, as the sync-key upsert finds it.
     /// </summary>
-    Task<Guid?> GetCorrelationIdBySyncKeyAsync(
+    Task<SyncKeyCorrelation?> GetCorrelationIdBySyncKeyAsync(
         string dataSource,
         string syncIdentifier,
         CancellationToken ct = default
     );
 }
+
+/// <summary>
+/// The correlation id a stored bolus holds, and whether the caller's history clamp hides the bolus. The
+/// id of a hidden bolus is not the caller's to read: it may only be written onto the bolus's group.
+/// </summary>
+public sealed record SyncKeyCorrelation(Guid CorrelationId, bool Hidden);

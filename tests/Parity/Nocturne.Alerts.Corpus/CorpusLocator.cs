@@ -1,17 +1,17 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Alerts.Corpus;
 
 /// <summary>
 /// Locates and loads the committed golden corpus (<c>tests/Parity/AlertEngineCorpus</c>)
-/// by walking up from the build output directory to the repo root (<c>nocturne.sln</c>).
-/// Shared by every parity test project.
+/// under <see cref="RepoTree.Root"/>. Shared by every parity test project.
 /// </summary>
 public static class CorpusLocator
 {
     public static string CorpusDirectory() =>
-        Path.Combine(FindRepoRoot(), "tests", "Parity", "AlertEngineCorpus");
+        Path.Combine(RepoTree.Root, "tests", "Parity", "AlertEngineCorpus");
 
     /// <summary>The replay scenarios' directory under <see cref="CorpusDirectory"/>.</summary>
     public const string ReplaySubdirectory = "replay";
@@ -35,6 +35,29 @@ public static class CorpusLocator
         return (scenario, JsonNode.Parse(expectedJson)!);
     }
 
+    /// <summary>The lifecycle scenarios' directory under <see cref="CorpusDirectory"/>.</summary>
+    public const string LifecycleSubdirectory = "lifecycle";
+
+    /// <summary>Lifecycle scenario names, ordinal-sorted.</summary>
+    public static IReadOnlyList<string> EnumerateLifecycleScenarioNames() =>
+        Directory.EnumerateFiles(Path.Combine(CorpusDirectory(), LifecycleSubdirectory), "*.json")
+            .Where(p => !p.EndsWith(".expected.json", StringComparison.Ordinal))
+            .Select(p => Path.GetFileNameWithoutExtension(p)!)
+            .OrderBy(n => n, StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>
+    /// Loads one lifecycle scenario as raw JSON plus its committed expected snapshot: its steps are
+    /// the tracker entry points' requests, which a consumer sends as they are.
+    /// </summary>
+    public static async Task<(JsonNode Scenario, JsonNode Expected)> LoadLifecycleScenarioAsync(string name)
+    {
+        var dir = Path.Combine(CorpusDirectory(), LifecycleSubdirectory);
+        var scenarioJson = await File.ReadAllTextAsync(Path.Combine(dir, $"{name}.json"));
+        var expectedJson = await File.ReadAllTextAsync(Path.Combine(dir, $"{name}.expected.json"));
+        return (JsonNode.Parse(scenarioJson)!, JsonNode.Parse(expectedJson)!);
+    }
+
     /// <summary>Scenario names (files without the <c>.expected.json</c> suffix), ordinal-sorted.</summary>
     public static IReadOnlyList<string> EnumerateScenarioNames() =>
         Directory.EnumerateFiles(CorpusDirectory(), "*.json")
@@ -54,15 +77,4 @@ public static class CorpusLocator
         return (scenario, JsonNode.Parse(expectedJson)!);
     }
 
-    private static string FindRepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "nocturne.sln")))
-        {
-            dir = dir.Parent;
-        }
-        return dir?.FullName
-            ?? throw new InvalidOperationException(
-                "Could not locate the repo root (nocturne.sln) above " + AppContext.BaseDirectory);
-    }
 }

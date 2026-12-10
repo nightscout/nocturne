@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -355,7 +356,7 @@ public class OAuthTokenServiceTests : IDisposable
             _db.ContextFactory.AsNocturneFactory(), new OAuthGrantRepository(_db.ContextFactory.AsNocturneFactory()),
             Mock.Of<IOAuthClientService>(),
             guestSessionCache,
-            new GrantRevocationService(guestSessionCache),
+            new GrantRevocationService(guestSessionCache, new MemoryCache(new MemoryCacheOptions())),
             new GrantConsentService(Mock.Of<ILogger<GrantConsentService>>()),
             TimeProvider.System,
             Mock.Of<ILogger<OAuthGrantService>>());
@@ -387,7 +388,7 @@ public class OAuthTokenServiceTests : IDisposable
             _db.ContextFactory.AsNocturneFactory(), new OAuthGrantRepository(_db.ContextFactory.AsNocturneFactory()),
             Mock.Of<IOAuthClientService>(),
             guestSessionCache,
-            new GrantRevocationService(guestSessionCache),
+            new GrantRevocationService(guestSessionCache, new MemoryCache(new MemoryCacheOptions())),
             new GrantConsentService(Mock.Of<ILogger<GrantConsentService>>()),
             TimeProvider.System,
             Mock.Of<ILogger<OAuthGrantService>>());

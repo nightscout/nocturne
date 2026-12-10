@@ -29,9 +29,6 @@ public interface IPatientInsulinRepository
     /// <summary>Returns the insulin designated as the primary bolus insulin, or null if none is set.</summary>
     Task<PatientInsulin?> GetPrimaryBolusInsulinAsync(CancellationToken ct = default);
 
-    /// <summary>Returns the insulin designated as the primary basal insulin, or null if none is set.</summary>
-    Task<PatientInsulin?> GetPrimaryBasalInsulinAsync(CancellationToken ct = default);
-
     /// <summary>Designates an insulin as the primary for its category (basal or bolus), clearing the previous primary.</summary>
     Task SetPrimaryAsync(Guid insulinId, CancellationToken ct = default);
 }

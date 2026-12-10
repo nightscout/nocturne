@@ -1,14 +1,11 @@
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Glucose;
-using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Infrastructure;
-using Nocturne.API.Tests.TestDoubles;
+using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -16,15 +13,11 @@ using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 using Nocturne.Core.Contracts.Entries;
-using Nocturne.Infrastructure.Data.Repositories;
 
 namespace Nocturne.API.Tests.Services.Glucose;
 
@@ -42,30 +35,21 @@ public class CompressionLowDetectionServiceTests
     private readonly Mock<IEntryService> _entryService = new();
 
     [Fact]
-    public async Task DetectForNightAsync_doesNotDetectOnDefaultSettingsWhenTheSettingsReadFails()
+    public async Task DetectForNightAsync_failsWithoutDetectingOnDefaultSettingsWhenTheSettingsReadFails()
     {
         var sut = Detector();
         await using var scope = (await BrokenSettingsProviderAsync()).CreateAsyncScope();
 
-        var created = await sut.DetectForNightAsync(NightOf, scope.ServiceProvider, CancellationToken.None);
+        var detect = () => sut.DetectForNightAsync(NightOf, scope.ServiceProvider, CancellationToken.None);
 
-        created.Should().Be(0);
+        await detect.Should().ThrowAsync<ObjectDisposedException>();
         _repository.Verify(
-            r =>
-                r.ActiveSuggestionsExistForNightAsync(
-                    It.IsAny<DateOnly>(),
-                    It.IsAny<CancellationToken>()
-                ),
+            r => r.ActiveSuggestionsExistForNightAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
         _entryService.Verify(
-            e =>
-                e.GetEntriesAsync(
-                    It.IsAny<string?>(),
-                    It.IsAny<int?>(),
-                    It.IsAny<int?>(),
-                    It.IsAny<CancellationToken>()
-                ),
+            e => e.GetEntriesAsync(
+                It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
     }
@@ -156,14 +140,68 @@ public class CompressionLowDetectionServiceTests
         int bedtimeHour, int wakeTimeHour, int dipHour)
     {
         var night = new DateOnly(2026, 10, 20);
-        var dipStart = night.ToDateTime(new TimeOnly(dipHour, 0));
+
+        var saved = await DetectAroundAsync(night, bedtimeHour, wakeTimeHour, [dipHour], _ => 50);
+
+        saved.Should().ContainSingle().Which.NightOf.Should().Be(night);
+    }
+
+    [Fact]
+    public async Task DetectForNightAsync_judgesACandidateWithNoInsulinOnBoardWhenNoInsulinSensitivityIsSet()
+    {
+        var night = new DateOnly(2026, 10, 20);
+
+        var saved = await DetectAroundAsync(night, 1, 9, [5], _ => null);
+        var control = await DetectAroundAsync(night, 1, 9, [5], _ => 50);
+
+        control.Should().ContainSingle();
+        saved.Should().BeEquivalentTo(control, o => o.Excluding(x => x.Id).Excluding(x => x.CreatedAt));
+    }
+
+    [Fact]
+    public async Task DetectForNightAsync_storesNothingWhenInsulinIsOnBoardAndNoInsulinSensitivityIsSet()
+    {
+        var night = new DateOnly(2026, 10, 20);
+
+        var saved = await DetectAroundAsync(night, 1, 9, [5], _ => null, insulinOnBoard: 0.01);
+        var control = await DetectAroundAsync(night, 1, 9, [5], _ => 50, insulinOnBoard: 0.01);
+
+        control.Should().ContainSingle();
+        saved.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DetectForNightAsync_storesOnlyTheDipItCanJudgeWhenSensitivityIsSetForOnlyPartOfTheNight(bool setBeforeTheBreak)
+    {
+        var night = new DateOnly(2026, 10, 20);
+        var setUntil = new DateTimeOffset(night.ToDateTime(new TimeOnly(4, 0)), TimeSpan.Zero).ToUnixTimeMilliseconds();
+
+        var saved = await DetectAroundAsync(
+            night, 1, 9, [3, 6], at => (at < setUntil) == setBeforeTheBreak ? 50 : null, insulinOnBoard: 0.01);
+        var control = await DetectAroundAsync(night, 1, 9, [3, 6], _ => 50, insulinOnBoard: 0.01);
+
+        control.Should().HaveCount(2);
+        saved.Should().ContainSingle().Which.StartMills.Should()
+            .Be(control.Single(c => (c.StartMills < setUntil) == setBeforeTheBreak).StartMills);
+    }
+
+    private async Task<List<CompressionLowSuggestion>> DetectAroundAsync(
+        DateOnly night, int bedtimeHour, int wakeTimeHour, int[] dipHours, Func<long, double?> sensitivityAt, double? insulinOnBoard = null)
+    {
+        var dipStarts = dipHours.Select(h => night.ToDateTime(new TimeOnly(h, 0))).ToList();
         var firstReading = night.AddDays(-1).ToDateTime(TimeOnly.MinValue);
         var readings = Enumerable.Range(0, 3 * 24 * 12)
             .Select(i => firstReading.AddMinutes(5 * i))
             .Select(time =>
             {
-                var step = (int)(time - dipStart).TotalMinutes / 5;
-                var glucose = time >= dipStart && step < CompressionLow.Length ? CompressionLow[step] : 110d;
+                var glucose = dipStarts
+                    .Select(dipStart => (int)(time - dipStart).TotalMinutes / 5)
+                    .Where(step => step >= 0 && step < CompressionLow.Length)
+                    .Select(step => CompressionLow[step])
+                    .DefaultIfEmpty(110d)
+                    .First();
                 var mills = new DateTimeOffset(time, TimeSpan.Zero).ToUnixTimeMilliseconds();
                 return new Entry { Mills = mills, Sgv = glucose, Mgdl = glucose };
             })
@@ -201,8 +239,7 @@ public class CompressionLowDetectionServiceTests
                     },
                 },
             });
-        var tenantAccessor = new Mock<ITenantAccessor>();
-        tenantAccessor.SetupGet(a => a.TenantId).Returns(TenantId);
+        var tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
         var services = new ServiceCollection();
         services.AddScoped(_ => settings.Object);
         services.AddScoped(_ => _repository.Object);
@@ -210,10 +247,21 @@ public class CompressionLowDetectionServiceTests
         services.AddScoped(_ => Mock.Of<ITherapySettingsResolver>());
         services.AddScoped<ICompressionLowNightWindowResolver, CompressionLowNightWindowResolver>();
         services.AddLogging();
-        services.AddScoped(_ => TestIobCobReader.Empty());
-        services.AddScoped(_ => Mock.Of<ISensitivityResolver>());
+        var reader = new Mock<IIobCobReader>();
+        reader
+            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobCobReading(
+                new IobResult { Iob = insulinOnBoard ?? 0, ReportedByDevice = insulinOnBoard is not null },
+                new CobResult(),
+                new IobCobInputs([], [], [], PumpSuspensions.None)));
+        services.AddScoped(_ => reader.Object);
+        var sensitivity = new Mock<ISensitivityResolver>();
+        sensitivity
+            .Setup(r => r.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long at, string? _, CancellationToken _) => sensitivityAt(at));
+        services.AddScoped(_ => sensitivity.Object);
         services.AddScoped(_ => Mock.Of<IInAppNotificationService>());
-        services.AddScoped(_ => tenantAccessor.Object);
+        services.AddScoped<ITenantAccessor>(_ => tenantAccessor);
         services.AddScoped(_ => Mock.Of<Nocturne.Core.Contracts.Identity.ITenantOwnerResolver>());
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
@@ -222,7 +270,7 @@ public class CompressionLowDetectionServiceTests
         foreach (var day in new[] { night.AddDays(-1), night, night.AddDays(1) })
             await sut.DetectForNightAsync(day, scope.ServiceProvider, CancellationToken.None);
 
-        saved.Should().ContainSingle().Which.NightOf.Should().Be(night);
+        return saved;
     }
 
     private const double SharpDrop = 5.0;
@@ -247,9 +295,23 @@ public class CompressionLowDetectionServiceTests
             NadirTime: nadir);
     }
 
-    private sealed record OnBoard(double Iob = 0, double Cob = 0, double Isf = 50, bool TempBasalOnly = false);
+    private sealed record OnBoard(
+        double Iob = 0,
+        double Cob = 0,
+        double? Isf = 50,
+        bool TempBasalOnly = false,
+        bool NoInsulinOrCarbRecords = false,
+        bool IobUnknown = false,
+        bool CobUnknown = false);
 
     private static async Task<double> ScoreInWindowAsync(
+        int bedtimeHour,
+        int wakeTimeHour,
+        CompressionLowDetectionService.VShapeCandidate candidate,
+        OnBoard? onBoard = null) =>
+        (await TryScoreInWindowAsync(bedtimeHour, wakeTimeHour, candidate, onBoard))!.Value;
+
+    private static async Task<double?> TryScoreInWindowAsync(
         int bedtimeHour,
         int wakeTimeHour,
         CompressionLowDetectionService.VShapeCandidate candidate,
@@ -260,18 +322,26 @@ public class CompressionLowDetectionServiceTests
         var inputs = new IobCobInputs(
             [],
             onBoard.TempBasalOnly ? [new TempBasal()] : [],
-            []);
+            [],
+            PumpSuspensions.None);
         var reader = new Mock<IIobCobReader>();
         reader
             .Setup(r => r.ReadTotalAsync(candidate.StartMills, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(
-                new IobResult { Iob = onBoard.Iob, ReportedByDevice = !onBoard.TempBasalOnly },
-                new CobResult { Cob = onBoard.Cob, ReportedByDevice = true },
+                onBoard.IobUnknown
+                    ? new IobResult { Iob = null }
+                    : new IobResult { Iob = onBoard.Iob, ReportedByDevice = !onBoard.TempBasalOnly && !onBoard.NoInsulinOrCarbRecords },
+                onBoard.CobUnknown
+                    ? null
+                    : new CobResult { Cob = onBoard.Cob, ReportedByDevice = !onBoard.NoInsulinOrCarbRecords },
                 inputs)
-            { InsulinInWindow = onBoard.TempBasalOnly });
+            {
+                InsulinInWindow = onBoard.TempBasalOnly,
+                CobMissingSettings = onBoard.CobUnknown ? [MissingTherapySetting.CarbRatio] : null,
+            });
         var sensitivity = new Mock<ISensitivityResolver>();
         sensitivity
-            .Setup(r => r.GetSensitivityAsync(candidate.StartMills, null, It.IsAny<CancellationToken>()))
+            .Setup(r => r.FindSensitivityAsync(candidate.StartMills, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(onBoard.Isf);
 
         return await Detector().ScoreCandidateAsync(
@@ -291,6 +361,41 @@ public class CompressionLowDetectionServiceTests
 
     private static bool Accepted(double confidence) =>
         confidence >= CompressionLowConfidence.MinThreshold;
+
+    [Fact]
+    public async Task ScoreCandidate_isNotJudgedWhenInsulinIsOnBoardAndNoInsulinSensitivityIsSet()
+    {
+        var candidate = Candidate(3, SharpDrop, FastRecovery);
+
+        (await TryScoreInWindowAsync(23, 7, candidate, new OnBoard(Iob: 1, Isf: null))).Should().BeNull();
+        (await TryScoreInWindowAsync(23, 7, candidate, new OnBoard(Iob: 1, Isf: 50))).Should().NotBeNull();
+        (await TryScoreInWindowAsync(23, 7, candidate, new OnBoard(Iob: -1, Isf: null))).Should()
+            .Be(await TryScoreInWindowAsync(23, 7, candidate, new OnBoard(Iob: -1, Isf: 50)));
+        (await TryScoreInWindowAsync(23, 7, candidate, new OnBoard(Isf: null))).Should()
+            .Be(await TryScoreInWindowAsync(23, 7, candidate, new OnBoard(Isf: 50)));
+    }
+
+    [Fact]
+    public async Task ScoreCandidate_judgesACgmOnlyPersonWithNoInsulinSensitivity()
+    {
+        var candidate = Candidate(3, SharpDrop, FastRecovery);
+        var cgmOnly = new OnBoard(NoInsulinOrCarbRecords: true, Isf: null);
+
+        (await TryScoreInWindowAsync(23, 7, candidate, cgmOnly)).Should().NotBeNull();
+        (await TryScoreInWindowAsync(23, 7, candidate, cgmOnly)).Should()
+            .Be(await TryScoreInWindowAsync(23, 7, candidate, cgmOnly with { Isf = 50 }));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ScoreCandidate_isNotJudgedWhenTheInsulinOrCarbsOnBoardAreUnknown(bool iobUnknown, bool cobUnknown)
+    {
+        var candidate = Candidate(3, SharpDrop, FastRecovery);
+
+        (await TryScoreInWindowAsync(23, 7, candidate, new OnBoard(IobUnknown: iobUnknown, CobUnknown: cobUnknown)))
+            .Should().BeNull();
+    }
 
     [Fact]
     public async Task ScoreCandidate_acceptsATextbookNightTimeVNearTheTopOfTheScale()
@@ -383,14 +488,6 @@ public class CompressionLowDetectionServiceTests
     public async Task ScoreCandidate_doesNotPenaliseWithNoInsulinAndNoCarbs()
     {
         (await PenaltyAsync(new OnBoard())).Should().Be(0);
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-5)]
-    public async Task ScoreCandidate_doesNotPenaliseInsulinWhenThereIsNoSensitivity(double isf)
-    {
-        (await PenaltyAsync(new OnBoard(Iob: 3, Isf: isf))).Should().Be(0);
     }
 
     [Fact]
@@ -620,17 +717,10 @@ public class CompressionLowDetectionServiceTests
             .Should().Be(CompressionLowDetectionJob.MaxSleep);
     }
 
+    /// <summary>An inactive tenant's row is left to the scheduler, which does not claim it.</summary>
     [Fact]
-    public async Task TheJob_scansNothingForAnInactiveTenant()
-    {
-        using var fixture = ScheduleFixture.Create(BeforeEastWake, SixHoursEast);
-        fixture.Active = false;
-
-        var outcome = await fixture.RunAsync();
-
-        fixture.SuggestionChecks.Should().BeEmpty();
-        outcome.NextDueAt.Should().Be(BeforeEastWake + CompressionLowDetectionJob.MaxSleep);
-    }
+    public void TheJob_isNotClaimedForAnInactiveTenant() =>
+        ((IScheduledJob)new CompressionLowDetectionJob(Detector())).SkipsInactiveTenants.Should().BeTrue();
 
     /// <summary>
     /// Runs <see cref="CompressionLowDetectionJob"/> for each tenant as the scheduler would, carrying
@@ -649,7 +739,6 @@ public class CompressionLowDetectionServiceTests
         public List<DateOnly> SuggestionChecks { get; } = [];
         public List<DateOnly> Scans => TenantScans.Select(s => s.Night).ToList();
         public bool SettingsUnreadable { get; set; }
-        public bool Active { get; set; } = true;
 
         public static ScheduleFixture Create(DateTimeOffset now, params string[] tenantTimezones) =>
             new(now, tenantTimezones, 23, 7);
@@ -683,14 +772,16 @@ public class CompressionLowDetectionServiceTests
                     });
 
             var services = new ServiceCollection();
-            services.AddScoped<ITenantAccessor, RecordingTenantAccessor>();
+            services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
             services.AddScoped(sp =>
             {
                 var tenantId = sp.GetRequiredService<ITenantAccessor>().TenantId;
                 var settings = new Mock<IUISettingsService>();
                 settings
                     .Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(() => SettingsUnreadable ? null! : settingsByTenant[tenantId]);
+                    .ReturnsAsync(() => SettingsUnreadable
+                        ? throw new InvalidOperationException("settings read failed")
+                        : settingsByTenant[tenantId]);
                 return settings.Object;
             });
             services.AddScoped(sp =>
@@ -729,7 +820,7 @@ public class CompressionLowDetectionServiceTests
         {
             var tenantId = TenantIds[tenant];
             await using var scope = _provider.CreateAsyncScope();
-            var context = new TenantContext(tenantId, $"tenant-{tenant}", "T", Active, IsDemo: false);
+            var context = new TenantContext(tenantId, $"tenant-{tenant}", "T", true, IsDemo: false);
             scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(context);
 
             var outcome = (JobOutcome.Resumed)await _job.RunAsync(
@@ -740,15 +831,6 @@ public class CompressionLowDetectionServiceTests
         }
 
         public void Dispose() => _provider.Dispose();
-    }
-
-    private sealed class RecordingTenantAccessor : ITenantAccessor
-    {
-        public TenantContext? Context { get; private set; }
-        public Guid TenantId => Context?.TenantId ?? Guid.Empty;
-        public bool IsResolved => Context is not null;
-
-        public void SetTenant(TenantContext context) => Context = context;
     }
 
     /// <summary>
@@ -772,15 +854,10 @@ public class CompressionLowDetectionServiceTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         var context = new NocturneDbContext(options) { TenantId = TenantId };
-        var settingsService = new UISettingsService(
-            context.AsFactory(),
-            TimeProvider.System,
-            NullLogger<UISettingsService>.Instance
-        );
+        var settingsService = UISettingsServices.New(context.AsFactory());
         await context.DisposeAsync();
 
-        var tenantAccessor = new Mock<ITenantAccessor>();
-        tenantAccessor.SetupGet(a => a.TenantId).Returns(TenantId);
+        var tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
 
         var services = new ServiceCollection();
         services.AddScoped<IUISettingsService>(_ => settingsService);
@@ -792,7 +869,7 @@ public class CompressionLowDetectionServiceTests
         services.AddScoped(_ => Mock.Of<ITherapySettingsResolver>());
         services.AddScoped<ICompressionLowNightWindowResolver, CompressionLowNightWindowResolver>();
         services.AddLogging();
-        services.AddScoped(_ => tenantAccessor.Object);
+        services.AddScoped<ITenantAccessor>(_ => tenantAccessor);
 
         return services.BuildServiceProvider();
     }

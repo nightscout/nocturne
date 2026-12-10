@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
@@ -17,9 +18,11 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Contracts.Telemetry;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Uploads;
@@ -27,6 +30,7 @@ using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -179,11 +183,13 @@ public static class ServiceCollectionExtensions
             sp.GetService<ICategoryReadContext>(),
             sp.GetService<IAuditContext>()));
         services.TryAddSingleton(sp => new RootServiceProvider(sp));
+        services.AddScoped<ScopeConnection>();
         services.TryAddTransient<NocturneDbContextFactory>();
         services.TryAddTransient<INocturneDbContextFactory>(sp => sp.GetRequiredService<NocturneDbContextFactory>());
         services.AddScoped<IReaderCachePartition, ReaderCachePartition>();
 
         services.AddScoped<IDuplicateLinker, DuplicateLinker>();
+        services.AddScoped<IDuplicateGroupReader, DuplicateGroupReader>();
         services.AddScoped<IRecordChangePublisher, Repositories.V4.RecordChangePublisher>();
         services.AddScoped<DuplicateReconciler>();
         services.AddScoped<IDuplicateReconciler>(sp => sp.GetRequiredService<DuplicateReconciler>());
@@ -191,8 +197,11 @@ public static class ServiceCollectionExtensions
 
         // Register all repositories via their port interfaces
         services.AddScoped<IFoodRepository, FoodRepository>();
+        services.AddScoped<ITombstoneStore, TombstoneStore>();
 
         services.AddScoped<ISettingsRepository, SettingsRepository>();
+        services.AddScoped<IMyFitnessPalMatchingSettingsRepository, MyFitnessPalMatchingSettingsRepository>();
+        services.AddScoped<IExerciseAdjustmentRepository, ExerciseAdjustmentRepository>();
         services.AddTransient<IOAuthTokenRepository, OAuthTokenRepository>();
         services.AddTransient<IOAuthGrantRepository, OAuthGrantRepository>();
         services.AddTransient<IOAuthClientRepository, OAuthClientRepository>();
@@ -200,7 +209,10 @@ public static class ServiceCollectionExtensions
         services.AddTransient<ITenantCreationInviteRepository, TenantCreationInviteRepository>();
         services.AddTransient<IPlatformPolicyRepository, PlatformPolicyRepository>();
         services.AddTransient<ITeamRepository, TeamRepository>();
+        services.AddTransient<IFlagRuleRepository, FlagRuleRepository>();
+        services.AddTransient<IPeopleViewRepository, PeopleViewRepository>();
         services.AddTransient<ISubjectRepository, SubjectRepository>();
+        services.AddTransient<IRemoteAccountRepository, RemoteAccountRepository>();
         services.AddTransient<ITenantRepository, TenantRepository>();
         services.AddTransient<ITenantMembershipRepository, TenantMembershipRepository>();
         services.AddTransient<IMembershipReasonLapses, MembershipReasonLapses>();
@@ -217,6 +229,9 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IConnectorResetJobRepository, ConnectorResetJobRepository>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddTransient<IJobLedger, JobLedgerRepository>();
+        services.AddTransient<IDeletionAttribution, DeletionAttributionRepository>();
+        services.AddTransient<ITenantUsageReader, TenantUsageReader>();
+        services.AddTransient<IPageViewCountStore, PageViewCountRepository>();
         services.AddScoped<SourceOwnedDataRepository>();
         services.AddScoped<ISourceOwnedDataReader>(sp => sp.GetRequiredService<SourceOwnedDataRepository>());
         services.AddScoped<ISourceOwnedDataPurge>(sp => sp.GetRequiredService<SourceOwnedDataRepository>());
@@ -261,11 +276,14 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IDeviceEventRepository, DeviceEventRepository>();
         services.AddScoped<IBolusCalculationRepository, BolusCalculationRepository>();
         services.AddScoped<IDecomposedTreatmentKeys, DecomposedTreatmentKeys>();
+        services.AddScoped<IDecomposedEntryKeys, DecomposedEntryKeys>();
+        services.AddScoped<ICorrelationIdRepair, CorrelationIdRepair>();
         services.AddScoped<IWriteBackSentRecords>(sp => sp.GetRequiredService<IDecomposedTreatmentKeys>());
         services.AddScoped<IDeviceRepository, DeviceRepository>();
 
         services.AddScoped<ILabHbA1cResultRepository, LabHbA1cResultRepository>();
         services.AddScoped<IReportSpecRepository, ReportSpecRepository>();
+        services.AddScoped<IGoalRepository, GoalRepository>();
 
         services.AddScoped<IApsSnapshotRepository, ApsSnapshotRepository>();
         services.AddScoped<IPumpSnapshotRepository, PumpSnapshotRepository>();
@@ -310,7 +328,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddScoped<IStateSpanRepository, StateSpanRepository>();
         services.AddScoped<ISleepSessionRepository, SleepSessionRepository>();
-        services.AddScoped<IActivityDedupRepository, ActivityDedupRepository>();
+        services.AddScoped<IDecomposedActivityKeys, DecomposedActivityKeys>();
         services.AddScoped<IActivityRecordRepository, ActivityRecordRepository>();
         services.AddScoped<IHeartRateRepository, HeartRateRepository>();
         services.AddScoped<IObservedHealthSeriesRepository<StepCount>, StepCountRepository>();

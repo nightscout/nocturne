@@ -18,8 +18,8 @@ use uuid::Uuid;
 
 use crate::enums::{
     AlertStateKind, CmpOp, CompositeOp, DayOfWeek, ForecastCurve, GlucoseBucket, LimitFact,
-    PumpMode, RateDirection, SensorState, StateSpanCategory, TempBasalMetric, ThresholdDirection,
-    TransmitterBatteryMetric, TrendBucket, WireEnum,
+    PumpMode, SensorState, StateSpanCategory, TempBasalMetric, TransmitterBatteryMetric,
+    TrendBucket, WindowExtreme, WireEnum,
 };
 use crate::paths::{child_path, node_child_path};
 
@@ -73,13 +73,14 @@ pub enum Reason {
     /// A `clear_margin` above zero on an `==` comparison, which has no side
     /// to widen.
     MarginOnEquality,
-    /// A `rate_of_change` `clear_margin` above its `rate`, which would carry
-    /// the limit past zero.
+    /// A `clear_margin` that would carry the limit of a `rate_of_change` or
+    /// a `glucose_change` past zero.
     MarginPastZero,
     /// A `clear_margin` above zero on a leaf under a `sustained`.
     MarginUnderSustained,
-    /// A `predicted` with more than one of `curve`, `min_of` and `max_of`;
-    /// the field is the second one present.
+    /// A `predicted` with more than one of `curve`, `min_of` and `max_of`,
+    /// or a `glucose_count` with both `count` and `percent`; the field is the
+    /// second one present.
     SelectorConflict(&'static str),
     /// A glucose comparison with both `value` and `value_from`.
     LimitConflict,
@@ -89,6 +90,18 @@ pub enum Reason {
     /// A `threshold` whose `value_from` names `latest_glucose`, which
     /// compares the reading with itself.
     SelfReference,
+    /// A `window_minutes` outside [`MIN_WINDOW_MINUTES`] to
+    /// [`MAX_WINDOW_MINUTES`].
+    WindowOutOfRange,
+    /// A `renotify` number outside its range (engine-semantics.md §6.5.7).
+    OutOfRange(&'static str),
+    /// A `renotify` escalation step whose `after` or `level` is not above the
+    /// step before it.
+    NotIncreasing(&'static str),
+    /// More `renotify` escalation steps than a rule may declare.
+    TooMany(&'static str),
+    /// A tree whose root does not carry [`SCHEMA_VERSION`] `2`.
+    UnsupportedSchema,
 }
 
 impl Reason {
@@ -119,6 +132,11 @@ impl Reason {
             Reason::LimitConflict => "limit_conflict",
             Reason::OffsetOutOfRange => "offset_out_of_range",
             Reason::SelfReference => "self_reference",
+            Reason::WindowOutOfRange => "window_out_of_range",
+            Reason::OutOfRange(_) => "out_of_range",
+            Reason::NotIncreasing(_) => "not_increasing",
+            Reason::TooMany(_) => "too_many",
+            Reason::UnsupportedSchema => "unsupported_schema",
         }
     }
 
@@ -133,7 +151,10 @@ impl Reason {
             | Reason::ListEmpty(f)
             | Reason::MinutesNotPositive(f)
             | Reason::MinutesNegative(f)
-            | Reason::SelectorConflict(f) => Some(f),
+            | Reason::SelectorConflict(f)
+            | Reason::OutOfRange(f)
+            | Reason::NotIncreasing(f)
+            | Reason::TooMany(f) => Some(f),
             Reason::PumpModeCategory => Some("category"),
             Reason::MarginNegative
             | Reason::MarginOnEquality
@@ -142,6 +163,8 @@ impl Reason {
             Reason::TypeMissing | Reason::UnknownKind => Some("type"),
             Reason::LimitConflict | Reason::SelfReference => Some(VALUE_FROM),
             Reason::OffsetOutOfRange => Some(OFFSET),
+            Reason::WindowOutOfRange => Some(WINDOW_MINUTES),
+            Reason::UnsupportedSchema => Some(SCHEMA_VERSION),
             Reason::NotAnObject
             | Reason::TooDeep
             | Reason::ConditionMissing
@@ -262,8 +285,8 @@ condition_kinds! {
     Iob = "iob" => ComparePayload,
     Cob = "cob" => ComparePayload,
     Reservoir = "reservoir" => ComparePayload,
-    SiteAge = "site_age" => AgeComparePayload,
-    SensorAge = "sensor_age" => AgeComparePayload,
+    SiteAge = "site_age" => MinutesComparePayload,
+    SensorAge = "sensor_age" => MinutesComparePayload,
     AlertState = "alert_state" => AlertStatePayload,
     LoopStale = "loop_stale" => MinutesComparePayload,
     LoopEnactionStale = "loop_enaction_stale" => MinutesComparePayload,
@@ -286,6 +309,9 @@ condition_kinds! {
     SensorState = "sensor_state" => SensorStatePayload,
     EventualGlucose = "eventual_glucose" => GlucoseComparePayload,
     CarbsRequired = "carbs_required" => ComparePayload,
+    GlucoseChange = "glucose_change" => GlucoseChangePayload,
+    GlucoseCount = "glucose_count" => GlucoseCountPayload,
+    GlucoseExtreme = "glucose_extreme" => GlucoseExtremePayload,
 }
 
 impl Payload {
@@ -306,6 +332,8 @@ impl Payload {
             | Payload::CarbsRequired(p) => Some(p),
             Payload::TempBasal(p) => Some(p),
             Payload::TransmitterBattery(p) => Some(p),
+            Payload::GlucoseChange(p) => Some(p),
+            Payload::GlucoseExtreme(p) => Some(p),
             _ => None,
         }
     }
@@ -493,6 +521,9 @@ struct Reader<'a> {
     level: usize,
     path: &'a str,
     issues: &'a Issues,
+    /// Whether `obj` is a document's root, which also carries
+    /// [`SCHEMA_VERSION`].
+    root: bool,
 }
 
 impl Reader<'_> {
@@ -512,6 +543,7 @@ impl Reader<'_> {
     /// One [`Reason::UnknownField`] when any property that is not `null` is
     /// not `known`.
     fn report_unknown(&self, known: impl Fn(&str) -> bool) {
+        let known = |k: &str| known(k) || (self.root && k == SCHEMA_VERSION);
         if self.obj.iter().any(|(k, v)| !v.is_null() && !known(k)) {
             self.report(Reason::UnknownField);
         }
@@ -685,6 +717,49 @@ impl Operand for NonNegativeMinutes {
         match i32::parse(v, name)? {
             m if m >= 0 => Ok(Self(m)),
             _ => Err(Reason::MinutesNegative(name)),
+        }
+    }
+}
+
+/// The root property that names a tree's schema.
+pub const SCHEMA_VERSION: &str = "schema_version";
+
+/// The schema this engine reads (engine-semantics.md §1.2). A tree whose
+/// root names another, or none, is [`Reason::UnsupportedSchema`].
+pub const CURRENT_SCHEMA: u64 = 2;
+
+/// Whether `root` names [`CURRENT_SCHEMA`]: exactly the JSON integer.
+fn names_current_schema(root: &Map<String, Value>) -> bool {
+    root.get(SCHEMA_VERSION).and_then(Value::as_u64) == Some(CURRENT_SCHEMA)
+}
+
+/// The payload property a window's length is read from.
+pub const WINDOW_MINUTES: &str = "window_minutes";
+
+/// The shortest window: one reading interval of the common CGMs.
+pub const MIN_WINDOW_MINUTES: i32 = 5;
+
+/// The longest window, three hours, which bounds the readings a host sends.
+pub const MAX_WINDOW_MINUTES: i32 = 180;
+
+/// How far back from the newest reading a windowed leaf reads
+/// (engine-semantics.md §3, windows).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct WindowMinutes(i32);
+
+impl WindowMinutes {
+    #[must_use]
+    pub fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl Operand for WindowMinutes {
+    fn parse(v: &Value, name: &'static str) -> Result<Self, Reason> {
+        match i32::parse(v, name)? {
+            m if (MIN_WINDOW_MINUTES..=MAX_WINDOW_MINUTES).contains(&m) => Ok(Self(m)),
+            _ => Err(Reason::WindowOutOfRange),
         }
     }
 }
@@ -905,6 +980,7 @@ impl Field for Option<LimitRef> {
             level: r.level.saturating_add(1),
             path: r.path,
             issues: r.issues,
+            root: false,
         };
         inner.report_unknown(|k| k == "fact" || k == OFFSET);
         let fact = inner.required("fact", word::<LimitFact>);
@@ -950,8 +1026,6 @@ macro_rules! enum_operands {
 }
 
 enum_operands!(
-    ThresholdDirection,
-    RateDirection,
     CompositeOp,
     AlertStateKind,
     CmpOp,
@@ -961,6 +1035,7 @@ enum_operands!(
     PumpMode,
     StateSpanCategory,
     ForecastCurve,
+    WindowExtreme,
 );
 
 operand_fields!(
@@ -973,9 +1048,8 @@ operand_fields!(
     NaiveTime,
     PositiveMinutes,
     NonNegativeMinutes,
+    WindowMinutes,
     ClearMargin,
-    ThresholdDirection,
-    RateDirection,
     CompositeOp,
     AlertStateKind,
     CmpOp,
@@ -985,6 +1059,7 @@ operand_fields!(
     PumpMode,
     StateSpanCategory,
     ForecastCurve,
+    WindowExtreme,
 );
 
 macro_rules! enum_lists {
@@ -1017,7 +1092,7 @@ impl Field for Box<Node> {
             return None;
         };
         let path = child_path(r.path, 0, peek_type(v));
-        read_node(v, r.level, &path, r.issues).map(Box::new)
+        read_node(v, r.level, &path, r.issues, false).map(Box::new)
     }
 }
 
@@ -1035,7 +1110,7 @@ impl Field for Vec<Node> {
                     r.issues.report(&path, Reason::ConditionMissing);
                     None
                 } else {
-                    read_node(v, level, &path, r.issues)
+                    read_node(v, level, &path, r.issues, false)
                 }
             })
             .collect();
@@ -1178,28 +1253,25 @@ payload!(
     /// A `value_from` naming `latest_glucose` compares the reading with
     /// itself, so it is refused rather than evaluated.
     glucose ThresholdPayload {
-        direction: ThresholdDirection,
+        operator: CmpOp,
         @limit
     }
-    operator |p| match p.direction {
-        ThresholdDirection::Below => CmpOp::Lt,
-        ThresholdDirection::Above => CmpOp::Gt,
-    },
+    operator |p| p.operator,
     check |p, r| !matches!(p.value, Limit::Fact(LimitRef { fact: LimitFact::LatestGlucose, .. }))
         || r.report(Reason::SelfReference)
 );
 
 payload!(
+    /// `{operator, value, clear_margin?}`: the trend rate in mg/dL per
+    /// minute, signed, so a fall is negative. A margin is at most the size of
+    /// `value`, as on [`GlucoseChangePayload`].
     margined RateOfChangePayload {
-        direction: RateDirection,
+        operator: CmpOp,
         #[serde(serialize_with = "exact_decimal")]
-        rate: Decimal,
+        value: Decimal,
     }
-    comparison |p| match p.direction {
-        RateDirection::Falling => (CmpOp::Le, -p.rate),
-        RateDirection::Rising => (CmpOp::Ge, p.rate),
-    },
-    largest_margin |p| Some(p.rate)
+    comparison |p| (p.operator, p.value),
+    largest_margin |p| Some(p.value.abs())
 );
 
 payload!(SignalLossPayload {
@@ -1252,7 +1324,7 @@ fn report_margins_under(node: &Node, path: &str, issues: &Issues) -> bool {
 
 payload!(StalenessPayload {
     operator: CmpOp,
-    value: NonNegativeMinutes,
+    minutes: NonNegativeMinutes,
 });
 
 payload!(
@@ -1350,12 +1422,167 @@ payload!(
 );
 
 payload!(
-    /// `{operator, value}`: site_age, sensor_age. An age only grows, so it
-    /// takes no margin.
-    AgeComparePayload {
+    /// `{operator, value, window_minutes, clear_margin?}`: the newest reading
+    /// less the oldest one in the window, in mg/dL (engine-semantics.md §3,
+    /// windows).
+    /// A margin is at most the size of `value`: under a `not` it moves the
+    /// limit the other way, so a larger one could carry it past zero on
+    /// either side, and a rule about a fall would stay open on a rise.
+    margined GlucoseChangePayload {
         operator: CmpOp,
         #[serde(serialize_with = "exact_decimal")]
         value: Decimal,
+        window_minutes: WindowMinutes,
+    }
+    comparison |p| (p.operator, p.value),
+    largest_margin |p| Some(p.value.abs())
+);
+
+payload!(
+    /// `{of, operator, value, window_minutes, clear_margin?}`: the lowest or
+    /// highest reading in the window.
+    margined GlucoseExtremePayload {
+        of: WindowExtreme,
+        operator: CmpOp,
+        #[serde(serialize_with = "exact_decimal")]
+        value: Decimal,
+        window_minutes: WindowMinutes,
+    }
+    comparison |p| (p.operator, p.value)
+);
+
+/// A comparison inside a windowed payload: `{operator, value}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Comparison {
+    pub operator: CmpOp,
+    #[serde(serialize_with = "exact_decimal")]
+    pub value: Decimal,
+}
+
+/// The payload property a `glucose_count` reads its percent from.
+pub const PERCENT: &str = "percent";
+
+/// What a `glucose_count` compares: how many of the window's readings meet
+/// its `reading` comparison, or what percent of them do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tally {
+    Count(Comparison),
+    Percent(Comparison),
+}
+
+/// As the one property it was read from.
+impl Serialize for Tally {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = s.serialize_map(Some(1))?;
+        match self {
+            Tally::Count(c) => map.serialize_entry("count", c)?,
+            Tally::Percent(c) => map.serialize_entry(PERCENT, c)?,
+        }
+        map.end()
+    }
+}
+
+/// The object `name` as a [`Comparison`] whose value `accepts`, `None`
+/// inside when it is absent. A value it does not accept is
+/// [`Reason::InvalidField`] on `name`.
+fn comparison(
+    r: &Reader<'_>,
+    name: &'static str,
+    accepts: fn(Decimal) -> bool,
+) -> Option<Option<Comparison>> {
+    let Some(v) = r.get(name) else {
+        return Some(None);
+    };
+    let obj = match v {
+        Value::Object(_) if !within_depth(r.level) => {
+            r.report(Reason::TooDeep);
+            return None;
+        }
+        Value::Object(obj) => obj,
+        _ => {
+            r.report(Reason::InvalidField(name));
+            return None;
+        }
+    };
+    let inner = Reader {
+        obj,
+        level: r.level.saturating_add(1),
+        path: r.path,
+        issues: r.issues,
+        root: false,
+    };
+    inner.report_unknown(|k| k == "operator" || k == "value");
+    // A problem inside is reported on `name`, so it says which comparison it is in.
+    // One problem per object: its first, on `name`, so it says which comparison it is in.
+    let operand = |key: &str| inner.get(key).ok_or(Reason::FieldMissing(name));
+    let read = operand("operator")
+        .and_then(|v| <CmpOp as Operand>::parse(v, name))
+        .and_then(|operator| {
+            let value = operand("value").and_then(|v| <Decimal as Operand>::parse(v, name))?;
+            if accepts(value) {
+                Ok(Comparison { operator, value })
+            } else {
+                Err(Reason::InvalidField(name))
+            }
+        });
+    r.ok(read).map(Some)
+}
+
+/// `reading`: required, any value.
+impl Field for Comparison {
+    fn read(r: &Reader<'_>, name: &'static str) -> Option<Self> {
+        comparison(r, name, |_| true)?.or_else(|| {
+            r.report(Reason::FieldMissing(name));
+            None
+        })
+    }
+}
+
+/// Reads `name` (`count`, a whole number of readings) and [`PERCENT`] (0 to
+/// 100) together: exactly one of them.
+impl Field for Tally {
+    fn read(r: &Reader<'_>, name: &'static str) -> Option<Self> {
+        let count = comparison(r, name, |v| v >= Decimal::ZERO && v.fract().is_zero());
+        let percent = comparison(r, PERCENT, |v| {
+            v >= Decimal::ZERO && v <= Decimal::ONE_HUNDRED
+        });
+        match (count?, percent?) {
+            (Some(_), Some(_)) => {
+                r.report(Reason::SelectorConflict(PERCENT));
+                None
+            }
+            (Some(c), None) => Some(Tally::Count(c)),
+            (None, Some(c)) => Some(Tally::Percent(c)),
+            (None, None) => {
+                r.report(Reason::FieldMissing(name));
+                None
+            }
+        }
+    }
+}
+
+/// Holds [`PERCENT`]'s place among a payload's properties, which [`Tally`]
+/// reads.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TallySlot;
+
+impl Field for TallySlot {
+    fn read(_: &Reader<'_>, _: &'static str) -> Option<Self> {
+        Some(Self)
+    }
+}
+
+payload!(
+    /// `{reading, window_minutes, count | percent}`: how many of the
+    /// window's readings meet `reading`.
+    GlucoseCountPayload {
+        reading: Comparison,
+        window_minutes: WindowMinutes,
+        #[serde(flatten)]
+        count: Tally,
+        #[serde(skip)]
+        percent: TallySlot,
     }
 );
 
@@ -1366,7 +1593,8 @@ payload!(AlertStatePayload {
 });
 
 payload!(
-    /// `{operator, minutes}`: loop_stale, loop_enaction_stale.
+    /// `{operator, minutes}`: site_age, sensor_age, loop_stale,
+    /// loop_enaction_stale. An age only grows, so it takes no margin.
     MinutesComparePayload {
         operator: CmpOp,
         minutes: NonNegativeMinutes,
@@ -1522,19 +1750,21 @@ pub fn parse_payload(kind: ConditionKind, v: &Value) -> ParseResult<Payload> {
             issues.report(root, Reason::PayloadMissing);
             None
         } else {
-            read_payload(kind, v, 1, root, issues)
+            read_payload(kind, v, 1, root, issues, true)
         }
     })
 }
 
 /// `level` is the payload object's 1-based typed nesting level; `path` is the
-/// owning node's condition path.
+/// owning node's condition path; `root` whether the payload is the
+/// document's root, a rule body, which names its schema.
 fn read_payload(
     kind: ConditionKind,
     v: &Value,
     level: usize,
     path: &str,
     issues: &Issues,
+    root: bool,
 ) -> Option<Payload> {
     if !within_depth(level) {
         issues.report(path, Reason::TooDeep);
@@ -1544,11 +1774,16 @@ fn read_payload(
         issues.report(path, Reason::NotAnObject);
         return None;
     };
+    if root && !names_current_schema(obj) {
+        issues.report(path, Reason::UnsupportedSchema);
+        return None;
+    }
     let reader = Reader {
         obj,
         level: level.saturating_add(1),
         path,
         issues,
+        root,
     };
     Payload::read(kind, &reader)
 }
@@ -1562,8 +1797,9 @@ fn peek_type(v: &Value) -> Option<&str> {
 }
 
 /// `level` is the node object's 1-based typed nesting level; `path` its
-/// condition path.
-fn read_node(v: &Value, level: usize, path: &str, issues: &Issues) -> Option<Node> {
+/// condition path; `root` whether it is the document's root, which names its
+/// schema.
+fn read_node(v: &Value, level: usize, path: &str, issues: &Issues, root: bool) -> Option<Node> {
     if !within_depth(level) {
         issues.report(path, Reason::TooDeep);
         return None;
@@ -1572,6 +1808,10 @@ fn read_node(v: &Value, level: usize, path: &str, issues: &Issues) -> Option<Nod
         issues.report(path, Reason::NotAnObject);
         return None;
     };
+    if root && !names_current_schema(obj) {
+        issues.report(path, Reason::UnsupportedSchema);
+        return None;
+    }
     let kind = match obj.get("type") {
         None | Some(Value::Null) => {
             issues.report(path, Reason::TypeMissing);
@@ -1587,10 +1827,12 @@ fn read_node(v: &Value, level: usize, path: &str, issues: &Issues) -> Option<Nod
         issues.report(path, Reason::UnknownKind);
         return None;
     };
-    if obj
-        .iter()
-        .any(|(k, v)| !v.is_null() && !matches!(k.as_str(), "type" | "_uid") && k != kind.name())
-    {
+    if obj.iter().any(|(k, v)| {
+        !v.is_null()
+            && !matches!(k.as_str(), "type" | "_uid")
+            && k != kind.name()
+            && !(root && k == SCHEMA_VERSION)
+    }) {
         issues.report(path, Reason::UnknownField);
     }
     match obj.get(kind.name()) {
@@ -1598,7 +1840,7 @@ fn read_node(v: &Value, level: usize, path: &str, issues: &Issues) -> Option<Nod
             issues.report(path, Reason::PayloadMissing);
             None
         }
-        Some(payload) => read_payload(kind, payload, level.saturating_add(1), path, issues),
+        Some(payload) => read_payload(kind, payload, level.saturating_add(1), path, issues, false),
     }
     .map(Node)
 }
@@ -1649,7 +1891,7 @@ impl Node {
     /// # Errors
     /// Every problem that keeps the node from being evaluated (§1.4).
     pub fn parse_rooted(v: &Value, root: &str) -> ParseResult<Node> {
-        read_document(v, root, |issues| read_node(v, 1, root, issues))
+        read_document(v, root, |issues| read_node(v, 1, root, issues, true))
     }
 
     #[must_use]

@@ -397,7 +397,7 @@ describe("a custom range on the saved view", () => {
   });
 
   it("refuses dates longer than the report shows, and runs it as saved", () => {
-    const longest = liveCatalogue.maxRangeHours / 24;
+    const longest = liveCatalogue.workspace.maxRangeHours / 24;
     const from = new Date(now - (longest + 5) * 86_400_000).toISOString().slice(0, 10);
     const range = viewerRange(liveCatalogue, spec, CUSTOM_RANGE, { from, to: "2026-11-16" }, zone, now);
     expect(range.value).toBe(SAVED_RANGE);

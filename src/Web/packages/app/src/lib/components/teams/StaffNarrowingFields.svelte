@@ -8,10 +8,10 @@
 </script>
 
 <script lang="ts">
-  import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
-  import { Checkbox } from "#lib/components/ui/checkbox/index.js";
+  import * as Select from "#lib/components/ui/select/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
+  import LimitTo24HoursField from "#lib/components/teams/LimitTo24HoursField.svelte";
   import type { TeamSuggestableRole } from "@nocturne/api-client";
 
   interface Props {
@@ -35,46 +35,38 @@
     now,
     disabled = false,
   }: Props = $props();
+
+  const ceilingLabel = $derived(
+    ceiling === NO_CEILING
+      ? "Everything the team has"
+      : (roles.find((r) => r.slug === ceiling)?.name ?? "A role that is no longer offered"),
+  );
 </script>
 
 <div class="space-y-2">
-  <Label id={`${id}-ceiling-label`}>Most that the staff member can have at a site</Label>
-  <RadioGroup.Root
-    bind:value={ceiling}
-    aria-labelledby={`${id}-ceiling-label`}
-    class="gap-2"
-    {disabled}
-  >
-    <RadioGroup.Card value={NO_CEILING}>
-      <span class="text-sm font-medium">Everything the team has</span>
-    </RadioGroup.Card>
-    {#each roles as role (role.slug)}
-      <RadioGroup.Card value={role.slug ?? ""}>
-        <span class="text-sm font-medium">{role.name}</span>
-      </RadioGroup.Card>
-    {/each}
-  </RadioGroup.Root>
-  <p class="text-xs text-muted-foreground">
+  <Label for={`${id}-ceiling`}>Most that the staff member can have at a site</Label>
+  <Select.Root type="single" bind:value={ceiling} {disabled}>
+    <Select.Trigger id={`${id}-ceiling`} class="w-full @md:w-72" aria-describedby={`${id}-ceiling-help`}>
+      {ceilingLabel}
+    </Select.Trigger>
+    <Select.Content>
+      <Select.Item value={NO_CEILING} label="Everything the team has" />
+      {#each roles as role (role.slug)}
+        <Select.Item value={role.slug ?? ""} label={role.name ?? ""} />
+      {/each}
+    </Select.Content>
+  </Select.Root>
+  <p id={`${id}-ceiling-help`} class="text-xs text-muted-foreground">
     A role limits the staff member to what the role gives and what the team has at the site.
   </p>
 </div>
 
-<div class="flex items-start gap-2 rounded-md border bg-muted/30 p-3">
-  <Checkbox
-    id={`${id}-limit`}
-    checked={limitTo24Hours}
-    onCheckedChange={(checked: boolean) => (limitTo24Hours = checked === true)}
-    {disabled}
-  />
-  <div class="flex-1">
-    <label for={`${id}-limit`} class="cursor-pointer text-sm font-medium select-none">
-      Only the last 24 hours
-    </label>
-    <p class="mt-0.5 text-xs text-muted-foreground">
-      The staff member can see only the most recent 24 hours of data.
-    </p>
-  </div>
-</div>
+<LimitTo24HoursField
+  id={`${id}-limit`}
+  bind:checked={limitTo24Hours}
+  {disabled}
+  help="The staff member can see only the most recent 24 hours of data."
+/>
 
 <AccessEndField
   id={`${id}-end`}

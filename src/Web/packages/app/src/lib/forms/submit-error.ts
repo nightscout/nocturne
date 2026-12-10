@@ -1,5 +1,5 @@
 import type { RustValidationIssue } from "@nocturne/api-client";
-import { parseCode, parseIssues } from "#lib/api/error-body.js";
+import { parseCode, parseFieldErrors, parseIssues } from "#lib/api/error-body.js";
 import { recordApiFailure } from "#lib/support/api-failure-log.js";
 import {
   genericSubmitError,
@@ -78,6 +78,17 @@ export function errorIssues(
   if (body === undefined || !("issues" in body)) return undefined;
 
   return parseIssues(body.issues);
+}
+
+/**
+ * The messages a rejection carries for each field the server refused, keyed as the API names the
+ * field, when the body holds a well-formed map.
+ */
+export function errorFields(err: unknown): Record<string, string[]> | undefined {
+  const body = errorBody(err);
+  if (body === undefined || !("fields" in body)) return undefined;
+
+  return parseFieldErrors(body.fields);
 }
 
 /**

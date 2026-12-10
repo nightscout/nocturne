@@ -1,6 +1,7 @@
 <script lang="ts">
   import { BarChart } from "layerchart";
   import type { HourlyInsulinDeliveryPoint } from "#lib/api/index.js";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
   interface Props {
     /** The hours of the report period, in the patient's timezone */
@@ -21,6 +22,7 @@
 
 <div class="w-full">
   {#if hasData}
+    <ChartSummary text="Bar chart of the average number of manual boluses per day for each hour of the day, over the report period." />
     <div class="h-[80px] w-full">
       <BarChart
         data={chartData}

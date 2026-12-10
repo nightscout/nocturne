@@ -717,15 +717,6 @@ public class AuthorizationService : IAuthorizationService, IDisposable
     }
 
     /// <summary>
-    /// Generate a secure access token
-    /// </summary>
-    /// <returns>Access token string</returns>
-    private static string GenerateAccessToken()
-    {
-        return Guid.CreateVersion7().ToString("N") + "-" + Guid.CreateVersion7().ToString("N");
-    }
-
-    /// <summary>
     /// Initialize common Nightscout permissions
     /// </summary>
     private void InitializeCommonPermissions()

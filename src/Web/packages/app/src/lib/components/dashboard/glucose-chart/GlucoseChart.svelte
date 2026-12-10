@@ -25,7 +25,7 @@
 
   // Shell & tracks
   import GlucoseChartShell from "./GlucoseChartShell.svelte";
-  import { BasalTrack, SwimLaneTrack, ThresholdRules, GlucoseTrack, PredictionTrack, IobCobTrack, DeviceEventMarkers, SystemEventMarkers, TrackerMarkers, BgCheckMarkers, ChartHighlight, ChartTooltip } from "@nocturne/charts";
+  import { BasalTrack, SwimLaneTrack, ThresholdRules, TemporaryTargetTrack, DataExclusionTrack, GlucoseTrack, PredictionTrack, IobCobTrack, DeviceEventMarkers, SystemEventMarkers, TrackerMarkers, BgCheckMarkers, ChartHighlight, ChartTooltip } from "@nocturne/charts";
   import { openDayInReview } from "./day-in-review";
 
   import ChartEntryActions from "./ChartEntryActions.svelte";
@@ -89,6 +89,8 @@
         () => engine.glucoseData,
         {
           iobData: () => engine.iobData,
+          noInsulinActionTime: () => engine.noInsulinActionTime,
+          cobMissingSettings: () => engine.cobMissingSettings,
           cobData: () => engine.cobData,
           basalData: () => engine.basalData,
         },
@@ -147,7 +149,9 @@
   {#snippet tracks(ctx)}
     <BasalTrack />
     <SwimLaneTrack />
+    <DataExclusionTrack />
     <ThresholdRules />
+    <TemporaryTargetTrack />
     <GlucoseTrack
       lineColorMode={chartLineColorMode.current}
       lineColor={chartLineColor.current}
@@ -190,12 +194,15 @@
         timestamp={inspection.timestamp}
         glucoseValue={inspection.glucosePoint.sgv}
         glucoseColor={inspection.glucosePoint.color}
+        invalid={inspection.glucosePoint.invalid}
         previousGlucoseValue={inspection.context.previousGlucoseValue}
         dataSource={inspection.context.dataSource}
         glucoseData={engine.glucoseData}
         highThreshold={engine.thresholds.high}
         lowThreshold={engine.thresholds.low}
         iob={inspection.context.iob}
+        noInsulinActionTime={inspection.context.noInsulinActionTime}
+        cobMissingSettings={inspection.context.cobMissingSettings}
         cob={inspection.context.cob}
         basalRate={inspection.context.basalRate}
         scheduledBasalRate={inspection.context.scheduledBasalRate}
@@ -225,6 +232,8 @@
         profileName={inspection.context.profileName}
         activityStates={inspection.context.activityStates}
         iob={inspection.context.iob}
+        noInsulinActionTime={inspection.context.noInsulinActionTime}
+        cobMissingSettings={inspection.context.cobMissingSettings}
         isStaleBasal={inspection.context.isStaleBasal}
         dataSource={inspection.context.dataSource}
         glucoseData={engine.glucoseData}
@@ -251,8 +260,10 @@
         carbMealPeriod={inspection.context.nearbyCarbs?.mealPeriod}
         carbDataSource={inspection.context.nearbyCarbs?.dataSource}
         iob={inspection.context.iob}
+        noInsulinActionTime={inspection.context.noInsulinActionTime}
+        cobMissingSettings={inspection.context.cobMissingSettings}
         cob={inspection.context.cob}
-        glucoseValue={inspection.glucosePoint.sgv}
+        glucoseValue={inspection.glucosePoint.invalid ? undefined : inspection.glucosePoint.sgv}
         glucoseData={engine.glucoseData}
         highThreshold={engine.thresholds.high}
         lowThreshold={engine.thresholds.low}

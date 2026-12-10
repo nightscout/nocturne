@@ -11,11 +11,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Controllers.V4.Health;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Audit;
-using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -26,8 +24,8 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Sleep;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Health;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -36,8 +34,7 @@ using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
-using Nocturne.Core.Models.Authorization;
+using Npgsql;
 
 namespace Nocturne.API.Tests.Health.GoogleHealth;
 
@@ -69,7 +66,7 @@ public class GoogleHealthTests : IDisposable
         await db.SaveChangesAsync();
         var services = new ServiceCollection();
         services.AddSingleton(db.AsFactory());
-        services.AddSingleton(Mock.Of<ITenantAccessor>());
+        services.AddSingleton<ITenantAccessor>(new SettableTenantAccessor());
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<IGoogleHealthWorkStore, GoogleHealthWorkRepository>();
@@ -324,10 +321,10 @@ public class GoogleHealthTests : IDisposable
             }}
             """);
         var session = GoogleHealthClient.ParseSleep(document.RootElement);
-        await writer.WriteAsync([], [session], 25, default);
+        await writer.WriteAsync([], [session], 25, WriteOrigin.Live, default);
         var first = await db.SleepSessions.AsNoTracking().SingleAsync(value => value.SourceApp == "Google Health");
         session.Stages = [new SleepStageInterval { StartTime = start, EndTime = start.AddHours(2), Stage = SleepStageType.Deep }];
-        await writer.WriteAsync([], [session], 25, default);
+        await writer.WriteAsync([], [session], 25, WriteOrigin.Live, default);
         var second = await db.SleepSessions.Include(value => value.Stages).AsNoTracking()
             .SingleAsync(value => value.SourceApp == "Google Health");
         Assert.Equal(first.Id, second.Id);
@@ -740,7 +737,7 @@ public class GoogleHealthTests : IDisposable
             Source = SleepSource.Google, OriginalId = "google-sleep-1", SourceApp = "Google Health",
             StartTime = start, EndTime = start.AddHours(8)
         };
-        await writer.WriteAsync([], [session], 25, default);
+        await writer.WriteAsync([], [session], 25, WriteOrigin.Live, default);
         var store = new TestConnectorStore();
         store.SetConfiguration("""{"dataTypes":["sleep"]}""");
         store.State.Resume[GoogleHealthState.LastSyncedTo] = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -757,7 +754,7 @@ public class GoogleHealthTests : IDisposable
 
         Assert.Equal(1, deleted["Sleep"]);
         Assert.Equal("Google Fit", (await db.SleepSessions.AsNoTracking().SingleAsync()).SourceApp);
-        await writer.WriteAsync([], [session], 25, default);
+        await writer.WriteAsync([], [session], 25, WriteOrigin.Live, default);
         Assert.Equal(allowReimport, await db.SleepSessions.AsNoTracking().AnyAsync(value => value.SourceApp == "Google Health"));
         Assert.True(store.State.Resume.ContainsKey(GoogleHealthState.LastSyncedTo));
         Assert.True(store.State.Vendor.ContainsKey(GoogleHealthState.BackfillChunkDays));
@@ -1099,7 +1096,7 @@ public class GoogleHealthTests : IDisposable
 
         var from = DateTimeOffset.UtcNow.AddDays(-1);
         var to = DateTimeOffset.UtcNow;
-        await writer.WriteAsync([], [], 2, default);
+        await writer.WriteAsync([], [], 2, WriteOrigin.Live, default);
         var run = await writer.BeginReconciliationAsync(["weight", "steps", "heart-rate", "sleep"], from, to, default);
         foreach (var type in new[] { "weight", "steps", "heart-rate", "sleep" })
             await writer.StageReconciliationIdsAsync(run, type, ["", " "], default);
@@ -1126,7 +1123,7 @@ public class GoogleHealthTests : IDisposable
         var writer = new GoogleHealthReadingWriter(Mock.Of<IHeartRateService>(), Mock.Of<IStepCountService>(),
             Mock.Of<IBodyWeightService>(), sleep.Object, Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
 
-        await writer.WriteAsync([], [deleted, next], 2, default);
+        await writer.WriteAsync([], [deleted, next], 2, WriteOrigin.Live, default);
 
         sleep.Verify(service => service.UpsertSessionAsync(next, It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -1142,8 +1139,8 @@ public class GoogleHealthTests : IDisposable
         var heartRates = new Mock<IHeartRateService>();
         var batches = new List<HeartRate[]>();
         heartRates.Setup(service => service.CreateHeartRatesAsync(
-                It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<HeartRate>, CancellationToken>((items, _) => batches.Add(items.ToArray()))
+                It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<HeartRate>, WriteOrigin, CancellationToken>((items, _, _) => batches.Add(items.ToArray()))
             .ReturnsAsync([]);
         var writer = new GoogleHealthReadingWriter(
             heartRates.Object, Mock.Of<IStepCountService>(), Mock.Of<IBodyWeightService>(),
@@ -1153,7 +1150,7 @@ public class GoogleHealthTests : IDisposable
             DataType = "heart-rate", Mills = index, Value = 60 + index
         }).ToArray();
 
-        await writer.WriteAsync(readings, [], 2, default);
+        await writer.WriteAsync(readings, [], 2, WriteOrigin.Live, default);
 
         Assert.Equal([2, 2, 1], batches.Select(batch => batch.Length));
     }
@@ -1169,8 +1166,8 @@ public class GoogleHealthTests : IDisposable
         var heartRates = new Mock<IHeartRateService>();
         var batches = new List<HeartRate[]>();
         heartRates.Setup(service => service.CreateHeartRatesAsync(
-                It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<HeartRate>, CancellationToken>((items, _) => batches.Add(items.ToArray()))
+                It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<HeartRate>, WriteOrigin, CancellationToken>((items, _, _) => batches.Add(items.ToArray()))
             .ReturnsAsync([]);
         var writer = new GoogleHealthReadingWriter(
             heartRates.Object, Mock.Of<IStepCountService>(), Mock.Of<IBodyWeightService>(),
@@ -1183,10 +1180,40 @@ public class GoogleHealthTests : IDisposable
             new GoogleHealthReading { DataType = "heart-rate", Mills = 3, Value = 70 },
         };
 
-        await writer.WriteAsync(readings, [], 10, default);
+        await writer.WriteAsync(readings, [], 10, WriteOrigin.Live, default);
 
         Assert.Equal(2, Assert.Single(batches).Length);
         Assert.Equal([60, 70], batches.Single().Select(record => record.Bpm));
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task Writer_stores_every_reading_type_under_the_origin_it_is_given(WriteOrigin origin)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new NocturneDbContext(
+            new DbContextOptionsBuilder<NocturneDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var heartRates = new Mock<IHeartRateService>();
+        var stepCounts = new Mock<IStepCountService>();
+        var bodyWeights = new Mock<IBodyWeightService>();
+        var writer = new GoogleHealthReadingWriter(
+            heartRates.Object, stepCounts.Object, bodyWeights.Object,
+            Mock.Of<ISleepService>(), Records(db), SleepSessions(db), TenantOf(db), TimeProvider.System, NullLogger<GoogleHealthReadingWriter>.Instance);
+        var readings = new[]
+        {
+            new GoogleHealthReading { DataType = "heart-rate", Mills = 1, Value = 60 },
+            new GoogleHealthReading { DataType = "steps", Mills = 2, Value = 100 },
+            new GoogleHealthReading { DataType = "weight", Mills = 3, Value = 70 },
+        };
+
+        await writer.WriteAsync(readings, [], 10, origin, default);
+
+        heartRates.Verify(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), origin, It.IsAny<CancellationToken>()), Times.Once);
+        stepCounts.Verify(s => s.CreateStepCountsAsync(It.IsAny<IEnumerable<StepCount>>(), origin, It.IsAny<CancellationToken>()), Times.Once);
+        bodyWeights.Verify(s => s.CreateBodyWeightsAsync(It.IsAny<IEnumerable<BodyWeight>>(), origin, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -1521,6 +1548,74 @@ public class GoogleHealthTests : IDisposable
         Assert.False(store.Secrets.ContainsKey("refreshToken"));
     }
 
+    private async Task<(GoogleHealthService Service, InMemoryGoogleHealthGrantHolders Holders)> ServiceRefusingASecondAccountAsync(
+        List<string>? revoked = null, TestConnectorStore? store = null)
+    {
+        store ??= new TestConnectorStore();
+        var accounts = 0;
+        var holders = new InMemoryGoogleHealthGrantHolders();
+        var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"openid {{GoogleHealthClient.MetricsScope}}"}"""),
+            "/v1/userinfo" => Json($$"""{"sub":"account-{{store.ArmSecretsReadFailureOnAccount(++accounts)}}"}"""),
+            "/revoke" => Revoked(request, revoked ?? []),
+            _ => Json("{}")
+        });
+        var service = Service(store, handler, Guid.NewGuid(), holders: holders);
+        await ConnectAsync(service);
+        await service.DisconnectAsync(Guid.NewGuid(), default);
+        return (service, holders);
+    }
+
+    [Fact]
+    public async Task A_failed_release_of_the_hold_on_an_unstored_grant_does_not_hide_why_the_sign_in_was_refused()
+    {
+        var (service, holders) = await ServiceRefusingASecondAccountAsync();
+        holders.ReleaseFailure = new NpgsqlException("connection refused");
+
+        var error = await Assert.ThrowsAsync<GoogleHealthException>(() => ConnectAsync(service));
+
+        Assert.Equal("account_mismatch", error.Message);
+    }
+
+    [Fact]
+    public async Task A_down_store_behind_the_connectors_view_while_releasing_the_hold_does_not_hide_why_the_sign_in_was_refused()
+    {
+        var store = new TestConnectorStore();
+        var (service, _) = await ServiceRefusingASecondAccountAsync(store: store);
+        store.SecretsReadFailure = new ConnectorStoreUnavailableException(
+            "connection refused", new NpgsqlException("connection refused"));
+
+        var error = await Assert.ThrowsAsync<GoogleHealthException>(() => ConnectAsync(service));
+
+        Assert.Equal("account_mismatch", error.Message);
+    }
+
+    [Fact]
+    public async Task A_hold_that_cannot_be_recorded_does_not_keep_an_unstored_grant_live_or_hide_the_refusal()
+    {
+        var revoked = new List<string>();
+        var (service, holders) = await ServiceRefusingASecondAccountAsync(revoked);
+        revoked.Clear();
+        holders.ReleaseFailure = new GoogleHealthGrantHolderNotRecordedException(Guid.NewGuid());
+
+        var error = await Assert.ThrowsAsync<GoogleHealthException>(() => ConnectAsync(service));
+
+        Assert.Equal("account_mismatch", error.Message);
+        Assert.Single(revoked);
+    }
+
+    [Theory]
+    [InlineData(typeof(NullReferenceException))]
+    [InlineData(typeof(TimeoutException))]
+    public async Task A_defect_releasing_the_hold_on_an_unstored_grant_reaches_the_caller(Type defect)
+    {
+        var (service, holders) = await ServiceRefusingASecondAccountAsync();
+        holders.ReleaseFailure = (Exception)Activator.CreateInstance(defect)!;
+
+        await Assert.ThrowsAsync(defect, () => ConnectAsync(service));
+    }
+
     [Fact]
     public async Task A_grant_the_cancelled_callback_never_stored_is_revoked()
     {
@@ -1666,7 +1761,7 @@ public class GoogleHealthTests : IDisposable
         var failedTenant = Guid.NewGuid();
         var failedStore = new TestConnectorStore { FailTokenSaves = true };
         var failed = Service(failedStore, Google(revoked, _ => "shared-account"), failedTenant, holders: holders);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => ConnectAsync(failed));
+        await Assert.ThrowsAsync<NpgsqlException>(() => ConnectAsync(failed));
         Assert.DoesNotContain(failedTenant, holders.Holders.Keys);
         revoked.Clear();
         var other = Service(new TestConnectorStore(), Google(revoked, _ => "shared-account"), Guid.NewGuid(), holders: holders);
@@ -1926,16 +2021,14 @@ public class GoogleHealthTests : IDisposable
         TimeSpan? revokeTimeout = null)
     {
         var platformOptions = new FixedGoogleHealthPlatformSettings(platform ?? Platform());
-        var tenant = new Mock<ITenantAccessor>();
-        tenant.SetupGet(value => value.IsResolved).Returns(true);
-        tenant.SetupGet(value => value.TenantId).Returns(tenantId);
+        var tenant = SettableTenantAccessor.Resolved(tenantId);
         var http = new HttpClient(handler, false);
         _httpClients.Add(http);
         var oauth = new GoogleHealthAuthTokenProvider(
             http,
             tokenCache ?? new ConnectorTokenCache(),
             new ConnectorServerResolver<GoogleHealthConnectorConfiguration>(null, null, null),
-            tenant.Object,
+            tenant,
             platformOptions,
             NullLogger<GoogleHealthAuthTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>());
@@ -1947,11 +2040,11 @@ public class GoogleHealthTests : IDisposable
             new GoogleHealthClient(http),
             oauth,
             new GoogleHealthSessionStore(store.Configurations, oauth,
-                holders ?? new InMemoryGoogleHealthGrantHolders(), tenant.Object, platformOptions,
+                holders ?? new InMemoryGoogleHealthGrantHolders(), tenant, platformOptions,
                 NullLogger<GoogleHealthSessionStore>.Instance, time ?? TimeProvider.System, revokeTimeout),
             store.Configurations,
             store.Loader,
-            tenant.Object,
+            tenant,
             store.State,
             patientRecords.Object,
             platformOptions,
@@ -1992,6 +2085,19 @@ public class GoogleHealthTests : IDisposable
         public bool FailConfigurationSaves { get; set; }
         public bool FailTokenSaves { get; set; }
         public bool FailActivationWrite { get; set; }
+        public Exception? SecretsReadFailure { get; set; }
+        private int? secretReadsBeforeFailure;
+
+        /// <summary>
+        /// Once the second account is looked up, the read that follows the account check fails with
+        /// <see cref="SecretsReadFailure"/>: the session store's read when it releases the hold.
+        /// </summary>
+        public int ArmSecretsReadFailureOnAccount(int account)
+        {
+            if (account == 2 && SecretsReadFailure is not null) secretReadsBeforeFailure = 1;
+            return account;
+        }
+
         public async Task<bool> EnabledAsync() => (await Loader.LoadForTenantAsync(default)).Enabled;
 
         public InMemoryConnectorStateStore State { get; } = new();
@@ -2004,10 +2110,10 @@ public class GoogleHealthTests : IDisposable
                 .ReturnsAsync(() => response);
             configurations.Setup(value => value.SaveConfigurationAsync(
                     "GoogleHealth", It.IsAny<JsonDocument>(), It.IsAny<string?>(),
-                    It.IsAny<CancellationToken>()))
-                .Callback<string, JsonDocument, string?, CancellationToken>((_, document, _, _) =>
+                    It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
+                .Callback<string, JsonDocument, string?, IReadOnlyCollection<UnreadableAddress>?, CancellationToken>((_, document, _, _, _) =>
                 {
-                    if (FailConfigurationSaves) throw new InvalidOperationException("configuration store unavailable");
+                    if (FailConfigurationSaves) throw new NpgsqlException("configuration store unavailable");
                     Store(ConnectorEnabledKey.CarryOver(
                         document.RootElement.GetRawText(), configuration?.RootElement.GetRawText() ?? "{}"));
                     OnSave?.Invoke();
@@ -2023,13 +2129,18 @@ public class GoogleHealthTests : IDisposable
                 .Returns<string, CancellationToken>((_, ct) =>
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (secretReadsBeforeFailure-- == 0 && SecretsReadFailure is { } failure)
+                    {
+                        SecretsReadFailure = null;
+                        return Task.FromException<Dictionary<string, string>>(failure);
+                    }
                     return Task.FromResult(new Dictionary<string, string>(secrets, StringComparer.OrdinalIgnoreCase));
                 });
             void RecordSecrets(Dictionary<string, string> values, CancellationToken ct, bool invalidatesCaches)
             {
                 ct.ThrowIfCancellationRequested();
                 if (FailTokenSaves && values.ContainsKey("refreshToken"))
-                    throw new InvalidOperationException("secret store unavailable");
+                    throw new NpgsqlException("secret store unavailable");
                 secrets = new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase);
                 if (invalidatesCaches) OnSave?.Invoke();
             }
@@ -2051,7 +2162,7 @@ public class GoogleHealthTests : IDisposable
                 .Callback<string, DateTime?, DateTime?, string?, DateTime?, bool?, CancellationToken>(
                     (_, attempt, success, error, errorAt, healthy, _) =>
                     {
-                        if (FailActivationWrite && healthy == true) throw new InvalidOperationException("health store unavailable");
+                        if (FailActivationWrite && healthy == true) throw new NpgsqlException("health store unavailable");
                         if (response is null) return;
                         if (attempt is not null) response.LastSyncAttempt = attempt;
                         if (success is not null) response.LastSuccessfulSync = success;
@@ -2128,6 +2239,7 @@ public class GoogleHealthTests : IDisposable
     /// <summary>The tenant <paramref name="db"/> is on, read live, as the writer's scope accessor reads it.</summary>
     private static ITenantAccessor TenantOf(NocturneDbContext db)
     {
+        // A mock because the answer is read from the context on each call, and the test repins the context.
         var tenant = new Mock<ITenantAccessor>();
         tenant.SetupGet(a => a.TenantId).Returns(() => db.TenantId);
         return tenant.Object;

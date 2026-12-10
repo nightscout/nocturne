@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
@@ -24,7 +25,10 @@ public class RealtimeAdmissionControllerTests
     private static bool TenantRelayFor(AuthContext authContext) =>
         AdmissionFor(authContext).TenantRelay;
 
-    private static RealtimeAdmission AdmissionFor(AuthContext authContext, params string[] scopes)
+    private static RealtimeAdmission AdmissionFor(AuthContext authContext, params string[] scopes) =>
+        AdmissionFor(authContext, new AuditContext(), scopes);
+
+    private static RealtimeAdmission AdmissionFor(AuthContext authContext, AuditContext audit, params string[] scopes)
     {
         var httpContext = new DefaultHttpContext();
         httpContext.SetAuthContext(authContext);
@@ -38,7 +42,7 @@ public class RealtimeAdmissionControllerTests
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
 
-        var result = controller.GetRealtimeAdmission().Result as OkObjectResult;
+        var result = controller.GetRealtimeAdmission(audit).Result as OkObjectResult;
         result.Should().NotBeNull();
         return result!.Value.Should().BeOfType<RealtimeAdmission>().Subject;
     }
@@ -60,7 +64,7 @@ public class RealtimeAdmissionControllerTests
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
 
-        controller.GetRealtimeAdmission().Result.Should().BeOfType<StatusCodeResult>()
+        controller.GetRealtimeAdmission(new AuditContext()).Result.Should().BeOfType<StatusCodeResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
     }
 
@@ -215,6 +219,38 @@ public class RealtimeAdmissionControllerTests
     }
 
     [Fact]
+    public void A_caller_that_may_silence_alarms_is_told_the_grant_its_credential_holds()
+    {
+        var grant = Guid.NewGuid();
+
+        AdmissionFor(
+                MemberSession(),
+                new AuditContext { AuthType = nameof(AuthType.OAuthAccessToken), TokenId = grant },
+                Scope.GlucoseRead, Scope.AlertsAcknowledge)
+            .GrantId.Should().Be(grant);
+    }
+
+    [Fact]
+    public void A_caller_that_may_not_silence_alarms_is_told_no_grant()
+    {
+        AdmissionFor(
+                MemberSession(),
+                new AuditContext { AuthType = nameof(AuthType.OAuthAccessToken), TokenId = Guid.NewGuid() },
+                Scope.GlucoseRead)
+            .GrantId.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_session_is_told_no_grant_since_its_token_id_names_none()
+    {
+        AdmissionFor(
+                MemberSession(),
+                new AuditContext { AuthType = nameof(AuthType.SessionCookie), TokenId = Guid.NewGuid() },
+                Scope.GlucoseRead, Scope.AlertsAcknowledge)
+            .GrantId.Should().BeNull();
+    }
+
+    [Fact]
     public void A_caller_holding_only_device_notify_may_not_silence_alarms()
     {
         AdmissionFor(MemberSession(), Scope.GlucoseRead, Scope.DeviceNotify).MayAck.Should().BeFalse();
@@ -257,5 +293,30 @@ public class RealtimeAdmissionControllerTests
         typeof(RealtimeAdmissionController).GetCustomAttributes(inherit: true)
             .OfType<IAuthorizeData>()
             .Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(new[] { Scope.FullAccess }, true, true, true)]
+    [InlineData(new[] { Scope.GlucoseRead }, false, false, false)]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.TreatmentsReadWrite }, false, false, true)]
+    public void Admission_reports_the_classic_ack_flags_of_the_callers_scopes(
+        string[] scopes, bool read, bool write, bool writeTreatment)
+    {
+        var admission = AdmissionFor(MemberSession(), scopes);
+
+        admission.Read.Should().Be(read);
+        admission.Write.Should().Be(write);
+        admission.WriteTreatment.Should().Be(writeTreatment);
+    }
+
+    [Fact]
+    public void Admission_acks_no_write_to_an_unauthenticated_caller_whatever_scopes_it_holds()
+    {
+        var admission = AdmissionFor(
+            new AuthContext { IsAuthenticated = false, AuthType = AuthType.None, TenantId = Tenant },
+            Scope.FullAccess);
+
+        admission.Write.Should().BeFalse();
+        admission.WriteTreatment.Should().BeFalse();
     }
 }

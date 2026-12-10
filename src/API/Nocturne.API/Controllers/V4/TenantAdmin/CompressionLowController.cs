@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models;
@@ -20,7 +21,8 @@ namespace Nocturne.API.Controllers.V4.TenantAdmin;
 /// glucose category for the reason <c>StateSpanWriteScopeGuard</c> gives, and dismiss, delete and
 /// detection all write the suggestions that propose one. Each write therefore carries its own
 /// <see cref="Scope.GlucoseReadWrite"/> requirement, and the class-level gate gives the reads
-/// the matching <see cref="Scope.GlucoseRead"/>.
+/// the matching <see cref="Scope.GlucoseRead"/>. The span write clears the cached statistics it changes, in
+/// <c>StateSpanService</c>.
 /// <para>
 /// The gate is <see cref="RequireScopeAttribute"/> and not <c>[Authorize]</c> because the data
 /// quality report reads these suggestions: a public share is deliberately
@@ -112,10 +114,7 @@ public class CompressionLowController : ControllerBase
         }
         catch (SettingsUnavailableException)
         {
-            return Problem(
-                detail: SettingsUnavailable,
-                statusCode: StatusCodes.Status503ServiceUnavailable,
-                title: "Settings Unavailable");
+            return this.SettingsUnavailableProblem(SettingsUnavailable);
         }
     }
 
@@ -137,7 +136,7 @@ public class CompressionLowController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         if (request.Action is not { } action || !Enum.IsDefined(action))
-            return Problem(detail: "Action must be Accept, Dismiss or Delete", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Action must be Accept, Dismiss or Delete");
 
         if (this.ValidateBulkSize(request.Items, "Suggestion", "suggestions", MaxBatchItems) is { } invalid)
             return invalid;
@@ -150,7 +149,7 @@ public class CompressionLowController : ControllerBase
         }
         catch (InvalidOperationException)
         {
-            return Problem(detail: SuggestionUnavailable, statusCode: 400);
+            return this.BadRequestProblem(SuggestionUnavailable);
         }
     }
 
@@ -176,7 +175,7 @@ public class CompressionLowController : ControllerBase
         if (!string.IsNullOrEmpty(request.NightOf))
         {
             if (!DateOnly.TryParse(request.NightOf, CultureInfo.InvariantCulture, DateTimeStyles.None, out var nightOf))
-                return Problem(detail: "Invalid date format. Use yyyy-MM-dd", statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem("Invalid date format. Use yyyy-MM-dd");
 
             var count = await _detectionService.DetectForNightAsync(nightOf, cancellationToken);
             return Ok(new DetectionResult
@@ -189,16 +188,16 @@ public class CompressionLowController : ControllerBase
 
         // Date range mode
         if (string.IsNullOrEmpty(request.StartDate) || string.IsNullOrEmpty(request.EndDate))
-            return Problem(detail: "Provide either 'nightOf' for a single night or 'startDate' and 'endDate' for a range", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Provide either 'nightOf' for a single night or 'startDate' and 'endDate' for a range");
 
         if (!DateOnly.TryParse(request.StartDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out var startDate))
-            return Problem(detail: "Invalid startDate format. Use yyyy-MM-dd", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Invalid startDate format. Use yyyy-MM-dd");
 
         if (!DateOnly.TryParse(request.EndDate, CultureInfo.InvariantCulture, DateTimeStyles.None, out var endDate))
-            return Problem(detail: "Invalid endDate format. Use yyyy-MM-dd", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Invalid endDate format. Use yyyy-MM-dd");
 
         if (endDate < startDate)
-            return Problem(detail: "endDate must be >= startDate", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("endDate must be >= startDate");
 
         var dayCount = endDate.DayNumber - startDate.DayNumber + 1;
         var results = new List<NightDetectionResult>();

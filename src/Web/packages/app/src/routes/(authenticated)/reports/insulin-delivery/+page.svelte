@@ -6,6 +6,7 @@
     unitsPerTenGrams,
     writesUnitsPerTenGrams,
   } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import {
     Card,
     CardContent,
@@ -128,7 +129,7 @@
         {formatNumericDate(startDate)} – {formatNumericDate(endDate)}
       </span>
       <span class="text-muted-foreground/50">•</span>
-      <span>{dayCount} days</span>
+      <span>{plural(dayCount, ["# day", "# days"])}</span>
       <span class="text-muted-foreground/50">•</span>
       <span>
         {insulinStats.insulinEventCount ?? 0} insulin events
@@ -235,7 +236,7 @@
             <dt class="text-sm font-medium text-muted-foreground">Total boluses</dt>
             <dd class="m-0 flex items-baseline gap-2">
               <span class="text-lg font-semibold tabular-nums">{insulinStats.manualBolusCount ?? 0}</span>
-              <span class="text-xs text-muted-foreground">Over {dayCount} days</span>
+              <span class="text-xs text-muted-foreground">{plural(dayCount, ["Over # day", "Over # days"])}</span>
             </dd>
           </div>
           <div class="flex flex-wrap items-baseline justify-between gap-x-4 py-2">

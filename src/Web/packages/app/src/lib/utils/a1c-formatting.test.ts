@@ -9,11 +9,17 @@ vi.mock("mode-watcher", () => ({
 
 const { applyPreferences } =
   await import("#lib/stores/appearance-store.svelte.js");
-const { a1cLabel, formatA1c, formatA1cNumber } =
+const { a1cLabel, formatA1c, formatA1cNumber, formatGmi } =
   await import("./a1c-formatting");
 
 describe("A1c presentation", () => {
-  beforeEach(() => applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" }));
+  beforeEach(() =>
+    applyPreferences({
+      a1cName: "HbA1c",
+      a1cUnits: "percent",
+      regionFormat: "",
+    })
+  );
 
   it("distinguishes measured and estimated values with either preferred name", () => {
     expect(a1cLabel()).toBe("HbA1c");
@@ -36,5 +42,29 @@ describe("A1c presentation", () => {
     expect(formatA1c({ percent: 6.5432, mmolMol: 50.3071 })).toBe("6.54%");
     applyPreferences({ a1cUnits: "mmol/mol" });
     expect(formatA1c({ percent: 6.5432, mmolMol: 50.3071 })).toBe("50.3 mmol/mol");
+  });
+
+  it("writes a GMI to one place as a percent, whatever the A1c unit", () => {
+    expect(formatGmi(6.84)).toBe("6.8%");
+    expect(formatGmi(7)).toBe("7.0%");
+    applyPreferences({ a1cUnits: "mmol/mol" });
+    expect(formatGmi(6.84)).toBe("6.8%");
+  });
+
+  it("writes the decimal mark of the regional format", () => {
+    applyPreferences({ regionFormat: "de-DE" });
+    expect(formatGmi(7.06)).toBe("7,1%");
+  });
+
+  it("writes a missing GMI as a dash", () => {
+    expect(formatGmi(undefined)).toBe("–");
+    expect(formatGmi(null)).toBe("–");
+    expect(formatGmi(NaN)).toBe("–");
+  });
+
+  it("writes the API's zero for no data as a dash", () => {
+    expect(formatGmi(0)).toBe("–");
+    expect(formatGmi(-1)).toBe("–");
+    expect(formatGmi(3.31)).toBe("3.3%");
   });
 });

@@ -14,6 +14,7 @@
    * @param value value of the property
    * @return the {{classname}} instance itself
    */
+  @Override
   public {{classname}} putUnknownProperty(String key, Object value) {
     if (this.unknownProperties == null) {
         this.unknownProperties = new HashMap<String, Object>();
@@ -27,6 +28,7 @@
    *
    * @return a map of objects
    */
+  @Override
   public Map<String, Object> getUnknownProperties() {
     return unknownProperties;
   }

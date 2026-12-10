@@ -155,7 +155,7 @@ public sealed class HubCredentialVerifier(IServiceProvider services, TimeProvide
         if (source.SubjectId is not { } subjectId)
             return source is { AuthType: AuthType.ApiKey, GrantId: null } ? granted : null;
 
-        if (await SubjectAsync(subjectId) is not { IsActive: true })
+        if (await SubjectAsync(subjectId) is not { IsActive: true } subject)
             return null;
 
         var credentialScopes = source.CredentialScopes;
@@ -177,7 +177,7 @@ public sealed class HubCredentialVerifier(IServiceProvider services, TimeProvide
             if (!IsLive(await GrantAsync(tenant.TenantId, tokenGrant)))
                 return null;
         }
-        else if (source.AuthType is AuthType.SessionCookie)
+        else if (source.AuthType is AuthType.SessionCookie or AuthType.RemoteSession)
         {
             if (!await HasSessionAsync(subjectId, source.SessionId))
                 return null;
@@ -192,11 +192,12 @@ public sealed class HubCredentialVerifier(IServiceProvider services, TimeProvide
         if (await MembershipAsync(subjectId, tenant.TenantId) is not { } membership)
             return null;
 
+        var authType = SessionCredentials.TypeFor(source.AuthType, subject.Kind);
         return granted with
         {
-            Scopes = MemberScopeResolver.Resolve(membership.EffectivePermissions, source.AuthType, credentialScopes),
+            Scopes = MemberScopeResolver.Resolve(membership.EffectivePermissions, authType, credentialScopes),
             HistoryClamped = MemberScopeResolver.IsHistoryClamped(
-                credentialLimit, membership.LimitTo24Hours, membership.EffectivePermissions),
+                credentialLimit, membership.LimitTo24Hours, membership.EffectivePermissions, authType),
         };
     }
 

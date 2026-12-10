@@ -52,7 +52,7 @@
         <span class="text-xs text-muted-foreground">{figureLabel}</span>
       </span>
     </div>
-    <HourBandStrip bands={hour.timeInRange} />
+    <HourBandStrip bands={hour.timeInRange} thresholds={report.thresholds} />
     <p class="text-xs text-muted-foreground">{detail}</p>
   </li>
 {/snippet}

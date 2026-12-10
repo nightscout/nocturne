@@ -121,6 +121,17 @@ public interface IEntryService
     );
 
     /// <summary>
+    /// Writes a batch of entries generated as seeded sample history, none of them stored yet, as a backfill
+    /// with no real-time broadcast: each is mapped as <see cref="ImportEntriesAsync"/> maps it and inserted with
+    /// one bulk create a table, with no lookup of a stored record to update. Uploads and imports do not use it.
+    /// </summary>
+    /// <exception cref="ArgumentException">An entry is of a type Nocturne does not store. No record is written.</exception>
+    Task ImportSeededEntriesAsync(
+        IReadOnlyList<Entry> entries,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Update an existing entry with WebSocket broadcasting
     /// </summary>
     /// <param name="entry">Updated entry data</param>
@@ -152,6 +163,9 @@ public interface IEntryService
     /// </summary>
     /// <returns>True if deleted successfully, false otherwise</returns>
     Task<bool> DeleteEntryAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>The deleted readings, meter readings and calibrations <paramref name="id"/> names, under any key a read by id resolves.</summary>
+    Task<IReadOnlyList<StoredTombstone>> GetEntryTombstonesAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Delete multiple entries with optional filtering

@@ -10,7 +10,10 @@
   import Check from "@lucide/svelte/icons/check";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
-  import { create as createGrant } from "#lib/api/generated/directGrants.generated.remote.js";
+  import {
+    create as createGrant,
+    getScopeOptions,
+  } from "#lib/api/generated/directGrants.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
@@ -40,6 +43,14 @@
   let createdToken = $state<string | null>(null);
   let createError = $state<string | null>(null);
   const copy = createCopyFeedback();
+  const scopeOptions = $derived(open ? getScopeOptions() : undefined);
+  const aboveOwnAccess = $derived.by(() => {
+    const delegable = new Set(scopeOptions?.current?.delegableScopes ?? []);
+    return (
+      scopeOptions?.current !== undefined &&
+      scopes.some((s) => !delegable.has(s))
+    );
+  });
 
   $effect(() => {
     if (!open) return;
@@ -176,7 +187,24 @@
 
         <div class="space-y-3">
           <Label>Permissions</Label>
-          <TokenScopeSelector bind:selected={scopes} />
+          {#if scopeOptions?.current}
+            <TokenScopeSelector
+              bind:selected={scopes}
+              options={scopeOptions.current}
+            />
+            {#if aboveOwnAccess}
+              <p id="token-above-own-access" class="text-sm text-destructive">
+                Some permissions are above your own access. Set them lower to
+                create the token.
+              </p>
+            {/if}
+          {:else if scopeOptions?.error}
+            <p role="alert" class="text-sm text-destructive">
+              Cannot load the permissions. Close this window and try again.
+            </p>
+          {:else}
+            <p class="text-sm text-muted-foreground">Loading permissions</p>
+          {/if}
         </div>
 
         <div class="flex items-start gap-2 rounded-md border p-3 bg-muted/30">
@@ -203,7 +231,14 @@
       <Dialog.Footer>
         <Button variant="outline" onclick={close}>Cancel</Button>
         <Button
-          disabled={!label.trim() || scopes.length === 0 || isCreating}
+          disabled={!label.trim() ||
+            scopes.length === 0 ||
+            isCreating ||
+            !scopeOptions?.current ||
+            aboveOwnAccess}
+          aria-describedby={aboveOwnAccess
+            ? "token-above-own-access"
+            : undefined}
           onclick={handleCreate}
         >
           {#if isCreating}

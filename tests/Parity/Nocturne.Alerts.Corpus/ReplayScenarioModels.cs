@@ -62,8 +62,8 @@ public sealed record ReplayExpectedFile
 }
 
 /// <summary>
-/// <see cref="Kind"/> is <c>fired | suppressed_by_dnd | hysteresis_started | hysteresis_resumed |
-/// closed | auto_resolved</c>.
+/// <see cref="Kind"/> is <c>fired | suppressed_by_dnd | superseded | hysteresis_started |
+/// hysteresis_resumed | closed | auto_resolved</c>.
 /// </summary>
 public sealed record ReplayExpectedEvent(
     [property: JsonPropertyName("at"), JsonConverter(typeof(CorpusJson.TickInstantConverter))] DateTime At,

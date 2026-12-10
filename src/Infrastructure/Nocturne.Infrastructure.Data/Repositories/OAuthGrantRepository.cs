@@ -73,7 +73,8 @@ public class OAuthGrantRepository : IOAuthGrantRepository
         CancellationToken ct)
     {
         await using var db = await OpenForTenantAsync(tenantId, ct);
-        var grants = Match(PinnedGrants(db, tenantId).Where(IsLiveDirectGrant(now)).Where(g => g.Subject!.IsActive), lookup);
+        var grants = Match(PinnedGrants(db, tenantId).Where(IsLiveDirectGrant(now))
+            .Where(g => g.Subject!.IsActive && AccountOfThisServer.Is(g.Subject.Kind)), lookup);
         return await WithMembership(grants, db, tenantId, now, inForce).FirstOrDefaultAsync(ct);
     }
 
@@ -622,6 +623,7 @@ public class OAuthGrantRepository : IOAuthGrantRepository
                         joined.g.TokenHash,
                         joined.g.LegacySecretHash),
                     MemberId = (Guid?)m!.Id,
+                    MemberSubjectKind = (SubjectKind?)m.Subject!.Kind,
                     DirectPermissions = m.DirectPermissions,
                     RolePermissions = m.MemberRoles.Select(mr => mr.TenantRole.Permissions).ToList(),
                     MemberLimitTo24Hours = (bool?)m.LimitTo24Hours,
@@ -639,6 +641,9 @@ public class OAuthGrantRepository : IOAuthGrantRepository
         public required DirectGrantCredential Grant { get; init; }
 
         public Guid? MemberId { get; init; }
+
+        /// <summary>The member's account kind; null, and read as another server's, when its subject row was not found.</summary>
+        public SubjectKind? MemberSubjectKind { get; init; }
 
         public List<string>? DirectPermissions { get; init; }
 
@@ -659,12 +664,13 @@ public class OAuthGrantRepository : IOAuthGrantRepository
             if (MemberId is not { } id)
                 return null;
 
+            var kind = MemberSubjectKind ?? SubjectKind.Remote;
             var access = new TenantMemberAccess(
-                MemberPermissions.Effective(RolePermissions, DirectPermissions).ToHashSet(),
+                MemberPermissions.Effective(RolePermissions, DirectPermissions, kind).ToHashSet(),
                 MemberLimitTo24Hours == true,
                 MemberAccessEndsAt);
             return new DirectGrantMembership(
-                id, access, MembershipReasonColumns.DirectAccess(MemberReasons, access, now), MemberLastUsedAt);
+                id, access, MembershipReasonColumns.DirectAccess(MemberReasons, access, kind, now), MemberLastUsedAt);
         }
     }
 

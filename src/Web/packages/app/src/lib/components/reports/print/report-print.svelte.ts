@@ -17,7 +17,7 @@ export interface ReportPrintMeta {
 export class ReportPrintContext {
   printing = $state(false);
   #read = $state<(() => ReportPrintMeta) | null>(null);
-  #prepare: (() => Promise<void>) | null = null;
+  #preparations: (() => Promise<void>)[] = [];
   #preparationVersion = 0;
 
   get preparationVersion(): number {
@@ -36,18 +36,23 @@ export class ReportPrintContext {
   }
 
   providePreparation(prepare: () => Promise<void>): () => void {
+    const entry = () => prepare();
     this.#preparationVersion++;
-    this.#prepare = prepare;
+    this.#preparations.push(entry);
     return () => {
-      if (this.#prepare === prepare) {
-        this.#prepare = null;
-        this.#preparationVersion++;
-      }
+      const index = this.#preparations.indexOf(entry);
+      if (index < 0) return;
+      this.#preparations.splice(index, 1);
+      this.#preparationVersion++;
     };
   }
 
+  /**
+   * Runs every preparation the report's parts registered, and fails when any of
+   * them fails.
+   */
   async prepare(): Promise<void> {
-    await this.#prepare?.();
+    await Promise.all(this.#preparations.map((prepare) => prepare()));
   }
 }
 
@@ -77,7 +82,7 @@ export function setReportPrintPreparation(prepare: () => Promise<void>): void {
 /**
  * Printable width inside the `@page` margins in `app.css`: A4's 210mm less two
  * 1.2cm margins. US Letter is 6mm wider, so a report laid out at this width
- * fits either.
+ * fits either in width. Letter is shorter, so a height claim needs Letter's.
  */
 const PAPER_CONTENT_MM = 186;
 

@@ -34,11 +34,64 @@ public class NotificationTypeGuardTests
     private static readonly Dictionary<string, string[]> PassedThroughATuple = new()
     {
         ["src/API/Nocturne.API/Services/Platform/Releases/ReleaseNoticeJob.cs: ReleaseNoticeJob.NotifyOwnerAsync"] =
-            ["ReleaseNoticeJob.UpdateAvailableType", "ReleaseNoticeJob.ReleaseInstalledType"],
+            ["InAppNotificationType.SystemUpdateAvailable", "InAppNotificationType.SystemReleaseInstalled"],
+        ["src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.NotifyAsync"] =
+            ["InAppNotificationType.SystemInstanceKeyChanged", "InAppNotificationType.SystemInstanceKeyChangedPlatform"],
+        ["src/API/Nocturne.API/Services/Notifications/External/ExternalNotificationService.cs: ExternalNotificationService.CreateAsync"] =
+            ["InAppNotificationType.ExternalOperator", "InAppNotificationType.ExternalApp"],
     };
 
     private static readonly IReadOnlyList<NotificationTemplate> Templates =
         [.. new NotificationTemplateRegistry().AddBuiltInTemplates().Templates];
+
+    private const string MigrationsDirectory =
+        "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/";
+
+    /// <summary>
+    /// Every notice wire type a release has registered, retired ones included. The account-deletion
+    /// scrub only reaches catalogued types, so rows stored under a type that is no longer registered
+    /// stay in <c>in_app_notifications</c> unless a migration removes them.
+    /// </summary>
+    private static readonly string[] KnownTypes =
+    [
+        "alert.firing",
+        "alert.unevaluable",
+        "alert.held",
+        "alerts.channelNotSending",
+        "alerts.deviceClockAhead",
+        "api-key-rotation",
+        "connector.declaredZoneChanged",
+        "connector.deviceClockDeviation",
+        "data.rejected_uploads",
+        "external.app",
+        "external.operator",
+        "glucose.compression_low_review",
+        "glucose.predicted_low",
+        "meal_matching.suggested_match",
+        "membership.approved",
+        "membership.denied",
+        "membership.requested",
+        "passkey.anonymous_login_request",
+        "profile.raw_mmol_values",
+        "sharing.link_rotated",
+        "system.help_response",
+        "system.instance_key_changed",
+        "system.instance_key_changed_platform",
+        "system.release_installed",
+        "system.statistics_summary",
+        "system.update_available",
+        "team.renamed",
+        "team.staff_joined",
+        "team.staff_waiting",
+        "tracker.alert",
+        "tracker.unconfigured",
+    ];
+
+    /// <summary>A retired wire type and the migration that deleted or archived its stored rows.</summary>
+    private static readonly Dictionary<string, string> RetiredTypes = new()
+    {
+        ["passkey.anonymous_login_request"] = "DeleteRetiredAnonymousLoginRequestNotices",
+    };
 
     [Fact]
     public void EveryCreatedNoticeTypeCanBeRead()
@@ -70,6 +123,89 @@ public class NotificationTypeGuardTests
     }
 
     [Fact]
+    public void EveryRegisteredTypeIsInTheKnownList()
+    {
+        NotKnown(RegisteredTypes(), KnownTypes).Should().BeEmpty(
+            "add the type to KnownTypes so the list stays every type a release has registered");
+    }
+
+    [Fact]
+    public void EveryKnownTypeTheRegistryNoLongerHoldsIsRetired()
+    {
+        Unretired(KnownTypes, RegisteredTypes(), RetiredTypes.Keys).Should().BeEmpty(
+            "name the migration that deletes its stored rows in RetiredTypes");
+    }
+
+    [Fact]
+    public void EveryRetiredTypeNamesAMigrationThatMentionsIt()
+    {
+        MissingMigrations(RetiredTypes, RepoSources.Src).Should().BeEmpty(
+            "a retired type's stored rows are cleaned up only by a migration that names the type");
+    }
+
+    [Fact]
+    public void NoRetiredTypeIsStillRegistered()
+    {
+        StillRegistered(RetiredTypes.Keys, RegisteredTypes()).Should().BeEmpty(
+            "a retired type that is registered again is no longer retired");
+    }
+
+    [Fact]
+    public void ARegisteredTypeMissingFromTheKnownListIsReported()
+    {
+        NotKnown(["a.type", "new.type"], ["a.type"]).Should().Equal("new.type");
+    }
+
+    [Fact]
+    public void AKnownTypeTheRegistryLostWithoutARetiredEntryIsReported()
+    {
+        Unretired(["kept.type", "lost.type", "retired.type"], ["kept.type"], ["retired.type"])
+            .Should().Equal("lost.type");
+    }
+
+    [Fact]
+    public void ARetiredEntryNamingAMissingMigrationIsReported()
+    {
+        var sources = new[]
+        {
+            new SourceFile($"{MigrationsDirectory}20260101000000_RemovesFirst.cs", "DELETE ... 'first.type'"),
+            new SourceFile($"{MigrationsDirectory}20260101000001_OnlyDesigned.Designer.cs", "'designed.type'"),
+            new SourceFile("src/API/20260101000002_NotAMigration.cs", "'third.type'"),
+        };
+        var retired = new Dictionary<string, string>
+        {
+            ["first.type"] = "RemovesFirst",
+            ["second.type"] = "NeverWritten",
+            ["third.type"] = "NotAMigration",
+            ["designed.type"] = "OnlyDesigned",
+        };
+
+        MissingMigrations(retired, sources).Should().Equal("second.type", "third.type", "designed.type");
+    }
+
+    [Fact]
+    public void ARetiredEntryNamingAMigrationThatDoesNotMentionTheTypeIsReported()
+    {
+        var sources = new[]
+        {
+            new SourceFile($"{MigrationsDirectory}20260101000000_RemovesFirst.cs", "DELETE ... 'first.type'"),
+        };
+        var retired = new Dictionary<string, string>
+        {
+            ["first.type"] = "RemovesFirst",
+            ["next.type"] = "RemovesFirst",
+        };
+
+        MissingMigrations(retired, sources).Should().Equal("next.type");
+    }
+
+    [Fact]
+    public void ARetiredTypeThatIsRegisteredIsReported()
+    {
+        StillRegistered(["old.type", "gone.type"], ["old.type", "other.type"]).Should().Equal("old.type");
+    }
+
+    [Fact]
     public void RegisteringATypeTwiceIsRefused()
     {
         var registry = new NotificationTemplateRegistry();
@@ -97,6 +233,19 @@ public class NotificationTypeGuardTests
 
         Unregistered(sources, ["kept.type"], new()).Should().Equal(
             "literal.type", "lost.type", "first.type");
+    }
+
+    [Fact]
+    public void AnEnumMembersWireStringIsReadAndReportedUnlessRegistered()
+    {
+        var sources = Sources(
+            "enum T { [EnumMember(Value = \"kept.type\")] Kept, [EnumMember(Value = \"lost.type\")] Lost } "
+            + "class A { void M(IInAppNotificationService n) { "
+            + "n.CreateNotificationAsync(\"u\", T.Kept.ToWireString(), \"t\"); "
+            + "n.CreateNotificationAsync(\"u\", T.Lost.ToWireString(), \"t\"); } }");
+
+        Unregistered(sources, ["kept.type"], new()).Should().Equal("lost.type");
+        Unreadable(sources, [], new()).Should().BeEmpty();
     }
 
     [Fact]
@@ -159,6 +308,37 @@ public class NotificationTypeGuardTests
 
         Unregistered(sources, [], new()).Should().BeEmpty();
         Unreadable(sources, [], new()).Should().BeEmpty();
+    }
+
+    private static string[] RegisteredTypes() => [.. Templates.Select(t => t.Type)];
+
+    private static List<string> NotKnown(IEnumerable<string> registered, IEnumerable<string> known) =>
+        registered.Except(known).ToList();
+
+    private static List<string> Unretired(
+        IEnumerable<string> known, IEnumerable<string> registered, IEnumerable<string> retired) =>
+        known.Except(registered).Except(retired).ToList();
+
+    private static List<string> StillRegistered(IEnumerable<string> retired, IEnumerable<string> registered) =>
+        retired.Intersect(registered).ToList();
+
+    private static List<string> MissingMigrations(
+        IReadOnlyDictionary<string, string> retired, IEnumerable<SourceFile> sources)
+    {
+        var migrations = sources
+            .Where(file => file.Path.StartsWith(MigrationsDirectory, StringComparison.Ordinal))
+            .Select(file => (Name: file.Path[MigrationsDirectory.Length..], file.Text))
+            .Where(file => !file.Name.Contains('/') && file.Name.EndsWith(".cs", StringComparison.Ordinal))
+            .Select(file => (Name: file.Name[..^".cs".Length], file.Text))
+            .ToList();
+
+        return retired
+            .Where(entry => !migrations.Any(migration =>
+                migration.Name.EndsWith($"_{entry.Value}", StringComparison.Ordinal)
+                && migration.Name[..^(entry.Value.Length + 1)].All(char.IsAsciiDigit)
+                && migration.Text.Contains($"'{entry.Key}'", StringComparison.Ordinal)))
+            .Select(entry => entry.Key)
+            .ToList();
     }
 
     private const string FilePath = "src/API/A.cs";
@@ -226,8 +406,26 @@ public class NotificationTypeGuardTests
         private const int MaxDepth = 6;
 
         private readonly Dictionary<(string Owner, string Name), string> _constants;
+        private readonly Dictionary<(string Enum, string Member), string> _wireNames;
 
-        public TypeReader(IReadOnlyList<SourceFile> sources) =>
+        public TypeReader(IReadOnlyList<SourceFile> sources)
+        {
+            _wireNames = sources
+                .SelectMany(file => file.Tree.GetRoot().DescendantNodes().OfType<EnumMemberDeclarationSyntax>())
+                .Select(member => (
+                    Key: (Enum: ((EnumDeclarationSyntax)member.Parent!).Identifier.ValueText, Member: member.Identifier.ValueText),
+                    Value: member.AttributeLists
+                        .SelectMany(list => list.Attributes)
+                        .Where(attribute => attribute.Name.ToString() == "EnumMember")
+                        .SelectMany(attribute => attribute.ArgumentList?.Arguments ?? [])
+                        .Where(argument => argument.NameEquals?.Name.Identifier.ValueText == "Value"
+                                           && argument.Expression is LiteralExpressionSyntax)
+                        .Select(argument => ((LiteralExpressionSyntax)argument.Expression).Token.ValueText)
+                        .FirstOrDefault()))
+                .Where(entry => entry.Value is not null)
+                .GroupBy(entry => entry.Key)
+                .ToDictionary(g => g.Key, g => g.First().Value!);
+
             _constants = sources
                 .SelectMany(file => file.Tree.GetRoot().DescendantNodes().OfType<FieldDeclarationSyntax>()
                     .Where(field => field.Modifiers.Any(SyntaxKind.ConstKeyword))
@@ -239,13 +437,14 @@ public class NotificationTypeGuardTests
                             Value: ((LiteralExpressionSyntax)v.Initializer!.Value).Token.ValueText))))
                 .GroupBy(c => c.Key)
                 .ToDictionary(g => g.Key, g => g.First().Value);
+        }
 
         public string Constant(string reference)
         {
             var parts = reference.Split('.');
-            return _constants.TryGetValue((parts[0], parts[1]), out var value)
-                ? value
-                : throw new InvalidOperationException($"{reference} is not a string constant under src.");
+            return _constants.TryGetValue((parts[0], parts[1]), out var value) ? value
+                : _wireNames.TryGetValue((parts[0], parts[1]), out var wire) ? wire
+                : throw new InvalidOperationException($"{reference} is not a string constant or an enum member with a wire value under src.");
         }
 
         public IEnumerable<string?> Read(ExpressionSyntax expression, int depth = 0)
@@ -267,6 +466,15 @@ public class NotificationTypeGuardTests
                     return ReadName(name, depth);
                 case MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax owner } member:
                     return [_constants.GetValueOrDefault((owner.Identifier.ValueText, member.Name.Identifier.ValueText))];
+                case InvocationExpressionSyntax
+                {
+                    Expression: MemberAccessExpressionSyntax
+                    {
+                        Name.Identifier.ValueText: "ToWireString",
+                        Expression: MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax enumName } member,
+                    },
+                }:
+                    return [_wireNames.GetValueOrDefault((enumName.Identifier.ValueText, member.Name.Identifier.ValueText))];
                 case InvocationExpressionSyntax { Expression: IdentifierNameSyntax method }:
                     return ReadReturns(method, depth);
                 default:

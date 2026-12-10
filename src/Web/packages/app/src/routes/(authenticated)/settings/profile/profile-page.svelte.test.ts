@@ -197,4 +197,37 @@ describe("settings/profile delete", () => {
       .element(page.getByText(/Synced from nightscout-connector/))
       .toBeVisible();
   });
+
+  it("says carbs per hour is not set, with no unit, when the profile has none", async () => {
+    therapySettings = [
+      therapy({ profileName: "Default", isDefault: true, carbsHr: undefined }),
+    ];
+
+    const { container } = render(ProfilePage, {});
+
+    await expect.element(page.getByText("Not set").first()).toBeVisible();
+    await expect
+      .element(
+        page
+          .getByRole("link", { name: "Set the carbs absorbed per hour" })
+          .first()
+      )
+      .toHaveAttribute(
+        "href",
+        expect.stringContaining("/settings/patient#carb-absorption-rate")
+      );
+    expect(container.textContent).not.toMatch(/-\s*g\/hr/);
+    expect(container.textContent).not.toMatch(/undefined|null/);
+  });
+
+  it("shows the carbs per hour a profile has, with its unit", async () => {
+    therapySettings = [
+      therapy({ profileName: "Default", isDefault: true, carbsHr: 30 }),
+    ];
+
+    render(ProfilePage, {});
+
+    await expect.element(page.getByText("30 g/hr").first()).toBeVisible();
+    expect(page.getByText("Not set").elements()).toHaveLength(0);
+  });
 });

@@ -122,6 +122,11 @@
             <BellOff class="size-3.5" aria-hidden="true" />
             Do Not Disturb was on, so it would have stayed silent.
           </span>
+        {:else if selected.kind === AlertReplayEventKind.Superseded}
+          <span class="inline-flex items-center gap-1">
+            <BellOff class="size-3.5" aria-hidden="true" />
+            A higher alert was active, so it would have stayed silent.
+          </span>
         {/if}
       </p>
     </div>

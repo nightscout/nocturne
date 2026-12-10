@@ -16,7 +16,7 @@ namespace Nocturne.API.Tests.Integration.V4;
 /// <c>POST /api/v4/services/connections/delete-records</c> on PostgreSQL: a connection's records go
 /// by the credential that wrote them, so another writer's records under the same device name stay.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 public class ConnectionRecordsDeleteIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

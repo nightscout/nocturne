@@ -38,10 +38,7 @@ public class SubjectRepositoryDeleteAuditScrubTests : IAsyncLifetime
         await using var conn = await _fx.OpenMigratorConnectionAsync();
         foreach (var tenant in Tenants)
         {
-            await conn.ExecuteAsync("""
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, 'audit-scrub', true, now(), now())
-                """, ("id", tenant), ("slug", $"scrub-{tenant:N}"));
+            await conn.SeedTenantAsync(tenant, $"scrub-{tenant:N}", "audit-scrub");
         }
 
         foreach (var subject in new[] { _leaver, _bystander })
@@ -77,8 +74,6 @@ public class SubjectRepositoryDeleteAuditScrubTests : IAsyncLifetime
 
                 await InsertNoticeAsync(conn, tenant, _bystander, "membership.requested",
                     $"Membership request from {Name(actor)}", Message(actor), request.ToString());
-                await InsertNoticeAsync(conn, tenant, _bystander, "passkey.anonymous_login_request",
-                    $"Access request from {Name(actor)}", null, actor.ToString());
             }
 
             await InsertNoticeAsync(conn, tenant, _bystander, "tracker.alert", "Tracker due", null,
@@ -92,7 +87,7 @@ public class SubjectRepositoryDeleteAuditScrubTests : IAsyncLifetime
             foreach (var (key, named) in ChannelNotices)
             {
                 var channel = _channels[(tenant, key, named)] = Guid.CreateVersion7().ToString();
-                await InsertNoticeAsync(conn, tenant, _bystander, NotificationSubjectNaming.AlertChannelNotSending,
+                await InsertNoticeAsync(conn, tenant, _bystander, InAppNotificationType.AlertChannelNotSending.ToWireString(),
                     "alert_channel_no_recipient", "alert_channel_no_recipient_subtitle", channel,
                     metadata: $$"""{"channelId":"{{channel}}","destinationLabel":"{{Name(named)}}","{{key}}":"{{named}}"}""");
             }
@@ -185,12 +180,11 @@ public class SubjectRepositoryDeleteAuditScrubTests : IAsyncLifetime
             notices.Select(n => (n.UserId, n.Type, n.SourceId)).Should().BeEquivalentTo(
             [
                 (_bystander.ToString(), "membership.requested", _requests[(tenant, _bystander)].ToString()),
-                (_bystander.ToString(), "passkey.anonymous_login_request", _bystander.ToString()),
                 (_bystander.ToString(), "tracker.alert", _requests[(tenant, _leaver)].ToString()),
                 (_bystander.ToString(), "sharing.link_rotated", tenant.ToString()),
-                (_bystander.ToString(), NotificationSubjectNaming.AlertChannelNotSending,
+                (_bystander.ToString(), InAppNotificationType.AlertChannelNotSending.ToWireString(),
                     _channels[(tenant, NotificationSubjectNaming.MemberSubjectIdKey, _bystander)]),
-                (_bystander.ToString(), NotificationSubjectNaming.AlertChannelNotSending,
+                (_bystander.ToString(), InAppNotificationType.AlertChannelNotSending.ToWireString(),
                     _channels[(tenant, NotificationSubjectNaming.AddedBySubjectIdKey, _bystander)]),
             ], $"tenant {tenant} kept the other subject's notices, and a type the catalogue does not declare");
         }
@@ -207,7 +201,7 @@ public class SubjectRepositoryDeleteAuditScrubTests : IAsyncLifetime
         foreach (var tenant in Tenants)
         {
             var channels = (await NoticesAsync(tenant))
-                .Where(n => n.Type == NotificationSubjectNaming.AlertChannelNotSending)
+                .Where(n => n.Type == InAppNotificationType.AlertChannelNotSending.ToWireString())
                 .Select(n => n.SourceId);
 
             channels.Should().BeEquivalentTo(
@@ -226,10 +220,9 @@ public class SubjectRepositoryDeleteAuditScrubTests : IAsyncLifetime
         foreach (var tenant in Tenants)
         {
             expected.Add((tenant, _bystander.ToString(), "membership.requested", _requests[(tenant, _leaver)].ToString()));
-            expected.Add((tenant, _bystander.ToString(), "passkey.anonymous_login_request", _leaver.ToString()));
-            expected.Add((tenant, _bystander.ToString(), NotificationSubjectNaming.AlertChannelNotSending,
+            expected.Add((tenant, _bystander.ToString(), InAppNotificationType.AlertChannelNotSending.ToWireString(),
                 _channels[(tenant, NotificationSubjectNaming.MemberSubjectIdKey, _leaver)]));
-            expected.Add((tenant, _bystander.ToString(), NotificationSubjectNaming.AlertChannelNotSending,
+            expected.Add((tenant, _bystander.ToString(), InAppNotificationType.AlertChannelNotSending.ToWireString(),
                 _channels[(tenant, NotificationSubjectNaming.AddedBySubjectIdKey, _leaver)]));
         }
 

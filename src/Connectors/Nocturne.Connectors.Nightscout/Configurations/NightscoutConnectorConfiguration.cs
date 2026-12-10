@@ -16,7 +16,6 @@ namespace Nocturne.Connectors.Nightscout.Configurations;
     "Sync glucose, treatment, device status, and profile data from a Nightscout instance",
     "Nightscout",
     SupportsHistoricalSync = true,
-    MaxHistoricalDays = 365,
     SupportsManualSync = true,
     SupportedDataTypes = [
         SyncDataType.Glucose,
@@ -45,7 +44,7 @@ public class NightscoutConnectorConfiguration : BaseConnectorConfiguration
     [ConnectorProperty(ConnectorPropertyKey.Url, Required = true, Format = "uri")]
     public string Url { get; set; } = string.Empty;
 
-    [ConnectorProperty(ConnectorPropertyKey.RealtimeUrl, Format = "uri")]
+    [ConnectorProperty(ConnectorPropertyKey.RealtimeUrl, Format = "uri", BlankFallsBackToTenantAddress = true)]
     public string RealtimeUrl { get; set; } = string.Empty;
 
     /// <summary>

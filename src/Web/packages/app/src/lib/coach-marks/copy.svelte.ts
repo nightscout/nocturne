@@ -152,6 +152,21 @@ export function coachCopy() {
       description:
         "Each row shows the observed value, the profile value, the number of days or events and the confidence. Select a row to see the days or events for that figure.",
     },
+    "loop-analysis-recurring-events.data": {
+      title: "The data for the counts",
+      description:
+        "These lines show how much of the time has CGM readings and how you log meals. The rules that start from a meal need logged meals.",
+    },
+    "loop-analysis-recurring-events.event": {
+      title: "One card for each event",
+      description:
+        "Each card shows how many times the event occurred and the number for each week. It also shows the time of day or the cause that occurred most.",
+    },
+    "loop-analysis-recurring-events.occurrences": {
+      title: "The most recent events",
+      description:
+        "This list shows the ten most recent events, with the most recent first. Select an event to open it in Day in review.",
+    },
     "tracker-intro.pill": {
       title: "Tracker pill",
       description:

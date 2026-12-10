@@ -17,6 +17,7 @@ internal static class SubjectMapper
             subject.IsActive,
             subject.IsSystemSubject,
             subject.IsDemoSubject,
+            subject.Kind,
             subject.IsPlatformAdmin,
             subject.ApprovalStatus,
             subject.AccessRequestMessage,

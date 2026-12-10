@@ -29,6 +29,8 @@ export const cardVariants = tv({
       sm: "p-4",
       // A panel split into ruled cells that carry their own padding, e.g. a row of figures.
       flush: "gap-0 overflow-hidden py-0",
+      // A section of a report that has to fit one printed page: default on screen, tighter on paper.
+      compactPrint: "print:gap-1.5 print:py-2",
     },
     // A card that is itself a link, wrapped in an <a>.
     interactive: {

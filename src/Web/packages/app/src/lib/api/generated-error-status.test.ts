@@ -3,17 +3,19 @@ import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
 import { transformWithEsbuild } from "vite";
 import { error, isHttpError, isRedirect, redirect } from "@sveltejs/kit";
-import config from "../../../../../remote-codegen.config";
+import config from "@nocturne/web-test-sources/remote-codegen-config";
 import {
   describeSubmitError,
   errorCode,
+  errorFields,
   errorIssues,
   errorMessage,
   errorStatus,
 } from "../forms/submit-error";
 import { missingItemError, rateLimitedError } from "../forms/submit-messages.svelte";
 import { remoteErrorMessage } from "./remote-error";
-import { parseCode, parseErrorBody, parseIssues } from "./error-body";
+import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
+import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from "./error-body";
 import {
   EmailConfirmationClient,
   TotpSetupFailure,
@@ -30,7 +32,7 @@ import {
  * What a failed API call looks like by the time a page sees it.
  *
  * Every generated remote function ends in the catch block
- * openapi-remote-codegen 0.5.0 writes: the status is read off the thrown value,
+ * openapi-remote-codegen writes: the status is read off the thrown value,
  * 401 and 403 get a line each, and everything else falls to
  * {@link config.errorHandling.on500} — which is ours. A status `on500` does not
  * name is flattened to a 500 and never reaches the browser, so a page cannot
@@ -38,9 +40,12 @@ import {
  * source, compiled the way the build compiles the generated file, over the
  * shape NSwag actually throws — not a hand-built `{ status }`.
  */
-async function crossTheBoundary(thrown: unknown): Promise<unknown> {
+async function crossTheBoundary(
+  thrown: unknown,
+  logged: unknown[] = []
+): Promise<unknown> {
   const compiled = await transformWithEsbuild(
-    `(err, status, error, parseErrorBody, parseIssues, parseCode) => { ${config.errorHandling.on500("get invite info")}; }`,
+    `(err, status, error, parseErrorBody, parseIssues, parseCode, parseFieldErrors, logged) => { ${config.errorHandling.on500("get invite info", "logged.push(status)")}; }`,
     "on500.ts",
     { loader: "ts" }
   );
@@ -53,11 +58,13 @@ async function crossTheBoundary(thrown: unknown): Promise<unknown> {
     error: typeof import("@sveltejs/kit").error,
     parseErrorBody: typeof import("./error-body").parseErrorBody,
     parseIssues: typeof import("./error-body").parseIssues,
-    parseCode: typeof import("./error-body").parseCode
+    parseCode: typeof import("./error-body").parseCode,
+    parseFieldErrors: typeof import("./error-body").parseFieldErrors,
+    logged: unknown[]
   ) => never = new Function(`return ${source}`)();
 
   try {
-    flatten(thrown, errorStatus(thrown), error, parseErrorBody, parseIssues, parseCode);
+    flatten(thrown, errorStatus(thrown), error, parseErrorBody, parseIssues, parseCode, parseFieldErrors, logged);
   } catch (crossed) {
     return crossed;
   }
@@ -187,6 +194,17 @@ describe("the status a generated remote function lets through", () => {
     expect(remoteErrorMessage(crossed, "You need alerts.readwrite.")).toBe(
       rateLimitedError()
     );
+  });
+
+  it("logs only an error it flattens to a 500, not a status it forwards", async () => {
+    const forwarded: unknown[] = [];
+    for (const status of [400, 404, 409, 429])
+      await crossTheBoundary(problemDetails(status, "Refused"), forwarded);
+    expect(forwarded).toEqual([]);
+
+    const flattened: unknown[] = [];
+    await crossTheBoundary(nswagApiException(500, ""), flattened);
+    expect(flattened).toEqual([500]);
   });
 
   it("forwards a 404 rather than flattening it to a 500", async () => {
@@ -377,6 +395,34 @@ describe("the problem code a generated remote function forwards", () => {
     expect(errorCode(crossed)).toBe("github_rate_limited");
   });
 
+  it("forwards the messages of each refused field on a 400, beside the flattened message", async () => {
+    const crossed = await crossTheBoundary({
+      status: 400,
+      title: "One or more validation errors occurred.",
+      errors: { value: ["Send a value of Time in range from 0 to 100."], days: ["Send the last N days.", 7], bad: 3 },
+    });
+
+    expect(errorStatus(crossed)).toBe(400);
+    expect(errorFields(crossed)).toEqual({
+      value: ["Send a value of Time in range from 0 to 100."],
+      days: ["Send the last N days."],
+    });
+    expect(errorMessage(crossed)).toContain("Send a value of Time in range from 0 to 100.");
+  });
+
+  it("forwards the refused fields of a body NSwag left unparsed, and none where the body has none", async () => {
+    const unparsed = await crossTheBoundary({
+      status: 400,
+      message: UNDECLARED_STATUS_MESSAGE,
+      response: JSON.stringify({ errors: { field: ["CV is a value as it is now."] } }),
+    });
+    const coded = await crossTheBoundary({ status: 409, detail: "This fact already has a goal in force.", code: "goal_active_for_fact" });
+
+    expect(errorFields(unparsed)).toEqual({ field: ["CV is a value as it is now."] });
+    expect(errorFields(coded)).toBeUndefined();
+    expect(errorFields(new Error("offline"))).toBeUndefined();
+  });
+
   it("keeps the issues beside the code on a 400", async () => {
     const issues = [{ scope: "condition", path: "root", reason: "list_empty", field: "conditions" }];
     const crossed = await crossTheBoundary({
@@ -392,10 +438,11 @@ describe("the problem code a generated remote function forwards", () => {
 
 /**
  * What a generated query answers a 401 with. The event carries only what the
- * hooks leave on it, so the arm has to take the share-host decision from
- * `locals` rather than reading the host again.
+ * hooks leave on it, so the arm has to take the share-host decision and the
+ * sign-in address from `locals` rather than reading the host or `event.url`.
+ * `referer` is the page the browser says made the call.
  */
-async function queryAnswerTo401(isShareHost: boolean): Promise<unknown> {
+async function queryAnswerTo401(isShareHost: boolean, referer?: string): Promise<unknown> {
   const compiled = await transformWithEsbuild(
     `(getRequestEvent, error, redirect) => { ${config.errorHandling.on401("query")}; }`,
     "on401.ts",
@@ -404,13 +451,24 @@ async function queryAnswerTo401(isShareHost: boolean): Promise<unknown> {
   const source = compiled.code.trim().replace(/;$/, "");
 
   const answer: (
-    getRequestEvent: () => { locals: { isShareHost: boolean }; url: URL },
+    getRequestEvent: () => {
+      locals: { isShareHost: boolean; signInAddress: () => string };
+      url: URL;
+    },
     error: typeof import("@sveltejs/kit").error,
     redirect: typeof import("@sveltejs/kit").redirect
   ) => never = new Function(`return ${source}`)();
 
+  const endpoint = "https://nocturne.test/_app/remote/abc123/getThing";
+  const request = new Request(endpoint, {
+    headers: { "x-forwarded-host": "nocturne.test", ...(referer === undefined ? {} : { referer }) },
+  });
+  const hookEvent = { isRemoteRequest: true, request, url: new URL(endpoint) };
   const event = {
-    locals: { isShareHost },
+    locals: {
+      isShareHost,
+      signInAddress: () => signInAddressForRequest(hookEvent),
+    },
     // SvelteKit throws here inside a query.
     get url(): never {
       throw new Error("a query cannot read event.url");
@@ -434,14 +492,23 @@ describe("a generated query refused as unauthenticated", () => {
     expect(answer).not.toHaveProperty("location");
   });
 
-  it("sends an expired session to the login route", async () => {
-    const answer = await queryAnswerTo401(false);
+  it("sends an expired session to sign in, returning to the page it was on", async () => {
+    const answer = await queryAnswerTo401(
+      false,
+      "https://nocturne.test/people/wall?group=family"
+    );
 
     expect(isRedirect(answer)).toBe(true);
     expect(answer).toMatchObject({
       status: 302,
-      location: "/auth/login",
+      location: `/auth/login?returnUrl=${encodeURIComponent("/people/wall?group=family")}`,
     });
+  });
+
+  it("sends an expired session to the bare sign-in address when the page is not known", async () => {
+    const answer = await queryAnswerTo401(false, "https://evil.test/steal");
+
+    expect(answer).toMatchObject({ status: 302, location: "/auth/login" });
   });
 });
 

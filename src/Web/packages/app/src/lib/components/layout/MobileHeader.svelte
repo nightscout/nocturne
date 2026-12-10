@@ -13,6 +13,7 @@
   import * as Sidebar from "#lib/components/ui/sidebar/index.js";
   import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
+  import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
 
   const realtimeStore = tryGetRealtimeStore();
 
@@ -39,6 +40,9 @@
   const isStale = $derived(now - lastUpdated > STALE_THRESHOLD_MS);
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
+  const readingText = $derived(
+    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
+  );
   const statusText = $derived(
     isDisconnected
       ? "Connection error"
@@ -98,6 +102,8 @@
         {isDisconnected}
         {statusText}
         {statusTooltip}
+        rangeLabel={readingText.rangeLabel}
+        announcement={readingText.announcement}
         size="xs"
       />
 

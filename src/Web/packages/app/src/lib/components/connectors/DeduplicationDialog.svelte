@@ -1,6 +1,5 @@
 <script lang="ts">
   import { formatNumber } from "#lib/utils/formatting.js";
-  import { onDestroy } from "svelte";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { toast } from "svelte-sonner";
@@ -12,6 +11,7 @@
   import {
     startDeduplicationJob,
     getJobStatus as getDeduplicationJobStatus,
+    getCurrentJobStatus,
     cancelJob as cancelDeduplicationJob,
   } from "#lib/api/generated/deduplications.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -19,7 +19,9 @@
     DeduplicationJobState,
     type DeduplicationJobStatus,
   } from "@nocturne/api-client";
+  import { untrack } from "svelte";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 
   interface Props {
     open: boolean;
@@ -32,14 +34,14 @@
   let deduplicationStatus = $state<DeduplicationJobStatus | null>(null);
   let deduplicationError = $state<string | null>(null);
   let deduplicationStartTime = $state<Date | null>(null);
-  let deduplicationPollingInterval = $state<ReturnType<typeof setInterval> | null>(null);
-
-  onDestroy(() => {
-    stopDeduplicationPolling();
-  });
+  let currentRunRead = $state(false);
+  let cancelRequested = $state(false);
+  let wasOpen = false;
 
   async function startDeduplication() {
     isDeduplicating = true;
+    cancelRequested = false;
+    deduplicationJobId = null;
     deduplicationError = null;
     deduplicationStatus = null;
     deduplicationStartTime = new Date();
@@ -48,7 +50,6 @@
       const result = await startDeduplicationJob();
       if (result.jobId) {
         deduplicationJobId = result.jobId;
-        startDeduplicationPolling();
       } else {
         deduplicationError = "Failed to start deduplication job";
         isDeduplicating = false;
@@ -61,73 +62,108 @@
     }
   }
 
-  function startDeduplicationPolling() {
-    deduplicationPollingInterval = setInterval(async () => {
-      if (!deduplicationJobId) return;
-
-      try {
-        const status = await fresh(getDeduplicationJobStatus(deduplicationJobId));
-        if (status) {
-          deduplicationStatus = status;
-
-          if (
-            status.state === DeduplicationJobState.Completed ||
-            status.state === DeduplicationJobState.Failed ||
-            status.state === DeduplicationJobState.Cancelled
-          ) {
-            stopDeduplicationPolling();
-            isDeduplicating = false;
-
-            if (status.state === DeduplicationJobState.Failed) {
-              deduplicationError = status.result?.errorMessage ?? "Job failed";
-            }
-
-            const elapsed = deduplicationStartTime
-              ? Date.now() - deduplicationStartTime.getTime()
-              : 0;
-            const twoMinutes = 2 * 60 * 1000;
-
-            if (!open || elapsed > twoMinutes) {
-              if (status.state === DeduplicationJobState.Completed) {
-                const processed = formatNumber(status.result?.totalRecordsProcessed);
-                const groups = formatNumber(status.result?.duplicateGroupsFound);
-                toast.success("Deduplication complete", {
-                  description: `Processed ${processed} records, found ${groups} duplicate groups`,
-                });
-              } else if (status.state === DeduplicationJobState.Failed) {
-                toast.error("Deduplication failed", {
-                  description: status.result?.errorMessage ?? "An unknown error occurred",
-                });
-              } else if (status.state === DeduplicationJobState.Cancelled) {
-                toast.info("Deduplication canceled");
-              }
-            }
-
-            deduplicationStartTime = null;
-          }
-        }
-      } catch (e) {
-        console.error("Failed to get deduplication status:", e);
+  async function adoptRunningJob() {
+    try {
+      const status = (await fresh(getCurrentJobStatus())).run;
+      if (
+        deduplicationJobId !== null ||
+        !status?.jobId ||
+        (status.state !== DeduplicationJobState.Pending &&
+          status.state !== DeduplicationJobState.Running)
+      ) {
+        return;
       }
-    }, 2000);
-  }
-
-  function stopDeduplicationPolling() {
-    if (deduplicationPollingInterval) {
-      clearInterval(deduplicationPollingInterval);
-      deduplicationPollingInterval = null;
+      deduplicationJobId = status.jobId;
+      deduplicationStatus = status;
+      cancelRequested = false;
+      deduplicationStartTime = status.startedAt
+        ? new Date(status.startedAt)
+        : new Date();
+      isDeduplicating = true;
+    } catch (e) {
+      console.error("Failed to get the current deduplication job:", e);
+    } finally {
+      currentRunRead = true;
     }
   }
+
+  $effect(() => {
+    if (!open) {
+      wasOpen = false;
+      return;
+    }
+    if (wasOpen) return;
+    wasOpen = true;
+    if (untrack(() => deduplicationJobId) === null) {
+      currentRunRead = false;
+      void adoptRunningJob();
+    }
+  });
+
+  async function pollDeduplicationStatus() {
+    if (!deduplicationJobId) return;
+
+    try {
+      const status = await fresh(getDeduplicationJobStatus(deduplicationJobId));
+      if (status) {
+        deduplicationStatus = status;
+
+        if (
+          status.state === DeduplicationJobState.Completed ||
+          status.state === DeduplicationJobState.Failed ||
+          status.state === DeduplicationJobState.Cancelled
+        ) {
+          isDeduplicating = false;
+          void getCurrentJobStatus().refresh();
+
+          if (status.state === DeduplicationJobState.Failed) {
+            deduplicationError = status.result?.errorMessage ?? "Job failed";
+          }
+
+          const elapsed = deduplicationStartTime
+            ? Date.now() - deduplicationStartTime.getTime()
+            : 0;
+          const twoMinutes = 2 * 60 * 1000;
+
+          if (!open || elapsed > twoMinutes) {
+            if (status.state === DeduplicationJobState.Completed) {
+              const processed = formatNumber(
+                status.result?.totalRecordsProcessed
+              );
+              const groups = formatNumber(status.result?.duplicateGroupsFound);
+              toast.success("Deduplication complete", {
+                description: `Processed ${processed} records, found ${groups} duplicate groups`,
+              });
+            } else if (status.state === DeduplicationJobState.Failed) {
+              toast.error("Deduplication failed", {
+                description:
+                  status.result?.errorMessage ?? "An unknown error occurred",
+              });
+            } else if (status.state === DeduplicationJobState.Cancelled) {
+              toast.info("Deduplication canceled");
+            }
+          }
+
+          deduplicationStartTime = null;
+        }
+      }
+    } catch (e) {
+      console.error("Failed to get deduplication status:", e);
+    }
+  }
+
+  refreshOnVisible(
+    () => void pollDeduplicationStatus(),
+    2000,
+    () => deduplicationJobId !== null && isDeduplicating
+  );
 
   async function cancelDeduplication() {
     if (!deduplicationJobId) return;
 
     try {
       const result = await cancelDeduplicationJob(deduplicationJobId);
-      if (result.cancelled) {
-        stopDeduplicationPolling();
-        isDeduplicating = false;
-      }
+      cancelRequested = result.cancelled === true;
     } catch (e) {
       console.error("Failed to cancel deduplication:", e);
     }
@@ -136,7 +172,6 @@
   function closeDeduplicationDialog() {
     open = false;
     if (!isDeduplicating) {
-      stopDeduplicationPolling();
       deduplicationJobId = null;
       deduplicationStatus = null;
       deduplicationError = null;
@@ -244,11 +279,11 @@
           {/if}
 
           <p class="text-xs text-muted-foreground">
-            You can close this dialog. The job will continue in the background,
-            and you will get a notification when it is done.
+            You can close this dialog. The job continues in the background. Open
+            this dialog again to see its progress.
           </p>
         </div>
-      {:else}
+      {:else if currentRunRead}
         <div class="rounded-lg border bg-muted/50 p-4">
           <p class="text-sm text-muted-foreground">
             This process scans all your glucose records, treatments, and state spans. It links records that represent the same event from different data sources.
@@ -268,10 +303,14 @@
         {deduplicationStatus?.state === DeduplicationJobState.Completed ? "Done" : "Close"}
       </Button>
       {#if isDeduplicating}
-        <Button variant="destructive" onclick={cancelDeduplication}>
-          Cancel job
+        <Button
+          variant="destructive"
+          disabled={cancelRequested}
+          onclick={cancelDeduplication}
+        >
+          {cancelRequested ? "Canceling..." : "Cancel job"}
         </Button>
-      {:else if !deduplicationStatus || deduplicationStatus.state === DeduplicationJobState.Failed || deduplicationStatus.state === DeduplicationJobState.Cancelled}
+      {:else if currentRunRead && (!deduplicationStatus || deduplicationStatus.state === DeduplicationJobState.Failed || deduplicationStatus.state === DeduplicationJobState.Cancelled)}
         <Button onclick={startDeduplication}>
           <Link2 class="h-4 w-4" />
           Start deduplication

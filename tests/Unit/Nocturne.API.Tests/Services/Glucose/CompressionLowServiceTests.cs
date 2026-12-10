@@ -1,23 +1,17 @@
+using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Tests.Shared.Infrastructure;
-using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Nocturne.API.Services.BackgroundServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Nocturne.API.Services.Glucose;
-using Nocturne.API.Services.Profiles;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Identity;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Profiles;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Models;
 using Npgsql;
-using Xunit;
 using Nocturne.Core.Contracts.Entries;
 
 namespace Nocturne.API.Tests.Services.Glucose;
@@ -37,8 +31,7 @@ public class CompressionLowServiceTests
 
     public CompressionLowServiceTests()
     {
-        var tenantAccessor = new Mock<ITenantAccessor>();
-        tenantAccessor.SetupGet(a => a.TenantId).Returns(TenantId);
+        var tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
 
         _tenantOwnerResolver
             .Setup(r => r.GetOwnerSubjectIdAsync(TenantId, It.IsAny<CancellationToken>()))
@@ -55,13 +48,14 @@ public class CompressionLowServiceTests
         _sut = new CompressionLowService(
             _repository.Object,
             _stateSpanService.Object,
+            new DataExclusionService(_stateSpanService.Object),
             Mock.Of<IEntryService>(),
             Mock.Of<ITreatmentService>(),
             _notificationService.Object,
             Mock.Of<ICompressionLowNightWindowResolver>(),
             Mock.Of<IUISettingsService>(),
             _tenantOwnerResolver.Object,
-            tenantAccessor.Object,
+            tenantAccessor,
             TimeProvider.System,
             NullLogger<CompressionLowService>.Instance);
     }
@@ -71,8 +65,10 @@ public class CompressionLowServiceTests
     /// that failed leaves nothing to window on: serving entries from the default 23:00-07:00 window
     /// would present another tenant's night as this one's.
     /// </summary>
-    [Fact]
-    public async Task GetSuggestionWithEntriesAsync_failsRatherThanWindowingOnDefaultSleepHours()
+    [Theory]
+    [InlineData(typeof(StoreOutage))]
+    [InlineData(typeof(System.Text.Json.JsonException))]
+    public async Task GetSuggestionWithEntriesAsync_failsRatherThanWindowingOnDefaultSleepHours(Type failure)
     {
         var suggestion = PendingSuggestion(stillPendingAfterReview: 1);
         var entryService = new Mock<IEntryService>();
@@ -92,26 +88,24 @@ public class CompressionLowServiceTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<Treatment>());
 
-        var tenantAccessor = new Mock<ITenantAccessor>();
-        tenantAccessor.SetupGet(a => a.TenantId).Returns(TenantId);
+        var tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
 
-        var options = new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options;
-        var context = new NocturneDbContext(options) { TenantId = TenantId };
-        var uiSettings = new UISettingsService(context.AsFactory(), TimeProvider.System, NullLogger<UISettingsService>.Instance);
-        await context.DisposeAsync();
+        var uiSettings = new Mock<IUISettingsService>();
+        uiSettings
+            .Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync((Exception)Activator.CreateInstance(failure)!);
 
         var sut = new CompressionLowService(
             _repository.Object,
             _stateSpanService.Object,
+            new DataExclusionService(_stateSpanService.Object),
             entryService.Object,
             treatmentService.Object,
             _notificationService.Object,
             Mock.Of<ICompressionLowNightWindowResolver>(),
-            uiSettings,
+            uiSettings.Object,
             _tenantOwnerResolver.Object,
-            tenantAccessor.Object,
+            tenantAccessor,
             TimeProvider.System,
             NullLogger<CompressionLowService>.Instance);
 
@@ -144,7 +138,7 @@ public class CompressionLowServiceTests
     private void VerifyArchivedUnder(string userId) =>
         _notificationService.Verify(n => n.ArchiveBySourceAsync(
             userId,
-            CompressionLowDetectionService.NotificationType,
+            InAppNotificationType.GlucoseCompressionLowReview.ToWireString(),
             "2026-04-17",
             NotificationArchiveReason.Completed,
             It.IsAny<CancellationToken>()), Times.Once);
@@ -178,6 +172,13 @@ public class CompressionLowServiceTests
 
         captured!.Metadata.Should().ContainKey("DemoSeed").WhoseValue.Should().Be(true);
         captured.Metadata.Should().ContainKey("SuggestionId").WhoseValue.Should().Be(suggestion.Id.ToString());
+        captured.Metadata.Should().ContainKeys("Confidence", "DetectedAt");
+        captured.Should().BeEquivalentTo(new
+        {
+            Category = StateSpanCategory.DataExclusion,
+            State = nameof(DataExclusionState.CompressionLow),
+            Source = "compression-low-detection",
+        });
     }
 
     [Fact]

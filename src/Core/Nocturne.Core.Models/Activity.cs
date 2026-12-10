@@ -108,7 +108,8 @@ public class Activity : ProcessableDocumentBase
     /// <remarks>
     /// Carried through decomposition onto <see cref="StateSpan.Source"/>,
     /// <see cref="HeartRate.DataSource"/> and <see cref="StepCount.DataSource"/> so a connector's
-    /// resume watermark can be scoped to its own records.
+    /// resume watermark can be scoped to its own records. On an activity read from a state span it holds
+    /// the span's source, which can be the uploader's name.
     /// </remarks>
     /// <example>
     /// Common values: "nightscout-connector", "glooko-connector", "manual"

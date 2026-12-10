@@ -14,6 +14,7 @@ using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
@@ -32,20 +33,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
     private static readonly DateTime CampEnds = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime After = new(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc);
 
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("membership_lapse");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("membership_lapse");
 
     private static NocturneDbContext Context(string connectionString, Guid tenant) =>
         TestContexts.Context(connectionString, tenant);
@@ -60,10 +48,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
     {
         var (app, migrator) = on ?? (database.AppConnectionString, database.MigratorConnectionString);
         var tenant = Guid.NewGuid();
-        await NpgsqlTestCommands.ExecuteAsync(migrator, $"""
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES ('{tenant}', '{slug}-{tenant:N}', 'membership-lapse', true, now(), now());
-            """);
+        await NpgsqlTestCommands.SeedTenantAsync(migrator, tenant, $"{slug}-{tenant:N}", "membership-lapse");
 
         var factory = new SuppliedContextFactory(() => Context(app, tenant));
         var members = new TenantMembershipRepository(factory, AccountLinkRoutes.Off);
@@ -209,7 +194,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
             var roles = (await site.Members.ListRolesAsync(site.Tenant, Ct)).Where(r => roleIds.Contains(r.Id)).ToList();
             return path == RecomputingRead.RoleNames
                 ? roles.Select(r => r.Name).ToHashSet()
-                : MemberPermissions.Effective(roles.Select(r => r.Permissions), null).ToHashSet();
+                : MemberPermissions.Effective(roles.Select(r => r.Permissions), null, SubjectKind.Local).ToHashSet();
         }
 
         (await ReadAsync(T0)).Should().BeEquivalentTo(await ExpectedAsync(site.ViewerRole, site.CaretakerRole));
@@ -240,6 +225,28 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         (await LapseAsync(site, good.Member)).Should().BeNull();
         (await RolesAsync(site, good.Member)).Should().Equal(site.ViewerRole);
         (await LapseAsync(site, bad.Member)).Should().Be(CampEnds);
+    }
+
+    [Theory]
+    [InlineData("""{"not":"a list"}""")]
+    [InlineData("[1,2]")]
+    [InlineData("[[\"a\"]]")]
+    [InlineData("\"text\"")]
+    [InlineData("5")]
+    [InlineData("null")]
+    public async Task A_direct_permissions_value_that_is_not_a_list_of_strings_fails_the_recompute_as_a_membership_failure(string malformed)
+    {
+        var site = await SiteAsync("malformed");
+        var bad = await LapsingAsync(site, "malformed-bad");
+        await NpgsqlTestCommands.ExecuteAsync(site.Migrator, $$"""
+            UPDATE tenant_member_reasons SET direct_permissions = '{{malformed}}'::jsonb
+             WHERE tenant_member_id = '{{bad.Member}}' AND kind = 'direct';
+            """);
+
+        var act = () => MembershipReasons.RecomputeAsync(site.Factory, site.Tenant, bad.Subject, After, Ct);
+
+        var failure = (await act.Should().ThrowAsync<Exception>()).Which;
+        MembershipReasons.IsMembershipFailure(failure).Should().BeTrue();
     }
 
     [Fact]
@@ -357,7 +364,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         var site = await SiteAsync("startup", (fresh.AppConnectionString, fresh.MigratorConnectionString));
         var lapsing = await LapsingAsync(site, "startup-member");
 
-        var logger = new RecordingLogger();
+        var logger = new ListLogger();
         await DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(site.Migrator, After, TeamWrites.Apply(After), logger, Ct);
 
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Information && e.Message.Contains("Recomputed 1 memberships"));
@@ -377,7 +384,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         var member = (await site.Members.FindMemberAsync(site.Tenant, subject, Ct))!.Id;
         await AddReasonAsync(site, member, site.CaretakerRole, endsAt: null);
 
-        var logger = new RecordingLogger();
+        var logger = new ListLogger();
         await DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(site.Migrator, T0, TeamWrites.Apply(T0), logger, Ct);
 
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning && e.Message.Contains(member.ToString()));
@@ -458,7 +465,7 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         (await site.Members.SetLimitTo24HoursAsync(site.Tenant, written, false, T0, Ct)).Should().BeTrue();
         (await LapseAsync(site, written)).Should().BeNull();
 
-        var logger = new RecordingLogger();
+        var logger = new ListLogger();
         await DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(site.Migrator, T0, TeamWrites.Apply(T0), logger, Ct);
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Warning && e.Message.Contains(started.ToString()));
         (await LapseAsync(site, started)).Should().BeNull();
@@ -528,18 +535,5 @@ public class MembershipReasonLapsePostgresTests(MembershipReasonLapsePostgresTes
         (await site.Members.AddMemberAsync(new NewTenantMember(site.Tenant, subject, [site.ViewerRole]) { How = MembershipJoinHow.Direct, By = null }, Ct))
             .Should().BeTrue();
         return (await site.Members.FindMemberAsync(site.Tenant, subject, Ct))!.Id;
-    }
-
-    private sealed class RecordingLogger : ILogger
-    {
-        public List<(LogLevel Level, string Message)> Entries { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(
-            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entries.Add((logLevel, formatter(state, exception)));
     }
 }

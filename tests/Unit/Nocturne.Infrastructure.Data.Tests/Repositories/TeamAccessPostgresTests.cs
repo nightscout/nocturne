@@ -25,20 +25,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 public class TeamAccessPostgresTests(TeamAccessPostgresTests.Database database)
     : IClassFixture<TeamAccessPostgresTests.Database>
 {
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
-
-        public async Task InitializeAsync()
-        {
-            var db = await SharedPostgres.CreateMigratedDatabaseAsync("team_access");
-            AppConnectionString = db.AppConnectionString;
-            MigratorConnectionString = db.MigratorConnectionString;
-        }
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("team_access");
 
     private sealed record Site(Guid Id, string Name, IReadOnlyDictionary<string, Guid> Roles);
 
@@ -71,15 +58,7 @@ public class TeamAccessPostgresTests(TeamAccessPostgresTests.Database database)
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {
             await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
-                INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-                VALUES (@id, @slug, @name, true, now(), now())
-                """;
-            cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-            cmd.Parameters.Add(new NpgsqlParameter("@slug", $"team-access-{tenant:N}"));
-            cmd.Parameters.Add(new NpgsqlParameter("@name", name));
-            await cmd.ExecuteNonQueryAsync();
+            await conn.SeedTenantAsync(tenant, $"team-access-{tenant:N}", name);
         }
 
         await Members().SeedRolesAsync(tenant, default);

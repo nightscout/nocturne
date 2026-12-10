@@ -5,6 +5,7 @@ using Nocturne.API.Multitenancy;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -31,7 +32,7 @@ public interface IConnectorCursorResetJobService
     /// configured.
     /// </summary>
     /// <param name="tenantId">The target tenant whose connectors should be re-pulled.</param>
-    /// <param name="from">Optional lower bound. When null, all available history is re-ingested.</param>
+    /// <param name="from">Optional lower bound; null re-pulls from the beginning (<see cref="SyncRequest.From"/>).</param>
     /// <param name="dataTypes">Optional data-type filter. When null/empty, every supported type is reset.</param>
     /// <param name="ct">Cancellation token for the validation work (not the background job).</param>
     /// <returns>The created job, or null when the target tenant does not exist.</returns>
@@ -129,7 +130,7 @@ public class ConnectorCursorResetJobService : IConnectorCursorResetJobService
                 {
                     await job.ExecuteAsync();
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _logger.LogError(ex, "Connector cursor reset job {JobId} failed", jobId);
                 }
@@ -185,6 +186,12 @@ public class ConnectorCursorResetJobService : IConnectorCursorResetJobService
 internal sealed class ConnectorResetJob : IConnectorResetProgress
 {
     private const string AuditEndpoint = "service:connector-cursor-reset";
+
+    private const string FailedCode = "connector_reset_failed";
+
+    private const string JobFailedCode = "connector_reset_job_failed";
+
+    private const string TenantMissingCode = "connector_reset_tenant_missing";
 
     private readonly Guid _id;
     private readonly Guid _tenantId;
@@ -278,7 +285,7 @@ internal sealed class ConnectorResetJob : IConnectorResetProgress
             {
                 // Tenant vanished between validation and execution (e.g. concurrently deleted).
                 _state = ConnectorResetJobState.Failed;
-                _errorMessage = "Tenant no longer exists.";
+                _errorMessage = TenantMissingCode;
             }
             else
             {
@@ -286,17 +293,17 @@ internal sealed class ConnectorResetJob : IConnectorResetProgress
                              _connectors.Values.Any(connector => connector.State == ConnectorResetConnectorState.Failed);
                 _state = failed ? ConnectorResetJobState.Failed : ConnectorResetJobState.Completed;
                 if (failed)
-                    _errorMessage = "connector_reset_failed";
+                    _errorMessage = FailedCode;
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, ct))
         {
             _state = ConnectorResetJobState.Cancelled;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             _state = ConnectorResetJobState.Failed;
-            _errorMessage = ex.Message;
+            _errorMessage = JobFailedCode;
             _logger.LogError(ex, "Connector cursor reset job {JobId} failed", _id);
         }
         finally

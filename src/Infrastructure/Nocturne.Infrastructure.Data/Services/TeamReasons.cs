@@ -1,8 +1,10 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.Infrastructure.Data.Services;
 
@@ -31,25 +33,52 @@ internal static class TeamReasons
     internal sealed record AccessRole(Guid Id, IReadOnlyList<string> Permissions);
 
     /// <summary>
+    /// Whether a staff member's place in a group is of one team: the place's own team, its group's and its staff
+    /// member's. A place that names another team puts nobody in the group, whatever let it be written.
+    /// </summary>
+    internal static readonly Expression<Func<TeamGroupStaffEntity, bool>> PlaceAgrees = g =>
+        g.TeamId == g.TeamMember!.TeamId && g.TeamGroup!.TeamId == g.TeamMember.TeamId;
+
+    /// <summary>
     /// Whether a staff member's row at a site gives them the team's reason there: when an owner approved
     /// them, or whatever their row says when the site trusts the whole team (<see cref="TeamStaffRule.TeamTrusted"/>),
-    /// and never while the site has stopped them (<see cref="Blocked"/>), whatever the rule.
+    /// and never while the site has stopped them (<see cref="Blocked"/>), whatever the rule. While the team
+    /// narrows to groups (<see cref="TeamStaffReach.TheirGroups"/>), only when they also share one of its
+    /// groups with the site (<see cref="SharesGroup"/>): a group narrows which of the staff the site's own
+    /// decisions let through, and lifts none of them.
     /// </summary>
     /// <remarks>
     /// This is the one test of it: the sync, the startup check and the counts every page reads all go by it.
+    /// The stop and the group are written out again in <see cref="Waits"/>, <see cref="Blocked"/> and
+    /// <see cref="SharesGroup"/>, since a query cannot call one expression from another.
     /// </remarks>
     internal static readonly Expression<Func<TeamSiteStaffEntity, bool>> GivesReason = s =>
         (s.Status == TeamSiteStaffStatus.Approved || s.TeamTenantAccess!.StaffRule == TeamStaffRule.TeamTrusted)
-        && !s.TeamMember!.Subject!.TeamSiteBlocks.Any(b => b.TenantId == s.TeamTenantAccess!.TenantId);
+        && !s.TeamMember!.Subject!.TeamSiteBlocks.Any(b => b.TenantId == s.TeamTenantAccess!.TenantId)
+        && (s.TeamTenantAccess!.Team!.StaffReach == TeamStaffReach.EveryPerson
+            || s.TeamMember!.GroupPlaces.AsQueryable().Where(PlaceAgrees)
+                .Any(g => g.TeamGroup!.People.Any(p => p.TenantId == s.TeamTenantAccess!.TenantId)));
 
     /// <summary>
     /// Whether a staff member's row at a site waits for an owner's approval: pending, at a site that does not
-    /// trust the whole team and has not stopped them, so no owner is told a stopped person waits.
+    /// trust the whole team and has not stopped them, and while the team narrows to groups, in a group with
+    /// them. So no owner is told that a person waits who would reach nothing once approved.
     /// </summary>
     internal static readonly Expression<Func<TeamSiteStaffEntity, bool>> Waits = s =>
         s.Status == TeamSiteStaffStatus.Pending
         && s.TeamTenantAccess!.StaffRule != TeamStaffRule.TeamTrusted
-        && !s.TeamMember!.Subject!.TeamSiteBlocks.Any(b => b.TenantId == s.TeamTenantAccess!.TenantId);
+        && !s.TeamMember!.Subject!.TeamSiteBlocks.Any(b => b.TenantId == s.TeamTenantAccess!.TenantId)
+        && (s.TeamTenantAccess!.Team!.StaffReach == TeamStaffReach.EveryPerson
+            || s.TeamMember!.GroupPlaces.AsQueryable().Where(PlaceAgrees)
+                .Any(g => g.TeamGroup!.People.Any(p => p.TenantId == s.TeamTenantAccess!.TenantId)));
+
+    /// <summary>
+    /// Whether the staff member of a row and its site are in one group of the team, which is what
+    /// <see cref="GivesReason"/> asks of them while the team narrows to groups.
+    /// </summary>
+    internal static readonly Expression<Func<TeamSiteStaffEntity, bool>> SharesGroup = s =>
+        s.TeamMember!.GroupPlaces.AsQueryable().Where(PlaceAgrees)
+            .Any(g => g.TeamGroup!.People.Any(p => p.TenantId == s.TeamTenantAccess!.TenantId));
 
     /// <summary>
     /// Whether the site of a staff member's row has stopped them reaching it through any team
@@ -100,7 +129,7 @@ internal static class TeamReasons
                 row.Roles.Select(r => new AccessRole(r.TenantRoleId, r.Permissions)).ToList(),
                 row.RoleCeilingSlug,
                 row.AccessLimit || row.StaffLimit,
-                Earlier(row.AccessEndsAt, row.StaffEndsAt));
+                TimeBounds.Earlier(row.AccessEndsAt, row.StaffEndsAt));
             if (grant is not null)
                 desired[row.AccessId] = grant;
         }
@@ -114,8 +143,12 @@ internal static class TeamReasons
     /// change: a member who holds no team reason has their row for a direct reason, since a row with no
     /// reason is adopted and a lone direct reason that differs from the row is re-synced from it.
     /// </summary>
+    /// <remarks>
+    /// The row holds every role its reasons give, so a membership whose direct reason holds the owner
+    /// role owns the tenant by the one rule (<see cref="TenantOwnerFilter.Owning"/>).
+    /// </remarks>
     private static Task<bool> OwnsAsync(NocturneDbContext db, Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct) =>
-        db.TenantMembers.AsNoTracking().AnyAsync(m =>
+        db.TenantMembers.AsNoTracking().Owning().AnyAsync(m =>
             m.TenantId == tenantId
             && m.SubjectId == subjectId
             && (m.Reasons.Any(r => r.Kind == MembershipReasonKind.Team)
@@ -123,8 +156,7 @@ internal static class TeamReasons
                     r.Kind == MembershipReasonKind.Direct
                     && (r.AccessEndsAt == null || r.AccessEndsAt > now)
                     && r.ReasonRoles.Any(rr => rr.TenantRole.Slug == RoleSeeds.Owner))
-                : (m.AccessEndsAt == null || m.AccessEndsAt > now)
-                    && m.MemberRoles.Any(mr => mr.TenantRole.Slug == RoleSeeds.Owner)),
+                : m.AccessEndsAt == null || m.AccessEndsAt > now),
             ct);
 
     /// <summary>
@@ -166,7 +198,4 @@ internal static class TeamReasons
             : second.DirectPermissions is not null && first.DirectPermissions.SequenceEqual(second.DirectPermissions, StringComparer.Ordinal))
         && first.LimitTo24Hours == second.LimitTo24Hours
         && first.AccessEndsAt == second.AccessEndsAt;
-
-    private static DateTime? Earlier(DateTime? first, DateTime? second) =>
-        first is { } a && second is { } b ? (a < b ? a : b) : first ?? second;
 }

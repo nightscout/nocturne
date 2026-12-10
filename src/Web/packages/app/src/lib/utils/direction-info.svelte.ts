@@ -56,7 +56,7 @@ function directionLabels(): Partial<Record<string, string>> {
     // @wc-include
     [Direction.TripleDown]: "falling extremely fast",
     // @wc-include
-    [Direction.RateOutOfRange]: "out of range",
+    [Direction.RateOutOfRange]: "changing too fast to measure",
     // @wc-include
     [Direction.CgmError]: "sensor error",
   };

@@ -1,0 +1,157 @@
+using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data.Entities;
+
+namespace Nocturne.Infrastructure.Data.Services;
+
+/// <summary>An event of an alarm's timeline as a read returns it, its actor named.</summary>
+/// <param name="ActorId">
+/// The actor as <see cref="AlertActor.Id"/> names it, for matching against the receipts; never
+/// returned to a caller, since a clock face's id is its public link.
+/// </param>
+/// <param name="ActorName">
+/// The member's name (from their subject, or as it was then when the subject is gone), the guest
+/// link's or app's grant label (an app's client name when the grant has none), the clock face's name
+/// or the credential's fingerprint; null for the public link, a Nightscout client and the system.
+/// </param>
+public sealed record AlertExcursionEvent(
+    Guid ExcursionId,
+    AlertExcursionEventKind Kind,
+    DateTime OccurredAt,
+    AlertActorKind ActorKind,
+    Guid? ActorId,
+    string? ActorName,
+    DateTime? SnoozedUntil);
+
+/// <summary>
+/// Thrown when a change to an alarm is made in a scope that names no one to record it as: an
+/// unauthenticated scope, or a guest session without its grant.
+/// </summary>
+public sealed class UnattributedAlertChangeException(string message) : InvalidOperationException(message);
+
+/// <summary>
+/// Appends to an alarm's timeline (<see cref="AlertExcursionEventEntity"/>): each writer adds the
+/// event to the context that makes the change, so the two are saved together.
+/// </summary>
+public static class AlertExcursionEventLog
+{
+    /// <summary>
+    /// Who a change made in a scope with <paramref name="audit"/> is done by: the credential the
+    /// mutation audit names, or the system for a job.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="actingSubject"/> names the member a change is made for when that is not the
+    /// credential's own subject: a chat bot authenticates with the instance key and acknowledges for
+    /// the member linked to the chat user. A guest is named by its grant, never by its subject, which
+    /// is the data owner it acts as.
+    /// </remarks>
+    /// <exception cref="UnattributedAlertChangeException">
+    /// The scope is not authenticated, or is a guest session with no grant.
+    /// </exception>
+    public static AlertActor ActorOf(IAuditContext? audit, Guid? actingSubject = null)
+    {
+        if (audit.IsSystemMutation())
+            return actingSubject is { } member ? new(AlertActorKind.Member, member) : AlertActor.System(audit?.Endpoint);
+
+        if (audit!.AuthType is null or nameof(AuthType.None))
+            throw new UnattributedAlertChangeException(
+                "A change to an alarm needs an authenticated caller to record it as; this scope has none.");
+
+        if (actingSubject is { } subject && subject != audit.SubjectId)
+            return new(AlertActorKind.Member, subject);
+
+        if (audit.AuthType == nameof(AuthType.Guest))
+            return audit.GrantId() is { } guestGrant
+                ? new(AlertActorKind.Guest, guestGrant)
+                : throw new UnattributedAlertChangeException(
+                    "A change to an alarm by a guest is recorded by its grant; this guest session has none.");
+
+        if (audit.SubjectId is { } own)
+            return new(AlertActorKind.Member, own, audit.SubjectName, audit.GrantId());
+
+        if (audit.GrantId() is { } grant)
+            return new(AlertActorKind.App, grant);
+
+        return new(AlertActorKind.Credential, null, audit.CredentialFingerprint);
+    }
+
+    /// <summary>Adds an event to <paramref name="db"/>, to be saved with the change it records.</summary>
+    public static AlertExcursionEventEntity Add(
+        NocturneDbContext db,
+        Guid tenantId,
+        Guid excursionId,
+        AlertExcursionEventKind kind,
+        AlertActor actor,
+        DateTime occurredAt,
+        Guid? instanceId = null,
+        DateTime? snoozedUntil = null) =>
+        db.AlertExcursionEvents.Add(new AlertExcursionEventEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            AlertExcursionId = excursionId,
+            AlertInstanceId = instanceId,
+            Kind = kind,
+            OccurredAt = occurredAt,
+            ActorKind = actor.Kind,
+            ActorId = actor.Id,
+            ActorLabel = actor.Label,
+            GrantId = actor.GrantId,
+            SnoozedUntil = snoozedUntil,
+        }).Entity;
+
+    /// <summary>
+    /// The events of <paramref name="excursionIds"/>, oldest first, read in a batch with the names of
+    /// their actors.
+    /// </summary>
+    public static async Task<IReadOnlyList<AlertExcursionEvent>> ReadAsync(
+        NocturneDbContext db, IReadOnlyCollection<Guid> excursionIds, CancellationToken ct)
+    {
+        var events = await db.AlertExcursionEvents.AsNoTracking()
+            .Where(e => excursionIds.Contains(e.AlertExcursionId))
+            .OrderBy(e => e.OccurredAt).ThenBy(e => e.Id)
+            .ToListAsync(ct);
+
+        var memberIds = IdsOf(events, AlertActorKind.Member);
+        var memberNames = memberIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Subjects.AsNoTracking()
+                .Where(s => memberIds.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, s => s.Name, ct);
+
+        var grantIds = IdsOf(events, AlertActorKind.Guest, AlertActorKind.App);
+        var grantNames = grantIds.Count == 0
+            ? new Dictionary<Guid, string?>()
+            : await db.OAuthGrants.AsNoTracking()
+                .Where(g => grantIds.Contains(g.Id))
+                .Select(g => new
+                {
+                    g.Id,
+                    Name = g.Label ?? (g.Client != null ? g.Client.DisplayName ?? g.Client.ClientName : null),
+                })
+                .ToDictionaryAsync(g => g.Id, g => g.Name, ct);
+
+        // A job's label and the system's are for the store alone: the reader names Nocturne itself.
+        string? NameOf(AlertExcursionEventEntity e) => (e.ActorKind, e.ActorId) switch
+        {
+            (AlertActorKind.Member, { } subject) when memberNames.TryGetValue(subject, out var name) => name,
+            (AlertActorKind.Guest or AlertActorKind.App, { } grant) => grantNames.GetValueOrDefault(grant),
+            (AlertActorKind.Guest or AlertActorKind.App or AlertActorKind.PublicLink
+                or AlertActorKind.NightscoutClient or AlertActorKind.System, _) => null,
+            _ => e.ActorLabel,
+        };
+
+        return events
+            .Select(e => new AlertExcursionEvent(
+                e.AlertExcursionId, e.Kind, e.OccurredAt, e.ActorKind, e.ActorId, NameOf(e), e.SnoozedUntil))
+            .ToList();
+    }
+
+    private static List<Guid> IdsOf(IEnumerable<AlertExcursionEventEntity> events, params AlertActorKind[] kinds) =>
+        events.Where(e => kinds.Contains(e.ActorKind) && e.ActorId is not null)
+            .Select(e => e.ActorId!.Value)
+            .Distinct()
+            .ToList();
+}

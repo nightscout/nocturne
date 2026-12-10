@@ -28,9 +28,9 @@ public class StaleRuleDecisionSeamTests
         Id = RuleId,
         Name = "low",
         ConditionType = AlertConditionType.Threshold,
-        ConditionParams = """{"direction":"below","value":70}""",
+        ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
         AutoResolveEnabled = true,
-        AutoResolveParams = """{"type":"threshold","threshold":{"direction":"below","value":90}}""",
+        AutoResolveParams = """{"schema_version":2,"type":"threshold","threshold":{"operator":"<","value":90}}""",
     };
 
     private static AlertRuleSnapshot Snapshot(AlertRule rule) => new(
@@ -47,7 +47,7 @@ public class StaleRuleDecisionSeamTests
     };
 
     private static void EditAutoResolve(AlertRule rule) =>
-        rule.AutoResolveParams = """{"type":"threshold","threshold":{"direction":"below","value":50}}""";
+        rule.AutoResolveParams = """{"schema_version":2,"type":"threshold","threshold":{"operator":"<","value":50}}""";
 
     private sealed record Fixture(
         IAlertEvaluationEngine Engine, InMemoryTrackerRepository Store, Guid ExcursionId);
@@ -58,7 +58,7 @@ public class StaleRuleDecisionSeamTests
         var time = new ManualTimeProvider();
         time.SetUtcNow(T0);
         var store = new InMemoryTrackerRepository([rule]);
-        var excursion = await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-5));
+        var excursion = await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-5), null, null);
         await store.UpsertTrackerStateAsync(new AlertTrackerState
         {
             AlertRuleId = RuleId,
@@ -167,7 +167,7 @@ public class StaleRuleDecisionSeamTests
             Snapshot(rule), Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
 
         evaluation.AutoResolveTransition.Should().Be(new ExcursionTransition(
-            ExcursionTransitionType.ExcursionClosed, fixture.ExcursionId, ExcursionCloseReason.AutoResolve));
+            ExcursionTransitionType.ExcursionClosed, fixture.ExcursionId, ExcursionCloseReason.AutoResolve, T0));
         var state = await fixture.Store.GetTrackerStateAsync(RuleId);
         state.Should().BeEquivalentTo(new { State = "idle", ActiveExcursionId = (Guid?)null, AwaitingRearm = true });
     }
@@ -180,7 +180,7 @@ public class StaleRuleDecisionSeamTests
     public async Task A_decision_on_a_row_edited_after_the_snapshot_is_written()
     {
         var rule = Rule();
-        rule.AutoResolveParams = """{"type":"threshold","threshold":{"direction":"below","value":50}}""";
+        rule.AutoResolveParams = """{"schema_version":2,"type":"threshold","threshold":{"operator":"<","value":50}}""";
         var preEdit = Snapshot(rule);
         var fixture = await BuildAsync(rule, _ => { });
         rule.AutoResolveParams = Rule().AutoResolveParams;
@@ -189,7 +189,7 @@ public class StaleRuleDecisionSeamTests
             preEdit, Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
 
         evaluation.AutoResolveTransition.Should().Be(new ExcursionTransition(
-            ExcursionTransitionType.ExcursionClosed, fixture.ExcursionId, ExcursionCloseReason.AutoResolve));
+            ExcursionTransitionType.ExcursionClosed, fixture.ExcursionId, ExcursionCloseReason.AutoResolve, T0));
         var state = await fixture.Store.GetTrackerStateAsync(RuleId);
         state.Should().BeEquivalentTo(new { State = "idle", ActiveExcursionId = (Guid?)null, AwaitingRearm = true });
     }
@@ -215,7 +215,7 @@ public class StaleRuleDecisionSeamTests
         Id = RuleId,
         Name = "loss",
         ConditionType = AlertConditionType.SignalLoss,
-        ConditionParams = """{"timeout_minutes":15}""",
+        ConditionParams = """{"schema_version":2,"timeout_minutes":15}""",
     };
 
     /// <summary>A reading five minutes before the evaluation, so signal loss is ten minutes off.</summary>
@@ -230,7 +230,7 @@ public class StaleRuleDecisionSeamTests
     {
         var rule = SignalLoss();
         var preEdit = Snapshot(rule);
-        var fixture = await BuildAsync(rule, r => r.ConditionParams = """{"timeout_minutes":30}""");
+        var fixture = await BuildAsync(rule, r => r.ConditionParams = """{"schema_version":2,"timeout_minutes":30}""");
 
         await fixture.Engine.EvaluateRuleAsync(preEdit, RecentReading(), AlertEngineOptions.Default, CancellationToken.None);
 
@@ -272,7 +272,7 @@ public class StaleRuleDecisionSeamTests
     public async Task A_tree_with_a_repeated_key_opens()
     {
         var rule = Rule();
-        rule.ConditionParams = """{"direction":"below","value":50,"value":70}""";
+        rule.ConditionParams = """{"schema_version":2,"operator":"<","value":50,"value":70}""";
         rule.AutoResolveEnabled = false;
         var time = new ManualTimeProvider();
         time.SetUtcNow(T0);
@@ -320,8 +320,10 @@ public class StaleRuleDecisionSeamTests
         public Task<AlertRule?> GetRuleAsync(Guid alertRuleId, CancellationToken ct = default) =>
             inner.GetRuleAsync(alertRuleId, ct);
 
-        public Task<AlertExcursion> CreateExcursionAsync(Guid alertRuleId, DateTime startedAt, CancellationToken ct = default) =>
-            inner.CreateExcursionAsync(alertRuleId, startedAt, ct);
+        public Task<AlertExcursion> CreateExcursionAsync(
+            Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, DateTime? renotifyFrom,
+        CancellationToken ct = default) =>
+            inner.CreateExcursionAsync(alertRuleId, startedAt, silencedAt, renotifyFrom, ct);
 
         public Task<AlertExcursion?> GetExcursionAsync(Guid excursionId, CancellationToken ct = default) =>
             inner.GetExcursionAsync(excursionId, ct);
@@ -332,7 +334,7 @@ public class StaleRuleDecisionSeamTests
         public Task SetHysteresisStartedAsync(Guid excursionId, DateTime hysteresisStartedAt, CancellationToken ct = default) =>
             inner.SetHysteresisStartedAsync(excursionId, hysteresisStartedAt, ct);
 
-        public Task ClearHysteresisAsync(Guid excursionId, CancellationToken ct = default) =>
-            inner.ClearHysteresisAsync(excursionId, ct);
+        public Task ClearHysteresisAsync(Guid excursionId, DateTime? renotifyFrom, CancellationToken ct = default) =>
+            inner.ClearHysteresisAsync(excursionId, renotifyFrom, ct);
     }
 }

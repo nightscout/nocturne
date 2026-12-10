@@ -284,6 +284,53 @@ public class ConnectorStateResetTests
         store.Vendor.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// A crawl publishes a record dated ahead of now as it publishes any other, but how far the crawls
+    /// reached counts only records at or before now and the tolerance, so the next run starts below now.
+    /// </summary>
+    [Theory]
+    [InlineData(40 * 24 * 60 * 60, -10 * 60)]
+    [InlineData(5 * 60, 5 * 60)]
+    public async Task A_crawl_that_publishes_a_record_dated_ahead_resumes_from_the_newest_credible_one(
+        int aheadSeconds, int reachedSeconds)
+    {
+        var stale = Now.UtcDateTime.AddDays(-365);
+        var ahead = Now.UtcDateTime.AddSeconds(aheadSeconds);
+        DateTime[] source = [Now.UtcDateTime.AddHours(-2), Now.UtcDateTime.AddMinutes(-10), ahead];
+        var store = new InMemoryConnectorStateStore();
+        var probe = new CatchUpProbe(new StoringConnectorPublisher(store), stale, source);
+
+        await probe.SyncDataAsync(new TestConfig(), CancellationToken.None);
+        await probe.SyncDataAsync(new TestConfig(), CancellationToken.None);
+
+        probe.Stored.Should().Contain(ahead, "the bound keeps a record out of the reach mark, not out of the store");
+        store.Resume["DeviceStatus.Through"].Should().Be(Now.UtcDateTime.AddSeconds(reachedSeconds));
+        probe.FromSeen[1].Should().Be(Now.UtcDateTime.AddSeconds(reachedSeconds).AddMinutes(-5));
+    }
+
+    /// <summary>
+    /// A reach mark a crawl wrote from a record dated ahead, before the bound, is read as absent: the
+    /// run starts from the stored watermark and the catch-up writes a credible mark over it.
+    /// </summary>
+    [Theory]
+    [InlineData(5 * 60, true)]
+    [InlineData(5 * 60 + 1, false)]
+    [InlineData(40 * 24 * 60 * 60, false)]
+    public async Task A_reach_mark_stored_ahead_of_now_is_read_as_absent(int aheadSeconds, bool read)
+    {
+        var stale = Now.UtcDateTime.AddDays(-365);
+        var mark = Now.UtcDateTime.AddSeconds(aheadSeconds);
+        DateTime[] source = [Now.UtcDateTime.AddHours(-2), Now.UtcDateTime.AddMinutes(-10)];
+        var store = new InMemoryConnectorStateStore();
+        store.Resume["DeviceStatus.Through"] = mark;
+        var probe = new CatchUpProbe(new StoringConnectorPublisher(store), stale, source);
+
+        await probe.SyncDataAsync(new TestConfig(), CancellationToken.None);
+
+        probe.FromSeen[0].Should().Be(read ? mark.AddMinutes(-5) : stale);
+        store.Resume["DeviceStatus.Through"].Should().Be(read ? mark : source[^1]);
+    }
+
     [Fact]
     public async Task The_scheduled_catch_up_after_a_reset_sets_the_reach_mark_again()
     {
@@ -363,6 +410,36 @@ public class ConnectorStateResetTests
         await probe.SyncDataAsync(new TestConfig(), CancellationToken.None);
         probe.Stored.Should().HaveCount(source.Length, "a further run stores nothing again");
         probe.FromSeen[^1].Should().Be(source[0].AddMinutes(-5));
+    }
+
+    /// <summary>
+    ///     An open request is the scheduled catch-up, so its crawl of what earlier runs left owed stops at
+    ///     the backfill budget the way the poll's does, rather than working the whole range in one request.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 18)]
+    [InlineData(60, -1)]
+    public async Task An_open_request_works_through_the_owed_range_only_within_the_backfill_budget(
+        int budgetSeconds, int gapEndsAt)
+    {
+        var stale = Now.UtcDateTime.AddDays(-365);
+        var source = HourlySource(25);
+        var store = new InMemoryConnectorStateStore();
+        store.Resume["DeviceStatus.Through"] = source[0];
+        store.Resume["DeviceStatus.GapFrom"] = stale;
+        store.Resume["DeviceStatus.GapTo"] = source[9];
+        var probe = new CatchUpProbe(new StoringConnectorPublisher(store), stale, source)
+        {
+            PageSize = 10,
+            BackfillBudget = TimeSpan.FromSeconds(budgetSeconds),
+        };
+
+        await probe.SyncDataAsync(new SyncRequest(), new TestConfig(), CancellationToken.None);
+
+        if (gapEndsAt < 0)
+            store.Resume.Keys.Should().BeEquivalentTo(["DeviceStatus.Through"], "the whole owed range was worked");
+        else
+            store.Resume["DeviceStatus.GapTo"].Should().Be(source[gapEndsAt], "one page of the owed range, then the budget was spent");
     }
 
     [Theory]
@@ -512,8 +589,8 @@ public class ConnectorStateResetTests
         protected override async Task<SyncResult> PerformSyncInternalAsync(
             SyncRequest request, TestConfig config, CancellationToken cancellationToken)
         {
-            var from = request.To is null && ReadsTheResumePoint
-                ? ResumeFrom(request.From, await ResumePointAsync("DeviceStatus", storedWatermark, cancellationToken))
+            var from = ReadsTheResumePoint
+                ? await ResumeFromAsync(request, () => ResumePointAsync("DeviceStatus", storedWatermark, cancellationToken))
                 : request.From;
             FromSeen.Add(from);
 

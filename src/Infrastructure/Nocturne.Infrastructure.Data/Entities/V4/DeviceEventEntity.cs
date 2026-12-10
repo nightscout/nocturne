@@ -46,6 +46,24 @@ public class DeviceEventEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevice
     [Column("notes")]
     public string? Notes { get; set; }
 
+    /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceEvent.IsInferred"/>
+    [Column("is_inferred")]
+    public bool IsInferred { get; set; }
+
+    /// <summary>
+    /// Whether the tenant's sensor change detection is off and this row is one of its inferences:
+    /// <see cref="Nocturne.Infrastructure.Data.NocturneDbContext.InferredSensorSessionFilterKey"/> hides it
+    /// from every read. Written only by <see cref="Nocturne.Infrastructure.Data.Extensions.InferredSensorSessionVisibility"/>,
+    /// so a reader that cannot see the setting, a public share, sees the mark.
+    /// </summary>
+    [AuditIgnored]
+    [Column("inference_hidden")]
+    public bool InferenceHidden { get; set; }
+
+    /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceEvent.LatestPossibleMills"/>
+    [Column("latest_possible_mills")]
+    public long? LatestPossibleMills { get; set; }
+
     /// <summary>
     /// Unique identifier for synchronization across platforms and devices.
     /// </summary>
