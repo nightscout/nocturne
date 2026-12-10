@@ -247,7 +247,8 @@
       await goto(resolve("/(authenticated)/alerts"));
     } catch (e) {
       error =
-        conditionIssuesMessage(e) ?? describeSubmitError(e, "Could not create the alert. Try again.");
+        conditionIssuesMessage(e, settingOptionsQuery.current) ??
+        describeSubmitError(e, "Could not create the alert. Try again.");
     } finally {
       saving = false;
     }
