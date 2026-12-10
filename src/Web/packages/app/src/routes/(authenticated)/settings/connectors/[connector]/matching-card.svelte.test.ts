@@ -7,12 +7,16 @@ import type { MyFitnessPalMatchingSettings } from "@nocturne/api-client";
 
 const server = vi.hoisted(() => ({
   query: undefined as unknown as () => unknown,
+  reads: 0,
   saved: [] as unknown[],
   scopes: ["tenant.settings"] as string[],
 }));
 
 vi.mock("#lib/api/generated/myFitnessPalSettings.generated.remote.js", () => ({
-  getMyFitnessPalSettings: () => server.query(),
+  getMyFitnessPalSettings: () => {
+    server.reads++;
+    return server.query();
+  },
   saveMyFitnessPalSettings: async (settings: unknown) => {
     server.saved.push(settings);
     return settings;
@@ -24,7 +28,8 @@ vi.mock("#lib/api/generated/myPermissions.generated.remote.js", () => ({
   }),
 }));
 vi.mock("#lib/components/connectors/ConnectorSetup.svelte", async () => ({
-  default: (await import("./ConnectorSetupStub.svelte")).default,
+  default: (await import("#lib/test-stubs/ConnectorSetup.test-stub.svelte"))
+    .default,
 }));
 vi.mock("./RepullHistoryCard.svelte", () => ({ default: () => {} }));
 vi.mock("svelte-sonner", () => ({
@@ -52,6 +57,7 @@ function openPage(
 describe("MyFitnessPal match settings on the connector page", () => {
   beforeEach(() => {
     server.saved = [];
+    server.reads = 0;
     server.scopes = ["tenant.settings"];
   });
 
@@ -111,7 +117,7 @@ describe("MyFitnessPal match settings on the connector page", () => {
       .not.toBeInTheDocument();
   });
 
-  it("gives a reader without the settings scope the values and no way to save", async () => {
+  it("tells a reader without the settings scope why, shows no card and reads nothing", async () => {
     server.scopes = ["glucose.read"];
     openPage("myfitnesspal");
 
@@ -119,11 +125,9 @@ describe("MyFitnessPal match settings on the connector page", () => {
       .element(browser.getByTestId("myfitnesspal-matching-read-only"))
       .toBeVisible();
     await expect
-      .element(browser.getByLabelText("Match window in minutes"))
-      .toBeDisabled();
-    await expect
-      .element(browser.getByTestId("myfitnesspal-matching-save"))
+      .element(browser.getByTestId("myfitnesspal-matching"))
       .not.toBeInTheDocument();
+    expect(server.reads).toBe(0);
   });
 
   it("does not show the card on another connector's page", async () => {

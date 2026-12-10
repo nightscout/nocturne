@@ -83,8 +83,13 @@
         <RepullHistoryCard connectorId={connector.id} />
       {/if}
 
-      {#if isMyFitnessPal}
-        <MyFitnessPalMatchingCard canEdit={canManage} />
+      {#if isMyFitnessPal && canManage}
+        <MyFitnessPalMatchingCard />
+      {:else if isMyFitnessPal && permissionsQuery.current}
+        <ReadOnlyNotice data-testid="myfitnesspal-matching-read-only">
+          Only members who can manage this site's settings can change meal
+          matching.
+        </ReadOnlyNotice>
       {/if}
 
       {#if isHomeAssistant}

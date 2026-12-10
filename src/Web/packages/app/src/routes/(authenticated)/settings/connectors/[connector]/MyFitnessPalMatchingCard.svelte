@@ -17,7 +17,6 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
-  import ReadOnlyNotice from "#lib/components/settings/ReadOnlyNotice.svelte";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Utensils from "@lucide/svelte/icons/utensils";
@@ -25,8 +24,6 @@
     describeSubmitError,
     errorMessage,
   } from "#lib/forms/submit-error.js";
-
-  let { canEdit }: { canEdit: boolean } = $props();
 
   const READ_FALLBACK = "We could not read the match settings. Try again.";
   const SAVE_FALLBACK = "We could not save the match settings. Try again.";
@@ -62,7 +59,7 @@
     editedEnabled !== undefined || editedMinutes !== undefined
   );
   const canSave = $derived(
-    canEdit && settings !== undefined && dirty && minutesValid && !isSaving
+    settings !== undefined && dirty && minutesValid && !isSaving
   );
 
   function readMinutes(value: string) {
@@ -102,13 +99,6 @@
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4">
-    {#if !canEdit}
-      <ReadOnlyNotice data-testid="myfitnesspal-matching-read-only">
-        Only members who can manage this site's settings can change these
-        settings.
-      </ReadOnlyNotice>
-    {/if}
-
     {#if readError}
       <Alert.Root
         variant="destructive"
@@ -128,7 +118,7 @@
         <Switch
           id="myfitnesspal-match-notifications"
           checked={enabled}
-          disabled={!canEdit || isSaving}
+          disabled={isSaving}
           onCheckedChange={(checked: boolean) => (editedEnabled = checked)}
         />
       </div>
@@ -142,7 +132,7 @@
           min={minMinutes}
           max={maxMinutes}
           value={Number.isNaN(minutes) ? "" : minutes}
-          disabled={!canEdit || isSaving}
+          disabled={isSaving}
           oninput={(event) => readMinutes(event.currentTarget.value)}
           aria-invalid={!minutesValid}
           class="w-full @md:w-40"
@@ -166,18 +156,16 @@
         </Alert.Root>
       {/if}
 
-      {#if canEdit}
-        <Button
-          onclick={save}
-          disabled={!canSave}
-          data-testid="myfitnesspal-matching-save"
-        >
-          {#if isSaving}
-            <Loader2 class="mr-2 h-4 w-4 animate-spin" />
-          {/if}
-          Save
-        </Button>
-      {/if}
+      <Button
+        onclick={save}
+        disabled={!canSave}
+        data-testid="myfitnesspal-matching-save"
+      >
+        {#if isSaving}
+          <Loader2 class="mr-2 h-4 w-4 animate-spin" />
+        {/if}
+        Save
+      </Button>
     {/if}
   </CardContent>
 </Card>

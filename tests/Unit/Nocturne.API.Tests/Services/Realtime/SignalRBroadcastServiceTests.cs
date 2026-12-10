@@ -639,6 +639,7 @@ public class SignalRBroadcastServiceTests
         wire.EnumerateObject().Select(p => p.Name)
             .Should().BeEquivalentTo(new[] { "notification", "archiveReason" });
         wire.GetProperty("notification").GetProperty("id").GetGuid().Should().Be(notification.Id);
+        wire.GetProperty("archiveReason").GetString().Should().Be("Expired");
     }
 
     [Fact]
