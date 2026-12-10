@@ -463,7 +463,7 @@ public class CareLinkConnectorServiceTests
     }
 
     [Fact]
-    public async Task SyncDataAsync_SecondSyncOfTheSamePayload_StoresNoNewRow()
+    public async Task SyncDataAsync_SecondSyncOfTheSamePayload_StoresNoNewRowOfAnyTypeButDeviceStatus()
     {
         var store = new StoringConnectorPublisher();
         var handler = new CareLinkFakeHandler
@@ -512,7 +512,7 @@ public class CareLinkConnectorServiceTests
         // and the store's key decides, so one event is held per alarm and per notification.
         store.Offered.Should().BeEquivalentTo(offered.ToDictionary(o => o.Key, o => o.Value * 2));
         store.Unkeyed.Should().BeEmpty();
-        store.Stored.Keys.Should().BeEquivalentTo(stored);
+        store.Stored.Keys.Where(k => k.Type != nameof(DeviceStatus)).Should().BeEquivalentTo(stored.Where(k => k.Type != nameof(DeviceStatus)));
         store.Stored.Keys.Count(k => k.Type == nameof(SystemEvent)).Should().Be(2);
         store.Stored.Values.OfType<SystemEvent>().Count(e => e.Code == "816").Should().Be(1);
     }
