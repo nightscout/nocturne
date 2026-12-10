@@ -103,7 +103,7 @@ public class TenantMembershipRepositoryPostgresTests(TenantMembershipRepositoryP
         (await fromB.ReadSetupGateAsync(a.Tenant, EndNow, CancellationToken.None))
             .Should().Be(new SetupGate(true, false), "the owner can sign in and recover the caretaker");
         (await fromNoOne.ReadSetupGateAsync(a.Tenant, EndNow, CancellationToken.None)).Should().Be(new SetupGate(true, false));
-        (await fromNoOne.CountSetupCredentialsAsync(a.Tenant, CancellationToken.None)).Should().Be(new SetupCredentialCounts(2, 1, 0));
+        (await fromNoOne.CountMembersAsync(a.Tenant, CancellationToken.None)).Should().Be(2);
         (await fromNoOne.ListOrphanedMembersAsync(a.Tenant, CancellationToken.None)).Select(o => o.SubjectId).Should().Equal(a.Orphan);
         (await fromNoOne.ReadSetupGateAsync(unknown, EndNow, CancellationToken.None)).Should().BeNull();
 
@@ -491,7 +491,7 @@ public class TenantMembershipRepositoryPostgresTests(TenantMembershipRepositoryP
         var tenant = ending.Seeded.Tenant;
         var members = new TenantMembershipRepository(new Factory(Context, tenant), AccountLinkRoutes.Off);
 
-        (await members.CountSetupCredentialsAsync(tenant, CancellationToken.None)).Members.Should().Be(3);
+        (await members.CountMembersAsync(tenant, CancellationToken.None)).Should().Be(3);
         (await members.ListPeopleAsync(tenant, CancellationToken.None)).Select(m => m.SubjectId).Should().Contain(ending.Guest);
         (await members.GetOwnerSubjectIdsAsync(tenant, CancellationToken.None)).Should().Equal(ending.Seeded.Owner);
     }
@@ -697,8 +697,6 @@ public class TenantMembershipRepositoryPostgresTests(TenantMembershipRepositoryP
             .Should().Be(new SetupGate(HasCredentials: true, RecoveryMode: true),
                 "the owner set the tenant up and is now locked out, which is for recovery, not for a new owner");
         (await subjects.TenantHasCredentialedMemberAsync(seeded.Tenant, CancellationToken.None)).Should().BeTrue();
-        (await members.CountSetupCredentialsAsync(seeded.Tenant, CancellationToken.None))
-            .Should().Be(new SetupCredentialCounts(Members: 2, Passkeys: 0, OidcIdentities: 1));
         (await members.ListOrphanedMembersAsync(seeded.Tenant, CancellationToken.None)).Select(o => o.SubjectId)
             .Should().BeEquivalentTo([seeded.Owner, seeded.Orphan], "an identity at a provider that is off does not sign anyone in");
     }
@@ -738,8 +736,7 @@ public class TenantMembershipRepositoryPostgresTests(TenantMembershipRepositoryP
                 "another tenant's member holding an identity does not set this one up");
         (await new SubjectRepository(readingAsNoOne, AccountLinkRoutes.Off)
             .TenantHasCredentialedMemberAsync(unclaimed.Tenant, CancellationToken.None)).Should().BeFalse();
-        (await members.CountSetupCredentialsAsync(unclaimed.Tenant, CancellationToken.None))
-            .Should().Be(new SetupCredentialCounts(Members: 2, Passkeys: 0, OidcIdentities: 0));
+        (await members.CountMembersAsync(unclaimed.Tenant, CancellationToken.None)).Should().Be(2);
         (await members.ReadSetupGateAsync(claimed.Tenant, EndNow, CancellationToken.None))!.HasCredentials.Should().BeTrue();
     }
 }
