@@ -208,7 +208,7 @@ describe("alerts/in-app-alarm page", () => {
     });
   });
 
-  it("saves an edit to the contact it was opened on after another contact is removed", async () => {
+  it("saves an edit to the contact it was opened on when the list changes under the form", async () => {
     config = {
       ...baseConfig(),
       emergencyContacts: [
@@ -216,23 +216,66 @@ describe("alerts/in-app-alarm page", () => {
         { id: "sam", name: "Sam", enabled: true },
       ],
     };
-    saveConfigImpl = (arg) => {
-      configCalls.push(arg);
-      configQuery.withOverride(() => arg as UserAlarmConfiguration);
-      return arg;
-    };
     render(InAppAlarmPage, {});
 
     await page.getByRole("button", { name: "Edit Sam" }).click();
-    await page.getByRole("button", { name: "Remove Jane" }).click();
-    await vi.waitFor(() => expect(configCalls).toHaveLength(1));
+    configQuery.withOverride((current) => ({
+      ...current,
+      emergencyContacts: [{ id: "sam", name: "Sam", enabled: true }],
+    }));
     await page.getByLabelText("Name").fill("Samuel");
     await page.getByRole("button", { name: "Save contact" }).click();
 
-    await vi.waitFor(() => expect(configCalls).toHaveLength(2));
-    expect(configCalls[1]).toMatchObject({
+    await vi.waitFor(() => expect(configCalls).toHaveLength(1));
+    expect(configCalls[0]).toMatchObject({
       emergencyContacts: [{ id: "sam", name: "Samuel" }],
     });
+  });
+
+  it("keeps Remove and each contact's switch off while the edit form is open", async () => {
+    config = {
+      ...baseConfig(),
+      emergencyContacts: [
+        { id: "jane", name: "Jane", enabled: true },
+        { id: "sam", name: "Sam", enabled: true },
+      ],
+    };
+    render(InAppAlarmPage, {});
+    await expect
+      .element(page.getByRole("button", { name: "Remove Jane" }))
+      .toBeEnabled();
+
+    await page.getByRole("button", { name: "Edit Sam" }).click();
+
+    await expect
+      .element(page.getByRole("button", { name: "Remove Jane" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByRole("button", { name: "Remove Sam" }))
+      .toBeDisabled();
+    await expect.element(toggle("Offer Jane")).toBeDisabled();
+    await expect.element(toggle("Offer Sam")).toBeDisabled();
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+
+    await expect
+      .element(page.getByRole("button", { name: "Remove Jane" }))
+      .toBeEnabled();
+    await expect.element(toggle("Offer Jane")).toBeEnabled();
+  });
+
+  it("offers no Edit for a contact without an id", async () => {
+    config = {
+      ...baseConfig(),
+      emergencyContacts: [{ name: "Pat", enabled: true }],
+    };
+
+    render(InAppAlarmPage, {});
+
+    await expect.element(page.getByText("Pat")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Edit Pat" }))
+      .not.toBeInTheDocument();
   });
 
   it("removes a contact", async () => {
@@ -291,6 +334,39 @@ describe("alerts/in-app-alarm page", () => {
       ...warningDefault,
       visual: { showEmergencyContacts: true },
     });
+  });
+
+  it("shows one row for a default profile once its save reaches the configuration", async () => {
+    saveProfileImpl = (arg) => {
+      profileCalls.push(arg);
+      configQuery.withOverride((current) => ({
+        ...current,
+        profiles: [
+          ...(current.profiles ?? []),
+          arg as AlarmProfileConfiguration,
+        ],
+      }));
+      return arg;
+    };
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(InAppAlarmPage, {});
+
+    await toggle("Sound during Do not disturb, Urgent Low").click();
+
+    await vi.waitFor(() => expect(profileCalls).toHaveLength(1));
+    await expect
+      .element(page.getByText("Urgent Low", { exact: true }))
+      .toBeVisible();
+    expect(
+      page
+        .getByRole("switch", { name: /Do not disturb, Urgent Low$/ })
+        .elements()
+    ).toHaveLength(1);
+    await expect
+      .element(page.getByText("Default profile", { exact: true }))
+      .toBeVisible();
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 
   it("shows no default row for an urgency with a stored profile that is out of schedule", async () => {

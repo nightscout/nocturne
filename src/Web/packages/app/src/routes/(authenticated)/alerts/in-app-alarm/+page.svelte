@@ -49,7 +49,10 @@
     [urgentQuery.current, warningQuery.current]
       .filter((alarm) => alarm && !alarm.hasStoredProfile)
       .map((alarm) => alarm?.profile)
-      .filter((profile): profile is AlarmProfileConfiguration => !!profile)
+      .filter(
+        (profile): profile is AlarmProfileConfiguration =>
+          !!profile && !stored.some((s) => s.id === profile.id)
+      )
   );
   const defaultsError = $derived(urgentQuery.error ?? warningQuery.error);
 

@@ -84,7 +84,7 @@
           <Switch
             aria-label="Offer {contact.name}"
             checked={contact.enabled ?? true}
-            disabled={!canWrite || saving}
+            disabled={!canWrite || saving || !!editing}
             onCheckedChange={(on: boolean) =>
               onChange(
                 contacts.map((c, i) =>
@@ -93,21 +93,23 @@
               )}
           />
           {#if canWrite}
+            {#if contact.id}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={saving}
+                onclick={() => open(contact.id ?? null)}
+                aria-label="Edit {contact.name}"
+              >
+                Edit
+              </Button>
+            {/if}
             <Button
               type="button"
               variant="outline"
               size="sm"
-              disabled={saving}
-              onclick={() => open(contact.id ?? null)}
-              aria-label="Edit {contact.name}"
-            >
-              Edit
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={saving}
+              disabled={saving || !!editing}
               onclick={() => onChange(contacts.filter((_, i) => i !== index))}
               aria-label="Remove {contact.name}"
             >
