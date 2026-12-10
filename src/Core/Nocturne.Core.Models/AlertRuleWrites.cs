@@ -67,23 +67,28 @@ public sealed record AlertRuleWrite(
     /// <summary>
     /// <see cref="ReviewReason"/>, else the reason the owner is shown
     /// (<see cref="AlertRuleRecord.StandInReviewReason"/>) for the <see cref="KeptStandIns"/>, so a
-    /// write that keeps a stand-in does not store it silently and one that replaces it stores no
-    /// reason. A sync cannot be told apart from one that sets the stand-in's value on purpose (a
-    /// tracker severity that maps to critical): that also stores the reason, which the owner's next
-    /// save clears.
+    /// write that keeps a stand-in does not store it silently. A reason that names a column this
+    /// write replaces the stand-in of is not kept: the column now holds a member. A sync cannot be
+    /// told apart from one that sets the stand-in's value on purpose (a tracker severity that maps to
+    /// critical): that also stores the reason, which the owner's next save clears.
     /// </summary>
-    public string? ReviewReasonToStore => ReviewReason ?? AlertRuleRecord.StandInReviewReason(KeptStandIns);
+    public string? ReviewReasonToStore => ReviewReason is { } reason && CopiedStandIns?.Replaces(this, reason) != true
+        ? reason
+        : AlertRuleRecord.StandInReviewReason(KeptStandIns);
 
     /// <summary>The columns <see cref="Of"/> copied a stand-in for that this write still carries.</summary>
     public AlertRuleUnreadableValues KeptStandIns => CopiedStandIns?.KeptBy(this) ?? AlertRuleUnreadableValues.None;
 
     /// <summary>
-    /// The fields a managing feature's sync owns, with the review reason for the stand-ins it keeps
-    /// (<see cref="AlertRuleManagedFields.ReasonFor"/>). The reason as read is not written back, so a
-    /// reason the owner cleared since stays cleared.
+    /// <see cref="ReviewReasonToStore"/> when it differs from <see cref="ReviewReason"/>, the reason
+    /// <see cref="Of"/> read; null when the write leaves the stored reason as it is.
     /// </summary>
+    public ManagedText? ReviewReasonChange =>
+        ReviewReasonToStore == ReviewReason ? null : new ManagedText(ReviewReasonToStore);
+
+    /// <summary>The fields a managing feature's sync owns, with the <see cref="ReviewReasonChange"/>.</summary>
     public AlertRuleManagedFields ManagedFields() =>
-        new(Name, new ManagedText(Description), ConditionType, ConditionParams, ScopeClass, Severity, ReasonFor: KeptStandIns);
+        new(Name, new ManagedText(Description), ConditionType, ConditionParams, ScopeClass, Severity, ReviewReasonChange);
 
     /// <summary>The stand-ins <see cref="Of"/> copied; null for a write built from a request.</summary>
     private StandIns? CopiedStandIns { get; init; }
@@ -99,6 +104,16 @@ public sealed record AlertRuleWrite(
             | (Columns.HasFlag(AlertRuleUnreadableValues.Severity) && write.Severity == Severity
                 ? AlertRuleUnreadableValues.Severity
                 : AlertRuleUnreadableValues.None);
+
+        /// <summary>Whether <paramref name="reason"/> is the stand-in reason of a column <paramref name="write"/> replaces.</summary>
+        public bool Replaces(AlertRuleWrite write, string reason)
+        {
+            var replaced = Columns & ~KeptBy(write);
+            return (replaced.HasFlag(AlertRuleUnreadableValues.ConditionType)
+                    && reason == AlertRuleRecord.StandInReviewReason(AlertRuleUnreadableValues.ConditionType))
+                || (replaced.HasFlag(AlertRuleUnreadableValues.Severity)
+                    && reason == AlertRuleRecord.StandInReviewReason(AlertRuleUnreadableValues.Severity));
+        }
     }
 }
 
@@ -114,20 +129,15 @@ public sealed record AlertRuleWrite(
 /// <param name="ConditionParams">The condition body, as <see cref="AlertRuleWrite.ConditionParams"/>.</param>
 /// <param name="ScopeClass">The rule's scope class.</param>
 /// <param name="Severity">The rule's severity.</param>
+/// <param name="ReviewReason">The reason to store, as <see cref="AlertRuleWrite.ReviewReasonChange"/> gives it; its text may be null to clear it.</param>
 /// <param name="IsEnabled">Whether the rule is on. Turning it on stamps the enabled time.</param>
 /// <param name="AllowThroughDnd">Whether the rule sounds through Do Not Disturb.</param>
 /// <param name="AutoResolveParams">The resolve condition body.</param>
-/// <param name="ReasonFor">
-/// The columns the caller read with a stand-in whose reason this write stores
-/// (<see cref="AlertRuleRecord.StandInReviewReason"/>), when no reason is stored. Each is checked at
-/// the write: a column that holds a member by then, because the owner saved one since the read,
-/// gets no reason.
-/// </param>
-/// <param name="StandInFor">
-/// The columns the caller read with a stand-in whose stand-in this write stores, with its reason
-/// as for <paramref name="ReasonFor"/>. Each is written only while it still holds a value no member
-/// has, so a member the owner saved since the read is kept.
-/// </param>
+/// <remarks>
+/// A writer that keeps a stand-in or its reason holds the tenant's relation lock
+/// (<c>LockRelationsAsync</c>) from its read to its commit, as the rule editor does, so the value it
+/// read is the value it writes over.
+/// </remarks>
 public sealed record AlertRuleManagedFields(
     string? Name = null,
     ManagedText? Description = null,
@@ -135,11 +145,10 @@ public sealed record AlertRuleManagedFields(
     string? ConditionParams = null,
     RuleScopeClass? ScopeClass = null,
     AlertRuleSeverity? Severity = null,
+    ManagedText? ReviewReason = null,
     bool? IsEnabled = null,
     bool? AllowThroughDnd = null,
-    string? AutoResolveParams = null,
-    AlertRuleUnreadableValues ReasonFor = AlertRuleUnreadableValues.None,
-    AlertRuleUnreadableValues StandInFor = AlertRuleUnreadableValues.None)
+    string? AutoResolveParams = null)
 {
     /// <summary>
     /// What a writer that keeps the rule <paramref name="read"/> in use must also store: the
@@ -148,8 +157,11 @@ public sealed record AlertRuleManagedFields(
     /// </summary>
     public static AlertRuleManagedFields StandInsOf(AlertRuleRecord read)
     {
-        var standIns = AlertRuleWrite.Of(read).KeptStandIns;
-        return new AlertRuleManagedFields(ReasonFor: standIns, StandInFor: standIns);
+        var write = AlertRuleWrite.Of(read);
+        return new AlertRuleManagedFields(
+            ConditionType: write.KeptStandIns.HasFlag(AlertRuleUnreadableValues.ConditionType) ? write.ConditionType : null,
+            Severity: write.KeptStandIns.HasFlag(AlertRuleUnreadableValues.Severity) ? write.Severity : null,
+            ReviewReason: write.ReviewReasonChange);
     }
 
     /// <summary>
@@ -158,7 +170,7 @@ public sealed record AlertRuleManagedFields(
     /// which is what the reason says.
     /// </summary>
     public static AlertRuleManagedFields ReasonsOf(AlertRuleRecord read) =>
-        new(ReasonFor: AlertRuleWrite.Of(read).KeptStandIns);
+        new(ReviewReason: AlertRuleWrite.Of(read).ReviewReasonChange);
 }
 
 /// <summary>A text a writer sets; its <paramref name="Text"/> may be null, which clears the stored one.</summary>

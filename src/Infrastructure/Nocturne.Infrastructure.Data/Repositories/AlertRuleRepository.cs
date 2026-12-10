@@ -1,9 +1,7 @@
-using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
-using Nocturne.Infrastructure.Data.Converters;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -160,6 +158,8 @@ public class AlertRuleRepository : IAlertRuleRepository
             entity.ScopeClass = scopeClass;
         if (fields.Severity is { } severity)
             entity.Severity = severity;
+        if (fields.ReviewReason is { } reviewReason)
+            entity.ReviewReason = reviewReason.Text;
         if (fields.AllowThroughDnd is { } allowThroughDnd)
             entity.AllowThroughDnd = allowThroughDnd;
         if (fields.AutoResolveParams is { } autoResolveParams)
@@ -172,50 +172,8 @@ public class AlertRuleRepository : IAlertRuleRepository
         }
 
         entity.UpdatedAt = Now;
-        await StoreUnrecognizedAsync(
-            db, ruleId, fields, AlertRuleUnreadableValues.ConditionType, r => r.ConditionType,
-            AlertRuleMapper.Readable(EnumMemberValueConverter<AlertConditionType>.Unreadable), ct);
-        await StoreUnrecognizedAsync(
-            db, ruleId, fields, AlertRuleUnreadableValues.Severity, r => r.Severity,
-            AlertRuleMapper.Readable(EnumMemberValueConverter<AlertRuleSeverity>.Unreadable), ct);
         await SaveAsync(db, ct);
         return true;
-    }
-
-    /// <summary>
-    /// Stores <paramref name="column"/>'s review reason, and its stand-in when
-    /// <see cref="AlertRuleManagedFields.StandInFor"/> names it, in one statement that matches the
-    /// row only while the column still holds a value no member has. A tracked write could only
-    /// compare with the caller's read, so it would store either over a member the owner saved since.
-    /// The condition type's statement runs first, so its reason wins, as
-    /// <see cref="AlertRuleRecord.StandInReviewReason"/> orders them.
-    /// </summary>
-    private static async Task StoreUnrecognizedAsync<TEnum>(
-        NocturneDbContext db,
-        Guid ruleId,
-        AlertRuleManagedFields fields,
-        AlertRuleUnreadableValues flag,
-        Expression<Func<AlertRuleEntity, TEnum>> column,
-        TEnum standIn,
-        CancellationToken ct)
-        where TEnum : struct, Enum
-    {
-        var storesStandIn = fields.StandInFor.HasFlag(flag);
-        if (!storesStandIn && !fields.ReasonFor.HasFlag(flag))
-            return;
-
-        var reason = AlertRuleRecord.StandInReviewReason(flag);
-        await db.AlertRules
-            .Where(r => r.Id == ruleId)
-            .Where(AlertRuleMapper.NamesNoMember(column))
-            .ExecuteUpdateAsync(
-                s =>
-                {
-                    s.SetProperty(r => r.ReviewReason, r => r.ReviewReason ?? reason);
-                    if (storesStandIn)
-                        s.SetProperty(column, standIn);
-                },
-                ct);
     }
 
     /// <inheritdoc/>
