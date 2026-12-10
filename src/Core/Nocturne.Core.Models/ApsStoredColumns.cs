@@ -50,38 +50,52 @@ public static class ApsStoredColumns
             : FreshestCommand(new OpenApsStatus { Suggested = suggested, Enacted = enacted });
     }
 
+    /// <summary>The slim projection of <paramref name="aps"/> the series reads carry (<see cref="ApsIobCobPoint"/>).</summary>
+    public static ApsIobCobPoint IobCobPoint(ApsSnapshot aps)
+    {
+        var suggested = Read<OpenApsSuggested>(aps.SuggestedJson);
+        var enacted = Read<OpenApsEnacted>(aps.EnactedJson);
+        return new ApsIobCobPoint(
+            aps.Timestamp, aps.Iob, aps.Cob, aps.ClosedLoop,
+            new ApsCobFacts(
+                aps.AidAlgorithm,
+                aps.LegacyId is not null,
+                aps.AidAlgorithm == AidAlgorithm.Loop ? Read<LoopStatus>(aps.LoopJson)?.Cob?.Timestamp : null,
+                enacted?.COB, enacted?.Timestamp,
+                suggested?.COB, suggested?.Timestamp));
+    }
+
     /// <summary>
-    /// The COB <paramref name="aps"/> reports and when its device computed it, as Nightscout reads a
-    /// device status: Loop's <c>cob</c>, or the COB of the newer stored OpenAPS command that carries
-    /// one, <c>suggested</c> winning a tie. A command without a timestamp is dated by the status.
+    /// The COB a snapshot reports and when its device computed it, as Nightscout reads a device
+    /// status: Loop's <c>cob</c>, or the COB of the newer stored OpenAPS command that carries one,
+    /// <c>suggested</c> winning a tie. A command without a timestamp is dated by the status.
     /// Null where there is no COB to report.
     /// </summary>
+    /// <param name="stored">The snapshot's <see cref="ApsSnapshot.Cob"/> column.</param>
+    /// <param name="statusMills">When the status was uploaded.</param>
+    /// <param name="facts">What the snapshot stores beside the column.</param>
     /// <remarks>
-    /// A snapshot that stores no OpenAPS command reports its <see cref="ApsSnapshot.Cob"/>, which a
-    /// native v4 upload sets with no command to carry it. A snapshot that stores a command reports
-    /// only the command's COB, so an <c>openaps.cob</c> beside commands that hold none is not read.
+    /// Where no stored command carries a COB, the column stands, dated by the status: a native v4 upload
+    /// sets the column and the command blobs independently. A decomposed v1 device status stores its
+    /// top-level <c>openaps.cob</c>, which Nightscout does not read, in the column, so without a
+    /// command COB it reports none.
     /// </remarks>
-    public static (double Cob, long Mills)? DeviceCob(ApsSnapshot aps)
+    public static (double Cob, long Mills)? DeviceCob(double? stored, long statusMills, ApsCobFacts facts)
     {
-        var statusMills = aps.Timestamp.ToMills();
-        if (aps.AidAlgorithm == AidAlgorithm.Loop)
-            return aps.Cob is { } loopCob
-                ? (loopCob, ToMills(Read<LoopStatus>(aps.LoopJson)?.Cob?.Timestamp) ?? statusMills)
-                : null;
+        if (facts.Algorithm == AidAlgorithm.Loop)
+            return stored is { } loopCob ? (loopCob, ToMills(facts.LoopCobTimestamp) ?? statusMills) : null;
 
-        var suggested = Read<OpenApsSuggested>(aps.SuggestedJson);
-        var enacted = Read<OpenApsSuggested>(aps.EnactedJson);
-        if (suggested is null && enacted is null)
-            return aps.Cob is { } stored ? (stored, statusMills) : null;
+        (double Cob, long Mills)? Of(double? cob, string? timestamp) =>
+            cob is { } value ? (value, ToMills(timestamp) ?? statusMills) : null;
 
-        (double Cob, long Mills)? Of(OpenApsSuggested? command) =>
-            command?.COB is { } cob ? (cob, ToMills(command.Timestamp) ?? statusMills) : null;
-
-        return (Of(enacted), Of(suggested)) switch
+        var enacted = Of(facts.EnactedCob, facts.EnactedTimestamp);
+        var suggested = Of(facts.SuggestedCob, facts.SuggestedTimestamp);
+        return (enacted, suggested) switch
         {
             ({ } e, { } s) => e.Mills > s.Mills ? e : s,
             ({ } e, null) => e,
             (null, { } s) => s,
+            _ when !facts.FromDeviceStatus && stored is { } column => (column, statusMills),
             _ => null,
         };
     }

@@ -74,7 +74,7 @@ public class DeviceReadingsTests
     }
 
     private static DeviceReading Aps(long statusMinutes, long? cobMinutes, double? cob) =>
-        new(Now + statusMinutes * Minute, DeviceSource.Aps, null, cob, ReadingMills: cobMinutes is { } m ? Now + m * Minute : null);
+        new(Now + statusMinutes * Minute, DeviceSource.Aps, null, cob, CobMills: cobMinutes is { } m ? Now + m * Minute : null);
 
     private static DeviceReadings OfReadings(params DeviceReading[] aps) => new(aps, []);
 
@@ -132,6 +132,23 @@ public class DeviceReadingsTests
     public void TheCob_OfASnapshotOutsideTheWindow_IsNotChosenEvenWithAFreshCobTime()
     {
         Assert.Null(OfReadings(Aps(-31, -5, 11)).At(Now, live: false).Cob);
+    }
+
+    [Fact]
+    public void TheCob_IgnoresSnapshotsOutsideTheWindowOnBothSides()
+    {
+        var readings = OfReadings(
+            Aps(-45, 0, 99), Aps(-31, 0, 98),
+            Aps(-9, -9, 11), Aps(-4, -6, 22),
+            Aps(1, 0, 97), Aps(40, 0, 96));
+
+        Assert.Equal(22, readings.At(Now, live: false).Cob?.Cob);
+    }
+
+    [Fact]
+    public void TheCob_OfAnInstantAlreadyPast_IgnoresALaterSnapshot()
+    {
+        Assert.Equal(11, OfReadings(Aps(-9, -9, 11), Aps(1, 1, 22)).At(Now, live: false).Cob?.Cob);
     }
 
     [Fact]

@@ -1,0 +1,118 @@
+using FluentAssertions;
+using Nocturne.Core.Models.V4;
+using Xunit;
+
+namespace Nocturne.Core.Models.Tests;
+
+public class ApsStoredColumnsDeviceCobTests
+{
+    private const long Status = 1_750_000_200_000;
+    private const long Minute = 60 * 1000;
+
+    private static string Iso(long mills) => DateTimeOffset.FromUnixTimeMilliseconds(mills).ToString("O");
+
+    [Fact]
+    public void Loop_reports_the_column_dated_by_the_cob_timestamp()
+    {
+        var facts = new ApsCobFacts(AidAlgorithm.Loop, LoopCobTimestamp: Iso(Status - 4 * Minute));
+
+        ApsStoredColumns.DeviceCob(12, Status, facts).Should().Be((12.0, Status - 4 * Minute));
+    }
+
+    [Fact]
+    public void Loop_with_no_column_reports_none()
+    {
+        ApsStoredColumns.DeviceCob(null, Status, new ApsCobFacts(AidAlgorithm.Loop)).Should().BeNull();
+    }
+
+    [Fact]
+    public void The_later_command_that_carries_a_cob_wins_and_suggested_wins_a_tie()
+    {
+        var later = new ApsCobFacts(
+            EnactedCob: 30, EnactedTimestamp: Iso(Status - 3 * Minute),
+            SuggestedCob: 40, SuggestedTimestamp: Iso(Status - 5 * Minute));
+        var tied = later with { SuggestedTimestamp = Iso(Status - 3 * Minute) };
+
+        ApsStoredColumns.DeviceCob(99, Status, later)!.Value.Cob.Should().Be(30);
+        ApsStoredColumns.DeviceCob(99, Status, tied)!.Value.Cob.Should().Be(40);
+    }
+
+    [Fact]
+    public void A_command_without_a_cob_is_not_a_candidate()
+    {
+        var facts = new ApsCobFacts(
+            EnactedCob: 30, EnactedTimestamp: Iso(Status - 3 * Minute),
+            SuggestedTimestamp: Iso(Status - 1 * Minute));
+
+        ApsStoredColumns.DeviceCob(null, Status, facts).Should().Be((30.0, Status - 3 * Minute));
+    }
+
+    [Fact]
+    public void A_command_without_a_timestamp_is_dated_by_the_status()
+    {
+        ApsStoredColumns.DeviceCob(null, Status, new ApsCobFacts(EnactedCob: 30))
+            .Should().Be((30.0, Status));
+    }
+
+    [Fact]
+    public void A_native_snapshot_with_no_command_cob_keeps_its_column_dated_by_the_status()
+    {
+        var facts = new ApsCobFacts(SuggestedTimestamp: Iso(Status - 3 * Minute));
+
+        ApsStoredColumns.DeviceCob(25, Status, facts).Should().Be((25.0, Status));
+        ApsStoredColumns.DeviceCob(25, Status, default).Should().Be((25.0, Status));
+        ApsStoredColumns.DeviceCob(null, Status, facts).Should().BeNull();
+    }
+
+    [Fact]
+    public void A_decomposed_status_with_no_command_cob_reports_none_whatever_its_column_holds()
+    {
+        var facts = new ApsCobFacts(FromDeviceStatus: true, SuggestedTimestamp: Iso(Status - 3 * Minute));
+
+        ApsStoredColumns.DeviceCob(40, Status, facts).Should().BeNull();
+        ApsStoredColumns.DeviceCob(40, Status, new ApsCobFacts(FromDeviceStatus: true)).Should().BeNull();
+    }
+
+    [Fact]
+    public void A_decomposed_loop_status_reports_its_column()
+    {
+        var facts = new ApsCobFacts(AidAlgorithm.Loop, FromDeviceStatus: true);
+
+        ApsStoredColumns.DeviceCob(12, Status, facts).Should().Be((12.0, Status));
+    }
+
+    [Fact]
+    public void The_point_of_a_snapshot_carries_the_facts_its_stored_columns_hold()
+    {
+        var snapshot = new ApsSnapshot
+        {
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Status).UtcDateTime,
+            AidAlgorithm = AidAlgorithm.OpenAps,
+            LegacyId = "abc",
+            Cob = 5,
+            EnactedJson = """{"COB":30,"timestamp":"2025-06-15T15:00:00Z"}""",
+            SuggestedJson = """{"timestamp":"2025-06-15T15:01:00Z"}""",
+        };
+
+        var point = ApsStoredColumns.IobCobPoint(snapshot);
+
+        point.Cob.Should().Be(5);
+        point.CobFacts.Should().Be(new ApsCobFacts(
+            AidAlgorithm.OpenAps, true, null, 30, "2025-06-15T15:00:00Z", null, "2025-06-15T15:01:00Z"));
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.Loop, "2025-06-15T15:00:00Z")]
+    [InlineData(AidAlgorithm.OpenAps, null)]
+    public void Only_a_loop_snapshot_carries_the_timestamp_of_its_loop_cob(AidAlgorithm algorithm, string? expected)
+    {
+        var snapshot = new ApsSnapshot
+        {
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Status).UtcDateTime,
+            AidAlgorithm = algorithm,
+            LoopJson = """{"cob":{"cob":12,"timestamp":"2025-06-15T15:00:00Z"}}""",
+        };
+
+        ApsStoredColumns.IobCobPoint(snapshot).CobFacts.LoopCobTimestamp.Should().Be(expected);
+    }
+}

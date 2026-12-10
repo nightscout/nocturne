@@ -47,15 +47,63 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         ApsSnapshotMapper.UpdateEntity(target, source);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Raw SQL because the device COB rule needs the COB and timestamp of the stored commands, and LINQ
+    /// reaches into a jsonb column only through whole-blob functions; this reads those scalars in the
+    /// database and sends none of the blobs. It states the tenant and soft-delete predicates the query
+    /// filters would otherwise add.
+    /// </remarks>
     public async Task<IReadOnlyList<ApsIobCobPoint>> GetIobCobPointsAsync(
         DateTime from, DateTime to, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await ctx.ApsSnapshots.AsNoTracking()
-            .Where(e => e.Timestamp >= from && e.Timestamp <= to)
-            .OrderBy(e => e.Timestamp)
-            .Select(e => new ApsIobCobPoint(e.Timestamp, e.Iob, e.Cob, e.ClosedLoop))
-            .ToListAsync(ct);
+        var tenantId = ctx.TenantId;
+        var rows = await ctx.Database.SqlQuery<IobCobRow>($"""
+            SELECT
+                s.timestamp AS "Timestamp",
+                s.iob AS "Iob",
+                s.cob AS "Cob",
+                s.closed_loop AS "ClosedLoop",
+                s.aps_system AS "AidAlgorithm",
+                s.legacy_id IS NOT NULL AS "FromDeviceStatus",
+                s.loop_json->'cob'->>'timestamp' AS "LoopCobTimestamp",
+                CASE WHEN jsonb_typeof(s.enacted_json->'COB') = 'number'
+                     THEN (s.enacted_json->>'COB')::double precision END AS "EnactedCob",
+                s.enacted_json->>'timestamp' AS "EnactedTimestamp",
+                CASE WHEN jsonb_typeof(s.suggested_json->'COB') = 'number'
+                     THEN (s.suggested_json->>'COB')::double precision END AS "SuggestedCob",
+                s.suggested_json->>'timestamp' AS "SuggestedTimestamp"
+            FROM aps_snapshots s
+            WHERE s.tenant_id = {tenantId}
+              AND s.deleted_at IS NULL
+              AND s.timestamp >= {from} AND s.timestamp <= {to}
+            ORDER BY s.timestamp
+            """).ToListAsync(ct);
+
+        return [.. rows.Select(r => new ApsIobCobPoint(
+            DateTime.SpecifyKind(r.Timestamp, DateTimeKind.Utc),
+            r.Iob, r.Cob, r.ClosedLoop,
+            new ApsCobFacts(
+                Enum.TryParse<AidAlgorithm>(r.AidAlgorithm, out var algorithm) ? algorithm : AidAlgorithm.Unknown,
+                r.FromDeviceStatus,
+                r.LoopCobTimestamp,
+                r.EnactedCob, r.EnactedTimestamp,
+                r.SuggestedCob, r.SuggestedTimestamp)))];
+    }
+
+    private sealed class IobCobRow
+    {
+        public DateTime Timestamp { get; init; }
+        public double? Iob { get; init; }
+        public double? Cob { get; init; }
+        public bool? ClosedLoop { get; init; }
+        public string AidAlgorithm { get; init; } = "";
+        public bool FromDeviceStatus { get; init; }
+        public string? LoopCobTimestamp { get; init; }
+        public double? EnactedCob { get; init; }
+        public string? EnactedTimestamp { get; init; }
+        public double? SuggestedCob { get; init; }
+        public string? SuggestedTimestamp { get; init; }
     }
 
     /// <inheritdoc />

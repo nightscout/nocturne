@@ -411,12 +411,7 @@ public class CobCalculator(
             from: from.ToUtcDateTime(),
             to: to.ToUtcDateTime(),
             device: null, source: null, limit: MaxSnapshotsInWindow, offset: 0, descending: true, ct: ct))
-            .Select(s => (Snapshot: s, Cob: ApsStoredColumns.DeviceCob(s)))
-            .Where(s => s.Cob is not null)
-            .Select(s => new DeviceReading(
-                s.Snapshot.Timestamp.ToMills(), DeviceSource.Aps, s.Snapshot.Iob, s.Cob!.Value.Cob,
-                Name: s.Snapshot.AidAlgorithm == AidAlgorithm.Loop ? "Loop" : "OpenAPS", Device: s.Snapshot.Device,
-                ReadingMills: s.Cob.Value.Mills));
+            .Select(s => DeviceReading.FromAps(ApsStoredColumns.IobCobPoint(s)) with { Device = s.Device });
 
         if (new DeviceReadings(aps, []).At(time, live).Cob is not { } reading)
             return null;
@@ -426,7 +421,7 @@ public class CobCalculator(
             Cob = reading.Cob!.Value,
             Source = reading.Name,
             Device = reading.Device,
-            Mills = reading.ReadingMills ?? reading.Mills,
+            Mills = reading.CobMills ?? reading.Mills,
             ReportedByDevice = true,
         };
     }
