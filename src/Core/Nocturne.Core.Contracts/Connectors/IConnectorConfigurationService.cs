@@ -173,11 +173,11 @@ public interface IConnectorConfigurationService
     /// replaces its carried ciphertext.
     /// </param>
     /// <param name="ct">Cancels the operation</param>
-    /// <returns>The saved configuration, each address in full as <see cref="GetConfigurationAsync"/> gives it</returns>
+    /// <returns>The row the save wrote, as <see cref="GetStoredAsync"/> gives it</returns>
     /// <exception cref="SecretEncryptionNotConfiguredException">
     /// Encryption is not configured and an address holds a path, query, fragment or user info.
     /// </exception>
-    Task<ConnectorConfigurationResponse> SaveConfigurationAsync(
+    Task<StoredConnectorConfiguration> SaveConfigurationAsync(
         string connectorName,
         JsonDocument configuration,
         string? modifiedBy = null,
