@@ -59590,16 +59590,15 @@ msgstr ""
 msgid "<0/> Meal matching"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
-msgid "Choose if Nocturne tells you when a MyFitnessPal meal possibly matches a treatment"
-msgstr ""
+#~ msgid "Choose if Nocturne tells you when a MyFitnessPal meal possibly matches a treatment"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Tell me about a possible match"
 msgstr ""
 
 #. 0: min; 1: max
-#. 0: minMinutes; 1: maxMinutes
+#. 0: range.min; 1: range.max
 #: src/lib/components/alerts/ruleIssueText.svelte.ts
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Enter a whole number from {0} to {1}."
@@ -59609,9 +59608,8 @@ msgstr ""
 msgid "Match window in minutes"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
-msgid "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
-msgstr ""
+#~ msgid "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
+#~ msgstr ""
 
 #: src/lib/components/clock-builder/ElementInspector.svelte
 msgid "Main"
@@ -59668,4 +59666,28 @@ msgstr ""
 
 #: src/lib/components/alerts/ruleIssueText.svelte.ts
 msgid "The Device channel has no device kind selected. Choose a kind or remove the channel."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "Choose when a MyFitnessPal meal matches a treatment, and if Nocturne tells you."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "A meal and a treatment can match when they are this many minutes apart or less."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "Carb tolerance in percent"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "A meal and a treatment can match when their carbs differ by this percent of the treatment's carbs or less. A match needs only one of the two carb tolerances."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "Carb tolerance in grams"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
+msgid "A meal and a treatment can match when their carbs differ by this many grams or less. A match needs only one of the two carb tolerances."
 msgstr ""
