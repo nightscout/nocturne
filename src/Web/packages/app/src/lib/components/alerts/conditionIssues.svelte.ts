@@ -33,10 +33,30 @@ const PART_SENTENCES: Record<string, { lead: string; oldFormat: string; malforme
 };
 
 const RENOTIFY_MALFORMED = "The repeat settings of this rule are malformed, so they cannot be saved.";
-const RENOTIFY_INTERVAL = renotifyIntervalSentence;
-const RENOTIFY_AFTER =
-  "Each repeat step needs a whole number of repeats, 1 or more.";
-const RENOTIFY_LEVEL = (options: Options): string => {
+const RENOTIFY_INTERVAL_RANGE = (options: Options): string =>
+  renotifyIntervalSentence(options, "out_of_range");
+const RENOTIFY_INTERVAL_WHOLE = (options: Options): string =>
+  renotifyIntervalSentence(options, "not_whole");
+const repeatsFloor = (options: Options): string =>
+  options?.minRenotifyStepAfter === undefined
+    ? ""
+    : `, ${options.minRenotifyStepAfter} or more`;
+const RENOTIFY_AFTER_RANGE = (options: Options): string =>
+  options?.minRenotifyStepAfter === undefined
+    ? "A repeat step has a number of repeats that is out of range."
+    : `Each repeat step needs a whole number of repeats${repeatsFloor(options)}.`;
+const RENOTIFY_AFTER_WHOLE = (options: Options): string =>
+  `Each repeat step needs a whole number of repeats${repeatsFloor(options)}.`;
+const RENOTIFY_LEVEL_RANGE = (options: Options): string => {
+  const range = limitRange(
+    options?.minRenotifyLevel,
+    options?.maxRenotifyLevel
+  );
+  return range === undefined
+    ? "A repeat step has a level that is out of range."
+    : `Each repeat step needs a level ${range}.`;
+};
+const RENOTIFY_LEVEL_MISSING = (options: Options): string => {
   const range = limitRange(
     options?.minRenotifyLevel,
     options?.maxRenotifyLevel
@@ -51,15 +71,15 @@ const RENOTIFY_LEVEL = (options: Options): string => {
  * (docs/alerts/engine-semantics.md §6.5.7), by reason and field, then by reason.
  */
 const RENOTIFY_MESSAGES: Record<string, Sentence> = {
-  "out_of_range:interval_minutes": RENOTIFY_INTERVAL,
-  "invalid_field:interval_minutes": RENOTIFY_INTERVAL,
-  "field_missing:interval_minutes": RENOTIFY_INTERVAL,
-  "out_of_range:after": RENOTIFY_AFTER,
-  "invalid_field:after": RENOTIFY_AFTER,
-  "field_missing:after": RENOTIFY_AFTER,
-  "out_of_range:level": RENOTIFY_LEVEL,
-  "invalid_field:level": RENOTIFY_LEVEL,
-  "field_missing:level": RENOTIFY_LEVEL,
+  "out_of_range:interval_minutes": RENOTIFY_INTERVAL_RANGE,
+  "invalid_field:interval_minutes": RENOTIFY_INTERVAL_WHOLE,
+  "field_missing:interval_minutes": RENOTIFY_INTERVAL_WHOLE,
+  "out_of_range:after": RENOTIFY_AFTER_RANGE,
+  "invalid_field:after": RENOTIFY_AFTER_WHOLE,
+  "field_missing:after": RENOTIFY_AFTER_WHOLE,
+  "out_of_range:level": RENOTIFY_LEVEL_RANGE,
+  "invalid_field:level": RENOTIFY_LEVEL_MISSING,
+  "field_missing:level": RENOTIFY_LEVEL_MISSING,
   "not_increasing:after":
     "Each repeat step must start after more repeats than the step before it.",
   "not_increasing:level":

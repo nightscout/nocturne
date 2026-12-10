@@ -9,8 +9,18 @@
   import { toast } from "svelte-sonner";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { permissionGatedMutationError } from "#lib/forms/index.js";
-  import { getRules, deleteRule, toggleRule, testFire } from "#lib/api/generated/alertRules.generated.remote.js";
-  import { getActiveAlerts, getAlertHistory, acknowledge } from "#lib/api/generated/alerts.generated.remote.js";
+  import {
+    getRules,
+    getSettingOptions,
+    deleteRule,
+    toggleRule,
+    testFire,
+  } from "#lib/api/generated/alertRules.generated.remote.js";
+  import {
+    getActiveAlerts,
+    getAlertHistory,
+    acknowledge,
+  } from "#lib/api/generated/alerts.generated.remote.js";
 
   import {
     get as getTenantAlertSettings,
@@ -59,6 +69,7 @@
 
   // ---- Queries ----
   const rulesQuery = getRules();
+  const settingOptionsQuery = getSettingOptions();
   const activeAlertsQuery = getActiveAlerts();
   const historyQuery = getAlertHistory({ page: 1, pageSize: 50 });
   const dndQuery = getTenantAlertSettings();
@@ -408,6 +419,7 @@
                 onDelete={() => handleDeleteRule(rule.id ?? "")}
                 onTestFire={() => handleTestFire(rule)}
                 resolveAlertName={(id) => ruleNamesById.get(id)}
+                options={settingOptionsQuery.current}
               />
             {/each}
           </div>

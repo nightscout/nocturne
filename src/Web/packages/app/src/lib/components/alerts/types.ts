@@ -1074,19 +1074,22 @@ export function wholeWithin(
 }
 
 /**
- * What the engine holds a repeat interval to, as the sentence for a refused
- * interval.
+ * The sentence for a refused repeat interval. With the limits it names them;
+ * without, it says only what is true of the reason.
  */
 export function renotifyIntervalSentence(
-  options: AlertRuleSettingOptionsResponse | undefined
+  options: AlertRuleSettingOptionsResponse | undefined,
+  reason: "out_of_range" | "not_whole"
 ): string {
   const range = limitRange(
     options?.minRenotifyIntervalMinutes,
     options?.maxRenotifyIntervalMinutes
   );
-  return range === undefined
-    ? "The minutes between alerts must be a whole number of minutes."
-    : `The minutes between alerts must be a whole number ${range}.`;
+  if (range !== undefined)
+    return `The minutes between alerts must be a whole number ${range}.`;
+  return reason === "out_of_range"
+    ? "The minutes between alerts are out of range."
+    : "The minutes between alerts must be a whole number.";
 }
 
 /**
@@ -1108,26 +1111,23 @@ export function renotifyIssue(
       options?.maxRenotifyIntervalMinutes
     )
   )
-    return renotifyIntervalSentence(options);
+    return renotifyIntervalSentence(
+      options,
+      Number.isInteger(renotify.intervalMinutes) ? "out_of_range" : "not_whole"
+    );
   const steps = renotify.steps ?? [];
   const maxSteps = options?.maxRenotifySteps;
   if (maxSteps !== undefined && steps.length > maxSteps)
     return `An alert can have ${maxSteps} repeat steps at most.`;
-  let after = 0;
-  let level = 0;
+  let afterFloor = options?.minRenotifyStepAfter;
+  let levelFloor = options?.minRenotifyLevel;
   for (const step of steps) {
-    if (!wholeWithin(step.after, after + 1, undefined))
+    if (!wholeWithin(step.after, afterFloor, undefined))
       return "Each repeat step must start after more repeats than the step before it.";
-    if (
-      !wholeWithin(
-        step.level,
-        Math.max(level + 1, options?.minRenotifyLevel ?? 0),
-        options?.maxRenotifyLevel
-      )
-    )
+    if (!wholeWithin(step.level, levelFloor, options?.maxRenotifyLevel))
       return "Each repeat step must use a higher level than the step before it.";
-    after = step.after!;
-    level = step.level!;
+    afterFloor = step.after! + 1;
+    levelFloor = step.level! + 1;
   }
   const highest = highestLevel(renotify);
   if (

@@ -176,6 +176,7 @@ public class AlertRulesController : ControllerBase
             MinRenotifyIntervalMinutes = renotify.MinIntervalMinutes,
             MaxRenotifyIntervalMinutes = renotify.MaxIntervalMinutes,
             MaxRenotifySteps = renotify.MaxSteps,
+            MinRenotifyStepAfter = renotify.MinStepAfter,
             MinRenotifyLevel = renotify.MinLevel,
             MaxRenotifyLevel = renotify.MaxLevel,
         });
@@ -909,6 +910,8 @@ public class AlertRuleSettingOptionsResponse
     public int MaxRenotifyIntervalMinutes { get; set; }
     /// <summary>The most escalation steps a repeat declares.</summary>
     public int MaxRenotifySteps { get; set; }
+    /// <summary>The fewest interval repeats an escalation step can wait for.</summary>
+    public int MinRenotifyStepAfter { get; set; }
     /// <summary>The lowest level an escalation step names.</summary>
     public int MinRenotifyLevel { get; set; }
     /// <summary>The highest level an escalation step names.</summary>

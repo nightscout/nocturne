@@ -10,6 +10,21 @@ export const ALERT_SETTING_OPTIONS: AlertRuleSettingOptionsResponse = {
   minRenotifyIntervalMinutes: 1,
   maxRenotifyIntervalMinutes: 1440,
   maxRenotifySteps: 9,
+  minRenotifyStepAfter: 1,
   minRenotifyLevel: 1,
   maxRenotifyLevel: 9,
+};
+
+/**
+ * Limits unlike the engine's, so a test fails when the editor holds a fixed
+ * number in their place.
+ */
+export const TIGHT_ALERT_SETTING_OPTIONS: AlertRuleSettingOptionsResponse = {
+  ...ALERT_SETTING_OPTIONS,
+  minRenotifyIntervalMinutes: 3,
+  maxRenotifyIntervalMinutes: 30,
+  maxRenotifySteps: 2,
+  minRenotifyStepAfter: 4,
+  minRenotifyLevel: 2,
+  maxRenotifyLevel: 4,
 };

@@ -847,6 +847,13 @@ public sealed record RustDescribeResponse : IRustResponseEnvelope
 /// <param name="MinIntervalMinutes">The shortest repeat interval.</param>
 /// <param name="MaxIntervalMinutes">The longest repeat interval.</param>
 /// <param name="MaxSteps">The most escalation steps a rule declares.</param>
+/// <param name="MinStepAfter">The fewest interval repeats a step can wait for.</param>
 /// <param name="MinLevel">The lowest escalation level a step names.</param>
 /// <param name="MaxLevel">The highest escalation level a step names.</param>
-public sealed record RenotifyLimits(int MinIntervalMinutes, int MaxIntervalMinutes, int MaxSteps, int MinLevel, int MaxLevel);
+public sealed record RenotifyLimits(
+    [property: JsonPropertyName("min_interval_minutes"), JsonRequired] int MinIntervalMinutes,
+    [property: JsonPropertyName("max_interval_minutes"), JsonRequired] int MaxIntervalMinutes,
+    [property: JsonPropertyName("max_steps"), JsonRequired] int MaxSteps,
+    [property: JsonPropertyName("min_step_after"), JsonRequired] int MinStepAfter,
+    [property: JsonPropertyName("min_level"), JsonRequired] int MinLevel,
+    [property: JsonPropertyName("max_level"), JsonRequired] int MaxLevel);

@@ -3,7 +3,10 @@ import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import type { AlertRuleResponse } from "@nocturne/api-client";
-import { ALERT_SETTING_OPTIONS } from "#lib/test-stubs/alert-setting-options.js";
+import {
+  ALERT_SETTING_OPTIONS,
+  TIGHT_ALERT_SETTING_OPTIONS,
+} from "#lib/test-stubs/alert-setting-options.js";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const RULE_ID = "11111111-1111-1111-1111-111111111111";
@@ -21,7 +24,7 @@ let rule = {
 } as unknown as AlertRuleResponse;
 const lastCover = { ...rule, coversLow: true, isLastLowCover: true } as unknown as AlertRuleResponse;
 const rules = [rule];
-const settingOptions = ALERT_SETTING_OPTIONS;
+let settingOptions = ALERT_SETTING_OPTIONS;
 const history = { items: [], totalCount: 0 };
 
 const refusal = vi.hoisted(() => ({
@@ -96,6 +99,7 @@ describe("alert rule editor", () => {
     refusal.update = () => Promise.reject(refusal.error);
     refusal.remove = () => Promise.reject(refusal.error);
     rule = original;
+    settingOptions = ALERT_SETTING_OPTIONS;
   });
 
   afterEach(() => {
@@ -209,9 +213,10 @@ describe("alert rule editor", () => {
 
   describe("a save refused over the repeat interval", () => {
     const sentence = () =>
-      `The minutes between alerts must be a whole number from ${settingOptions.minRenotifyIntervalMinutes} to ${settingOptions.maxRenotifyIntervalMinutes}.`;
+      "The minutes between alerts must be a whole number from 3 to 30.";
 
     it("shows the sentence beside the interval field until the interval changes", async () => {
+      settingOptions = TIGHT_ALERT_SETTING_OPTIONS;
       rule = {
         ...original,
         renotify: { intervalMinutes: 10, steps: [] },

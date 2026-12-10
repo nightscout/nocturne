@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace Nocturne.Core.Alerts.Native;
 
@@ -246,8 +247,16 @@ public static partial class AlertsInterop
     /// <summary>The trend gate's reading history (docs/alerts/engine-semantics.md §6.5).</summary>
     public static TimeSpan GetSnoozeTrendHistory() => TimeSpan.FromMilliseconds(SnoozeTrendHistoryNative());
 
-    /// <summary>The limits a rule's repeat is held to, as a JSON object.</summary>
-    public static string GetRenotifyLimits() => ConsumeString(RenotifyLimitsNative(), "{}");
+    /// <summary>
+    /// The limits a rule's repeat is held to. Every field must be present, so a library whose object
+    /// has drifted from <see cref="RenotifyLimits"/> throws <see cref="JsonException"/> rather than
+    /// reading as zero.
+    /// </summary>
+    public static RenotifyLimits GetRenotifyLimits() => ParseRenotifyLimits(ConsumeString(RenotifyLimitsNative(), "{}"));
+
+    internal static RenotifyLimits ParseRenotifyLimits(string json) =>
+        JsonSerializer.Deserialize<RenotifyLimits>(json, AlertEnvelopeJson.Options)
+        ?? throw new JsonException("The alert engine reported no renotify limits.");
 
     /// <summary>Raw evaluate call: request envelope JSON in, response envelope JSON out.</summary>
     public static string Evaluate(string requestJson) => ConsumeString(EvaluateNative(requestJson), "{}");
@@ -315,13 +324,19 @@ public static partial class AlertsInterop
                 return verified;
 
             var tzdb = GetTzdbVersion();
-            return string.IsNullOrEmpty(tzdb)
-                ? NativeProbeResult.Unavailable("the library reports no tzdb release")
-                : verified with { Version = version, TzdbVersion = tzdb };
+            if (string.IsNullOrEmpty(tzdb))
+                return NativeProbeResult.Unavailable("the library reports no tzdb release");
+
+            GetRenotifyLimits();
+            return verified with { Version = version, TzdbVersion = tzdb };
         }
         catch (DllNotFoundException ex)
         {
             return NativeProbeResult.Unavailable(ex.Message);
+        }
+        catch (JsonException ex)
+        {
+            return NativeProbeResult.Unavailable($"the library reports malformed renotify limits: {ex.Message}");
         }
         catch (EntryPointNotFoundException ex)
         {

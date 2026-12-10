@@ -61,8 +61,8 @@ void  nocturne_alerts_free_string(char* ptr);
   a host fetches readings for a lapsed snooze's trend gate (§6.5.4), likewise a
   plain integer. `nocturne_alerts_renotify_limits` returns the limits a rule's
   `renotify` is held to as one JSON object, not an envelope:
-  `min_interval_minutes`, `max_interval_minutes`, `max_steps`, `min_level` and
-  `max_level`. Everything else returns a JSON envelope.
+  `min_interval_minutes`, `max_interval_minutes`, `max_steps`, `min_step_after`,
+  `min_level` and `max_level`. Everything else returns a JSON envelope.
 - The library never panics across the boundary and never crashes on bad
   input: panics, null pointers, invalid UTF-8 and malformed JSON all come
   back as the error envelope:

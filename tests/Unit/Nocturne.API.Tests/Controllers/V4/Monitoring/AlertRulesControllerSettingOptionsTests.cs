@@ -74,6 +74,7 @@ public class AlertRulesControllerSettingOptionsTests
         response.MinRenotifyIntervalMinutes.Should().Be(engine.MinIntervalMinutes);
         response.MaxRenotifyIntervalMinutes.Should().Be(engine.MaxIntervalMinutes);
         response.MaxRenotifySteps.Should().Be(engine.MaxSteps);
+        response.MinRenotifyStepAfter.Should().Be(engine.MinStepAfter);
         response.MinRenotifyLevel.Should().Be(engine.MinLevel);
         response.MaxRenotifyLevel.Should().Be(engine.MaxLevel);
         response.MinRenotifyIntervalMinutes.Should().BePositive();

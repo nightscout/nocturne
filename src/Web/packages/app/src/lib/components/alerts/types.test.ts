@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { ALERT_SETTING_OPTIONS as limits } from "#lib/test-stubs/alert-setting-options.js";
+import {
+  ALERT_SETTING_OPTIONS as limits,
+  TIGHT_ALERT_SETTING_OPTIONS as tight,
+} from "#lib/test-stubs/alert-setting-options.js";
 import {
 	browserTimeZone,
 	CONDITION_SCHEMA_VERSION,
@@ -285,6 +288,45 @@ describe("renotify", () => {
     );
   });
 
+  it("holds a repeat to the limits it is given, not to fixed numbers", () => {
+    const state = parseRule(stored);
+    state.channels = [];
+    const check = (
+      intervalMinutes: number,
+      steps: { after: number; level: number }[] = []
+    ) => {
+      state.renotify = { intervalMinutes, steps };
+      return renotifyIssue(state, tight);
+    };
+    const interval =
+      "The minutes between alerts must be a whole number from 3 to 30.";
+    const order =
+      "Each repeat step must start after more repeats than the step before it.";
+    const higher =
+      "Each repeat step must use a higher level than the step before it.";
+
+    expect(check(2)).toBe(interval);
+    expect(check(31)).toBe(interval);
+    expect(check(3)).toBeNull();
+    expect(check(30)).toBeNull();
+    expect(
+      check(10, [
+        { after: 4, level: 2 },
+        { after: 5, level: 4 },
+      ])
+    ).toBeNull();
+    expect(
+      check(10, [
+        { after: 4, level: 2 },
+        { after: 5, level: 3 },
+        { after: 6, level: 4 },
+      ])
+    ).toBe("An alert can have 2 repeat steps at most.");
+    expect(check(10, [{ after: 3, level: 2 }])).toBe(order);
+    expect(check(10, [{ after: 4, level: 1 }])).toBe(higher);
+    expect(check(10, [{ after: 4, level: 5 }])).toBe(higher);
+  });
+
   it("leaves the bounds to the server until the limits have loaded", () => {
     const state = parseRule({
       ...stored,
@@ -298,11 +340,11 @@ describe("renotify", () => {
     expect(renotifyIssue(state, undefined)).toBeNull();
     state.renotify = { intervalMinutes: 2.5, steps: [] };
     expect(renotifyIssue(state, undefined)).toBe(
-      "The minutes between alerts must be a whole number of minutes."
+      "The minutes between alerts must be a whole number."
     );
     state.renotify = { intervalMinutes: undefined, steps: [] };
     expect(renotifyIssue(state, undefined)).toBe(
-      "The minutes between alerts must be a whole number of minutes."
+      "The minutes between alerts must be a whole number."
     );
   });
 
@@ -315,7 +357,7 @@ describe("renotify", () => {
       { minRenotifyIntervalMinutes: limits.minRenotifyIntervalMinutes },
     ]) {
       expect(renotifyIssue(state, partial)).toBe(
-        "The minutes between alerts must be a whole number of minutes.",
+        "The minutes between alerts must be a whole number."
       );
     }
   });

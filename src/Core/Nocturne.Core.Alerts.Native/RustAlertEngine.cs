@@ -105,9 +105,7 @@ public static partial class RustAlertEngine
     /// </summary>
     public static TimeSpan SnoozeTrendHistory() => TrendHistory.Value;
 
-    private static readonly Lazy<RenotifyLimits> Limits = new(() =>
-        JsonSerializer.Deserialize<RenotifyLimits>(AlertsInterop.GetRenotifyLimits(), AlertEnvelopeJson.Options)
-        ?? throw new InvalidOperationException("The alert engine reported no renotify limits."));
+    private static readonly Lazy<RenotifyLimits> Limits = new(AlertsInterop.GetRenotifyLimits);
 
     /// <summary>
     /// The limits a rule's repeat is held to (docs/alerts/engine-semantics.md §6.5.7); the engine

@@ -13,6 +13,9 @@ pub const MIN_INTERVAL_MINUTES: u32 = 1;
 /// The longest repeat interval, a day.
 pub const MAX_INTERVAL_MINUTES: u32 = 1440;
 
+/// The fewest interval repeats a step can wait for.
+pub const MIN_STEP_AFTER: u32 = 1;
+
 /// The lowest escalation level.
 pub const MIN_LEVEL: u8 = 1;
 
@@ -30,6 +33,7 @@ pub fn limits_json() -> Value {
         "min_interval_minutes": MIN_INTERVAL_MINUTES,
         "max_interval_minutes": MAX_INTERVAL_MINUTES,
         "max_steps": MAX_STEPS,
+        "min_step_after": MIN_STEP_AFTER,
         "min_level": MIN_LEVEL,
         "max_level": MAX_LEVEL,
     })
@@ -199,8 +203,15 @@ fn read_steps(list: &[Value], issues: &mut Vec<ParseError>) -> Vec<EscalationSte
         if o.keys().any(|k| k != AFTER && k != LEVEL) {
             issues.push(ParseError::new(path.clone(), Reason::UnknownField));
         }
-        let after = bounded(o, AFTER, 1, i64::from(u32::MAX), &path, issues)
-            .and_then(|n| u32::try_from(n).ok());
+        let after = bounded(
+            o,
+            AFTER,
+            i64::from(MIN_STEP_AFTER),
+            i64::from(u32::MAX),
+            &path,
+            issues,
+        )
+        .and_then(|n| u32::try_from(n).ok());
         let level = bounded(
             o,
             LEVEL,
@@ -318,10 +329,15 @@ mod tests {
         assert!(!level(n("max_level") + 1).is_empty());
         let steps = |count: i64| {
             let list: Vec<Value> = (1..=count)
-                .map(|i| json!({ "after": i, "level": i.min(9) }))
+                .map(|i| json!({ "after": i, "level": i.min(i64::from(MAX_LEVEL)) }))
                 .collect();
             codes(&json!({ "interval_minutes": 5, "steps": list }))
         };
+        let after = |a: i64| {
+            codes(&json!({ "interval_minutes": 5, "steps": [{ "after": a, "level": 1 }] }))
+        };
+        assert!(after(n("min_step_after")).is_empty());
+        assert!(!after(n("min_step_after") - 1).is_empty());
         assert!(steps(n("max_steps")).iter().all(|c| c.1 != "too_many"));
         assert_eq!(steps(n("max_steps") + 1)[0].1, "too_many");
     }

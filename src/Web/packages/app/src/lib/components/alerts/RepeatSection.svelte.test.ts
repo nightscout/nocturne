@@ -8,7 +8,10 @@ import {
   type AlertRenotify,
 } from "@nocturne/api-client";
 import RepeatSection from "./RepeatSection.svelte";
-import { ALERT_SETTING_OPTIONS as limits } from "#lib/test-stubs/alert-setting-options.js";
+import {
+  ALERT_SETTING_OPTIONS as limits,
+  TIGHT_ALERT_SETTING_OPTIONS as tight,
+} from "#lib/test-stubs/alert-setting-options.js";
 import type { ChannelDef } from "./types";
 
 const inApp: ChannelDef = { _uid: "a", channelType: ChannelType.InApp, destination: "" };
@@ -93,7 +96,6 @@ describe("RepeatSection", () => {
     };
     show({ renotify: full, channels: [inApp] });
 
-    await expect.element(page.getByRole("button", { name: "Add a step" })).toBeDisabled();
     await expect
       .element(page.getByRole("button", { name: "Add a step" }))
       .toBeDisabled();
@@ -248,15 +250,14 @@ describe("RepeatSection", () => {
   });
 
   it("bounds the interval input, steps and levels by the limits it is given, not by fixed numbers", async () => {
-    const tight = {
-      ...limits,
-      minRenotifyIntervalMinutes: 3,
-      maxRenotifyIntervalMinutes: 30,
-      maxRenotifySteps: 1,
-      maxRenotifyLevel: 2,
-    };
     show({
-      renotify: { intervalMinutes: 31, steps: [{ after: 1, level: 1 }] },
+      renotify: {
+        intervalMinutes: 31,
+        steps: [
+          { after: 4, level: 2 },
+          { after: 5, level: 3 },
+        ],
+      },
       channels: [inApp],
       options: tight,
     });
@@ -269,9 +270,38 @@ describe("RepeatSection", () => {
       .toHaveAccessibleDescription("Use a whole number from 3 to 30.");
     await expect
       .element(page.getByRole("button", { name: "Add a step" }))
-      .toHaveAccessibleDescription("An alert can have 1 steps at most.");
-    await page.getByLabelText("times, use").click();
-    expect(page.getByRole("option").elements()).toHaveLength(2);
+      .toHaveAccessibleDescription("An alert can have 2 steps at most.");
+    await page.getByLabelText("times, use").first().click();
+    expect(page.getByRole("option").elements()).toHaveLength(3);
+  });
+
+  it("says a single step is the most in the singular", async () => {
+    show({
+      renotify: { intervalMinutes: 10, steps: [{ after: 4, level: 2 }] },
+      channels: [inApp],
+      options: { ...tight, maxRenotifySteps: 1 },
+    });
+
+    await expect
+      .element(page.getByRole("button", { name: "Add a step" }))
+      .toHaveAccessibleDescription("An alert can have 1 step at most.");
+  });
+
+  it("holds the first step to the fewest repeats and the lowest level the engine serves", async () => {
+    show({
+      renotify: { intervalMinutes: 10, steps: [{ after: 2, level: 1 }] },
+      channels: [inApp],
+      options: tight,
+    });
+
+    const after = page.getByLabelText("After the alert repeats");
+    await expect.element(after).toHaveAttribute("min", "4");
+    await expect
+      .element(after)
+      .toHaveAccessibleDescription("Use a whole number, 4 or more.");
+    await expect
+      .element(page.getByLabelText("times, use"))
+      .toHaveAccessibleDescription("Use a level higher than level 1.");
   });
 
   it("invents no number before the limits load, and leaves the bound to the server", async () => {
