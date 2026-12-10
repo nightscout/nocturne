@@ -59491,3 +59491,11 @@ msgstr "The alarm profile read timed out"
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "The start date must be before the end date."
 msgstr "The start date must be before the end date."
+
+#: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
+msgid "The reset did not run. Try again."
+msgstr "The reset did not run. Try again."
+
+#: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
+msgid "The tenant no longer exists."
+msgstr "The tenant no longer exists."
