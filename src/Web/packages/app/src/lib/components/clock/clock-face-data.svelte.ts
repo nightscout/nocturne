@@ -41,6 +41,17 @@ export const DEFAULT_ELEMENT_HOURS = 3;
 /** The minutes ahead a forecast element reads when it names none, as the API defaults it. */
 export const DEFAULT_MINUTES_AHEAD = 30;
 
+/**
+ * The chart settings a chart element draws when its config names none, as the
+ * API defaults them.
+ */
+export const DEFAULT_CHART_SETTINGS = {
+  predictionMinutes: 30,
+  predictionDisplayMode: "cone",
+  lineColorMode: "continuous",
+  lineColor: "#22c55e",
+} as const;
+
 /** A summary element's time in range, as the face shows it. */
 export function inRangeLabel(percent: number): string {
   return `${Math.round(percent)}% in range`;

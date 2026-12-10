@@ -4,13 +4,7 @@
 -->
 <script lang="ts">
   import { Now } from "#lib/hooks/now.svelte.js";
-  import {
-    chartLineColor,
-    chartLineColorMode,
-    predictionDisplayMode,
-    predictionMinutes,
-    type GlucoseUnits,
-  } from "#lib/stores/appearance-store.svelte.js";
+  import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import GlucoseChartShell from "#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte";
   import { mergeRealtimeGlucose } from "#lib/components/dashboard/glucose-chart/engine/merge-glucose.js";
   import {
@@ -23,9 +17,15 @@
     ThresholdRules,
     TrackerMarkers,
     type LegendState,
+    type PredictionDisplayMode,
   } from "@nocturne/charts";
+  import type { LineColorMode } from "@nocturne/charts/core";
   import type { ClockChartConfig } from "#lib/api/index.js";
-  import { DEFAULT_ELEMENT_HOURS, getClockFaceDataSource } from "./clock-face-data.svelte";
+  import {
+    DEFAULT_CHART_SETTINGS,
+    DEFAULT_ELEMENT_HOURS,
+    getClockFaceDataSource,
+  } from "./clock-face-data.svelte";
 
   interface Props {
     chartConfig: ClockChartConfig | undefined;
@@ -41,6 +41,23 @@
   const now = new Now(30_000);
 
   const nowMinute = $derived(Math.floor(now.current / 60000) * 60000);
+  const predictionMinutes = $derived(
+    chartConfig?.predictionMinutes ?? DEFAULT_CHART_SETTINGS.predictionMinutes
+  );
+  // The API refuses a value outside its allowed lists, so a face's strings are members of these unions.
+  /* eslint-disable @typescript-eslint/consistent-type-assertions */
+  const predictionDisplayMode = $derived(
+    (chartConfig?.predictionDisplayMode ??
+      DEFAULT_CHART_SETTINGS.predictionDisplayMode) as PredictionDisplayMode
+  );
+  const lineColorMode = $derived(
+    (chartConfig?.lineColorMode ??
+      DEFAULT_CHART_SETTINGS.lineColorMode) as LineColorMode
+  );
+  /* eslint-enable @typescript-eslint/consistent-type-assertions */
+  const lineColor = $derived(
+    chartConfig?.lineColor ?? DEFAULT_CHART_SETTINGS.lineColor
+  );
   const lookbackHours = $derived(hours || DEFAULT_ELEMENT_HOURS);
   const showPredictions = $derived(
     (chartConfig?.showPredictions ?? false) && source.predictions !== null
@@ -52,7 +69,7 @@
   const withPredictions = $derived({
     from: displayDateRange.from,
     to: showPredictions
-      ? new Date(nowMinute + predictionMinutes.current * 60 * 1000)
+      ? new Date(nowMinute + predictionMinutes * 60 * 1000)
       : displayDateRange.to,
   });
 
@@ -130,13 +147,9 @@
       <BasalTrack />
     {/if}
     <ThresholdRules />
-    <GlucoseTrack
-      showPoints={false}
-      lineColorMode={chartLineColorMode.current}
-      lineColor={chartLineColor.current}
-    />
+    <GlucoseTrack showPoints={false} {lineColorMode} {lineColor} />
     {#if showPredictions}
-      <PredictionTrack displayMode={predictionDisplayMode.current} enabled />
+      <PredictionTrack displayMode={predictionDisplayMode} enabled />
     {/if}
     {#if drawsOnBoard}
       <IobCobTrack />
