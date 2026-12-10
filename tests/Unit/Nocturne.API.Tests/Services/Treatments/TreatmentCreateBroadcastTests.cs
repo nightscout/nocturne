@@ -72,7 +72,6 @@ public class TreatmentCreateBroadcastTests
             _decomposer.Object,
             Mock.Of<ITreatmentCache>(),
             new SignalRTreatmentEventSink(_broadcast.Object),
-            Mock.Of<IPatientInsulinRepository>(),
             NullLogger<TreatmentService>.Instance);
     }
 

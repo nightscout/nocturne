@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models;
 using Xunit;
@@ -28,18 +27,7 @@ public class IobParityTests : ParityTestBase
     private async Task SeedIobTestDataAsync()
     {
         // Seed a profile (required for IOB calculations)
-        var profile = TestDataFactory.CreateProfile(flat: true);
-        var nsProfile = new
-        {
-            defaultProfile = profile.DefaultProfile,
-            startDate = profile.StartDate,
-            mills = profile.Mills,
-            units = profile.Units,
-            store = profile.Store
-        };
-
-        await NightscoutClient.PostAsJsonAsync("/api/v1/profile", nsProfile);
-        await NocturneClient.PostAsJsonAsync("/api/v1/profile", profile);
+        await SeedProfileForTestAsync(flat: true);
 
         // Seed treatments with insulin
         var treatments = new[]

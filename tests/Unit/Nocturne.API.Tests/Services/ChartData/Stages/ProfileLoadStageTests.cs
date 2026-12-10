@@ -19,7 +19,6 @@ public class ProfileLoadStageTests
 
     private ProfileLoadStage CreateStage() =>
         new(
-            _therapySettingsResolver.Object,
             _targetRangeResolver.Object,
             _basalRateResolver.Object,
             new TenantClockResolver(
@@ -51,7 +50,7 @@ public class ProfileLoadStageTests
             .Setup(s => s.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync("America/New_York");
         _targetRangeResolver
-            .Setup(s => s.GetBGTargetRangeAsync(endTime, null, It.IsAny<CancellationToken>()))
+            .Setup(s => s.FindBGTargetRangeAsync(endTime, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync((80.0, 160.0));
         _basalRateResolver
             .Setup(s => s.GetBasalRateAsync(endTime, null, It.IsAny<CancellationToken>()))
@@ -77,6 +76,42 @@ public class ProfileLoadStageTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_WithATargetScheduleAndNoTherapySettings_CarriesTheTarget()
+    {
+        var endTime = 1700086400000L;
+
+        _therapySettingsResolver
+            .Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        _targetRangeResolver
+            .Setup(s => s.FindBGTargetRangeAsync(endTime, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((80.0, 160.0));
+
+        var result = await CreateStage().ExecuteAsync(CreateContext(endTime), CancellationToken.None);
+
+        result.Thresholds.TargetLow.Should().Be(80.0);
+        result.Thresholds.TargetHigh.Should().Be(160.0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithProfileButNoTargetSchedule_CarriesNoTarget()
+    {
+        var endTime = 1700086400000L;
+
+        _therapySettingsResolver
+            .Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _targetRangeResolver
+            .Setup(s => s.FindBGTargetRangeAsync(endTime, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(((double Low, double High)?)null);
+
+        var result = await CreateStage().ExecuteAsync(CreateContext(endTime), CancellationToken.None);
+
+        result.Thresholds.TargetLow.Should().BeNull();
+        result.Thresholds.TargetHigh.Should().BeNull();
+    }
+
+    [Fact]
     public async Task ExecuteAsync_WithNarrowTarget_KeepsBroadInRangeBand()
     {
         // Arrange — a single-point target (95-95) must not collapse the In Range band.
@@ -86,7 +121,7 @@ public class ProfileLoadStageTests
             .Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         _targetRangeResolver
-            .Setup(s => s.GetBGTargetRangeAsync(endTime, null, It.IsAny<CancellationToken>()))
+            .Setup(s => s.FindBGTargetRangeAsync(endTime, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync((95.0, 95.0));
 
         var stage = CreateStage();

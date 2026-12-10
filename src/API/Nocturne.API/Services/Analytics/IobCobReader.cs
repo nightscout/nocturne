@@ -81,23 +81,29 @@ public sealed class IobCobReader(
         var insulinInWindow = inputs.Boluses.Count > 0
             || inputs.TempBasals.Any(t => t.EndMills is null || t.EndMills >= windowStart)
             || inputs.Suspensions.Until(at).Any(s => s.EndMills >= windowStart);
-        return new IobCobReading(iob, await CobAsync(at, live, inputs, ct), inputs)
+        var (cob, cobMissingSettings) = await CobAsync(at, live, inputs, ct);
+        return new IobCobReading(iob, cob, inputs)
         {
             InsulinInWindow = insulinInWindow,
+            CobMissingSettings = cobMissingSettings,
         };
     }
 
-    private async Task<CobResult?> CobAsync(long at, bool live, IobCobInputs inputs, CancellationToken ct)
+    private async Task<(CobResult? Cob, IReadOnlyList<MissingTherapySetting>? Missing)> CobAsync(
+        long at, bool live, IobCobInputs inputs, CancellationToken ct)
     {
         try
         {
-            return await cobCalculator.CalculateTotalAsync(
-                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, at, live: live, ct: ct);
+            IReadOnlyList<MissingTherapySetting>? missing = null;
+            var cob = await cobCalculator.CalculateTotalAsync(
+                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, at,
+                live: live, ct: ct, onUnknown: unknown => missing = unknown);
+            return (cob, missing);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "COB calculation failed at {At}; reporting IOB without it", at);
-            return null;
+            return (null, null);
         }
     }
 

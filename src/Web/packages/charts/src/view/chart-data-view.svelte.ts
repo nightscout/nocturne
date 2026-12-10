@@ -1,6 +1,7 @@
 import {
   PumpModeState,
   type BasalDeliveryOrigin,
+  type MissingTherapySetting,
   type DeviceEventType,
   type SystemEventType,
   type StateSpanCategory,
@@ -24,6 +25,8 @@ export interface GlucosePoint {
   sgv: number;
   direction?: string;
   dataSource?: string;
+  /** Set by the server (or `markGlucoseRuns`): the reading before this one is too far back to join it, so the line starts here. */
+  startsRun?: boolean;
   color: string;
 }
 
@@ -188,6 +191,10 @@ export interface SeriesFinders {
   ) => T | undefined;
   findNearbyBolus: (time: Date) => BolusMarkerData | undefined;
   findNearbyCarbs: (time: Date) => CarbMarkerData | undefined;
+  findNearbyBgCheck: (time: Date) => BgCheckMarkerData | undefined;
+  findNearbyInvalidGlucose: (time: Date) => GlucosePoint | undefined;
+  /** Whether `point` is one of the readings the sensor marked invalid (`invalidGlucoseData`). */
+  isInvalidReading: (point: GlucosePoint) => boolean;
   findNearbyDeviceEvent: (time: Date) => DeviceEventMarkerData | undefined;
   findActivePumpMode: (time: Date) => DisplaySpan | undefined;
   findActiveOverride: (time: Date) => DisplaySpan | undefined;
@@ -217,6 +224,16 @@ export interface ChartDataView {
 
   // Glucose (merged with realtime)
   readonly glucoseData: GlucosePoint[];
+  /**
+   * The readings the sensor marked invalid, which the server sends apart from `glucoseData`: drawn
+   * marked, and read by nothing else.
+   */
+  readonly invalidGlucoseData: GlucosePoint[];
+  /**
+   * Every reading the pointer can land on, oldest first: `glucoseData` and `invalidGlucoseData`
+   * together, so the tooltip reaches each invalid reading of an episode.
+   */
+  readonly hoverGlucoseData: GlucosePoint[];
 
   // Predictions
   readonly predictionData: PredictionData | null;
@@ -249,9 +266,12 @@ export interface ChartDataView {
   /** The server's axis limits; undefined until it answers. */
   readonly maxIOB: number | undefined;
   readonly minIOB: number | undefined;
+  readonly maxCob: number | undefined;
   readonly maxBasalRate: number | undefined;
   /** Whether an unknown IOB in `iobData` is unknown because no insulin action time is set. */
   readonly noInsulinActionTime: boolean;
+  /** The settings whose absence left a COB in `cobData` null; empty when the server gave none. */
+  readonly cobMissingSettings: readonly MissingTherapySetting[];
 
   // Thresholds
   readonly thresholds: ChartThresholds;
@@ -263,6 +283,8 @@ export interface ChartDataView {
   readonly displayTemporaryTargetSpans: DisplayTemporaryTargetSpan[];
   readonly displayProfileSpans: DisplayProfileSpan[];
   readonly displayActivitySpans: DisplaySpan[];
+  /** The time statistics leave out, which the chart shades over its readings. */
+  readonly displayDataExclusionSpans: DisplaySpan[];
   readonly displayTempBasalSpans: DisplayTempBasalSpan[];
   readonly displayBasalDeliverySpans: DisplayBasalDeliverySpan[];
   readonly displaySystemEvents: SystemEventMarkerData[];
@@ -357,6 +379,12 @@ export function createChartDataView(
     }
   });
   const glucoseData = $derived(source.glucoseData);
+  const invalidGlucoseData = $derived(serverChartData?.invalidGlucoseData ?? []);
+  const hoverGlucoseData = $derived(
+    invalidGlucoseData.length === 0
+      ? glucoseData
+      : [...glucoseData, ...invalidGlucoseData].sort((a, b) => a.time.getTime() - b.time.getTime())
+  );
   const fullDataRange = $derived(source.fullDataRange);
   const displayDateRange = $derived(source.displayDateRange);
 
@@ -375,8 +403,10 @@ export function createChartDataView(
   const basalData = $derived(serverChartData?.basalSeries ?? []);
   const maxIOB = $derived(serverChartData?.maxIob);
   const minIOB = $derived(serverChartData?.minIob);
+  const maxCob = $derived(serverChartData?.maxCob);
   const maxBasalRate = $derived(serverChartData?.maxBasalRate);
   const noInsulinActionTime = $derived(serverChartData?.noInsulinActionTime === true);
+  const cobMissingSettings = $derived(serverChartData?.cobMissingSettings ?? []);
 
   // A run that ends where no schedule covers the next point gets a closing point at
   // that time, as BasalTrack does for its delivery runs: curveStepAfter draws a step
@@ -416,6 +446,7 @@ export function createChartDataView(
   );
   const profileSpans = $derived(serverChartData?.profileSpans ?? []);
   const activitySpans = $derived(serverChartData?.activitySpans ?? []);
+  const dataExclusionSpans = $derived(serverChartData?.dataExclusionSpans ?? []);
   const tempBasalSpans = $derived(serverChartData?.tempBasalSpans ?? []);
   const basalDeliverySpans = $derived(
     serverChartData?.basalDeliverySpans ?? []
@@ -446,6 +477,8 @@ export function createChartDataView(
 
     const activity = processSpans(activitySpans, rangeStart, rangeEnd);
 
+    const dataExclusion = processSpans(dataExclusionSpans, rangeStart, rangeEnd);
+
     const tempBasal = processSpans(tempBasalSpans, rangeStart, rangeEnd).map(
       (span) => ({
         ...span,
@@ -474,6 +507,7 @@ export function createChartDataView(
       temporaryTarget,
       profile,
       activity,
+      dataExclusion,
       tempBasal,
       basalDelivery,
       events,
@@ -487,6 +521,7 @@ export function createChartDataView(
   );
   const displayProfileSpans = $derived(processedStateSpans.profile);
   const displayActivitySpans = $derived(processedStateSpans.activity);
+  const displayDataExclusionSpans = $derived(processedStateSpans.dataExclusion);
   const displayTempBasalSpans = $derived(processedStateSpans.tempBasal);
   const displayBasalDeliverySpans = $derived(processedStateSpans.basalDelivery);
   const displaySystemEvents = $derived(processedStateSpans.events);
@@ -574,26 +609,32 @@ export function createChartDataView(
     return series[i - 1];
   }
 
-  function findNearbyBolus(time: Date) {
-    return bolusMarkers.find(
-      (b) =>
-        Math.abs(b.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS
-    );
+  /** The marker closest to `time` within the proximity window; the earlier one on a tie, whatever the array order. */
+  function nearestTo<T extends { time: Date }>(markers: T[], time: Date) {
+    let nearest: T | undefined;
+    let nearestGap = TREATMENT_PROXIMITY_MS;
+    for (const marker of markers) {
+      const gap = Math.abs(marker.time.getTime() - time.getTime());
+      if (
+        gap < nearestGap ||
+        (gap === nearestGap &&
+          nearest &&
+          marker.time.getTime() < nearest.time.getTime())
+      ) {
+        nearest = marker;
+        nearestGap = gap;
+      }
+    }
+    return nearest;
   }
 
-  function findNearbyCarbs(time: Date) {
-    return carbMarkers.find(
-      (c) =>
-        Math.abs(c.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS
-    );
-  }
-
-  function findNearbyDeviceEvent(time: Date) {
-    return deviceEventMarkers.find(
-      (d) =>
-        Math.abs(d.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS
-    );
-  }
+  const findNearbyBolus = (time: Date) => nearestTo(bolusMarkers, time);
+  const findNearbyCarbs = (time: Date) => nearestTo(carbMarkers, time);
+  const findNearbyBgCheck = (time: Date) => nearestTo(bgCheckMarkers, time);
+  const findNearbyInvalidGlucose = (time: Date) => nearestTo(invalidGlucoseData, time);
+  const isInvalidReading = (point: GlucosePoint) => invalidGlucoseData.some((reading) => reading === point);
+  const findNearbyDeviceEvent = (time: Date) =>
+    nearestTo(deviceEventMarkers, time);
 
   function findActiveSpan<T extends { startTime: Date; endTime?: Date | null }>(
     spans: T[],
@@ -634,12 +675,8 @@ export function createChartDataView(
   const findActiveBasalDelivery = (time: Date) =>
     findActiveSpan(displayBasalDeliverySpans, time, false);
 
-  function findNearbySystemEvent(time: Date) {
-    return displaySystemEvents.find(
-      (event) =>
-        Math.abs(event.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS
-    );
-  }
+  const findNearbySystemEvent = (time: Date) =>
+    nearestTo(displaySystemEvents, time);
 
   function isStaleBasalTime(time: Date): boolean {
     if (!staleBasalData) return false;
@@ -660,6 +697,9 @@ export function createChartDataView(
     findBasalValue,
     findNearbyBolus,
     findNearbyCarbs,
+    findNearbyBgCheck,
+    findNearbyInvalidGlucose,
+    isInvalidReading,
     findNearbyDeviceEvent,
     findActivePumpMode,
     findActiveOverride,
@@ -679,6 +719,12 @@ export function createChartDataView(
     },
     get glucoseData() {
       return glucoseData;
+    },
+    get invalidGlucoseData() {
+      return invalidGlucoseData;
+    },
+    get hoverGlucoseData() {
+      return hoverGlucoseData;
     },
     get predictionData() {
       return source.predictionData;
@@ -752,11 +798,17 @@ export function createChartDataView(
     get minIOB() {
       return minIOB;
     },
+    get maxCob() {
+      return maxCob;
+    },
     get maxBasalRate() {
       return maxBasalRate;
     },
     get noInsulinActionTime() {
       return noInsulinActionTime;
+    },
+    get cobMissingSettings() {
+      return cobMissingSettings;
     },
     get thresholds() {
       return resolvedThresholds;
@@ -778,6 +830,9 @@ export function createChartDataView(
     },
     get displayActivitySpans() {
       return displayActivitySpans;
+    },
+    get displayDataExclusionSpans() {
+      return displayDataExclusionSpans;
     },
     get displayTempBasalSpans() {
       return displayTempBasalSpans;

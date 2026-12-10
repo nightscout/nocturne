@@ -55,7 +55,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             .Setup(x => x.BulkUpsertAsync(It.IsAny<IEnumerable<V4Models.UploaderSnapshot>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<V4Models.UploaderSnapshot> records, WriteOrigin origin, CancellationToken _) => [.. records]);
         _pumpRepoMock
-            .Setup(x => x.GetTimelineAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetTimelineAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _apsRepoMock
             .Setup(x => x.GetMarksAsync(It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -494,7 +494,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             .ReturnsAsync((IEnumerable<V4Models.DeviceStatusExtras> records, WriteOrigin _, CancellationToken _) => [.. records]);
         sensorStates.Setup(x => x.BulkCreateAsync(It.IsAny<IEnumerable<V4Models.SensorStateReport>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<V4Models.SensorStateReport> records, WriteOrigin _, CancellationToken _) => [.. records]);
-        pump.Setup(x => x.GetTimelineAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        pump.Setup(x => x.GetTimelineAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         aps.Setup(x => x.GetMarksAsync(It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);

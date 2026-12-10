@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -7,6 +8,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.V4;
@@ -22,8 +24,8 @@ namespace Nocturne.Connectors.Nightscout.Tests.Services;
 /// receives after a newer one (CGM readings backfilled once the signal returns, activity a health app
 /// syncs hours late) sits below the cursor. The catch-up hands what its read returned below the
 /// cursor to the publisher's recent path, which writes only what is not already stored. Once an hour
-/// the entries read reaches 72 hours back, and stored entries it lacks are deleted once the source
-/// confirms them gone.
+/// the entries and activity reads reach 72 hours back, and stored rows they lack are deleted once the
+/// source confirms them gone.
 /// </summary>
 public class NightscoutBackfillReconcileTests
 {
@@ -290,6 +292,7 @@ public class NightscoutBackfillReconcileTests
         harness.CrawledActivities.Select(a => a.Id).Should().Equal("act-new");
         harness.RecentActivities.Select(a => a.Id).Should().Equal("act-late");
         harness.RecentSource.Should().Be("nightscout-connector");
+        harness.CrawledActivities.Concat(harness.RecentActivities).Should().OnlyContain(a => a.DataSource == "nightscout-connector");
         result.ItemsSynced[SyncDataType.Activity].Should().Be(2);
         harness.LowerBounds("activity").Should().ContainSingle().Which.Should().Be($"{From.AddHours(-14):o}",
             "the created_at read already reaches past the reconcile window, so it is not extended");
@@ -364,10 +367,210 @@ public class NightscoutBackfillReconcileTests
         harness.RecentActivities.Should().BeEmpty();
     }
 
-    private static string Workout(string? id, DateTime at)
+    [Fact]
+    public async Task An_hourly_full_reconcile_reads_activity_72_hours_back_and_records_it()
+    {
+        var harness = new Harness
+        {
+            LastFullReconcile = Now.AddHours(-2),
+            Activities = [Workout("act-new", Now.AddMinutes(-2)), Workout("act-edited", Now.AddDays(-2))],
+        };
+
+        var result = await harness.SyncAsync(SyncDataType.Activity);
+
+        result.Success.Should().BeTrue();
+        harness.LowerBounds("activity").Should().Contain($"{Now.AddHours(-73) - BackwardTimePager.CreatedAtOffsetEnvelope:o}",
+            "the full reconcile reaches 72 h plus the margin below now, and the created_at read its envelope below that");
+        harness.CrawledActivities.Select(a => a.Id).Should().Equal("act-new");
+        harness.RecentActivities.Select(a => a.Id).Should().Equal("act-edited");
+        harness.ActivityFullReconcileRecorded.Should().Equal(Now);
+        harness.FullReconcileRecorded.Should().BeEmpty("each family records its own full reconcile");
+    }
+
+    [Fact]
+    public async Task Within_the_hour_activity_edited_days_ago_is_left_alone()
+    {
+        var harness = new Harness
+        {
+            Activities = [Workout("act-new", Now.AddMinutes(-2)), Workout("act-edited", Now.AddDays(-2))],
+            StoredActivities = new() { [GoneId] = Now.AddDays(-2) },
+        };
+
+        await harness.SyncAsync(SyncDataType.Activity);
+
+        harness.RecentActivities.Should().BeEmpty();
+        harness.Lookups.Should().BeEmpty();
+        harness.ActivityFullReconcileRecorded.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_activity_the_source_no_longer_has_is_deleted_once_a_lookup_confirms_it()
+    {
+        var harness = FullReconcileWithAGoneActivity();
+
+        var result = await harness.SyncAsync(SyncDataType.Activity);
+
+        result.Success.Should().BeTrue();
+        harness.Lookups.Should().Equal(NewId, GoneId);
+        harness.LookupUrls.Should().OnlyContain(u => !u.Contains("find[created_at]", StringComparison.Ordinal),
+            "an activity's stored time can come from its timestamp, so the lookup by id is not bounded by created_at");
+        harness.DeletedActivities.Should().ContainSingle().Which.Should().BeEquivalentTo([GoneId]);
+        harness.Deleted.Should().BeEmpty();
+        harness.DeletedFrom.Should().Equal("nightscout-connector");
+        harness.ActivityFullReconcileRecorded.Should().Equal(Now);
+    }
+
+    [Fact]
+    public async Task An_activity_the_lookup_finds_is_not_deleted()
+    {
+        var harness = FullReconcileWithAGoneActivity(alsoUpstream: [GoneId]);
+
+        await harness.SyncAsync(SyncDataType.Activity);
+
+        harness.Lookups.Should().Contain(GoneId);
+        harness.DeletedActivities.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_source_that_cannot_find_an_activity_it_just_returned_deletes_none()
+    {
+        var harness = FullReconcileWithAGoneActivity(lookupFindsNothing: true);
+
+        await harness.SyncAsync(SyncDataType.Activity);
+
+        harness.Lookups.Should().Equal(NewId);
+        harness.DeletedActivities.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_failed_activity_lookup_deletes_nothing_and_leaves_the_sync_succeeding()
+    {
+        var harness = FullReconcileWithAGoneActivity(lookupFails: true);
+
+        var result = await harness.SyncAsync(SyncDataType.Activity);
+
+        result.Success.Should().BeTrue();
+        harness.DeletedActivities.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_activity_no_find_by_id_reaches_is_kept_when_the_read_around_it_finds_it()
+    {
+        var harness = FullReconcileWithAGoneActivity();
+        harness.RangeOnlyActivities[GoneId] = (Now.AddDays(-2), null);
+        harness.RangeOnlyActivities["65f1a2b3c4d5e6f7a8b9c0d3"] = (Now.AddDays(-2).AddMinutes(5), null);
+
+        await harness.SyncAsync(SyncDataType.Activity);
+
+        harness.Lookups.Should().Equal(NewId, GoneId);
+        harness.DeletedActivities.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_activity_no_find_by_id_reaches_is_kept_when_its_created_at_is_hours_after_its_timestamp()
+    {
+        var harness = FullReconcileWithAGoneActivity();
+        var stored = harness.StoredActivities[GoneId];
+        harness.RangeOnlyActivities[GoneId] = (stored.AddHours(3), stored);
+
+        await harness.SyncAsync(SyncDataType.Activity);
+
+        harness.Lookups.Should().Equal(NewId, GoneId);
+        harness.DeletedActivities.Should().BeEmpty("the stored time is the activity's timestamp, not its created_at");
+    }
+
+    [Fact]
+    public async Task An_activity_no_find_by_id_reaches_is_kept_when_its_created_at_is_the_upload_time()
+    {
+        var harness = FullReconcileWithAGoneActivity();
+        harness.RangeOnlyActivities[GoneId] = (Now.AddMinutes(-40), harness.StoredActivities[GoneId]);
+
+        await harness.SyncAsync(SyncDataType.Activity);
+
+        harness.Lookups.Should().Equal(NewId, GoneId);
+        harness.DeletedActivities.Should().BeEmpty("an upload's created_at after its timestamp is inside the read");
+    }
+
+    [Fact]
+    public async Task An_activity_no_find_by_id_reaches_is_kept_when_its_created_at_is_within_the_margin_before_its_timestamp()
+    {
+        var harness = FullReconcileWithAGoneActivity();
+        var stored = harness.StoredActivities[GoneId];
+        harness.RangeOnlyActivities[GoneId] = (stored.AddMinutes(-30), stored);
+
+        await harness.SyncAsync(SyncDataType.Activity);
+
+        harness.Lookups.Should().Equal(NewId, GoneId);
+        harness.DeletedActivities.Should().BeEmpty("the read starts one margin before the stored time");
+    }
+
+    [Fact]
+    public async Task A_stored_activity_id_that_is_not_an_object_id_is_never_looked_up()
+    {
+        var harness = new Harness
+        {
+            LastFullReconcile = null,
+            Activities = [Workout(NewId, Now.AddMinutes(-2))],
+            StoredActivities = new() { [NewId] = Now.AddMinutes(-2), ["act-legacy"] = Now.AddDays(-2) },
+        };
+
+        await harness.SyncAsync(SyncDataType.Activity);
+
+        harness.Lookups.Should().BeEmpty();
+        harness.DeletedActivities.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_stored_activity_older_than_the_reconcile_window_is_left_alone()
+    {
+        var harness = new Harness
+        {
+            LastFullReconcile = null,
+            Activities = [Workout(NewId, Now.AddMinutes(-2))],
+            StoredActivities = new() { [NewId] = Now.AddMinutes(-2), [GoneId] = Now.AddHours(-80) },
+        };
+
+        await harness.SyncAsync(SyncDataType.Activity);
+
+        harness.Lookups.Should().BeEmpty();
+        harness.DeletedActivities.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_failed_activity_read_deletes_nothing()
+    {
+        var harness = new Harness
+        {
+            LastFullReconcile = null,
+            Activities = [Workout(NewId, Now.AddMinutes(-2))],
+            StoredActivities = new() { [NewId] = Now.AddMinutes(-2), [GoneId] = Now.AddDays(-2) },
+            ReadFails = true,
+        };
+
+        var result = await harness.SyncAsync(SyncDataType.Activity);
+
+        result.Success.Should().BeFalse();
+        harness.Lookups.Should().BeEmpty();
+        harness.DeletedActivities.Should().BeEmpty();
+        harness.ActivityFullReconcileRecorded.Should().BeEmpty();
+    }
+
+    private static Harness FullReconcileWithAGoneActivity(
+        string[]? alsoUpstream = null, bool lookupFindsNothing = false, bool lookupFails = false) => new()
+        {
+            LastFullReconcile = null,
+            Activities = [Workout(NewId, Now.AddMinutes(-2))],
+            StoredActivities = new() { [NewId] = Now.AddMinutes(-2), [GoneId] = Now.AddDays(-2) },
+            AlsoUpstream = alsoUpstream ?? [],
+            LookupFindsNothing = lookupFindsNothing,
+            LookupFails = lookupFails,
+        };
+
+    private static string Workout(string? id, DateTime at, DateTime? timestamp = null)
     {
         var idField = id is null ? "" : $"\"_id\":\"{id}\",";
-        return $$"""{{{idField}}"type":"exercise","duration":30,"created_at":"{{at:yyyy-MM-dd'T'HH:mm:ss.fff'Z'}}"}""";
+        var timestampField = timestamp is { } t ? $"\"timestamp\":{new DateTimeOffset(t).ToUnixTimeMilliseconds()}," : "";
+        return $$"""{{{idField}}{{timestampField}}"type":"exercise","duration":30,"created_at":"{{at:yyyy-MM-dd'T'HH:mm:ss.fff'Z'}}"}""";
     }
 
     private static string Sgv(string id, DateTime at) =>
@@ -381,6 +584,7 @@ public class NightscoutBackfillReconcileTests
         private const string Url = "https://nightscout.example.com";
 
         private readonly NightscoutLookups _lookups = new();
+        private int _activityReads;
 
         public string[] Entries { get; init; } = [];
         public string[] DeviceStatuses { get; init; } = [];
@@ -388,11 +592,17 @@ public class NightscoutBackfillReconcileTests
         public bool RecentWriteFails { get; init; }
         public bool CrawlWriteFails { get; init; }
 
-        /// <summary>When the last full entries reconcile ran; by default within the hour, so the read stays 12 h below the cursor.</summary>
+        /// <summary>
+        /// When the last full entries and activity reconciles ran; by default within the hour, so the read stays
+        /// 12 h below the cursor.
+        /// </summary>
         public DateTime? LastFullReconcile { get; init; } = Now.AddMinutes(-10);
 
         /// <summary>The entry ids this connector holds, each with its stored time.</summary>
         public Dictionary<string, DateTime> Stored { get; init; } = [];
+
+        /// <summary>The activity ids this connector holds, each with its stored time.</summary>
+        public Dictionary<string, DateTime> StoredActivities { get; init; } = [];
 
         /// <summary>Ids a lookup finds although the read did not return them.</summary>
         public string[] AlsoUpstream { get; init; } = [];
@@ -406,10 +616,19 @@ public class NightscoutBackfillReconcileTests
         /// </summary>
         public Dictionary<string, DateTime> RangeOnly { get; } = [];
 
+        /// <summary>
+        /// Activities no find by id reaches and the crawl's read stepped past, each with its created_at and,
+        /// when it has one, its timestamp: only a later read of a range holding its created_at returns it.
+        /// </summary>
+        public Dictionary<string, (DateTime CreatedAt, DateTime? Timestamp)> RangeOnlyActivities { get; } = [];
+
         public List<string> Lookups { get; } = [];
+        public List<string> LookupUrls { get; } = [];
         public List<IReadOnlySet<string>> Deleted { get; } = [];
+        public List<IReadOnlySet<string>> DeletedActivities { get; } = [];
         public List<string> DeletedFrom { get; } = [];
         public List<DateTime?> FullReconcileRecorded { get; } = [];
+        public List<DateTime?> ActivityFullReconcileRecorded { get; } = [];
 
         public List<Entry> Crawled { get; } = [];
         public List<Entry> RecentEntries { get; } = [];
@@ -437,27 +656,30 @@ public class NightscoutBackfillReconcileTests
         {
             var url = Uri.UnescapeDataString(request.RequestUri!.ToString());
             Urls.Add(url);
-            var lookup = Regex.Match(url, @"/api/v1/entries\.json\?.*find\[_id\]=(.+)$");
+            var lookup = Regex.Match(url, @"/api/v1/(entries|activity)\.json\?.*find\[_id\]=(.+)$");
             if (lookup.Success)
             {
-                var id = lookup.Groups[1].Value;
+                var (isActivity, id) = (lookup.Groups[1].Value == "activity", lookup.Groups[2].Value);
                 Lookups.Add(id);
+                LookupUrls.Add(url);
                 if (LookupFails)
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
                 var found = !LookupFindsNothing
-                            && (AlsoUpstream.Contains(id) || Entries.Any(doc => doc.Contains($"\"_id\":\"{id}\"", StringComparison.Ordinal)));
+                            && (AlsoUpstream.Contains(id)
+                                || (isActivity ? Activities : Entries).Any(doc => doc.Contains($"\"_id\":\"{id}\"", StringComparison.Ordinal)));
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
-                    Content = new StringContent(found ? $"[{Sgv(id, Now)}]" : "[]", Encoding.UTF8, "application/json"),
+                    Content = new StringContent(
+                        found ? $"[{(isActivity ? Workout(id, Now) : Sgv(id, Now))}]" : "[]", Encoding.UTF8, "application/json"),
                 });
             }
 
-            if (ReadFails && url.Contains("/api/v1/entries.json?count=1000", StringComparison.Ordinal))
+            if (ReadFails && Regex.IsMatch(url, @"/api/v1/(entries|activity)\.json\?count=1000"))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
 
             var docs = url.Contains("/api/v1/entries.json?count=1000", StringComparison.Ordinal) ? [.. Entries, .. AroundOnly(url)]
                 : url.Contains("/api/v1/devicestatus.json", StringComparison.Ordinal) ? DeviceStatuses
-                : url.Contains("/api/v1/activity.json", StringComparison.Ordinal) ? Activities
+                : url.Contains("/api/v1/activity.json", StringComparison.Ordinal) ? [.. Activities, .. ActivitiesAroundOnly(url)]
                 : [];
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -479,6 +701,27 @@ public class NightscoutBackfillReconcileTests
             return RangeOnly
                 .Where(r => new DateTimeOffset(r.Value).ToUnixTimeMilliseconds() is var at && at >= from && at <= to)
                 .Select(r => Sgv(r.Key, r.Value));
+        }
+
+        /// <summary>
+        /// <see cref="RangeOnlyActivities"/> within the read's created_at range, for every activity read but
+        /// the first, which is the crawl's.
+        /// </summary>
+        private IEnumerable<string> ActivitiesAroundOnly(string url)
+        {
+            if (_activityReads++ == 0)
+                return [];
+
+            var gte = Regex.Match(url, @"find\[created_at\]\[\$gte\]=([^&]+)");
+            var lte = Regex.Match(url, @"find\[created_at\]\[\$lte\]=([^&]+)");
+            if (!gte.Success)
+                return [];
+
+            var from = DateTimeOffset.Parse(gte.Groups[1].Value, CultureInfo.InvariantCulture).UtcDateTime;
+            var to = lte.Success ? DateTimeOffset.Parse(lte.Groups[1].Value, CultureInfo.InvariantCulture).UtcDateTime : DateTime.MaxValue;
+            return RangeOnlyActivities
+                .Where(r => r.Value.CreatedAt >= from && r.Value.CreatedAt <= to)
+                .Select(r => Workout(r.Key, r.Value.CreatedAt, r.Value.Timestamp));
         }
 
         private NightscoutConnectorService NewService()
@@ -547,6 +790,19 @@ public class NightscoutBackfillReconcileTests
                 })
                 .ReturnsAsync((IEnumerable<Activity> batch, string _, WriteOrigin _, CancellationToken _) =>
                     RecentWriteFails ? (int?)null : batch.Count());
+            metadata
+                .Setup(p => p.GetStoredActivityIdsAsync(
+                    It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string _, DateTime from, DateTime to, CancellationToken _) =>
+                    StoredActivities.Where(s => s.Value >= from && s.Value <= to).ToDictionary(s => s.Key, s => s.Value));
+            metadata
+                .Setup(p => p.DeleteActivityAsync(It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
+                .Callback<string, IReadOnlySet<string>, CancellationToken>((source, ids, _) =>
+                {
+                    DeletedFrom.Add(source);
+                    DeletedActivities.Add(ids);
+                })
+                .ReturnsAsync((string _, IReadOnlySet<string> ids, CancellationToken _) => ids.Count);
 
             var publisher = new Mock<IConnectorPublisher>();
             publisher.Setup(p => p.IsAvailable).Returns(true);
@@ -578,12 +834,20 @@ public class NightscoutBackfillReconcileTests
             {
                 OnWrite = key =>
                 {
-                    if (key == "EntriesFullReconcile")
-                        FullReconcileRecorded.Add(state.Resume.TryGetValue(key, out var at) ? at : null);
+                    var recorded = key switch
+                    {
+                        "EntriesFullReconcile" => FullReconcileRecorded,
+                        "ActivityFullReconcile" => ActivityFullReconcileRecorded,
+                        _ => null,
+                    };
+                    recorded?.Add(state.Resume.TryGetValue(key, out var at) ? at : null);
                 },
             };
             if (LastFullReconcile is { } last)
+            {
                 state.Resume["EntriesFullReconcile"] = last;
+                state.Resume["ActivityFullReconcile"] = last;
+            }
             return state;
         }
     }

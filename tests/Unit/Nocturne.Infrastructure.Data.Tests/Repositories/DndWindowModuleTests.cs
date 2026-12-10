@@ -7,13 +7,15 @@ using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
 /// <summary>
 /// <see cref="DndWindowRepository"/> over an InMemory store: that the active read agrees with
-/// <see cref="DndWindowSnapshot.IsActiveAt"/>, and the manual toggle's supersede rule.
+/// <see cref="DndWindowSnapshot.IsActiveAt"/>, the manual toggle's supersede rule, and that a write is
+/// announced after its save only when it changed a window.
 /// </summary>
 public class DndWindowModuleTests
 {
@@ -204,5 +206,42 @@ public class DndWindowModuleTests
         window.StartedAt.Should().Be(Now.UtcDateTime);
         window.EndsAt.Should().Be(At(1));
         window.Source.Should().Be("web");
+    }
+
+    [Fact]
+    public async Task EachWriteThatChangesAWindowIsAnnouncedAfterItsSave()
+    {
+        var changes = new ReadAtPublishRecordChanges<int>(async () =>
+        {
+            await using var db = Db();
+            return await db.DndWindows.CountAsync(w => w.ClearedAt == null);
+        });
+        var repository = new DndWindowRepository(Factory(), _clock, changes);
+        var id = Guid.CreateVersion7();
+
+        await repository.CreateAsync(new NewDndWindow(id, DndScope.All, At(0), At(1), "test"), default);
+        await repository.ClearAsync(id, default);
+        await repository.EnsureManualAsync(At(1), default);
+        await repository.ClearManualAsync(default);
+
+        changes.ReadsAtEachPublishOf(typeof(DndWindowRecord)).Should().Equal(1, 0, 1, 0);
+    }
+
+    [Fact]
+    public async Task AWriteThatChangesNoWindowIsNotAnnounced()
+    {
+        var changes = new RecordingRecordChanges();
+        var repository = new DndWindowRepository(Factory(), _clock, changes);
+        var window = new NewDndWindow(Guid.CreateVersion7(), DndScope.All, At(0), At(1), "test");
+        await repository.CreateAsync(window, default);
+        await repository.ClearAsync(window.Id, default);
+        changes.Clear();
+
+        (await repository.CreateAsync(window, default)).Outcome.Should().Be(DndWindowCreateOutcome.Existing);
+        await repository.ClearAsync(window.Id, default);
+        await repository.ClearAsync(Guid.CreateVersion7(), default);
+        await repository.ClearManualAsync(default);
+
+        changes.Batches.Should().BeEmpty();
     }
 }

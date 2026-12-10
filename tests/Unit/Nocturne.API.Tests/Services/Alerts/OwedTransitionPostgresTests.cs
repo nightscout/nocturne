@@ -721,7 +721,8 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         tenant.Rules
             .SetupSequence(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NpgsqlException("the process dies after the instance"))
-            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>> { [tenant.Rule.Id] = [tenant.Channel] });
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>> { [tenant.Rule.Id] = [tenant.Channel] })
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>());
 
         await tenant.Invoking(t => t.HandleOpenedAsync(process, excursion)).Should().ThrowAsync<NpgsqlException>();
         (await tenant.InstancesAsync(excursion)).Should().ContainSingle();
@@ -771,9 +772,14 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         {
             db.AlertDeliveries.Add(new AlertDeliveryEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant.Id, AlertInstanceId = instance.Id,
-                AlertRuleChannelId = tenant.Channel.Id, ChannelType = ChannelType.HomeAssistant,
-                Destination = HomeAssistant, Status = "failed", LastError = "No Home Assistant instance connected",
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant.Id,
+                AlertInstanceId = instance.Id,
+                AlertRuleChannelId = tenant.Channel.Id,
+                ChannelType = ChannelType.HomeAssistant,
+                Destination = HomeAssistant,
+                Status = "failed",
+                LastError = HomeAssistantProvider.NotConnected,
                 CreatedAt = Opened,
             });
             await db.SaveChangesAsync();
@@ -1845,7 +1851,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         var tenant = await SeedAsync();
         var events = await RecordAlarmsAndNotificationsAsync(tenant, InAppNotificationType.AlertUnevaluable);
         await UnevaluableNotice(tenant, tenant.Process())
-            .CheckAsync(new EnabledAlertRules([tenant.Rule], []), CancellationToken.None);
+            .CheckAsync(new EnabledAlertRules([tenant.Rule], []), null, CancellationToken.None);
         var notice = await NoticeOfAsync(tenant);
         (await tenant.OwedAsync(notice)).Should().Be((null, null));
         var dying = tenant.Hooked();
@@ -1872,7 +1878,8 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([new RustValidationIssue("condition", "threshold", "field_missing", "value")]);
         return new UnevaluableRuleNotice(
-            process.GetRequiredService<IAlertRepository>(), tenant.Rules.Object, process.GetRequiredService<ITenantAccessor>(),
+            process.GetRequiredService<IAlertRepository>(), tenant.Rules.Object,
+            process.GetRequiredService<ITenantAccessor>(),
             process.GetRequiredService<IAlertDeliveryService>(), process.GetRequiredService<ISensorContextEnricher>(),
             process.GetRequiredService<IExcursionResolutionHandler>(), new ConditionVersionLog(), validator.Object,
             tenant.Time, NullLogger<UnevaluableRuleNotice>.Instance);
@@ -1926,7 +1933,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         RetireAtTheSend(tenant, process);
 
         await UnevaluableNotice(tenant, process)
-            .Invoking(n => n.CheckAsync(new EnabledAlertRules([tenant.Rule], []), shutdown.Token))
+            .Invoking(n => n.CheckAsync(new EnabledAlertRules([tenant.Rule], []), null, shutdown.Token))
             .Should().ThrowAsync<OperationCanceledException>();
         var notice = await NoticeOfAsync(tenant);
         events.Last(e => e is "notified" or "archived").Should().Be("notified", "the run died with its notification standing");
@@ -1984,7 +1991,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         var process = tenant.Process();
         RetireAtTheSend(tenant, process);
 
-        await UnevaluableNotice(tenant, process).CheckAsync(new EnabledAlertRules([tenant.Rule], []), CancellationToken.None);
+        await UnevaluableNotice(tenant, process).CheckAsync(new EnabledAlertRules([tenant.Rule], []), null, CancellationToken.None);
         var notice = await NoticeOfAsync(tenant);
 
         events.Should().Contain("notified", "the notification was made after the retirement");
@@ -2003,7 +2010,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         var tenant = await SeedAsync();
         var events = await RecordAlarmsAndNotificationsAsync(tenant, InAppNotificationType.AlertUnevaluable);
         var process = tenant.Process();
-        await UnevaluableNotice(tenant, process).CheckAsync(new EnabledAlertRules([tenant.Rule], []), CancellationToken.None);
+        await UnevaluableNotice(tenant, process).CheckAsync(new EnabledAlertRules([tenant.Rule], []), null, CancellationToken.None);
         var notice = await NoticeOfAsync(tenant);
         var retiring = tenant.Hooked();
         retiring.AfterEndNotice = async () =>
@@ -2047,7 +2054,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         };
 
         await UnevaluableNotice(tenant, process)
-            .Invoking(n => n.CheckAsync(new EnabledAlertRules([tenant.Rule], []), shutdown.Token))
+            .Invoking(n => n.CheckAsync(new EnabledAlertRules([tenant.Rule], []), null, shutdown.Token))
             .Should().ThrowAsync<OperationCanceledException>();
         var notice = await NoticeOfAsync(tenant);
 
@@ -2056,7 +2063,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         (await tenant.InstancesAsync(notice)).Should().ContainSingle()
             .Which.Status.Should().Be("triggered", "the sweep leaves a standing notice to its check, which has the reason");
 
-        await UnevaluableNotice(tenant, process).CheckAsync(new EnabledAlertRules([], []), CancellationToken.None);
+        await UnevaluableNotice(tenant, process).CheckAsync(new EnabledAlertRules([], []), null, CancellationToken.None);
         await tenant.SweepAsync(tenant.Process(), AfterLease.AddMinutes(1));
 
         (await tenant.InstancesAsync(notice)).Should().ContainSingle()

@@ -76,7 +76,7 @@ public class DemoTenantServiceResetTests : IDisposable
         var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off);
         var deletion = new SubjectDeletion(
             contexts, subjects, AccountLinkRoutes.Off,
-            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))),
+            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             new NoProviderGrants(), Mock.Of<IAuthAuditService>(), _time, InertTeamStaff.Announcer(), InertTeamStaff.Sites(), NullLogger<SubjectDeletion>.Instance);
         _service = new DemoTenantService(
             contexts, new TenantRepository(contexts), members, subjects, deletion,
@@ -86,7 +86,7 @@ public class DemoTenantServiceResetTests : IDisposable
             Mock.Of<ITenantCache>(),
             _time,
             _logger.Object, AccountLinkRoutes.Off,
-            new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))),
+            new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())),
             new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
             views.Object,
             rules.Object,

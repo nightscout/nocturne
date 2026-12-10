@@ -35,7 +35,8 @@ public sealed class PublicDocsMiddleware
     public async Task InvokeAsync(HttpContext context, ScalarAuthProvider docs)
     {
         // A docs path with no endpoint is not one of ours (MapOpenApi / MapScalarApiReference).
-        if (!IsPublicDocsPath(context) || context.GetEndpoint()?.RequestDelegate is not { } handle)
+        if (!IsPublicDocsPath(context) || context.GetEndpoint()?.RequestDelegate is not { } handle
+            || docs.IsWrappedHost(context.Request.Host))
         {
             await _next(context);
             return;

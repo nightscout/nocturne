@@ -79,10 +79,10 @@ public class ClockFaceDataServiceTests
     [Fact]
     public async Task ASummary_ReadsTimeInRangeOverTheHoursItNames()
     {
-        _glucose.Setup(g => g.GetAsync(
+        _glucose.Setup(g => g.GetForAnalyticsAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
-                It.IsAny<CancellationToken>(), It.IsAny<Guid?>()))
+                It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), GlucoseStreams.Canonical))
             .ReturnsAsync([new SensorGlucose(), new SensorGlucose()]);
         _statistics.Setup(s => s.CalculateTimeInRange(It.IsAny<IEnumerable<SensorGlucose>>(), null))
             .Returns(new TimeInRangeMetrics
@@ -179,7 +179,8 @@ public class ClockFaceDataServiceTests
                 It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DashboardChartData
             {
-                GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120, DataSource = "xdrip", Direction = "Flat" }],
+                GlucoseGapLimitMinutes = 15,
+                GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120, DataSource = "xdrip", Direction = "Flat", StartsRun = true }],
                 BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 2, TreatmentId = "t1", DataSource = "loop" }],
                 CarbMarkers = [new CarbMarkerDto { Time = 1, Carbs = 40, Label = "Pizza at Joe's", TreatmentId = "t2" }],
                 DeviceEventMarkers = [new DeviceEventMarkerDto { Time = 1, Notes = "Site on left arm", TreatmentId = "t3" }],
@@ -206,6 +207,8 @@ public class ClockFaceDataServiceTests
             AllScopes, CancellationToken.None)).Chart!;
 
         chart.GlucoseData.Should().ContainSingle().Which.DataSource.Should().BeNull();
+        chart.GlucoseData[0].StartsRun.Should().BeTrue();
+        chart.GlucoseGapLimitMinutes.Should().Be(15);
         chart.BolusMarkers.Should().ContainSingle().Which.TreatmentId.Should().BeNull();
         chart.BolusMarkers[0].DataSource.Should().BeNull();
         chart.CarbMarkers.Should().ContainSingle().Which.Label.Should().BeNull();

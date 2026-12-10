@@ -6,6 +6,7 @@
   import { type DayBucket } from "./buckets";
   import NoiseDayChart from "./NoiseDayChart.svelte";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     buckets: DayBucket[];
@@ -61,9 +62,8 @@
       </div>
       <div class="w-16 shrink-0 text-right">
         {#if bucket.clusterCount > 0}
-          <span class="text-xs font-medium text-foreground">{bucket.clusterCount}</span>
           <span class="text-2xs text-muted-foreground">
-            {bucket.clusterCount === 1 ? "window" : "windows"}
+            {plural(bucket.clusterCount, ["# window", "# windows"])}
           </span>
         {:else}
           <span class="text-2xs text-muted-foreground">—</span>

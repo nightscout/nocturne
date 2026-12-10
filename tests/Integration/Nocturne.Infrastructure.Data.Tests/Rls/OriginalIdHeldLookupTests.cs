@@ -4,7 +4,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
 /// <summary>
-/// <see cref="SoftDeleteDedupExtensions.GetHeldOriginalIdsAsync{TEntity}"/>, and
+/// <see cref="SoftDeleteDedupExtensions.GetBlockingOriginalIdsAsync{TEntity}(NocturneDbContext, IReadOnlyCollection{string}, CancellationToken)"/>, and
 /// <see cref="SoftDeleteDedupExtensions.GetBlockingLegacyIdsAsync{TEntity}(NocturneDbContext, HashSet{string}, CancellationToken)"/>
 /// for state spans, lift the soft-delete filter to see user tombstones, so the tenant predicate it re-applies and row level security are all
 /// that keep another tenant's rows out. Run as <c>nocturne_app</c> against the migrated schema.
@@ -67,8 +67,8 @@ public class OriginalIdHeldLookupTests(RlsCompletenessFixture fx)
         }
 
         await using var lookup = await OpenAsAppAsync(tenant);
-        var held = await lookup.GetHeldOriginalIdsAsync<SleepSessionEntity>(
-            ["same-source", "other-source"], s => s.Source == "Manual");
+        var held = (await lookup.GetBlockingOriginalIdsAsync<SleepSessionEntity>(
+            ["same-source", "other-source"], s => s.Source == "Manual")).Held;
 
         held.Should().BeEquivalentTo(["same-source"],
             "a session is keyed by source and original id, so another source's session is a different record");
@@ -76,7 +76,7 @@ public class OriginalIdHeldLookupTests(RlsCompletenessFixture fx)
 
     private Task AssertHeldAsync<TEntity>(Func<string, TEntity> row)
         where TEntity : class, ITenantScoped, ISoftDeletable, IOriginalIdentified
-        => AssertHeldAsync(row, ctx => ctx.GetHeldOriginalIdsAsync<TEntity>(LookedUp));
+        => AssertHeldAsync(row, async ctx => (await ctx.GetBlockingOriginalIdsAsync<TEntity>(LookedUp)).Held);
 
     private async Task AssertHeldAsync<TEntity>(
         Func<string, TEntity> row, Func<NocturneDbContext, Task<IReadOnlySet<string>>> heldOf)

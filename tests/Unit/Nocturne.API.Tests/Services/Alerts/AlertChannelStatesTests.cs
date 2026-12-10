@@ -75,7 +75,9 @@ public class AlertChannelStatesTests
         states.Of(WhatsApp("+61499999999")).Should().Be(
             new AlertChannelVerdict(AlertChannelState.Active, null, null) { TypedIn = true });
         states.Of(WhatsApp("+61499999999", stopsAt: Now.AddDays(1))).IsActive.Should().BeTrue();
-        states.Of(WhatsApp("+61499999999", stopsAt: Now.AddDays(-1))).State.Should().Be(AlertChannelState.Stopped);
+        states.Of(WhatsApp("+61499999999", stopsAt: Now.AddDays(-1))).Should().Match<AlertChannelVerdict>(
+            v => v.State == AlertChannelState.Stopped && v.TypedIn,
+            "a stopped typed number is still judged as typed in, so an owner can keep it");
     }
 
     [Theory]

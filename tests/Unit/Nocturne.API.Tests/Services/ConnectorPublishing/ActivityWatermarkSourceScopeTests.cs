@@ -128,7 +128,7 @@ public class ActivityWatermarkSourceScopeTests(ActivityWatermarkSourceScopeTests
             Mock.Of<ISleepService>(),
             Mock.Of<ITenantOwnerResolver>(),
             new SettableTenantAccessor(),
-            new ActivityDedupRepository(_context.AsFactory()),
+            new DecomposedActivityKeys(_context.AsFactory()),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
             Mock.Of<IAuditContext>(),

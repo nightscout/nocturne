@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("mode-watcher", () => ({
   setMode: vi.fn(),
@@ -95,6 +95,28 @@ describe("the cookie at boot", () => {
     const { prefs } = await bootCookie();
 
     expect(prefs).toMatchObject({ colorTheme: "trio" });
+  });
+
+  describe("on the wrapped host", () => {
+    beforeEach(() => {
+      document.cookie = "nocturne-language=;path=/;max-age=0";
+      document.documentElement.setAttribute("data-wrapped-host", "");
+    });
+    afterEach(() => document.documentElement.removeAttribute("data-wrapped-host"));
+
+    it("writes no cookie at boot, for a preference change or for the language", async () => {
+      localStorage.setItem("nocturne-color-theme", JSON.stringify("trio"));
+      const store = await loadStore();
+
+      store.chartShowPoints.current = false;
+      store.setColorScheme("light");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      await store.setLanguage("fr").catch(() => {});
+
+      for (const name of ["nocturne-prefs", "nocturne-glucose-units", "nocturne-language"]) {
+        expect(document.cookie, name).not.toContain(`${name}=`);
+      }
+    });
   });
 
   describe("after boot", () => {

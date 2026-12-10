@@ -201,6 +201,25 @@
 
   const axisScale = (side: SideScale, band: TrackBand) => scaleLinear().domain(side.domain).range([band.bottom, band.top]);
 
+  /**
+   * A side that plots only glucose is marked at the glucose limits it spans, as the AGP marks its axis. Any other side
+   * is marked at a few even steps, so a value plotted beside glucose in the same unit, such as a change, keeps labels.
+   */
+  function axisTicks(t: number, right: boolean, side: SideScale, band: TrackBand): number | number[] {
+    if (panel.thresholds && plotsOnlyGlucose(t, right)) {
+      const { veryLow, low, high, veryHigh } = panel.thresholds;
+      return [veryLow, low, high, veryHigh].filter((limit) => limit >= side.domain[0] && limit <= side.domain[1]);
+    }
+    return band.height < 80 ? 2 : 4;
+  }
+
+  function plotsOnlyGlucose(t: number, right: boolean): boolean {
+    const plotted = drawnLayers(panel.tracks[t])
+      .filter((l) => l.side === (right ? "right" : "left"))
+      .flatMap((l) => (l.bindings.y ?? []).map((name) => l.fields.find((f) => f.name === name)));
+    return plotted.length > 0 && plotted.every((f) => f?.glucoseScale);
+  }
+
   /** Whether a side of a track holds a glucose field, so the glucose limits are drawn across it. */
   function glucoseSide(t: number, right: boolean): boolean {
     return drawnLayers(panel.tracks[t]).some((l) => (l.side === "right") === right && l.fields.some((f) => f.glucoseScale));
@@ -255,10 +274,10 @@
     <Text x={6} y={t === 0 ? band.top + 12 : band.top - 5} value={track.title} fontSize={11} {...text.muted} />
   {/if}
   {#if sides.left}
-    <Axis placement="left" scale={axisScale(sides.left, band)} ticks={band.height < 80 ? 2 : 4} rule={false} tickLabelProps={tickLabels} />
+    <Axis placement="left" scale={axisScale(sides.left, band)} ticks={axisTicks(t, false, sides.left, band)} tickOcclusion rule={false} tickLabelProps={tickLabels} />
   {/if}
   {#if sides.right}
-    <Axis placement="right" scale={axisScale(sides.right, band)} ticks={band.height < 80 ? 2 : 4} rule={false} tickLabelProps={tickLabels} />
+    <Axis placement="right" scale={axisScale(sides.right, band)} ticks={axisTicks(t, true, sides.right, band)} tickOcclusion rule={false} tickLabelProps={tickLabels} />
   {/if}
   {#if panel.thresholds}
     {#each [sides.left, sides.right] as side, s (s)}

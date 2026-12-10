@@ -920,12 +920,42 @@ public class AlertReplayServiceTests
             .ReturnsAsync(Array.Empty<SensorGlucose>());
         _reservoirEstimation.Setup(s => s.GetEstimateAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Nocturne.API.Services.Devices.ReservoirEstimate(
-                50m, IsLowerBound: true, IsEstimated: false));
+                50m, IsLowerBound: true, IsEstimated: false, IsUpperBound: false, Floor: null));
 
         var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
 
         result.FactTimelines.Should().ContainKey("reservoir_is_lower_bound");
         result.FactTimelines["reservoir_is_lower_bound"].Select(p => p.Value).Should().Equal(1m);
+    }
+
+    /// <summary>
+    /// <c>ReservoirIsUpperBound</c> surfaces in the <c>reservoir_is_upper_bound</c> timeline as 0/1,
+    /// so the FE can tell an estimate that left basal uncounted from an exact level.
+    /// </summary>
+    [NativeFact]
+    public async Task FactTimelines_ReservoirIsUpperBound_EmitsBoolAsOne()
+    {
+        var rule = new AlertRuleSnapshot(
+            Guid.NewGuid(), Guid.NewGuid(), "reservoir-low", AlertConditionType.Reservoir,
+            """{"schema_version":2,"operator":"<","value":10}""", AlertRuleSeverity.Warning, "{}", 0,
+            AutoResolveEnabled: false, AutoResolveParams: null);
+        var date = new DateOnly(2026, 4, 28);
+
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { rule });
+        _glucoseRepository.Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
+                It.IsAny<int>(), It.IsAny<int>(), false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync(Array.Empty<SensorGlucose>());
+        _reservoirEstimation.Setup(s => s.GetEstimateAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Nocturne.API.Services.Devices.ReservoirEstimate(
+                50m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 36.5m));
+
+        var result = await _sut.ReplayAsync(date, "UTC", null, null, CancellationToken.None);
+
+        result.FactTimelines.Should().ContainKey("reservoir_is_upper_bound");
+        result.FactTimelines["reservoir_is_upper_bound"].Select(p => p.Value).Should().Equal(1m);
+        result.FactTimelines["reservoir_floor"].Select(p => p.Value).Should().Equal(36.5m);
     }
 
     /// <summary>

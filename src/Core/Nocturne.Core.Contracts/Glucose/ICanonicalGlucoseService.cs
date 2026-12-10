@@ -22,6 +22,14 @@ public interface ICanonicalGlucoseService
     Task<SensorGlucose?> GetLatestAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// <see cref="GetLatestAsync(CancellationToken)"/> with the untrusted readings
+    /// (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) left out before the limit: the value a
+    /// current-value display shows, ageing, and never an invalid one. Alerts read
+    /// <see cref="GetLatestAsync(CancellationToken)"/>, which treats an invalid newest reading as no value.
+    /// </summary>
+    Task<SensorGlucose?> GetLatestTrustedAsync(CancellationToken ct = default);
+
+    /// <summary>
     /// The most recent canonical reading timestamped at or before <paramref name="notAfter"/>, however
     /// old; null when there is none.
     /// </summary>

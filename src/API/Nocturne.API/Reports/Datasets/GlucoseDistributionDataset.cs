@@ -7,7 +7,7 @@ using Nocturne.Core.Models.Authorization;
 namespace Nocturne.API.Reports.Datasets;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record GlucoseDistributionParameters : ReportDatasetParameters
+internal sealed record GlucoseDistributionParameters : GlucoseAnalysisParameters
 {
     public const string Name = "glucose_distribution";
 }

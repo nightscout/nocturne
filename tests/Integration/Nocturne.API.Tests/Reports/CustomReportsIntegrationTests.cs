@@ -491,7 +491,7 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
                 ["POST /api/v4/reports/custom/run", "POST /api/v4/reports/custom/run (preview)"],
                 "one row for viewing and one for the builder's preview, told apart");
             rows.Should().OnlyContain(r => r.Status == 200);
-            rows.Should().OnlyContain(r => r.Entities == "glucose,treatments", "the series reads treatments for IOB and COB, and the statistics read glucose");
+            rows.Should().OnlyContain(r => r.Entities == "glucose,treatments,target_group", "the series reads treatments for IOB and COB, the statistics read glucose, and they measure against the person's target group");
         }
         finally
         {

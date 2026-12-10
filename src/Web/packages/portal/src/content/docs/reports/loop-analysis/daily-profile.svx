@@ -13,7 +13,7 @@ the local day. This shows the patterns at each time of day.
 
 The [Loop Analysis overview](/docs/reports/loop-analysis) tells you about the
 filters, net loop correction and how to read the charts. They are the same on
-all five pages.
+all the pages.
 
 <Screenshot id="loop-analysis-daily-profile" />
 

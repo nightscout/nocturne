@@ -50,6 +50,7 @@ public class ConnectorConfigurationLoaderTests
 
         config.Enabled.Should().BeFalse(
             "a connector with no per-tenant config row must not run, even though the defaults set Enabled = true");
+        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.NotConfiguredMessage);
         configService.Verify(
             s => s.GetSecretsAsync(ConnectorName, It.IsAny<CancellationToken>()), Times.Never,
             "the secrets live on the row that does not exist");
@@ -94,6 +95,7 @@ public class ConnectorConfigurationLoaderTests
         var config = await CreateLoader(configService).LoadForTenantAsync(CancellationToken.None);
 
         config.Enabled.Should().BeFalse("a disabled connector must not sync, whatever casing the flag was stored in");
+        config.NotSyncingReason.Should().BeNull("the person turned it off, which the executor words itself");
     }
 
     [Fact]
@@ -117,6 +119,64 @@ public class ConnectorConfigurationLoaderTests
 
         config.Enabled.Should().BeFalse(
             "a connector enabled without its required credentials must not sync — it would fail authentication every cycle");
+    }
+
+    [Fact]
+    public async Task LoadForTenantAsync_NamesTheMissingSetting_AsTheReasonItIsNotSyncing()
+    {
+        var configService = new Mock<IConnectorConfigurationService>();
+        configService
+            .Setup(s => s.GetConfigurationAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectorConfigurationResponse
+            {
+                ConnectorName = ConnectorName,
+                Configuration = JsonDocument.Parse("{\"enabled\": true}")
+            });
+        configService
+            .Setup(s => s.GetSecretsAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string>());
+
+        var config = await CreateRequiredSecretLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        config.NotSyncingReason.Should().Be("Not syncing: ApiSecret is required but not configured.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LoadForTenantAsync_DoesNotSync_WhenTheStoredConfigurationCannotBeRead(bool secretsFail)
+    {
+        var configService = new Mock<IConnectorConfigurationService>();
+        var read = configService.Setup(s => s.GetConfigurationAsync(ConnectorName, It.IsAny<CancellationToken>()));
+        if (secretsFail)
+        {
+            read.ReturnsAsync(new ConnectorConfigurationResponse
+            {
+                ConnectorName = ConnectorName,
+                Configuration = JsonDocument.Parse("{\"enabled\": true}")
+            });
+            configService
+                .Setup(s => s.GetSecretsAsync(ConnectorName, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("undecryptable"));
+        }
+        else
+        {
+            read.ThrowsAsync(new InvalidOperationException("unreadable"));
+        }
+
+        var config = await CreateLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        config.Enabled.Should().BeFalse("the defaults a failed load seeds are not the tenant's settings");
+        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.UnreadableConfigurationMessage);
+        configService.Verify(s => s.UpdateHealthStateAsync(
+                ConnectorName,
+                It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                BaseConnectorConfiguration.UnreadableConfigurationMessage,
+                It.IsAny<DateTime?>(),
+                false,
+                It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]
@@ -248,6 +308,135 @@ public class ConnectorConfigurationLoaderTests
             Times.Never);
     }
 
+    [Fact]
+    public async Task LoadForTenantAsync_NamesEveryMissingRequiredSetting()
+    {
+        var configService = new Mock<IConnectorConfigurationService>();
+        configService
+            .Setup(s => s.GetConfigurationAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectorConfigurationResponse
+            {
+                ConnectorName = ConnectorName,
+                Configuration = JsonDocument.Parse("{\"enabled\": true}")
+            });
+        configService
+            .Setup(s => s.GetSecretsAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string>());
+        configService
+            .Setup(s => s.GetHealthStateAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectorHealthStateDto { IsHealthy = true });
+        var loader = new ConnectorConfigurationLoader<TwoRequiredTestConfig>(
+            new ConnectorRegistration<TwoRequiredTestConfig>(new TwoRequiredTestConfig(), ConnectorName),
+            configService.Object,
+            NullLogger<ConnectorConfigurationLoader<TwoRequiredTestConfig>>.Instance,
+            TimeProvider.System);
+
+        await loader.LoadForTenantAsync(CancellationToken.None);
+
+        configService.Verify(s => s.UpdateHealthStateAsync(
+                ConnectorName,
+                It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                "Not syncing: Username, ApiSecret are required but not configured.",
+                It.IsAny<DateTime?>(),
+                false,
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task LoadForTenantAsync_KeepsConnectorEnabled_WhenOnlyAnAddressThatFallsBackIsUnreadable()
+    {
+        var configService = AddressStore(["realtimeUrl"]);
+
+        var config = await CreateAddressLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        config.Enabled.Should().BeTrue("a blank real-time address falls back to the URL the tenant named");
+        config.UnreadableAddresses.Should().BeEmpty();
+        configService.Verify(s => s.UpdateHealthStateAsync(
+                It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
+                It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Theory]
+    [InlineData("legacyUrl")]
+    [InlineData("syncIntervalMinutes")]
+    public async Task LoadForTenantAsync_KeepsConnectorEnabled_WhenTheUnreadableKeyIsNotAnAddressOfTheConnector(string key)
+    {
+        var configService = AddressStore([key]);
+
+        var config = await CreateAddressLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        config.Enabled.Should().BeTrue("the connector has no field the person could enter again");
+        config.UnreadableAddresses.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LoadForTenantAsync_DisablesConnector_WhenAnAddressThatCannotFallBackIsUnreadable()
+    {
+        var configService = AddressStore(["url", "realtimeUrl"]);
+
+        var config = await CreateAddressLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        config.Enabled.Should().BeFalse();
+        config.UnreadableAddresses.Should().Equal("url");
+        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.UnreadableAddressMessage);
+        configService.Verify(s => s.UpdateHealthStateAsync(
+                ConnectorName,
+                It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                BaseConnectorConfiguration.UnreadableAddressMessage,
+                It.IsAny<DateTime?>(),
+                false,
+                It.IsAny<CancellationToken>()),
+            Times.Once,
+            "the unreadable address is the reason, not a missing required value");
+    }
+
+    [Fact]
+    public async Task LoadForTenantAsync_DoesNotReportAnUnreadableAddress_OnADisabledConnector()
+    {
+        var configService = AddressStore(["url"], enabled: false);
+
+        var config = await CreateAddressLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        config.Enabled.Should().BeFalse();
+        configService.Verify(s => s.UpdateHealthStateAsync(
+                It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
+                It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    private static Mock<IConnectorConfigurationService> AddressStore(IReadOnlyList<string> unreadable, bool enabled = true)
+    {
+        var configService = new Mock<IConnectorConfigurationService>();
+        configService
+            .Setup(s => s.GetConfigurationAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectorConfigurationResponse
+            {
+                ConnectorName = ConnectorName,
+                Configuration = JsonDocument.Parse(
+                    $$"""{"enabled":{{(enabled ? "true" : "false")}},"url":"","realtimeUrl":""}"""),
+                UnreadableAddresses = unreadable,
+            });
+        configService
+            .Setup(s => s.GetSecretsAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string>());
+        configService
+            .Setup(s => s.GetHealthStateAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectorHealthStateDto { IsHealthy = true });
+        return configService;
+    }
+
+    private static ConnectorConfigurationLoader<AddressTestConfig> CreateAddressLoader(
+        Mock<IConnectorConfigurationService> configService) =>
+        new(
+            new ConnectorRegistration<AddressTestConfig>(new AddressTestConfig(), ConnectorName),
+            configService.Object,
+            NullLogger<ConnectorConfigurationLoader<AddressTestConfig>>.Instance,
+            TimeProvider.System);
+
     private static ConnectorConfigurationLoader<RequiredSecretTestConfig> CreateRequiredSecretLoader(
         Mock<IConnectorConfigurationService> configService)
     {
@@ -272,5 +461,27 @@ public class ConnectorConfigurationLoaderTests
 
         [ConnectorProperty(ConnectorPropertyKey.ApiSecret, Required = true, Secret = true)]
         public string ApiSecret { get; set; } = string.Empty;
+    }
+
+    private sealed class TwoRequiredTestConfig : BaseConnectorConfiguration
+    {
+        public TwoRequiredTestConfig() => ConnectSource = ConnectSource.Nightscout;
+
+        [ConnectorProperty(ConnectorPropertyKey.Username, Required = true)]
+        public string Username { get; set; } = string.Empty;
+
+        [ConnectorProperty(ConnectorPropertyKey.ApiSecret, Required = true, Secret = true)]
+        public string ApiSecret { get; set; } = string.Empty;
+    }
+
+    private sealed class AddressTestConfig : BaseConnectorConfiguration
+    {
+        public AddressTestConfig() => ConnectSource = ConnectSource.Nightscout;
+
+        [ConnectorProperty(ConnectorPropertyKey.Url, Format = "uri")]
+        public string Url { get; set; } = string.Empty;
+
+        [ConnectorProperty(ConnectorPropertyKey.RealtimeUrl, Format = "uri", BlankFallsBackToTenantAddress = true)]
+        public string RealtimeUrl { get; set; } = string.Empty;
     }
 }

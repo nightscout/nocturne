@@ -77,18 +77,4 @@ public class LastModifiedControllerTests
         // Internal keys are not sync collections.
         collections.TryGetProperty("auth", out _).Should().BeFalse();
     }
-
-    [Fact]
-    public async Task GetLastModified_OnServiceError_StillReturnsEnvelope()
-    {
-        var statusService = new Mock<IStatusService>();
-        statusService.Setup(s => s.GetLastModifiedAsync()).ThrowsAsync(new InvalidOperationException("boom"));
-
-        var body = CaptureBody(await CreateController(statusService).GetLastModified());
-
-        body.GetProperty("status").GetInt32().Should().Be(200);
-        var result = body.GetProperty("result");
-        result.GetProperty("srvDate").GetInt64().Should().BeGreaterThan(0);
-        result.GetProperty("collections").EnumerateObject().Should().BeEmpty();
-    }
 }

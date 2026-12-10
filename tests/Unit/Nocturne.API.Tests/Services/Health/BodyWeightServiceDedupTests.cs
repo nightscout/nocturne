@@ -5,6 +5,7 @@ using Nocturne.API.Services.Health;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -53,8 +54,8 @@ public class BodyWeightServiceDedupTests
     {
         var (service, context) = CreateService();
 
-        await service.CreateBodyWeightsAsync([Reading("prelude-weight-abc", 80.5m)]);
-        await service.CreateBodyWeightsAsync([Reading("prelude-weight-abc", 81.2m)]);
+        await service.CreateBodyWeightsAsync([Reading("prelude-weight-abc", 80.5m)], WriteOrigin.Live);
+        await service.CreateBodyWeightsAsync([Reading("prelude-weight-abc", 81.2m)], WriteOrigin.Live);
 
         var rows = await context.BodyWeights.AsNoTracking().ToListAsync();
         rows.Should().ContainSingle();
@@ -68,13 +69,13 @@ public class BodyWeightServiceDedupTests
         bool deletedByUser, int expectedRows)
     {
         var (service, context) = CreateService();
-        await service.CreateBodyWeightsAsync([Reading("prelude-weight-abc", 80.5m)]);
+        await service.CreateBodyWeightsAsync([Reading("prelude-weight-abc", 80.5m)], WriteOrigin.Live);
         var row = await context.BodyWeights.SingleAsync();
         row.DeletedAt = DateTime.UtcNow;
         context.Entry(row).Property<bool>("DeletedByUser").CurrentValue = deletedByUser;
         await context.SaveChangesAsync();
 
-        await service.CreateBodyWeightsAsync([Reading("prelude-weight-abc", 81.2m)]);
+        await service.CreateBodyWeightsAsync([Reading("prelude-weight-abc", 81.2m)], WriteOrigin.Live);
 
         var rows = await context.BodyWeights.IgnoreQueryFilters().AsNoTracking().ToListAsync();
         rows.Should().HaveCount(expectedRows);
@@ -97,14 +98,14 @@ public class BodyWeightServiceDedupTests
     public async Task Resync_of_a_deleted_record_keyed_by_id_is_skipped_or_revived_without_a_second_row(bool deletedByUser)
     {
         var (service, context) = CreateService();
-        await service.CreateBodyWeightsAsync([GlookoShaped(80.5m)]);
+        await service.CreateBodyWeightsAsync([GlookoShaped(80.5m)], WriteOrigin.Live);
         var row = await context.BodyWeights.SingleAsync();
         row.DeletedAt = DateTime.UtcNow;
         context.Entry(row).Property<bool>("DeletedByUser").CurrentValue = deletedByUser;
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
 
-        var written = await service.CreateBodyWeightsAsync([GlookoShaped(81.2m)]);
+        var written = await service.CreateBodyWeightsAsync([GlookoShaped(81.2m)], WriteOrigin.Live);
 
         var stored = await context.BodyWeights.IgnoreQueryFilters().AsNoTracking().SingleAsync();
         stored.Id.Should().Be(Guid.Parse(GlookoId));
@@ -141,7 +142,7 @@ public class BodyWeightServiceDedupTests
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
 
-        await service.CreateBodyWeightsAsync([Reading("prelude-weight-abc", 81.2m)]);
+        await service.CreateBodyWeightsAsync([Reading("prelude-weight-abc", 81.2m)], WriteOrigin.Live);
 
         var rows = await context.BodyWeights.IgnoreQueryFilters().AsNoTracking().ToListAsync();
         rows.Should().HaveCount(2);
@@ -154,7 +155,7 @@ public class BodyWeightServiceDedupTests
     {
         var (service, context) = CreateService();
 
-        await service.CreateBodyWeightsAsync([Reading("w1", 80m), Reading("w2", 81m)]);
+        await service.CreateBodyWeightsAsync([Reading("w1", 80m), Reading("w2", 81m)], WriteOrigin.Live);
 
         (await context.BodyWeights.AsNoTracking().ToListAsync()).Should().HaveCount(2);
     }

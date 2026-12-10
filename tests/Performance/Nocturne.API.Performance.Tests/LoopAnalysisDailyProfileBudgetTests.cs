@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Models;
@@ -60,7 +59,7 @@ public class LoopAnalysisDailyProfileBudgetTests(ITestOutputHelper output)
             carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 10 }]);
         var timeline = new TherapyTimeline([new TherapySegment(compareFrom, to + 1, snapshot)]);
         var iob = new IobCalculator(null!, null!, null!, null!, null!, null!);
-        var cob = new CobCalculator(NullLogger<CobCalculator>.Instance, iob, null!, null!, null!, null!);
+        var cob = new CobCalculator(iob, null!, null!, null!, null!);
         var overrides = Enumerable.Range(0, 26)
             .Select(w => new ScaleFactorInterval(compareFrom + w * 7 * Day, compareFrom + w * 7 * Day + 3 * 60 * Minute, 0.8))
             .ToList();

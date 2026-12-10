@@ -52,4 +52,24 @@ public class SecretEncryptionServiceTests
 
         service.Decrypt(service.Encrypt("secret")).Should().Be("secret");
     }
+
+    [Fact]
+    public void TryDecrypt_GivesThePlaintextOfCiphertextFromTheSameKeyOnly()
+    {
+        var service = Service("test-instance-key");
+        var ciphertext = service.Encrypt("secret");
+
+        service.TryDecrypt(ciphertext, out var plaintext).Should().BeTrue();
+        plaintext.Should().Be("secret");
+        service.TryDecrypt("", out var empty).Should().BeTrue();
+        empty.Should().BeEmpty();
+        service.TryDecrypt(null, out var none).Should().BeTrue();
+        none.Should().BeEmpty();
+        Service("another-key").TryDecrypt(ciphertext, out var otherKey).Should().BeFalse();
+        otherKey.Should().BeNull();
+        service.TryDecrypt("not base64!", out _).Should().BeFalse();
+        service.TryDecrypt(Convert.ToBase64String(new byte[4]), out _).Should().BeFalse();
+        Service(null).TryDecrypt(ciphertext, out var unconfigured).Should().BeFalse();
+        unconfigured.Should().BeNull();
+    }
 }

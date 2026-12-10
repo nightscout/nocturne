@@ -163,7 +163,7 @@ public sealed record InsulinDose
     public required double Units { get; init; }
 }
 
-/// <summary>Options controlling <see cref="SensorIntegrityDetector.FindHypoEvents"/>.</summary>
+/// <summary>Options controlling <see cref="SensorIntegrityDetector.FindHypoEvents(IReadOnlyList{DateTime}, IReadOnlyList{double}, HypoEventOptions, DetectorConfig, IReadOnlyList{InsulinDose})"/>.</summary>
 public sealed record HypoEventOptions
 {
     /// <summary>Glucose level (mg/dL) below which a reading counts as hypoglycemic.</summary>

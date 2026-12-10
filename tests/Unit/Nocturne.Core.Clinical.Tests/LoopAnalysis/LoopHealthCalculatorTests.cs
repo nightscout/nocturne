@@ -690,6 +690,34 @@ public class LoopHealthCalculatorTests
         result.Activity.ClosedLoop!.Percent.Should().Be(50);
     }
 
+    [Theory]
+    [InlineData(AidAlgorithm.Trio, false, 0)]
+    [InlineData(AidAlgorithm.AndroidAps, false, 0)]
+    [InlineData(AidAlgorithm.Trio, true, 100)]
+    [InlineData(AidAlgorithm.Trio, null, 100)]
+    public void Activity_CountsAnEnactingOrefCycleAsClosedUnlessItReportsTheLoopOpen(
+        AidAlgorithm algorithm, bool? closedLoop, int closed)
+    {
+        var from = Day0;
+        var to = Day0 + Hour;
+        var result = Calculate(from, to, cycles: EveryFiveMinutes(from, to,
+            t => Cycle(t, algorithm, rate: 1.0, closedLoop: closedLoop)));
+
+        result.Activity.ClosedLoop!.Percent.Should().Be(closed);
+    }
+
+    [Fact]
+    public void Activity_CountsAnOrefLoopOpenAgainAfterACycleThatReportsItOpen()
+    {
+        var from = Day0;
+        var to = Day0 + Hour;
+        var result = Calculate(from, to, cycles: EveryFiveMinutes(from, to, t => t - from < 30 * Minute
+            ? Cycle(t, rate: 1.0, closedLoop: true)
+            : Cycle(t, enacted: false, suggestedChange: false, closedLoop: false)));
+
+        result.Activity.ClosedLoop!.Percent.Should().Be(50);
+    }
+
     [Fact]
     public void Activity_CreditsFiveMinutesPerCycle()
     {

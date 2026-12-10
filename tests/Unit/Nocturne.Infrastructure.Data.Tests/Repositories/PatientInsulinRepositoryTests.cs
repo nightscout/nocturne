@@ -80,16 +80,15 @@ public class PatientInsulinRepositoryTests : IDisposable
         await _repository.SetPrimaryAsync(second.Id);
 
         // Assert
-        var primaryBasal = await _repository.GetPrimaryBasalInsulinAsync();
-        primaryBasal.Should().NotBeNull();
-        primaryBasal!.Id.Should().Be(second.Id);
+        var secondUpdated = await _repository.GetByIdAsync(second.Id);
+        secondUpdated!.IsPrimary.Should().BeTrue();
 
         var firstUpdated = await _repository.GetByIdAsync(first.Id);
         firstUpdated!.IsPrimary.Should().BeFalse();
     }
 
     [Fact]
-    public async Task SetPrimaryAsync_BothRole_SatisfiesBolusAndBasalLookups()
+    public async Task SetPrimaryAsync_BothRole_SatisfiesTheBolusLookup()
     {
         // Arrange
         var insulin = await _repository.CreateAsync(CreateInsulin("Fiasp", InsulinRole.Both, isPrimary: false), WriteOrigin.Live);
@@ -101,10 +100,6 @@ public class PatientInsulinRepositoryTests : IDisposable
         var primaryBolus = await _repository.GetPrimaryBolusInsulinAsync();
         primaryBolus.Should().NotBeNull();
         primaryBolus!.Id.Should().Be(insulin.Id);
-
-        var primaryBasal = await _repository.GetPrimaryBasalInsulinAsync();
-        primaryBasal.Should().NotBeNull();
-        primaryBasal!.Id.Should().Be(insulin.Id);
     }
 
     [Fact]
@@ -130,9 +125,6 @@ public class PatientInsulinRepositoryTests : IDisposable
 
         var primaryBolus = await _repository.GetPrimaryBolusInsulinAsync();
         primaryBolus!.Id.Should().Be(both.Id);
-
-        var primaryBasal = await _repository.GetPrimaryBasalInsulinAsync();
-        primaryBasal!.Id.Should().Be(both.Id);
     }
 
     [Fact]
@@ -144,19 +136,6 @@ public class PatientInsulinRepositoryTests : IDisposable
 
         // Act
         var result = await _repository.GetPrimaryBolusInsulinAsync();
-
-        // Assert
-        result.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task GetPrimaryBasalInsulinAsync_NoPrimarySet_ReturnsNull()
-    {
-        // Arrange
-        await _repository.CreateAsync(CreateInsulin("Lantus", InsulinRole.Basal, isPrimary: false), WriteOrigin.Live);
-
-        // Act
-        var result = await _repository.GetPrimaryBasalInsulinAsync();
 
         // Assert
         result.Should().BeNull();

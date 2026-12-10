@@ -29,7 +29,13 @@
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { bg, bgLabel, convertToDisplayUnits, hourLabel } from "#lib/utils/formatting.js";
+  import {
+    bg,
+    bgEdges,
+    bgLabel,
+    convertToDisplayUnits,
+    hourLabel,
+  } from "#lib/utils/formatting.js";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import TimeOfDayPanel from "./TimeOfDayPanel.svelte";
   import { PercentileBands } from "@nocturne/charts";
@@ -76,7 +82,9 @@
 
   const both = $derived([...slots, ...(comparisonSlots ?? [])]);
 
-  const glucoseDomain = $derived<[number, number]>([0, toDisplay(thresholds.current.glucoseYMax)]);
+  const glucoseDomain = $derived<[number, number] | null>(
+    thresholds.current.glucoseYMax === null ? null : [0, toDisplay(thresholds.current.glucoseYMax)]
+  );
   const basalDomain = $derived<[number, number]>([
     0,
     axisEnd(both.flatMap((s) => [s.deliveredBasal?.p90, s.scheduledBasal?.p50]), 0.5),
@@ -211,15 +219,20 @@
     if (hidden(LoopAnalysisSeries.NetLoopCorrectionSummary)) {
       list.push(hiddenFigure("Net loop correction"));
     } else if (summary?.netLoopCorrectionPerDay != null) {
-      const correctionDays = summary.netLoopCorrectionDays ?? 0;
+      const correctionDays = summary.netLoopCorrectionDays;
+      const tddPercent = summary.netLoopCorrectionTddPercent;
       list.push({
         label: "Net loop correction",
         value: signed(summary.netLoopCorrectionPerDay),
         unit: "U/day",
         note:
-          summary.netLoopCorrectionTddPercent != null
-            ? `${summary.netLoopCorrectionTddPercent.toFixed(0)}% of total insulin, ${plural(correctionDays, ["over # day", "over # days"])}`
-            : plural(correctionDays, ["Over # day", "Over # days"]),
+          correctionDays == null
+            ? tddPercent != null
+              ? `${tddPercent.toFixed(0)}% of total insulin`
+              : undefined
+            : tddPercent != null
+              ? `${tddPercent.toFixed(0)}% of total insulin, ${plural(correctionDays, ["over # day", "over # days"])}`
+              : plural(correctionDays, ["Over # day", "Over # days"]),
       });
     }
     return list;
@@ -318,6 +331,7 @@
           </p>
         {/if}
 
+        {#if glucoseDomain}
         <div {@attach loopAnalysisMark("loop-analysis-daily-profile.glucose")}>
           <TimeOfDayPanel
             id="glucose"
@@ -373,11 +387,14 @@
                 counts="readings"
               />
               {#if s?.targetLow != null && s.targetHigh != null}
-                <p class="mt-1 text-muted-foreground">Target {bg(s.targetLow)}–{bg(s.targetHigh)}</p>
+                <p class="mt-1 text-muted-foreground">
+                  Target {bgEdges(s.targetLow, s.targetHigh)}
+                </p>
               {/if}
             {/snippet}
           </TimeOfDayPanel>
         </div>
+        {/if}
 
         <TimeOfDayPanel
           id="basal"

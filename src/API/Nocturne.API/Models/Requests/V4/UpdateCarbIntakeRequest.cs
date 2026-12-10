@@ -29,7 +29,7 @@ public class UpdateCarbIntakeRequest : IV4RecordHeader
     public string? App { get; set; }
 
     /// <summary>
-    /// Upstream data source identifier; required when <see cref="SyncIdentifier"/> is supplied.
+    /// Upstream data source identifier.
     /// </summary>
     public string? DataSource { get; set; }
 
@@ -37,11 +37,6 @@ public class UpdateCarbIntakeRequest : IV4RecordHeader
     /// Amount of carbohydrates consumed in grams.
     /// </summary>
     public double Carbs { get; set; }
-
-    /// <summary>
-    /// Upstream sync identifier for deduplication, paired with <see cref="DataSource"/>.
-    /// </summary>
-    public string? SyncIdentifier { get; set; }
 
     /// <summary>
     /// Minutes from bolus time to expected carb absorption start (pre-bolus offset).

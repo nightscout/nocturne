@@ -47,7 +47,10 @@ export type ReviewCell =
       kind: "figures";
       statistics: TenantReviewStatistics;
       days: ReviewDays;
-      /** The band edges and the wear mark the review measured against. */
+      /**
+       * The band edges of the person's target group and the wear mark the
+       * review measured against.
+       */
       thresholds: TenantReviewThresholds;
     };
 
@@ -80,7 +83,7 @@ export function reviewCell(
     kind: "figures",
     statistics: entry.statistics,
     days: review.days,
-    thresholds: review.response.thresholds ?? {},
+    thresholds: entry.statistics.thresholds ?? {},
   };
 }
 

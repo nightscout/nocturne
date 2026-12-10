@@ -44,7 +44,7 @@ public class NightscoutConnectorConfiguration : BaseConnectorConfiguration
     [ConnectorProperty(ConnectorPropertyKey.Url, Required = true, Format = "uri")]
     public string Url { get; set; } = string.Empty;
 
-    [ConnectorProperty(ConnectorPropertyKey.RealtimeUrl, Format = "uri")]
+    [ConnectorProperty(ConnectorPropertyKey.RealtimeUrl, Format = "uri", BlankFallsBackToTenantAddress = true)]
     public string RealtimeUrl { get; set; } = string.Empty;
 
     /// <summary>

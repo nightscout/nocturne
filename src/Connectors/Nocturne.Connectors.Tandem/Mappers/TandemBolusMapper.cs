@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
+using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Tandem.Mappers;
@@ -20,7 +21,7 @@ public sealed class TandemBolusResult
 /// <see cref="BolusCalculation"/> records, keyed by the pump's bolus id. Mirrors
 /// <c>tconnectsync</c>'s <c>process_bolus.py</c>.
 /// </summary>
-public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock)
+public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, TandemPumpKey pump)
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
 
@@ -47,7 +48,7 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock)
 
         foreach (var ((sequenceGroup, bolusNumber), group) in byId)
         {
-            var bolusKey = TandemMapHelpers.EventKey(sequenceGroup, bolusNumber);
+            var bolusKey = TandemMapHelpers.EventKey(pump, sequenceGroup, bolusNumber);
             if (!group.TryGetValue("LID_BOLUS_COMPLETED", out var completed))
                 continue;
 

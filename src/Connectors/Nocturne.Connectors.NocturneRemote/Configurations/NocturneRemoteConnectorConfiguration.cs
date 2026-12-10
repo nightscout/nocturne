@@ -21,6 +21,8 @@ namespace Nocturne.Connectors.NocturneRemote.Configurations;
         SyncDataType.Glucose,
         SyncDataType.ManualBG,
         SyncDataType.Boluses,
+        SyncDataType.TempBasals,
+        SyncDataType.BasalInjections,
         SyncDataType.CarbIntake,
         SyncDataType.BolusCalculations,
         SyncDataType.Notes,

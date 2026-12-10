@@ -1,7 +1,8 @@
-using System.Data.Common;
 using System.Globalization;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Jobs;
 using Nocturne.Connectors.Tandem.Configurations;
+using Nocturne.Connectors.Tandem.EventParser;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Services;
@@ -27,24 +28,12 @@ internal static class TandemRedateCommand
     public const int LeaseLost = 4;
 
     public const string Usage =
-        "Usage: tandem-redate --tenant <slug> (--dry-run | --apply) [--pump <serial>] [--from yyyy-MM-dd] [--to yyyy-MM-dd]";
+        "Usage: tandem-redate --tenant <slug> (--dry-run | --apply) [--rezone] [--pump <serial>] [--from yyyy-MM-dd] [--to yyyy-MM-dd]";
 
     private const string Actor = "service:tandem-redate";
 
-    private static readonly TimeSpan LeaseLength = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan LeaseRenewal = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan LeaseWait = TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan LeaseWait = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan LeasePoll = TimeSpan.FromSeconds(15);
-
-    public static bool IsInvoked(IReadOnlyList<string> args) => args.Count > 0 && args[0] == Verb;
-
-    /// <summary>Keeps the host's information logs out of the report the command prints.</summary>
-    public static void QuietLogging(IServiceCollection services) =>
-        services.PostConfigure<LoggerFilterOptions>(options =>
-        {
-            options.Rules.Clear();
-            options.MinLevel = LogLevel.Warning;
-        });
 
     /// <summary>The tenant and what to do for it.</summary>
     internal sealed record Arguments(string Tenant, TandemRedateOptions Options);
@@ -52,58 +41,16 @@ internal static class TandemRedateCommand
     /// <summary>The arguments after the verb, or why they do not make a run.</summary>
     internal static (Arguments? Parsed, string? Error) Parse(IReadOnlyList<string> args)
     {
-        string? tenant = null, pump = null;
-        DateOnly? from = null, to = null;
-        bool dryRun = false, apply = false;
+        var (read, error) = TandemCommands.Read(args, new HashSet<string> { "--dry-run", "--apply", "--rezone" }, new HashSet<string> { "--pump" });
+        if (read is null)
+            return (null, error);
 
-        for (var i = 0; i < args.Count; i++)
-        {
-            var name = args[i];
-            switch (name)
-            {
-                case "--dry-run":
-                    dryRun = true;
-                    continue;
-                case "--apply":
-                    apply = true;
-                    continue;
-                case "--tenant" or "--pump" or "--from" or "--to":
-                    break;
-                default:
-                    return (null, $"Unknown argument '{name}'.");
-            }
-
-            if (i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
-                return (null, $"{name} needs a value.");
-            var value = args[++i];
-
-            switch (name)
-            {
-                case "--tenant":
-                    tenant = value;
-                    break;
-                case "--pump":
-                    pump = value;
-                    break;
-                default:
-                    if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
-                        return (null, $"{name} needs a date as yyyy-MM-dd, not '{value}'.");
-                    if (name == "--from")
-                        from = date;
-                    else
-                        to = date;
-                    break;
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(tenant))
-            return (null, "--tenant is required.");
-        if (dryRun == apply)
+        var apply = read.Flags.Contains("--apply");
+        if (read.Flags.Contains("--dry-run") == apply)
             return (null, "Give exactly one of --dry-run and --apply.");
-        if (from > to)
-            return (null, "--from is after --to.");
 
-        return (new Arguments(tenant, new TandemRedateOptions(pump, from, to, apply)), null);
+        return (new Arguments(read.Tenant, new TandemRedateOptions(
+            read.Values.GetValueOrDefault("--pump"), read.From, read.To, apply, read.Flags.Contains("--rezone"))), null);
     }
 
     /// <returns>The process's exit code.</returns>
@@ -125,29 +72,25 @@ internal static class TandemRedateCommand
         }
 
         var time = services.GetRequiredService<TimeProvider>();
-        var ledger = services.GetRequiredService<IJobLedger>();
-        JobLease? lease = null;
+        JobRowHold? hold = null;
         if (parsed.Options.Apply)
         {
-            var (held, busy) = await HoldSyncAsync(ledger, tenant.Id, time, output, ct);
+            var (held, busy) = await HoldSyncAsync(services.GetRequiredService<IJobLedger>(), tenant.Id, Actor, time, output, ct);
             if (busy)
             {
                 output.WriteLine($"The Tandem sync of '{parsed.Tenant}' held its lease for {LeaseWait.TotalMinutes:0} minutes. Nothing was written.");
                 return SyncHeld;
             }
-            lease = held;
+            hold = held;
         }
 
-        using var renewal = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        using var leaseLost = new CancellationTokenSource();
-        var renewing = lease is null
-            ? Task.CompletedTask
-            : RenewAsync(ledger, lease, time, output, leaseLost, renewal.Token);
-        try
+        await using (hold)
         {
             await using var scope = TenantJobScope.Open(services, tenant.ToContext(), Actor);
             var outcome = await scope.ServiceProvider.GetRequiredService<TandemRedate>()
-                .RunAsync(parsed.Options, leaseLost.Token, ct);
+                .RunAsync(parsed.Options, window => output.WriteLine(
+                    $"Read pump dates {Day(window.From)} to {Day(window.To)}: {Count(window.Events)} events"),
+                    hold?.Lost ?? CancellationToken.None, ct);
             if (outcome.Report is { } report)
                 Write(report, parsed.Tenant, output);
             if (outcome.Problem is { } problem)
@@ -164,30 +107,31 @@ internal static class TandemRedateCommand
 
             return Succeeded;
         }
-        finally
-        {
-            await renewal.CancelAsync();
-            await renewing;
-            if (lease is not null)
-                await ledger.ReleaseAsync(lease, CancellationToken.None);
-        }
     }
 
     /// <summary>
-    /// The tenant's Tandem sync lease, waited for while a sync holds it. No lease and not busy when
-    /// the tenant has no Tandem sync row: then no sync runs to keep off.
+    /// The tenant's Tandem sync lease for <paramref name="holder"/>, waited for while a sync holds it.
+    /// No hold and not busy when the tenant has no Tandem sync row: then no sync runs to keep off.
     /// </summary>
-    private static async Task<(JobLease? Lease, bool Busy)> HoldSyncAsync(
-        IJobLedger ledger, Guid tenantId, TimeProvider time, TextWriter output, CancellationToken ct)
+    internal static async Task<(JobRowHold? Hold, bool Busy)> HoldSyncAsync(
+        IJobLedger ledger, Guid tenantId, string holder, TimeProvider time, TextWriter output, CancellationToken ct)
     {
         var job = ConnectorBackgroundService<TandemConnectorConfiguration>.AuditEndpoint;
         var giveUpAt = time.GetUtcNow() + LeaseWait;
         while (true)
         {
-            if (await ledger.TryHoldAsync(Actor, job, tenantId, time.GetUtcNow() + LeaseLength, ct) is { } lease)
-                return (lease, false);
-            if (await ledger.FindAsync(job, tenantId, ct) is null)
-                return (null, false);
+            var (hold, busy) = await JobRowHold.TryAsync(ledger, holder, job, tenantId, time, (trouble, error) => output.WriteLine(
+                trouble switch
+                {
+                    HoldTrouble.Retrying => $"The Tandem sync lease could not be renewed ({error!.Message}). Trying again in a minute.",
+                    HoldTrouble.Refused => "The Tandem sync lease was lost.",
+                    HoldTrouble.RanOut => $"The Tandem sync lease ran out before it could be renewed{(error is null ? "" : $" ({error.Message})")}.",
+                    HoldTrouble.CancellationFailed => $"A step of the Tandem sync stopped by the lost lease failed: {string.Join("; ", ((AggregateException)error!).InnerExceptions.Select(e => e.Message))}",
+                    HoldTrouble.ReleaseFailed => $"The Tandem sync lease could not be released ({error!.Message}). It frees itself when the lease ends.",
+                    _ => $"The Tandem sync lease could not be renewed: {error!.Message}",
+                }), ct);
+            if (!busy)
+                return (hold, false);
             if (time.GetUtcNow() >= giveUpAt)
                 return (null, true);
 
@@ -196,45 +140,10 @@ internal static class TandemRedateCommand
         }
     }
 
-    /// <summary>Renews <paramref name="lease"/> until <paramref name="ct"/>, cancelling <paramref name="lost"/> when a renewal fails.</summary>
-    internal static async Task RenewAsync(
-        IJobLedger ledger, JobLease lease, TimeProvider time, TextWriter output, CancellationTokenSource lost,
-        CancellationToken ct)
-    {
-        using var timer = new PeriodicTimer(LeaseRenewal, time);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(ct))
-                if (!await ledger.ExtendLeaseAsync(lease, time.GetUtcNow() + LeaseLength, ct))
-                {
-                    output.WriteLine("The Tandem sync lease was lost.");
-                    await lost.CancelAsync();
-                    return;
-                }
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-        }
-        catch (DbException ex)
-        {
-            await LoseAsync(ex.Message);
-        }
-        catch (TimeoutException ex)
-        {
-            await LoseAsync(ex.Message);
-        }
-
-        async Task LoseAsync(string reason)
-        {
-            output.WriteLine($"The Tandem sync lease could not be renewed: {reason}");
-            await lost.CancelAsync();
-        }
-    }
-
     internal static void Write(TandemRedateReport report, string tenant, TextWriter output)
     {
         var mode = report.Applied ? "APPLIED" : "DRY RUN, nothing written";
-        output.WriteLine($"Tandem re-date of tenant '{tenant}': {mode}");
+        output.WriteLine($"Tandem re-date of tenant '{tenant}': {mode}{(report.Rezone ? ", zone moves included" : "")}");
         output.WriteLine($"Pump: serial {report.PumpSerial ?? "unknown"}, assignment {report.AssignmentId}");
         output.WriteLine($"Zone: {report.Zone}");
         foreach (var (from, to) in report.PumpDates)
@@ -243,11 +152,31 @@ internal static class TandemRedateCommand
         output.WriteLine($"Clock changes: {report.ClockChanges.Count}");
         foreach (var change in report.ClockChanges)
             output.WriteLine(
-                $"  group {change.SequenceGroup} seq {change.SequenceNumber} {change.Name} shift {(change.Shift is { } shift ? Shift(shift) : "unreadable")}");
+                $"  group {change.SequenceGroup} seq {change.SequenceNumber} {change.Name} at pump {Instant(change.PumpTime)}: "
+                + $"{Set(change)}, shift {(change.Shift is { } shift ? Shift(shift) : "unreadable")}");
+        foreach (var change in report.Unlisted)
+            output.WriteLine(
+                $"Warning: the clock change at seq {change.SequenceNumber}, pump {Instant(change.PumpTime)}, is in the events "
+                + "but not in the pump's clock changes, so the clock is not read across it.");
+        foreach (var change in report.AfterNewest)
+            output.WriteLine(
+                $"Warning: the clock change at seq {change.SequenceNumber}, pump {Instant(change.PumpTime)}, comes after the "
+                + "newest event read, so the events before it are read as if it had not been made. An apply is refused.");
 
-        output.WriteLine($"Sequence runs: {report.Runs.Count}");
-        foreach (var run in report.Runs)
-            output.WriteLine($"  group {run.SequenceGroup} seq {run.First}..{run.Last}");
+        output.WriteLine($"Clock stretches: {report.Stretches.Count}");
+        foreach (var stretch in report.Stretches)
+            output.WriteLine(
+                $"  group {stretch.SequenceGroup} seq {stretch.First}..{stretch.Last}: {Count(stretch.Events)} events, "
+                + $"pump {Instant(stretch.PumpFrom)} to {Instant(stretch.PumpTo)}, "
+                + $"UTC {Instant(stretch.UtcFrom)} to {Instant(stretch.UtcTo)}, "
+                + (stretch switch
+                {
+                    { Ahead: { } first, AheadAtLast: { } last } when first != last =>
+                        $"pump clock ahead of the zone by {Ahead(first)} at its first event, {Ahead(last)} at its last "
+                        + "(the zone changed its offset within it)",
+                    { Ahead: { } ahead } => $"pump clock ahead of the zone by {Ahead(ahead)}",
+                    _ => "read in the zone",
+                }));
 
         output.WriteLine(
             $"Events read: {report.Readings.Values.Sum()} ("
@@ -258,7 +187,7 @@ internal static class TandemRedateCommand
 
         string[] header =
         [
-            "table", "mapped", "stored", "changed", "outside-runs", "restorable", "user-deleted", "unattributed",
+            "table", "mapped", "stored", "clock", "zone", "restorable", "zone-restorable", "user-deleted", "unattributed",
             "not-stored",
             "unmatched", "ahead-before", "ahead-after", "written", "skipped",
         ];
@@ -266,35 +195,57 @@ internal static class TandemRedateCommand
         foreach (var table in report.Tables)
             output.WriteLine(Row([
                 table.Table,
-                Count(table.Mapped), Count(table.Stored), Count(table.Changed), Count(table.OutsideRuns),
-                Count(table.Restorable), Count(table.UserDeleted), Count(table.Unattributed), Count(table.NotStored),
+                Count(table.Mapped), Count(table.Stored), Count(table.Clock.Count), Count(table.Zone.Count),
+                Count(table.Restorable), Count(table.RestorableZone), Count(table.UserDeleted), Count(table.Unattributed), Count(table.NotStored),
                 Optional(table.Unmatched), Optional(table.AheadBefore), Optional(table.AheadAfter),
                 Count(table.Written), Count(table.Skipped),
             ]));
 
         output.WriteLine();
         output.WriteLine("Changed rows (UTC, stored -> re-dated):");
-        foreach (var table in report.Tables.Where(table => table.First is not null))
-            output.WriteLine($"  {table.Table,-20} first {Move(table.First!)}; last {Move(table.Last!)}");
+        foreach (var table in report.Tables)
+            foreach (var (kind, moves) in new[] { ("clock", table.Clock), ("zone", table.Zone) })
+                if (moves is { First: { } first, Last: { } last })
+                    output.WriteLine($"  {table.Table,-20} {kind,-6} first {Move(first)}; last {Move(last)}");
 
         if (report.Applied)
             output.WriteLine($"Restored from a system deletion: {report.Restored} (left deleted, key held: {report.RestoreConflicts})");
+        if (report.ZoneSkipped > 0 || report.ZoneLeftDeleted > 0)
+            output.WriteLine(
+                $"Zone moves not written: {Count(report.ZoneSkipped)}; rows left deleted that --rezone restores: {Count(report.ZoneLeftDeleted)}.");
     }
 
     private static string Row(IReadOnlyList<string> cells) =>
-        $"{cells[0],-20}" + string.Concat(cells.Skip(1).Select(cell => $"{cell,13}"));
+        $"{cells[0],-20}" + string.Concat(cells.Skip(1).Select(cell => $"{cell,16}"));
 
-    private static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);
+    internal static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     private static string Optional(int? value) => value is { } count ? Count(count) : "-";
 
-    private static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    internal static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private static string Shift(TimeSpan shift) =>
         (shift < TimeSpan.Zero ? "" : "+") + shift.ToString("c", CultureInfo.InvariantCulture);
 
+    /// <summary>A clock offset as whole days and the rest, so a date set wrong reads as its days.</summary>
+    private static string Ahead(TimeSpan ahead)
+    {
+        var days = Math.Round(ahead.TotalDays);
+        var rest = ahead - TimeSpan.FromDays(days);
+        return days == 0 ? Shift(rest) : $"{days:+0;-0}d {Shift(rest)}";
+    }
+
+    private static string Set(TandemClockChange change) => (change.DatePrior, change.DateAfter, change.TimePrior, change.TimeAfter) switch
+    {
+        ({ } from, { } to, _, _) => $"date {Day(from)} -> {Day(to)}",
+        (_, _, { } from, { } to) => $"time {Time(from)} -> {Time(to)}",
+        _ => "set unreadable",
+    };
+
+    private static string Time(TimeOnly time) => time.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
+
     private static string Move(TandemRedateMove move) =>
         $"{Instant(move.Stored)} -> {Instant(move.Redated)}";
 
-    private static string Instant(DateTime at) => at.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+    internal static string Instant(DateTime at) => at.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 }

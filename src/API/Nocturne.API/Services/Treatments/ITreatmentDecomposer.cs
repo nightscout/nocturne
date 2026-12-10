@@ -35,6 +35,12 @@ internal interface ITreatmentDecomposer
         IReadOnlyList<Treatment> treatments, WriteOrigin origin, CancellationToken ct = default,
         TreatmentDecomposition? into = null);
 
+    /// <summary>
+    /// Gives each treatment that carries no <c>_id</c> the id it is stored under, or will be, as
+    /// decomposition keys it: its <c>syncIdentifier</c>, else a synthetic id. Settled once, the id is kept.
+    /// </summary>
+    Task SettleIdentitiesAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct = default);
+
     /// <inheritdoc cref="ITreatmentService.GetPumpSuspensionInputsAsync"/>
     Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
         DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default);

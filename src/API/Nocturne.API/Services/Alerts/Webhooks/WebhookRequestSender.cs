@@ -1,4 +1,6 @@
 using System.Text;
+using Microsoft.Extensions.Options;
+using Nocturne.API.Configuration;
 using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.API.Services.Alerts.Webhooks;
@@ -12,15 +14,17 @@ namespace Nocturne.API.Services.Alerts.Webhooks;
 /// answer, a transport failure, or when its attempt (the destination check and the POST together)
 /// outlasts <see cref="AlertDeliveryClient.Timeout"/>; failed URLs are collected and returned so that
 /// partial success is possible. The caller's own cancellation is not a failure and propagates.
-/// A URL that is not a publicly routable http(s) destination is reported as failed without
-/// being requested; see <see cref="OutboundDestination"/>.
+/// The destination policy is applied before the POST and at connection time by the named client.
 /// </remarks>
 public class WebhookRequestSender(
     IHttpClientFactory httpClientFactory,
     ILogger<WebhookRequestSender> logger,
     TimeProvider timeProvider,
+    IOptions<WebhookDeliveryOptions> deliveryOptions,
     OutboundDestination.AddressResolver? resolver = null)
 {
+    private readonly OutboundAddressPolicy _addressPolicy = deliveryOptions.Value.AddressPolicy;
+
     /// <summary>
     /// Name of the HTTP client used for webhook delivery. Configured not to follow
     /// redirects, so <see cref="OutboundDestination"/>'s verdict on the URL cannot be
@@ -74,10 +78,13 @@ public class WebhookRequestSender(
 
         try
         {
-            if (!await OutboundDestination.IsPubliclyRoutableAsync(url, attempt.Token, resolver))
+            if (!await OutboundDestination.IsAllowedAsync(url, _addressPolicy, attempt.Token, resolver))
             {
                 logger.LogWarning(
-                    "Refusing to send webhook to {Url}: not a publicly routable http(s) destination", url);
+                    "Refusing to send webhook to {Url}: destination is not allowed under the {Policy} policy",
+                    url,
+                    _addressPolicy
+                );
                 return false;
             }
 

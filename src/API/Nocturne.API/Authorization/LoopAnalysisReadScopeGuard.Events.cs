@@ -148,7 +148,9 @@ internal static partial class LoopAnalysisReadScopeGuard
 
     /// <summary>
     /// Without glucose there is no event at all, since each counts only with a start glucose; so the
-    /// cohorts and the list go with it, counts included.
+    /// cohorts and the list go with it, counts included, and the CGM coverage, which says where
+    /// readings existed. The meal announcement profile counts carb entries and manual boluses as
+    /// well as rises in glucose, so it goes with either.
     /// </summary>
     private static void Narrow(EventResponseRange range, HashSet<LoopAnalysisSeries> withheld)
     {
@@ -158,10 +160,15 @@ internal static partial class LoopAnalysisReadScopeGuard
         {
             range.Cohorts = [];
             range.Events = [];
+            range.MealAnnouncement = null;
+            range.CgmActivePercent = null;
             return;
         }
         if (Hidden(LoopAnalysisSeries.EventList))
+        {
             range.Events = [];
+            range.MealAnnouncement = null;
+        }
         foreach (var e in range.Events)
             ClearMetrics(e.Metrics, Hidden);
 
@@ -180,9 +187,9 @@ internal static partial class LoopAnalysisReadScopeGuard
             }
             if (Hidden(LoopAnalysisSeries.EventNetInsulin))
             {
-                cohort.GramsPerUnitNotIsolated = 0;
-                cohort.GramsPerUnitNoNetInsulin = 0;
-                cohort.GramsPerUnitUncovered = 0;
+                cohort.GramsPerUnitNotIsolated = null;
+                cohort.GramsPerUnitNoNetInsulin = null;
+                cohort.GramsPerUnitUncovered = null;
             }
             ClearMetrics(cohort.Metrics, Hidden);
         }

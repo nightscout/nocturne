@@ -12,6 +12,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Connectors.NocturneRemote.Services;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
@@ -72,7 +73,7 @@ public class NocturneRemoteHeartRateSleepTests
         var fixture = new Fixture(remote);
         await fixture.Publisher.PublishHeartRatesAsync(
             [new HeartRate { Id = RemoteFake.HeartRateId(1), Timestamp = HoursAfterOrigin(-1), Bpm = 70 }],
-            "nocturne-remote-connector");
+            "nocturne-remote-connector", WriteOrigin.Live);
 
         await fixture.SyncAsync(SyncDataType.HeartRate);
 

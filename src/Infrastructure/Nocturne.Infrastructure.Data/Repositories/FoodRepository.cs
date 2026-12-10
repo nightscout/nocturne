@@ -37,13 +37,8 @@ public class FoodRepository : IFoodRepository
         _changes = changes;
     }
 
-    /// <summary>Publishes a committed food write that names no food.</summary>
-    /// <remarks>Uncancellable: the write has committed, so what it made stale must still be cleared.</remarks>
-    private Task ReportWrittenAsync() =>
-        _changes?.PublishAsync(RecordsChanged.Written([typeof(Food)]), CancellationToken.None) ?? Task.CompletedTask;
-
     /// <summary>Publishes the foods a committed write created, updated or deleted.</summary>
-    /// <remarks>Uncancellable, as <see cref="ReportWrittenAsync"/>.</remarks>
+    /// <remarks>Uncancellable, as <see cref="RecordChangePublisherExtensions.PublishWrittenAsync"/>.</remarks>
     private Task PublishAsync(
         WriteOrigin origin,
         IReadOnlyList<Food>? created = null,
@@ -326,7 +321,11 @@ public class FoodRepository : IFoodRepository
 
         await db.SaveChangesAsync(cancellationToken);
 
+        // The write-back sink tells a connector's own foods by the source. A row keeps the source it was
+        // stored under; the food answered and announced for a re-pull carries the pull's.
         var written = resultEntities.Select(FoodMapper.ToDomainModel).ToList();
+        foreach (var (food, row) in given.Zip(written))
+            row.DataSource = food.DataSource ?? row.DataSource;
         await PublishAsync(
             origin,
             created: [.. written.Where((_, i) => !replaced.Contains(resultEntities[i]) && !blocked.Contains(resultEntities[i]))],
@@ -405,7 +404,7 @@ public class FoodRepository : IFoodRepository
         db.Foods.AddRange(entities);
 
         await db.SaveChangesAsync(cancellationToken);
-        await ReportWrittenAsync();
+        await _changes.PublishWrittenAsync([typeof(Food)]);
 
         return [.. entities.Select(ToHistoryFood)];
     }

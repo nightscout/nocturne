@@ -1,0 +1,10 @@
+{
+  "name": "@nocturne/locales",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The locales the app and the portal are translated into",
+  "exports": {
+    ".": "./supportedLocales.json"
+  }
+}

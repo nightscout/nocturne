@@ -1,8 +1,9 @@
 namespace Nocturne.Infrastructure.Data.Tests;
 
 /// <summary>
-/// A permanent delete in each of the five Nightscout v3 collections leaves a re-creation block, so a
-/// re-upload of an erased document is held back as a user-deleted one is (owner decision on #1827).
+/// A permanent delete in each of the five Nightscout v3 collections of records leaves a re-creation
+/// block, so a re-upload of an erased document is held back as a user-deleted one is (owner decision on
+/// #1827). An erased setting leaves none (<see cref="V3CollectionTables.Collections"/>).
 /// </summary>
 [Trait("Category", "Unit")]
 public class V3CollectionTablesTests
@@ -19,4 +20,8 @@ public class V3CollectionTablesTests
     [InlineData(V3Collection.Profile)]
     public void AnErasure_LeavesABlock(V3Collection collection) =>
         V3CollectionTables.Collections[collection].ErasureLeavesBlock.Should().BeTrue();
+
+    [Fact]
+    public void ASettingsErasure_LeavesNoBlock() =>
+        V3CollectionTables.Collections[V3Collection.Settings].ErasureLeavesBlock.Should().BeFalse();
 }

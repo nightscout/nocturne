@@ -251,7 +251,7 @@ public class RollingFiguresDatasetTests
         harness.Temps.Invocations.Should().ContainSingle();
         harness.Injections.Invocations.Should().ContainSingle();
         harness.ScheduleReads.Should().Be(2, "the profile and its target range schedule, once");
-        log.Datasets.Should().BeEquivalentTo("glucose", "treatments", "profiles");
+        log.Datasets.Should().BeEquivalentTo(new[] { "glucose", "treatments", "profiles", "target_group" }, "a run measures time in range at the person's target group, which it reads and records");
         var once = new ReportReadLog();
         var span = Request(services, new RollingFiguresParameters(), spanFrom, Now, log: once) with { Parameters = new GlucoseStatisticsParameters() };
         await new ReportRunCache().GlucoseAsync(span, CancellationToken.None);
@@ -497,7 +497,7 @@ public class RollingFiguresDatasetTests
             var end = DateTimeOffset.FromUnixTimeMilliseconds((long)row[RollingFiguresDataset.TimeField]!);
             row["timeInRangePercent"].Should().Be((await StatisticsAsync(services, end, 14, Scope.GlucoseRead))["timeInRangePercent"]);
         }
-        readLog.Datasets.Should().Equal("glucose");
+        readLog.Datasets.Should().BeEquivalentTo(new[] { "glucose", "target_group" }, "a run measures time in range at the person's target group, which it reads and records");
     }
 
     [Fact]
@@ -518,7 +518,7 @@ public class RollingFiguresDatasetTests
         result.Panels[0].Tracks.Single().Layers.Single().Rows.Should().NotBeEmpty();
         result.Panels[1].Rows.Should().NotBeEmpty();
         harness.VerifyNoInsulinRead();
-        readLog.Datasets.Should().Equal("glucose");
+        readLog.Datasets.Should().BeEquivalentTo(new[] { "glucose", "target_group" }, "a run measures time in range at the person's target group, which it reads and records");
         harness.GlucoseReads.Should().Be(2, "the chart and the table share one span read: 98 days, in two spans of at most 90");
     }
 
@@ -608,8 +608,8 @@ public class RollingFiguresDatasetTests
         { "\"windowDays\": 1.5", "windowDays", "Send a whole number." },
         { "\"every\": \"year\"", "every", "Send one of: day, week, month." },
         { "\"every\": 7", "every", "Send one of: day, week, month." },
-        { "\"source\": \"glucose_series\"", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep, meter_glucose, alert_instances, compression_lows, heart_rate." },
-        { "\"source\": 99", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep, meter_glucose, alert_instances, compression_lows, heart_rate." },
+        { "\"source\": \"glucose_series\"", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep, meter_glucose, alert_instances, compression_lows, heart_rate, meal_habits." },
+        { "\"source\": 99", "source", "Send one of: glucose_statistics, aid_use, system_events, steps, sleep, meter_glucose, alert_instances, compression_lows, heart_rate, meal_habits." },
         { "\"steps\": 5", "steps", "Not a known key. Keys here: name, source, windowDays, every." },
     };
 
@@ -639,7 +639,7 @@ public class RollingFiguresDatasetTests
         entry.PanelKinds.Select(k => k.Name).Should().Equal("table");
         var properties = entry.Parameters.GetProperty("properties");
         properties.GetProperty("source").GetProperty("enum").EnumerateArray().Select(e => e.GetString()).Should().Equal(
-            "glucose_statistics", "aid_use", "system_events", "steps", "sleep", "meter_glucose", "alert_instances", "compression_lows", "heart_rate");
+            "glucose_statistics", "aid_use", "system_events", "steps", "sleep", "meter_glucose", "alert_instances", "compression_lows", "heart_rate", "meal_habits");
         properties.GetProperty("windowDays").GetProperty("minimum").GetDouble().Should().Be(1);
         properties.GetProperty("windowDays").GetProperty("maximum").GetDouble().Should().Be(90);
         properties.GetProperty("windowDays").GetProperty("default").GetInt32().Should().Be(14);
@@ -649,7 +649,7 @@ public class RollingFiguresDatasetTests
         string[] sources =
         [
             GlucoseStatisticsParameters.Name, AidUseParameters.Name, SystemEventsParameters.Name, StepsParameters.Name, SleepParameters.Name,
-            MeterGlucoseParameters.Name, AlertInstancesParameters.Name, CompressionLowsParameters.Name, HeartRateParameters.Name,
+            MeterGlucoseParameters.Name, AlertInstancesParameters.Name, CompressionLowsParameters.Name, HeartRateParameters.Name, MealHabitsParameters.Name,
         ];
         var facts = sources.SelectMany(source => catalogue.FlagFacts.Where(f => f.Dataset == source && f.Kind == "period").Select(f => f.Field.Name));
         entry.Fields.Select(f => f.Name).Should().Equal([RollingFiguresDataset.TimeField, .. facts, GlucoseStatisticsDataset.BasalEstimatedField.Name]);

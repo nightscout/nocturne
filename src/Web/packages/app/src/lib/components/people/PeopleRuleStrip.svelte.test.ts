@@ -107,7 +107,7 @@ describe("PeopleRuleStrip", () => {
     await expect.element(page.getByTestId("people-rule-strip")).toBeInTheDocument();
     expect(state.teamReads).toEqual([ward.id]);
     expect(chipTexts()).toEqual([
-      "Below 70 > 4% · 14 days",
+      "Below range > 4% · 14 days",
       "Mean glucose > 180 mg/dL · 14 days",
       "Hours since the last reading > 2 h Yours",
     ]);
@@ -263,7 +263,7 @@ describe("PeopleRuleStrip", () => {
     show([ward, clinic]);
 
     await expect.element(page.getByTestId("people-rule-strip")).toBeInTheDocument();
-    expect(chipTexts()).toEqual(["Below 70 > 4% · 14 days"]);
+    expect(chipTexts()).toEqual(["Below range > 4% · 14 days"]);
     expect(descriptionOf(chips().first().element())).toEqual([
       "Time below consensus range in the last 14 days is above 4%",
       "Teams: Ward 4 and Clinic",
@@ -278,9 +278,16 @@ describe("PeopleRuleStrip", () => {
     state.personal = [summary({ field: "mean", value: 200 })];
     show([ward, clinic]);
 
-    await expect.element(page.getByTestId("people-rule-group-failed")).toHaveTextContent("The rules of Clinic did not load.");
-    expect(chipTexts()).toEqual(["Below 70 > 4% · 14 days", "Mean glucose > 200 mg/dL · 14 days Yours"]);
-    expect(page.getByText("The flag rules did not load.").elements()).toHaveLength(0);
+    await expect
+      .element(page.getByTestId("people-rule-group-failed"))
+      .toHaveTextContent("The rules of Clinic did not load.");
+    expect(chipTexts()).toEqual([
+      "Below range > 4% · 14 days",
+      "Mean glucose > 200 mg/dL · 14 days Yours",
+    ]);
+    expect(
+      page.getByText("The flag rules did not load.").elements()
+    ).toHaveLength(0);
   });
 
   it("names the team whose rules did not load when no other rule applies", async () => {

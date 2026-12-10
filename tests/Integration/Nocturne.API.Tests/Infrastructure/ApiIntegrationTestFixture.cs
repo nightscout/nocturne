@@ -431,6 +431,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "settings",
         "ui_settings",
         "myfitnesspal_matching_settings",
+        "exercise_adjustment_settings",
         "sample_data_timelines",
         "foods",
         // The v4 records the legacy entries, treatments and profile endpoints decompose into.
@@ -523,6 +524,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
                     sp.GetRequiredService<ILogger<JwtService>>(),
                     JwtClock)));
                 ContextOpenLog.Register(services);
+                BroadcastLog.Register(services);
                 RemoveJobScheduler(services);
                 RemoveSampleDataLiveFeed(services);
                 AlertEvaluations.Install(services);

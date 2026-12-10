@@ -78,7 +78,7 @@ public class ConnectorHistoryReachTests
         await context.SaveChangesAsync();
         var repository = new ConnectorConfigurationRepository(context.AsFactory());
         if (stored is not null)
-            await repository.SaveConfigurationAsync("glooko", stored, null, CancellationToken.None);
+            await repository.SaveConfigurationAsync("glooko", stored, null, null, CancellationToken.None);
         var instance = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {

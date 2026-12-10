@@ -5,6 +5,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
@@ -65,7 +66,7 @@ public class TrackerLegacyFallbackIntegrationTests(ApiIntegrationTestFixture fix
     private async Task SweepAsync()
     {
         var tenant = new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false);
-        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{AlertSweepJob.JobName}");
+        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(AlertSweepJob.JobName));
         await Fixture.Services.GetServices<IScheduledJob>().OfType<AlertSweepJob>().Single()
             .RunAsync(new JobRun(tenant, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), CancellationToken.None);
     }

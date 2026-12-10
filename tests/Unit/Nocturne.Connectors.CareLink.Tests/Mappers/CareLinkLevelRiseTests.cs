@@ -47,7 +47,9 @@ public class CareLinkLevelRiseTests
 
         change.Should().NotBeNull();
         change!.EventType.Should().Be(DeviceEventType.ReservoirChange);
+        change.IsInferred.Should().BeTrue();
         change.Mills.Should().Be(Start);
+        change.LatestPossibleMills.Should().Be(Start + 5 * Minute);
         change.Device.Should().Be("CareLink BLE");
         change.Notes.Should().BeNull();
         change.SyncIdentifier.Should().Be(change.LegacyId);
@@ -70,7 +72,9 @@ public class CareLinkLevelRiseTests
 
         change.Should().NotBeNull();
         change!.EventType.Should().Be(DeviceEventType.PumpBatteryChange);
+        change.IsInferred.Should().BeTrue();
         change.Mills.Should().Be(Start);
+        change.LatestPossibleMills.Should().Be(Start + 4 * Minute);
         change.Device.Should().Be("CareLink BLE");
         change.Notes.Should().BeNull();
         change.SyncIdentifier.Should().Be(change.LegacyId);

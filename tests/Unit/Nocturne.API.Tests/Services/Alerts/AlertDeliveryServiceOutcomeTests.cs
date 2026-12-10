@@ -379,6 +379,7 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     [InlineData(AlertPayloadKind.HeldClosed, "No channel of the rule carries a notice that it has waited for usable data")]
     [InlineData(AlertPayloadKind.PartlyUnevaluable, "No channel of the rule carries a notice that its auto-resolve or smart-snooze conditions cannot be evaluated")]
     [InlineData(AlertPayloadKind.RepeatUnevaluable, "No channel of the rule carries a notice that its repeat settings cannot be evaluated")]
+    [InlineData(AlertPayloadKind.NoLevelZeroChannel, "No channel of the rule carries a notice that no level 0 channel sends")]
     public async Task A_notice_with_only_device_action_channels_names_its_own_kind(AlertPayloadKind kind, string error)
     {
         var instanceId = await SeedInstanceAsync();
@@ -522,6 +523,37 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         row.LastError.Should().Be("the window is closed");
         row.PlatformMessageId.Should().Be("wamid.1");
         row.RetryCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_late_delivered_report_replaces_an_earlier_failure_and_stores_the_message_ids()
+    {
+        var deliveryId = await SeedWhatsAppDeliveryAsync("failed", null);
+
+        await CreateService().MarkDeliveredAsync(deliveryId, "wamid.9", "thread-9", CancellationToken.None);
+
+        await using var read = await _factory.CreateDbContextAsync();
+        var row = await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId);
+        (row.Status, row.PlatformMessageId, row.PlatformThreadId, row.LastError)
+            .Should().Be(("delivered", "wamid.9", "thread-9", null));
+        row.DeliveredAt.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("delivered", "delivered")]
+    [InlineData("failed", "failed")]
+    [InlineData("pending", "failed")]
+    public async Task A_failure_report_changes_only_a_pending_delivery(string before, string after)
+    {
+        var deliveryId = await SeedWhatsAppDeliveryAsync(before, null);
+
+        await CreateService().MarkFailedAsync(deliveryId, "the web app stopped", CancellationToken.None);
+
+        await using var read = await _factory.CreateDbContextAsync();
+        var row = await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId);
+        row.Status.Should().Be(after);
+        row.LastError.Should().Be(before == "pending" ? "the web app stopped" : before == "failed" ? "a failure" : null);
+        row.RetryCount.Should().Be(before == "pending" ? 1 : 0);
     }
 
     private async Task<Guid> SeedWhatsAppDeliveryAsync(string status, string? platformMessageId)

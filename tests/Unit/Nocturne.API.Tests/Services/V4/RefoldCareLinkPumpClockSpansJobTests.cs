@@ -7,7 +7,6 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 
 namespace Nocturne.API.Tests.Services.V4;
 
@@ -82,7 +81,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
         Pending(true);
 
         (await RunAsync(cursor: null)).Should().Be(
-            JobOutcome.Resume(null, new DateTimeOffset(Now) + RefoldCareLinkPumpClockSpansJob.CutShortRecheck));
+            JobOutcome.Resume(null, new DateTimeOffset(Now) + PumpModeSpanRefold.PendingRecheck));
 
         _calls.Should().BeEmpty();
         _logger.Verify(

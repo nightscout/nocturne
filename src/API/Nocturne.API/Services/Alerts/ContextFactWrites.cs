@@ -1,5 +1,7 @@
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Alerts;
@@ -38,16 +40,18 @@ internal static class ContextFactWrites
     public const string GlucoseSeries = "glucose_series";
 
     /// <param name="EveryWriteAnnounces">
-    /// Every write that moves the fact reaches the record-changed event. False where a store writes it
-    /// without announcing (state spans, trackers, sleep sessions, alert instances, Do Not Disturb).
-    /// Deduplication announces the types whose shown copy it re-picks, so a merge that moves a site
-    /// change, a sensor start or a reading counts as a write.
+    /// Every write that moves the fact reaches the record-changed event and evaluates the rules that
+    /// read it. Deduplication announces the types whose shown copy it re-picks, so a merge that moves a
+    /// site change, a sensor start or a reading counts as a write.
     /// </param>
     /// <param name="MovesWithClock">
     /// The fact changes with no write: insulin and carbs on board decay, a temp basal or a scheduled
     /// basal depletes the reservoir estimate, a forecast ages, and the tenant's calendar and the
     /// target-range schedule entry follow the local clock (a <c>glucose_bucket</c> reads
     /// <see cref="TimeZone"/> for that reason, and <see cref="TargetRange"/> is that entry).
+    /// <see cref="StateSpans"/>, <see cref="Trackers"/>, <see cref="Sleep"/> and <see cref="DoNotDisturb"/>
+    /// are read as active at the evaluation's instant: a span, a run, a session or a window ends, and one
+    /// recorded ahead starts, at an instant the context does not carry.
     /// </param>
     /// <remarks>
     /// <see cref="SensorState"/> is moved by a reading (one with no value is its own state) and by a
@@ -75,12 +79,14 @@ internal static class ContextFactWrites
         [Aps] = new(EveryWriteAnnounces: true, MovesWithClock: false),
         [Uploader] = new(EveryWriteAnnounces: true, MovesWithClock: false),
         [Transmitter] = new(EveryWriteAnnounces: true, MovesWithClock: false),
-        [StateSpans] = new(EveryWriteAnnounces: false, MovesWithClock: false),
+        [StateSpans] = new(EveryWriteAnnounces: true, MovesWithClock: true),
         [DeviceAges] = new(EveryWriteAnnounces: true, MovesWithClock: false),
-        [Trackers] = new(EveryWriteAnnounces: false, MovesWithClock: false),
-        [Sleep] = new(EveryWriteAnnounces: false, MovesWithClock: false),
+        [Trackers] = new(EveryWriteAnnounces: true, MovesWithClock: true),
+        [Sleep] = new(EveryWriteAnnounces: true, MovesWithClock: true),
+        // The engine's notice, owed-close and test-fire excursions publish nothing, and the ones an
+        // evaluation opens or closes evaluate nothing (AlertFactsChangedSubscriber).
         [ActiveAlerts] = new(EveryWriteAnnounces: false, MovesWithClock: false),
-        [DoNotDisturb] = new(EveryWriteAnnounces: false, MovesWithClock: true),
+        [DoNotDisturb] = new(EveryWriteAnnounces: true, MovesWithClock: true),
         [TimeZone] = new(EveryWriteAnnounces: true, MovesWithClock: true),
         [SensorState] = new(EveryWriteAnnounces: true, MovesWithClock: false),
         [ApsDetermination] = new(EveryWriteAnnounces: true, MovesWithClock: false),
@@ -93,6 +99,13 @@ internal static class ContextFactWrites
     /// moves insulin on board, the reservoir estimate and the forecast. A type that moves none is
     /// listed empty, so every record type is a decision.
     /// </summary>
+    /// <remarks>
+    /// The stores of the other facts' rows have no V4 record and announce a model type in its place:
+    /// the <see cref="TrackerDefinition"/> and <see cref="TrackerInstance"/> the trackers read, a
+    /// <see cref="SleepSession"/>, an <see cref="AlertExcursion"/>, and a Do Not Disturb window
+    /// (<see cref="DndWindowRecord"/>) or the schedule in the tenant's alert settings
+    /// (<see cref="TenantAlertSettingsSnapshot"/>).
+    /// </remarks>
     public static readonly IReadOnlyDictionary<Type, string[]> MovedBy = new Dictionary<Type, string[]>
     {
         [typeof(SensorGlucose)] = [Glucose, SensorState, GlucoseSeries],
@@ -116,6 +129,13 @@ internal static class ContextFactWrites
         [typeof(CarbRatioSchedule)] = [Carbs, Predictions],
         [typeof(SensitivitySchedule)] = [Insulin, Carbs, Predictions],
         [typeof(TargetRangeSchedule)] = [Glucose, Predictions, TargetRange],
+        [typeof(StateSpan)] = [StateSpans],
+        [typeof(TrackerDefinition)] = [Trackers],
+        [typeof(TrackerInstance)] = [Trackers],
+        [typeof(SleepSession)] = [Sleep],
+        [typeof(AlertExcursion)] = [ActiveAlerts],
+        [typeof(DndWindowRecord)] = [DoNotDisturb],
+        [typeof(TenantAlertSettingsSnapshot)] = [DoNotDisturb],
     };
 
     /// <summary>

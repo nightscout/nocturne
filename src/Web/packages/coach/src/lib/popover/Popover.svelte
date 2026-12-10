@@ -98,7 +98,11 @@
   $effect(() => {
     if (!overlayVisible) return;
     sentinel.push();
-    return () => sentinel.release();
+    ctx.setTipShown(true);
+    return () => {
+      sentinel.release();
+      ctx.setTipShown(false);
+    };
   });
 
   function updateSpotlightRect(element: Element) {

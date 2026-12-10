@@ -17,7 +17,7 @@
     versions: ProfileVersion[];
     changes: ProfileChange[];
     glucose: GlucoseTracePoint[] | null;
-    glucoseYMax: number;
+    glucoseYMax: number | null;
     /** The stage's window, or null when the stage does not draw one. */
     window: [number, number] | null;
     selectedChange: number | null;
@@ -137,7 +137,7 @@
       {/each}
     </div>
 
-    {#if trace.length > 1}
+    {#if trace.length > 1 && glucoseYMax !== null}
       <div class="h-12">
         <Chart
           data={[]}

@@ -14,6 +14,7 @@ using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -28,6 +29,7 @@ using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
 
 namespace Nocturne.API.Tests.Services.Jobs;
@@ -96,7 +98,7 @@ public sealed class RestartSensitiveJobsPostgresTests(RestartSensitiveJobsPostgr
 
         first.Outcomes.Should().ContainSingle().Which.Cursor.Should().Be(new JobCursor(At: watermark));
         (await EvidenceAsync(tenant, a)).Should().NotBe("Uncorroborated", "the first run reads the week");
-        firstCaches.VerifyCleared(Times.Once());
+        firstCaches.VerifyCleared(cleared: true);
         await ExecuteAsync(tenant, $"UPDATE temp_basals SET origin_evidence = 'Uncorroborated' WHERE id = '{a}';");
 
         clock.Advance(TimeSpan.FromMinutes(2));
@@ -112,7 +114,7 @@ public sealed class RestartSensitiveJobsPostgresTests(RestartSensitiveJobsPostgr
         restartedRuns.Cursors.Should().Equal(new JobCursor(At: watermark));
         (await EvidenceAsync(tenant, a)).Should().Be("Uncorroborated", "a run with a watermark reads only the snapshots written since");
         restartedRuns.Outcomes.Should().ContainSingle().Which.Cursor.Should().Be(new JobCursor(At: watermark));
-        restartedCaches.VerifyCleared(Times.Never(), "a run that judged nothing leaves the caches");
+        restartedCaches.VerifyCleared(cleared: false, "a run that judged nothing announces nothing and leaves the caches");
     }
 
     /// <summary>
@@ -184,30 +186,30 @@ public sealed class RestartSensitiveJobsPostgresTests(RestartSensitiveJobsPostgr
         _providers.Add(provider);
 
         var context = new TenantContext(tenant, tenant.ToString("N"), "T", true, IsDemo: false);
-        await using var scope = TenantJobScope.Open(provider, context, $"job:{TempBasalOriginCorroborationJob.JobName}");
+        await using var scope = TenantJobScope.Open(provider, context, JobScheduler.AuditEndpointOf(TempBasalOriginCorroborationJob.JobName));
         return await new TempBasalOriginCorroborationJob(NullLogger<TempBasalOriginCorroborationJob>.Instance)
             .RunAsync(new JobRun(context, cursor, 0, scope.ServiceProvider, startedAt), CancellationToken.None);
     }
 
-    /// <summary>The caches a temp-basal run clears after it judges something.</summary>
+    /// <summary>What a temp-basal run announces and the cache it clears after it judges something.</summary>
     private sealed class CacheMocks
     {
-        private readonly Mock<ILegacyReadCacheInvalidation> _legacy = new();
+        private readonly RecordingRecordChanges _changes = new();
         private readonly Mock<ITenantCache> _tenant = new();
 
         public void Register(IServiceCollection services)
         {
-            services.AddScoped(_ => _legacy.Object);
+            services.AddScoped<IRecordChangePublisher>(_ => _changes);
             services.AddScoped(_ => _tenant.Object);
         }
 
-        public void VerifyCleared(Times times, string because = "")
+        public void VerifyCleared(bool cleared, string because = "")
         {
-            _legacy.Verify(
-                l => l.WrittenAsync(It.Is<IReadOnlyCollection<Type>>(models => models.SequenceEqual(new[] { typeof(TempBasal) }))),
-                times,
+            _changes.Changes.Select(c => c.RecordType).Should().Equal(cleared ? [typeof(TempBasal)] : [], because);
+            _tenant.Verify(
+                c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()),
+                cleared ? Times.Once() : Times.Never(),
                 because);
-            _tenant.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), times, because);
         }
     }
 

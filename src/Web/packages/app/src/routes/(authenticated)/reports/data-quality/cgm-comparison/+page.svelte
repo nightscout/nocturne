@@ -15,6 +15,7 @@
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import PairedGlucoseScatter from "#lib/components/reports/cgm-comparison/PairedGlucoseScatter.svelte";
   import { bg, bgDelta, bgLabel } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
 
   const params = requireDateParamsContext(14);
@@ -215,8 +216,8 @@
               </p>
             {/if}
             <p class="mt-4 text-xs text-muted-foreground">
-              {comparison.deviceAName}: {comparison.readingCountA} readings, {comparison.unpairedCountA}
-              unpaired. {comparison.deviceBName}: {comparison.readingCountB} readings,
+              {comparison.deviceAName}: {plural(comparison.readingCountA ?? 0, ["# reading", "# readings"])}, {comparison.unpairedCountA}
+              unpaired. {comparison.deviceBName}: {plural(comparison.readingCountB ?? 0, ["# reading", "# readings"])},
               {comparison.unpairedCountB} unpaired.
             </p>
           </CardContent>

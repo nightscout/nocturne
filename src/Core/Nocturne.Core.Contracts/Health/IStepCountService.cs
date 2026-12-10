@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Health;
@@ -52,11 +53,13 @@ public interface IStepCountService
     Task<StepCount?> GetStepCountByIdAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Create new step count records with WebSocket broadcasting
+    /// Create new step count records with WebSocket broadcasting.
+    /// A <see cref="WriteOrigin.Backfill"/> create is not broadcast.
     /// </summary>
     /// <returns>Created records with assigned IDs</returns>
     Task<IEnumerable<StepCount>> CreateStepCountsAsync(
         IEnumerable<StepCount> stepCounts,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
     );
 

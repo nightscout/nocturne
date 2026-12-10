@@ -155,6 +155,42 @@ internal static class PumpModeSpanClock
         return NoEarlierThanStart(open, transition.ArrivedAt!.Value);
     }
 
+    /// <summary>
+    /// The end a transition out of <paramref name="span"/>'s mode, dated inside it, gives the span a later
+    /// transition ended: <see cref="EndAt"/>, which is before the span's end, since it is no later than the
+    /// transition's time, or none.
+    /// </summary>
+    public static DateTime? CutEnd(StateSpan span, Transition transition, Transition? opener = null) =>
+        span.StartTimestamp < transition.At && span.EndTimestamp > transition.At
+            ? EndAt(span, transition, opener)
+            : null;
+
+    /// <summary>Whether <paramref name="span"/> is a suspension that has ended.</summary>
+    public static bool EndedSuspension(StateSpan span) =>
+        span.EndTimestamp is not null && PumpModeLines.IsSuspension(span.State);
+
+    /// <summary>
+    /// Whether the span a transition opens at <paramref name="opensAt"/> would start inside <paramref name="span"/>,
+    /// or at its start, when a transition its source dated after this one opened that span, or when the span is
+    /// an ended suspension, whichever opened it: an older transition opens nothing inside a newer span of its
+    /// line, open or ended, and no suspend opens a suspension over one that already ended. One that opens before
+    /// the span starts is not inside it. Nor is a suspend dated within <see cref="DuplicateMatchingWindow.Width"/>
+    /// of an ended suspension's start: it is another uploader's copy of the suspend that opened it, which opens
+    /// its own span for the linker to link, so the suspension stays reported while either source keeps it.
+    /// </summary>
+    public static bool Inside(StateSpan span, DateTime opensAt, Transition transition, Transition? opener) =>
+        (SentBefore(transition, opener)
+            || (EndedSuspension(span) && opensAt - span.StartTimestamp > DuplicateMatchingWindow.Width))
+        && span.StartTimestamp <= opensAt
+        && (span.EndTimestamp is null || span.EndTimestamp > opensAt);
+
+    /// <summary>
+    /// Whether the source dated <paramref name="transition"/> and <paramref name="opener"/> alike, as it dates the
+    /// paired snapshots of one transition.
+    /// </summary>
+    public static bool SentTogether(Transition transition, Transition? opener) =>
+        transition.SentAt is { } sent && opener?.SentAt == sent;
+
     /// <summary>The latest start and the latest end among the spans a transition already ended.</summary>
     public readonly record struct AlreadyEnded(DateTime Start, DateTime End);
 
@@ -192,7 +228,7 @@ internal static class PumpModeSpanClock
     /// When a transition took effect, apart from the pump's time: when its source dated it, and no later than
     /// its arrival; its arrival when its source's time gives no order; none when the store has not stamped it.
     /// </summary>
-    private static DateTime? TookEffect(Transition transition) =>
+    public static DateTime? TookEffect(Transition transition) =>
         Stamped(transition.ArrivedAt) is { } arrived
             ? TimeBounds.Earlier(arrived, Sent(transition))
             : null;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { appChartContext } from "#lib/components/dashboard/glucose-chart/app-chart-context.svelte.js";
   /**
    * Tiny glucose curve for embedding in calendar day cells. Uses the shared
@@ -9,7 +10,7 @@
    * Pure visual — no button, no click handling — so callers can wrap it in
    * whatever interactive element they need without nested-button HTML.
    */
-  import { Axis, Chart, Svg } from "layerchart";
+  import { Axis, Chart, Rect, Svg } from "layerchart";
   import { scaleTime } from "d3-scale";
   import {
     partialView,
@@ -27,17 +28,35 @@
     entries: Array<{ mills: number; mgdl: number }>;
     /** The calendar day in Unix milliseconds: its start and its exclusive end, the next local midnight */
     day?: { startMills: number; endMills: number };
-    /** Overrides the realtime store's tenant thresholds; the shared fallbacks apply when neither is present. */
+    /**
+     * Overrides the realtime store's tenant thresholds; the glucose cut-points
+     * fall back to the shared set when neither is present. A ceiling it lacks
+     * is the tenant's, and no curve is drawn until there is one.
+     */
     thresholds?: ChartThresholdsDto | null;
     /** Adds the glucose axis, the time axis and the threshold lines, for a trace read on its own rather than as a thumbnail. */
     detailed?: boolean;
+    /** Shades the range from the low to the high threshold behind the trace. */
+    rangeBand?: boolean;
   }
 
-  let { entries, day, thresholds: supplied, detailed = false }: Props = $props();
+  let {
+    entries,
+    day,
+    thresholds: supplied,
+    detailed = false,
+    rangeBand = false,
+  }: Props = $props();
 
   const tenantThresholds = tenantChartThresholds();
   const thresholds = $derived(
-    supplied ? resolveChartThresholds(supplied) : tenantThresholds.current
+    supplied
+      ? {
+          ...resolveChartThresholds(supplied),
+          glucoseYMax:
+            supplied.glucoseYMax || tenantThresholds.current.glucoseYMax,
+        }
+      : tenantThresholds.current
   );
 
   const glucoseData = $derived(
@@ -65,20 +84,26 @@
 
   let chartHeight = $state(0);
 
-  // GlucoseTrack reads only `glucoseData` and `thresholds`.
+  // GlucoseTrack reads only the glucose series and `thresholds`. The entries carry no quality,
+  // so none is drawn as invalid.
   const engineStub = partialView({
     get glucoseData() {
       return glucoseData;
     },
+    invalidGlucoseData: [],
     get thresholds() {
       return thresholds;
     },
   });
 
+  const glucoseYMax = $derived(thresholds.glucoseYMax);
+
   const layout = $derived(
-    computeTrackLayout(
+    glucoseYMax === null
+      ? null
+      : computeTrackLayout(
       chartHeight,
-      thresholds.glucoseYMax,
+          glucoseYMax,
       undefined,
       undefined,
       { basal: false, iob: false, cob: false },
@@ -92,20 +117,24 @@
       return engineStub;
     },
     get layout() {
+      if (layout === null) {
+        throw new Error("The sparkline has no layout until the glucose ceiling arrives");
+      }
       return layout;
     },
   }));
 </script>
 
-{#if entries.length > 0 && xDomain}
+{#if entries.length > 0 && xDomain && glucoseYMax !== null && layout}
   <div class="h-full w-full">
+    <ChartSummary text={`Glucose trace of ${entries.length} readings.`} />
     <Chart
       data={glucoseData}
       x={(d) => d.time}
       y={(d) => d.sgv}
       xScale={scaleTime()}
       {xDomain}
-      yDomain={[0, thresholds.glucoseYMax]}
+      yDomain={[0, glucoseYMax]}
       padding={detailed
         ? { top: 8, bottom: 20, left: 32, right: 8 }
         : { top: 1, bottom: 1, left: 1, right: 1 }}
@@ -114,6 +143,20 @@
         {((chartHeight = context.height), "")}
         <Svg>
           {#if chartHeight > 0}
+            {#if rangeBand}
+              {@const top = context.yScale(
+                layout.glucose.scale(thresholds.high)
+              )}
+              <Rect
+                x={0}
+                y={top}
+                width={context.width}
+                height={context.yScale(layout.glucose.scale(thresholds.low)) -
+                  top}
+                class="fill-glucose-in-range/15"
+                data-testid="sparkline-range-band"
+              />
+            {/if}
             {#if detailed}
               <ThresholdRules />
             {/if}

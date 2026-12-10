@@ -24,6 +24,16 @@ public class DashboardChartDataAssemblerTests
     }
 
     [Fact]
+    public void Assemble_CarriesTheSettingsAnUnknownCobLacked()
+    {
+        IReadOnlyList<MissingTherapySetting> missing = [MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate];
+
+        new DashboardChartDataAssembler().Assemble(new ChartDataContext { CobMissingSettings = missing })
+            .CobMissingSettings.Should().Equal(missing);
+        new DashboardChartDataAssembler().Assemble(new ChartDataContext()).CobMissingSettings.Should().BeNull();
+    }
+
+    [Fact]
     public void Assemble_MapsAllFieldsFromContext()
     {
         // Arrange

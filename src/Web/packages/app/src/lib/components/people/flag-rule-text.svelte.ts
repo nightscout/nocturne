@@ -54,39 +54,70 @@ export function ruleReasonPhrase(rule: TenantOverviewRuleReason): string {
 }
 
 /**
- * A glucose band's short name: its edge in the viewer's unit, or the person's own range for a band with no edge.
- * Null for a band of a kind this build does not know.
+ * A glucose band's short name: its edge in the viewer's unit, else the person's
+ * own range for a band of it, else the consensus range of the person's target
+ * group, whose edges differ per person. Null for a band of a kind this build
+ * does not know.
  */
-function bandShortLabel(band: CustomReportFlagFactBand): string | null {
+function bandShortLabel(
+  band: CustomReportFlagFactBand,
+  range: string | null | undefined
+): string | null {
+  const own = range === "own";
   switch (band.kind) {
     case FlagFactBandKind.InRange:
-      return band.fromMgdl != null && band.toMgdl != null ? "TIR" : "In own range";
+      return band.fromMgdl != null && band.toMgdl != null
+        ? "TIR"
+        : own
+          ? "In own range"
+          : "TIR";
     case FlagFactBandKind.VeryLow:
     case FlagFactBandKind.Below:
-      return band.toMgdl != null ? belowLabel(band.toMgdl) : "Below own range";
+      return band.toMgdl != null
+        ? belowLabel(band.toMgdl)
+        : own
+          ? "Below own range"
+          : "Below range";
     case FlagFactBandKind.Above:
     case FlagFactBandKind.VeryHigh:
-      return band.fromMgdl != null ? aboveLabel(band.fromMgdl) : "Above own range";
+      return band.fromMgdl != null
+        ? aboveLabel(band.fromMgdl)
+        : own
+          ? "Above own range"
+          : "Above range";
     default:
       return null;
   }
 }
 
-/** A fact's short name, for a row's summary and a rule's chip: a glucose band by its edge, any other fact by `label`. */
-export function factShortLabel(fact: Pick<CustomReportFlagFact, "band"> | undefined, label: string): string {
-  return (fact?.band && bandShortLabel(fact.band)) || label;
+/**
+ * A fact's short name, for a row's summary and a rule's chip: a glucose band by
+ * its edge, any other fact by `label`.
+ */
+export function factShortLabel(
+  fact: Pick<CustomReportFlagFact, "band" | "range"> | undefined,
+  label: string
+): string {
+  return (fact?.band && bandShortLabel(fact.band, fact.range)) || label;
 }
 
 /**
- * A rule's reason as a short phrase: the fact's short name, the person's figure and, for a period fact, the period,
- * so one fact over two periods never reads as two figures for one: `TIR 43% (14 days)`. `fact` is the rule's fact
- * from the catalogue; without it the fact is named by its full label.
+ * A rule's reason as a short phrase: the fact's short name, the person's figure
+ * and, for a period fact, the period, so one fact over two periods never reads
+ * as two figures for one: `TIR 43% (14 days)`. `fact` is the rule's fact from
+ * the catalogue; without it the fact is named by its full label. A band is
+ * named by the edges the reason carries, which for a consensus band are those
+ * of the person's own target group.
  */
 export function ruleReasonShort(
   rule: TenantOverviewRuleReason,
-  fact: Pick<CustomReportFlagFact, "band"> | undefined
+  fact: Pick<CustomReportFlagFact, "band" | "range"> | undefined
 ): string {
-  const name = factShortLabel(fact, rule.label ?? "");
+  const band =
+    fact?.band && rule.band
+      ? { ...fact.band, fromMgdl: rule.band.fromMgdl, toMgdl: rule.band.toMgdl }
+      : fact?.band;
+  const name = factShortLabel(fact && { ...fact, band }, rule.label ?? "");
   const figure = `${name} ${factValue(rule.value ?? 0, rule.unit)}`;
   return rule.days == null ? figure : `${figure} (${daysText(rule.days)})`;
 }
@@ -97,7 +128,7 @@ export function ruleReasonShort(
  */
 export function ruleReasonLine(
   rule: TenantOverviewRuleReason,
-  fact: Pick<CustomReportFlagFact, "band"> | undefined
+  fact: Pick<CustomReportFlagFact, "band" | "range"> | undefined
 ): string {
   const short = ruleReasonShort(rule, fact);
   const threshold = factValue(rule.ruleValue ?? 0, rule.unit);
@@ -110,7 +141,7 @@ export function ruleReasonLine(
 /** A rule as a chip: the fact's short name, the comparison as a sign, and the period, `TIR < 50% · 14 days`. */
 export function ruleChipText(
   rule: Pick<FlagRule, "days" | "comparison" | "value">,
-  fact: Pick<CustomReportFlagFact, "band" | "field"> | undefined,
+  fact: Pick<CustomReportFlagFact, "band" | "field" | "range"> | undefined,
   label: string
 ): string {
   const name = factShortLabel(fact, label);

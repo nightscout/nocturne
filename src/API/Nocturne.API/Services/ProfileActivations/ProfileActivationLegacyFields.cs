@@ -231,7 +231,7 @@ internal static class ProfileActivationLegacyFields
             Dia = (double)dia,
             Peak = (int)peak,
             Concentration = (int)(metadata.TryReadDecimal(InsulinConcentrationKey) ?? 100),
-            Curve = metadata.TryReadString(InsulinCurveKey) ?? "rapid-acting",
+            Curve = metadata.TryReadString(InsulinCurveKey),
         };
     }
 }

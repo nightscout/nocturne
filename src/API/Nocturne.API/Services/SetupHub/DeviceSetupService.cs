@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
-using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.Core.Constants;
@@ -15,7 +14,6 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.SetupHub;
@@ -37,6 +35,7 @@ public partial class DeviceSetupService(
     IConnectorConfigurationRepository connectorConfigurations,
     IPatientDeviceRepository devices,
     IPatientInsulinRepository insulins,
+    IPatientRecordRepository patientRecords,
     IDeviceReattributionService reattribution,
     ITrackerRepository trackers,
     ITrackerConsumableLock consumableLock,
@@ -374,25 +373,13 @@ public partial class DeviceSetupService(
         await db.SaveChangesAsync(ct);
     }
 
-    private async Task SetTakesNoInsulinFlagAsync(bool value, CancellationToken ct)
-    {
-        await using var db = await contexts.CreateAsync(ct);
-        var record = await db.PatientRecords.FirstOrDefaultAsync(ct);
-        if (record is null)
-        {
-            if (!value)
-                return;
-            record = new PatientRecordEntity { Id = Guid.CreateVersion7() };
-            db.PatientRecords.Add(record);
-        }
-        record.TakesNoInsulin = value;
-        await db.SaveChangesAsync(ct);
-    }
+    private Task SetTakesNoInsulinFlagAsync(bool value, CancellationToken ct) =>
+        patientRecords.SetTakesNoInsulinAsync(value, ct);
 
     private static IReadOnlyList<(InsulinGroup Group, IReadOnlyList<InsulinFormulation> Formulations)> ShortList()
     {
-        // Diluted and custom formulations stay in the full insulin editor; this is the short list.
-        var all = InsulinCatalog.GetAll().Where(f => f.Id != InsulinCatalog.CustomId && f.Concentration >= 100).ToList();
+        // Diluted formulations stay in the full insulin editor; this is the short list.
+        var all = InsulinCatalog.GetNamed().Where(f => f.Concentration >= 100).ToList();
         return
         [
             (InsulinGroup.RapidActing, all.Where(f => f.Category == InsulinCategory.RapidActing).ToList()),

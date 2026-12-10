@@ -9,6 +9,7 @@
     import ReportPageSwitcher from "#lib/components/reports/ReportPageSwitcher.svelte";
     import { loopAnalysisHeaderMark } from "#lib/components/reports/loop-analysis/loop-analysis-tour.svelte.js";
     import HistoryLimitNotice from "#lib/components/layout/HistoryLimitNotice.svelte";
+    import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
     import ReportPrintHeader from "#lib/components/reports/print/ReportPrintHeader.svelte";
     import PrintReportButton from "#lib/components/reports/print/PrintReportButton.svelte";
     import {
@@ -144,6 +145,7 @@
     // hydration never reaches the URL, which would otherwise read as no range.
     const dateRangeDisplay = $derived.by(() => {
         const {days} = params.dateRangeInput;
+        // eslint-disable-next-line count/no-count-guard -- one day is worded "Today", not counted
         if (days) return days === 1 ? "Today" : `Last ${daysText(days)}`;
         return formatMediumDateRange(params.startDate, params.endDate);
     });
@@ -214,6 +216,14 @@
     {/if}
 
     <HistoryLimitNotice class="mx-3 mt-3 w-auto @md:mx-6 print:hidden" />
+    {#if showFilters}
+        <!-- Printed too: paper is the only export of a report's statistics. -->
+        <ExcludedTimeNotice
+                from={params.startDate}
+                to={new Date(params.endDate.getTime() + 1)}
+                class="mx-3 mt-3 w-auto @md:mx-6 print:mx-3"
+        />
+    {/if}
 
     <!-- Main Content -->
     <div class={useResourceGuard ? "relative mx-auto w-full max-w-7xl p-3 @md:p-6 print:max-w-none print:p-3" : "relative"}>

@@ -5,7 +5,7 @@ import {
   SettingsEvidenceRule,
   SettingsEvidenceUnavailableReason,
 } from "#lib/api/index.js";
-import { bg, bgLabel } from "#lib/utils/formatting.js";
+import { bg, bgLabel, bgRange } from "#lib/utils/formatting.js";
 import { hoursText } from "#lib/utils/count-phrases.svelte.js";
 
 const HOUR_MS = 3_600_000;
@@ -153,6 +153,8 @@ export function ruleText(rule: SettingsEvidenceRule | undefined, rules: Settings
       return `Carbs from ${spanHoursText(rules?.isfCarbFreeBeforeMs)} before to ${spanHoursText(rules?.isfMinimumWindowMs)} after`;
     case SettingsEvidenceRule.NoTarget:
       return "No target range was set";
+    case SettingsEvidenceRule.NoSensitivity:
+      return "No insulin sensitivity was set";
     case SettingsEvidenceRule.NotAboveTarget:
       return "Glucose was not above the target range";
     case SettingsEvidenceRule.IobAtBolus:
@@ -166,7 +168,7 @@ export function ruleText(rule: SettingsEvidenceRule | undefined, rules: Settings
     case SettingsEvidenceRule.NotIsolated:
       return "Another meal, correction or rise in the window";
     case SettingsEvidenceRule.StartOutOfRange:
-      return `Glucose was outside ${bg(rules?.startLowMgdl ?? 0)}–${bg(rules?.startHighMgdl ?? 0)} ${bgLabel()} at the start`;
+      return `Glucose was outside ${bgRange(rules?.startLowMgdl ?? 0, rules?.startHighMgdl ?? 0)} at the start`;
     case SettingsEvidenceRule.StartUnstable:
       return "Glucose was moving at the start";
     case SettingsEvidenceRule.MissingGlucose:

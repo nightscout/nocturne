@@ -43,7 +43,6 @@ function renderRoster(
   people: TenantOverviewItem[],
   props: {
     split?: boolean;
-    flaggedFirst?: boolean;
     sort?: PeopleSort | null;
     onSort?: (sort: PeopleSort | null) => void;
     columns?: PeopleColumn[];
@@ -245,12 +244,11 @@ describe("PeopleRoster table", () => {
 describe("PeopleRoster sorting", () => {
   const byGlucose = { column: PeopleSortColumn.Glucose, direction: PeopleSortDirection.Descending };
 
-  it("shows plain column headings and no sort select without a sort handler", async () => {
+  it("shows plain column headings without a sort handler", async () => {
     renderRoster(crowd(5));
 
     await expect.element(page.getByTestId("people-column-labels")).toBeVisible();
     expect(page.getByRole("columnheader").getByRole("button").elements()).toHaveLength(0);
-    expect(page.getByTestId("people-sort").elements()).toHaveLength(0);
   });
 
   it("marks the sorted column and only that one with aria-sort", async () => {
@@ -286,13 +284,6 @@ describe("PeopleRoster sorting", () => {
     });
   });
 
-  it("names the API's own order by name in the select when a filter orders it so", async () => {
-    await page.viewport(375, 900);
-    renderRoster(crowd(5), { onSort: () => {}, flaggedFirst: false });
-
-    await expect.element(page.getByTestId("people-sort")).toHaveTextContent("By name");
-  });
-
   it("keeps the alerts lock above the row's link, so its title shows on hover", async () => {
     const people = crowd(5);
     people[0] = makePerson({ slug: "person0", activeAlertCount: undefined });
@@ -304,29 +295,6 @@ describe("PeopleRoster sorting", () => {
     await expect
       .poll(() => aClickReaches(lock.element(), lock.element()))
       .toBe(true);
-  });
-
-  it("offers the sorts in a select in place of the headings on a narrow container", async () => {
-    await page.viewport(375, 900);
-    const onSort = vi.fn();
-    renderRoster(crowd(5), { onSort });
-
-    const select = page.getByTestId("people-sort");
-    await expect.element(select).toBeVisible();
-    await expect.element(select).toHaveTextContent("Flagged first, then by name");
-    expect(page.getByTestId("people-column-labels").element()).not.toBeVisible();
-
-    await select.click();
-    await page.getByRole("option", { name: "Glucose, highest first" }).click();
-
-    expect(onSort).toHaveBeenCalledWith(byGlucose);
-  });
-
-  it("names the sort in force in the narrow select", async () => {
-    await page.viewport(375, 900);
-    renderRoster(crowd(5), { sort: byGlucose, onSort: () => {} });
-
-    await expect.element(page.getByTestId("people-sort")).toHaveTextContent("Glucose, highest first");
   });
 });
 

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Services.Health;
@@ -5,6 +6,7 @@ using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
@@ -16,7 +18,31 @@ public sealed class EntrySocketCollection(IEntryService entries, IDocumentProces
 {
     public override string Name => "entries";
 
-    protected override Entry Read(JsonObject document) => processing.ProcessEntry(base.Read(document));
+    protected override Entry Prepare(Entry record) => processing.ProcessEntry(record);
+
+    protected override void PrepareChange(Entry record, IReadOnlyCollection<string> named, bool retimed)
+    {
+        if (retimed)
+            processing.ProcessTimestamp(record);
+        SanitizeNamed(record, named, processing);
+    }
+
+    protected override JsonElement PatchOf(JsonObject set)
+    {
+        var patch = base.PatchOf(set);
+        if (!EntryTypePatch.KeepsStoredType(patch))
+            return patch;
+        var withoutType = (JsonObject)set.DeepClone();
+        withoutType.Remove("type");
+        return JsonSerializer.SerializeToElement(withoutType);
+    }
+
+    protected override void Retime(Entry record)
+    {
+        record.DateMills = record.DateMills;
+        record.DateString = record.DateString;
+        record.Mills = 0;
+    }
 
     protected override Task<Entry?> GetAsync(string id, CancellationToken cancellationToken) =>
         entries.GetEntryByIdAsync(id, cancellationToken);
@@ -38,11 +64,16 @@ public sealed class FoodSocketCollection(IFoodService foods) : LegacySocketColle
 {
     public override string Name => "food";
 
-    protected override Food Read(JsonObject document)
+    protected override Food Prepare(Food record)
     {
-        var food = base.Read(document);
-        food.ApplyUnitAndGiDefaults();
-        return food;
+        record.ApplyUnitAndGiDefaults();
+        return record;
+    }
+
+    protected override void PrepareChange(Food record, IReadOnlyCollection<string> named, bool retimed)
+    {
+        if (named.Contains("unit") || named.Contains("gi"))
+            record.ApplyUnitAndGiDefaults();
     }
 
     protected override Task<Food?> GetAsync(string id, CancellationToken cancellationToken) =>
@@ -96,7 +127,7 @@ public sealed class ActivitySocketCollection(IActivityService activities, IActiv
 
     protected override async Task<IReadOnlyList<Activity>> CreateAsync(
         Activity record, CancellationToken cancellationToken) =>
-        [.. await activities.CreateActivitiesAsync([record], cancellationToken)];
+        [.. await activities.CreateActivitiesAsync([record], WriteOrigin.Live, cancellationToken)];
 
     protected override Task<bool> UpdateAsync(string id, Activity record, CancellationToken cancellationToken) =>
         Accepted(activities.UpdateActivityAsync(id, record, cancellationToken));

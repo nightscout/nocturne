@@ -206,6 +206,10 @@ public record TenantOverviewAttention(
 /// <param name="Coverage">
 /// The percent of the period the data covers, only when it is below the mark a figure is judged sufficient at.
 /// </param>
+/// <param name="Band">
+/// For a consensus glucose band, its edges as the figure was counted: a band of the target range follows the person's
+/// target group.
+/// </param>
 public record TenantOverviewRuleReason(
     Guid RuleId,
     FlagRuleSource Source,
@@ -222,7 +226,11 @@ public record TenantOverviewRuleReason(
     DateTime? From,
     DateTime? To,
     TenantOverviewRuleBound? Bound,
-    double? Coverage);
+    double? Coverage,
+    TenantOverviewRuleBand? Band = null);
+
+/// <summary>A glucose band's edges, in mg/dL; null on the side the band is open.</summary>
+public record TenantOverviewRuleBand(double? FromMgdl, double? ToMgdl);
 
 /// <summary>A person's own target range, in mg/dL.</summary>
 /// <param name="VariesOverDay">The range changes over the day, so <paramref name="Low"/> and <paramref name="High"/> are its widest edges.</param>

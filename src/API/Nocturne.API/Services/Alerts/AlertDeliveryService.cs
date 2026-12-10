@@ -26,8 +26,9 @@ namespace Nocturne.API.Services.Alerts;
 /// any channel, for an instance under <see cref="AlertSnooze"/>, or whose excursion is silent
 /// (docs/alerts/engine-semantics.md §6.5.6). A send goes at the level of the instance's latest
 /// re-notification, 0 before the first (docs/alerts/engine-semantics.md §6.5.7), to the channels
-/// whose <see cref="AlertRuleChannelSnapshot.FromLevel"/> is at or below it, and its payload carries
-/// that level and the re-notification's cause; a notice goes to every channel. Real-time
+/// whose <see cref="AlertRuleChannelSnapshot.FromLevel"/> is at or below the level
+/// <see cref="AlertSendLevel.SentAt"/> picks, and its payload carries the send's own level and the
+/// re-notification's cause; a notice goes to every channel. Real-time
 /// <see cref="ISignalRBroadcastService"/> notifications and the <see cref="IEngineAlarmRelay"/> alarm
 /// are sent alongside channel deliveries, whatever the channels.
 /// </remarks>
@@ -120,21 +121,38 @@ internal sealed class AlertDeliveryService(
                 .ToListAsync(ct)
             : [];
 
+        var states = await StatesAsync(channels, ct);
         var notice = payload.Kind.IsNotice();
         var configured = channels.Count;
+        var level = 0;
+        var sentAt = 0;
         if (notice)
-            channels = [.. channels.Where(c => c.ChannelType != ChannelType.DeviceAction)];
-        else if (instance?.RenotifiedAt is not null)
-        {
-            payload = payload with
-            {
-                Level = instance.RenotifyLevel,
-                Cause = AlertRenotifyCauses.FromStored(instance.RenotifyCause),
-            };
-            channels = AtLevel(channels, payload.Level);
-        }
+            channels = AlertSendLevel.NoticeChannels(channels);
         else
-            channels = AtLevel(channels, 0);
+        {
+            if (instance?.RenotifiedAt is not null)
+            {
+                payload = payload with
+                {
+                    Level = instance.RenotifyLevel,
+                    Cause = AlertRenotifyCauses.FromStored(instance.RenotifyCause),
+                };
+                level = payload.Level;
+            }
+            sentAt = AlertSendLevel.SentAt(channels, level, states);
+            var leftOut = channels.Where(c => c.FromLevel > sentAt).Select(c => c.Id).ToHashSet();
+            channels = [.. channels.Where(c => c.FromLevel <= sentAt)];
+            var stranded = earlier
+                .Where(d => d.Status == "pending" && d.AlertRuleChannelId is { } id && leftOut.Contains(id))
+                .Select(d => d.Id)
+                .ToList();
+            if (stranded.Count > 0)
+                await db.AlertDeliveries
+                    .Where(d => stranded.Contains(d.Id) && d.Status == "pending")
+                    .ExecuteUpdateAsync(u => u
+                        .SetProperty(d => d.Status, "failed")
+                        .SetProperty(d => d.LastError, NoLongerOwed(sentAt)), ct);
+        }
 
         var muted = channels.Count == 0
             ? null
@@ -147,6 +165,11 @@ internal sealed class AlertDeliveryService(
             .ToList();
         if (earlier.Count > 0 && owed.Count == 0)
             return;
+
+        if (sentAt != level)
+            logger.LogWarning(
+                "Alert instance {InstanceId} has no channel at level {Level} or below that sends; sent to the channels at level {SentAt}",
+                alertInstanceId, level, sentAt);
 
         // Every fire emits the alert_dispatch broadcast so SignalR-connected web clients render
         // the toast even when there are zero configured channels (the user explicitly opted
@@ -168,12 +191,15 @@ internal sealed class AlertDeliveryService(
             if (configured > 0)
                 anchor.LastError = payload.Kind switch
                 {
-                    _ when !notice => $"No channel of the rule starts at level {payload.Level} or below",
+                    _ when !notice =>
+                        $"No channel of the rule starts at level {level} or below, and no channel above it sends",
                     _ when payload.Kind.IsHeld() => "No channel of the rule carries a notice that it has waited for usable data",
                     AlertPayloadKind.PartlyUnevaluable =>
                         "No channel of the rule carries a notice that its auto-resolve or smart-snooze conditions cannot be evaluated",
                     AlertPayloadKind.RepeatUnevaluable =>
                         "No channel of the rule carries a notice that its repeat settings cannot be evaluated",
+                    AlertPayloadKind.NoLevelZeroChannel =>
+                        "No channel of the rule carries a notice that no level 0 channel sends",
                     _ => "No channel of the rule carries a notice that it cannot be evaluated",
                 };
             db.AlertDeliveries.Add(anchor);
@@ -202,14 +228,12 @@ internal sealed class AlertDeliveryService(
         }
         await db.SaveChangesAsync(ct);
 
-        var states = await StatesAsync(channels, ct);
-
         foreach (var (delivery, channel) in deliveries)
             await DispatchIsolatedAsync(delivery, channel, states, payload, DispatchKind.Send, ct);
     }
 
-    private static IReadOnlyList<AlertRuleChannelSnapshot> AtLevel(IReadOnlyList<AlertRuleChannelSnapshot> channels, int level) =>
-        [.. channels.Where(c => c.FromLevel <= level)];
+    /// <summary>The reason a resend settles a pending row it no longer owes (<see cref="IAlertDeliveryService.DispatchAsync"/>).</summary>
+    internal static string NoLongerOwed(int level) => $"Level {level} became reachable again";
 
     private enum DispatchKind { Send, TestFire, DryRun }
 
@@ -243,7 +267,10 @@ internal sealed class AlertDeliveryService(
 
             logger.LogError(ex, "Failed to dispatch {Kind} delivery {DeliveryId} via {ChannelType}",
                 kind, delivery.Id, delivery.ChannelType);
-            await MarkFailedAsync(delivery.Id, ex.Message, ct);
+            await MarkFailedAsync(
+                delivery.Id,
+                delivery.ChannelType == ChannelType.HomeAssistant ? Providers.HomeAssistantProvider.SendFailed(ex) : ex.Message,
+                ct);
         }
     }
 
@@ -470,6 +497,7 @@ internal sealed class AlertDeliveryService(
         delivery.DeliveredAt = timeProvider.GetUtcNow().UtcDateTime;
         delivery.PlatformMessageId = platformMessageId;
         delivery.PlatformThreadId = platformThreadId;
+        delivery.LastError = null;
         await db.SaveChangesAsync(ct);
     }
 
@@ -477,7 +505,7 @@ internal sealed class AlertDeliveryService(
     {
         await using var db = await contextFactory.CreateAsync(ct);
         var delivery = await db.AlertDeliveries.FirstOrDefaultAsync(d => d.Id == deliveryId, ct);
-        if (delivery is null) return;
+        if (delivery is null || delivery.Status != "pending") return;
 
         delivery.Status = "failed";
         delivery.RetryCount++;
@@ -573,7 +601,7 @@ internal sealed class AlertDeliveryService(
                     if (delivered)
                         await MarkDeliveredAsync(delivery.Id, null, null, ct);
                     else
-                        await MarkFailedAsync(delivery.Id, "No Home Assistant instance connected", ct);
+                        await MarkFailedAsync(delivery.Id, Providers.HomeAssistantProvider.NotConnected, ct);
                 }
                 break;
 

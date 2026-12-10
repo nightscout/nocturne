@@ -6,16 +6,19 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
@@ -138,6 +141,31 @@ public class StateSpanRepositoryTests : IDisposable
         _context.Dispose();
         _db.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    [Fact]
+    public async Task AcceptWrittenEnds_SettlesBothStampsOfATrackedSpanAsStored()
+    {
+        var start = DateTime.UtcNow.AddHours(-3);
+        var span = new StateSpanEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TestTenantId, Category = "Override", State = "Custom", StartTimestamp = start,
+        };
+        _context.StateSpans.Add(span);
+        await _context.SaveChangesAsync();
+        var stored = DateTime.UtcNow.AddHours(1);
+
+        _context.AcceptWrittenEnds(
+            new Dictionary<Guid, StateSpanSupersessionExtensions.WrittenEnd>
+            {
+                [span.Id] = new(start.AddHours(1), null, stored),
+            },
+            [span]);
+
+        span.UpdatedAt.Should().Be(stored);
+        span.SysUpdatedAt.Should().Be(stored);
+        span.EndTimestamp.Should().Be(start.AddHours(1));
+        _context.Entry(span).State.Should().Be(Microsoft.EntityFrameworkCore.EntityState.Unchanged);
     }
 
     [Fact]
@@ -990,6 +1018,21 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateStateSpanAsync_TakesTheEditedKey_AndKeepsTheStoredSource()
+    {
+        await _repository.UpsertStateSpanAsync(ConnectorSpan());
+        var rowId = (await RowsForAsync("glooko-exercise-1")).Single().Id;
+
+        var edited = ConnectorSpan();
+        edited.OriginalId = "edited-key";
+        edited.Source = "nightscout";
+        var updated = await _repository.UpdateStateSpanAsync(rowId.ToString(), edited);
+
+        updated!.OriginalId.Should().Be("edited-key");
+        updated.Source.Should().Be("glooko-connector");
+    }
+
+    [Fact]
     public async Task UpdateActivityStateSpanAsync_ByRowId_KeepsTheStoredKeyAndSource()
     {
         await _repository.UpsertStateSpanAsync(ConnectorSpan());
@@ -1049,6 +1092,57 @@ public class StateSpanRepositoryTests : IDisposable
             "a user-deleted activity must not come back on the next sync");
         (await RowsForAsync("glooko-illness-1"))
             .Should().ContainSingle().Which.Id.Should().Be(originalRowId);
+    }
+
+    private static StateSpan TreatmentExercise() => new()
+    {
+        Category = StateSpanCategory.Exercise,
+        State = "exercise",
+        StartTimestamp = new DateTime(2026, 3, 2, 8, 0, 0, DateTimeKind.Utc),
+        EndTimestamp = new DateTime(2026, 3, 2, 8, 45, 0, DateTimeKind.Utc),
+        Source = "nocturne",
+        OriginalId = "treatment-exercise-1",
+        Metadata = new Dictionary<string, object>
+        {
+            [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
+        },
+    };
+
+    [Fact]
+    public async Task AnExerciseSpanWrittenFromATreatmentIsNotAnActivity()
+    {
+        await _repository.UpsertStateSpanAsync(TreatmentExercise());
+        await _repository.UpsertStateSpanAsync(ConnectorSpan());
+
+        (await _repository.GetActivityStateSpansAsync()).Should().ContainSingle()
+            .Which.OriginalId.Should().Be("glooko-exercise-1");
+        (await _repository.GetActivityStateSpanByIdAsync("treatment-exercise-1")).Should().BeNull();
+        (await _repository.GetActivityStateSpanByIdAsync("glooko-exercise-1")).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task AnActivityEditByTheIdOfATreatmentExerciseReachesNothing()
+    {
+        await _repository.UpsertStateSpanAsync(TreatmentExercise());
+        var edited = TreatmentExercise();
+        edited.State = "Cycling";
+        edited.Metadata = new Dictionary<string, object>();
+
+        (await _repository.UpdateActivityStateSpanAsync("treatment-exercise-1", edited)).Should().BeNull();
+
+        var row = (await RowsForAsync("treatment-exercise-1")).Single();
+        row.State.Should().Be("exercise");
+        row.MetadataJson.Should().Contain(StateSpanMetadataExtensions.TreatmentsCollection);
+    }
+
+    [Fact]
+    public async Task AnActivityDeleteByTheIdOfATreatmentExerciseReachesNothing()
+    {
+        await _repository.UpsertStateSpanAsync(TreatmentExercise());
+
+        (await _repository.DeleteActivityStateSpanAsync("treatment-exercise-1")).Should().BeEmpty();
+
+        (await RowsForAsync("treatment-exercise-1")).Single().DeletedAt.Should().BeNull();
     }
 
     [Fact]
@@ -2290,40 +2384,35 @@ public class StateSpanRepositoryTests : IDisposable
     [Fact]
     public async Task BulkUpsertAsync_ACancelledDedup_PropagatesAfterReportingTheCommittedWrite()
     {
-        var legacyReads = new Mock<ILegacyReadCacheInvalidation>();
-        legacyReads.Setup(r => r.WrittenAsync(It.IsAny<IReadOnlyCollection<Type>>())).Returns(Task.CompletedTask);
+        var changes = new RecordingRecordChanges();
         _mockDedup
             .Setup(d => d.DeduplicateBatchAsync(
                 It.IsAny<RecordType>(), It.IsAny<IReadOnlyList<DeduplicationInput>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
         var repository = new StateSpanRepository(
-            _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, legacyReads.Object);
+            _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, changes);
 
         var act = () => repository.BulkUpsertAsync([Span(StateSpanCategory.Override, "Custom", 9, "ov-cancelled")]);
 
         var thrown = (await act.Should().ThrowAsync<OperationCanceledException>()).Which;
-        legacyReads.Verify(r => r.WrittenAsync(It.Is<IReadOnlyCollection<Type>>(t => t.Contains(typeof(StateSpan)))), Times.Once);
+        changes.Changes.Select(c => c.RecordType).Should().Equal(typeof(StateSpan));
         CommittedWrite.TryGet<IReadOnlyList<StateSpanUpsert>>(thrown, out var committed).Should().BeTrue();
         committed!.Should().ContainSingle().Which.Span.OriginalId.Should().Be("ov-cancelled");
         (await LiveRowsAsync()).Should().ContainKey("ov-cancelled");
     }
 
     [Fact]
-    public async Task BulkUpsertAsync_ALinkedWrite_TellsTheLegacyReadCacheAgainAfterTheLink()
+    public async Task BulkUpsertAsync_ALinkedWrite_AnnouncesTheWriteAgainAfterTheLink()
     {
         var order = new List<string>();
-        var legacyReads = new Mock<ILegacyReadCacheInvalidation>();
-        legacyReads
-            .Setup(r => r.WrittenAsync(It.IsAny<IReadOnlyCollection<Type>>()))
-            .Callback(() => order.Add("reported"))
-            .Returns(Task.CompletedTask);
+        var changes = new OrderRecordingChanges(order);
         _mockDedup
             .Setup(d => d.DeduplicateBatchAsync(
                 It.IsAny<RecordType>(), It.IsAny<IReadOnlyList<DeduplicationInput>>(), It.IsAny<CancellationToken>()))
             .Callback(() => order.Add("linked"))
             .ReturnsAsync(new DeduplicationBatchResult(0, 0, 0, 0));
         var repository = new StateSpanRepository(
-            _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, legacyReads.Object);
+            _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, changes);
 
         await repository.BulkUpsertAsync([Span(StateSpanCategory.Override, "Custom", 9, "ov-linked")]);
 
@@ -2923,5 +3012,14 @@ public class StateSpanRepositoryTests : IDisposable
         var row = await _context.StateSpans.IncludingDeleted().AsNoTracking().SingleAsync(s => s.LegacyId == "planted");
         row.DeletedAt.Should().NotBeNull();
         row.SupersededById.Should().BeNull();
+    }
+
+    private sealed class OrderRecordingChanges(List<string> order) : IRecordChangePublisher
+    {
+        public Task PublishAsync(RecordsChanged batch, CancellationToken ct)
+        {
+            order.Add("reported");
+            return Task.CompletedTask;
+        }
     }
 }

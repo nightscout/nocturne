@@ -66,10 +66,15 @@ describe("the app's and the bot's alert text", () => {
     }
   });
 
-  it("gives the same text for a rule that cannot run, partly cannot run, or is held", () => {
+  it("gives the same text for each notice about a rule", () => {
     expect(CARD_TEXT.unevaluable).toBe(resolveNotificationLabel(NotificationLabel.AlertUnevaluableSubtitle));
     expect(CARD_TEXT.partlyUnevaluable).toBe(resolveNotificationLabel(NotificationLabel.AlertPartlyUnevaluableSubtitle));
     expect(CARD_TEXT.repeatUnevaluable).toBe(resolveNotificationLabel(NotificationLabel.AlertRepeatUnevaluableSubtitle));
+    expect(CARD_TEXT.noLevelZeroChannel).toBe(
+      resolveNotificationLabel(
+        NotificationLabel.AlertNoLevelZeroChannelSubtitle
+      )
+    );
     expect(CARD_TEXT.held + ALLOWED_DIFFERENCES.heldSubtitleSuffix).toBe(
       resolveNotificationLabel(NotificationLabel.AlertHeldSubtitle),
     );

@@ -73,7 +73,7 @@ public class RangeAnalyticsReaderTests
     [Fact]
     public async Task ReadWithInsulinDeliveryAsync_ReadsTheWindowsCarbsAndManualBolusesOnce()
     {
-        await _reader.ReadWithInsulinDeliveryAsync(Start, End, DiabetesPopulation.Type1Adult, CancellationToken.None);
+        await _reader.ReadWithInsulinDeliveryAsync(Start, End, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
 
         VerifyCarbReads(Times.Once());
         VerifyBolusReads(BolusKind.Manual, Times.Once());
@@ -150,7 +150,7 @@ public class RangeAnalyticsReaderTests
             .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(schedule);
 
-        var read = await _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, CancellationToken.None);
+        var read = await _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, null, CancellationToken.None);
 
         read!.Schedule.Should().BeSameAs(schedule);
         read.Time!.InRangePercent.Should().Be(100, "every reading is 120 mg/dL");
@@ -163,7 +163,7 @@ public class RangeAnalyticsReaderTests
             .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Schedule());
 
-        (await _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, CancellationToken.None)).Should().BeNull();
+        (await _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, null, CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public class RangeAnalyticsReaderTests
             .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NpgsqlException("connection refused"));
 
-        (await _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, CancellationToken.None)).Should().BeNull();
+        (await _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, null, CancellationToken.None)).Should().BeNull();
     }
 
     [Theory]
@@ -185,9 +185,73 @@ public class RangeAnalyticsReaderTests
             .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync((Exception)Activator.CreateInstance(failure)!);
 
-        var read = () => _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, CancellationToken.None);
+        var read = () => _reader.ReadPersonalRangeAsync(Readings(), TimeZoneInfo.Utc, null, CancellationToken.None);
 
         (await read.Should().ThrowAsync<Exception>()).Which.Should().BeOfType(failure);
+    }
+
+    [Fact]
+    public async Task ReadAsync_ReadsTheScheduleOnceAtTheWindowsEndForBothThePersonalRangeAndTheSteps()
+    {
+        var schedule = Schedule(("00:00", 100, 140), ("06:30", 80, 160), ("22:00", 100, 140));
+        _targetRanges
+            .Setup(r => r.GetActiveAtAsync("Default", End, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(schedule);
+        _glucose
+            .Setup(r => r.GetForAnalyticsAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+                It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync(Readings());
+
+        var read = await _reader.ReadAsync(Start, End, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
+
+        read.PersonalRange!.Entries.Should().HaveCount(3);
+        read.PersonalTargetSteps.Select(s => (s.StartSeconds, s.Low, s.High)).Should().Equal(
+            (0, 100d, 140d), (6 * 3600 + 1800, 80d, 160d), (22 * 3600, 100d, 140d));
+        _targetRanges.Verify(
+            r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task ReadWithInsulinDeliveryAsync_ReadsTheScheduleAtTheInstantItIsGiven()
+    {
+        var at = new DateTimeOffset(2026, 7, 4, 3, 0, 0, TimeSpan.Zero);
+
+        await _reader.ReadWithInsulinDeliveryAsync(Start, End, DiabetesPopulation.Type1Adult, at, CancellationToken.None);
+
+        _targetRanges.Verify(
+            r => r.GetActiveAtAsync("Default", at.UtcDateTime, It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task ReadAsync_WithNoTargetSchedule_ServesNoPersonalTarget()
+    {
+        var read = await _reader.ReadAsync(Start, End, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
+
+        read.PersonalTargetSteps.Should().BeEmpty();
+        read.PersonalRange.Should().BeNull();
+    }
+
+    [Fact]
+    public void PersonalTargetSteps_StartAtMidnightWithTheEarliestEntryWhenNoEntryStartsThere()
+    {
+        var steps = RangeAnalyticsReader.PersonalTargetSteps(Schedule(("06:00", 80, 160), ("22:00", 100, 140)), null);
+
+        steps.Select(s => (s.StartSeconds, s.Low, s.High)).Should().Equal(
+            (0, 80d, 160d), (6 * 3600, 80d, 160d), (22 * 3600, 100d, 140d));
+    }
+
+    [Fact]
+    public void PersonalTargetSteps_WhenTheScheduleNeverLeavesTheConsensusRange_ServesNothing()
+    {
+        var consensus = new GlycemicThresholds { TargetBottom = 70, TargetTop = 180 };
+
+        RangeAnalyticsReader.PersonalTargetSteps(Schedule(("00:00", 70, 180)), consensus).Should().BeEmpty();
+        RangeAnalyticsReader.PersonalTargetSteps(Schedule(), consensus).Should().BeEmpty();
+        RangeAnalyticsReader.PersonalTargetSteps(null, consensus).Should().BeEmpty();
+        RangeAnalyticsReader.PersonalTargetSteps(Schedule(("00:00", 70, 180), ("22:00", 70, 170)), consensus)
+            .Should().HaveCount(2);
     }
 
     [Fact]

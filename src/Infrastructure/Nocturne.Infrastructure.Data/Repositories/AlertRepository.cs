@@ -723,6 +723,22 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<int> FailUnreportedDeliveriesAsync(
+        IReadOnlyCollection<ChannelType> channelTypes, DateTime createdBefore, string error, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        return await context.AlertDeliveries
+            .Where(d => d.Status == "pending"
+                        && d.CreatedAt < createdBefore
+                        && channelTypes.Contains(d.ChannelType))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(d => d.Status, "failed")
+                .SetProperty(d => d.RetryCount, d => d.RetryCount + 1)
+                .SetProperty(d => d.LastError, error), ct);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task DeleteExcursionMutesAsync(Guid excursionId, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);

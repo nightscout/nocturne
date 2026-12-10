@@ -9,6 +9,8 @@ public static class NocturneRemoteConstants
     public const string MeterGlucose = "/api/v4/glucose/meter";
     public const string BGChecks = "/api/v4/observations/bg-checks";
     public const string Boluses = "/api/v4/insulin/boluses";
+    public const string TempBasals = "/api/v4/insulin/temp-basals";
+    public const string BasalInjections = "/api/v4/insulin/basal-injections";
     public const string CarbIntake = "/api/v4/nutrition/carbs";
     public const string BolusCalculations = "/api/v4/insulin/calculations";
     public const string Notes = "/api/v4/observations/notes";

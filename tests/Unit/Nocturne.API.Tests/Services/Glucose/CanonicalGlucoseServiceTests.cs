@@ -51,6 +51,23 @@ public class CanonicalGlucoseServiceTests
             GlucoseStreams.CanonicalExcludingEphemeral), Times.Once);
     }
 
+    [Theory]
+    [InlineData(false, null, GlucoseStreams.CanonicalExcludingEphemeral)]
+    [InlineData(true, DataSources.DemoService, GlucoseStreams.Canonical)]
+    public async Task GetLatestTrustedAsync_ReadsTheNewestTrustedReading_UnderTheSameSelection(
+        bool demoMode, string? source, GlucoseStreams streams)
+    {
+        var trusted = Reading(30, mgdl: 118);
+        _sgRepo.Setup(r => r.GetTrustedAsync(null, null, 1, 0, true, It.IsAny<CancellationToken>(), source, streams))
+            .ReturnsAsync([trusted]);
+
+        (await CreateSut(demoMode).GetLatestTrustedAsync()).Should().BeSameAs(trusted);
+        _sgRepo.Verify(r => r.GetAsync(
+            It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+            It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+            It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()), Times.Never);
+    }
+
     [Fact]
     public async Task GetLatestAsync_InDemoMode_ReadsOnlyTheDemoSource()
     {

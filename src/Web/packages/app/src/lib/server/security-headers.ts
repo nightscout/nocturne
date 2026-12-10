@@ -34,16 +34,29 @@ export function parseFrameAncestors(raw: string | undefined): string[] {
  * purpose (iframe dashboard cards, mirrors), so like the clock face anyone may frame them.
  * Everything else may be framed by itself and the configured frame ancestors, or by nothing when
  * none are configured.
+ *
+ * The wrapped host sends no referrer either, so a referral link's site never sees the token, and
+ * asks not to be indexed or archived. It is not framed, and sends no report-only policy, whose only
+ * effect is a violation report: its pages send the app no report of any kind.
  */
 export function applySecurityHeaders(
   headers: Headers,
   {
     isShareHost,
+    isWrappedHost = false,
     pathname,
     frameAncestors = [],
-  }: { isShareHost: boolean; pathname: string; frameAncestors?: string[] },
+  }: { isShareHost: boolean; isWrappedHost?: boolean; pathname: string; frameAncestors?: string[] },
 ): void {
   headers.set("X-Content-Type-Options", "nosniff");
+
+  if (isWrappedHost) {
+    headers.set("Referrer-Policy", "no-referrer");
+    headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    headers.set("X-Frame-Options", "DENY");
+    headers.delete("Content-Security-Policy-Report-Only");
+    return;
+  }
 
   if (isShareHost) {
     headers.set("Referrer-Policy", "no-referrer");

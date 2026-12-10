@@ -1,5 +1,6 @@
 using Moq;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -53,7 +54,7 @@ internal static class AlertSweepRuns
         this AlertSweepJob job, IServiceProvider root, Guid tenant, DateTimeOffset at, bool active = true)
     {
         var context = new TenantContext(tenant, "slug", "Slug", active, IsDemo: false);
-        await using var scope = TenantJobScope.Open(root, context, $"job:{AlertSweepJob.JobName}");
+        await using var scope = TenantJobScope.Open(root, context, JobScheduler.AuditEndpointOf(AlertSweepJob.JobName));
         return await job.RunAsync(new JobRun(context, null, 0, scope.ServiceProvider, at), CancellationToken.None);
     }
 }

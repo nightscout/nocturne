@@ -94,7 +94,7 @@ public class BolusController(
         Programmed = request.Programmed,
         Delivered = request.Delivered,
         BolusType = request.BolusType,
-        Kind = request.Automatic ? BolusKind.Algorithm : request.Kind,
+        Kind = request.Kind,
         Automatic = request.Automatic,
         Duration = request.Duration,
         SyncIdentifier = request.SyncIdentifier,
@@ -120,7 +120,6 @@ public class BolusController(
         Kind = existing.Kind,
         Automatic = request.Automatic,
         Duration = request.Duration,
-        SyncIdentifier = request.SyncIdentifier,
         InsulinType = request.InsulinType,
         Unabsorbed = request.Unabsorbed,
         BolusCalculationId = request.BolusCalculationId,
@@ -191,15 +190,7 @@ public class BolusController(
         if (insulin is null)
             return;
 
-        model.InsulinContext = new TreatmentInsulinContext
-        {
-            PatientInsulinId = insulin.Id,
-            InsulinName = insulin.Name,
-            Dia = insulin.Dia,
-            Peak = insulin.Peak,
-            Curve = insulin.Curve,
-            Concentration = insulin.Concentration,
-        };
+        model.InsulinContext = TreatmentInsulinContext.From(insulin);
         model.InsulinType = insulin.Name;
     }
 }

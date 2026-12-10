@@ -1,14 +1,15 @@
 using System.Globalization;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -55,11 +56,17 @@ public class MealMatchingService : IMealMatchingService
     public async Task ProcessNewFoodEntriesAsync(string userId, IEnumerable<Guid> foodEntryIds, CancellationToken ct = default)
     {
         // The defaults have notifications on and a 30-minute window, neither of which is this
-        // tenant's answer when the read failed. <see cref="SettingsUnavailableException"/>.
-        var settings = await GetSettingsAsync(ct);
-        if (settings == null)
+        // tenant's answer when the read failed, so the batch raises no notifications; its entries
+        // stay pending and still appear in suggestions. <see cref="SettingsReadFailure"/>.
+        MyFitnessPalMatchingSettings settings;
+        try
+        {
+            settings = await _settingsService.GetSettingsAsync(ct);
+        }
+        catch (Exception ex) when (SettingsReadFailure.Is(ex))
         {
             _logger.LogWarning(
+                ex,
                 "Could not read MyFitnessPal matching settings; leaving this batch of food entries unprocessed");
             return;
         }
@@ -85,8 +92,7 @@ public class MealMatchingService : IMealMatchingService
             {
                 await ProcessFoodEntryAsync(userId, entry, settings, ct);
             }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
+            catch (Exception ex) when (StoreFailure.Is(ex))
             {
                 _logger.LogError(ex, "Failed to process food entry {FoodEntryId} for matching", entry.Id);
             }
@@ -115,6 +121,7 @@ public class MealMatchingService : IMealMatchingService
     }
 
     public async Task<IReadOnlyList<SuggestedMealMatchResult>> GetSuggestionsAsync(
+        MyFitnessPalMatchingSettings settings,
         DateTimeOffset from,
         DateTimeOffset to,
         CancellationToken ct = default)
@@ -128,9 +135,6 @@ public class MealMatchingService : IMealMatchingService
 
         // Which entries pair at all is decided by the tenant's own window and tolerances, and
         // every suggestion returned is one the reader can accept into a carb breakdown.
-        // <see cref="SettingsUnavailableException"/>.
-        var settings = await GetSettingsAsync(ct)
-            ?? throw new SettingsUnavailableException("MyFitnessPal matching settings");
         var timeWindow = TimeSpan.FromMinutes(settings.MatchTimeWindowMinutes);
 
         // Get pending food entries in the date range
@@ -356,10 +360,5 @@ public class MealMatchingService : IMealMatchingService
         {
             return string.Create(CultureInfo.InvariantCulture, $"on {localTime:MMM d} at {localTime:h:mmtt}").ToLowerInvariant();
         }
-    }
-
-    private async Task<MyFitnessPalMatchingSettings?> GetSettingsAsync(CancellationToken ct)
-    {
-        return await _settingsService.GetSettingsAsync(ct);
     }
 }

@@ -138,7 +138,7 @@ public class ConnectorConfigurationHeaderValueTests
 
         ShouldRefuse(result.Result, "accessToken", accessToken);
         _configService.Verify(s => s.SaveConfigurationAsync(
-            It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -154,7 +154,7 @@ public class ConnectorConfigurationHeaderValueTests
             It.Is<JsonDocument>(saved =>
                 saved.RootElement.GetProperty("accessToken").GetString() == "direct-grant-token"
                 && saved.RootElement.GetProperty("url").GetString() == "https://remote.example"),
-            It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private void ShouldRefuse(IActionResult? result, string field, string value)
@@ -185,7 +185,7 @@ public class ConnectorConfigurationHeaderValueTests
             .ReturnsAsync(JsonDocument.Parse("{}"));
         _configService
             .Setup(s => s.SaveConfigurationAsync(
-                connector, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                connector, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectorConfigurationResponse
             {
                 ConnectorName = connector,
@@ -209,7 +209,7 @@ public class ConnectorConfigurationHeaderValueTests
         };
         httpContext.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string> { Scope.FullAccess };
 
-        return new ConfigurationController(_configService.Object, _logger)
+        return new ConfigurationController(_configService.Object, Mock.Of<IConnectorConfigurationGuard>(), _logger)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

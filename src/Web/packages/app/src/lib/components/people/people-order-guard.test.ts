@@ -1,7 +1,8 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { sourceFiles } from "../../test-utils/source-files";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const src = join(here, "../../..");
@@ -135,8 +136,11 @@ const ALLOWED_FLAT_MAPS: Record<string, { lines: string[]; reason: string }> = {
       "return LENS_COLUMNS[lens].flatMap((column) => (columns.includes(column) ? [column] : []));",
       "return LENS_COLUMNS[lens].flatMap((each) => ((each === column ? shown : columns.includes(each)) ? [each] : []));",
       "return Object.values(PeopleColumn).flatMap((column) => (words.includes(kebab(column)) ? [column] : []));",
+      "const headings = [NAME_SORT, ...columns.flatMap((column) => columnSort(column, columns) ?? [])];",
+      "return headings.flatMap(({ first, owns }) =>",
+      "owns.flatMap((column) => [",
     ],
-    reason: "the table's columns a lens shows, switches or reads from the address, not people",
+    reason: "the table's columns a lens shows, switches or reads from the address, and the sorts their headings reach, not people",
   },
   "lib/components/people/people-query.ts": {
     lines: ["const types = rest.flatMap((word) => {", ".flatMap((part) => decodeFilter(part) ?? [])"],
@@ -152,16 +156,12 @@ const ALLOWED_FLAT_MAPS: Record<string, { lines: string[]; reason: string }> = {
   },
 };
 
-function sources(directory: string): string[] {
-  return readdirSync(directory).flatMap((name) => {
-    const path = join(directory, name);
-    if (statSync(path).isDirectory()) return name === "__screenshots__" ? [] : sources(path);
-    const source = /\.(svelte|ts)$/.test(name) && !/\.test\.ts$|fixture/.test(name);
-    return source ? [path] : [];
-  });
-}
-
-const files = ROOTS.flatMap(sources).map((path) => ({
+const files = ROOTS.flatMap((root) =>
+  sourceFiles(root, {
+    extensions: [".svelte", ".ts"],
+    skip: ["__screenshots__"],
+  }).filter((path) => !/\.test\.ts$|fixture/.test(basename(path)))
+).map((path) => ({
   path: relative(src, path).replaceAll("\\", "/"),
   lines: readFileSync(path, "utf8").split("\n"),
 }));

@@ -99,6 +99,129 @@ public class DayFilterTests
         harness.Loop.VerifyNoOtherCalls();
     }
 
+    private static readonly DateTimeOffset ActivityDay = new(RecordDatasetTests.Now.AddDays(-3).Date, TimeSpan.Zero);
+    private static readonly DateTimeOffset OtherDay = ActivityDay.AddDays(-3);
+
+    private static StateSpan Span(StateSpanCategory category, string state, Dictionary<string, object>? metadata = null, DateTimeOffset? day = null) => new()
+    {
+        Category = category,
+        State = state,
+        StartTimestamp = (day ?? ActivityDay).AddHours(10).UtcDateTime,
+        EndTimestamp = (day ?? ActivityDay).AddHours(11).UtcDateTime,
+        Metadata = metadata,
+    };
+
+    private static StateSpan ActivityTarget() => Span(
+        StateSpanCategory.TemporaryTarget, nameof(TemporaryTargetState.Active),
+        new() { ["reason"] = "Activity", ["targetTop"] = 140.0, ["targetBottom"] = 140.0 });
+
+    private static StateSpan PlainOverride() => Span(
+        StateSpanCategory.Override, nameof(OverrideState.Custom), new() { ["name"] = "Basal Cut", ["multiplier"] = 0.7 });
+
+    private static StateSpan KeywordOverride() => Span(
+        StateSpanCategory.Override, nameof(OverrideState.Custom), new() { ["name"] = "Running", ["multiplier"] = 0.7 });
+
+    private static async Task<(IReadOnlyList<string> Dates, ReportReadLog Log)> ExerciseDaysAsync(
+        StateSpan[] spans, params AdjustmentIdentity[] marked) =>
+        await ExerciseDaysAsync(spans, ExerciseMarks.Of(marked, []));
+
+    private static async Task<(IReadOnlyList<string> Dates, ReportReadLog Log)> ExerciseDaysAsync(
+        StateSpan[] spans, ExerciseMarks marks)
+    {
+        var harness = new RecordDatasetTests.Harness();
+        var byCategory = spans.GroupBy(span => span.Category).ToDictionary(g => g.Key, g => g.ToList());
+        harness.StateSpans.Setup(s => s.GetByCategories(It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(byCategory);
+        harness.Marks.Setup(m => m.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(marks);
+        var (runner, context, log) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead);
+
+        var result = await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 336 }, "panels": [ { "kind": "table", "dataset": { "name": "daily_summary", "days": { "kind": "exercise" } } } ] }
+            """), context, CancellationToken.None);
+
+        return ([.. result.Panels[0].Rows.Select(r => (string)r["date"]!)], log);
+    }
+
+    private static async Task<int> RecordsReadWithoutADayFilterAsync()
+    {
+        var harness = new RecordDatasetTests.Harness();
+        var (runner, context, log) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead);
+        await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 336 }, "panels": [ { "kind": "table", "dataset": { "name": "daily_summary" } } ] }
+            """), context, CancellationToken.None);
+        return log.RecordCount;
+    }
+
+    public static TheoryData<AdjustmentKind, string> MarkedAdjustments => new()
+    {
+        { AdjustmentKind.TemporaryTarget, "Activity" },
+        { AdjustmentKind.Override, "Basal Cut" },
+    };
+
+    [Theory]
+    [MemberData(nameof(MarkedAdjustments))]
+    public async Task A_day_with_only_a_marked_adjustment_is_an_exercise_day_as_in_loop_analysis(AdjustmentKind kind, string name)
+    {
+        var adjustment = kind == AdjustmentKind.TemporaryTarget ? ActivityTarget() : PlainOverride();
+        var elsewhere = Span(StateSpanCategory.Exercise, "Running", day: OtherDay);
+
+        var (dates, log) = await ExerciseDaysAsync([adjustment, elsewhere], AdjustmentIdentity.Create(kind, name, null, null, null));
+
+        dates.Should().Equal(OtherDay.ToString("yyyy-MM-dd"), ActivityDay.ToString("yyyy-MM-dd"));
+        log.Datasets.Should().Contain(["state_spans", "exercise_marks"]);
+        (log.RecordCount - await RecordsReadWithoutADayFilterAsync()).Should().Be(3, "two spans in two categories and one mark");
+    }
+
+    [Fact]
+    public async Task An_adjustment_nobody_marked_is_not_an_exercise_day()
+    {
+        var (dates, _) = await ExerciseDaysAsync([ActivityTarget(), PlainOverride()]);
+
+        dates.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_day_with_an_override_named_like_exercise_is_an_exercise_day_with_nothing_marked()
+    {
+        var (dates, _) = await ExerciseDaysAsync([KeywordOverride()]);
+
+        dates.Should().Equal(ActivityDay.ToString("yyyy-MM-dd"));
+    }
+
+    [Fact]
+    public async Task A_keyword_override_the_tenant_opted_out_is_not_an_exercise_day()
+    {
+        var (dates, log) = await ExerciseDaysAsync(
+            [KeywordOverride()], ExerciseMarks.Of([], [AdjustmentIdentity.Create(AdjustmentKind.Override, "Running", null, null, null)]));
+
+        dates.Should().BeEmpty();
+        log.Datasets.Should().Contain("exercise_marks");
+    }
+
+    [Fact]
+    public async Task A_day_with_an_exercise_span_is_an_exercise_day_whatever_is_marked()
+    {
+        var (dates, _) = await ExerciseDaysAsync([Span(StateSpanCategory.Exercise, "Running")]);
+
+        dates.Should().Equal(ActivityDay.ToString("yyyy-MM-dd"));
+    }
+
+    [Theory]
+    [InlineData("""{ "kind": "carbs", "minCarbs": 1500 }""", "treatments")]
+    [InlineData("""{ "kind": "low" }""", "glucose")]
+    [InlineData("""{ "kind": "low" }""", "data_exclusions")]
+    public async Task A_daily_summary_audits_what_decided_its_days_even_when_it_keeps_none(string days, string category)
+    {
+        var harness = new RecordDatasetTests.Harness();
+        var (runner, context, log) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead);
+
+        await runner.RunAsync(Spec($$"""
+            { "version": 1, "range": { "hours": 336 }, "panels": [ { "kind": "table", "dataset": { "name": "daily_summary", "days": {{days}} } } ] }
+            """), context, CancellationToken.None);
+
+        log.Datasets.Should().Contain(category);
+    }
+
     [Fact]
     public async Task The_day_by_day_rows_of_days_with_a_low_and_of_every_other_day_add_up_to_every_day()
     {
@@ -134,7 +257,10 @@ public class DayFilterTests
 
     [Theory]
     [InlineData("""{ "kind": "exercise" }""", "state_spans")]
+    [InlineData("""{ "kind": "exercise" }""", "exercise_marks")]
     [InlineData("""{ "kind": "carbs", "minCarbs": 400 }""", "treatments")]
+    [InlineData("""{ "kind": "low" }""", "glucose")]
+    [InlineData("""{ "kind": "low" }""", "data_exclusions")]
     public async Task A_typical_day_audits_what_decided_its_days_even_when_it_keeps_none(string days, string category)
     {
         var harness = new RecordDatasetTests.Harness();
@@ -168,28 +294,23 @@ public class DayFilterTests
     }
 
     [Fact]
-    public async Task The_day_rows_read_lows_without_the_readings_under_a_data_exclusion_as_the_typical_day_does()
+    public async Task The_day_rows_read_illness_days_off_the_illness_spans()
     {
-        var low = RecordDatasetTests.Now.AddDays(-3).AddHours(-9);
-        async Task<int> LowDays(bool excluded)
-        {
-            var harness = new RecordDatasetTests.Harness();
-            harness.WithGlucose(at => at >= low && at < low.AddMinutes(30) ? 55 : 120);
-            if (excluded)
-                harness.StateSpans.Setup(s => s.GetByCategories(It.IsAny<IEnumerable<Nocturne.Core.Models.StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(new Dictionary<Nocturne.Core.Models.StateSpanCategory, List<Nocturne.Core.Models.StateSpan>>
-                    {
-                        [Nocturne.Core.Models.StateSpanCategory.DataExclusion] =
-                            [new Nocturne.Core.Models.StateSpan { Category = Nocturne.Core.Models.StateSpanCategory.DataExclusion, StartTimestamp = low.UtcDateTime, EndTimestamp = low.AddMinutes(40).UtcDateTime }],
-                    });
-            var (runner, context, _) = harness.Arrange(Scope.GlucoseRead);
-            var result = await runner.RunAsync(Spec("""
-                { "version": 1, "range": { "hours": 168 }, "panels": [ { "kind": "table", "dataset": { "name": "daily_summary", "days": { "kind": "low" } } } ] }
-                """), context, CancellationToken.None);
-            return result.Panels[0].Rows.Count;
-        }
+        var ill = RecordDatasetTests.Now.AddDays(-3).AddHours(-9);
+        var harness = new RecordDatasetTests.Harness();
+        harness.WithGlucose(_ => 120);
+        harness.StateSpans.Setup(s => s.GetByCategories(It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>>
+            {
+                [StateSpanCategory.Illness] =
+                    [new StateSpan { Category = StateSpanCategory.Illness, StartTimestamp = ill.UtcDateTime, EndTimestamp = ill.AddHours(2).UtcDateTime }],
+            });
+        var (runner, context, _) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead);
 
-        (await LowDays(excluded: false)).Should().Be(1);
-        (await LowDays(excluded: true)).Should().Be(0, "a compression low under a data exclusion is not a low");
+        var result = await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 168 }, "panels": [ { "kind": "table", "dataset": { "name": "daily_summary", "days": { "kind": "illness" } } } ] }
+            """), context, CancellationToken.None);
+
+        result.Panels[0].Rows.Should().ContainSingle();
     }
 }

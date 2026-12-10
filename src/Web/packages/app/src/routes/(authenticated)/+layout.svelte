@@ -7,6 +7,7 @@
     calculatedCob,
     calculatedIob,
     noInsulinActionTime,
+    cobMissingSettings,
     displayedGlucose,
     refreshSummaryOnNewReading,
   } from "#lib/stores/current-glucose-status.svelte.js";
@@ -21,7 +22,7 @@
   import type { LayoutData } from "./$types";
   import { getTitleFaviconService } from "#lib/services/title-favicon-service.svelte.js";
   import { getDefaultSettings } from "#lib/components/settings/constants.js";
-  import type { AlarmVisualSettings } from "#lib/types/alarm-profile.js";
+  import type { AlarmVisualSettings } from "#lib/api/index.js";
   import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
   import { browser, dev } from "$app/env";
   import { invalidate } from "$app/navigation";
@@ -37,6 +38,7 @@
   import InitialReadsPrefetch from "#lib/components/layout/InitialReadsPrefetch.svelte";
   import GuestBanner from "#lib/components/layout/GuestBanner.svelte";
   import BackupSignInPrompt from "#lib/components/layout/BackupSignInPrompt.svelte";
+  import WrappedAnnouncement from "#lib/components/wrapped/entry/WrappedAnnouncement.svelte";
   import RecoveryEmailPrompt from "#lib/components/layout/RecoveryEmailPrompt.svelte";
   import ImportInBackgroundBanner from "#lib/components/migration/ImportInBackgroundBanner.svelte";
   import ImportInBackgroundNotice from "#lib/components/migration/ImportInBackgroundNotice.svelte";
@@ -46,9 +48,7 @@
   import { WELCOME_PARAM } from "#lib/components/members/welcome.js";
   import { page } from "$app/state";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
-  import { getEngineHost, WARM_IDLE_TIMEOUT_MS } from "water-ui";
-  import { whenIdle } from "#lib/utils/when-idle.js";
-  import { deferredWatercolour } from "#lib/watercolour-deferral.svelte.js";
+  import { warmEngineWhenDue } from "#lib/engine-warm.svelte.js";
   import { CoachMarkProvider, coachmark } from "@nocturne/coach";
   import "@nocturne/coach/theme.css";
   import "../../styles/coach-theme-overrides.css";
@@ -99,6 +99,9 @@
     realtimeStore.calculatedIob = canViewTreatments ? calculatedIob() : undefined;
     realtimeStore.noInsulinActionTime =
       canViewTreatments && noInsulinActionTime();
+    realtimeStore.cobMissingSettings = canViewTreatments
+      ? cobMissingSettings()
+      : [];
     realtimeStore.calculatedCob = canViewTreatments ? calculatedCob() : undefined;
     realtimeStore.calculatedBasalInjection = canViewTreatments
       ? calculatedBasalInjection()
@@ -230,26 +233,7 @@
     }
   });
 
-  /**
-   * The first engine acquire blocks the main thread for a few hundred ms while the wasm loads.
-   * Paid on a pointer-enter it freezes the transition that pointer started, and a paint drop's
-   * backend is settled within 90 ms of the hover or it falls back to a still. It waits for the
-   * current reading as well as {@link deferredWatercolour}, then for idle.
-   *
-   * Resolves false where there is no GPU, which needs no handling: that is the case the baked
-   * and static paths exist for. Artwork mounted before it draws its still and keeps it; the
-   * unauthenticated pages warm the engine through `RevealArtwork` instead.
-   */
-  const engineWarmDeferral = deferredWatercolour();
-  let engineWarmScheduled = false;
-  let cancelEngineWarm: (() => void) | undefined;
-  $effect(() => {
-    if (engineWarmScheduled || !engineWarmDeferral.due) return;
-    if (data.canViewRealtimeData && !realtimeStore.currentReadingLoaded) return;
-    engineWarmScheduled = true;
-    cancelEngineWarm = whenIdle(() => void getEngineHost().warm(), { timeout: WARM_IDLE_TIMEOUT_MS });
-  });
-  onDestroy(() => cancelEngineWarm?.());
+  warmEngineWhenDue({ ready: () => !data.canViewRealtimeData || realtimeStore.currentReadingLoaded });
 
   // Track current time for stale calculation - use shared store
   const now = $derived(realtimeStore.now);
@@ -378,6 +362,9 @@
         {#if satisfiesScope(data.effectivePermissions ?? [], "alerts.read")}
           <AlertSurfaces />
         {/if}
+      {/if}
+      {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
+        <WrappedAnnouncement allowed={satisfiesScope(data.effectivePermissions ?? [], "reports.read")} />
       {/if}
       <main id="main-content" tabindex="-1" class="@container/main flex-1 overflow-x-clip focus:outline-none">
         {#if joinWelcome.component}

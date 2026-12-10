@@ -64,7 +64,7 @@ public partial class TenantService : ITenantService
         // Abuse vectors
         "account", "billing", "security", "password", "verify",
         // Platform
-        "monitoring", "alerts", "bridge", "connect", "share",
+        "monitoring", "alerts", "bridge", "connect", "share", "wrapped",
         // Reserved words
         "null", "undefined", "default", "test", "example",
         // Healthcare
@@ -454,7 +454,9 @@ public partial class TenantService : ITenantService
                 if (accessEndsAt is not null
                     && await members.GetMemberAsync(tenantId, memberId, token) is { AccessEndsAt: { } end })
                 {
-                    lowered = await MemberCreations.CapAsync(unit, target.SubjectId, end, now, token);
+                    var cap = await MemberCreations.CapAsync(unit, target.SubjectId, end, now, token);
+                    _grantRevocation.StageRouteEviction(cap.RouteHashes);
+                    lowered = cap.Grants;
                     await unit.Context.SaveChangesAsync(token);
                 }
                 return (change, [.. lowered, .. await TeamReasonWrites.SyncOwnerChangeAsync(unit, _grantRevocation, tenantId, target.SubjectId, now, token)]);

@@ -537,6 +537,59 @@ public class SetupControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task OwnerSteps_WhenTheOwnersOnlyFactorIsAnIdentityAtADisabledProvider_RefuseAsOwnerAlreadyExists()
+    {
+        var tenantId = Guid.CreateVersion7();
+        var subjectId = Guid.CreateVersion7();
+        var providerId = Guid.CreateVersion7();
+        _dbContext.Set<TenantEntity>().Add(new TenantEntity { Id = tenantId, Slug = "my-instance", DisplayName = "My Instance" });
+        _dbContext.Subjects.Add(new SubjectEntity { Id = subjectId, Name = "Owner", Username = "owner", IsActive = true });
+        _dbContext.TenantMembers.Add(new TenantMemberEntity { Id = Guid.CreateVersion7(), TenantId = tenantId, SubjectId = subjectId });
+        _dbContext.Set<TenantRoleEntity>().Add(OwnerRole(tenantId));
+        _dbContext.OidcProviders.Add(new OidcProviderEntity
+        {
+            Id = providerId,
+            Name = "Keycloak",
+            IssuerUrl = "https://idp.example",
+            ClientId = "c",
+            IsEnabled = false,
+        });
+        _dbContext.SubjectOidcIdentities.Add(new SubjectOidcIdentityEntity
+        {
+            Id = Guid.CreateVersion7(),
+            SubjectId = subjectId,
+            ProviderId = providerId,
+            Issuer = "https://idp.example",
+            OidcSubjectId = "ext-owner",
+            LinkedAt = DateTime.UtcNow,
+        });
+        await _dbContext.SaveChangesAsync();
+        StubPasskeyCompletion(subjectId);
+
+        (await _controller.OwnerOptions(
+                new SetupOwnerOptionsRequest { Username = "someone", DisplayName = "Someone" }, CancellationToken.None))
+            .ShouldBeProblem(StatusCodes.Status409Conflict, "owner_already_exists");
+        (await CompleteOwnerSetupAsync()).ShouldBeProblem(StatusCodes.Status409Conflict, "owner_already_exists");
+        (await _controller.OwnerOidc(
+                new SetupOwnerOidcRequest { Username = "someone", DisplayName = "Someone", ProviderId = providerId }, CancellationToken.None))
+            .ShouldBeProblem(StatusCodes.Status409Conflict, "owner_already_exists");
+        (await CallBackAsync(_controller)).Should().BeOfType<RedirectResult>()
+            .Which.Url.Should().Be("/setup?error=setup_already_complete");
+        (await _controller.CreateTenant(new SetupTenantRequest("another", "Another"), CancellationToken.None))
+            .ShouldBeProblem(StatusCodes.Status409Conflict, "setup_already_complete");
+
+        _passkeyService.Verify(s => s.GenerateRegistrationOptionsAsync(
+            It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<PasskeyRegistrationFlow>()), Times.Never);
+        _passkeyService.Verify(s => s.CompleteRegistrationAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PasskeyRegistrationFlow>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>()),
+            Times.Never);
+        _oidcAuthService.VerifyNoOtherCalls();
+        var context = FreshContext();
+        (await context.Subjects.CountAsync()).Should().Be(1, "a refused step creates no subject");
+        (await context.TenantMembers.CountAsync()).Should().Be(1, "a refused step grants nothing");
+    }
+
+    [Fact]
     public async Task OwnerOptions_WhenTheOnlyTenantIsTheDemoTenant_Returns409NoTenantExists()
     {
         // An operator who deletes every real tenant leaves one tenant whose member holds no

@@ -4,10 +4,12 @@
     ScheduleChangeInfo,
   } from "@nocturne/api-client";
   import History from "@lucide/svelte/icons/history";
+  import { plural } from "#lib/utils/plural.js";
   import ActiveProfileHeading from "./ActiveProfileHeading.svelte";
   import { hourStart } from "./hourly-patterns/hour-labels";
   import {
     bg,
+    bgEdges,
     bgLabel,
     formatNumericDate,
     time,
@@ -24,6 +26,10 @@
   // render them in the user's preferred units (keeping the "?" fallback for gaps).
   const bgOr = (mgdl: number | undefined | null) =>
     mgdl != null ? bg(mgdl) : "?";
+  const edgesOr = (
+    low: number | undefined | null,
+    high: number | undefined | null
+  ) => (low != null && high != null ? bgEdges(low, high) : "?");
 
   const SECONDS_IN_DAY = 86400;
   const AXIS_HOURS = [0, 6, 12, 18, 24];
@@ -86,7 +92,12 @@
   {#if info?.changedDuringPeriod}
     <span
       class="inline-flex items-center text-muted-foreground ml-1"
-      title="Changed {info.lastChangedAt ? formatNumericDate(new Date(info.lastChangedAt)) : 'during period'} ({info.changeCount} change{info.changeCount === 1 ? '' : 's'} during this period)"
+      title="Changed {info.lastChangedAt
+        ? formatNumericDate(new Date(info.lastChangedAt))
+        : 'during period'} ({plural(info.changeCount ?? 0, [
+        '# change during this period',
+        '# changes during this period',
+      ])})"
     >
       <History class="w-3 h-3" />
     </span>
@@ -108,10 +119,13 @@
               <div
                 class="flex items-center justify-center {segmentColors[i % segmentColors.length]} border-r border-border last:border-r-0 px-1 overflow-hidden w-(--seg-w)"
                 style:--seg-w="{seg.widthPercent}%"
-                title="{timeOfDay(seg.startSeconds)}: {bgOr(seg.entry.low)}-{bgOr(seg.entry.high)}"
+                title="{timeOfDay(seg.startSeconds)}: {edgesOr(
+                  seg.entry.low,
+                  seg.entry.high
+                )}"
               >
                 <span class="truncate text-foreground">
-                  {bgOr(seg.entry.low)}-{bgOr(seg.entry.high)}
+                  {edgesOr(seg.entry.low, seg.entry.high)}
                 </span>
               </div>
             {/each}

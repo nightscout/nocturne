@@ -8,6 +8,7 @@
   import Activity from "@lucide/svelte/icons/activity";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
@@ -182,7 +183,11 @@
             <div class="text-xs text-muted-foreground">Carbs on board</div>
           {:else}
             <span class="text-lg font-semibold text-muted-foreground">—</span>
-            <span class="text-xs text-muted-foreground">No data</span>
+            <span class="text-xs text-muted-foreground">
+              {data?.cobMissingSettings?.length
+                ? missingSettingLabels(data.cobMissingSettings)
+                : "No data"}
+            </span>
           {/if}
         </div>
 

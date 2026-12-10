@@ -20,6 +20,7 @@ using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
@@ -40,8 +41,9 @@ namespace Nocturne.API.Tests.Services.Platform;
 /// </summary>
 [Parity("api.status.test.js")]
 [Collection(ProcessEnvironmentCollection.Name)]
-public class StatusServiceTests
+public class StatusServiceTests : IDisposable
 {
+    private readonly string? _previousPostgresVersion = PostgresVersionCache.Swap("16.4");
     private readonly Mock<ICacheService> _mockCacheService;
     private readonly Mock<ITenantService> _tenants = new();
     private readonly Mock<IDemoModeService> _mockDemoModeService;
@@ -51,6 +53,8 @@ public class StatusServiceTests
     private readonly NocturneDbContext _dbContext;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly StatusService _statusService;
+
+    public void Dispose() => PostgresVersionCache.Swap(_previousPostgresVersion);
 
     public StatusServiceTests()
     {
@@ -508,6 +512,18 @@ public class StatusServiceTests
     #region GetV3SystemStatusAsync Tests
 
     [Fact]
+    public async Task GetV3SystemStatusAsync_ReportsTheNightscoutReleaseTheV3VersionRouteReads()
+    {
+        _mockCacheService
+            .Setup(x => x.GetAsync<StatusResponse>("status:system:00000000-0000-0000-0000-000000000001", default))
+            .ReturnsAsync((StatusResponse?)null);
+
+        var result = await _statusService.GetV3SystemStatusAsync();
+
+        result.Version.Should().Be("15.0.9");
+    }
+
+    [Fact]
     public async Task GetV3SystemStatusAsync_ShouldIncludeExtendedInformation()
     {
         // Arrange
@@ -555,6 +571,19 @@ public class StatusServiceTests
     }
 
     [Fact]
+    public async Task GetV3SystemStatusAsync_WhenTheStorageVersionCannotBeRead_ThrowsAndCachesNothing()
+    {
+        PostgresVersionCache.Swap(null);
+        var failure = new InvalidOperationException("storage unreachable");
+        var service = CreateStatusService(_configuration, _dbContext, platformFailure: failure);
+
+        var act = () => service.GetV3SystemStatusAsync();
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(failure);
+        PostgresVersionCache.Current.Should().BeNull();
+    }
+
+    [Fact]
     public async Task GetV3SystemStatusAsync_ReportsTheV3ApiLevelNotTheGitHead()
     {
         _mockCacheService
@@ -593,7 +622,7 @@ public class StatusServiceTests
 
         var result = await _statusService.GetSystemStatusAsync();
 
-        result.Version.Should().Be("15.0.3");
+        result.Version.Should().Be("15.0.9");
         result.NocturneVersion.Should().Be(AppVersion.Current);
     }
 
@@ -605,7 +634,7 @@ public class StatusServiceTests
         var result = await service.GetSystemStatusAsync();
 
         result.Status.Should().Be("setup_required");
-        result.Version.Should().Be("15.0.3");
+        result.Version.Should().Be("15.0.9");
         result.NocturneVersion.Should().Be(AppVersion.Current);
     }
 
@@ -618,7 +647,7 @@ public class StatusServiceTests
 
         var result = await _statusService.GetV3SystemStatusAsync();
 
-        result.Version.Should().Be("15.0.3");
+        result.Version.Should().Be("15.0.9");
         result.NocturneVersion.Should().Be(AppVersion.Current);
     }
 
@@ -637,6 +666,30 @@ public class StatusServiceTests
         var result = await service.GetLastModifiedAsync();
 
         result.ServerTime.Should().Be(instant.UtcDateTime);
+    }
+
+    [Fact]
+    public async Task GetLastModifiedAsync_SettingsStampIsTheNewestRow_ADeletedOneIncluded()
+    {
+        var older = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        var newest = new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc);
+        var dbName = $"nocturne_lastmod_{Guid.NewGuid()}";
+        await using var context = TestDbContextFactory.CreateInMemoryContext(dbName);
+        context.TenantId = SettableTenantAccessor.DefaultTenantId;
+        var live = new SettingsEntity { Id = Guid.CreateVersion7(), Key = "live" };
+        var deleted = new SettingsEntity { Id = Guid.CreateVersion7(), Key = "deleted" };
+        context.Settings.AddRange(live, deleted);
+        await context.SaveChangesAsync();
+        deleted.DeletedAt = newest;
+        await context.SaveChangesAsync();
+        live.SysUpdatedAt = older;
+        deleted.SysUpdatedAt = newest;
+        await context.SaveChangesAsync();
+        var service = CreateStatusService(_configuration, context, dbName);
+
+        var result = await service.GetLastModifiedAsync();
+
+        result.Settings.Should().Be(newest, "a delete moves the collection's stamp, as upstream's isValid: false does");
     }
 
     [Fact]
@@ -825,7 +878,8 @@ public class StatusServiceTests
         { nameof(ApsSnapshotEntity), "devicestatus" },
         { nameof(PumpSnapshotEntity), "devicestatus" },
         { nameof(UploaderSnapshotEntity), "devicestatus" },
-        { nameof(ProfileActivationEntity), null },
+        { nameof(ProfileActivationEntity), "treatments" },
+        { nameof(StateSpanEntity), "treatments" },
         { nameof(HeartRateEntity), null },
         { nameof(StepCountEntity), null },
         { nameof(BodyWeightEntity), null },
@@ -861,6 +915,7 @@ public class StatusServiceTests
             nameof(PumpSnapshotEntity) => new PumpSnapshotEntity { Id = Guid.CreateVersion7(), Timestamp = now },
             nameof(UploaderSnapshotEntity) => new UploaderSnapshotEntity { Id = Guid.CreateVersion7(), Timestamp = now },
             nameof(ProfileActivationEntity) => new ProfileActivationEntity { Id = Guid.CreateVersion7(), Timestamp = now, Phase = "Requested", Origin = "Uploader", BaseProfileName = "Default" },
+            nameof(StateSpanEntity) => new StateSpanEntity { Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.PumpMode), State = "Automatic", StartTimestamp = now, Source = "pump" },
             nameof(HeartRateEntity) => new HeartRateEntity { Id = Guid.CreateVersion7(), Timestamp = now, Bpm = 60 },
             nameof(StepCountEntity) => new StepCountEntity { Id = Guid.CreateVersion7(), Timestamp = now, Metric = 10 },
             nameof(BodyWeightEntity) => new BodyWeightEntity { Id = Guid.CreateVersion7(), Mills = new DateTimeOffset(now).ToUnixTimeMilliseconds(), WeightKg = 70 },
@@ -989,7 +1044,7 @@ public class StatusServiceTests
     public async Task GetSystemStatusAsync_IgnoresTheLegacyFeaturesUnitsUntilTheOwnerChooses()
     {
         _dbContext.TenantId = SettableTenantAccessor.DefaultTenantId;
-        await new UISettingsService(new TestNocturneDbContextFactory(_dbContext), Mock.Of<ILogger<UISettingsService>>()).PatchSectionAsync<FeatureSettings>(
+        await UISettingsServices.New(new TestNocturneDbContextFactory(_dbContext)).PatchSectionAsync<FeatureSettings>(
             "features", JsonDocument.Parse("""{"display":{"units":"mmol"}}""").RootElement);
         var configuration = new ConfigurationBuilder().Build();
 
@@ -1315,6 +1370,37 @@ public class StatusServiceTests
 
     private sealed class TestDbException : System.Data.Common.DbException;
 
+    private static PublicAccessCacheService PublicAccessFailingWith(Exception failure)
+    {
+        var members = new Mock<ITenantMembershipRepository>();
+        members
+            .Setup(m => m.FindPublicMemberAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+        return new PublicAccessCacheService(
+            new MemoryCache(new MemoryCacheOptions()), members.Object, NullLogger<PublicAccessCacheService>.Instance);
+    }
+
+    [Fact]
+    public async Task GetSystemStatusAsync_WhenThePublicAccessReadFailsInTheStore_ReportsNoAnonymousAccess()
+    {
+        var service = CreateStatusService(_configuration, publicAccess: PublicAccessFailingWith(new TestDbException()));
+
+        var status = await service.GetSystemStatusAsync();
+
+        status.Status.Should().Be("ok");
+        status.AnonymousReadAccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetSystemStatusAsync_WhenThePublicAccessReadHitsABug_DoesNotHideIt()
+    {
+        var service = CreateStatusService(_configuration, publicAccess: PublicAccessFailingWith(new InvalidOperationException("bug")));
+
+        var act = () => service.GetSystemStatusAsync();
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
     private static void AddThresholdRule(
         NocturneDbContext ctx, string @operator, int value, AlertRuleSeverity severity) =>
         ctx.AlertRules.Add(new AlertRuleEntity
@@ -1621,7 +1707,6 @@ public class StatusServiceTests
                 Key = "test-setting",
                 Value = "{}",
                 SysUpdatedAt = now.AddHours(-6),
-                SrvModified = now.AddHours(-6),
             }
         );
 
@@ -1670,7 +1755,9 @@ public class StatusServiceTests
         IAlertRepository? alertRepository = null,
         CacheFlights? flights = null,
         ITenantAppearanceReader? appearanceReader = null,
-        TimeProvider? time = null
+        TimeProvider? time = null,
+        Exception? platformFailure = null,
+        PublicAccessCacheService? publicAccess = null
     )
     {
         var dbName = databaseName ?? $"nocturne_status_tests_{Guid.NewGuid()}";
@@ -1685,9 +1772,11 @@ public class StatusServiceTests
         mockTenantDbContextFactory
             .Setup(f => f.CreateAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(FactoryContext);
-        mockTenantDbContextFactory
-            .Setup(f => f.CreatePlatformAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(FactoryContext);
+        var platform = mockTenantDbContextFactory.Setup(f => f.CreatePlatformAsync(It.IsAny<CancellationToken>()));
+        if (platformFailure is null)
+            platform.ReturnsAsync(FactoryContext);
+        else
+            platform.ThrowsAsync(platformFailure);
         appearanceReader ??= Mock.Of<ITenantAppearanceReader>(r =>
             r.GetTenantAppearanceAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())
                 == Task.FromResult(appearance ?? new UserDisplayPreferences()));
@@ -1707,7 +1796,7 @@ public class StatusServiceTests
             new TenantRepository(mockTenantDbContextFactory.Object), new SubjectRepository(mockTenantDbContextFactory.Object, AccountLinkRoutes.Off), new RoleRepository(mockTenantDbContextFactory.Object), new OidcProviderRepository(mockTenantDbContextFactory.Object),
             httpContextAccessor ?? _httpContextAccessor,
             tenantAccessor,
-            TestPublicAccessCache.Create(),
+            publicAccess ?? TestPublicAccessCache.Create(),
             new TenantGlucoseUnits(tenantAccessor, appearanceReader, _tenants.Object),
             new GlucoseStatusClassifier(configuration, NullLogger<GlucoseStatusClassifier>.Instance),
             alertRepository,

@@ -135,7 +135,7 @@ public class OwnIdAdoptionTests : IDisposable
     {
         var aps = LegacyKeyed<IApsSnapshotRepository, ApsSnapshot>("aps", unkeyed ?? [Uuid]);
         var pump = LegacyKeyed<IPumpSnapshotRepository, PumpSnapshot>("pump");
-        pump.Setup(r => r.GetTimelineAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        pump.Setup(r => r.GetTimelineAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var uploader = LegacyKeyed<IUploaderSnapshotRepository, UploaderSnapshot>("uploader");
         var extras = new Mock<IDeviceStatusExtrasRepository>();

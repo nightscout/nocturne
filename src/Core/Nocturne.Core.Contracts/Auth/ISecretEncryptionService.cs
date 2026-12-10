@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Nocturne.Core.Contracts.Auth;
 
 /// <summary>
@@ -21,6 +23,13 @@ public interface ISecretEncryptionService
     /// ciphertext decrypts. False when encryption is not configured.
     /// </summary>
     bool CanDecrypt(string? ciphertext);
+
+    /// <summary>
+    /// <paramref name="ciphertext"/> decrypted under the current instance key, with one decryption;
+    /// false when it does not decrypt or encryption is not configured. Empty ciphertext decrypts to
+    /// empty plaintext.
+    /// </summary>
+    bool TryDecrypt(string? ciphertext, [NotNullWhen(true)] out string? plaintext);
 
     /// <summary>
     /// Encrypts a dictionary of secrets (property name → value).

@@ -2,7 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const CSS = readFileSync(
-  new URL("../../../../ui/src/styles/range-palette.css", import.meta.url),
+  new URL(
+    "../../../node_modules/@nocturne/ui/src/styles/range-palette.css",
+    import.meta.url
+  ),
   "utf8",
 );
 

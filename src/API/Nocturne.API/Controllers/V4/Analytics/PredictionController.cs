@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Glucose;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Controllers.V4.Analytics;
@@ -81,6 +82,12 @@ public class PredictionController : ControllerBase
             var result = await _predictionService.GetPredictionsAsync(profileId, asOf: null, cancellationToken);
             return Ok(PredictionReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
         }
+        catch (NoForecastException ex)
+        {
+            _logger.LogWarning(ex, "No forecast: {Missing} is not set", ex.Missing);
+            return this.ProblemWithCode(
+                NoSettingCode(ex.Missing), NoSettingDetail(ex.Missing), StatusCodes.Status404NotFound, "Not Found");
+        }
         catch (InvalidOperationException ex)
         {
             // The source has no forecast to give, which is the normal state for a care-portal-only
@@ -139,17 +146,28 @@ public class PredictionController : ControllerBase
         [FromQuery] string? profileId = null,
         CancellationToken cancellationToken = default)
     {
-        if (await _profileSnapshotService.BuildAsync(profileId, cancellationToken) is not { } result)
-        {
-            return this.ProblemWithCode(
-                NoInsulinSetCode,
-                "No insulin action time is set, so there is no forecast. Set a rapid-acting insulin and its action time.",
-                StatusCodes.Status409Conflict);
-        }
-        return Ok(result);
+        var built = await _profileSnapshotService.BuildAsync(profileId, cancellationToken);
+        return built.Refusal is { } missing
+            ? this.ProblemWithCode(NoSettingCode(missing), NoSettingDetail(missing), StatusCodes.Status409Conflict)
+            : Ok(built.Snapshot);
     }
 
-    internal const string NoInsulinSetCode = "no_insulin_set";
+    /// <summary>The problem code for a forecast or snapshot refused because <paramref name="missing"/> is not set.</summary>
+    private static string NoSettingCode(MissingTherapySetting missing) => missing switch
+    {
+        MissingTherapySetting.InsulinActionTime => "no_insulin_set",
+        MissingTherapySetting.Sensitivity => "no_sensitivity_set",
+        _ => throw new ArgumentOutOfRangeException(nameof(missing), missing, "No forecast is refused for this setting."),
+    };
+
+    private static string NoSettingDetail(MissingTherapySetting missing) => missing switch
+    {
+        MissingTherapySetting.InsulinActionTime =>
+            "No insulin action time is set, so there is no forecast. Set a rapid-acting insulin and its action time.",
+        MissingTherapySetting.Sensitivity =>
+            "No insulin sensitivity is set, so there is no forecast. Set an insulin sensitivity in your profile.",
+        _ => throw new ArgumentOutOfRangeException(nameof(missing), missing, "No forecast is refused for this setting."),
+    };
 }
 
 /// <summary>

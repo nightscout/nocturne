@@ -32,11 +32,11 @@ public class SettingsEvidenceCalculatorTests
         return SettingsEvidenceCalculator.Calculate(inputs, mask, from, to, listEpisodes);
     }
 
-    private static TherapyTimeline Therapy(long from, long to, double isf = 40, double carbRatio = 10, double dia = 4) =>
+    private static TherapyTimeline Therapy(long from, long to, double? isf = 40, double? carbRatio = 10, double dia = 4) =>
         new([new TherapySegment(from, to, new TherapySnapshot(
             dia, 30, Sydney, null, 0,
-            [new ScheduleEntry { TimeAsSeconds = 0, Value = isf }],
-            [new ScheduleEntry { TimeAsSeconds = 0, Value = carbRatio }]))]);
+            isf is { } sensitivity ? [new ScheduleEntry { TimeAsSeconds = 0, Value = sensitivity }] : null,
+            carbRatio is { } ratio ? [new ScheduleEntry { TimeAsSeconds = 0, Value = ratio }] : null))]);
 
     #region Recovery from a simulated loop
 
@@ -171,6 +171,19 @@ public class SettingsEvidenceCalculatorTests
             cr.Profile.Should().Be(10);
             cr.Observed.Should().BeApproximately(8, 0.5, $"the true carb ratio is 8 g/U at {block}");
         }
+    }
+
+    [Fact]
+    public void ABlockWithNoObservedIsf_ConvertsAtTheProfileIsfScaledByTheObservedToProfileRatio()
+    {
+        var range = Recover(
+            NightPlan(corrections: true) with { TrueIsf = 40, TrueCr = 8, ProfileIsf = 80, ProfileCr = 14 },
+            NightDays);
+
+        var borrowed = range.CarbRatio.SelectMany(b => b.Episodes).Where(e => e.IsfDependent).ToList();
+
+        borrowed.Should().NotBeEmpty();
+        borrowed.Should().OnlyContain(e => Math.Abs(e.Isf - 40) < 4);
     }
 
     [Fact]
@@ -352,12 +365,13 @@ public class SettingsEvidenceCalculatorTests
         public List<InsulinDose> Doses { get; } = [];
         public LoopAnalysisMaskSources Sources { get; set; } = new();
         public LoopAnalysisMasks Masks { get; set; } = new();
-        public double Isf { get; init; } = 40;
+        public double? Isf { get; init; } = 40;
         public double Dia { get; init; } = 4;
+        public double? CarbRatio { get; init; } = 10;
 
         public long At(int day, int hour, int minute = 0) => From + day * Day + hour * Hour + minute * Minute;
 
-        public TherapyTimeline Timeline() => Therapy(From - Day, To + Day, isf: Isf, dia: Dia);
+        public TherapyTimeline Timeline() => Therapy(From - Day, To + Day, isf: Isf, carbRatio: CarbRatio, dia: Dia);
 
         public SettingsEvidenceRange Run(bool listEpisodes = true) =>
             Calculate(Series(), Timeline(), From, To, Sources, Masks, listEpisodes);
@@ -446,9 +460,9 @@ public class SettingsEvidenceCalculatorTests
     }
 
     /// <summary>40 g at 08:00 every day, bolused 4 U, glucose flat throughout: a carb ratio of 10.</summary>
-    private static Week Meals(int days = 7)
+    private static Week Meals(int days = 7, double? carbRatio = 10)
     {
-        var week = new Week { Days = Math.Max(7, days) };
+        var week = new Week { Days = Math.Max(7, days), CarbRatio = carbRatio };
         for (var d = 0; d < days; d++)
         {
             week.Carbs.Add(new CarbEvent(week.At(d, 8), 40));
@@ -481,7 +495,7 @@ public class SettingsEvidenceCalculatorTests
         block.ConfidenceReasons.Should().Equal(
             SettingsEvidenceConfidenceReason.FewEpisodes,
             SettingsEvidenceConfidenceReason.FastingUnverifiable);
-        block.Rejections.Select(r => r.Rule).Should().HaveCount(16).And.OnlyHaveUniqueItems();
+        block.Rejections.Select(r => r.Rule).Should().HaveCount(17).And.OnlyHaveUniqueItems();
         block.Rejections.Should().OnlyContain(r => r.Count == 0);
         var day = block.Days.First();
         day.Date.Should().Be("2024-06-03");
@@ -741,6 +755,34 @@ public class SettingsEvidenceCalculatorTests
     }
 
     [Fact]
+    public void WithNoSensitivity_EveryReadingIsSkipped_NotCountedAsZero()
+    {
+        var corrections = Corrections();
+        var unset = new Week { Days = 7, Isf = null };
+        unset.Doses.AddRange(corrections.Doses);
+        unset.Glucose = corrections.Glucose;
+        var meals = Meals();
+        var mealsUnset = new Week { Days = 7, Isf = null };
+        mealsUnset.Carbs.AddRange(meals.Carbs);
+        mealsUnset.Doses.AddRange(meals.Doses);
+
+        var midday = Isf(unset.Run(), SettingsEvidenceBlock.Midday);
+        var carbRatios = mealsUnset.Run().CarbRatio;
+        var basal = BasalBlock(new Week { Isf = null }.Run(), 2);
+
+        Rejected(midday, SettingsEvidenceRule.NoSensitivity).Should().Be(7);
+        midday.N.Should().Be(0);
+        carbRatios.Sum(b => b.N).Should().Be(0);
+        carbRatios.Sum(b => Rejected(b, SettingsEvidenceRule.NoSensitivity)).Should().Be(7);
+        basal.N.Should().Be(0);
+        Rejected(basal, SettingsEvidenceRule.NoSensitivity).Should().BeGreaterThan(0);
+
+        Rejected(Isf(corrections.Run(), SettingsEvidenceBlock.Midday), SettingsEvidenceRule.NoSensitivity).Should().Be(0);
+        meals.Run().CarbRatio.Sum(b => b.N).Should().BeGreaterThan(0);
+        Rejected(BasalBlock(new Week().Run(), 2), SettingsEvidenceRule.NoSensitivity).Should().Be(0);
+    }
+
+    [Fact]
     public void CarbsLateInTheWindow_EndItAtThemInsteadOfRejectingIt()
     {
         var week = Corrections();
@@ -782,6 +824,18 @@ public class SettingsEvidenceCalculatorTests
         episode.InsulinActed.Should().Be(4);
         episode.InsulinNeeded.Should().Be(4);
         (episode.End - episode.At).Should().Be(TimeSpan.FromHours(4));
+    }
+
+    [Fact]
+    public void AMealWithNoCarbRatioSet_IsObserved_ButComparedWithNoSetRatio()
+    {
+        var morning = CarbRatio(Meals(carbRatio: null).Run(), SettingsEvidenceBlock.Morning);
+
+        morning.Observed.Should().Be(10);
+        morning.Profile.Should().BeNull();
+        morning.TowardsMoreInsulin.Should().BeFalse();
+        morning.TowardsLessInsulin.Should().BeFalse();
+        morning.Episodes.Should().NotBeEmpty().And.OnlyContain(e => e.Profile == null);
     }
 
     public static TheoryData<SettingsEvidenceRule> CarbRatioRules =>

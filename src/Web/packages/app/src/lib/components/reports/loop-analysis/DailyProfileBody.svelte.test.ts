@@ -1,9 +1,15 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TimeZoneUnavailableReason } from "#lib/api/index.js";
 import DailyProfileBody from "./DailyProfileBody.svelte";
 import { profileResponse } from "./daily-profile.test-fixtures";
+
+vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
+  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(
+    await importOriginal()
+  )
+);
 
 const focused = () => document.activeElement?.getAttribute("aria-label");
 
@@ -214,6 +220,36 @@ describe("DailyProfileBody", () => {
     await expect.element(page.getByText("Target range hidden: your access does not include it")).toBeVisible();
     expect(page.getByText("Active target range").elements()).toHaveLength(0);
     await expect.element(page.getByRole("switch", { name: "Manual temp" })).toBeDisabled();
+  });
+
+  it("reads an unknown count of net loop correction days as no count, not as 0 days", async () => {
+    const response = profileResponse();
+    response.primary!.summary!.netLoopCorrectionDays = undefined;
+    render(DailyProfileBody, { props: { response } });
+
+    await expect
+      .element(page.getByText("32% of total insulin", { exact: true }))
+      .toBeVisible();
+    expect(page.getByText(/over 0 days/).elements()).toHaveLength(0);
+  });
+
+  it("names the days alone when the share of total insulin is unknown, and nothing when both are", async () => {
+    const response = profileResponse();
+    response.primary!.summary!.netLoopCorrectionTddPercent = undefined;
+    const { unmount } = render(DailyProfileBody, { props: { response } });
+
+    await expect
+      .element(page.getByText("Over 14 days", { exact: true }))
+      .toBeVisible();
+    unmount();
+
+    response.primary!.summary!.netLoopCorrectionDays = undefined;
+    render(DailyProfileBody, { props: { response } });
+
+    await expect
+      .element(page.getByText("Net loop correction", { exact: true }).first())
+      .toBeVisible();
+    expect(page.getByText(/Over \d+ days?/).elements()).toHaveLength(0);
   });
 
   it("keeps treatment series but hides the schedule without therapy access", async () => {

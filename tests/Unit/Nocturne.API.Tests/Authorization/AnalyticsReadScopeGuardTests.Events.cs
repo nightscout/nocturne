@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Analytics;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
 using Xunit;
@@ -64,7 +65,9 @@ public partial class AnalyticsReadScopeGuardTests
             (slot.NetLoopCorrection is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
             (slot.NetInsulinSinceAnchor is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
             (cohort.Metrics.NetInsulin is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
-            (cohort.GramsPerUnitNotIsolated == 0).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
+            (cohort.GramsPerUnitNotIsolated is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
+            (cohort.GramsPerUnitNoNetInsulin is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
+            (cohort.GramsPerUnitUncovered is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
             (slot.Iob is null).Should().Be(Withheld(LoopAnalysisSeries.EventIob));
             (cohort.Metrics.IobAtAnchor is null).Should().Be(Withheld(LoopAnalysisSeries.EventIob));
             (slot.Cob is null).Should().Be(Withheld(LoopAnalysisSeries.EventCob));
@@ -86,6 +89,42 @@ public partial class AnalyticsReadScopeGuardTests
 
         RedactionCoverage.AssertWithheld(
             data, [typeof(EventResponseRange)], ["EventResponseRange.From", "EventResponseRange.To"]);
+    }
+
+    [Theory]
+    [MemberData(nameof(ScopesWithoutGlucose))]
+    public void LoopAnalysis_Events_WithoutGlucose_WithholdTheCgmCoverageAndTheMealAnnouncement(string[] scopes)
+    {
+        var data = LoopAnalysisReadScopeGuard.Redact(RedactionCoverage.Populated<EventResponseReport>(), Granted(scopes));
+
+        foreach (var range in new[] { data.Primary, data.Comparison! })
+        {
+            range.CgmActivePercent.Should().BeNull("the coverage says where readings existed");
+            range.MealAnnouncement.Should().BeNull("its rises are read off glucose");
+        }
+    }
+
+    [Fact]
+    public void LoopAnalysis_Events_WithoutTreatments_WithholdTheMealAnnouncement_AndKeepTheCgmCoverage()
+    {
+        var data = LoopAnalysisReadScopeGuard.Redact(
+            RedactionCoverage.Populated<EventResponseReport>(), Granted(Scope.GlucoseRead, Scope.DevicesRead));
+
+        foreach (var range in new[] { data.Primary, data.Comparison! })
+        {
+            range.MealAnnouncement.Should().BeNull("it counts carb entries and manual boluses");
+            range.CgmActivePercent.Should().NotBeNull();
+        }
+    }
+
+    [Fact]
+    public void LoopAnalysis_Events_WithGlucoseAndTreatments_KeepTheCgmCoverageAndTheMealAnnouncement()
+    {
+        var data = LoopAnalysisReadScopeGuard.Redact(
+            RedactionCoverage.Populated<EventResponseReport>(), Granted(Scope.GlucoseRead, Scope.TreatmentsRead));
+
+        data.Primary.MealAnnouncement.Should().NotBeNull();
+        data.Primary.CgmActivePercent.Should().NotBeNull();
     }
 
     [Fact]
@@ -272,6 +311,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.Definition.Cohorts.Select(c => c.Anchor).Should().Equal(EventAnchorKind.SensorStart);
         data.SlotMinutes.Should().HaveCount(72).And.StartWith(-60);
         data.BackToStartMgdl.Should().Be(20);
+        data.MealAnnouncementRules.Should().BeEquivalentTo(MealAnnouncement.Rules());
         data.UnavailableAnchors.Select(a => a.Anchor).Should().Contain(EventAnchorKind.Meal).And.NotContain(EventAnchorKind.SensorStart);
         data.UnavailableFilters.Select(f => f.Filter).Should().Contain(["isolatedOnly", "requireCorroboration", "excludeOverrides"]);
         data.Primary.Events.Should().BeEmpty();

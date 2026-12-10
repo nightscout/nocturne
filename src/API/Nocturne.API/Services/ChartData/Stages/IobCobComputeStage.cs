@@ -29,12 +29,11 @@ namespace Nocturne.API.Services.ChartData.Stages;
 /// Basal series construction is delegated to <see cref="IBasalSeriesBuilder"/>, which uses
 /// v4 <see cref="TempBasal"/> records as the source of truth and fills any gaps with
 /// <see cref="ScheduledBasal"/> at its exact boundaries. When no TempBasal records
-/// exist the entire series is inferred from it. The y-axis maximum is <see cref="BasalAxis.MaxRate"/>,
-/// so the chart always shows meaningful scale.
+/// exist the entire series is inferred from it. The y-axis maximum is <see cref="BasalAxis.MaxRate"/>.
 /// </para>
 /// <para>
-/// The IOB axis maximum is at least 3 U and the COB maximum at least 30 g, so the chart axes are
-/// never collapsed to near-zero. The IOB axis minimum is the lowest IOB, and never above 0.
+/// The IOB and COB axis maximums are the highest values in the series, and the IOB minimum the lowest,
+/// never above 0. The chart pads them.
 /// </para>
 /// </remarks>
 /// <seealso cref="IChartDataStage"/>
@@ -59,14 +58,13 @@ internal sealed class IobCobComputeStage(
         var startTime = context.StartTime;
         var endTime = context.EndTime;
         var intervalMinutes = context.IntervalMinutes;
-        var defaultBasalRate = context.DefaultBasalRate;
 
         var window = context.SeriesWindow;
         var timeline = await therapyTimelineResolver.BuildAsync(window.TherapyStart, window.TimelineEnd, ct: cancellationToken);
         var schedule = await basalSegments.GetSegmentsAsync(window.TherapyStart, window.TimelineEnd, cancellationToken)
             .ToListAsync(cancellationToken);
 
-        var (iobSeries, cobSeries, minIob, maxIob, maxCob) = BuildIobCobSeries(
+        var (iobSeries, cobSeries, minIob, maxIob, maxCob, cobMissingSettings) = BuildIobCobSeries(
             bolusList, carbIntakeList, startTime, endTime, context.NowMills, intervalMinutes,
             tempBasalList, context.Suspensions, timeline, schedule, context.Overrides, context.ApsSnapshotList, context.PumpIobPointList, cancellationToken
         );
@@ -84,10 +82,11 @@ internal sealed class IobCobComputeStage(
             IobSeries = iobSeries,
             CobSeries = cobSeries,
             MinIob = minIob,
-            MaxIob = Math.Max(3, maxIob),
-            MaxCob = Math.Max(30, maxCob),
+            MaxIob = maxIob,
+            MaxCob = maxCob,
+            CobMissingSettings = cobMissingSettings,
             BasalSeries = basalSeries,
-            MaxBasalRate = BasalAxis.MaxRate(defaultBasalRate, basalSeries),
+            MaxBasalRate = BasalAxis.MaxRate(basalSeries),
         };
     }
 
@@ -96,7 +95,8 @@ internal sealed class IobCobComputeStage(
         List<TimeSeriesPoint> cobSeries,
         double minIob,
         double maxIob,
-        double maxCob
+        double maxCob,
+        IReadOnlyList<MissingTherapySetting>? cobMissingSettings
     ) BuildIobCobSeries(
         List<Bolus> boluses,
         List<CarbIntake> carbIntakes,
@@ -125,7 +125,8 @@ internal sealed class IobCobComputeStage(
                     List<TimeSeriesPoint> cob,
                     double minIob,
                     double maxIob,
-                    double maxCob
+                    double maxCob,
+                    IReadOnlyList<MissingTherapySetting>? cobMissingSettings
                 ) cached
             )
         )
@@ -151,10 +152,12 @@ internal sealed class IobCobComputeStage(
         double minIob = 0,
             maxIob = 0,
             maxCob = 0;
+        var missing = new SortedSet<MissingTherapySetting>();
         foreach (var tick in ticks)
         {
             iobSeries.Add(new TimeSeriesPoint { Timestamp = tick.Mills, Value = tick.Iob });
             cobSeries.Add(new TimeSeriesPoint { Timestamp = tick.Mills, Value = tick.Cob });
+            missing.UnionWith(tick.CobMissingSettings ?? []);
             if (tick.Iob > maxIob)
                 maxIob = tick.Iob.Value;
             if (tick.Iob < minIob)
@@ -163,7 +166,8 @@ internal sealed class IobCobComputeStage(
                 maxCob = tick.Cob.Value;
         }
 
-        var result = (iobSeries, cobSeries, minIob, maxIob, maxCob);
+        IReadOnlyList<MissingTherapySetting>? cobMissingSettings = missing.Count > 0 ? [.. missing] : null;
+        var result = (iobSeries, cobSeries, minIob, maxIob, maxCob, cobMissingSettings);
         cache.SetLocal(cacheKey, result, IobCobCacheExpiration);
 
         return result;
@@ -265,6 +269,17 @@ internal sealed class IobCobComputeStage(
                     .Append(s.Iob?.ToString() ?? "~")
                     .Append(':')
                     .Append(s.Cob?.ToString() ?? "~")
+                    .Append(':');
+                if (ApsStoredColumns.DeviceCob(s.Cob, s.Timestamp.ToMills(), s.CobFacts) is { } deviceCob)
+                    sb.Append(deviceCob.Cob).Append('@').Append(deviceCob.Mills);
+                else
+                    sb.Append('~');
+                sb.Append(':')
+                    .Append(s.IobMills?.ToString() ?? "~")
+                    .Append(':')
+                    .Append(s.CorrelationId?.ToString() ?? "~")
+                    .Append(':')
+                    .Append(s.CobFacts.Algorithm)
                     .Append('|');
             }
         }
@@ -281,6 +296,8 @@ internal sealed class IobCobComputeStage(
                     .Append(p.Iob?.ToString() ?? "~")
                     .Append(':')
                     .Append(p.BolusIob?.ToString() ?? "~")
+                    .Append(':')
+                    .Append(p.CorrelationId?.ToString() ?? "~")
                     .Append('|');
             }
         }

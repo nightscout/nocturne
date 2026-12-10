@@ -35,13 +35,25 @@
   import { TargetStatus } from "@nocturne/api-client";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { rangeSummaryResources } from "#lib/hooks/range-summary-resources.js";
-  import { bg, bgLabel, bgRange, formatMediumDateTime, formatNumber } from "#lib/utils/formatting.js";
+  import {
+    bg,
+    bgEdges,
+    bgLabel,
+    bgRange,
+    formatMediumDateTime,
+    formatNumber,
+  } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
 
   // Format a nullable mg/dL value in the user's preferred units, or em dash if absent.
   const bgOr = (mgdl: number | undefined | null) =>
     mgdl != null ? bg(mgdl) : "–";
+
+  const bgEdgesOr = (
+    low: number | undefined | null,
+    high: number | undefined | null
+  ) => (low != null && high != null ? bgEdges(low, high) : "–");
 
   const bgRangeOr = (low: number | undefined | null, high: number | undefined | null) =>
     low != null && high != null ? bgRange(low, high) : "–";
@@ -96,15 +108,76 @@
       {@const variability = analysis?.glycemicVariability}
       {@const stats = analysis?.basicStats}
       {@const quality = analysis?.dataQuality}
+      {@const targets = analysis?.clinicalAssessment?.targets}
 
       <FigureStrip
         figures={[
-          { label: "Time in range", value: tir?.target?.toFixed(0) ?? "–", unit: "%", note: goals.note(STRIP_FACTS.timeInRange, analysisResource.date, "Target: ≥70%") },
-          { label: "Below range", value: (tir?.belowRange ?? 0).toFixed(1), unit: "%", note: goals.note(STRIP_FACTS.timeBelow, analysisResource.date, "Target: <4%") },
-          { label: "Above range", value: (tir?.aboveRange ?? 0).toFixed(1), unit: "%", note: goals.note(STRIP_FACTS.timeAbove, analysisResource.date, "Target: <25%") },
-          { label: a1cLabel(true), value: formatA1cValue(variability?.estimatedA1cDisplay), unit: a1cUnitLabel(), note: variability?.a1cTarget ? `Target: <${formatA1c(variability.a1cTarget)}` : undefined, },
-          { label: "CV", value: variability?.coefficientOfVariation?.toFixed(0) ?? "–", unit: "%", note: goals.note(STRIP_FACTS.cv, analysisResource.date, variability?.coefficientOfVariationTarget != null ? `Target: ≤${variability.coefficientOfVariationTarget}%` : undefined) },
-          { label: "Average", value: String(bgOr(stats?.mean)), unit: bgLabel(), note: goals.note(STRIP_FACTS.mean, analysisResource.date, plural(dayCount, ["Over # day", "Over # days"])) },
+          {
+            label: "Time in range",
+            value: tir?.target?.toFixed(0) ?? "–",
+            unit: "%",
+            note: goals.note(
+              STRIP_FACTS.timeInRange,
+              analysisResource.date,
+              targets?.targetTIR != null
+                ? `Target: ≥${formatNumber(targets.targetTIR)}%`
+                : undefined
+            ),
+          },
+          {
+            label: "Below range",
+            value: (tir?.belowRange ?? 0).toFixed(1),
+            unit: "%",
+            note: goals.note(
+              STRIP_FACTS.timeBelow,
+              analysisResource.date,
+              targets?.maxTBR != null
+                ? `Target: <${formatNumber(targets.maxTBR)}%`
+                : undefined
+            ),
+          },
+          {
+            label: "Above range",
+            value: (tir?.aboveRange ?? 0).toFixed(1),
+            unit: "%",
+            note: goals.note(
+              STRIP_FACTS.timeAbove,
+              analysisResource.date,
+              targets?.maxTAR != null
+                ? `Target: <${formatNumber(targets.maxTAR)}%`
+                : undefined
+            ),
+          },
+          {
+            label: a1cLabel(true),
+            value: formatA1cValue(variability?.estimatedA1cDisplay),
+            unit: a1cUnitLabel(),
+            note: variability?.a1cTarget
+              ? `Target: <${formatA1c(variability.a1cTarget)}`
+              : undefined,
+          },
+          {
+            label: "CV",
+            value: variability?.coefficientOfVariation?.toFixed(0) ?? "–",
+            unit: "%",
+            note: goals.note(
+              STRIP_FACTS.cv,
+              analysisResource.date,
+              variability?.coefficientOfVariationTarget != null
+                ? `Target: ≤${variability.coefficientOfVariationTarget}%`
+                : undefined
+            ),
+          },
+          {
+            label: "Average",
+            value: String(bgOr(stats?.mean)),
+            unit: bgLabel(),
+            note: goals.note(
+              STRIP_FACTS.mean,
+              analysisResource.date,
+              plural(dayCount, ["Over # day", "Over # days"])
+            ),
+          },
         ]}
       />
 
@@ -262,7 +335,11 @@
               Low glucose events
             </CardTitle>
             <CardDescription>
-              Time spent below {bgOr(edges?.low)} {bgLabel()} (target: &lt;4%)
+              Time spent below {bgOr(edges?.low)}
+              {bgLabel()}
+              {#if targets?.maxTBR != null}(target: &lt;{formatNumber(
+                  targets.maxTBR
+                )}%){/if}
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
@@ -274,7 +351,11 @@
                 </div>
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="low" />
-                  <span>{bgOr(edges?.veryLow)}-{bgOr(edges?.low)}: {tir?.low?.toFixed(1) ?? 0}%</span>
+                  <span>
+                    {bgEdgesOr(edges?.veryLow, edges?.low)}: {tir?.low?.toFixed(
+                      1
+                    ) ?? 0}%
+                  </span>
                 </div>
               </div>
             </div>
@@ -291,9 +372,12 @@
               </div>
             {/if}
 
-            <div class="text-sm text-muted-foreground">
-              Target for time below {bgOr(edges?.low)} {bgLabel()} is under 4%.
-            </div>
+            {#if targets?.maxTBR != null}
+              <div class="text-sm text-muted-foreground">
+                Target for time below {bgOr(edges?.low)}
+                {bgLabel()} is under {formatNumber(targets.maxTBR)}%.
+              </div>
+            {/if}
           </CardContent>
         </Card>
 
@@ -305,7 +389,11 @@
               High glucose events
             </CardTitle>
             <CardDescription>
-              Time spent above {bgOr(edges?.high)} {bgLabel()} (target: &lt;25%)
+              Time spent above {bgOr(edges?.high)}
+              {bgLabel()}
+              {#if targets?.maxTAR != null}(target: &lt;{formatNumber(
+                  targets.maxTAR
+                )}%){/if}
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
@@ -313,7 +401,11 @@
               <div class="space-y-1 text-sm tabular-nums">
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="high" />
-                  <span>{bgOr(edges?.high)}-{bgOr(edges?.veryHigh)}: {tir?.high?.toFixed(1) ?? 0}%</span>
+                  <span>
+                    {bgEdgesOr(edges?.high, edges?.veryHigh)}: {tir?.high?.toFixed(
+                      1
+                    ) ?? 0}%
+                  </span>
                 </div>
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="very-high" />
@@ -323,8 +415,11 @@
             </div>
 
             <div class="text-sm text-muted-foreground">
-              Target for time above {bgOr(edges?.high)} {bgLabel()} is under 25%. The AGP
-              report shows the times of day when highs occur most.
+              {#if targets?.maxTAR != null}
+                Target for time above {bgOr(edges?.high)}
+                {bgLabel()} is under {formatNumber(targets.maxTAR)}%.
+              {/if}
+              The AGP report shows the times of day when highs occur most.
             </div>
           </CardContent>
         </Card>

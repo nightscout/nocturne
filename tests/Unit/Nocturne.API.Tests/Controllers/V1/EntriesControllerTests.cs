@@ -643,6 +643,52 @@ public class EntriesControllerTests
         );
     }
 
+    [Theory]
+    [InlineData("1970-01-01T00:00:00Z")]
+    [InlineData("1970-01-01T00:00:00.000Z")]
+    [InlineData("1969-12-31T23:59:59Z")]
+    [InlineData("not a date")]
+    [InlineData("Mon Jun 12 2023 10:30:00 GMT+1000")]
+    public async Task CreateEntries_WithOnlyADateStringWithNoUsableTime_IsRefused(string dateString)
+    {
+        var result = await _controller.CreateEntries(new[] { new Entry { DateString = dateString } });
+
+        AssertNothingStored(result);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1000)]
+    public async Task CreateEntries_WithOnlyADateAtOrBeforeTheEpoch_IsRefused(long date)
+    {
+        var result = await _controller.CreateEntries(new[] { new Entry { DateMills = date } });
+
+        AssertNothingStored(result);
+    }
+
+    [Fact]
+    public async Task CreateEntries_WithOnlyADateStringAfterTheEpoch_IsStored()
+    {
+        _mockDocumentProcessingService
+            .Setup(x => x.ProcessDocuments(It.IsAny<IEnumerable<Entry>>()))
+            .Returns<IEnumerable<Entry>>(entries => entries);
+        StubNothingStored();
+
+        await _controller.CreateEntries(new[] { new Entry { DateString = "2023-06-12T10:30:00.000Z" } });
+
+        _uploaded.Should().ContainSingle().Which.Mills.Should().Be(1686565800000);
+    }
+
+    private void AssertNothingStored(ActionResult<Entry[]> result)
+    {
+        var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+        ok.Value.Should().BeAssignableTo<IEnumerable<object>>().Which.Should().HaveCount(1);
+        _mockEntryService.Verify(
+            x => x.UpsertUploadAsync(It.IsAny<IReadOnlyList<Entry>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+    }
+
     [Fact]
     public async Task CreateEntries_RefusedEntry_ReportsTheRefusalAndTheClient()
     {

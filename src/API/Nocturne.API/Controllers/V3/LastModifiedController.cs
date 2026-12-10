@@ -11,7 +11,8 @@ namespace Nocturne.API.Controllers.V3;
 /// collections to sync.
 /// </summary>
 /// <remarks>
-/// Used by clients (particularly AAPS).
+/// Used by clients (particularly AAPS). A storage failure answers 500, not an empty map, so a sync client
+/// reports and retries instead of reading "nothing changed".
 /// </remarks>
 /// <seealso cref="IStatusService"/>
 /// <seealso cref="LastModifiedResponse"/>
@@ -34,36 +35,23 @@ public class LastModifiedController : ControllerBase
 
     /// <summary>
     /// Get last modified timestamps for the collections the caller can read.
-    /// On an internal error it still returns 200, with an empty <c>collections</c> map.
     /// </summary>
     /// <returns>A <see cref="LastModifiedResponse"/> with per-collection timestamps and server time.</returns>
-    /// <remarks>
-    /// On error, returns a minimal <see cref="LastModifiedResponse"/> with null timestamps
-    /// to maintain compatibility with clients that depend on this endpoint returning 200.
-    /// </remarks>
     /// <response code="200">Last modified timestamps for each collection the caller can read.</response>
     /// <response code="401">No credential, or one that was rejected.</response>
+    /// <response code="500">The timestamps could not be read.</response>
     [HttpGet]
     [NightscoutEndpoint("/api/v3/lastModified")]
+    [ErrorEnvelope]
     [ProducesResponseType(typeof(V3Envelope<V3LastModifiedResult>), 200)]
+    [ProducesResponseType(500)]
     public async Task<ActionResult<V3Envelope<V3LastModifiedResult>>> GetLastModified()
     {
-        try
-        {
-            var lastModified = await _statusService.GetLastModifiedAsync();
+        var lastModified = await _statusService.GetLastModifiedAsync();
 
-            _logger.LogDebug("Successfully generated last modified response");
+        _logger.LogDebug("Successfully generated last modified response");
 
-            return Ok(ToV3Envelope(lastModified));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error generating last modified response");
-
-            // Return the envelope even on error to maintain compatibility with clients
-            // (e.g. AAPS) that depend on this endpoint always returning the V3 shape.
-            return Ok(ToV3Envelope(new LastModifiedResponse { ServerTime = DateTime.UtcNow }));
-        }
+        return Ok(ToV3Envelope(lastModified));
     }
 
     /// <summary>

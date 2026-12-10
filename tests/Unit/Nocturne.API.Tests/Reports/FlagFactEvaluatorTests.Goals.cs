@@ -484,6 +484,41 @@ public partial class FlagFactEvaluatorTests
     }
 
     [Fact]
+    public async Task A_consensus_goal_counts_the_range_of_the_persons_target_group_and_none_when_not_judged()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30), Group: DiabetesPopulation.PregnancyType1));
+        var below = GoalOn("timeBelow", GoalComparison.AtMost, 4);
+        var inRange = GoalOn("timeInRangePercent", GoalComparison.AtLeast, 70);
+        var above = GoalOn("timeAbove", GoalComparison.AtMost, 25);
+        var veryLow = GoalOn("timeVeryLow", GoalComparison.AtMost, 1);
+        var all = new[] { below, inRange, above, veryLow }.ToDictionary(g => g.Id);
+
+        var judged = await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), below, inRange, above, veryLow);
+        var limited = await JudgeGoalsAsync(harness, person, new GoalReader(Reports, true), below);
+
+        GoalViews.Of(below, judged[0], all).Range.Should().Be(new GoalRange(null, 63, false));
+        GoalViews.Of(inRange, judged[1], all).Range.Should().Be(new GoalRange(63, 140, false));
+        GoalViews.Of(above, judged[2], all).Range.Should().Be(new GoalRange(140, null, false));
+        GoalViews.Of(veryLow, judged[3], all).Range.Should().Be(new GoalRange(null, 54, false), "the very low limit is no group's");
+        GoalViews.Of(below, limited[0], all).Range.Should().BeNull("a goal not judged read no range");
+    }
+
+    [Fact]
+    public async Task A_consensus_goal_with_no_readings_still_has_the_band_edges_of_the_persons_target_group()
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.Zero, Group: DiabetesPopulation.PregnancyType1));
+        var inRange = GoalOn("timeInRangePercent", GoalComparison.AtLeast, 70);
+        var all = new Dictionary<Guid, Goal> { [inRange.Id] = inRange };
+
+        var judged = await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), inRange);
+
+        judged.Single().Judgement!.Outcome.Should().Be(FlagOutcome.NoData);
+        GoalViews.Of(inRange, judged[0], all).Range.Should().Be(new GoalRange(63, 140, false));
+    }
+
+    [Fact]
     public async Task An_own_range_goal_counts_the_persons_range_as_judged_and_none_when_not_judged()
     {
         var harness = new Harness();

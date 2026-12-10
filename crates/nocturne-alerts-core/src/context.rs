@@ -101,6 +101,12 @@ pub struct SensorContext {
     /// True when `reservoir_units` is a lower bound rather than an exact reading
     /// (e.g. an Omnipod reports "50+" while the reservoir holds at least 50 units).
     pub reservoir_is_lower_bound: bool,
+    /// True when `reservoir_units` is an upper bound: time with no basal schedule
+    /// depleted nothing, so the reservoir holds at most this much.
+    pub reservoir_is_upper_bound: bool,
+    /// With `reservoir_is_upper_bound`: the least the reservoir can hold, the estimate less the
+    /// most basal the uncounted time could have run. Absent means zero.
+    pub reservoir_floor: Option<Decimal>,
     pub last_site_change_at: Option<DateTime<Utc>>,
     pub last_sensor_start_at: Option<DateTime<Utc>>,
     /// The `default` forecast series: whatever the host has always sent.
@@ -273,6 +279,10 @@ struct WireContext {
     reservoir_units: Option<Number>,
     #[serde(default)]
     reservoir_is_lower_bound: Option<bool>,
+    #[serde(default)]
+    reservoir_is_upper_bound: Option<bool>,
+    #[serde(default)]
+    reservoir_floor: Option<Number>,
     #[serde(default)]
     last_site_change_at: Option<DateTime<Utc>>,
     #[serde(default)]
@@ -595,6 +605,8 @@ impl SensorContext {
             cob_grams: opt_dec(w.cob_grams.as_ref(), "cob_grams")?,
             reservoir_units: opt_dec(w.reservoir_units.as_ref(), "reservoir_units")?,
             reservoir_is_lower_bound: w.reservoir_is_lower_bound.unwrap_or(false),
+            reservoir_is_upper_bound: w.reservoir_is_upper_bound.unwrap_or(false),
+            reservoir_floor: opt_dec(w.reservoir_floor.as_ref(), "reservoir_floor")?,
             last_site_change_at: opt_ts(w.last_site_change_at, "last_site_change_at")?,
             last_sensor_start_at: opt_ts(w.last_sensor_start_at, "last_sensor_start_at")?,
             predictions: points(&w.predictions.unwrap_or_default())?,

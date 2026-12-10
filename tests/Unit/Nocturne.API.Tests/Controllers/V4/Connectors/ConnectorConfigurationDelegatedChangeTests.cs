@@ -47,6 +47,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
     private readonly NocturneDbContext _dbContext;
     private readonly ConnectorConfigurationService _service;
     private readonly Mock<IConnectorCacheInvalidator> _invalidator = new();
+    private readonly MarkingSecrets _encryption = new();
 
     public ConnectorConfigurationDelegatedChangeTests()
     {
@@ -67,18 +68,11 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         });
         _dbContext.SaveChanges();
 
-        var encryption = new Mock<ISecretEncryptionService>();
-        encryption.SetupGet(e => e.IsConfigured).Returns(true);
-        encryption.Setup(e => e.EncryptSecrets(It.IsAny<Dictionary<string, string>>()))
-            .Returns((Dictionary<string, string> secrets) => secrets);
-        encryption.Setup(e => e.DecryptSecrets(It.IsAny<Dictionary<string, string>>()))
-            .Returns((Dictionary<string, string> secrets) => secrets);
-
         _service = new ConnectorConfigurationService(
             new ConnectorConfigurationRepository(_dbContext.AsFactory()),
             new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
             new OAuthGrantRepository(_dbContext.AsFactory()),
-            encryption.Object,
+            _encryption,
             Mock.Of<ISignalRBroadcastService>(),
             Mock.Of<IAuditContext>(),
             new ConfigurationBuilder().Build(),
@@ -107,6 +101,48 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         ShouldBeRefused(result, "url");
         (await StoredAsync(Nightscout)).Should().Contain("https://mine.example").And.NotContain("attacker");
         _invalidator.Invocations.Should().BeEmpty("a refused save must not nudge the connector into a sync");
+    }
+
+    /// <summary>
+    /// Every path on one host shows the same, so the guard judges the stored address in full: a
+    /// delegated caller who keeps the host and changes only the hidden path still moves the
+    /// destination.
+    /// </summary>
+    [Theory]
+    [InlineData(AuthType.OAuthAccessToken, "https://mine.example/s3cr3t-two")]
+    [InlineData(AuthType.OAuthAccessToken, "https://mine.example/s3cr3t-one?token=other")]
+    [InlineData(AuthType.DirectGrant, "https://mine.example/s3cr3t-two")]
+    public async Task Delegated_ChangingOnlyTheHiddenPartOfTheUrlWhileASecretIsStored_IsRefused(AuthType authType, string url)
+    {
+        await SeedAsync(Nightscout, """{"url":"https://mine.example/s3cr3t-one"}""", new() { ["apiSecret"] = "s" });
+
+        var result = await SaveAsync(authType, Nightscout, JsonSerializer.Serialize(new { url }));
+
+        ShouldBeRefused(result, "url");
+        JsonDocument.Parse(await StoredAsync(Nightscout)).RootElement.GetProperty("url").GetString()
+            .Should().Be("https://mine.example/s3cr3t-one");
+    }
+
+    [Fact]
+    public async Task Delegated_ChangingOnlyTheHiddenPartOfTheUrlWhileWriteBackIsOn_IsRefused()
+    {
+        await SeedAsync(Nightscout, """{"url":"https://mine.example/s3cr3t-one","writeBackEnabled":true}""", []);
+
+        var result = await SaveAsync(
+            AuthType.OAuthAccessToken, Nightscout, """{"url":"https://mine.example/s3cr3t-two","writeBackEnabled":true}""");
+
+        ShouldBeRefused(result, "url");
+    }
+
+    [Fact]
+    public async Task Delegated_SendingTheSameHiddenPathWhileASecretIsStored_IsAccepted()
+    {
+        await SeedAsync(Nightscout, """{"url":"https://mine.example/s3cr3t-one"}""", new() { ["apiSecret"] = "s" });
+
+        var result = await SaveAsync(
+            AuthType.OAuthAccessToken, Nightscout, """{"url":"https://mine.example/s3cr3t-one","maxCount":500}""");
+
+        result.Result.Should().BeOfType<OkObjectResult>();
     }
 
     [Fact]
@@ -401,6 +437,15 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         result.Result.Should().BeOfType<OkObjectResult>();
     }
 
+    [Fact]
+    public async Task Delegated_SettingAConnectorUpWithNothingStored_IsAccepted()
+    {
+        var result = await SaveAsync(AuthType.OAuthAccessToken, Nightscout, """{"url":"https://mine.example"}""");
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        (await StoredAsync(Nightscout)).Should().Contain("https://mine.example");
+    }
+
     // ---- helpers ----
 
     private async Task SeedAsync(string connector, string configuration, Dictionary<string, string> secrets)
@@ -441,7 +486,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         httpContext.Items["GrantedScopes"] = MemberScopeResolver.Resolve(
             new HashSet<string>(RoleSeeds.Permissions[role]), AuthType.SessionCookie, new HashSet<string>());
 
-        return new ConfigurationController(_service, NullLogger<ConfigurationController>.Instance)
+        return new ConfigurationController(_service, _service, NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),

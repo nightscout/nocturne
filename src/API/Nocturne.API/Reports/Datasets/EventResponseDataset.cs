@@ -326,9 +326,12 @@ internal sealed class EventResponseDataset : ReportDataset<EventResponseParamete
             .ToList();
 
         var resolved = await ResolveAsync(request, parameters, parameters.ComparisonRange, cancellationToken);
-        var report = resolved.Filter is { } filter && resolved.Zone is { } zone && definition.Cohorts.Count > 0
-            ? await services.GetRequiredService<ILoopAnalysisService>().GetEventResponseAsync(filter, definition, zone, cancellationToken)
-            : new EventResponseReport();
+        var report = await CallServiceAsync(
+            request,
+            resolved,
+            (filter, zone) => services.GetRequiredService<ILoopAnalysisService>().GetEventResponseAsync(filter, definition, zone, cancellationToken),
+            () => new EventResponseReport(),
+            when: definition.Cohorts.Count > 0);
         report.Definition = definition;
         report = Serve(resolved, report, request);
         report.IgnoredFilters.AddRange(ignored);
@@ -337,7 +340,7 @@ internal sealed class EventResponseDataset : ReportDataset<EventResponseParamete
         var foodNames = await FoodNamesAsync(services, askedDefinition, foodRead, cancellationToken);
         var askedLabels = askedDefinition.Cohorts.Select(c => CohortLabel(c, foodNames, foodRead, useMmol)).ToList();
         var labels = definition.Cohorts.ToDictionary(c => c.Cohort, c => askedLabels[number[c.Cohort] - 1]);
-        RecordReads(request.ReadLog, report, ran: definition.Cohorts.Count > 0 && resolved.Filter is not null && resolved.Zone is not null,
+        RecordReads(request.ReadLog, report, ran: definition.Cohorts.Count > 0 && resolved.Filter is not null,
             readFoodNames: foodNames.Count > 0);
         var anchorScopes = LoopAnalysisReadScopeGuard.UnavailableAnchors(request.GrantedScopes).ToDictionary(a => a.Anchor, a => a.RequiredScope);
         var shown = definition.Cohorts.Select(c => number[c.Cohort]).ToHashSet();

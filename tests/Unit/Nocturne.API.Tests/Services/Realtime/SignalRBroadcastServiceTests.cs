@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
@@ -613,6 +614,32 @@ public class SignalRBroadcastServiceTests
             ),
             Times.Once
         );
+    }
+
+    [Fact]
+    public async Task BroadcastNotificationArchivedAsync_SerializesTheNotificationAndReasonUnderTheirWireNames()
+    {
+        var notification = new InAppNotificationDto { Id = Guid.NewGuid() };
+
+        await _service.BroadcastNotificationArchivedAsync(
+            Guid.NewGuid().ToString(),
+            notification,
+            NotificationArchiveReason.Expired
+        );
+
+        var payload = _mockDataGroupProxy.Invocations
+            .Where(i => i.Method.Name == "SendCoreAsync" && (string)i.Arguments[0] == "notificationArchived")
+            .Select(i => ((object[])i.Arguments[1])[0])
+            .First();
+        var wire = JsonSerializer.SerializeToElement(
+            payload,
+            new JsonHubProtocolOptions().PayloadSerializerOptions
+        );
+
+        wire.EnumerateObject().Select(p => p.Name)
+            .Should().BeEquivalentTo(new[] { "notification", "archiveReason" });
+        wire.GetProperty("notification").GetProperty("id").GetGuid().Should().Be(notification.Id);
+        wire.GetProperty("archiveReason").GetString().Should().Be("Expired");
     }
 
     [Fact]

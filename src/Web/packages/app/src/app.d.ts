@@ -58,6 +58,10 @@ declare global {
 			apiClient: ApiClient;
 			/** Whether this request arrived on a public share host ({token}.share.{base-domain}). */
 			isShareHost: boolean;
+			/** Whether this request arrived on the public year-in-review host (wrapped.{base-domain}). */
+			isWrappedHost: boolean;
+			/** A share or wrapped host: no credential is read, forwarded or rotated on it. */
+			isAnonymousHost: boolean;
 			/**
 			 * The tenant owner's presentation for a share or guest viewer, set by the root layout's
 			 * load, which runs before the page chunk the root classes are written into. Unset where

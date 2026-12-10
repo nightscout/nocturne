@@ -41,6 +41,25 @@ describe("buildProxyHeaders", () => {
     expect([...headers.keys()].map((k) => k.toLowerCase())).not.toContain("cookie");
   });
 
+  it("sends no cookie, no Authorization and no api-secret to the API from the wrapped host", () => {
+    const requestHeaders = shareRequestHeaders();
+    requestHeaders.set("Authorization", "Bearer someone");
+    requestHeaders.set("api-secret", "0123456789abcdef0123456789abcdef01234567");
+    const headers = buildProxyHeaders({
+      requestHeaders,
+      effectiveHost: "wrapped.nocturne.run",
+      proto: "https",
+      isShareHost: false,
+      isWrappedHost: true,
+      cookies,
+    });
+
+    expect(headers.has("Cookie")).toBe(false);
+    expect(headers.has("Authorization")).toBe(false);
+    expect(headers.has("api-secret")).toBe(false);
+    expect(headers.get("X-Forwarded-Host")).toBe("wrapped.nocturne.run");
+  });
+
   it("keeps forwarding the caller's cookies off a share host", () => {
     const headers = buildProxyHeaders({
       requestHeaders: new Headers(),

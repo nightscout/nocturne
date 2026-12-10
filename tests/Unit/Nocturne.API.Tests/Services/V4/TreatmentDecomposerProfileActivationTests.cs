@@ -89,7 +89,7 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
         OriginalDuration = 3_600_000,
         Percentage = 110,
         Timeshift = 3_600_000,
-        Duration = 60,
+        DurationOnWire = 60,
         ProfileJson = BaseProfileJson,
         UtcOffset = 600,
     };
@@ -127,6 +127,34 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
         stored.SnapshotIsCustomized.Should().BeFalse();
         stored.Snapshot!.Basal!.Select(e => e.Value).Should().Equal(0.8, 1.0);
         stored.Snapshot.Sensitivity!.Single().Value.Should().Be(40);
+    }
+
+    [Fact]
+    public async Task AProfileSwitchWhoseDurationWasDerived_ReadsBackAsNotUploadedAndKeepsItsLength()
+    {
+        var derived = TemporarySwitch();
+        derived.DurationOnWire = null;
+        derived.Duration = 60;
+        derived.DurationInMilliseconds = 3_600_000;
+        derived.DurationIsUploaded.Should().BeFalse();
+
+        await _decomposer.DecomposeOneAsync(derived, WriteOrigin.Live);
+
+        var served = await ProjectAsync("ps-1");
+        served.DurationIsUploaded.Should().BeFalse();
+        served.Duration.Should().Be(60);
+    }
+
+    [Fact]
+    public async Task AProfileSwitchWhoseDurationWasUploadedKeepsThatDurationOverItsMilliseconds()
+    {
+        var uploaded = TemporarySwitch();
+        uploaded.DurationOnWire = 45;
+        uploaded.DurationInMilliseconds = 3_600_000;
+
+        await _decomposer.DecomposeOneAsync(uploaded, WriteOrigin.Live);
+
+        ProfileActivationMapper.ToDomainModel(await StoredAsync("ps-1")).RequestedDurationMs.Should().Be(2_700_000);
     }
 
     [Fact]
@@ -233,7 +261,7 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
             Profile = "Weekend",
             Percentage = 90,
             Timeshift = 2,
-            Duration = 30,
+            DurationOnWire = 30,
         }, WriteOrigin.Live);
 
         var stored = await StoredAsync("ps-careportal");
@@ -297,7 +325,7 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
     public async Task SeveralEffectiveSwitchesMayConfirmOneRequestedSwitch()
     {
         var permanent = TemporarySwitch();
-        permanent.Duration = 0;
+        permanent.DurationOnWire = 0;
         permanent.OriginalDuration = 0;
         await _decomposer.DecomposeOneAsync(permanent, WriteOrigin.Live);
 
@@ -357,7 +385,7 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
     {
         await _decomposer.DecomposeOneAsync(PermanentSwitch("a", SwitchMills, "Weekday"), WriteOrigin.Live);
         var temporary = PermanentSwitch("t", SwitchMills + 3_600_000, "Sick");
-        temporary.Duration = 30;
+        temporary.DurationOnWire = 30;
         await _decomposer.DecomposeOneAsync(temporary, WriteOrigin.Live);
 
         (await StoredAsync("t")).EndTimestamp.Should().Be(At(SwitchMills + 3_600_000 + 1_800_000));
@@ -368,7 +396,7 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
     public async Task ATemporarySwitchEndsEarlyAtTheNextSwitchOfItsSource()
     {
         var temporary = PermanentSwitch("t", SwitchMills, "Sick");
-        temporary.Duration = 120;
+        temporary.DurationOnWire = 120;
         await _decomposer.DecomposeOneAsync(temporary, WriteOrigin.Live);
         await _decomposer.DecomposeOneAsync(PermanentSwitch("b", SwitchMills + 1_800_000, "Weekday"), WriteOrigin.Live);
 
@@ -534,7 +562,7 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
         treatment.OriginalProfileName = profile;
         treatment.Percentage = 100;
         treatment.Timeshift = 0;
-        treatment.Duration = 0;
+        treatment.DurationOnWire = 0;
         treatment.OriginalDuration = 0;
         return treatment;
     }

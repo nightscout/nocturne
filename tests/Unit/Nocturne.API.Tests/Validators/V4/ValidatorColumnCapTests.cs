@@ -77,6 +77,7 @@ public class ValidatorColumnCapTests
         ["ConnectorFoodImport.BrandName"] = "Category",
         ["DismissSetupStripRequest.Revision"] = "SetupStripDismissedRevision",
         ["MarkFailedRequest.Error"] = "LastError",
+        ["Food.DataSource"] = "ExternalSource",
     };
 
     private static readonly Dictionary<string, string> NotStoredVerbatim = new()
@@ -148,6 +149,7 @@ public class ValidatorColumnCapTests
         ["TranslationsController.SubmitDrafts"] = NotStored,
         ["WebhookSettingsController.SaveWebhookSettings"] = NotStored,
         ["GlucoseProcessingSettingsController.SetSourceDefaults"] = StoredWhole,
+        ["ExerciseAdjustmentsController.SaveExerciseAdjustments"] = StoredWhole,
         ["UISettingsController.AddOrUpdateAlarmProfile"] = StoredWhole,
         ["UISettingsController.PatchDataQualitySettings"] = StoredWhole,
         ["UISettingsController.PatchFeatureSettings"] = StoredWhole,

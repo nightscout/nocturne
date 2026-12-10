@@ -54,9 +54,9 @@ internal static class MyLifePumpSettingsMapper
             {
                 Id = readout.Id,
                 DefaultProfile = defaultProfile,
-                StartDate = uploadDate.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+                StartDate = IsoTimestamp.Format(uploadDate),
                 Mills = uploadMills,
-                CreatedAt = uploadDate.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+                CreatedAt = IsoTimestamp.Format(uploadDate),
                 Units = "mg/dL",
                 Store = store,
                 EnteredBy = "MyLife",

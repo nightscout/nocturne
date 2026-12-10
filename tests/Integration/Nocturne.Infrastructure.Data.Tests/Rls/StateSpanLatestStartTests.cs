@@ -48,6 +48,43 @@ public class StateSpanLatestStartTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Activity_IgnoresAnExerciseSpanWrittenFromATreatment()
+    {
+        var fromTreatment = Span("Exercise", "a", 9);
+        fromTreatment.LegacyId = "treatment-exercise-1";
+        fromTreatment.MetadataJson = StateSpanMetadataExtensions.TreatmentsCollectionJson;
+        var unkeyed = Span("Exercise", "a", 8);
+        unkeyed.MetadataJson = StateSpanMetadataExtensions.TreatmentsCollectionJson;
+        await SeedAsync(Span("Exercise", "a", 2), fromTreatment, unkeyed);
+
+        (await LatestAsync(r => r.GetLatestActivityTimestampAsync("a", Unbounded))).Should().Be(Origin.AddDays(8));
+    }
+
+    [Fact]
+    public async Task Activity_CountsAKeyedExerciseSpanWithNoMetadata()
+    {
+        var keyed = Span("Exercise", "a", 6);
+        keyed.LegacyId = "tandem-exercise-1";
+        await SeedAsync(Span("Exercise", "a", 2), keyed);
+
+        (await LatestAsync(r => r.GetLatestActivityTimestampAsync("a", Unbounded))).Should().Be(Origin.AddDays(6));
+    }
+
+    [Fact]
+    public async Task ActivityRead_ListsAndFindsAKeyedExerciseSpanWithNoMetadata()
+    {
+        var keyed = Span("Exercise", "a", 6);
+        keyed.LegacyId = "tandem-exercise-2";
+        await SeedAsync(keyed);
+
+        var spans = await ReadAsync(r => r.GetActivityStateSpansAsync());
+        var byId = await ReadAsync(r => r.GetActivityStateSpanByIdAsync("tandem-exercise-2"));
+
+        spans.Should().ContainSingle().Which.OriginalId.Should().Be("tandem-exercise-2");
+        byId.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task NonActivity_IsTheGreatestStartAcrossEveryOtherCategoryOfTheSource()
     {
         var others = Enum.GetNames<StateSpanCategory>()
@@ -141,6 +178,17 @@ public class StateSpanLatestStartTests : IAsyncLifetime
         await using var seed = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);
         seed.StateSpans.AddRange(spans);
         await seed.SaveChangesAsync();
+    }
+
+    private async Task<T> ReadAsync<T>(Func<StateSpanRepository, Task<T>> read)
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        TenantReaderData.Resolve(scope.ServiceProvider, _tenant);
+        return await read(new StateSpanRepository(
+            scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(),
+            new Mock<IDuplicateLinker>().Object,
+            new Mock<IAuditContext>().Object,
+            NullLogger<StateSpanRepository>.Instance));
     }
 
     private async Task<DateTime?> LatestAsync(Func<StateSpanRepository, Task<DateTime?>> read)

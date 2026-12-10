@@ -121,7 +121,7 @@ public interface IStateSpanRepository
     /// The spans of <paramref name="category"/> still open or overlapping <paramref name="from"/>
     /// through <paramref name="through"/>, and the first <paramref name="following"/> starting after
     /// <paramref name="through"/> from each of <paramref name="followingSources"/>, in one query. A null
-    /// or empty source matches every source.
+    /// or empty source matches every source. The spans a fold reads, so duplicate-flagged spans are included.
     /// </summary>
     Task<IReadOnlyList<StateSpan>> GetStateSpansAroundAsync(
         StateSpanCategory category,
@@ -133,14 +133,18 @@ public interface IStateSpanRepository
 
     /// <summary>
     /// The live spans of <paramref name="category"/> stored under any of <paramref name="originalIds"/>, or
-    /// ending at any of <paramref name="endingAt"/> and starting no earlier than the first of them, and in turn
-    /// each one the store ended where a span read starts (it ends at the start of the span it names) that starts no
-    /// earlier than that first end, in one query.
+    /// ending at any of <paramref name="endingAt"/> and starting no earlier than the first of them, or the first
+    /// suspension (<see cref="PumpModeLines"/>), open or ended, that starts after each of
+    /// <paramref name="firstSuspensionAfter"/>, and in turn each one the store ended where a span read starts (it
+    /// ends at the start of the span it names) that starts no earlier than the first of those ends and times, in
+    /// one query. The spans a fold reads, so duplicate-flagged spans are included, except as the first suspension
+    /// after a time: a duplicate starts within the dedup window of the visible span it copies, found in its place.
     /// </summary>
     Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
         StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,
         IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
         CancellationToken cancellationToken = default);
 
     /// <returns>The updated <see cref="StateSpan"/>, or <c>null</c> if not found.</returns>
@@ -169,11 +173,37 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Restores the end of each live <see cref="StateSpanCategory.Override"/> span from a "Temporary Override"
+    /// treatment, of up to <paramref name="pageSize"/> such spans after <paramref name="after"/> by row id, that a
+    /// device status ended early. Such a span has no superseder, a declared duration, and an end before it that
+    /// falls on a stored device status. It is given the end its treatment declares, or the start of the next
+    /// override span from a treatment when that is earlier, with no superseder.
+    /// </summary>
+    /// <remarks>
+    /// Before the override fold skipped treatment spans, a device status reporting no override, or another one,
+    /// ended every override span it fell inside, and Loop 3.15 reports <c>active: false</c> on every loop cycle
+    /// while an override runs. An indefinite span is left as it is: an end a status gave it cannot be told apart
+    /// from one an older Loop reported truly.
+    /// </remarks>
+    Task<CutTreatmentOverridePage> RestoreCutTreatmentOverridesAsync(
+        Guid after,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The live <see cref="CutShortPumpModeSpan"/> that starts first, or null. A span ahead of the clock is
     /// one whose start is more than <paramref name="aheadBy"/> after it arrived.
     /// </summary>
     Task<CutShortPumpModeSpan?> GetFirstCutShortPumpSuspensionAsync(
         TimeSpan aheadBy,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The <see cref="OverlappingPumpSuspension"/> that starts first, by start then id, or null. Two suspensions
+    /// overlap when each starts before the other ends; one ended at its own start overlaps nothing. A
+    /// duplicate-flagged copy is not read: the folds read past it, and it overlaps the copy it duplicates.
+    /// </summary>
+    Task<OverlappingPumpSuspension?> GetFirstOverlappingPumpSuspensionAsync(
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -307,6 +337,14 @@ public interface IStateSpanRepository
         DateTime from,
         DateTime to,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The live <see cref="StateSpanCategory.DataExclusion"/> spans that cover some of
+    /// [<paramref name="from"/>, <paramref name="to"/>], every one still open from before <paramref name="from"/>
+    /// included: the spans whose readings statistics leave out, as the readings' own read does.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetDataExclusionsAsync(
+        DateTime from, DateTime to, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns state spans grouped by category for multiple categories within the time range

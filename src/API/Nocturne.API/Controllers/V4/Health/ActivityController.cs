@@ -165,7 +165,7 @@ public class ActivityController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
-        var result = await _activityService.CreateActivitiesAsync(activityList, cancellationToken);
+        var result = await _activityService.CreateActivitiesAsync(activityList, WriteOrigin.Live, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, result);
     }
 

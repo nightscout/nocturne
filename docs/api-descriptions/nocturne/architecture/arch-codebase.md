@@ -51,7 +51,6 @@ The layers depend inward. `API` and `Infrastructure` depend on `Core`, and `Core
 ```bash
 git clone https://github.com/nightscout/nocturne
 cd nocturne
-git submodule update --init
 aspire start
 ```
 

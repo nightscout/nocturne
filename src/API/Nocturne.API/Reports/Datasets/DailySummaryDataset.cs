@@ -179,31 +179,32 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
         var starts = days.Select(d => d.Timestamp).Append(days[^1].EndTimestamp).ToList();
         var firstDay = DateOnly.ParseExact(days[0].Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         var end = starts[^1];
-        // Lows are read off the readings outside the data exclusions, as the typical day reads them.
-        var category = filter.Kind switch
-        {
-            ReportDayKind.Exercise => StateSpanCategory.Exercise,
-            ReportDayKind.Illness => StateSpanCategory.Illness,
-            ReportDayKind.Low or ReportDayKind.LowOvernight => StateSpanCategory.DataExclusion,
-            _ => (StateSpanCategory?)null,
-        };
         List<MillsInterval> spans = [];
-        if (category is { } read)
+        var spansRead = 0;
+        var marksRead = 0;
+        if (filter.Kind == ReportDayKind.Illness)
         {
             var found = await request.Services.GetRequiredService<IStateSpanRepository>().GetByCategories(
-                [read], DateTimeOffset.FromUnixTimeMilliseconds(starts[0]).UtcDateTime,
+                [StateSpanCategory.Illness], DateTimeOffset.FromUnixTimeMilliseconds(starts[0]).UtcDateTime,
                 DateTimeOffset.FromUnixTimeMilliseconds(end).UtcDateTime, cancellationToken);
-            spans = [.. found.GetValueOrDefault(read, []).Select(s => new MillsInterval(s.StartMills, s.EndMills ?? end))];
-            request.ReadLog.Record(ReportReadCategory.StateSpans, spans.Count);
+            spans = [.. StateSpanIntervals.Of(found, StateSpanCategory.Illness, end).Select(s => s.Interval)];
+            spansRead = spans.Count;
         }
-        var exclusions = category == StateSpanCategory.DataExclusion ? IntervalSet.Of(spans) : IntervalSet.Empty;
+        IReadOnlyList<MillsInterval> exercise = [];
+        if (filter.Kind == ReportDayKind.Exercise)
+        {
+            var exerciseRead = await request.Services.GetRequiredService<ExerciseTimeReader>().ReadAsync(starts[0], end, cancellationToken);
+            exercise = exerciseRead.Intervals;
+            (spansRead, marksRead) = (exerciseRead.SpansRead, exerciseRead.MarksRead);
+        }
+        DailyProfileDataset.RecordDayFilterRead(request.ReadLog, filter, spansRead, marksRead);
         var now = request.Services.GetRequiredService<TimeProvider>().GetUtcNow().ToUnixTimeMilliseconds();
         return DayConditions.Select(
             filter.ToCondition(), firstDay, starts, zone,
-            [.. glucose.Where(g => !exclusions.Contains(g.Mills)).Select(g => new GlucoseSample(g.Mills, g.Mgdl)).OrderBy(g => g.Mills)],
+            [.. glucose.Select(g => new GlucoseSample(g.Mills, g.Mgdl)).OrderBy(g => g.Mills)],
             carbs.Select(c => new CarbEvent(c.Mills, c.Carbs)),
-            filter.Kind == ReportDayKind.Exercise ? spans : [],
-            filter.Kind == ReportDayKind.Illness ? spans : [],
+            exercise,
+            spans,
             request.HistoryClamped ? request.From.ToUnixTimeMilliseconds() : null,
             new MillsInterval(starts[0], Math.Min(end, now)));
     }

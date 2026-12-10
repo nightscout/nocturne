@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json.Nodes;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
@@ -21,15 +20,6 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
     /// <summary>How far apart upstream's similar match lets two treatments' times be.</summary>
     public const long SimilarWindowMills = 2000;
 
-    /// <summary>The fields upstream's fallback key takes as a client's own name for its record.</summary>
-    private static readonly Func<Treatment, string?>[] ClientIds =
-    [
-        treatment => treatment.SyncIdentifier,
-        TreatmentClientId.Of,
-        treatment => KeptField.AnyKindAsText(KeptField.Nullable(treatment.AdditionalProperties), "uuid"),
-        TreatmentClientId.NsClientIdOf,
-    ];
-
     /// <summary>
     /// The amounts upstream's similar match compares when the new treatment gives them. A duration
     /// counts only when one was set, since <see cref="Treatment.Duration"/> derives one otherwise.
@@ -45,7 +35,20 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
 
     public override string Name => LegacySocketConditions.Treatments;
 
-    protected override Treatment Read(JsonObject document) => processing.ProcessTreatment(base.Read(document));
+    protected override Treatment Prepare(Treatment record) => processing.ProcessTreatment(record);
+
+    protected override void PrepareChange(Treatment record, IReadOnlyCollection<string> named, bool retimed)
+    {
+        if (retimed)
+            processing.ProcessTimestamp(record);
+        SanitizeNamed(record, named, processing);
+    }
+
+    protected override void Retime(Treatment record)
+    {
+        record.Created_at = record.Created_at;
+        record.Mills = 0;
+    }
 
     protected override Task<Treatment?> GetAsync(string id, CancellationToken cancellationToken) =>
         treatments.GetTreatmentByIdAsync(id, cancellationToken);
@@ -137,8 +140,8 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
         var deleted = await treatments.QueryTreatmentsAsync(new TreatmentQuery
         {
             Find = string.Join('&',
-                $"find[created_at][$gte]={Iso(record.Mills - SimilarWindowMills)}",
-                $"find[created_at][$lte]={Iso(record.Mills + SimilarWindowMills)}",
+                $"find[created_at][$gte]={Uri.EscapeDataString(IsoTimestamp.FromUnixMilliseconds(record.Mills - SimilarWindowMills))}",
+                $"find[created_at][$lte]={Uri.EscapeDataString(IsoTimestamp.FromUnixMilliseconds(record.Mills + SimilarWindowMills))}",
                 "find[isValid]=false"),
             Count = 1000,
         }, cancellationToken);
@@ -153,29 +156,14 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
     }
 
     /// <summary>
-    /// Upstream's exact match: the same <c>NSCLIENT_ID</c> when the new treatment has one, else its
-    /// fallback key, the same time and event type with the same client ids. A treatment that names
-    /// none matches only one that names none either.
+    /// Upstream's exact match: the same <c>NSCLIENT_ID</c> when the new treatment has one, else
+    /// <see cref="TreatmentFallbackKey"/> without amounts, as the socket's <c>dbAdd</c> does not use
+    /// them: a re-send after a lost reply may carry an edited amount.
     /// </summary>
-    /// <remarks>
-    /// The fallback key also wants no <c>identifier</c> on a treatment that names none, but every
-    /// treatment Nocturne serves carries its <c>_id</c> as its <c>identifier</c>, so it is not read.
-    /// Upstream compares <c>created_at</c> as stored text; Nocturne stores the time, so two spellings of
-    /// one instant match here where upstream would store both.
-    /// </remarks>
-    private static bool IsExactMatch(Treatment record, Treatment stored)
-    {
-        if (TreatmentClientId.NsClientIdOf(record) is { } nsClientId)
-            return TreatmentClientId.NsClientIdOf(stored) == nsClientId;
-
-        if (stored.Mills != record.Mills || stored.EventType != record.EventType)
-            return false;
-
-        var sent = ClientIds.Select(id => id(record)).ToList();
-        return sent.Any(Present)
-            ? ClientIds.Zip(sent).All(pair => !Present(pair.Second) || pair.First(stored) == pair.Second)
-            : ClientIds.All(id => !Present(id(stored)));
-    }
+    private static bool IsExactMatch(Treatment record, Treatment stored) =>
+        TreatmentClientId.NsClientIdOf(record) is { } nsClientId
+            ? TreatmentClientId.NsClientIdOf(stored) == nsClientId
+            : TreatmentFallbackKey.Matches(record, stored, withAmounts: false);
 
     /// <summary>
     /// Upstream's similar match: within <see cref="SimilarWindowMills"/>, the same event type, each
@@ -188,9 +176,4 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
         && (TreatmentClientId.NsClientIdOf(record) is not { } nsClientId
             || TreatmentClientId.NsClientIdOf(stored) == nsClientId);
 
-    private static bool Present(string? value) => !string.IsNullOrEmpty(value);
-
-    private static string Iso(long mills) =>
-        Uri.EscapeDataString(DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime
-            .ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture));
 }

@@ -63,6 +63,8 @@ public class ReportTemplateTests
         spec.Panels[1].Tracks![0].Layers.Select(l => (l.Id, l.Title, l.Mark, l.XKind)).Should().Equal(
             ("target", "Consensus target range", ReportMark.Band, ReportXKind.TimeOfDay), ("bands", null, ReportMark.Band, ReportXKind.TimeOfDay));
         spec.Panels[1].Tracks![0].Layers[0].Bindings!.Edges.Should().Equal("targetLow", "targetHigh");
+        spec.Panels[1].Tracks![0].Layers[1].Bindings!.Edges.Should().Equal(["glucoseP5", "glucoseP25", "glucoseP75", "glucoseP95"],
+            "the AGP standard draws the 25th to 75th and the 5th to 95th percentiles");
         spec.Panels.Should().OnlyContain(p => p.Range!.Hours == 14 * 24);
         spec.Panels[2].Tracks![0].Layers[0].Bindings.Should().BeEquivalentTo(new ReportLayerBindings
         {
@@ -87,6 +89,32 @@ public class ReportTemplateTests
         harness.GlucoseReads.Should().Be(1, "the three panels share one read of the same range");
         readLog.Datasets.Should().Equal("glucose");
         readLog.RecordCount.Should().Be(14 * 288);
+    }
+
+    [Fact]
+    public async Task The_agp_template_measures_at_the_standards_ranges_whatever_the_persons_target_group()
+    {
+        var harness = new Harness();
+        harness.JudgedAs(DiabetesPopulation.PregnancyType1);
+        var (runner, context, readLog) = harness.Arrange(Scope.GlucoseRead);
+        var figures = ReportTemplates.Normalise(Validator, new
+        {
+            version = ReportSpec.CurrentVersion,
+            range = new { hours = 14 * 24 },
+            panels = new object[]
+            {
+                new { id = "figures", kind = "stat_tiles", dataset = new { name = GlucoseStatisticsParameters.Name }, bindings = new { columns = new[] { "timeInRangePercent" } } },
+            },
+        }, false);
+
+        var agp = await runner.RunAsync(ReportTemplates.Normalise(Validator, ReportTemplates.AgpSpec(14), false), context, CancellationToken.None);
+
+        readLog.Datasets.Should().Equal(["glucose"], "the AGP does not read the person's target group");
+        var own = await runner.RunAsync(figures, context, CancellationToken.None);
+        readLog.Datasets.Should().Equal("glucose", ReportReadCategory.TargetGroup);
+        own.Panels[0].Rows[0]["timeInRangePercent"].Should().Be(26.8, "the person's own figures are measured at 63-140");
+        agp.Panels[0].Rows[0]["timeInRangePercent"].Should().Be(40.2, "the AGP's figures are measured at 70-180");
+        agp.Panels[2].Tracks[0].Layers[0].Rows[0]["inRange"].Should().Be(40.2, "its range bar is measured at 70-180");
     }
 
     [Fact]
@@ -124,6 +152,9 @@ public class ReportTemplateTests
         target.Rows.Should().NotBeEmpty().And.OnlyContain(r => Equals(r["targetLow"], low) && Equals(r["targetHigh"], high));
         target.Fields.Should().Contain(f => f.Name == "targetLow" && f.Color == ChartColor.MutedForeground);
         result.Panels[1].Sentence.Should().Be(layers[1].Sentence, "the profile, not the shading, leads the panel");
+        layers[1].Spans.Select(s => s.Label).Should().Equal("Glucose P25–P75", "Glucose P5–P95");
+        layers[1].Rows.Should().Contain(r => r["glucoseP5"] != null && r["glucoseP95"] != null)
+            .And.OnlyContain(r => r["glucoseP5"] == null || (double)r["glucoseP5"]! <= (double)r["glucoseP25"]! && (double)r["glucoseP95"]! >= (double)r["glucoseP75"]!);
     }
 
     [Fact]

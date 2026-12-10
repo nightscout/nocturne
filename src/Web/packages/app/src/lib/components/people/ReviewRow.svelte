@@ -1,5 +1,6 @@
 <script lang="ts">
   import { PeopleColumn, type TenantOverviewItem } from "@nocturne/api-client";
+  import { formatGmi } from "#lib/utils/a1c-formatting.js";
   import { formatNumber } from "#lib/utils/formatting.js";
   import LimitedData from "./LimitedData.svelte";
   import NoFigure from "./NoFigure.svelte";
@@ -13,6 +14,10 @@
   import { isNotReliable, type ReviewCell } from "./review-lens.js";
   import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
   import { ROW_GRID, ROW_ITEM } from "./row-grid.js";
+  import {
+    targetGroupLabel,
+    targetGroupShortLabel,
+  } from "#lib/utils/target-group-text.svelte.js";
 
   interface Props {
     person: TenantOverviewItem;
@@ -71,9 +76,9 @@
   </div>
 {/snippet}
 
-{#snippet figure(value: number | undefined | null, digits: "whole" | "one")}
+{#snippet figure(value: number | undefined | null)}
   {#if value != null}
-    {digits === "one" ? onePlacePercent(value) : wholePercent(value)}
+    {wholePercent(value)}
   {:else}
     <NoFigure />
   {/if}
@@ -125,6 +130,15 @@
 >
   <div role="rowheader" class="min-w-0 basis-full @2xl:basis-auto">
     <PersonCell {person} alerts limitedData={limitedUnmarked} />
+    {#if cell.kind === "figures" && cell.statistics.targetGroup != null}
+      <span
+        class="block truncate text-xs text-muted-foreground"
+        data-testid="review-target-group"
+        title={targetGroupLabel(cell.statistics.targetGroup)}
+      >
+        {targetGroupShortLabel(cell.statistics.targetGroup)}
+      </span>
+    {/if}
   </div>
   {#if cell.kind === "figures"}
     {@const statistics = cell.statistics}
@@ -196,11 +210,15 @@
         </div>
       {:else if column === PeopleColumn.Gmi}
         <div role="cell" class="hidden text-right text-sm tabular-nums @2xl:block" data-testid="review-gmi">
-          {@render figure(statistics.gmi, "one")}
+          {#if statistics.gmi != null}
+            {formatGmi(statistics.gmi)}
+          {:else}
+            <NoFigure />
+          {/if}
         </div>
       {:else if column === PeopleColumn.Cv}
         <div role="cell" class="hidden text-right text-sm tabular-nums @2xl:block" data-testid="review-cv">
-          {@render figure(statistics.coefficientOfVariation, "whole")}
+          {@render figure(statistics.coefficientOfVariation)}
         </div>
       {:else if column === PeopleColumn.Gri}
         <div role="cell" class="hidden text-right text-sm tabular-nums @2xl:block" data-testid="review-gri">
@@ -222,7 +240,7 @@
           {#if lowWear}
             <LimitedData iconOnly />
           {/if}
-          {@render figure(statistics.cgmActivePercent, "whole")}
+          {@render figure(statistics.cgmActivePercent)}
         </div>
       {/if}
     {/each}

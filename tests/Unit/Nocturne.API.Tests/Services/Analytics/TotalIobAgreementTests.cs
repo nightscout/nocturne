@@ -89,7 +89,8 @@ public class TotalIobAgreementTests
     public TotalIobAgreementTests()
     {
         _therapy.Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(3.0);
-        _sensitivity.Setup(s => s.GetSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(95.0);
+        _sensitivity.Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(95.0);
+        _sensitivity.Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(95.0);
         _aps.Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, CancellationToken _) =>
                 (IEnumerable<ApsSnapshot>)_apsRows.Where(s => s.Timestamp >= from && s.Timestamp <= to)
@@ -111,7 +112,7 @@ public class TotalIobAgreementTests
             .Setup(c => c.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
                 It.IsAny<PumpSuspensions>(),
-                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CobResult());
         _carbs
             .Setup(r => r.GetAsync(
@@ -132,11 +133,11 @@ public class TotalIobAgreementTests
 
     private List<ApsIobCobPoint> ApsPoints(DateTime from, DateTime to) =>
         [.. _apsRows.Where(s => s.Timestamp >= from && s.Timestamp <= to).OrderBy(s => s.Timestamp)
-            .Select(s => new ApsIobCobPoint(s.Timestamp, s.Iob, s.Cob, null))];
+            .Select(ApsStoredColumns.IobCobPoint)];
 
     private List<PumpIobPoint> PumpPoints(DateTime from, DateTime to) =>
         [.. _pumpRows.Where(s => s.Timestamp >= from && s.Timestamp <= to).OrderBy(s => s.Timestamp)
-            .Select(s => new PumpIobPoint(s.Timestamp, s.Iob, s.BolusIob))];
+            .Select(PumpIobPoint.Of)];
 
     private static Bolus BolusBefore(long reading) => new()
     {
@@ -295,7 +296,9 @@ public class TotalIobAgreementTests
                 new Treatment { EventType = TreatmentTypes.TempBasal, Rate = 0, Duration = 30, Mills = ReadingMills - 30 * Minute },
             ]);
         var service = new PredictionServiceTests.TestablePredictionService(
-            entries.Object, treatments.Object, basalRate, _sensitivity.Object, Mock.Of<ICarbRatioResolver>(),
+            entries.Object, treatments.Object, basalRate, _sensitivity.Object,
+            Mock.Of<ICarbRatioResolver>(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
+                == Task.FromResult<double?>(10)),
             Mock.Of<ITargetRangeResolver>(), _therapy.Object, Mock.Of<IPatientInsulinRepository>(),
             new FakeTimeProvider(Reading), NullLogger<PredictionService>.Instance)
         {
@@ -311,10 +314,10 @@ public class TotalIobAgreementTests
     }
 
     // The device path: beside the same bolus and suspend, a recent device snapshot holds instead of
-    // the calculation, the APS snapshot before the pump's. Each is placed before the fixed reading and
-    // before the wall clock, which the widget and /properties read at.
+    // the calculation, the APS snapshot before the pump snapshot of its own status. Each is placed before
+    // the fixed reading and before the wall clock, which the widget and /properties read at.
 
-    private void ApsReports(double iob, double cob, long minutesBefore)
+    private void ApsReports(double iob, double cob, long minutesBefore, Guid? status = null)
     {
         foreach (var anchor in new[] { ReadingMills, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() })
             _apsRows.Add(new ApsSnapshot
@@ -323,16 +326,18 @@ public class TotalIobAgreementTests
                 Iob = iob,
                 Cob = cob,
                 AidAlgorithm = AidAlgorithm.OpenAps,
+                CorrelationId = status,
             });
     }
 
-    private void PumpReports(double iob, long minutesBefore)
+    private void PumpReports(double iob, long minutesBefore, Guid? status = null)
     {
         foreach (var anchor in new[] { ReadingMills, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() })
             _pumpRows.Add(new PumpSnapshot
             {
                 Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(anchor - minutesBefore * Minute).UtcDateTime,
                 Iob = iob,
+                CorrelationId = status,
             });
     }
 
@@ -355,10 +360,20 @@ public class TotalIobAgreementTests
     [Fact]
     public async Task AnApsCoveredInstant_EveryReaderReportsTheApsTotal()
     {
-        ApsReports(iob: 1.234, cob: 12, minutesBefore: 2);
-        PumpReports(iob: 9.876, minutesBefore: 1);
+        var status = Guid.NewGuid();
+        ApsReports(iob: 1.234, cob: 12, minutesBefore: 2, status);
+        PumpReports(iob: 9.876, minutesBefore: 2, status);
 
         await EveryReaderReports(1.234, 1.234m, 1.23, "1.23");
+    }
+
+    [Fact]
+    public async Task ALaterPumpIobOfAnotherStatus_EveryReaderReportsThePumpTotal()
+    {
+        ApsReports(iob: 1.234, cob: 12, minutesBefore: 2);
+        PumpReports(iob: 0.777, minutesBefore: 1);
+
+        await EveryReaderReports(0.777, 0.777m, 0.78, "0.78");
     }
 
     [Fact]
@@ -477,7 +492,9 @@ public class TotalIobAgreementTests
             .ReturnsAsync([]);
         var controller = new PebbleController(
             entries.Object, Reader(now), Mock.Of<IUploaderSnapshotRepository>(),
-            Mock.Of<ITenantGlucoseUnits>(), NullLogger<PebbleController>.Instance)
+            Mock.Of<ITenantGlucoseUnits>(),
+            new BolusWizardPreviewReader(Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<ITargetRangeResolver>(), new BolusWizardService()),
+            TimeProvider.System, NullLogger<PebbleController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
@@ -498,7 +515,7 @@ public class TotalIobAgreementTests
             It.Is<List<Bolus>?>(b => b!.Single().Insulin == 0.5),
             It.Is<List<TempBasal>?>(t => t!.Single().Origin == TempBasalOrigin.Suspended),
             It.IsAny<PumpSuspensions>(),
-            It.IsAny<long>(), true, It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<long>(), true, It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -556,8 +573,9 @@ public class TotalIobAgreementTests
         ddata.Setup(d => d.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>())).ReturnsAsync(new DData());
         var service = new PropertiesService(
             ddata.Object, NullLogger<PropertiesService>.Instance, Reader(now),
-            Mock.Of<IAr2Service>(), Mock.Of<IDeviceAgeService>(), Mock.Of<ITherapySettingsResolver>(),
-            Mock.Of<ISensitivityResolver>(), Mock.Of<ITargetRangeResolver>(), new BolusWizardService(), new OpenApsService(), TimeProvider.System,
+            Mock.Of<IAr2Service>(), Mock.Of<IDeviceAgeService>(), Mock.Of<ITherapySettingsResolver>(), Mock.Of<ICarbRatioResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<ICobCalculator>(),
+            Mock.Of<IBasalRateResolver>(),
+            new BolusWizardPreviewReader(Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<ITargetRangeResolver>(), new BolusWizardService()), new OpenApsService(), TimeProvider.System,
             Options.Create(new DbSizeOptions()));
 
         var properties = await service.GetPropertiesAsync(["iob"], CancellationToken.None);

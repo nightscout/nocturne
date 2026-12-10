@@ -19,6 +19,7 @@
     revokeOthers,
   } from "#lib/api/generated/sessions.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { plural } from "#lib/utils/plural.js";
 
   type SessionInfo = {
     sessionId?: string;
@@ -140,10 +141,12 @@
           </Button>
         {/snippet}
         {#snippet description()}
-          Sign out {otherSessionCount}
-          {otherSessionCount === 1 ? "other session" : "other sessions"}?
-          This device stays signed in. The other devices will need to sign
-          in again, and Nocturne stops trusting them.
+          {plural(otherSessionCount, [
+            "Sign out # other session?",
+            "Sign out # other sessions?",
+          ])}
+          This device stays signed in. The other devices will need to sign in again,
+          and Nocturne stops trusting them.
         {/snippet}
       </ConfirmDialog>
     {/if}

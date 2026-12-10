@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  ALERT_SETTING_OPTIONS as limits,
+  TIGHT_ALERT_SETTING_OPTIONS as tight,
+} from "#lib/test-stubs/alert-setting-options.js";
+import {
 	browserTimeZone,
 	CONDITION_SCHEMA_VERSION,
 	defaultClientConfig,
@@ -214,23 +218,218 @@ describe("renotify", () => {
 		expect(body.channels[0].fromLevel).toBe(0);
 	});
 
-	it("refuses repeat settings the engine would refuse, before the save is sent", () => {
-		const state = parseRule({ ...stored, channels: [{ channelType: ChannelType.InApp, destination: "" }] });
-		expect(renotifyIssue(state)).toBeNull();
+  it("refuses repeat settings outside the limits the engine serves, before the save is sent", () => {
+    const state = parseRule({
+      ...stored,
+      channels: [{ channelType: ChannelType.InApp, destination: "" }],
+    });
+    const {
+      minRenotifyIntervalMinutes: minInterval,
+      maxRenotifyIntervalMinutes: maxInterval,
+    } = limits;
+    const range = `from ${minInterval} to ${maxInterval}`;
+    expect(renotifyIssue(state, limits)).toBeNull();
 
-		state.renotify = { intervalMinutes: 0, steps: [] };
-		expect(renotifyIssue(state)).toBe("The minutes between alerts must be a whole number from 1 to 1440.");
-		state.renotify = { intervalMinutes: 10, steps: [{ after: 2, level: 1 }, { after: 2, level: 2 }] };
-		expect(renotifyIssue(state)).toBe("Each repeat step must start after more repeats than the step before it.");
-		state.renotify = { intervalMinutes: 10, steps: [{ after: 2, level: 2 }, { after: 3, level: 2 }] };
-		expect(renotifyIssue(state)).toBe("Each repeat step must use a higher level than the step before it.");
-		state.renotify = null;
-		expect(renotifyIssue(state)).toBeNull();
-	});
+    for (const minutes of [minInterval! - 1, maxInterval! + 1, 2.5]) {
+      state.renotify = { intervalMinutes: minutes, steps: [] };
+      expect(renotifyIssue(state, limits)).toBe(
+        `The minutes between alerts must be a whole number ${range}.`
+      );
+    }
+    for (const minutes of [minInterval!, maxInterval!]) {
+      state.renotify = { intervalMinutes: minutes, steps: [] };
+      expect(renotifyIssue(state, limits)).toBeNull();
+    }
+    state.renotify = {
+      intervalMinutes: 10,
+      steps: [
+        { after: 2, level: 1 },
+        { after: 2, level: 2 },
+      ],
+    };
+    expect(renotifyIssue(state, limits)).toBe(
+      "Each repeat step must start after more repeats than the step before it."
+    );
+    state.renotify = {
+      intervalMinutes: 10,
+      steps: [
+        { after: 2, level: 2 },
+        { after: 3, level: 2 },
+      ],
+    };
+    expect(renotifyIssue(state, limits)).toBe(
+      "Each repeat step must use a higher level than the step before it."
+    );
+    state.renotify = null;
+    expect(renotifyIssue(state, limits)).toBeNull();
+  });
 
-	it("refuses a rule whose first alert goes to no channel", () => {
-		expect(renotifyIssue(parseRule(stored))).toBe("The first alert goes to no channel. Set one channel to level 0.");
-	});
+  it("refuses more steps than the engine serves, and a level above the highest", () => {
+    const state = parseRule({
+      ...stored,
+      channels: [{ channelType: ChannelType.InApp, destination: "" }],
+    });
+    const most = limits.maxRenotifySteps!;
+    const steps = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ after: i + 1, level: i + 1 }));
+
+    state.renotify = { intervalMinutes: 10, steps: steps(most) };
+    expect(renotifyIssue(state, limits)).toBeNull();
+    state.renotify = { intervalMinutes: 10, steps: steps(most + 1) };
+    expect(renotifyIssue(state, limits)).toBe(
+      `An alert can have ${most} repeat steps at most.`
+    );
+    state.renotify = {
+      intervalMinutes: 10,
+      steps: [{ after: 1, level: limits.maxRenotifyLevel! + 1 }],
+    };
+    expect(renotifyIssue(state, limits)).toBe(
+      `Each repeat step needs a level from ${limits.minRenotifyLevel} to ${limits.maxRenotifyLevel}.`
+    );
+  });
+
+  it("holds a repeat to the limits it is given, not to fixed numbers", () => {
+    const state = parseRule(stored);
+    state.channels = [];
+    const check = (
+      intervalMinutes: number,
+      steps: { after: number; level: number }[] = []
+    ) => {
+      state.renotify = { intervalMinutes, steps };
+      return renotifyIssue(state, tight);
+    };
+    const interval =
+      "The minutes between alerts must be a whole number from 3 to 30.";
+    const order =
+      "Each repeat step must start after more repeats than the step before it.";
+    const higher =
+      "Each repeat step must use a higher level than the step before it.";
+    const afterBound =
+      "Each repeat step needs a whole number of repeats, 4 or more.";
+    const levelBound = "Each repeat step needs a level from 2 to 4.";
+
+    expect(check(2)).toBe(interval);
+    expect(check(31)).toBe(interval);
+    expect(check(3)).toBeNull();
+    expect(check(30)).toBeNull();
+    expect(
+      check(10, [
+        { after: 4, level: 2 },
+        { after: 5, level: 4 },
+      ])
+    ).toBeNull();
+    expect(
+      check(10, [
+        { after: 4, level: 2 },
+        { after: 5, level: 3 },
+        { after: 6, level: 4 },
+      ])
+    ).toBe("An alert can have 2 repeat steps at most.");
+    expect(check(10, [{ after: 3, level: 2 }])).toBe(afterBound);
+    expect(check(10, [{ after: 4, level: 1 }])).toBe(levelBound);
+    expect(check(10, [{ after: 4, level: 5 }])).toBe(levelBound);
+    expect(
+      check(10, [
+        { after: 4, level: 2 },
+        { after: 4, level: 3 },
+      ])
+    ).toBe(order);
+    expect(
+      check(10, [
+        { after: 4, level: 3 },
+        { after: 5, level: 3 },
+      ])
+    ).toBe(higher);
+  });
+
+  it("says a single step is the most in the singular", () => {
+    const state = parseRule(stored);
+    state.channels = [];
+    state.renotify = {
+      intervalMinutes: 10,
+      steps: [
+        { after: 4, level: 2 },
+        { after: 5, level: 3 },
+      ],
+    };
+
+    expect(renotifyIssue(state, { ...tight, maxRenotifySteps: 1 })).toBe(
+      "An alert can have 1 repeat step at most."
+    );
+  });
+
+  it("leaves the bounds to the server until the limits have loaded", () => {
+    const state = parseRule({
+      ...stored,
+      channels: [{ channelType: ChannelType.InApp, destination: "" }],
+    });
+
+    state.renotify = {
+      intervalMinutes: 99999,
+      steps: [{ after: 1, level: 50 }],
+    };
+    expect(renotifyIssue(state, undefined)).toBeNull();
+    state.renotify = { intervalMinutes: 2.5, steps: [] };
+    expect(renotifyIssue(state, undefined)).toBe(
+      "The minutes between alerts must be a whole number."
+    );
+    state.renotify = { intervalMinutes: undefined, steps: [] };
+    expect(renotifyIssue(state, undefined)).toBe(
+      "The minutes between alerts must be a whole number."
+    );
+  });
+
+  it("states a range only when both ends are served", () => {
+    const state = parseRule(stored);
+    state.renotify = { intervalMinutes: 2.5, steps: [] };
+
+    for (const partial of [
+      { maxRenotifyIntervalMinutes: limits.maxRenotifyIntervalMinutes },
+      { minRenotifyIntervalMinutes: limits.minRenotifyIntervalMinutes },
+    ]) {
+      expect(renotifyIssue(state, partial)).toBe(
+        "The minutes between alerts must be a whole number."
+      );
+    }
+  });
+
+  it("accepts a repeat with no steps listed", () => {
+    const state = parseRule(stored);
+    state.channels = [];
+    state.renotify = { intervalMinutes: 10 };
+
+    expect(renotifyIssue(state, limits)).toBeNull();
+  });
+
+  it("needs a channel for the first alert only when the rule has channels", () => {
+    const inApp = {
+      _uid: "a",
+      channelType: ChannelType.InApp,
+      destination: "",
+    };
+    const state = parseRule(stored);
+    state.renotify = { intervalMinutes: 10, steps: [{ after: 2, level: 1 }] };
+    const issueFor = (channels: ChannelDef[]) => {
+      state.channels = channels;
+      return renotifyIssue(state, limits);
+    };
+
+    expect(issueFor([])).toBeNull();
+    expect(issueFor([{ ...inApp, fromLevel: 1 }])).not.toBeNull();
+    expect(
+      issueFor([
+        { ...inApp, fromLevel: 1 },
+        { ...inApp, fromLevel: 0 },
+      ])
+    ).toBeNull();
+    expect(issueFor([{ ...inApp, fromLevel: 2 }])).toBeNull();
+  });
+
+  it("refuses a rule whose first alert goes to no channel", () => {
+    expect(renotifyIssue(parseRule(stored), limits)).toBe(
+      "The first alert goes to no channel. Set one channel to level 0."
+    );
+  });
 
 	it("sends no clear for a new rule, which has nothing stored", () => {
 		const body = buildCreateBody(parseRule(null));

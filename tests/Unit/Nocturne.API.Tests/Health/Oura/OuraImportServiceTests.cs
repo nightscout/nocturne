@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Xunit;
@@ -36,10 +37,10 @@ public class OuraImportServiceTests
 
     public OuraImportServiceTests()
     {
-        _heartRates.Setup(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<HeartRate> batch, CancellationToken _) => batch);
-        _stepCounts.Setup(s => s.CreateStepCountsAsync(It.IsAny<IEnumerable<StepCount>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<StepCount> batch, CancellationToken _) => batch);
+        _heartRates.Setup(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<HeartRate> batch, WriteOrigin _, CancellationToken _) => batch);
+        _stepCounts.Setup(s => s.CreateStepCountsAsync(It.IsAny<IEnumerable<StepCount>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<StepCount> batch, WriteOrigin _, CancellationToken _) => batch);
     }
 
     private OuraImportService Service() => new(
@@ -57,9 +58,9 @@ public class OuraImportServiceTests
             It.Is<SleepSession>(session => session.Source == SleepSource.Oura), It.IsAny<CancellationToken>()),
             Times.Exactly(2));
         _heartRates.Verify(s => s.CreateHeartRatesAsync(
-            It.Is<IEnumerable<HeartRate>>(batch => batch.Count() == 2), It.IsAny<CancellationToken>()));
+            It.Is<IEnumerable<HeartRate>>(batch => batch.Count() == 2), WriteOrigin.Backfill, It.IsAny<CancellationToken>()));
         _stepCounts.Verify(s => s.CreateStepCountsAsync(
-            It.Is<IEnumerable<StepCount>>(batch => batch.Single().Metric == 9123), It.IsAny<CancellationToken>()));
+            It.Is<IEnumerable<StepCount>>(batch => batch.Single().Metric == 9123), WriteOrigin.Backfill, It.IsAny<CancellationToken>()));
     }
 
     [Fact]
@@ -78,8 +79,8 @@ public class OuraImportServiceTests
     [Fact]
     public async Task TheCounts_AreOfTheRecordsStored_NotOfTheRowsRead()
     {
-        _heartRates.Setup(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<HeartRate> batch, CancellationToken _) => batch.Take(1));
+        _heartRates.Setup(s => s.CreateHeartRatesAsync(It.IsAny<IEnumerable<HeartRate>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<HeartRate> batch, WriteOrigin _, CancellationToken _) => batch.Take(1));
 
         var progress = new OuraImportProgress();
         await Service().ImportAsync(Export(), progress, CancellationToken.None);

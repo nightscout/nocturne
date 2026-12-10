@@ -195,7 +195,7 @@ public sealed class SampleDataLiveFeed
                 ct);
         }
 
-        await WriteLifestyleAsync(clock, timeline.DataSource, archetype, from, now, ct);
+        await WriteLifestyleAsync(clock, timeline.DataSource, archetype, from, now, origin, ct);
 
         await SampleDataTimeline.WriteAsync(db, timeline with { WrittenThrough = now }, ct);
 
@@ -258,7 +258,8 @@ public sealed class SampleDataLiveFeed
     /// deterministic sync id, so a record the seed or an earlier advance wrote is updated in place.
     /// </summary>
     private async Task WriteLifestyleAsync(
-        SeedingClock clock, string dataSource, DemoArchetype? archetype, DateTime from, DateTime now, CancellationToken ct)
+        SeedingClock clock, string dataSource, DemoArchetype? archetype, DateTime from, DateTime now, WriteOrigin origin,
+        CancellationToken ct)
     {
         var heartRates = new List<HeartRate>();
         var stepCounts = new List<StepCount>();
@@ -275,8 +276,8 @@ public sealed class SampleDataLiveFeed
         }
 
         foreach (var batch in heartRates.Chunk(BatchSize))
-            await _heartRates.CreateHeartRatesAsync(batch, ct);
+            await _heartRates.CreateHeartRatesAsync(batch, origin, ct);
         foreach (var batch in stepCounts.Chunk(BatchSize))
-            await _stepCounts.CreateStepCountsAsync(batch, ct);
+            await _stepCounts.CreateStepCountsAsync(batch, origin, ct);
     }
 }

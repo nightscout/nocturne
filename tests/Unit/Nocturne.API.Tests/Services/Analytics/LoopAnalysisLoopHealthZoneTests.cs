@@ -64,7 +64,7 @@ public class LoopAnalysisLoopHealthZoneTests
             .Setup(t => t.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TherapyTimeline([
                 new TherapySegment(0, long.MaxValue,
-                    new TherapySnapshot(1.0, TherapySnapshot.DefaultCarbsPerHour,
+                    new TherapySnapshot(1.0, 30.0,
                         null, null, 0, null, null)),
             ]));
 
@@ -112,7 +112,6 @@ public class LoopAnalysisLoopHealthZoneTests
             patientDeviceRepository: devices.Object,
             targetRangeScheduleRepository: Mock.Of<ITargetRangeScheduleRepository>(),
             therapyTimelineResolver: timeline.Object,
-            therapySettingsResolver: Mock.Of<ITherapySettingsResolver>(),
             activeProfileResolver: profiles.Object,
             basalSeriesBuilder: series.Object,
             basalSegmentService: MockBasalSegments.None().Object,
@@ -123,7 +122,8 @@ public class LoopAnalysisLoopHealthZoneTests
             deviceDates: deviceDates,
             deviceEventRepository: Mock.Of<IDeviceEventRepository>(),
             treatmentFoodRepository: Mock.Of<ITreatmentFoodRepository>(),
-            sleepSessionRepository: Mock.Of<ISleepSessionRepository>());
+            sleepSessionRepository: Mock.Of<ISleepSessionRepository>(),
+            exerciseTime: new ExerciseTimeReader(spans.Object, Mock.Of<IExerciseAdjustmentRepository>()));
 
         await service.GetLoopHealthAsync(
             new LoopAnalysisFilter

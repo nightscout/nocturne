@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
@@ -47,22 +48,101 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         ApsSnapshotMapper.UpdateEntity(target, source);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Raw SQL because the device IOB and COB rules need scalars inside the stored commands, the Loop
+    /// status and the OpenAPS extras, and LINQ reaches into a jsonb column only through whole-blob
+    /// functions; this reads those scalars in the database and sends none of the blobs. A scalar is sent
+    /// only when it is the JSON type the snapshot path (<see cref="ApsStoredColumns.IobCobPoint"/>) reads,
+    /// so the two agree. It reads only <see cref="LiveRows"/>.
+    /// </remarks>
     public async Task<IReadOnlyList<ApsIobCobPoint>> GetIobCobPointsAsync(
         DateTime from, DateTime to, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await ctx.ApsSnapshots.AsNoTracking()
-            .Where(e => e.Timestamp >= from && e.Timestamp <= to)
-            .OrderBy(e => e.Timestamp)
-            .Select(e => new ApsIobCobPoint(e.Timestamp, e.Iob, e.Cob, e.ClosedLoop))
-            .ToListAsync(ct);
+        var openApsExtrasKey = ApsStoredColumns.OpenApsExtrasKey;
+        var rows = await ctx.Database.SqlQuery<IobCobRow>(LiveRows(ctx.TenantId, $"""
+            SELECT
+                s.timestamp AS "Timestamp",
+                s.iob AS "Iob",
+                s.bolus_iob AS "BolusIob",
+                s.basal_iob AS "BasalIob",
+                s.cob AS "Cob",
+                s.closed_loop AS "ClosedLoop",
+                s.device AS "Device",
+                s.correlation_id AS "CorrelationId",
+                s.aps_system AS "AidAlgorithm",
+                s.legacy_id IS NOT NULL AS "FromDeviceStatus",
+                s.loop_json->'cob'->>'timestamp' AS "LoopCobTimestamp",
+                CASE WHEN jsonb_typeof(s.enacted_json->'COB') = 'number'
+                     THEN s.enacted_json->>'COB' END AS "EnactedCob",
+                s.enacted_json->>'timestamp' AS "EnactedTimestamp",
+                CASE WHEN jsonb_typeof(s.suggested_json->'COB') = 'number'
+                     THEN s.suggested_json->>'COB' END AS "SuggestedCob",
+                s.suggested_json->>'timestamp' AS "SuggestedTimestamp",
+                CASE WHEN jsonb_typeof(s.loop_json->'iob'->'timestamp') = 'string'
+                     THEN s.loop_json->'iob'->>'timestamp' END AS "LoopIobTimestamp",
+                CASE WHEN jsonb_typeof(x.iob->'time') = 'string'
+                     THEN x.iob->>'time' END AS "OpenApsIobTime",
+                CASE WHEN jsonb_typeof(x.iob->'timestamp') = 'string'
+                     THEN x.iob->>'timestamp' END AS "OpenApsIobTimestamp",
+                CASE WHEN jsonb_typeof(x.iob->'activity') = 'number'
+                     THEN x.iob->>'activity' END AS "OpenApsIobActivity"
+            FROM aps_snapshots s
+            CROSS JOIN LATERAL (SELECT s.additional_properties->{openApsExtrasKey}->'iob' AS iob) x
+            WHERE LIVE_ROWS
+              AND s.timestamp >= {from} AND s.timestamp <= {to}
+            ORDER BY s.timestamp
+            """)).ToListAsync(ct);
+
+        return [.. rows.Select(r =>
+        {
+            var algorithm = AlgorithmOf(r.AidAlgorithm);
+            return new ApsIobCobPoint(
+                DateTime.SpecifyKind(r.Timestamp, DateTimeKind.Utc),
+                r.Iob, r.Cob, r.ClosedLoop,
+                new ApsCobFacts(
+                    algorithm,
+                    r.FromDeviceStatus,
+                    r.LoopCobTimestamp,
+                    ApsStoredColumns.ParseNumber(r.EnactedCob), r.EnactedTimestamp,
+                    ApsStoredColumns.ParseNumber(r.SuggestedCob), r.SuggestedTimestamp),
+                ApsStoredColumns.IobMills(algorithm, r.LoopIobTimestamp, r.OpenApsIobTime, r.OpenApsIobTimestamp),
+                r.BolusIob,
+                r.BasalIob,
+                ApsStoredColumns.IobActivity(algorithm, r.OpenApsIobActivity),
+                r.Device,
+                r.CorrelationId);
+        })];
+    }
+
+    private sealed class IobCobRow
+    {
+        public DateTime Timestamp { get; init; }
+        public double? Iob { get; init; }
+        public double? BolusIob { get; init; }
+        public double? BasalIob { get; init; }
+        public double? Cob { get; init; }
+        public bool? ClosedLoop { get; init; }
+        public string? Device { get; init; }
+        public Guid? CorrelationId { get; init; }
+        public string AidAlgorithm { get; init; } = "";
+        public bool FromDeviceStatus { get; init; }
+        public string? LoopCobTimestamp { get; init; }
+        public string? EnactedCob { get; init; }
+        public string? EnactedTimestamp { get; init; }
+        public string? SuggestedCob { get; init; }
+        public string? SuggestedTimestamp { get; init; }
+        public string? LoopIobTimestamp { get; init; }
+        public string? OpenApsIobTime { get; init; }
+        public string? OpenApsIobTimestamp { get; init; }
+        public string? OpenApsIobActivity { get; init; }
     }
 
     /// <inheritdoc />
     /// <remarks>
     /// <para>
-    /// Raw SQL because <c>DISTINCT ON</c> over a five-minute bucket has no LINQ translation; it
-    /// states the tenant and soft-delete predicates the query filters would otherwise add.
+    /// Raw SQL because <c>DISTINCT ON</c> over a five-minute bucket has no LINQ translation; it reads
+    /// only <see cref="LiveRows"/>.
     /// </para>
     /// <para>
     /// One pass, sorting the curves with their keys. Over 90 days of real Trio data (about 40,000
@@ -81,9 +161,8 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         DateTime from, DateTime to, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var tenantId = ctx.TenantId;
         var timestampEnd = to.AddMilliseconds(PredictionUploadLagMs);
-        var rows = await ctx.Database.SqlQuery<PredictionRow>($"""
+        var rows = await ctx.Database.SqlQuery<PredictionRow>(LiveRows(ctx.TenantId, $"""
             SELECT DISTINCT ON (s.device, floor(extract(epoch FROM s.predicted_start_timestamp) / 300))
                 s.predicted_start_timestamp AS "PredictedStart",
                 s.device AS "Device",
@@ -97,27 +176,45 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
                 s.predicted_cob_json::text AS "CobJson",
                 s.predicted_uam_json::text AS "UamJson"
             FROM aps_snapshots s
-            WHERE s.tenant_id = {tenantId}
-              AND s.deleted_at IS NULL
+            WHERE LIVE_ROWS
               AND s.timestamp >= {from} AND s.timestamp < {timestampEnd}
               AND s.predicted_start_timestamp >= {from} AND s.predicted_start_timestamp < {to}
               AND num_nonnulls(s.predicted_default_json, s.predicted_iob_json, s.predicted_zt_json,
                                s.predicted_cob_json, s.predicted_uam_json) > 0
             ORDER BY s.device, floor(extract(epoch FROM s.predicted_start_timestamp) / 300),
                      s.enacted DESC, s.timestamp DESC, s.id DESC
-            """).ToListAsync(ct);
+            """)).ToListAsync(ct);
 
         return [.. rows
             .Select(r => new ApsPredictionPoint(
                 DateTime.SpecifyKind(r.PredictedStart, DateTimeKind.Utc),
                 r.Device,
                 r.Enacted,
-                Enum.TryParse<AidAlgorithm>(r.AidAlgorithm, out var algorithm) ? algorithm : AidAlgorithm.Unknown,
+                AlgorithmOf(r.AidAlgorithm),
                 r.DefaultJson, r.IobJson, r.ZtJson, r.CobJson, r.UamJson))
             .OrderBy(p => p.PredictedStart)];
     }
 
     private const long PredictionUploadLagMs = 60 * 60 * 1000;
+
+    private const string LiveRowsToken = "LIVE_ROWS";
+
+    /// <summary>
+    /// <paramref name="query"/> with each <c>LIVE_ROWS</c> in its text replaced by the tenant and soft-delete
+    /// predicates on <c>aps_snapshots s</c> that the query filters add to a LINQ read, the tenant sent as a
+    /// parameter.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="query"/> has no <c>LIVE_ROWS</c>, so it would read deleted rows.</exception>
+    private static FormattableString LiveRows(Guid tenantId, FormattableString query) =>
+        query.Format.Contains(LiveRowsToken, StringComparison.Ordinal)
+            ? FormattableStringFactory.Create(
+                query.Format.Replace(LiveRowsToken, $"s.tenant_id = {{{query.ArgumentCount}}} AND s.deleted_at IS NULL"),
+                [.. query.GetArguments(), tenantId])
+            : throw new ArgumentException($"The query names no {LiveRowsToken}.", nameof(query));
+
+    /// <summary>An <c>aps_system</c> as stored, <see cref="AidAlgorithm.Unknown"/> for text no member names.</summary>
+    private static AidAlgorithm AlgorithmOf(string? stored) =>
+        Enum.TryParse<AidAlgorithm>(stored, out var algorithm) ? algorithm : AidAlgorithm.Unknown;
 
     private sealed class PredictionRow
     {
@@ -195,7 +292,7 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         {
             Id = r.Id,
             Timestamp = r.Timestamp,
-            AidAlgorithm = Enum.TryParse<AidAlgorithm>(r.AidAlgorithm, out var algorithm) ? algorithm : AidAlgorithm.Unknown,
+            AidAlgorithm = AlgorithmOf(r.AidAlgorithm),
             Enacted = r.Enacted,
             ClosedLoop = r.ClosedLoop,
             EnactedRate = r.EnactedRate,
@@ -263,14 +360,14 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         if (!everHadLoopSettings)
             return 0;
 
-        var end = to ?? await ctx.Database.SqlQuery<DateTime?>($"""
+        var end = to ?? await ctx.Database.SqlQuery<DateTime?>(LiveRows(tenantId, $"""
             SELECT least(
                 (SELECT min(t.timestamp) FROM therapy_settings t
                  WHERE t.tenant_id = {tenantId} AND t.deleted_at IS NULL AND t.timestamp > {from}
                    AND jsonb_typeof(t.loop_settings_json -> 'dosingEnabled') = 'boolean'),
                 (SELECT max(s.timestamp) FROM aps_snapshots s
-                 WHERE s.tenant_id = {tenantId} AND s.deleted_at IS NULL AND s.aps_system = {loop})) AS "Value"
-            """).SingleAsync(ct);
+                 WHERE LIVE_ROWS AND s.aps_system = {loop})) AS "Value"
+            """)).SingleAsync(ct);
         if (end is not { } last)
             return 0;
 

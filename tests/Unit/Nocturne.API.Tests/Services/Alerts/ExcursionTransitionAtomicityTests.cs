@@ -14,13 +14,15 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts;
 
 /// <summary>
 /// A tracker transition's excursion write and tracker-state upsert commit together. A failure in
-/// the upsert must not leave an excursion row that no tracker state points at.
+/// the upsert must not leave an excursion row that no tracker state points at. The excursion is
+/// announced only once it is committed.
 /// </summary>
 [Trait("Category", "Unit")]
 public sealed class ExcursionTransitionAtomicityTests : IDisposable
@@ -84,6 +86,59 @@ public sealed class ExcursionTransitionAtomicityTests : IDisposable
     }
 
     private static readonly DateTimeOffset Now = new(2026, 1, 5, 12, 0, 0, TimeSpan.Zero);
+
+    [NativeFact]
+    public async Task A_transition_is_announced_once_its_transaction_commits()
+    {
+        await using var context = _db.CreateContext();
+        var changes = new ReadAtPublishRecordChanges<int>(async () =>
+        {
+            await using var check = _db.CreateContext();
+            return await check.AlertExcursions.CountAsync();
+        });
+        var tracker = EngineTestHarness.BuildRustTracker(
+            new FakeTimeProvider(Now), new AlertTrackerRepository(context.AsFactory(), changes));
+
+        await tracker.ProcessEvaluationAsync(RuleId, conditionMet: true, null, CancellationToken.None);
+
+        var published = changes.Published.Should().ContainSingle().Subject;
+        published.Types.Should().Equal(typeof(AlertExcursion));
+        published.Read.Should().Be(1, "the excursion is committed before it is announced");
+    }
+
+    [Fact]
+    public async Task A_transaction_that_rolls_back_announces_no_excursion()
+    {
+        await using var context = _db.CreateContext();
+        var changes = new RecordingRecordChanges();
+        var repository = new AlertTrackerRepository(context.AsFactory(), changes);
+
+        var open = () => repository.ExecuteInTransactionAsync<bool>(async (tx, ct) =>
+        {
+            await tx.CreateExcursionAsync(RuleId, Now.UtcDateTime, null, null, ct);
+            throw new InvalidOperationException("refused");
+        });
+
+        await open.Should().ThrowAsync<InvalidOperationException>();
+        changes.Batches.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_excursion_opened_or_closed_outside_a_transaction_is_announced_after_its_save()
+    {
+        await using var context = _db.CreateContext();
+        var changes = new ReadAtPublishRecordChanges<bool>(async () =>
+        {
+            await using var check = _db.CreateContext();
+            return await check.AlertExcursions.AnyAsync(e => e.EndedAt == null);
+        });
+        var repository = new AlertTrackerRepository(context.AsFactory(), changes);
+
+        var opened = await repository.CreateExcursionAsync(RuleId, Now.UtcDateTime, null, null);
+        await repository.CloseExcursionAsync(opened.Id, Now.UtcDateTime.AddMinutes(5));
+
+        changes.ReadsAtEachPublishOf(typeof(AlertExcursion)).Should().Equal(true, false);
+    }
 
     [NativeFact]
     public async Task A_transition_leaves_what_else_the_context_tracks()

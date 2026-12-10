@@ -37,7 +37,8 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
     /// <summary>
     /// Per candidate, the live row already holding the same extras at the same timestamp, or
     /// <c>null</c>, in one query. A row carries no legacy id, so a re-sent status that wrote no snapshot
-    /// is recognised by what it holds.
+    /// is recognised by what it holds. A row the caller's history clamp hides is found too, so a match
+    /// may only decide what is written, never be answered.
     /// </summary>
     Task<IReadOnlyList<DeviceStatusExtras?>> FindStoredAsync(
         IReadOnlyList<DeviceStatusExtras> candidates, CancellationToken ct = default);

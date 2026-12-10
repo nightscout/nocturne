@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ClockAlarmSound as Sound, type ClockAlertDto } from "@nocturne/api-client";
+import {
+  AlarmUrgency,
+  ClockAlarmSound as Sound,
+  type ClockAlertDto,
+} from "@nocturne/api-client";
 
 const audio = vi.hoisted(() => ({
   unlockAlarmAudio: vi.fn(async () => true),
@@ -67,6 +71,7 @@ describe("ClockAlarmSound", () => {
     expect(audio.playAlarmSound).toHaveBeenLastCalledWith("alarm-default", {
       preventSleep: false,
       vibrate: false,
+      urgency: AlarmUrgency.Warning,
     });
   });
 
@@ -77,6 +82,10 @@ describe("ClockAlarmSound", () => {
     await settle();
 
     expect(played()).toContain("alarm-urgent");
+    expect(audio.playAlarmSound).toHaveBeenLastCalledWith(
+      "alarm-urgent",
+      expect.objectContaining({ urgency: AlarmUrgency.Urgent })
+    );
   });
 
   it("plays nothing for an alarm the API says does not sound, Seen or not", async () => {

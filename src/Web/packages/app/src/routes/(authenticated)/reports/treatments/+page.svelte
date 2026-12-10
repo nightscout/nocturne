@@ -50,6 +50,7 @@
     createEntry,
   } from "./data.remote";
   import { toCreateEntryInput, toUpdateEntryInput } from "./entry-request";
+  import { plural } from "#lib/utils/plural.js";
   import { getStats as getTreatmentLogStats } from "#lib/api/generated/treatmentLogs.generated.remote.js";
 
   // Get shared date params from context (set by reports layout)
@@ -198,6 +199,12 @@
     setSearch("");
     setCategory("all");
   }
+
+  const deletedText = (count: number) =>
+    plural(count, ["Deleted # entry.", "Deleted # entries."]);
+
+  const failedText = (count: number) =>
+    plural(count, ["# entry was not deleted.", "# entries were not deleted."]);
 
   function confirmDelete(row: EntryRecord) {
     rowToDelete = row;
@@ -573,12 +580,17 @@
   >
     <Card.Root class="w-full max-w-lg">
       <Card.Header>
-        <Card.Title>Delete {rowsToDelete.length} records</Card.Title>
+        <Card.Title>
+          {plural(rowsToDelete.length, [
+            "Delete # record",
+            "Delete # records",
+          ])}
+        </Card.Title>
         <Card.Description>
-          Are you sure you want to delete {rowsToDelete.length} selected record{rowsToDelete.length !==
-          1
-            ? "s"
-            : ""}? This action cannot be undone.
+          {plural(rowsToDelete.length, [
+            "Are you sure you want to delete # selected record? This action cannot be undone.",
+            "Are you sure you want to delete # selected records? This action cannot be undone.",
+          ])}
         </Card.Description>
       </Card.Header>
 
@@ -639,12 +651,20 @@
                 .map((r) => ({ id: r.data.id!, kind: r.kind }));
               const result = await bulkDeleteEntries(items);
               if (result.success) {
-                toast.success(result.message);
+                toast.success(deletedText(result.deletedEntryIds.length));
                 showBulkDeleteConfirm = false;
                 rowsToDelete = [];
                 refreshData();
               } else {
-                toast.error(result.message);
+                const deletedIds = new Set(result.deletedEntryIds);
+                const failed = failedText(result.failedEntryIds?.length ?? 0);
+                toast.error(
+                  deletedIds.size > 0 ? `${deletedText(deletedIds.size)} ${failed}` : failed
+                );
+                rowsToDelete = rowsToDelete.filter(
+                  (r) => !deletedIds.has(r.data.id!)
+                );
+                refreshData();
               }
             } catch (error) {
               console.error("Bulk delete error:", error);
@@ -656,7 +676,10 @@
         >
           {isLoading
             ? "Deleting..."
-            : `Delete ${rowsToDelete.length} Record${rowsToDelete.length !== 1 ? "s" : ""}`}
+            : plural(rowsToDelete.length, [
+                "Delete # Record",
+                "Delete # Records",
+              ])}
         </Button>
       </Card.Footer>
     </Card.Root>

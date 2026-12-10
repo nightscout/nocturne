@@ -3,6 +3,7 @@ using System.Runtime.ExceptionServices;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -15,7 +16,6 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
 using V4Models = Nocturne.Core.Models.V4;
@@ -31,7 +31,7 @@ namespace Nocturne.API.Tests.Integration;
 /// </summary>
 [Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
-public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTestBase
+public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldIntegrationTestBase
 {
     private const string JobName = RefoldCutShortPumpModeSpansJob.JobName;
     private const string Suspended = nameof(PumpModeState.Suspended);
@@ -66,11 +66,6 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         /// <summary>A open when S3 arrived, so S3 opened nothing, and R3 ended A.</summary>
         AheadAbsorbingTheNextSuspension,
     }
-
-    [Fact]
-    public void The_job_is_registered_for_every_tenant() =>
-        Fixture.Services.GetServices<IScheduledJob>().Should().ContainSingle(j => j.Name == JobName)
-            .Which.Enrolment.Should().Be(JobEnrolment.PerTenant);
 
     [Theory]
     [InlineData(Stored.AheadEndingAtItsStart)]
@@ -498,7 +493,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         var before = await AllSpansAsync(tenant);
         before.Should().HaveCount(2);
 
-        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}"))
+        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName)))
         {
             var statuses = scope.ServiceProvider.GetRequiredService<IDeviceStatusService>();
             var treatments = scope.ServiceProvider.GetRequiredService<ITreatmentService>();
@@ -512,13 +507,140 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         (await AllSpansAsync(tenant)).Should().Equal(before);
     }
 
-    private sealed record SpanRow(
-        Guid Id, string Category, string State, DateTime Start, DateTime? End, Guid? SupersededBy, DateTime UpdatedAt,
-        string? Key, DateTime CreatedAt);
+    /// <summary>
+    /// Statuses stored one at a time, some dated before statuses stored earlier. The rebuild folds each upload
+    /// again as it arrived, with the stored status after a late one folded against it and read as stored by
+    /// then, so it rebuilds the spans the live folds stored.
+    /// </summary>
+    /// <remarks>
+    /// In <c>successor-stored-after-a-later-late-status</c> the status read first after <c>resume-late</c> when
+    /// it is folded again is <c>suspend-late</c>, stored after it, and the one stored by then is <c>still</c>.
+    /// </remarks>
+    [Theory]
+    [InlineData("late-resume-and-suspend")]
+    [InlineData("suspend-before-late-resume")]
+    [InlineData("suspend-between-late-resume-and-resume")]
+    [InlineData("still-between-late-resume-and-resume")]
+    [InlineData("successor-stored-after-a-later-late-status")]
+    [InlineData("late-resume-with-a-later-suspension-open")]
+    [InlineData("late-suspend-before-a-suspension-a-resume-ended-with-a-later-one-open")]
+    public async Task A_rebuild_of_statuses_stored_out_of_order_rebuilds_the_spans_their_folds_stored(string sequence)
+    {
+        var tenant = await NewTenantAsync();
+        var t = _now.AddHours(-2);
+        (string Id, int Minutes, bool Suspended)[] arrivals = sequence switch
+        {
+            "late-resume-and-suspend" =>
+                [("before", -60, false), ("suspend", 0, true), ("still", 15, true), ("resume", 30, false),
+                    ("resume-late", 18, false), ("suspend-late", 20, true)],
+            "suspend-before-late-resume" =>
+                [("before", -60, false), ("suspend", 0, true), ("suspend-again", 45, true), ("resume-late", 30, false),
+                    ("still", 60, true), ("resume", 90, false)],
+            "suspend-between-late-resume-and-resume" =>
+                [("before", -60, false), ("suspend", 0, true), ("suspend-again", 45, true), ("still", 60, true),
+                    ("resume", 90, false), ("resume-late", 30, false)],
+            "still-between-late-resume-and-resume" =>
+                [("before", -60, false), ("suspend", 0, true), ("still", 15, true), ("still-again", 25, true),
+                    ("resume", 30, false), ("resume-late", 18, false)],
+            "late-resume-with-a-later-suspension-open" =>
+                [("before", -60, false), ("suspend", 0, true), ("still", 60, true), ("resume", 90, false),
+                    ("suspend-new", 100, true), ("resume-late", 30, false)],
+            "late-suspend-before-a-suspension-a-resume-ended-with-a-later-one-open" =>
+                [("before", -60, false), ("suspend", 50, true), ("resume", 90, false), ("suspend-new", 100, true),
+                    ("suspend-late", 20, true)],
+            _ =>
+                [("before", -60, false), ("suspend", 0, true), ("still", 30, true), ("resume-late", 10, false),
+                    ("suspend-late", 20, true)],
+        };
+        List<(DateTime, DateTime?)> expected = sequence switch
+        {
+            "late-resume-and-suspend" => [(t, t.AddMinutes(18)), (t.AddMinutes(20), t.AddMinutes(30))],
+            "still-between-late-resume-and-resume" => [(t, t.AddMinutes(18)), (t.AddMinutes(25), t.AddMinutes(30))],
+            "successor-stored-after-a-later-late-status" =>
+                [(t, t.AddMinutes(10)), (t.AddMinutes(20), t.AddMinutes(30)), (t.AddMinutes(30), null)],
+            "late-resume-with-a-later-suspension-open" =>
+                [(t, t.AddMinutes(30)), (t.AddMinutes(60), t.AddMinutes(90)), (t.AddMinutes(100), null)],
+            "late-suspend-before-a-suspension-a-resume-ended-with-a-later-one-open" =>
+                [(t.AddMinutes(20), t.AddMinutes(50)), (t.AddMinutes(50), t.AddMinutes(90)), (t.AddMinutes(100), null)],
+            _ => [(t, t.AddMinutes(30)), (t.AddMinutes(45), t.AddMinutes(90))],
+        };
+        foreach (var (id, minutes, suspended) in arrivals)
+            await StoreStatusesAsync(tenant, Status(id, t.AddMinutes(minutes), suspended));
 
-    /// <summary>What a span says apart from its row: a rebuilt span is a new row under the same key.</summary>
-    private static (string? Key, DateTime Start, DateTime? End, bool Superseded) Content(SpanRow row) =>
-        (row.Key, row.Start, row.End, row.SupersededBy is not null);
+        var folded = await SuspensionsAsync(tenant);
+        folded.Values.Select(s => (s.Start, s.End)).Should().Equal(expected);
+
+        await RebuildFromAsync(tenant, t.AddMinutes(-90));
+
+        (await SuspensionsAsync(tenant)).Values.Select(Content).Should().Equal(folded.Values.Select(Content));
+    }
+
+    /// <summary>
+    /// Suspend and resume treatments stored in uploads, some dated before events stored earlier. The rebuild
+    /// folds each upload again as it arrived, with the stored event after a late one folded again and read as
+    /// stored by then, so it rebuilds the spans the live folds stored.
+    /// </summary>
+    [Theory]
+    [InlineData("late-suspend-before-a-stored-resume")]
+    [InlineData("late-suspend-uploaded-with-a-later-suspension")]
+    [InlineData("late-resume-inside-a-suspension-a-later-resume-ended")]
+    [InlineData("late-suspend-inside-the-cut-of-a-late-resume")]
+    [InlineData("late-suspend-before-a-stored-resume-with-a-suspension-open-after-it")]
+    public async Task A_rebuild_of_pump_events_stored_out_of_order_rebuilds_the_spans_their_folds_stored(string sequence)
+    {
+        var tenant = await NewTenantAsync();
+        var t = _now.AddHours(-4);
+        Treatment Suspend(string id, int minutes) => PumpEvent(id, "Pump Suspend", t.AddMinutes(minutes));
+        Treatment Resume(string id, int minutes) => PumpEvent(id, "Pump Resume", t.AddMinutes(minutes));
+        Treatment[][] uploads = sequence switch
+        {
+            "late-suspend-before-a-stored-resume" => [[Resume("resume", 60)], [Suspend("suspend", 0)]],
+            "late-suspend-uploaded-with-a-later-suspension" =>
+                [[Resume("resume", 60)], [Suspend("suspend", 0), Suspend("later", 120), Resume("later-resume", 180)]],
+            "late-resume-inside-a-suspension-a-later-resume-ended" =>
+                [[Suspend("suspend", 0)], [Resume("resume", 120)], [Resume("resume-late", 60)]],
+            "late-suspend-before-a-stored-resume-with-a-suspension-open-after-it" =>
+                [[Resume("resume", 60)], [Suspend("next", 120)], [Suspend("suspend", 0)]],
+            _ =>
+                [[Suspend("suspend", 0)], [Resume("resume", 120)], [Resume("resume-late", 60)],
+                    [Suspend("suspend-late", 90)]],
+        };
+        List<(DateTime, DateTime?)> expected = sequence switch
+        {
+            "late-suspend-uploaded-with-a-later-suspension" => [(t, t.AddMinutes(60)), (t.AddMinutes(120), t.AddMinutes(180))],
+            "late-suspend-inside-the-cut-of-a-late-resume" => [(t, t.AddMinutes(60)), (t.AddMinutes(90), t.AddMinutes(120))],
+            "late-suspend-before-a-stored-resume-with-a-suspension-open-after-it" =>
+                [(t, t.AddMinutes(60)), (t.AddMinutes(120), null)],
+            _ => [(t, t.AddMinutes(60))],
+        };
+        foreach (var upload in uploads)
+            await StoreTreatmentsAsync(tenant, upload);
+
+        var folded = await SuspensionsAsync(tenant);
+        folded.Values.Select(s => (s.Start, s.End)).Should().Equal(expected);
+
+        await RebuildFromAsync(tenant, t.AddMinutes(-90));
+
+        (await SuspensionsAsync(tenant)).Values.Select(Content).Should().Equal(folded.Values.Select(Content));
+    }
+
+    /// <summary>Runs the rebuild of the suspensions from <paramref name="from"/> until it is done.</summary>
+    private async Task RebuildFromAsync(TenantContext tenant, DateTime from)
+    {
+        var startMinute = PumpModeSpanRefold.WholeMinutes(from);
+        DateTimeOffset? at = null;
+        while (true)
+        {
+            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName));
+            var outcome = await PumpModeSpanRefold.RunAsync(
+                new JobRun(tenant, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), startMinute, at,
+                PumpFoldSpans.Suspensions, moveEndsWithStarts: false, PumpModeSpanRefold.InputsPerRun,
+                NullLogger.Instance, default);
+            if (outcome is not JobOutcome.Resumed resumed)
+                break;
+            at = resumed.Cursor!.At;
+        }
+    }
 
     /// <summary>What a span says apart from its row, with when it arrived.</summary>
     private static (string Category, string State, (string? Key, DateTime Start, DateTime? End, bool Superseded) Content,
@@ -588,28 +710,6 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         spans.Values.Should().NotContain(s => s.End == null);
     }
 
-    private static DateTime AtMillisecond(DateTime at) => new(at.Ticks - at.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
-
-    private static string Iso(DateTime at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
-
-    private static DeviceStatus Status(string id, DateTime clock, bool suspended, DateTime? sent = null, string? mode = null)
-    {
-        var at = sent ?? clock;
-        return new DeviceStatus
-        {
-            Id = (id + Guid.NewGuid().ToString("N"))[..24],
-            CreatedAt = Iso(at),
-            Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
-            Device = "openaps://AndroidAPS",
-            Pump = new PumpStatus
-            {
-                Clock = Iso(clock),
-                Status = new PumpStatusDetails { Suspended = suspended, Status = suspended ? "suspended" : "normal" },
-                PumpMode = mode,
-            },
-        };
-    }
-
     private static Treatment PumpEvent(string id, string eventType, DateTime at) => new()
     {
         Id = id + Guid.NewGuid().ToString("N")[..12],
@@ -636,20 +736,6 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         Device = "tandem-connector",
     };
 
-    private async Task<TenantContext> NewTenantAsync()
-    {
-        var slug = "refold-" + Guid.NewGuid().ToString("N")[..8];
-        var id = await AuthTestHelpers.SeedTenantAsync(Fixture, slug, "Refold");
-        return new TenantContext(id, slug, "Refold", true, false);
-    }
-
-    private async Task StoreStatusesAsync(TenantContext tenant, params DeviceStatus[] statuses)
-    {
-        using var scope = Fixture.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(tenant);
-        await scope.ServiceProvider.GetRequiredService<IDeviceStatusService>().CreateDeviceStatusesAsync(statuses);
-    }
-
     private async Task StoreTreatmentsAsync(TenantContext tenant, params Treatment[] treatments)
     {
         using var scope = Fixture.Services.CreateScope();
@@ -658,30 +744,10 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
             .CreateTreatmentsAsync(treatments, WriteOrigin.Live, default);
     }
 
-    /// <summary>
-    /// The job as the scheduler runs it, from <paramref name="cursor"/>, each run resuming from the cursor the
-    /// last one left.
-    /// </summary>
-    /// <returns>How many runs it took, and the cursor of the window the first run found.</returns>
-    private async Task<(int Runs, JobCursor? Window)> RunJobAsync(
-        TenantContext tenant, int inputsPerRun = RefoldCutShortPumpModeSpansJob.InputsPerRun, JobCursor? cursor = null)
-    {
-        var job = new RefoldCutShortPumpModeSpansJob(NullLogger<RefoldCutShortPumpModeSpansJob>.Instance, inputsPerRun);
-        JobCursor? window = null;
-        for (var runs = 1; ; runs++)
-        {
-            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
-            var outcome = await job.RunAsync(new JobRun(tenant, cursor, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
-            if (outcome is not JobOutcome.Resumed resumed)
-            {
-                outcome.Should().Be(JobOutcome.Done);
-                return (runs, window);
-            }
-
-            cursor = resumed.Cursor;
-            window ??= cursor;
-        }
-    }
+    private Task<(int Runs, JobCursor? Window)> RunJobAsync(
+        TenantContext tenant, int inputsPerRun = PumpModeSpanRefold.InputsPerRun, JobCursor? cursor = null) =>
+        RunToDoneAsync(
+            new RefoldCutShortPumpModeSpansJob(NullLogger<RefoldCutShortPumpModeSpansJob>.Instance, inputsPerRun), tenant, cursor);
 
     /// <summary>
     /// The job as the scheduler runs it, with the first call <paramref name="failsAt"/> picks out of the span
@@ -689,7 +755,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
     /// </summary>
     /// <returns>How many resets were made, and the cursor of the run that threw.</returns>
     private async Task<(int Resets, JobCursor? FailedFrom)> RunJobFailingOnceAsync(
-        TenantContext tenant, Func<MethodInfo, bool> failsAt, int inputsPerRun = RefoldCutShortPumpModeSpansJob.InputsPerRun)
+        TenantContext tenant, Func<MethodInfo, bool> failsAt, int inputsPerRun = PumpModeSpanRefold.InputsPerRun)
     {
         var job = new RefoldCutShortPumpModeSpansJob(NullLogger<RefoldCutShortPumpModeSpansJob>.Instance, inputsPerRun);
         var (resets, thrown) = (0, false);
@@ -697,7 +763,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         JobCursor? failedFrom = null;
         while (true)
         {
-            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
+            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName));
             var services = new Intercepting(scope.ServiceProvider, method =>
             {
                 if (method.Name == nameof(IStateSpanRepository.ResetPumpModeSpansAsync))
@@ -818,27 +884,9 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
             .ToDictionary(s => s.Start);
 
     private Task<List<SpanRow>> OtherCategoriesAsync(TenantContext tenant) =>
-        SpansAsync(tenant, "AND category <> 'PumpMode'");
+        ReadSpansAsync(tenant, liveOnly: true, "AND category <> 'PumpMode'");
 
-    private Task<List<SpanRow>> AllSpansAsync(TenantContext tenant) => SpansAsync(tenant, "");
-
-    private async Task<List<SpanRow>> SpansAsync(TenantContext tenant, string filter)
-    {
-        await using var conn = await OpenPostgresAsync();
-        return await conn.QueryAsync(
-            $"""
-            SELECT id, category, state, start_timestamp, end_timestamp, superseded_by_id, updated_at, original_id, created_at
-            FROM state_spans WHERE tenant_id = @tenant AND deleted_at IS NULL {filter}
-            ORDER BY start_timestamp, id
-            """,
-            r => new SpanRow(
-                r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetDateTime(3), Nullable(r, 4),
-                r.IsDBNull(5) ? null : r.GetGuid(5), r.GetDateTime(6), r.IsDBNull(7) ? null : r.GetString(7), r.GetDateTime(8)),
-            ("tenant", tenant.TenantId));
-    }
-
-    private static DateTime? Nullable(NpgsqlDataReader reader, int ordinal) =>
-        reader.IsDBNull(ordinal) ? null : reader.GetDateTime(ordinal);
+    private Task<List<SpanRow>> AllSpansAsync(TenantContext tenant) => ReadSpansAsync(tenant, liveOnly: true);
 
     /// <summary>
     /// A run's services, whose span store and status service tell <paramref name="fail"/> of each call first

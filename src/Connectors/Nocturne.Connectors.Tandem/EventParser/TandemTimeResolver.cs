@@ -154,15 +154,21 @@ public sealed class TandemTimeResolver
     public TimelineInstant ResolveLater(DateTime wallClock)
     {
         var wall = DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified);
-        var zone = _timeline?.ZoneAt(wall) is { } timelineZoneId
-            && TimeZoneHelper.TryGetTimeZoneInfoFromId(timelineZoneId, out var timelineZone)
-                ? timelineZone
-                : _zone;
+        var zone = TenantZone.ZoneAt(_timeline, _zone, wall);
         if (zone is null || !zone.IsAmbiguousTime(wall))
             return Resolve(wall);
 
         var offset = zone.GetAmbiguousTimeOffsets(wall).Min();
         return new TimelineInstant(DateTime.SpecifyKind(wall - offset, DateTimeKind.Utc), (int)offset.TotalMinutes);
+    }
+
+    /// <summary>The zone's offset from UTC at the instant <paramref name="utc"/>.</summary>
+    public TimeSpan OffsetAt(DateTime utc)
+    {
+        var instant = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        if (_timeline?.OffsetMinutesAtUtc(instant, _zone) is { } minutes)
+            return TimeSpan.FromMinutes(minutes);
+        return _zone?.GetUtcOffset(instant) ?? _fixedOffset;
     }
 
     /// <summary>The pump's wall-clock reading of a raw Tandem timestamp.</summary>

@@ -354,7 +354,7 @@ public class TreatmentDecomposerDeleteTests : IDisposable
         Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
         EnteredBy = "careportal",
         Profile = profile,
-        Duration = minutes,
+        DurationOnWire = minutes,
     };
 
     private async Task<ProfileActivationEntity> ActivationAsync(string legacyId)

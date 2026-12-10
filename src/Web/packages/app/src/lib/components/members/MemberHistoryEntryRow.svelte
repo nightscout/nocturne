@@ -11,6 +11,7 @@
   } from "@nocturne/api-client";
   import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
   import { formatDateTime, formatList, formatMediumDate } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { accessEndDate } from "#lib/components/members/access-end.js";
   import { RULE_OWNER_APPROVES, RULE_TEAM_DECIDES, RULE_TEAM_TRUSTED } from "#lib/teams/site-staff.svelte.js";
   import { REACH_EVERY_PERSON, REACH_THEIR_GROUPS } from "#lib/teams/staff-reach.svelte.js";
@@ -74,6 +75,7 @@
       entry.actor?.subjectId === entry.member.subjectId,
   );
   const teamRoleCount = $derived(entry.roles?.length ?? 0);
+  const teamRoleNoun = $derived(plural(teamRoleCount, ["the role", "the roles"]));
   const teamRoles = $derived(
     formatList((entry.roles ?? []).map((slug) => roles.find((r) => r.slug === slug)?.name ?? slug)),
   );
@@ -181,49 +183,29 @@
         {#if entry.team?.name}
           {#if teamRoleCount === 0}
             {actor} gave the team {entry.team.name} access. The detail is no longer stored.
-          {:else if teamRoleCount === 1}
-            {#if teamLimited && accessEnd}
-              {actor} gave the team {entry.team.name} access with the role {teamRoles} to the last 24 hours only, until {accessEnd}.
-            {:else if teamLimited}
-              {actor} gave the team {entry.team.name} access with the role {teamRoles} to the last 24 hours only.
-            {:else if accessEnd}
-              {actor} gave the team {entry.team.name} access with the role {teamRoles} until {accessEnd}.
-            {:else}
-              {actor} gave the team {entry.team.name} access with the role {teamRoles}.
-            {/if}
           {:else}
             {#if teamLimited && accessEnd}
-              {actor} gave the team {entry.team.name} access with the roles {teamRoles} to the last 24 hours only, until {accessEnd}.
+              {actor} gave the team {entry.team.name} access with {teamRoleNoun} {teamRoles} to the last 24 hours only, until {accessEnd}.
             {:else if teamLimited}
-              {actor} gave the team {entry.team.name} access with the roles {teamRoles} to the last 24 hours only.
+              {actor} gave the team {entry.team.name} access with {teamRoleNoun} {teamRoles} to the last 24 hours only.
             {:else if accessEnd}
-              {actor} gave the team {entry.team.name} access with the roles {teamRoles} until {accessEnd}.
+              {actor} gave the team {entry.team.name} access with {teamRoleNoun} {teamRoles} until {accessEnd}.
             {:else}
-              {actor} gave the team {entry.team.name} access with the roles {teamRoles}.
+              {actor} gave the team {entry.team.name} access with {teamRoleNoun} {teamRoles}.
             {/if}
           {/if}
         {:else}
           {#if teamRoleCount === 0}
             {actor} gave a team that was deleted access. The detail is no longer stored.
-          {:else if teamRoleCount === 1}
-            {#if teamLimited && accessEnd}
-              {actor} gave a team that was deleted access with the role {teamRoles} to the last 24 hours only, until {accessEnd}.
-            {:else if teamLimited}
-              {actor} gave a team that was deleted access with the role {teamRoles} to the last 24 hours only.
-            {:else if accessEnd}
-              {actor} gave a team that was deleted access with the role {teamRoles} until {accessEnd}.
-            {:else}
-              {actor} gave a team that was deleted access with the role {teamRoles}.
-            {/if}
           {:else}
             {#if teamLimited && accessEnd}
-              {actor} gave a team that was deleted access with the roles {teamRoles} to the last 24 hours only, until {accessEnd}.
+              {actor} gave a team that was deleted access with {teamRoleNoun} {teamRoles} to the last 24 hours only, until {accessEnd}.
             {:else if teamLimited}
-              {actor} gave a team that was deleted access with the roles {teamRoles} to the last 24 hours only.
+              {actor} gave a team that was deleted access with {teamRoleNoun} {teamRoles} to the last 24 hours only.
             {:else if accessEnd}
-              {actor} gave a team that was deleted access with the roles {teamRoles} until {accessEnd}.
+              {actor} gave a team that was deleted access with {teamRoleNoun} {teamRoles} until {accessEnd}.
             {:else}
-              {actor} gave a team that was deleted access with the roles {teamRoles}.
+              {actor} gave a team that was deleted access with {teamRoleNoun} {teamRoles}.
             {/if}
           {/if}
         {/if}
@@ -235,25 +217,15 @@
         {/if}
         {#if teamRoleCount === 0}
           The detail is no longer stored.
-        {:else if teamRoleCount === 1}
-          {#if teamLimited && accessEnd}
-            After this change, the team had access with the role {teamRoles} to the last 24 hours only, until {accessEnd}.
-          {:else if teamLimited}
-            After this change, the team had access with the role {teamRoles} to the last 24 hours only.
-          {:else if accessEnd}
-            After this change, the team had access with the role {teamRoles} until {accessEnd}.
-          {:else}
-            After this change, the team had access with the role {teamRoles}.
-          {/if}
         {:else}
           {#if teamLimited && accessEnd}
-            After this change, the team had access with the roles {teamRoles} to the last 24 hours only, until {accessEnd}.
+            After this change, the team had access with {teamRoleNoun} {teamRoles} to the last 24 hours only, until {accessEnd}.
           {:else if teamLimited}
-            After this change, the team had access with the roles {teamRoles} to the last 24 hours only.
+            After this change, the team had access with {teamRoleNoun} {teamRoles} to the last 24 hours only.
           {:else if accessEnd}
-            After this change, the team had access with the roles {teamRoles} until {accessEnd}.
+            After this change, the team had access with {teamRoleNoun} {teamRoles} until {accessEnd}.
           {:else}
-            After this change, the team had access with the roles {teamRoles}.
+            After this change, the team had access with {teamRoleNoun} {teamRoles}.
           {/if}
         {/if}
       {:else if entry.kind === MemberHistoryKind.TeamStaffApproved}

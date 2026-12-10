@@ -3,7 +3,11 @@ import { page, userEvent } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { flushSync } from "svelte";
 import { page as pageState } from "$app/state";
-import { AlertRuleSeverity, type ActiveExcursionResponse } from "@nocturne/api-client";
+import {
+  AlarmUrgency,
+  AlertRuleSeverity,
+  type ActiveExcursionResponse,
+} from "@nocturne/api-client";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 let activeAlerts = $state<ActiveExcursionResponse[]>([]);
@@ -12,6 +16,7 @@ const calls = vi.hoisted(() => ({
 	seen: [] as unknown[],
 	acks: [] as unknown[],
 	sounds: [] as string[],
+  urgencies: [] as unknown[],
 	stops: 0,
 }));
 
@@ -32,13 +37,14 @@ vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/audio/alarm-sounds.js", () => ({
-	playAlarmSound: (id: string) => {
-		calls.sounds.push(id);
-		return Promise.resolve();
-	},
-	stopAlarmSound: () => {
-		calls.stops++;
-	},
+  playAlarmSound: (id: string, options: { urgency: unknown }) => {
+    calls.sounds.push(id);
+    calls.urgencies.push(options.urgency);
+    return Promise.resolve();
+  },
+  stopAlarmSound: () => {
+    calls.stops++;
+  },
 }));
 
 import CriticalAlertTakeover from "./CriticalAlertTakeover.svelte";
@@ -68,6 +74,7 @@ describe("CriticalAlertTakeover", () => {
 		calls.seen = [];
 		calls.acks = [];
 		calls.sounds = [];
+    calls.urgencies = [];
 		calls.stops = 0;
 	});
 
@@ -79,6 +86,7 @@ describe("CriticalAlertTakeover", () => {
 		await expect.element(page.getByRole("alertdialog")).toBeVisible();
 		await expect.element(page.getByRole("heading", { name: "Rule a" })).toBeVisible();
 		expect(calls.sounds).toEqual(["alarm-urgent"]);
+    expect(calls.urgencies).toEqual([AlarmUrgency.Urgent]);
 	});
 
 	it("leaves warning and info alerts to the banner", async () => {
@@ -167,6 +175,43 @@ describe("CriticalAlertTakeover", () => {
 		render(CriticalAlertTakeover);
 
 		await expect.element(page.getByText("2 more critical alerts")).toBeVisible();
+	});
+
+	it("starts focus on the heading, so a keystroke in flight presses nothing, and keeps Tab in the dialog", async () => {
+		const behind = document.createElement("button");
+		behind.textContent = "Page behind";
+		document.body.append(behind);
+		activeAlerts = [excursion("a")];
+
+		render(CriticalAlertTakeover);
+
+		await expect.element(page.getByRole("heading", { name: "Rule a" })).toHaveFocus();
+		await userEvent.keyboard("{Enter}");
+		await userEvent.keyboard(" ");
+		expect(calls.acks).toEqual([]);
+		expect(calls.snoozes).toEqual([]);
+		await expect.element(page.getByRole("alertdialog")).toBeVisible();
+
+		await userEvent.tab();
+		await expect.element(page.getByRole("button", { name: "Acknowledge" })).toHaveFocus();
+		for (let i = 0; i < 8; i++) {
+			await userEvent.tab();
+			expect(document.activeElement).not.toBe(behind);
+		}
+		behind.remove();
+	});
+
+	it("moves focus back to the heading when a new alert replaces the one shown", async () => {
+		activeAlerts = [excursion("a")];
+
+		render(CriticalAlertTakeover);
+		await userEvent.tab();
+		await expect.element(page.getByRole("button", { name: "Acknowledge" })).toHaveFocus();
+
+		activeAlerts = [excursion("b")];
+		flushSync();
+
+		await expect.element(page.getByRole("heading", { name: "Rule b" })).toHaveFocus();
 	});
 
 	it("stays up when Escape is pressed", async () => {

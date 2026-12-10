@@ -23,6 +23,8 @@ public static class DeviceEventMapper
             EventType = model.EventType.ToString(),
             Notes = model.Notes,
             SyncIdentifier = model.SyncIdentifier,
+            IsInferred = model.IsInferred,
+            LatestPossibleMills = model.LatestPossibleMills,
         }.WithHeaderFrom(model);
     }
 
@@ -37,16 +39,22 @@ public static class DeviceEventMapper
         {
             DeviceId = entity.DeviceId,
             PatientDeviceId = entity.PatientDeviceId,
-            EventType = Enum.TryParse<DeviceEventType>(entity.EventType, ignoreCase: true, out var parsed)
-                ? parsed
-                : DeviceEventType.SiteChange,
+            EventType = EventTypeOf(entity.EventType),
             Notes = entity.Notes,
             SyncIdentifier = entity.SyncIdentifier,
+            IsInferred = DeviceEventPrecedence.IsInferred(entity.IsInferred, entity.DataSource),
+            LatestPossibleMills = entity.LatestPossibleMills,
         }.WithHeaderFrom(entity);
     }
 
+    /// <summary>The kind a stored event type names, whatever its case; a kind no longer known reads as a site change.</summary>
+    internal static DeviceEventType EventTypeOf(string eventType) =>
+        Enum.TryParse<DeviceEventType>(eventType, ignoreCase: true, out var parsed) ? parsed : DeviceEventType.SiteChange;
+
     /// <summary>
-    /// Update existing entity with data from domain model
+    /// Update existing entity with data from domain model. <see cref="DeviceEventEntity.IsInferred"/>
+    /// and <see cref="DeviceEventEntity.LatestPossibleMills"/> stay as inserted: an edit or a re-upload
+    /// does not change who inferred the event or from what.
     /// </summary>
     /// <param name="entity">The database entity to update.</param>
     /// <param name="model">The domain model containing updated data.</param>

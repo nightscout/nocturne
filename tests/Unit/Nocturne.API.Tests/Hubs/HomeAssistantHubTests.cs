@@ -6,8 +6,12 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Extensions;
 using Nocturne.API.Hubs;
+using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Tests.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -109,7 +113,9 @@ public class HomeAssistantHubTests
     private static string Group(string name) => TenantAwareHub.FormatTenantGroup(Tenant.ToString(), name);
 
     private async Task<Guid> SeedFailedDeliveryAsync(
-        string destination, Action<AlertExcursionEntity, AlertInstanceEntity>? shape = null)
+        string destination,
+        Action<AlertExcursionEntity, AlertInstanceEntity>? shape = null,
+        string lastError = HomeAssistantProvider.NotConnected)
     {
         await using var db = await _contexts.CreateDbContextAsync();
         var excursion = new AlertExcursionEntity
@@ -133,22 +139,9 @@ public class HomeAssistantHubTests
             AlertInstanceId = instance.Id,
             ChannelType = ChannelType.HomeAssistant,
             Destination = destination,
-            Payload = JsonSerializer.Serialize(new AlertPayload
-            {
-                AlertType = AlertConditionType.Threshold,
-                RuleName = "Low",
-                Severity = AlertRuleSeverity.Warning,
-                TenantId = Tenant,
-                GlucoseValue = 62,
-                Trend = null,
-                TrendRate = null,
-                ReadingTimestamp = DateTime.UtcNow,
-                SubjectName = "Synthetic",
-                ExcursionId = excursion.Id,
-                InstanceId = instance.Id,
-                ActiveExcursionCount = 1,
-            }),
+            Payload = JsonSerializer.Serialize(Payload(excursion.Id, instance.Id)),
             Status = "failed",
+            LastError = lastError,
         };
         shape?.Invoke(excursion, instance);
         db.AlertExcursions.Add(excursion);
@@ -157,6 +150,22 @@ public class HomeAssistantHubTests
         await db.SaveChangesAsync();
         return delivery.Id;
     }
+
+    private static AlertPayload Payload(Guid excursionId, Guid instanceId) => new()
+    {
+        AlertType = AlertConditionType.Threshold,
+        RuleName = "Low",
+        Severity = AlertRuleSeverity.Warning,
+        TenantId = Tenant,
+        GlucoseValue = 62,
+        Trend = null,
+        TrendRate = null,
+        ReadingTimestamp = DateTime.UtcNow,
+        SubjectName = "Synthetic",
+        ExcursionId = excursionId,
+        InstanceId = instanceId,
+        ActiveExcursionCount = 1,
+    };
 
     private async Task<string> StatusOfAsync(Guid deliveryId)
     {
@@ -193,6 +202,95 @@ public class HomeAssistantHubTests
         (await StatusOfAsync(own)).Should().Be("delivered");
         (await StatusOfAsync(other)).Should().Be("failed");
         connection.JoinedGroups.Should().Contain(Group("ha:kitchen-ha")).And.NotContain(Group("ha:garage-ha"));
+    }
+
+    [Fact]
+    public async Task Subscribe_replays_only_the_deliveries_that_failed_because_the_instance_was_not_connected()
+    {
+        var unreachable = await SeedFailedDeliveryAsync("kitchen-ha");
+        var noLongerOwed = await SeedFailedDeliveryAsync("kitchen-ha", lastError: AlertDeliveryService.NoLongerOwed(0));
+        var stopped = await SeedFailedDeliveryAsync("kitchen-ha",
+            lastError: "Stopped at 2026-12-01T00:00:00.0000000Z: the access of the member who added this channel has ended");
+        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+
+        await connection.Hub.Subscribe("kitchen-ha");
+
+        connection.SentToCaller.Should().ContainSingle();
+        (await StatusOfAsync(unreachable)).Should().Be("delivered");
+        (await StatusOfAsync(noLongerOwed)).Should().Be("failed");
+        (await StatusOfAsync(stopped)).Should().Be("failed");
+    }
+
+    /// <summary>Dispatches one alert to the <c>kitchen-ha</c> channel through <paramref name="hub"/>.</summary>
+    private async Task SendToKitchenAsync(IHubContext<HomeAssistantHub> hub)
+    {
+        var excursion = new AlertExcursionEntity
+        {
+            Id = Guid.NewGuid(),
+            TenantId = Tenant,
+            AlertRuleId = Guid.NewGuid(),
+            StartedAt = DateTime.UtcNow.AddMinutes(-20),
+        };
+        var instance = new AlertInstanceEntity
+        {
+            Id = Guid.NewGuid(),
+            TenantId = Tenant,
+            AlertExcursionId = excursion.Id,
+            TriggeredAt = excursion.StartedAt,
+        };
+        await using (var db = await _contexts.CreateDbContextAsync())
+        {
+            db.AlertExcursions.Add(excursion);
+            db.AlertInstances.Add(instance);
+            await db.SaveChangesAsync();
+        }
+        await using var providers = new ServiceCollection()
+            .AddSingleton(new HomeAssistantProvider(hub, _connections, NullLogger<HomeAssistantProvider>.Instance))
+            .BuildServiceProvider();
+        await DeliveryServices.Build(_contexts.AsNocturneFactory(), SettableTenantAccessor.Resolved(Tenant), providers)
+            .DispatchAsync(
+                instance.Id,
+                [new AlertRuleChannelSnapshot(Guid.NewGuid(), excursion.AlertRuleId, ChannelType.HomeAssistant, "kitchen-ha", null, 0)],
+                Payload(excursion.Id, instance.Id),
+                CancellationToken.None);
+    }
+
+    private async Task<AlertDeliveryEntity> TheDeliveryAsync()
+    {
+        await using var db = await _contexts.CreateDbContextAsync();
+        return await db.AlertDeliveries.IgnoreQueryFilters().SingleAsync();
+    }
+
+    [Fact]
+    public async Task A_send_that_found_the_instance_not_connected_is_replayed_when_it_subscribes()
+    {
+        await SendToKitchenAsync(Mock.Of<IHubContext<HomeAssistantHub>>());
+        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+
+        await connection.Hub.Subscribe("kitchen-ha");
+
+        connection.SentToCaller.Should().ContainSingle();
+        (await TheDeliveryAsync()).Status.Should().Be("delivered");
+    }
+
+    [Fact]
+    public async Task A_send_that_threw_is_replayed_when_the_instance_subscribes()
+    {
+        var dropped = new Mock<IClientProxy>();
+        dropped
+            .Setup(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new IOException("The connection dropped mid-send"));
+        var hub = new Mock<IHubContext<HomeAssistantHub>>();
+        hub.Setup(h => h.Clients.Group(It.IsAny<string>())).Returns(dropped.Object);
+        _connections.Add(Tenant, "kitchen-ha", "dropped-connection");
+        await SendToKitchenAsync(hub.Object);
+        _connections.Remove(Tenant, "kitchen-ha", "dropped-connection");
+        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+
+        await connection.Hub.Subscribe("kitchen-ha");
+
+        connection.SentToCaller.Should().ContainSingle();
+        (await TheDeliveryAsync()).Status.Should().Be("delivered");
     }
 
     [Fact]

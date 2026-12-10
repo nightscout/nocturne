@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -24,12 +23,16 @@ public sealed class DeviceStatusSocketCollection(IDeviceStatusService statuses)
 
     public override string Name => "devicestatus";
 
-    protected override DeviceStatus Read(JsonObject document)
+    protected override DeviceStatus Prepare(DeviceStatus record)
     {
-        var status = base.Read(document);
-        status.Device ??= string.Empty;
-        return status;
+        record.Device ??= string.Empty;
+        return record;
     }
+
+    protected override void PrepareChange(DeviceStatus record, IReadOnlyCollection<string> named, bool retimed) =>
+        record.Device ??= string.Empty;
+
+    protected override void Retime(DeviceStatus record) => record.Mills = 0;
 
     protected override Task<DeviceStatus?> GetAsync(string id, CancellationToken cancellationToken) =>
         statuses.GetDeviceStatusByIdAsync(id, cancellationToken);
@@ -52,7 +55,7 @@ public sealed class DeviceStatusSocketCollection(IDeviceStatusService statuses)
         if (!UploaderTimestamp.TryParse(record.CreatedAt, out var createdAt))
             return null;
 
-        var at = Uri.EscapeDataString(createdAt.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture));
+        var at = Uri.EscapeDataString(IsoTimestamp.Format(createdAt.UtcDateTime));
         var stored = await statuses.GetDeviceStatusesAsync(
             FindQuery.ParseDeviceStatus($"find[created_at][$gte]={at}&find[created_at][$lte]={at}"),
             count: 1000, skip: 0, cancellationToken, descending: false);

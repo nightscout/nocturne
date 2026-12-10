@@ -1,7 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
-using Nocturne.API.Services.Platform;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models;
 
@@ -29,59 +27,22 @@ public class StatusController : ControllerBase
 
     /// <summary>
     /// Get the current system status with extended V3 information.
-    /// On an internal error it still returns 200, with <c>status</c> set to <c>error</c>.
     /// </summary>
     /// <returns>A <see cref="V3StatusResponse"/> containing authorization, permissions, and API version details.</returns>
-    /// <remarks>
-    /// On error, returns a minimal <see cref="V3StatusResponse"/> with <c>Status = "error"</c> to maintain
-    /// compatibility with clients that depend on this endpoint returning 200.
-    /// </remarks>
-    /// <response code="200">System status, also on internal errors.</response>
+    /// <response code="200">System status.</response>
     /// <response code="401">No credential, or one that was rejected.</response>
+    /// <response code="500">The status could not be read.</response>
     [HttpGet]
     [NightscoutEndpoint("/api/v3/status")]
+    [ErrorEnvelope]
     [ProducesResponseType(typeof(V3Envelope<V3StatusResponse>), 200)]
+    [ProducesResponseType(500)]
     public async Task<ActionResult<V3Envelope<V3StatusResponse>>> GetStatus()
     {
-        try
-        {
-            var status = await _statusService.GetV3SystemStatusAsync();
+        var status = await _statusService.GetV3SystemStatusAsync();
 
-            _logger.LogDebug("Successfully generated V3 status response");
+        _logger.LogDebug("Successfully generated V3 status response");
 
-            return Ok(new V3Envelope<V3StatusResponse> { Result = status });
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error generating V3 status response");
-
-            // Return minimal status response even on error to maintain compatibility
-            return Ok(
-                new V3Envelope<V3StatusResponse>
-                {
-                    Result = new V3StatusResponse
-                    {
-                        Status = "error",
-                        Name = "Nocturne",
-                        Version = ApplicationConstants.NightscoutApi.CompatibleVersion,
-                        NocturneVersion = AppVersion.Current,
-                        ApiVersion = ApplicationConstants.NightscoutApi.V3Version,
-                        ServerTime = DateTime.UtcNow,
-                        Extended = new ExtendedStatusInfo
-                        {
-                            Authorization = new AuthorizationInfo
-                            {
-                                IsAuthorized = false,
-                                Scope = new List<string>(),
-                                Roles = new List<string>(),
-                            },
-                            Permissions = new Dictionary<string, bool>(),
-                            Collections = new List<string>(),
-                            ApiVersions = new Dictionary<string, bool> { ["v3"] = true },
-                        },
-                    },
-                }
-            );
-        }
+        return Ok(new V3Envelope<V3StatusResponse> { Result = status });
     }
 }

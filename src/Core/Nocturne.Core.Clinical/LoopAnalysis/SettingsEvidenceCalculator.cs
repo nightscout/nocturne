@@ -487,7 +487,7 @@ internal sealed class SettingsEvidenceContext
     /// Completes an ISF or carb ratio block from the episodes that qualified in it: its n, profile,
     /// rejections and, unless <paramref name="unavailable"/>, the median and its confidence.
     /// </summary>
-    /// <param name="profileAt">The profile's setting in force at an instant.</param>
+    /// <param name="profileAt">The profile's setting in force at an instant; null where none is set.</param>
     /// <param name="isfDependent">Some episode converted glucose at an ISF from the profile.</param>
     /// <param name="glucoseTermMaterial">
     /// The glucose-change term carries a material share of the figure
@@ -505,7 +505,7 @@ internal sealed class SettingsEvidenceContext
         List<TEpisode> episodes,
         RejectionTally tally,
         SettingsEvidenceUnavailableReason? unavailable,
-        Func<long, double> profileAt,
+        Func<long, double?> profileAt,
         bool isfDependent,
         bool glucoseTermMaterial,
         bool materialBorrowed)
@@ -517,7 +517,7 @@ internal sealed class SettingsEvidenceContext
         figure.N = episodes.Count;
         figure.Profile = ProfileOver(
             _namedBlocks.Where(t => t.Block == (int)block).Select(t => (t.Start, t.End)),
-            t => profileAt(t)) is { } profile ? SlotSummary.Round(profile) : null;
+            profileAt) is { } profile ? SlotSummary.Round(profile) : null;
         figure.UnavailableReason = unavailable;
         figure.Rejections = tally.ToList();
         figure.BasalDependent = episodes.Any(e => e.BasalDependent);

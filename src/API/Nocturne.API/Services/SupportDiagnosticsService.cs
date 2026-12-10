@@ -1,7 +1,9 @@
 using Nocturne.API.Services.Connectors;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.API.Services;
 
@@ -70,12 +72,16 @@ public class SupportDiagnosticsService(
     /// <inheritdoc />
     public async Task<SupportDiagnosticsResponse> GetAsync(CancellationToken ct = default)
     {
-        // Support reads this as a statement of how the tenant is configured, so a settings read
-        // that failed costs those fields rather than filling them with the defaults nobody chose.
-        var settings = await uiSettings.GetSettingsAsync(ct);
-        if (settings == null)
+        // Support reads this as a statement of how the tenant is configured, and runs it when things are
+        // broken, so a settings read that failed costs those fields rather than the report.
+        UISettingsConfiguration? settings = null;
+        try
         {
-            logger.LogWarning("Support diagnostics could not read the tenant's UI settings");
+            settings = await uiSettings.GetSettingsAsync(ct);
+        }
+        catch (Exception ex) when (SettingsReadFailure.Is(ex))
+        {
+            logger.LogWarning(ex, "Support diagnostics could not read the tenant's UI settings");
         }
 
         var statuses = await connectorHealth.GetConnectorStatusesAsync(ct);

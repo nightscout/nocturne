@@ -238,6 +238,12 @@ internal sealed record ReportFlagFact(ReportFlagFactKind Kind, ReportRangeFamily
     /// </summary>
     public ReportFlagBoundFields? BoundFields { get; init; }
 
+    /// <summary>
+    /// The fields of the same row that hold the consensus target range the figure was measured against, which differs
+    /// per person (<see cref="Core.Models.TargetGroups"/>); null for a fact whose range is not one.
+    /// </summary>
+    public ReportFlagRangeFields? RangeFields { get; init; }
+
     public static readonly ReportFlagFact Live = new(ReportFlagFactKind.Live, ReportRangeFamily.None, null);
 
     public static readonly ReportFlagFact Period = new(ReportFlagFactKind.Period, ReportRangeFamily.None, null);
@@ -248,6 +254,9 @@ internal sealed record ReportFlagFact(ReportFlagFactKind Kind, ReportRangeFamily
 /// <param name="High">The field holding the high edge.</param>
 /// <param name="Varies">The field that is <c>yes</c> when the range changes over the day.</param>
 internal sealed record ReportFlagBoundFields(string Low, string High, string Varies);
+
+/// <summary>The row fields a flag fact's consensus range is read from (<see cref="ReportFlagFact.RangeFields"/>).</summary>
+internal sealed record ReportFlagRangeFields(string Low, string High);
 
 /// <summary>
 /// A dataset the report spec may name. Datasets are stateless singletons; a run gets the
@@ -357,6 +366,12 @@ internal interface IReportDataset
     /// (<paramref name="sentBindings"/>, by key), by the parameter they name. Checked before the bindings are read.
     /// </summary>
     IEnumerable<(string Field, string Message)> ValidateLayer(ReportDatasetParameters parameters, ReportMark mark, IReadOnlySet<string> sentBindings) => [];
+
+    /// <summary>
+    /// Whether <see cref="ValidateLayer"/> refuses a layer drawn as <paramref name="mark"/> that names no parameter and sends
+    /// no bindings.
+    /// </summary>
+    bool RefusesLayerWithoutParameters(ReportMark mark) => false;
 
     /// <summary>Errors in a chart layer's bindings that only the dataset knows of, by the binding they name.</summary>
     IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings) => [];

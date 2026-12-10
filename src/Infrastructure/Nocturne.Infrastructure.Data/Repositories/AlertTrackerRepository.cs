@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -14,15 +15,23 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// or on the caller's <see cref="DbUnitOfWork"/> when constructed over one.
 /// Methods are virtual to allow mocking with CallBase in tests.
 /// </summary>
+/// <remarks>
+/// An excursion opened or closed is announced (<see cref="IRecordChangePublisher"/>) as
+/// <see cref="AlertExcursion"/>, naming no record, once committed: by
+/// <see cref="ExecuteInTransactionAsync{T}"/> after the unit it opened commits, or by the owner of the
+/// unit the repository was constructed over (<see cref="DbUnitOfWork.AnnounceAsync"/>).
+/// </remarks>
 public class AlertTrackerRepository : IAlertTrackerRepository
 {
     private readonly INocturneDbContextFactory? _contexts;
     private readonly DbUnitOfWork? _unit;
+    private readonly IRecordChangePublisher? _changes;
 
     /// <summary>A repository whose calls each open their own context.</summary>
-    public AlertTrackerRepository(INocturneDbContextFactory contexts)
+    public AlertTrackerRepository(INocturneDbContextFactory contexts, IRecordChangePublisher? changes = null)
     {
         _contexts = contexts;
+        _changes = changes;
         Timers = new ConditionTimerRepository(contexts);
     }
 
@@ -166,6 +175,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         await using var lease = await OpenAsync(ct);
         lease.Context.AlertExcursions.Add(excursion);
         await lease.Context.SaveChangesAsync(ct);
+        await lease.WroteAsync(_changes, typeof(AlertExcursion));
         return MapAlertExcursion(excursion);
     }
 
@@ -184,6 +194,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
             excursion.EndedAt = endedAt;
             excursion.ClosedOwedAt = endedAt;
             await lease.Context.SaveChangesAsync(ct);
+            await lease.WroteAsync(_changes, typeof(AlertExcursion));
         }
     }
 
@@ -261,7 +272,9 @@ public class AlertTrackerRepository : IAlertTrackerRepository
             return await CommitAsync(_unit, this, work, verifySucceeded, ct);
 
         await using var unit = await DbUnitOfWork.OpenAsync(_contexts!, ct);
-        return await CommitAsync(unit, new AlertTrackerRepository(unit), work, verifySucceeded, ct);
+        var result = await CommitAsync(unit, new AlertTrackerRepository(unit), work, verifySucceeded, ct);
+        await unit.AnnounceAsync(_changes);
+        return result;
     }
 
     private static Task<T> CommitAsync<T>(

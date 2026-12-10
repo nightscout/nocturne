@@ -348,7 +348,9 @@ public class AuthenticationMiddleware
         // Public share host ({token}.share.{baseDomain}): never honor credentials. The share host
         // serves only the anonymous read-only view, so a logged-in owner's session cookie must not
         // authenticate the request — the host can never resolve to more than public read access.
-        if (context.IsShareAccess())
+        // The public year-in-review host serves the same bytes to everyone who holds a token, so no credential
+        // counts there either, and session cookies scoped to the base domain do reach it.
+        if (context.IsShareAccess() || context.IsWrappedPublicAccess())
         {
             return AuthContext.Unauthenticated();
         }

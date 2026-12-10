@@ -605,9 +605,8 @@ public class TenantSetupMiddlewareTests : IDisposable
     }
 
     [Fact]
-    public async Task WhenTenantMembersOnlyOidcIdentityIsOnADisabledProvider_Returns503SetupRequired()
+    public async Task WhenTenantMembersOnlyOidcIdentityIsOnADisabledProvider_Returns503WithRecoveryModeNotSetup()
     {
-        // Arrange — the identity cannot sign in, so the tenant is still at first-run setup
         var subjectId = Guid.CreateVersion7();
         var providerId = SeedOidcProvider(isEnabled: false);
 
@@ -638,12 +637,13 @@ public class TenantSetupMiddlewareTests : IDisposable
         var nextCalled = false;
         var (mw, ctx) = Build(onNext: () => nextCalled = true);
 
-        // Act
         await mw.InvokeAsync(ctx, _tenantAccessor, new TenantMembershipRepository(_dbFactory.AsNocturneFactory(), AccountLinkRoutes.Off), _noInstanceKey);
 
-        // Assert
         ctx.Response.StatusCode.Should().Be(503);
         nextCalled.Should().BeFalse("an identity on a disabled provider is not a sign-in method");
+        ctx.Response.Body.Seek(0, SeekOrigin.Begin);
+        var body = await new StreamReader(ctx.Response.Body).ReadToEndAsync();
+        body.Should().Contain("recovery_mode_active", "the member set the tenant up, so it is not sent back to setup");
     }
 
     [Fact]
