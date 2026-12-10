@@ -276,6 +276,7 @@ describe("alarm-state", () => {
 
     expect(mocks.play).toHaveBeenCalledTimes(1);
     expect(mocks.play).toHaveBeenCalledWith("alarm-default", {
+      urgency: AlarmUrgency.Urgent,
       volume: undefined,
       ascending: undefined,
       startVolume: undefined,
