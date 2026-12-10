@@ -63,8 +63,7 @@ export function visibleTrackers(
   element: ClockElement,
   data: ClockFaceData | null
 ): ClockTrackerDto[] {
-  const threshold =
-    THRESHOLD_URGENCY[element.visibilityThreshold ?? "always"] ?? null;
+  const threshold = THRESHOLD_URGENCY[element.visibilityThreshold ?? "always"];
   const categories = element.categories ?? [];
   return (data?.trackers ?? []).filter((tracker) => {
     if (element.type === "tracker" && tracker.definitionId !== element.definitionId) return false;

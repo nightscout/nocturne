@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { NotificationUrgency } from "#lib/api/index.js";
-import { compareUrgency, urgencyRank } from "./notification-urgency.js";
+import {
+  URGENCIES_BY_RANK,
+  compareUrgency,
+  urgencyRank,
+} from "./notification-urgency.js";
 
 describe("notification urgency order", () => {
   it("runs from Info through Warn and Hazard to Urgent", () => {
@@ -18,11 +22,21 @@ describe("notification urgency order", () => {
     ]);
   });
 
-  it("ranks every level apart", () => {
-    const ranks = Object.values(NotificationUrgency).map((level) =>
-      urgencyRank(level)
-    );
-    expect(new Set(ranks).size).toBe(Object.values(NotificationUrgency).length);
+  it("ranks every level in the enum, each apart", () => {
+    const levels = Object.values(NotificationUrgency);
+    const ranks = levels.map((level) => urgencyRank(level));
+    expect(ranks.every((rank) => rank >= 0)).toBe(true);
+    expect(new Set(ranks).size).toBe(levels.length);
+    expect([...URGENCIES_BY_RANK].sort()).toEqual([...levels].sort());
+  });
+
+  it("lists the levels least urgent first", () => {
+    expect(URGENCIES_BY_RANK).toEqual([
+      NotificationUrgency.Info,
+      NotificationUrgency.Warn,
+      NotificationUrgency.Hazard,
+      NotificationUrgency.Urgent,
+    ]);
   });
 
   it("ranks no urgency below Info", () => {

@@ -604,7 +604,7 @@ export function paletteItems(
 		},
 		{
 			id: "qs-glucose-units",
-      label: `Units: ${bgLabel(getGlucoseUnits())}`,
+			label: `Units: ${bgLabel(getGlucoseUnits())}`,
 			group: "quick-settings",
 			description: "Toggle between mg/dL and mmol/L",
 			keywords: paletteKeywords("qsGlucoseUnits", words),
