@@ -18,5 +18,7 @@
         <ProjectReference Include="..\..\Core\Nocturne.Core.Models\Nocturne.Core.Models.csproj"/>
         <ProjectReference Include="..\Nocturne.Connectors.Core\Nocturne.Connectors.Core.csproj"/>
         <PackageReference Include="System.IdentityModel.Tokens.Jwt"/>
+        <!-- Pins the token library's transitive Microsoft.Bcl.Cryptography; see Directory.Packages.props. -->
+        <PackageReference Include="Microsoft.Bcl.Cryptography" NoWarn="NU1510"/>
     </ItemGroup>
 </Project>
