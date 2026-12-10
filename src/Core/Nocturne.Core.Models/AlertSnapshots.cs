@@ -91,7 +91,7 @@ public sealed record AlertRuleRecord(
     /// The reason a data repair gives a rule it stores a stand-in for: the condition type's, else
     /// the severity's. No reason names a scope class.
     /// </summary>
-    internal static string? StandInReviewReason(AlertRuleUnreadableValues standIns) =>
+    public static string? StandInReviewReason(AlertRuleUnreadableValues standIns) =>
         standIns.HasFlag(AlertRuleUnreadableValues.ConditionType) ? AlertRuleReviewReasons.ConditionTypeUnrecognized
         : standIns.HasFlag(AlertRuleUnreadableValues.Severity) ? AlertRuleReviewReasons.SeverityUnrecognized
         : null;

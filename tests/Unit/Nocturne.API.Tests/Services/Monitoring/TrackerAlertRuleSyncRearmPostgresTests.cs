@@ -100,7 +100,8 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
         Guid Rule,
         Guid? ReservoirRule,
         Failure Failure,
-        Interleaving Interleaving);
+        Interleaving Interleaving,
+        Mock<IExcursionTracker> Excursions);
 
     private NocturneDbContext Context(Guid tenant, Failure failure) =>
         TestContexts.Context(database.AppConnectionString, tenant, npgsql: TestContexts.RetryingBriefly, interceptors: [failure]);
@@ -147,6 +148,7 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
             .Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
             .Callback<AlertConditionType, string>((type, _) => interleaving.Classified(type))
             .Returns(RuleScopeClass.Undirected);
+        var excursions = new Mock<IExcursionTracker>();
         var references = new Mock<IAlertReferenceService>();
         references
             .Setup(r => r.FindReferencingRulesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -156,7 +158,7 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
             classifier.Object,
             references.Object,
             Rearms.Unannounced(),
-            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
+            new AlertRuleRetirement(excursions.Object, Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             TimeProvider.System,
             NullLogger<TrackerAlertRuleSyncService>.Instance, AccountLinkRoutes.Off);
         await sync.SyncDefinitionAsync(definition.Id);
@@ -183,7 +185,7 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
             reservoirRule = (await db.AlertRules.AsNoTracking().SingleAsync(r => r.ConditionType == AlertConditionType.Reservoir)).Id;
         }
 
-        return new Setup(sync, references, tenant, definition.Id, rule, reservoirRule, failure, interleaving);
+        return new Setup(sync, references, tenant, definition.Id, rule, reservoirRule, failure, interleaving, excursions);
     }
 
     private async Task MoveThresholdAsync(Guid tenant, int hours)
@@ -416,6 +418,115 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
         AlertRenotify.FromStored(stored.Renotify)!.IntervalMinutes.Should().Be(EditedRepeat.IntervalMinutes);
     }
 
+    private async Task SetColumnAsync(Guid tenant, Guid rule, string column, string? value)
+    {
+        await using var db = Context(tenant, new Failure());
+        await db.Database.ExecuteSqlRawAsync($"UPDATE alert_rules SET {column} = {{0}} WHERE id = {{1}}", value!, rule);
+    }
+
+    private async Task<Setup> ResyncingAsync(bool reservoirRule)
+    {
+        var setup = await CreateAsync(lowReservoir: reservoirRule);
+        if (reservoirRule)
+        {
+            await using var db = Context(setup.Tenant, new Failure());
+            (await db.TrackerDefinitions.SingleAsync()).LowReservoirUnits = 35;
+            await db.SaveChangesAsync();
+        }
+        else
+            await MoveThresholdAsync(setup.Tenant, 48);
+
+        return setup;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_review_reason_the_owner_clears_during_a_sync_stays_cleared(bool reservoirRule)
+    {
+        var setup = await ResyncingAsync(reservoirRule);
+        var rule = reservoirRule ? setup.ReservoirRule!.Value : setup.Rule;
+        await SetColumnAsync(setup.Tenant, rule, "review_reason", AlertRuleReviewReasons.LegacyConditionConverted);
+        setup.Interleaving.Arm(
+            () => SetColumnAsync(setup.Tenant, rule, "review_reason", null),
+            reservoirRule ? AlertConditionType.Reservoir : AlertConditionType.TrackerAge);
+
+        await setup.Sync.SyncDefinitionAsync(setup.Definition);
+
+        setup.Interleaving.Fired.Should().BeTrue();
+        await using var read = Context(setup.Tenant, new Failure());
+        var stored = await read.AlertRules.AsNoTracking().SingleAsync(r => r.Id == rule);
+        stored.ReviewReason.Should().BeNull();
+        stored.ConditionParams.Should().Contain(reservoirRule ? "35" : (48 * 60).ToString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_sync_that_keeps_a_stand_in_severity_stores_the_reason_that_says_so(bool reservoirRule)
+    {
+        var setup = await ResyncingAsync(reservoirRule);
+        var rule = reservoirRule ? setup.ReservoirRule!.Value : setup.Rule;
+        await using (var db = Context(setup.Tenant, new Failure()))
+        {
+            await db.TrackerNotificationThresholds.ExecuteUpdateAsync(s => s.SetProperty(t => t.Urgency, NotificationUrgency.Urgent));
+            await db.TrackerDefinitions.ExecuteUpdateAsync(s => s.SetProperty(d => d.LowReservoirUrgency, NotificationUrgency.Urgent));
+        }
+
+        await SetColumnAsync(setup.Tenant, rule, "severity", "normal");
+
+        await setup.Sync.SyncDefinitionAsync(setup.Definition);
+
+        await using var read = Context(setup.Tenant, new Failure());
+        var stored = await read.AlertRules.AsNoTracking().SingleAsync(r => r.Id == rule);
+        (stored.Severity, stored.ReviewReason).Should().Be((AlertRuleSeverity.Critical, AlertRuleReviewReasons.SeverityUnrecognized));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_sync_that_keeps_a_stand_in_severity_stores_no_reason_once_the_owner_saved_a_member_since_its_read(bool reservoirRule)
+    {
+        var setup = await ResyncingAsync(reservoirRule);
+        var rule = reservoirRule ? setup.ReservoirRule!.Value : setup.Rule;
+        await using (var db = Context(setup.Tenant, new Failure()))
+        {
+            await db.TrackerNotificationThresholds.ExecuteUpdateAsync(s => s.SetProperty(t => t.Urgency, NotificationUrgency.Urgent));
+            await db.TrackerDefinitions.ExecuteUpdateAsync(s => s.SetProperty(d => d.LowReservoirUrgency, NotificationUrgency.Urgent));
+        }
+
+        await SetColumnAsync(setup.Tenant, rule, "severity", "normal");
+        setup.Interleaving.Arm(
+            () => SetColumnAsync(setup.Tenant, rule, "severity", "info"),
+            reservoirRule ? AlertConditionType.Reservoir : AlertConditionType.TrackerAge);
+
+        await setup.Sync.SyncDefinitionAsync(setup.Definition);
+
+        setup.Interleaving.Fired.Should().BeTrue();
+        await using var read = Context(setup.Tenant, new Failure());
+        var stored = await read.AlertRules.AsNoTracking().SingleAsync(r => r.Id == rule);
+        (stored.Severity, stored.ReviewReason).Should().Be((AlertRuleSeverity.Critical, (string?)null));
+    }
+
+    [Fact]
+    public async Task A_disable_stores_no_reason_for_a_value_the_owner_replaced_with_a_member_since_its_read()
+    {
+        var setup = await CreateAsync();
+        await SetColumnAsync(setup.Tenant, setup.Rule, "severity", "normal");
+        setup.References
+            .Setup(r => r.FindReferencingRulesAsync(setup.Rule, It.IsAny<CancellationToken>()))
+            .Callback(() => setup.Interleaving.Fire())
+            .ReturnsAsync([Guid.NewGuid()]);
+        setup.Interleaving.Arm(() => SetColumnAsync(setup.Tenant, setup.Rule, "severity", "info"));
+
+        await setup.Sync.DeleteRulesForDefinitionAsync(setup.Definition);
+
+        setup.Interleaving.Fired.Should().BeTrue();
+        await using var read = Context(setup.Tenant, new Failure());
+        var stored = await read.AlertRules.AsNoTracking().SingleAsync(r => r.Id == setup.Rule);
+        (stored.IsEnabled, stored.Severity, stored.ReviewReason).Should().Be((false, AlertRuleSeverity.Info, (string?)null));
+    }
+
     [Fact]
     public async Task A_write_to_a_rule_deleted_since_the_units_read_returns_false_and_the_units_save_succeeds()
     {
@@ -455,7 +566,64 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
         setup.Interleaving.Fired.Should().BeTrue();
         (await StoredAsync(setup.Tenant, setup.Rule)).Minutes.Should().Be(48 * 60);
         await using var read = Context(setup.Tenant, new Failure());
-        (await read.AlertRules.AsNoTracking().AnyAsync(r => r.Id == reservoir)).Should().BeFalse();
+        (await read.AlertRules.AsNoTracking().AnyAsync(r => r.ConditionType == AlertConditionType.Reservoir)).Should().BeFalse();
+        setup.Excursions.Verify(
+            e => e.ForceCloseAsync(reservoir, It.IsAny<ExcursionCloseReason>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_sync_changing_the_reservoir_condition_clears_the_reservoir_rules_hold()
+    {
+        var setup = await ResyncingAsync(reservoirRule: true);
+        var reservoir = setup.ReservoirRule!.Value;
+        await using (var db = Context(setup.Tenant, new Failure()))
+        {
+            db.AlertTrackerState.Add(new AlertTrackerStateEntity
+            {
+                AlertRuleId = reservoir,
+                TenantId = setup.Tenant,
+                State = "idle",
+                AwaitingRearm = true,
+                UpdatedAt = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await setup.Sync.SyncDefinitionAsync(setup.Definition);
+
+        await using var read = Context(setup.Tenant, new Failure());
+        (await read.AlertTrackerState.AsNoTracking().SingleAsync(s => s.AlertRuleId == reservoir)).AwaitingRearm.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_referenced_rule_deleted_before_its_disable_is_not_closed()
+    {
+        var setup = await CreateAsync();
+        setup.References
+            .Setup(r => r.FindReferencingRulesAsync(setup.Rule, It.IsAny<CancellationToken>()))
+            .Callback(() => setup.Interleaving.Fire())
+            .ReturnsAsync([Guid.NewGuid()]);
+        setup.Interleaving.Arm(() => PersonRepository(setup.Tenant).DeleteAsync(setup.Rule, default));
+
+        await setup.Sync.DeleteRulesForDefinitionAsync(setup.Definition);
+
+        setup.Interleaving.Fired.Should().BeTrue();
+        setup.Excursions.Verify(
+            e => e.ForceCloseAsync(setup.Rule, It.IsAny<ExcursionCloseReason>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_reservoir_rule_missing_before_a_sync_is_created_by_it()
+    {
+        var setup = await CreateAsync(lowReservoir: true);
+        await PersonRepository(setup.Tenant).DeleteAsync(setup.ReservoirRule!.Value, default);
+
+        await setup.Sync.SyncDefinitionAsync(setup.Definition);
+
+        await using var read = Context(setup.Tenant, new Failure());
+        var created = await read.AlertRules.AsNoTracking().SingleAsync(r => r.ConditionType == AlertConditionType.Reservoir);
+        created.Id.Should().NotBe(setup.ReservoirRule.Value);
+        created.ManagedBy.Should().Be(TrackerAlertRuleSyncService.ManagedByTag(setup.Definition));
     }
 
     [Fact]
@@ -488,5 +656,7 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
         linked.Should().NotBeNull().And.NotBe(setup.Rule);
         (await read.AlertRules.AsNoTracking().SingleAsync(r => r.Id == linked)).ConditionParams.Should().Contain((48 * 60).ToString());
         (await read.AlertRules.AsNoTracking().AnyAsync(r => r.Id == setup.Rule)).Should().BeFalse();
+        setup.Excursions.Verify(
+            e => e.ForceCloseAsync(setup.Rule, It.IsAny<ExcursionCloseReason>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

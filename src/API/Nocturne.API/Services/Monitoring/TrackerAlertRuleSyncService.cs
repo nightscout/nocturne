@@ -290,21 +290,22 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             var referencing = await _referenceService.FindReferencingRulesAsync(ruleId, ct);
             if (referencing.Count > 0)
             {
+                if (!await rules.SetManagedFieldsAsync(ruleId, AlertRuleManagedFields.ReasonsOf(rule) with { IsEnabled = false }, ct))
+                    continue;
+
                 if (rule.IsEnabled)
                     disabled.Add(ruleId);
-                await rules.SetManagedFieldsAsync(
-                    ruleId,
-                    AlertRuleManagedFields.StandInsOf(rule) with { IsEnabled = false, ConditionType = null, Severity = null },
-                    ct);
                 _logger.LogWarning(
                     "Managed rule {RuleId} ('{RuleName}') is referenced by alert_state rule(s) {ReferencingIds}; disabled instead of deleted",
                     ruleId, rule.Rule.Name, string.Join(", ", referencing));
                 continue;
             }
 
+            if (!await rules.DeleteAsync(ruleId, ct))
+                continue;
+
             if (rule.IsEnabled)
                 deleted.Add(ruleId);
-            await rules.DeleteAsync(ruleId, ct);
             removed++;
         }
 
@@ -345,8 +346,6 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         if (existing is not null)
         {
             var same = ConditionTreeEquality.Same(existing.Rule.ConditionParams, conditionParams);
-            if (!same)
-                changed.Add(existing.Rule.Id);
             var owned = (AlertRuleWrite.Of(existing) with
             {
                 Name = name,
@@ -354,7 +353,11 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
                 ScopeClass = scopeClass,
                 Severity = severity,
             }).ManagedFields();
-            await rules.SetManagedFieldsAsync(existing.Rule.Id, owned with { Description = null }, ct);
+            if (!await rules.SetManagedFieldsAsync(existing.Rule.Id, owned with { Description = null }, ct))
+                return;
+
+            if (!same)
+                changed.Add(existing.Rule.Id);
             keptRuleIds.Add(existing.Rule.Id);
             return;
         }

@@ -169,14 +169,14 @@ public class AlertRuleRepositoryTests
         _clock.Advance(TimeSpan.FromHours(1));
         var fields = new AlertRuleManagedFields(
             "Renamed", new ManagedText("other"), AlertConditionType.TrackerAge, "{\"minutes\":5}", RuleScopeClass.Undirected,
-            AlertRuleSeverity.Critical, new ManagedText("repaired"));
+            AlertRuleSeverity.Critical);
 
         (await repo.SetManagedFieldsAsync(id, fields, CancellationToken.None)).Should().BeTrue();
 
         await using var check = Db();
         var stored = await check.AlertRules.Include(r => r.Channels).SingleAsync(r => r.Id == id);
-        (stored.Name, stored.Description, stored.ConditionType, stored.ConditionParams, stored.ScopeClass, stored.Severity, stored.ReviewReason)
-            .Should().Be(("Renamed", "other", AlertConditionType.TrackerAge, "{\"minutes\":5}", RuleScopeClass.Undirected, AlertRuleSeverity.Critical, "repaired"));
+        (stored.Name, stored.Description, stored.ConditionType, stored.ConditionParams, stored.ScopeClass, stored.Severity)
+            .Should().Be(("Renamed", "other", AlertConditionType.TrackerAge, "{\"minutes\":5}", RuleScopeClass.Undirected, AlertRuleSeverity.Critical));
         stored.UpdatedAt.Should().Be(Now.UtcDateTime.AddHours(1));
         stored.AllowThroughDnd.Should().BeTrue();
         stored.SortOrder.Should().Be(3);
@@ -192,7 +192,7 @@ public class AlertRuleRepositoryTests
         await using var db = Db();
         var repo = Repository(db);
         var id = await repo.CreateAsync(new NewAlertRule(Low(), []), CancellationToken.None);
-        var keep = new AlertRuleManagedFields("n", null, AlertConditionType.Threshold, "{}", RuleScopeClass.Low, AlertRuleSeverity.Info, new ManagedText(null));
+        var keep = new AlertRuleManagedFields("n", null, AlertConditionType.Threshold, "{}", RuleScopeClass.Low, AlertRuleSeverity.Info);
 
         await repo.SetManagedFieldsAsync(id, keep, CancellationToken.None);
         await using (var check = Db())
@@ -204,7 +204,7 @@ public class AlertRuleRepositoryTests
     }
 
     [Fact]
-    public async Task TurningTheRuleOffThroughSetManagedFieldsSetsTheReasonWritingNothingElse()
+    public async Task TurningTheRuleOffThroughSetManagedFieldsWritesNothingElse()
     {
         await using var db = Db();
         var repo = Repository(db);
@@ -213,11 +213,11 @@ public class AlertRuleRepositoryTests
             CancellationToken.None);
         _clock.Advance(TimeSpan.FromHours(1));
 
-        (await repo.SetManagedFieldsAsync(id, new AlertRuleManagedFields(IsEnabled: false, ReviewReason: new ManagedText("repaired")), CancellationToken.None)).Should().BeTrue();
+        (await repo.SetManagedFieldsAsync(id, new AlertRuleManagedFields(IsEnabled: false), CancellationToken.None)).Should().BeTrue();
 
         await using var check = Db();
         var stored = await check.AlertRules.SingleAsync(r => r.Id == id);
-        (stored.IsEnabled, stored.ReviewReason).Should().Be((false, "repaired"));
+        stored.IsEnabled.Should().BeFalse();
         stored.UpdatedAt.Should().Be(Now.UtcDateTime.AddHours(1));
         (stored.Name, stored.Severity, stored.AllowThroughDnd).Should().Be(("Low", AlertRuleSeverity.Warning, true));
         AlertRenotify.FromStored(stored.Renotify)!.IntervalMinutes.Should().Be(15);
@@ -228,7 +228,7 @@ public class AlertRuleRepositoryTests
     {
         await using var db = Db();
         var repo = Repository(db);
-        var fields = new AlertRuleManagedFields("n", null, AlertConditionType.TrackerAge, "{}", RuleScopeClass.Undirected, AlertRuleSeverity.Info, null);
+        var fields = new AlertRuleManagedFields("n", null, AlertConditionType.TrackerAge, "{}", RuleScopeClass.Undirected, AlertRuleSeverity.Info);
 
         (await repo.SetManagedFieldsAsync(Guid.NewGuid(), fields, CancellationToken.None)).Should().BeFalse();
     }

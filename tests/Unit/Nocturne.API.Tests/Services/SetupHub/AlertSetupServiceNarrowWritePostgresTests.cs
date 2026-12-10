@@ -173,6 +173,53 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
         (await read.AlertRules.AsNoTracking().SingleAsync(r => r.Id == low)).ConditionParams.Should().Contain("65");
     }
 
+    private async Task StoreColumnAsync(Guid tenant, Guid rule, string column, string value)
+    {
+        await using var db = Context(tenant);
+        await db.Database.ExecuteSqlRawAsync($"UPDATE alert_rules SET {column} = {{0}} WHERE id = {{1}}", value, rule);
+    }
+
+    /// <summary>The stored condition type, severity and review reason, as text.</summary>
+    private async Task<string> StoredColumnsAsync(Guid tenant, Guid rule)
+    {
+        await using var db = Context(tenant);
+        return await db.Database
+            .SqlQuery<string>($"SELECT condition_type || ',' || severity || ',' || coalesce(review_reason, 'none') AS \"Value\" FROM alert_rules WHERE id = {rule}")
+            .SingleAsync();
+    }
+
+    [Theory]
+    [InlineData("severity", "normal", "threshold", "critical", AlertRuleReviewReasons.SeverityUnrecognized)]
+    [InlineData("condition_type", "threshold_low", "composite", "warning", AlertRuleReviewReasons.ConditionTypeUnrecognized)]
+    public async Task A_value_still_unrecognized_at_the_write_is_stored_as_its_stand_in_with_the_reason_that_says_so(
+        string column, string unrecognized, string conditionType, string severity, string reason)
+    {
+        var setup = await CreateAsync();
+        var rule = await RuleOfAsync(setup.Tenant, StarterAlertKind.Low);
+        await StoreColumnAsync(setup.Tenant, rule, column, unrecognized);
+
+        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+
+        (await StoredColumnsAsync(setup.Tenant, rule)).Should().Be($"{conditionType},{severity},{reason}");
+    }
+
+    [Theory]
+    [InlineData("severity", "normal", "info", "threshold,info,none")]
+    [InlineData("condition_type", "threshold_low", "threshold", "threshold,warning,none")]
+    public async Task A_real_value_the_owner_saves_between_the_read_and_the_write_is_not_replaced_by_a_stand_in(
+        string column, string unrecognized, string saved, string expected)
+    {
+        var setup = await CreateAsync();
+        var rule = await RuleOfAsync(setup.Tenant, StarterAlertKind.Low);
+        await StoreColumnAsync(setup.Tenant, rule, column, unrecognized);
+        setup.Interleaving.Arm(() => StoreColumnAsync(setup.Tenant, rule, column, saved));
+
+        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+
+        setup.Interleaving.Fired.Should().BeTrue();
+        (await StoredColumnsAsync(setup.Tenant, rule)).Should().Be(expected);
+    }
+
     private async Task<(bool AllowThroughDnd, string? AutoResolveParams)> StoredAsync(Guid tenant, Guid rule)
     {
         await using var db = Context(tenant);

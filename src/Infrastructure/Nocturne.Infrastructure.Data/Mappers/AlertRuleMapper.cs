@@ -71,6 +71,16 @@ public static class AlertRuleMapper
     public static RuleScopeClass Readable(RuleScopeClass stored) =>
         Enum.IsDefined(stored) ? stored : RuleScopeClass.Undirected;
 
+    /// <summary>A query predicate: the value stored at <paramref name="stored"/> is no member's.</summary>
+    public static Expression<Func<T, bool>> NamesNoMember<T, TEnum>(Expression<Func<T, TEnum>> stored)
+        where TEnum : struct, Enum
+    {
+        var body = Enum.GetValues<TEnum>()
+            .Select(member => (Expression)Expression.NotEqual(stored.Body, Expression.Constant(member)))
+            .Aggregate(Expression.AndAlso);
+        return Expression.Lambda<Func<T, bool>>(body, stored.Parameters);
+    }
+
     /// <summary>
     /// A query predicate: the stored severity at <paramref name="stored"/> reads
     /// (<see cref="Readable(AlertRuleSeverity)"/>) as one of <paramref name="severities"/>.
