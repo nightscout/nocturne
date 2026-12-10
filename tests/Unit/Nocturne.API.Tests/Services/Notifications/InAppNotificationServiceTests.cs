@@ -24,14 +24,20 @@ public class InAppNotificationServiceTests
 {
     private readonly Mock<IInAppNotificationRepository> _repository = new();
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
+    private readonly Mock<INotificationBell> _bell = new();
     private readonly InAppNotificationService _service;
 
     public InAppNotificationServiceTests()
     {
+        _bell.Setup(b => b.ForRecipientAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.FromResult<Func<string, bool>>(_ => true));
+        _bell.Setup(b => b.ShowsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
         _service = new InAppNotificationService(
             _repository.Object,
             _broadcast.Object,
             Mock.Of<INotificationTemplateRegistry>(),
+            _bell.Object,
             Array.Empty<INotificationActionHandler>(),
             Mock.Of<ILogger<InAppNotificationService>>()
         );
@@ -410,6 +416,7 @@ public class InAppNotificationServiceTests
             _repository.Object,
             _broadcast.Object,
             Mock.Of<INotificationTemplateRegistry>(),
+            _bell.Object,
             handler is null ? Array.Empty<INotificationActionHandler>() : [handler],
             Mock.Of<ILogger<InAppNotificationService>>());
 

@@ -78,14 +78,15 @@ describe("parseStorageEvent", () => {
 });
 
 describe("parseNotification", () => {
-  it("accepts a record with a string id", () => {
-    const notification = { id: "n1", title: "t" };
-    expect(parseNotification(notification)).toBe(notification);
+  it("accepts a record with a string id and whether the bell shows it", () => {
+    const notification = { id: "n1", title: "t", shownInBell: false };
+    expect(parseNotification(notification)).toEqual(notification);
   });
 
-  it("rejects a missing or non-string id and non-records", () => {
-    expect(parseNotification({ title: "t" })).toBeNull();
-    expect(parseNotification({ id: 1 })).toBeNull();
+  it("rejects a missing or non-string id, a missing bell flag, and non-records", () => {
+    expect(parseNotification({ title: "t", shownInBell: true })).toBeNull();
+    expect(parseNotification({ id: 1, shownInBell: true })).toBeNull();
+    expect(parseNotification({ id: "n1", title: "t" })).toBeNull();
     expect(parseNotification([{ id: "n1" }])).toBeNull();
     expect(parseNotification(null)).toBeNull();
   });
@@ -295,10 +296,10 @@ describe("parseAnnouncement", () => {
 
 describe("parseArchivedNotification", () => {
   it("reads the notification from the archive payload the server sends", () => {
-    const notification = { id: "n1", title: "t" };
+    const notification = { id: "n1", title: "t", shownInBell: true };
     expect(
       parseArchivedNotification({ notification, archiveReason: "Expired" })
-    ).toBe(notification);
+    ).toEqual(notification);
   });
 
   it("rejects a flat notification, a wrapper with no usable notification and non-records", () => {

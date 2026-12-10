@@ -1051,6 +1051,22 @@ export class RealtimeStore {
     };
   }
 
+  /**
+   * Applies a saved bell switch to the listed notifications of `type`. The API
+   * has refused the switch for a type that always shows, so it only reaches a
+   * type the member can turn off.
+   */
+  setShownInBell(type: string, shownInBell: boolean): void {
+    const apply = (n: InAppNotificationDto) =>
+      n.type === type && n.shownInBell !== shownInBell
+        ? { ...n, shownInBell }
+        : n;
+    this.inAppNotifications = this.inAppNotifications.map(apply);
+    for (const [id, pending] of Object.entries(this.pendingRemovals)) {
+      this.pendingRemovals[id] = apply(pending);
+    }
+  }
+
   /** Optimistically takes a notification off the list, ahead of the server's
    *  notificationArchived broadcast. Until the removal settles, an update broadcast
    *  for it does not bring it back. `settle` records the server archived it; `release` ends the

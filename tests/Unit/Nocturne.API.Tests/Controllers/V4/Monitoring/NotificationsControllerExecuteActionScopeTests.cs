@@ -6,6 +6,7 @@ using Moq;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Services.Notifications;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
@@ -56,6 +57,7 @@ public class NotificationsControllerExecuteActionScopeTests
 
         return new NotificationsController(
             _notifications.Object,
+            Mock.Of<INotificationBell>(),
             Mock.Of<ILogger<NotificationsController>>())
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },

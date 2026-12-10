@@ -11,6 +11,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Identity;
+using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Controllers.V4.Platform;
 using Nocturne.API.Controllers.V4.Wrapped;
 using Nocturne.Core.Models.Authorization;
@@ -103,6 +104,10 @@ public class RequireInteractiveSessionTests
         { typeof(PeopleViewsController), nameof(PeopleViewsController.UpdatePeopleView) },
         { typeof(PeopleViewsController), nameof(PeopleViewsController.DeletePeopleView) },
         { typeof(PeopleViewsController), nameof(PeopleViewsController.ReorderPeopleViews) },
+
+        // Which notices the person's own bell shows. A key or an app acting for them must not hide a notice
+        // such as the one that tells them to replace that key.
+        { typeof(NotificationsController), nameof(NotificationsController.SetBellSetting) },
 
         // A team is run by a person, never by a key or a device token.
         { typeof(TeamsController), nameof(TeamsController.GetMyTeams) },

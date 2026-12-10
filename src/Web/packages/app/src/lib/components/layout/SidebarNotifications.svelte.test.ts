@@ -42,6 +42,7 @@ const changeSite: InAppNotificationDto = {
   urgency: NotificationUrgency.Warn,
   title: "Change site",
   createdAt: new Date().toISOString(),
+  shownInBell: true,
   actions: [{ actionId: "dismiss", label: "Dismiss" }],
 };
 
@@ -64,7 +65,7 @@ describe("SidebarNotifications", () => {
     server.read = [];
   });
 
-  it("opens the notifications page from Manage when the bell lists notifications", async () => {
+  it("opens the notification settings from Manage when the bell lists notifications", async () => {
     render(Harness, { notifications: [changeSite] });
 
     await page.getByRole("button", { name: "Notifications" }).click();
@@ -72,10 +73,10 @@ describe("SidebarNotifications", () => {
     await expect.element(page.getByText("Change site")).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "Manage", exact: true }))
-      .toHaveAttribute("href", "/notifications");
+      .toHaveAttribute("href", "/settings/notifications");
   });
 
-  it("opens the notifications page from the empty-state action", async () => {
+  it("opens the notifications page from the empty-state action, and still offers Manage", async () => {
     render(Harness, { notifications: [] });
 
     await page.getByRole("button", { name: "Notifications" }).click();
@@ -88,6 +89,9 @@ describe("SidebarNotifications", () => {
         page.getByRole("link", { name: "View notifications", exact: true })
       )
       .toHaveAttribute("href", "/notifications");
+    await expect
+      .element(page.getByRole("link", { name: "Manage", exact: true }))
+      .toHaveAttribute("href", "/settings/notifications");
   });
 
   it("marks an alert channel notice read when its link is followed, and runs no server action", async () => {
@@ -99,6 +103,7 @@ describe("SidebarNotifications", () => {
           urgency: NotificationUrgency.Warn,
           title: NotificationLabel.AlertChannelStopped,
           createdAt: new Date().toISOString(),
+          shownInBell: true,
           metadata: { alertRuleId: "rule-7", state: "stopped", channelType: "webhook" },
         },
       ],
@@ -126,6 +131,7 @@ describe("SidebarNotifications", () => {
             urgency: NotificationUrgency.Info,
             title: type === InAppNotificationType.TeamStaffWaiting ? NotificationLabel.TeamStaffWaiting : NotificationLabel.TeamStaffJoined,
             createdAt: new Date().toISOString(),
+            shownInBell: true,
             metadata: { team: "Ward 4", teamId: "0199a1b2-0000-7000-8000-0000000000bb", count: 2 },
           },
         ],
@@ -152,6 +158,7 @@ describe("SidebarNotifications", () => {
           urgency: NotificationUrgency.Urgent,
           title: NotificationLabel.InstanceKeyChanged,
           createdAt: new Date().toISOString(),
+          shownInBell: true,
           metadata: {
             Connectors: ["Dexcom", "Glooko"],
             AlertChannels: [
@@ -192,6 +199,7 @@ describe("SidebarNotifications", () => {
           urgency: NotificationUrgency.Warn,
           title: NotificationLabel.InstanceKeyChangedPlatform,
           createdAt: new Date().toISOString(),
+          shownInBell: true,
           metadata: { PlatformSettings: ["discord", "resend"] },
           actions: [{ actionId: "open_platform_settings", label: NotificationLabel.OpenPlatformSettings }],
         },
@@ -217,6 +225,7 @@ describe("SidebarNotifications", () => {
           urgency: NotificationUrgency.Info,
           title: "Meal match found",
           createdAt: new Date().toISOString(),
+          shownInBell: true,
           sourceId: "food-1",
           metadata: { carbIntakeId: "carb-1", foodEntryCarbs: 40 },
           actions: [{ actionId: "review", label: "Review" }],
@@ -300,6 +309,58 @@ describe("SidebarNotifications", () => {
 
     await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
     expect(page.getByText("Change site").elements()).toHaveLength(0);
+  });
+
+  it("leaves a notification its member turned off out of the bell and its count", async () => {
+    render(Harness, {
+      notifications: [
+        changeSite,
+        {
+          id: "n3",
+          type: InAppNotificationType.MembershipApproved,
+          urgency: NotificationUrgency.Urgent,
+          title: "Access approved",
+          createdAt: new Date().toISOString(),
+          shownInBell: false,
+        },
+      ],
+    });
+
+    const bell = page.getByRole("button", { name: "Notifications" });
+    await expect.element(bell.getByText("1")).toBeVisible();
+    expect(bell.getByText("2").elements()).toHaveLength(0);
+    await bell.click();
+
+    await expect.element(page.getByText("Change site")).toBeVisible();
+    expect(page.getByText("Access approved").elements()).toHaveLength(0);
+  });
+
+  it("says where the notifications are when every one is hidden from the bell", async () => {
+    render(Harness, { notifications: [{ ...changeSite, shownInBell: false }] });
+
+    const bell = page.getByRole("button", { name: "Notifications" });
+    expect(bell.getByText("1").elements()).toHaveLength(0);
+    await bell.click();
+
+    await expect
+      .element(
+        page.getByText(
+          "Notifications you hid from the bell are on the notifications page."
+        )
+      )
+      .toBeVisible();
+    expect(page.getByText("No active notifications").elements()).toHaveLength(
+      0
+    );
+    expect(page.getByText("Change site").elements()).toHaveLength(0);
+    await expect
+      .element(
+        page.getByRole("link", { name: "View notifications", exact: true })
+      )
+      .toHaveAttribute("href", "/notifications");
+    await expect
+      .element(page.getByRole("link", { name: "Manage", exact: true }))
+      .toHaveAttribute("href", "/settings/notifications");
   });
 
   it("marks everything read at once and restores the badge when that fails", async () => {
