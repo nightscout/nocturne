@@ -437,6 +437,15 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         result.Result.Should().BeOfType<OkObjectResult>();
     }
 
+    [Fact]
+    public async Task Delegated_SettingAConnectorUpWithNothingStored_IsAccepted()
+    {
+        var result = await SaveAsync(AuthType.OAuthAccessToken, Nightscout, """{"url":"https://mine.example"}""");
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        (await StoredAsync(Nightscout)).Should().Contain("https://mine.example");
+    }
+
     // ---- helpers ----
 
     private async Task SeedAsync(string connector, string configuration, Dictionary<string, string> secrets)
@@ -477,7 +486,7 @@ public class ConnectorConfigurationDelegatedChangeTests : IDisposable
         httpContext.Items["GrantedScopes"] = MemberScopeResolver.Resolve(
             new HashSet<string>(RoleSeeds.Permissions[role]), AuthType.SessionCookie, new HashSet<string>());
 
-        return new ConfigurationController(_service, NullLogger<ConfigurationController>.Instance)
+        return new ConfigurationController(_service, _service, NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),

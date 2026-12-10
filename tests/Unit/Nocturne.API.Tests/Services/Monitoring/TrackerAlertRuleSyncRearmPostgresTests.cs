@@ -417,20 +417,76 @@ public class TrackerAlertRuleSyncRearmPostgresTests(TrackerAlertRuleSyncRearmPos
     }
 
     [Fact]
-    public async Task A_rule_deleted_since_the_units_read_fails_the_units_save_with_a_concurrency_failure()
+    public async Task A_write_to_a_rule_deleted_since_the_units_read_returns_false_and_the_units_save_succeeds()
     {
         var setup = await CreateAsync();
         await using var unit = await DbUnitOfWork.OpenAsync(
             new SuppliedContextFactory(() => Context(setup.Tenant, new Failure())), default);
         var onUnit = new AlertRuleRepository(unit, TimeProvider.System);
         var tag = TrackerAlertRuleSyncService.ManagedByTag(setup.Definition);
-        var stored = (await onUnit.GetManagedRulesAsync(tag, default))[setup.Rule];
+        await onUnit.GetManagedRulesAsync(tag, default);
         await PersonRepository(setup.Tenant).DeleteAsync(setup.Rule, default);
 
-        (await onUnit.DisableAsync(setup.Rule, null, default)).Should().BeTrue();
+        (await onUnit.SetManagedFieldsAsync(setup.Rule, new AlertRuleManagedFields(IsEnabled: false), default)).Should().BeFalse();
+        (await onUnit.ReplaceChannelsAsync(setup.Rule, [], kept: null, default)).Should().BeFalse();
         var save = () => unit.Context.SaveChangesAsync();
 
-        stored.Should().NotBeNull();
-        await save.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        await save.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task A_rule_deleted_during_a_sync_is_skipped_and_the_syncs_other_writes_commit()
+    {
+        var setup = await CreateAsync(lowReservoir: true);
+        var reservoir = setup.ReservoirRule!.Value;
+        await MoveThresholdAsync(setup.Tenant, 48);
+        await using (var db = Context(setup.Tenant, new Failure()))
+        {
+            (await db.TrackerDefinitions.SingleAsync()).LowReservoirUnits = 35;
+            await db.SaveChangesAsync();
+        }
+
+        setup.Interleaving.Arm(
+            () => PersonRepository(setup.Tenant).DeleteAsync(reservoir, default),
+            AlertConditionType.TrackerAge);
+
+        await setup.Sync.SyncDefinitionAsync(setup.Definition);
+
+        setup.Interleaving.Fired.Should().BeTrue();
+        (await StoredAsync(setup.Tenant, setup.Rule)).Minutes.Should().Be(48 * 60);
+        await using var read = Context(setup.Tenant, new Failure());
+        (await read.AlertRules.AsNoTracking().AnyAsync(r => r.Id == reservoir)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_rule_adopted_by_a_replaced_threshold_and_deleted_during_the_sync_is_replaced_by_a_new_rule()
+    {
+        var setup = await CreateAsync();
+        await using (var db = Context(setup.Tenant, new Failure()))
+        {
+            db.TrackerNotificationThresholds.RemoveRange(await db.TrackerNotificationThresholds.ToListAsync());
+            db.TrackerNotificationThresholds.Add(new TrackerNotificationThresholdEntity
+            {
+                Id = Guid.NewGuid(),
+                TenantId = setup.Tenant,
+                TrackerDefinitionId = setup.Definition,
+                Hours = 48,
+                Urgency = NotificationUrgency.Warn,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        setup.Interleaving.Arm(
+            () => PersonRepository(setup.Tenant).DeleteAsync(setup.Rule, default),
+            AlertConditionType.TrackerAge);
+
+        await setup.Sync.SyncDefinitionAsync(setup.Definition);
+
+        setup.Interleaving.Fired.Should().BeTrue();
+        await using var read = Context(setup.Tenant, new Failure());
+        var linked = (await read.TrackerNotificationThresholds.AsNoTracking().SingleAsync()).AlertRuleId;
+        linked.Should().NotBeNull().And.NotBe(setup.Rule);
+        (await read.AlertRules.AsNoTracking().SingleAsync(r => r.Id == linked)).ConditionParams.Should().Contain((48 * 60).ToString());
+        (await read.AlertRules.AsNoTracking().AnyAsync(r => r.Id == setup.Rule)).Should().BeFalse();
     }
 }

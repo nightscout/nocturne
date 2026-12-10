@@ -557,6 +557,7 @@ msgstr "Ověřovací kód"
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
@@ -1652,6 +1653,7 @@ msgid "<0/> Verify"
 msgstr "<0/> Ověřit"
 
 #: src/lib/components/auth/PasskeyRegistrationForm.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
@@ -6124,8 +6126,9 @@ msgstr "Vysoká ({0})"
 msgid "No schedule entries configured."
 msgstr "Nejsou nastaveny žádné položky plánu."
 
-#~ msgid "Stop"
-#~ msgstr "Zastavit"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Stop"
+msgstr "Zastavit"
 
 #~ msgid "Play Preview"
 #~ msgstr ""
@@ -6412,8 +6415,10 @@ msgstr "Máte neuložené změny"
 #~ msgid "Failed to load custom sounds"
 #~ msgstr "Nepodařilo se načíst vlastní zvuky"
 
-#~ msgid "Delete \"{0}\"? This cannot be undone."
-#~ msgstr "Odstranit „{0}“? Tuto akci nelze vrátit zpět."
+#. 0: sound.name
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Delete \"{0}\"? This cannot be undone."
+msgstr "Odstranit „{0}“? Tuto akci nelze vrátit zpět."
 
 #~ msgid "Failed to delete sound"
 #~ msgstr "Zvuk se nepodařilo odstranit"
@@ -6440,14 +6445,17 @@ msgstr "Máte neuložené změny"
 #~ msgstr "Volitelné: Zadejte zvuku srozumitelný název"
 
 #: src/lib/components/connectors/OuraImportCard.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
 msgid "<0/> Uploading..."
 msgstr "<0/> Nahrávání..."
 
-#~ msgid "<0/> Upload"
-#~ msgstr "<0/> Nahrát"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "<0/> Upload"
+msgstr "<0/> Nahrát"
 
-#~ msgid "<0/> Loading custom sounds..."
-#~ msgstr "<0/> Načítání vlastních zvuků..."
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "<0/> Loading custom sounds..."
+msgstr "<0/> Načítání vlastních zvuků..."
 
 #~ msgid "No custom sounds uploaded yet"
 #~ msgstr "Zatím nebyly nahrány žádné vlastní zvuky"
@@ -11491,11 +11499,13 @@ msgid "Report generated from {0} records between {1} and {2}"
 msgstr "Report vytvořen z {0} záznamů mezi {1} a {2}"
 
 #. 0: view.name
+#. 0: sound.name
 #. 0: def.name
 #. 0: preset.name
 #. 0: report.name
 #. 0: getRowLabel(rowToDelete)
 #: src/lib/components/people/PeopleViewsManager.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
 #: src/lib/components/trackers/TrackerPresetsTab.svelte
 #: src/routes/(authenticated)/reports/custom/+page.svelte
@@ -14177,6 +14187,7 @@ msgstr "Nastavení režimu Nerušit se nepodařilo uložit"
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
 #: src/routes/(authenticated)/alerts/history/+page.svelte
 #: src/routes/(authenticated)/alerts/simulator/+page.svelte
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
 msgid "Back to alerts"
 msgstr "Zpět na výstrahy"
 
@@ -25668,11 +25679,15 @@ msgstr "Platí, dokud ho nenahradí jiné přepnutí nebo dokud ho neukončíte.
 msgid "<0/> Record switch"
 msgstr "<0/> Zaznamenat přepnutí"
 
-#~ msgid "Choose one of these formats: {0}"
-#~ msgstr "Vyberte jeden z těchto formátů: {0}"
+#. 0: FORMATS
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Choose one of these formats: {0}"
+msgstr "Vyberte jeden z těchto formátů: {0}"
 
-#~ msgid "The file is larger than {0} MB"
-#~ msgstr "Soubor je větší než {0} MB"
+#. 0: MAX_CUSTOM_SOUND_SIZE_MB
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "The file is larger than {0} MB"
+msgstr "Soubor je větší než {0} MB"
 
 #~ msgid "This file could not be played. Check that it is a valid audio file."
 #~ msgstr "Soubor se nepodařilo přehrát. Zkontrolujte, zda jde o platný zvukový soubor."
@@ -33468,9 +33483,8 @@ msgstr "Rychlý výběr"
 msgid "<0/> Custom date range"
 msgstr "<0/> Vlastní časové období"
 
-#: src/lib/components/layout/SidebarNotifications.svelte
-msgid "Configure trackers"
-msgstr "Nastavit sledování"
+#~ msgid "Configure trackers"
+#~ msgstr "Nastavit sledování"
 
 #: src/lib/components/meals/MealBolusDialog.svelte
 msgid "Add bolus"
@@ -33959,20 +33973,25 @@ msgstr "Přístup se nepodařilo odebrat. Zkuste to znovu."
 msgid "From env"
 msgstr "Z prostředí"
 
-#~ msgid "Custom sounds"
-#~ msgstr "Vlastní zvuky"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Custom sounds"
+msgstr "Vlastní zvuky"
 
-#~ msgid "<0/> Upload sound"
-#~ msgstr "<0/> Nahrát zvuk"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "<0/> Upload sound"
+msgstr "<0/> Nahrát zvuk"
 
-#~ msgid "Upload custom sound"
-#~ msgstr "Nahrát vlastní zvuk"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Upload custom sound"
+msgstr "Nahrát vlastní zvuk"
 
-#~ msgid "Audio file"
-#~ msgstr "Zvukový soubor"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Audio file"
+msgstr "Zvukový soubor"
 
-#~ msgid "My custom alarm"
-#~ msgstr "Můj vlastní alarm"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "My custom alarm"
+msgstr "Můj vlastní alarm"
 
 #~ msgid "Select \"Upload sound\" to add your own"
 #~ msgstr "Chcete-li přidat vlastní zvuk, vyberte možnost \"Nahrát zvuk\""
@@ -59398,4 +59417,79 @@ msgstr ""
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "If the sensor readings were not accurate in a period, mark the period. Statistics then do not use its readings. Select a day that is not in the list, or use Mark a period on a day below."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/+page.svelte
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
+msgid "<0/> Sounds"
+msgstr ""
+
+#: src/lib/components/layout/SidebarNotifications.svelte
+msgid "View notifications"
+msgstr ""
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not load the sounds."
+msgstr ""
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne cannot play this file. Make sure it is a valid audio file."
+msgstr ""
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "The file took too long to load."
+msgstr ""
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not save the sound. Delete a sound and try again."
+msgstr ""
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not add the sound. Try again."
+msgstr ""
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not delete the sound. Try again."
+msgstr ""
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not play the sound."
+msgstr ""
+
+#. 0: FORMATS; 1: MAX_CUSTOM_SOUND_SIZE_MB
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Formats: {0}. Size limit: {1} MB."
+msgstr ""
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Sounds stay in this browser. Your other devices do not get them."
+msgstr ""
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Choose an audio file to add to your sounds."
+msgstr ""
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Optional. Name the sound so you can find it."
+msgstr ""
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "No custom sounds yet"
+msgstr ""
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Use the Upload sound button to add one."
+msgstr ""
+
+#. 0: sound.name
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Play {0}"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
+msgid "Sounds · Alerts · Nocturne"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
+msgid "Add, play, and delete sounds here. Alert rules cannot use them at this time."
 msgstr ""

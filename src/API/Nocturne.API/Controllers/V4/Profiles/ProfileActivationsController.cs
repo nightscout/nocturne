@@ -90,22 +90,23 @@ public class ProfileActivationsController : ControllerBase
         return Ok(activations.Select(ProfileActivationDto.From).ToList());
     }
 
-    /// <summary>The activation in force at <paramref name="at"/>, or no content when the profile store's default is.</summary>
+    /// <summary>The activation in force at <paramref name="at"/>, or a null activation when the profile store's default is.</summary>
     /// <param name="at">The moment; now when omitted.</param>
     /// <param name="ct">Cancels the operation.</param>
     [HttpGet("active")]
     [RequireScope(Scope.TherapyRead)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    [ProducesResponseType(typeof(ProfileActivationDto), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    public async Task<ActionResult<ProfileActivationDto>> GetActiveActivation(
+    [ProducesResponseType(typeof(ActiveProfileActivationResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ActiveProfileActivationResponse>> GetActiveActivation(
         [FromQuery] DateTime? at = null,
         CancellationToken ct = default)
     {
         var moment = (at ?? DateTime.UtcNow).ToMills();
-        return await _resolver.GetAtAsync(moment, ct) is { } active
-            ? Ok(ProfileActivationDto.From(active.Activation))
-            : NoContent();
+        var active = await _resolver.GetAtAsync(moment, ct);
+        return Ok(new ActiveProfileActivationResponse
+        {
+            Activation = active is null ? null : ProfileActivationDto.From(active.Activation),
+        });
     }
 
     /// <summary>
@@ -195,4 +196,13 @@ public class ProfileActivationsController : ControllerBase
             detail: "This switch was reported by a connector or uploader and belongs to it. Change it there."),
         _ => Problem(statusCode: StatusCodes.Status404NotFound, title: "Switch not found"),
     };
+}
+
+/// <summary>
+/// Response carrying the activation in force, which a profile store on its default lacks.
+/// </summary>
+public class ActiveProfileActivationResponse
+{
+    /// <summary>Gets or sets the activation in force, or null when the profile store's default is.</summary>
+    public ProfileActivationDto? Activation { get; set; }
 }

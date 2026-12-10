@@ -99,7 +99,7 @@
           {/if}
           {#if sortedNotifications.length > 0}
             <a
-              href={resolve("trackers")}
+              href={resolve("notifications")}
               class="text-xs text-muted-foreground hover:underline"
             >
               Manage
@@ -118,10 +118,10 @@
         >
           {#snippet action()}
             <a
-              href={resolve("trackers")}
+              href={resolve("notifications")}
               class="text-xs text-primary hover:underline"
             >
-              Configure trackers
+              View notifications
             </a>
           {/snippet}
         </EmptyState>

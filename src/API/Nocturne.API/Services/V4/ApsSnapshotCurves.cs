@@ -33,22 +33,6 @@ internal static class ApsSnapshotCurves
     };
 
     /// <summary>
-    /// Uploaders re-send the last enacted command with every status while the loop holds a temp
-    /// basal, so the later of enacted and suggested is the current one. Enacted wins a tie, and
-    /// wins when neither timestamp parses.
-    /// </summary>
-    public static OpenApsSuggested? FreshestOpenApsCommand(OpenApsStatus openAps)
-    {
-        if (openAps.Enacted is null || openAps.Suggested is null)
-            return openAps.Enacted ?? openAps.Suggested;
-
-        var enactedTime = UploaderTimestamp.ParseUtcDateTime(openAps.Enacted.Timestamp);
-        var suggestedTime = UploaderTimestamp.ParseUtcDateTime(openAps.Suggested.Timestamp);
-        var suggestedIsLater = enactedTime is null ? suggestedTime is not null : suggestedTime > enactedTime;
-        return suggestedIsLater ? openAps.Suggested : openAps.Enacted;
-    }
-
-    /// <summary>
     /// Fills the <c>predicted_*</c> columns <paramref name="aps"/> leaves empty from
     /// <paramref name="command"/>, the freshest OpenAPS command. Trio keeps no default curve.
     /// </summary>
@@ -62,22 +46,6 @@ internal static class ApsSnapshotCurves
         if (aps.AidAlgorithm != AidAlgorithm.Trio)
             aps.PredictedDefaultJson ??= aps.PredictedIobJson;
         aps.PredictedStartTimestamp ??= UploaderTimestamp.ParseUtcDateTime(command?.Timestamp);
-    }
-
-    /// <summary>
-    /// The freshest OpenAPS command <paramref name="aps"/> stores (<see cref="FreshestOpenApsCommand"/>),
-    /// the one its eventual glucose was read from; null when it stores none, or a command that does
-    /// not parse, since then which one is freshest is not known.
-    /// </summary>
-    public static OpenApsSuggested? StoredFreshestCommand(ApsSnapshot aps)
-    {
-        var suggested = Parse<OpenApsSuggested>(aps.SuggestedJson);
-        var enacted = Parse<OpenApsEnacted>(aps.EnactedJson);
-        var unreadable = (suggested is null && !string.IsNullOrEmpty(aps.SuggestedJson))
-            || (enacted is null && !string.IsNullOrEmpty(aps.EnactedJson));
-        return unreadable
-            ? null
-            : FreshestOpenApsCommand(new OpenApsStatus { Suggested = suggested, Enacted = enacted });
     }
 
     /// <summary>Fills the <c>predicted_*</c> columns <paramref name="aps"/> leaves empty from <paramref name="loop"/>.</summary>
@@ -122,14 +90,14 @@ internal static class ApsSnapshotCurves
     /// </summary>
     public static void Normalize(ApsSnapshot aps)
     {
-        var suggested = Parse<OpenApsSuggested>(aps.SuggestedJson);
-        var enacted = Parse<OpenApsEnacted>(aps.EnactedJson);
-        var loop = Parse<LoopStatus>(aps.LoopJson);
+        var suggested = ApsStoredColumns.Read<OpenApsSuggested>(aps.SuggestedJson);
+        var enacted = ApsStoredColumns.Read<OpenApsEnacted>(aps.EnactedJson);
+        var loop = ApsStoredColumns.Read<LoopStatus>(aps.LoopJson);
 
         if (loop is not null)
             FillColumns(aps, loop);
         else if (string.IsNullOrEmpty(aps.LoopJson))
-            FillColumns(aps, FreshestOpenApsCommand(new OpenApsStatus { Suggested = suggested, Enacted = enacted }));
+            FillColumns(aps, ApsStoredColumns.FreshestCommand(new OpenApsStatus { Suggested = suggested, Enacted = enacted }));
 
         var siblingCarried = suggested?.PredBGs is not null || enacted?.PredBGs is not null;
         aps.SuggestedJson = NormalizeCommand(aps.SuggestedJson, suggested, aps, siblingCarried);
@@ -168,7 +136,7 @@ internal static class ApsSnapshotCurves
     public static LoopStatus? RestoreLoop(LoopStatus? loop, ApsSnapshot aps)
     {
         if (loop?.Predicted is { Values: null } predicted)
-            predicted.Values = Parse<double[]>(aps.PredictedDefaultJson);
+            predicted.Values = ApsStoredColumns.Read<double[]>(aps.PredictedDefaultJson);
 
         return loop;
     }
@@ -177,10 +145,10 @@ internal static class ApsSnapshotCurves
     {
         var curves = new OpenApsPredBGs
         {
-            IOB = Parse<List<double?>>(aps.PredictedIobJson),
-            ZT = Parse<List<double?>>(aps.PredictedZtJson),
-            COB = Parse<List<double?>>(aps.PredictedCobJson),
-            UAM = Parse<List<double?>>(aps.PredictedUamJson),
+            IOB = ApsStoredColumns.Read<List<double?>>(aps.PredictedIobJson),
+            ZT = ApsStoredColumns.Read<List<double?>>(aps.PredictedZtJson),
+            COB = ApsStoredColumns.Read<List<double?>>(aps.PredictedCobJson),
+            UAM = ApsStoredColumns.Read<List<double?>>(aps.PredictedUamJson),
         };
 
         return curves is { IOB: null, ZT: null, COB: null, UAM: null } ? null : curves;
@@ -284,20 +252,4 @@ internal static class ApsSnapshotCurves
 
     private static bool SameCurves(OpenApsPredBGs a, OpenApsPredBGs b) =>
         JsonSerializer.Serialize(a, CompareOptions) == JsonSerializer.Serialize(b, CompareOptions);
-
-    // A column or blob a client sent may be any text, so text that does not parse reads as absent.
-    private static T? Parse<T>(string? json) where T : class
-    {
-        if (string.IsNullOrEmpty(json))
-            return null;
-
-        try
-        {
-            return JsonSerializer.Deserialize<T>(json);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
 }

@@ -191,13 +191,12 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             var severity = MapSeverity(threshold.Urgency);
             var scopeClass = _scopeClassifier.Classify(AlertConditionType.TrackerAge, conditionParams);
 
+            var written = false;
             if (ruleOf[threshold.Id] is { } ruleId && managedRules.TryGetValue(ruleId, out var rule))
             {
                 var same = rule.Rule.ConditionType == AlertConditionType.TrackerAge
                     && ConditionTreeEquality.Same(rule.Rule.ConditionParams, conditionParams);
-                if (!same)
-                    changed.Add(ruleId);
-                await rules.SetManagedFieldsAsync(ruleId, (AlertRuleWrite.Of(rule) with
+                written = await rules.SetManagedFieldsAsync(ruleId, (AlertRuleWrite.Of(rule) with
                 {
                     Name = name,
                     Description = threshold.Description,
@@ -206,9 +205,15 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
                     ScopeClass = scopeClass,
                     Severity = severity,
                 }).ManagedFields(), ct);
-                keptRuleIds.Add(ruleId);
+                if (written)
+                {
+                    if (!same)
+                        changed.Add(ruleId);
+                    keptRuleIds.Add(ruleId);
+                }
             }
-            else
+
+            if (!written)
             {
                 var createdId = await rules.CreateAsync(
                     ManagedRule(name, threshold.Description, AlertConditionType.TrackerAge, conditionParams, scopeClass, severity, tag, recipient),
@@ -287,7 +292,10 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             {
                 if (rule.IsEnabled)
                     disabled.Add(ruleId);
-                await rules.DisableAsync(ruleId, AlertRuleWrite.Of(rule).ReviewReasonToStore, ct);
+                await rules.SetManagedFieldsAsync(
+                    ruleId,
+                    AlertRuleManagedFields.StandInsOf(rule) with { IsEnabled = false, ConditionType = null, Severity = null },
+                    ct);
                 _logger.LogWarning(
                     "Managed rule {RuleId} ('{RuleName}') is referenced by alert_state rule(s) {ReferencingIds}; disabled instead of deleted",
                     ruleId, rule.Rule.Name, string.Join(", ", referencing));
