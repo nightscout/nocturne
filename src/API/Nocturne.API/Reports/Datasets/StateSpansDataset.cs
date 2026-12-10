@@ -171,7 +171,7 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
     };
 
     /// <summary>The dataset a span is read from, as the read log names it.</summary>
-    private static string ReadOf(Span span) => span.Kind switch
+    internal static string ReadOf(Span span) => span.Kind switch
     {
         ReportSpanKind.Activity when span.Sleep => ReportReadCategory.Sleep,
         ReportSpanKind.Activity or ReportSpanKind.TempBasal => ReportReadCategory.Treatments,
