@@ -15,6 +15,9 @@
 //   node scripts/migration-overlap.ts
 //
 // E2E_OVERLAP_PREVIOUS_API_IMAGE picks the previous image (default: :develop, the last build of main).
+// E2E_OVERLAP_MAX_REQUEST_MS is the slowest request through it that a safe plan allows (default 10000):
+// `migrate` waits 5 s for a lock at a time, and a request queued behind that wait finishes late
+// rather than failing, so only its time shows the stall.
 // E2E_SKIP_BUILD=1 reuses an existing nocturne-api:e2e instead of building it.
 
 import { clearCrashDumps, compose, composeCapture, composeRun, ensureImages, reportFailure, run } from "./lib.ts";
@@ -28,12 +31,21 @@ const ports = { E2E_API_PORT: "1650", E2E_WEB_PORT: "1651", E2E_POSTGRES_PORT: "
 const API = `http://127.0.0.1:${ports.E2E_API_PORT}`;
 const BASE_DOMAIN = `nocturne.localhost:${ports.E2E_WEB_PORT}`;
 const TENANTS = 2;
+const MAX_REQUEST_MS = Number(process.env.E2E_OVERLAP_MAX_REQUEST_MS ?? 10_000);
 const { call, psql, host, snapshot, seedTenant, assertSame } = upgradeStack(PROJECT, API, BASE_DOMAIN);
 
 interface Plan {
   overlapSafe: boolean;
   lastApplied: string | null;
   pending: Array<{ id: string; overlap: "safe" | "unsafe" | "undeclared"; reason: string | null }>;
+  unknownApplied: string[];
+}
+
+/** One request through the previous image: what it was, when it ended, and how long it took. */
+interface Timed {
+  what: string;
+  endedAt: number;
+  ms: number;
 }
 
 /** The columns, constraints and unique indexes of the public schema. */
@@ -116,25 +128,40 @@ function schemaDiff(before: Schema, after: Schema): { breaks: string[]; notes: s
 
 /**
  * Writes an entry to `tenant` through the previous image every half second, reading entries and
- * treatments back each time, until stopped. Returns the dates it wrote and what failed. A v1 read
+ * treatments back each time, until stopped. Returns the dates it wrote, what failed, and each
+ * request's time and the time each write ended. A v1 read
  * without a date bound covers the last four days, and leaves out a reading that shares a bucket with
  * the sample stream (which starts at most 72 hours back) or is within the duplicate window of the one
  * before it, so the entries start 94 hours back, a minute apart.
  */
 function startTraffic(tenant: Seeded) {
   const written: number[] = [];
+  const writes: Timed[] = [];
+  const requests: Timed[] = [];
   const failures: string[] = [];
   let running = true;
   const h = { host: host(tenant.slug), secret: tenant.apiToken };
   const origin = Date.now() - 94 * 3_600_000;
+  const timed = async (what: string, request: () => Promise<unknown>) => {
+    const start = Date.now();
+    try {
+      await request();
+    } finally {
+      const endedAt = Date.now();
+      requests.push({ what, endedAt, ms: endedAt - start });
+    }
+    return requests[requests.length - 1];
+  };
   const loop = (async () => {
     for (let k = 0; running; k++) {
       const date = origin + k * 60_000;
       try {
-        await call("POST", "/api/v1/entries", { ...h, body: [{ type: "sgv", sgv: 100 + (k % 50), date, direction: "Flat", device: "overlap-traffic" }] });
+        const write = await timed("POST /api/v1/entries", () =>
+          call("POST", "/api/v1/entries", { ...h, body: [{ type: "sgv", sgv: 100 + (k % 50), date, direction: "Flat", device: "overlap-traffic" }] }));
         written.push(date);
-        await call("GET", "/api/v1/entries.json?count=10", h);
-        await call("GET", "/api/v1/treatments.json?count=10", h);
+        writes.push(write);
+        await timed("GET /api/v1/entries.json", () => call("GET", "/api/v1/entries.json?count=10", h));
+        await timed("GET /api/v1/treatments.json", () => call("GET", "/api/v1/treatments.json?count=10", h));
       } catch (err) {
         failures.push(err instanceof Error ? err.message : String(err));
       }
@@ -145,7 +172,7 @@ function startTraffic(tenant: Seeded) {
     async stop() {
       running = false;
       await loop;
-      return { written, failures };
+      return { written, writes, requests, failures };
     },
   };
 }
@@ -213,20 +240,35 @@ async function main() {
     const traffic = startTraffic(tenants[0]);
     await new Promise((resolve) => setTimeout(resolve, 3_000));
     console.log("[overlap] running `migrate` from nocturne-api:e2e beside the previous image");
+    const migrateStarted = Date.now();
     const migrate = await composeRun(PROJECT, "api", { command: ["migrate"] }, next, 600_000);
+    const migrateEnded = Date.now();
     if (migrate.timedOut || migrate.code !== 0) {
       await traffic.stop();
       throw new Error(`\`migrate\` ${migrate.timedOut ? "did not finish" : `exited ${migrate.code}`} beside the previous image`);
     }
     await new Promise((resolve) => setTimeout(resolve, 5_000));
-    const { written, failures } = await traffic.stop();
-    console.log(`[overlap] the previous image took ${written.length} writes around the step; ${failures.length} requests failed`);
+    const { written, writes, requests, failures } = await traffic.stop();
+    const duringStep = writes.filter((w) => w.endedAt > migrateStarted && w.endedAt < migrateEnded).length;
+    const slow = requests.filter((r) => r.ms > MAX_REQUEST_MS);
+    const slowest = requests.reduce((max, r) => Math.max(max, r.ms), 0);
+    console.log(
+      `[overlap] the previous image took ${written.length} writes around the step, ${duringStep} of them during it; ` +
+        `${failures.length} requests failed; the slowest took ${slowest} ms`,
+    );
     console.log(`[overlap] its rows: ${trafficRows() || "none stored"}`);
 
     // 4. What the migrated schema did to the previous image.
     const { breaks, notes } = schemaDiff(before, readSchema());
     for (const note of notes) console.log(`[overlap] note: ${note}`);
-    const findings = [...breaks, ...failures.slice(0, 20).map((f) => `request through the previous image failed: ${f}`)];
+    const findings = [
+      ...breaks,
+      ...failures.slice(0, 20).map((f) => `request through the previous image failed: ${f}`),
+      ...slow.slice(0, 20).map((r) => `${r.what} through the previous image took ${r.ms} ms, over ${MAX_REQUEST_MS} ms`),
+    ];
+    if (duringStep === 0) {
+      findings.push(`no write through the previous image ended while \`migrate\` ran (${migrateEnded - migrateStarted} ms), so the traffic did not test the overlap`);
+    }
     for (const [i, t] of tenants.entries()) {
       const expected = i === 0 ? withTraffic(t.expected, written) : t.expected;
       try {
