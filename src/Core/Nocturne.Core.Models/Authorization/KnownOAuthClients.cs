@@ -161,6 +161,17 @@ public static class KnownOAuthClients
         },
         new()
         {
+            // The Pebble watchface's phone-side PebbleKit JS (src/Pebble). It signs in with the
+            // device flow, so it has no redirect URI.
+            SoftwareId = "dev.nocturne.pebble",
+            DisplayName = "Nocturne for Pebble",
+            Homepage = "https://github.com/nightscout/nocturne",
+            LogoUri = "/logos/nocturne.svg",
+            RedirectUris = [],
+            TypicalScopes = [Scope.GlucoseRead, Scope.TreatmentsRead],
+        },
+        new()
+        {
             SoftwareId = "com.nocturne.widget.windows",
             DisplayName = "Nocturne Windows Widget",
             Homepage = "https://github.com/nightscout/nocturne",

@@ -17,6 +17,7 @@ public class KnownOAuthClientsTests
     [InlineData("se.cornixit.nightwatch", "Nightwatch")]
     [InlineData("com.nocturne.tray", "Nocturne Tray")]
     [InlineData("dev.nocturne.prelude", "Prelude")]
+    [InlineData("dev.nocturne.pebble", "Nocturne for Pebble")]
     public void MatchBySoftwareId_ReturnsEntry_ForKnownSoftwareId(string softwareId, string expectedDisplayName)
     {
         var entry = KnownOAuthClients.MatchBySoftwareId(softwareId);
