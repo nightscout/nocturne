@@ -273,6 +273,15 @@ public interface IAlertRepository
     Task ExpirePendingDeliveriesAsync(IReadOnlyList<Guid> instanceIds, CancellationToken ct);
 
     /// <summary>
+    /// Fails, in one statement, every delivery of the given channel types still <c>pending</c> that
+    /// was created before <paramref name="createdBefore"/>, recording <paramref name="error"/>.
+    /// A later <see cref="IAlertDeliveryService.MarkDeliveredAsync"/> still replaces the failure.
+    /// </summary>
+    /// <returns>How many deliveries were failed.</returns>
+    Task<int> FailUnreportedDeliveriesAsync(
+        IReadOnlyCollection<ChannelType> channelTypes, DateTime createdBefore, string error, CancellationToken ct);
+
+    /// <summary>
     /// Deletes every member's mute of an excursion, so no mute outlives the excursion it silenced.
     /// </summary>
     /// <param name="excursionId">The closed excursion.</param>

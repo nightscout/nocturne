@@ -25,6 +25,7 @@
   import { yearCalendarBounds } from "./year-bounds";
   import { layoutYear, monthOutlinePath } from "./week-layout";
   import VisibleChart from "./VisibleChart.svelte";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { patternClass, type TextureKey } from "@nocturne/charts/core";
   import type { DailySummaryDay, YearCalendarDatum } from "./calendar-datum";
@@ -211,6 +212,9 @@
         </Button>
       </div>
     {/if}
+    <ChartSummary
+      text={`Heatmap of ${year} with one cell for each day, colored by the day's glucose band. Select a cell to open that day.`}
+    />
     <div
       bind:this={scroller}
       bind:clientWidth={scrollerWidth}

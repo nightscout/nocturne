@@ -12,13 +12,13 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.API.Tests.Integration.Infrastructure;
 
 /// <summary>
-/// Manages a Nightscout 15.0.3 container with its MongoDB dependency for parity testing.
+/// Manages a Nightscout 15.0.9 container with its MongoDB dependency for parity testing.
 /// Follows the same lifecycle pattern as SharedContainerState in TestDatabaseFixture.
 /// </summary>
 /// <param name="image">The Nightscout image to run, the pinned release unless a test names another.</param>
 public class NightscoutContainer(string image = NightscoutContainer.PinnedImage) : IAsyncDisposable
 {
-    public const string PinnedImage = "nightscout/cgm-remote-monitor:15.0.3";
+    public const string PinnedImage = "nightscout/cgm-remote-monitor:15.0.9";
     public const string ApiSecret = "test-api-secret-12chars";
     private const int NightscoutPort = 1337;
     private const string MongoNetworkAlias = "mongodb";

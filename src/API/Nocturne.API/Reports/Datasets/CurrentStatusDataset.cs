@@ -17,7 +17,7 @@ internal sealed record CurrentStatusParameters : ReportDatasetParameters
 }
 
 /// <summary>
-/// One row as it is now: the hours since the latest canonical reading (<see cref="ICanonicalGlucoseService.GetLatestAsync(CancellationToken)"/>,
+/// One row as it is now: the hours since the latest trusted canonical reading (<see cref="ICanonicalGlucoseService.GetLatestTrustedAsync"/>,
 /// as the People overview reads it) and, with alerts.read, the hours left on the sensor and the site trackers, from
 /// each running tracker's expected end as the overview condenses it (<see cref="TrackerStatusCondenser.TrackerStatusNow.HoursLeft"/>).
 /// With treatments.read it also gives the insulin and carbs on board, as the overview reads them
@@ -74,7 +74,7 @@ internal sealed class CurrentStatusDataset : ReportDataset<CurrentStatusParamete
     {
         var services = request.Services;
         var now = request.Now ?? services.GetRequiredService<TimeProvider>().GetUtcNow();
-        var latest = await services.GetRequiredService<ICanonicalGlucoseService>().GetLatestAsync(cancellationToken);
+        var latest = await services.GetRequiredService<ICanonicalGlucoseService>().GetLatestTrustedAsync(cancellationToken);
         var trackers = request.HasScope(Scope.AlertsRead);
         var active = trackers
             ? await services.GetRequiredService<ITrackerRepository>().GetActiveInstancesAsync(cancellationToken)

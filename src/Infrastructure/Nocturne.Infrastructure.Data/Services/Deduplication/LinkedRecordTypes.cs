@@ -161,7 +161,8 @@ public static class LinkedRecordTypes
         Func<TEntity, RecordInfo> info, HashSet<Guid> ids, CancellationToken ct)
         where TEntity : class, ITenantScoped, ISoftDeletable, IIdentified
     {
-        var records = await db.Set<TEntity>().AsNoTracking().IncludingDeleted()
+        var records = await db.Set<TEntity>().AsNoTracking()
+            .IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey, NocturneDbContext.InferredSensorSessionFilterKey])
             .Where(e => ids.Contains(e.Id)).ToListAsync(ct);
         return records.ToDictionary(e => e.Id, info);
     }
@@ -226,6 +227,10 @@ public static class LinkedRecordTypes
         var timestampName = V4RecordTables.MemberName(timestamp);
         var idName = V4RecordTables.MemberName(id);
         var createdAtName = V4RecordTables.MemberName(createdAt);
+        IQueryable<TEntity> live(NocturneDbContext context) =>
+            set(context).IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey]);
+        IQueryable<TEntity> everything(NocturneDbContext context) =>
+            set(context).IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey, NocturneDbContext.InferredSensorSessionFilterKey]);
 
         DeduplicationInput ToInput(TEntity e) => new(
             recordId(e),
@@ -236,12 +241,10 @@ public static class LinkedRecordTypes
         return new TypePhase(
             recordType,
             name,
-            (context, ct) => set(context).CountAsync(ct),
+            (context, ct) => live(context).CountAsync(ct),
             context =>
             {
-                var recordIds = set(context)
-                    .IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey])
-                    .Select(id);
+                var recordIds = everything(context).Select(id);
                 return context.LinkedRecords
                     .Where(lr => lr.RecordType == key && !recordIds.Any(recordId => recordId == lr.RecordId));
             },
@@ -249,8 +252,7 @@ public static class LinkedRecordTypes
             {
                 // Soft-deleted rows included: a pruned link was a link whatever its record's state,
                 // and the merge pass reads deleted primaries as evidence.
-                var query = set(context).AsNoTracking()
-                    .IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey])
+                var query = everything(context).AsNoTracking()
                     .Where(e => EF.Property<DateTime>(e, createdAtName) < createdBefore
                         && !context.LinkedRecords.Any(lr =>
                             lr.RecordType == key && lr.RecordId == EF.Property<Guid>(e, idName)))
@@ -272,7 +274,7 @@ public static class LinkedRecordTypes
                 }).ToList();
             },
             row => ToInput((TEntity)row),
-            (context, after, ct) => PagesAsync(set(context), timestamp, ToInput, after, ct));
+            (context, after, ct) => PagesAsync(live(context), timestamp, ToInput, after, ct));
     }
 
     /// <summary>

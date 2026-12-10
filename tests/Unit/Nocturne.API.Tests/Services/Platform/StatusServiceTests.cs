@@ -20,6 +20,7 @@ using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
@@ -877,7 +878,8 @@ public class StatusServiceTests : IDisposable
         { nameof(ApsSnapshotEntity), "devicestatus" },
         { nameof(PumpSnapshotEntity), "devicestatus" },
         { nameof(UploaderSnapshotEntity), "devicestatus" },
-        { nameof(ProfileActivationEntity), null },
+        { nameof(ProfileActivationEntity), "treatments" },
+        { nameof(StateSpanEntity), "treatments" },
         { nameof(HeartRateEntity), null },
         { nameof(StepCountEntity), null },
         { nameof(BodyWeightEntity), null },
@@ -913,6 +915,7 @@ public class StatusServiceTests : IDisposable
             nameof(PumpSnapshotEntity) => new PumpSnapshotEntity { Id = Guid.CreateVersion7(), Timestamp = now },
             nameof(UploaderSnapshotEntity) => new UploaderSnapshotEntity { Id = Guid.CreateVersion7(), Timestamp = now },
             nameof(ProfileActivationEntity) => new ProfileActivationEntity { Id = Guid.CreateVersion7(), Timestamp = now, Phase = "Requested", Origin = "Uploader", BaseProfileName = "Default" },
+            nameof(StateSpanEntity) => new StateSpanEntity { Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.PumpMode), State = "Automatic", StartTimestamp = now, Source = "pump" },
             nameof(HeartRateEntity) => new HeartRateEntity { Id = Guid.CreateVersion7(), Timestamp = now, Bpm = 60 },
             nameof(StepCountEntity) => new StepCountEntity { Id = Guid.CreateVersion7(), Timestamp = now, Metric = 10 },
             nameof(BodyWeightEntity) => new BodyWeightEntity { Id = Guid.CreateVersion7(), Mills = new DateTimeOffset(now).ToUnixTimeMilliseconds(), WeightKg = 70 },
@@ -1041,7 +1044,7 @@ public class StatusServiceTests : IDisposable
     public async Task GetSystemStatusAsync_IgnoresTheLegacyFeaturesUnitsUntilTheOwnerChooses()
     {
         _dbContext.TenantId = SettableTenantAccessor.DefaultTenantId;
-        await new UISettingsService(new TestNocturneDbContextFactory(_dbContext), Mock.Of<ILogger<UISettingsService>>()).PatchSectionAsync<FeatureSettings>(
+        await UISettingsServices.New(new TestNocturneDbContextFactory(_dbContext)).PatchSectionAsync<FeatureSettings>(
             "features", JsonDocument.Parse("""{"display":{"units":"mmol"}}""").RootElement);
         var configuration = new ConfigurationBuilder().Build();
 

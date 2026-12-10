@@ -17,22 +17,21 @@ public class ExerciseAdjustmentRepository(INocturneDbContextFactory contexts) : 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<AdjustmentIdentity>?> GetMarkedAsync(CancellationToken cancellationToken = default)
+    public async Task<ExerciseMarks?> GetAsync(CancellationToken cancellationToken = default)
     {
         await using var db = await contexts.CreateAsync(cancellationToken);
-        var marked = await db.ExerciseAdjustmentSettings.AsNoTracking()
-            .Select(s => s.Marked)
+        var row = await db.ExerciseAdjustmentSettings.AsNoTracking()
+            .Select(s => new { s.Marked, s.NotExercise })
             .FirstOrDefaultAsync(cancellationToken);
 
-        return marked is null
-            ? null
-            : AdjustmentIdentity.NormalizedSet(JsonSerializer.Deserialize<List<AdjustmentIdentity?>>(marked, Json) ?? []);
+        return row is null ? null : ExerciseMarks.Of(Identities(row.Marked), Identities(row.NotExercise));
     }
 
     /// <inheritdoc />
-    public async Task SaveMarkedAsync(IReadOnlyList<AdjustmentIdentity> marked, CancellationToken cancellationToken = default)
+    public async Task SaveAsync(ExerciseMarks marks, CancellationToken cancellationToken = default)
     {
-        var json = JsonSerializer.Serialize(AdjustmentIdentity.NormalizedSet(marked), Json);
+        var marked = JsonSerializer.Serialize(AdjustmentIdentity.NormalizedSet(marks.Marked), Json);
+        var notExercise = JsonSerializer.Serialize(AdjustmentIdentity.NormalizedSet(marks.NotExercise), Json);
 
         await using var db = await contexts.CreateAsync(cancellationToken);
         await db.ExecuteInTransactionAsync(
@@ -48,9 +47,13 @@ public class ExerciseAdjustmentRepository(INocturneDbContextFactory contexts) : 
                     db.ExerciseAdjustmentSettings.Add(row);
                 }
 
-                row.Marked = json;
+                row.Marked = marked;
+                row.NotExercise = notExercise;
                 await db.SaveChangesAsync(token);
             },
             cancellationToken);
     }
+
+    private static List<AdjustmentIdentity?> Identities(string json) =>
+        JsonSerializer.Deserialize<List<AdjustmentIdentity?>>(json, Json) ?? [];
 }

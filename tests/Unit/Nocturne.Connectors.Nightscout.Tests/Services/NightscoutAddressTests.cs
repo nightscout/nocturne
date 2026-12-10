@@ -290,6 +290,13 @@ public class NightscoutAddressTests
     [InlineData("http://localhost:1337", true)]
     [InlineData("ns.example.com:1337", true)]
     [InlineData("HTTPS://NS.Example.com", true)]
+    [InlineData("https://ns.example.com:443", true)]
+    [InlineData("http://ns.example.com:80/", true)]
+    [InlineData("ns.example.com:443", true)]
+    [InlineData("http://ns.example.com:443", true)]
+    [InlineData("https://ns.example.com:443/s3cr3t", false)]
+    [InlineData("https://ns.example.com:443?token=synthetic-token", false)]
+    [InlineData("https://user:pass@ns.example.com:443", false)]
     [InlineData("https://ns.example.com/s3cr3t", false)]
     [InlineData("https://ns.example.com/s3cr3t/..", false)]
     [InlineData("https://ns.example.com/s3cr3t/%2E%2E", false)]
@@ -302,5 +309,23 @@ public class NightscoutAddressTests
     public void HoldsOnlyOrigin_is_true_only_for_an_address_with_nothing_after_its_origin(string url, bool expected)
     {
         NightscoutAddress.HoldsOnlyOrigin(url).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("https://ns.example.com:443", "https://ns.example.com")]
+    [InlineData("https://ns.example.com:443/", "https://ns.example.com")]
+    [InlineData("http://ns.example.com:80", "http://ns.example.com")]
+    [InlineData("ns.example.com:443", "https://ns.example.com")]
+    [InlineData("http://[::1]:80", "http://[::1]")]
+    [InlineData("https://ns.example.com", "https://ns.example.com")]
+    [InlineData("ns.example.com", "ns.example.com")]
+    [InlineData("http://ns.example.com:443", "http://ns.example.com:443")]
+    [InlineData("https://ns.example.com:8443", "https://ns.example.com:8443")]
+    [InlineData("https://ns.example.com:443/s3cr3t", "https://ns.example.com:443/s3cr3t")]
+    [InlineData("https://user:pass@ns.example.com:443", "https://user:pass@ns.example.com:443")]
+    public void StoredForm_drops_only_an_explicit_default_port_from_an_address_with_nothing_after_its_origin(
+        string url, string expected)
+    {
+        NightscoutAddress.StoredForm(url).Should().Be(expected);
     }
 }

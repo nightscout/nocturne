@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
@@ -632,6 +633,130 @@ public class SubjectRepositoryTests : IDisposable
         (await Enrolling(withLiveSession, new EnrolmentMatch.Invite("inv"))).Should().BeFalse("it holds a live session");
         (await Enrolling(withEndedSession, new EnrolmentMatch.Invite("inv"))).Should().BeTrue("an ended session signs no one in");
         (await Enrolling(Guid.CreateVersion7(), new EnrolmentMatch.Invite("inv"))).Should().BeFalse("no such subject");
+    }
+
+    [Fact]
+    public async Task AnAbandonedEnrolmentIsDeletedWithItsPasskeyAndTheSessionAndCodesItsSignInLeft()
+    {
+        var abandoned = await CreateAsync(new NewSubject("Inv", Username: "inv"));
+        var stored = AddPasskey(abandoned);
+        AddRefreshToken(abandoned, DateTime.UtcNow.AddDays(1));
+        using (var db = _db.CreateContext())
+        {
+            db.RecoveryCodes.Add(new RecoveryCodeEntity { Id = Guid.CreateVersion7(), SubjectId = abandoned, CodeHash = "hash" });
+            db.SaveChanges();
+        }
+
+        (await Subjects().DeleteAbandonedEnrolmentAsync(abandoned, new EnrolmentMatch.Invite("inv"), stored, CancellationToken.None))
+            .Should().BeTrue();
+
+        using var after = _db.CreateContext();
+        after.Subjects.Any(s => s.Id == abandoned).Should().BeFalse();
+        after.PasskeyCredentials.Any(c => c.SubjectId == abandoned).Should().BeFalse();
+        after.RefreshTokens.Any(t => t.SubjectId == abandoned).Should().BeFalse();
+        after.RecoveryCodes.Any(c => c.SubjectId == abandoned).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("a membership")]
+    [InlineData("another passkey")]
+    [InlineData("a provider link")]
+    [InlineData("an authenticator")]
+    [InlineData("another username")]
+    [InlineData("a system subject")]
+    [InlineData("an access request")]
+    public async Task AnEnrolmentIsNotDeletedWhileItHolds(string held)
+    {
+        var subject = held switch
+        {
+            "a system subject" => await CreateAsync(new NewSubject("Inv", Username: "inv", IsSystemSubject: true)),
+            "an access request" => await CreateAsync(new NewSubject("Inv", Username: "inv", IsActive: false, ApprovalStatus: "Pending")),
+            _ => await CreateAsync(new NewSubject("Inv", Username: held == "another username" ? "other" : "inv")),
+        };
+        switch (held)
+        {
+            case "a membership":
+                AddMember(_otherTenant, subject);
+                break;
+            case "another passkey":
+                AddPasskey(subject);
+                break;
+            case "a provider link":
+                await LinkAsync(subject, _disabledProvider, "ext", "https://old.example");
+                break;
+            case "an authenticator":
+                using (var db = _db.CreateContext())
+                {
+                    db.TotpCredentials.Add(new TotpCredentialEntity { Id = Guid.CreateVersion7(), SubjectId = subject, SecretKey = [0] });
+                    db.SaveChanges();
+                }
+                break;
+        }
+
+        var stored = AddPasskey(subject);
+
+        (await Subjects().DeleteAbandonedEnrolmentAsync(subject, new EnrolmentMatch.Invite("inv"), stored, CancellationToken.None))
+            .Should().BeFalse();
+
+        using var after = _db.CreateContext();
+        after.Subjects.Any(s => s.Id == subject).Should().BeTrue();
+        after.PasskeyCredentials.Any(c => c.Id == stored).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ASessionThatEndsAtThisInstantLeavesTheSubjectEnrolling()
+    {
+        var invitee = await CreateAsync(new NewSubject("Inv", Username: "inv"));
+        AddRefreshToken(invitee, Now);
+        var subjects = new SubjectRepository(
+            new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), AccountLinkRoutes.Off, new FakeTimeProvider(Now));
+
+        (await subjects.IsEnrollingSubjectAsync(invitee, new EnrolmentMatch.Invite("inv"), CancellationToken.None))
+            .Should().BeTrue();
+    }
+
+    private SubjectRepository SubjectsWith(FirstTransactionFault fault) =>
+        new(new TestNocturneDbContextFactory(
+                new NocturneDbContext(TransactionFaultOptions.RetryingSqlite(_db.Connection, fault)) { TenantId = _tenant }),
+            AccountLinkRoutes.Off);
+
+    [Fact]
+    public async Task ADeleteWhoseCommitIsReportedLostIsReportedAsDone()
+    {
+        var bystander = await CreateAsync(new NewSubject("Other", Username: "other"));
+        var abandoned = await CreateAsync(new NewSubject("Inv", Username: "inv"));
+        var stored = AddPasskey(abandoned);
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+
+        (await SubjectsWith(fault).DeleteAbandonedEnrolmentAsync(
+                abandoned, new EnrolmentMatch.Invite("inv"), stored, CancellationToken.None))
+            .Should().BeTrue();
+
+        fault.Fired.Should().BeTrue();
+        using var after = _db.CreateContext();
+        after.Subjects.Any(s => s.Id == abandoned).Should().BeFalse();
+        after.Subjects.Any(s => s.Id == bystander).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ARefusalWhoseCommitIsReportedLostIsNotRunAgain()
+    {
+        var member = await CreateAsync(new NewSubject("Inv", Username: "inv"));
+        var stored = AddPasskey(member);
+        AddMember(_otherTenant, member);
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit, async () =>
+        {
+            await using var db = _db.CreateContext();
+            await db.TenantMembers.IgnoreQueryFilters().Where(m => m.SubjectId == member).ExecuteDeleteAsync();
+        });
+
+        (await SubjectsWith(fault).DeleteAbandonedEnrolmentAsync(
+                member, new EnrolmentMatch.Invite("inv"), stored, CancellationToken.None))
+            .Should().BeFalse();
+
+        fault.Fired.Should().BeTrue();
+        using var after = _db.CreateContext();
+        after.Subjects.Any(s => s.Id == member).Should().BeTrue();
     }
 
     /// <summary>

@@ -3,15 +3,18 @@ using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -31,6 +34,7 @@ namespace Nocturne.API.Services.Alerts;
 ///   <item>Evaluate every enabled rule against a newest reading no evaluation completed for (<see cref="EvaluateLostReadingAsync"/>).</item>
 ///   <item>Evaluate rules with a wall-clock-sensitive condition (<see cref="RuleTrees.ReferencesWallClock"/>).</item>
 ///   <item>Run periodic auto-resolve for excursions whose conditions don't depend on the latest reading.</item>
+///   <item>Fail chat deliveries still pending past <see cref="ChatBotProvider.ReportBound"/> (<see cref="FailUnreportedChatDeliveriesAsync"/>).</item>
 /// </list>
 /// The wall-clock pass evaluates every such rule of the tenant, so it runs after the cheap,
 /// time-critical passes rather than delaying them. A pass that throws does not stop the passes
@@ -128,6 +132,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                      (EvaluateAutoResolveAsync, "evaluating auto-resolve"),
                      (CheckSupersessionAsync, "checking superseded alerts"),
                      (CheckRepeatsAsync, "sending due repeats"),
+                     (FailUnreportedChatDeliveriesAsync, "failing chat deliveries the bot never reported"),
                  })
         {
             try
@@ -152,6 +157,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     {
         private TenantAlertContext? _tenant;
         private EnabledAlertRules? _enabledRules;
+        private Task<RuleChannelStates>? _channelStates;
         private AlertReadingSelection? _selection;
         private bool _readingReported;
         private (Guid ReadingId, DateTime At, ReadingTrend Trend)? _trend;
@@ -172,6 +178,27 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         /// <summary>The tenant's enabled rules and those it cannot read, read once per run.</summary>
         public async Task<EnabledAlertRules> ReadEnabledRulesAsync(CancellationToken ct) =>
             _enabledRules ??= await repository.ReadEnabledRulesAsync(ct);
+
+        /// <summary>
+        /// The channels of the tenant's readable enabled rules and whether each sends, read once per
+        /// run. A failed load of the channels is kept too, so the passes that need it fail alike
+        /// without reading again; a failed read of the rules is not, as <see cref="ReadEnabledRulesAsync"/> keeps none.
+        /// </summary>
+        public async Task<RuleChannelStates> ChannelStatesAsync(CancellationToken ct)
+        {
+            var rules = await EnabledRulesAsync(ct);
+            return await (_channelStates ??= LoadChannelStatesAsync(rules, ct));
+        }
+
+        private Task<RuleChannelStates> LoadChannelStatesAsync(IReadOnlyList<AlertRuleSnapshot> rules, CancellationToken ct) =>
+            RuleChannelStates.LoadAsync(
+                [.. rules.Select(r => r.Id)],
+                services.GetRequiredService<IAlertRuleRepository>(),
+                tenantId,
+                now,
+                services.GetRequiredService<ITenantMembershipRepository>(),
+                services.GetRequiredService<INocturneDbContextFactory>(),
+                ct);
 
         /// <summary>The tenant's enabled rules that can be read, read once per run.</summary>
         public async Task<IReadOnlyList<AlertRuleSnapshot>> EnabledRulesAsync(CancellationToken ct) =>
@@ -699,9 +726,24 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// next run. It runs with no enabled rule too: that is when every standing notice is one the
     /// run must resolve, and then it costs one read and no validation.
     /// </summary>
-    private static async Task CheckRuleConditionsAsync(Sweep sweep, CancellationToken ct) =>
+    private async Task CheckRuleConditionsAsync(Sweep sweep, CancellationToken ct)
+    {
+        var enabled = await sweep.ReadEnabledRulesAsync(ct);
+        RuleChannelStates? channels = null;
+        try
+        {
+            channels = await sweep.ChannelStatesAsync(ct);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogError(ex,
+                "Reading the alert channels of tenant {TenantId} failed; their level 0 channels are checked again next run",
+                sweep.TenantId);
+        }
+
         await sweep.Services.GetRequiredService<IUnevaluableRuleNotice>()
-            .CheckAsync(await sweep.ReadEnabledRulesAsync(ct), ct);
+            .CheckAsync(enabled, channels, ct);
+    }
 
     /// <summary>
     /// Closes the open excursion of each enabled rule that cannot be read with
@@ -739,7 +781,15 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
     private static async Task CheckAlertChannelsAsync(Sweep sweep, CancellationToken ct) =>
         await sweep.Services.GetRequiredService<IAlertChannelNotice>()
-            .CheckAsync(await sweep.EnabledRulesAsync(ct), sweep.Now, ct);
+            .CheckAsync(await sweep.EnabledRulesAsync(ct), await sweep.ChannelStatesAsync(ct), ct);
+
+    private async Task FailUnreportedChatDeliveriesAsync(Sweep sweep, CancellationToken ct)
+    {
+        var failed = await sweep.Repository.FailUnreportedDeliveriesAsync(
+            ChatBotProvider.SupportedChannelTypes, sweep.Now - ChatBotProvider.ReportBound, ChatBotProvider.NoReport, ct);
+        if (failed > 0)
+            logger.LogWarning("Failed {Count} chat deliveries the bot did not report on for tenant {TenantId}", failed, sweep.TenantId);
+    }
 
     private async Task CheckClockAnomaliesAsync(Sweep sweep, CancellationToken ct)
     {

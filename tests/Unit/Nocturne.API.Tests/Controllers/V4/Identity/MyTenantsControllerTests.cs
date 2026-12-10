@@ -70,7 +70,7 @@ public class MyTenantsControllerTests
     [InlineData(90)]
     public async Task A_review_is_read_for_a_supported_period(int days)
     {
-        var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70));
+        var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70), 70);
         _overviewService
             .Setup(s => s.GetReviewAsync(
                 _subjectId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, days, It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(),
@@ -109,7 +109,7 @@ public class MyTenantsControllerTests
     [MemberData(nameof(SubjectlessCredentials))]
     public async Task A_subjectless_session_is_answered_by_the_service_with_no_subject(AuthType authType)
     {
-        var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70));
+        var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70), 70);
         _overviewService
             .Setup(s => s.GetReviewAsync(
                 null, It.IsAny<IReadOnlySet<string>>(), authType, 14, It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(),
@@ -284,7 +284,7 @@ public class MyTenantsControllerTests
     public async Task A_review_of_a_group_is_read_for_that_group_and_one_the_caller_is_not_in_is_not_found()
     {
         var group = Guid.CreateVersion7();
-        var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70));
+        var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70), 70);
         _overviewService
             .Setup(s => s.GetGroupReviewAsync(
                 _subjectId, group, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, 30, It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(), false, It.IsAny<CancellationToken>()))
@@ -397,7 +397,7 @@ public class MyTenantsControllerTests
     public async Task A_person_review_is_read_for_the_named_tenant_and_period()
     {
         var tenantId = Guid.NewGuid();
-        var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70));
+        var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70), 70);
         _overviewService
             .Setup(s => s.GetPersonReviewAsync(
                 _subjectId, tenantId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, 30, false,

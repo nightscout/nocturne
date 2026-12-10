@@ -206,6 +206,13 @@ public class Profile
     public JsonElement? NsClientId { get; set; }
 
     /// <summary>
+    /// The top-level fields the document carried that no property here names, served as uploaded, so a field
+    /// an uploader adds (Trio's <c>watchDeviceToken</c>) comes back without a change here.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
+    /// <summary>
     /// Whether this profile is managed by an external service (e.g. Glooko)
     /// </summary>
     [NocturneOnly]
@@ -231,11 +238,11 @@ public class ProfileData
     public double? Dia { get; set; }
 
     /// <summary>
-    /// Carbs absorption rate in grams per hour
+    /// Carbs absorption rate in grams per hour; null when the profile does not set one
     /// </summary>
     [JsonPropertyName("carbs_hr")]
-    [JsonConverter(typeof(FlexibleIntConverter))]
-    public int CarbsHr { get; set; } = 20;
+    [JsonConverter(typeof(FlexibleNullableIntConverter))]
+    public int? CarbsHr { get; set; }
 
     /// <summary>
     /// Carb absorption delay in minutes

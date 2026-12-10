@@ -136,6 +136,21 @@ public class RustEnvelopeMapperTests
     }
 
     [Fact]
+    public void BuildContext_sends_the_reservoir_bounds_and_floor_only_when_set()
+    {
+        var upper = RustEnvelopeMapper.BuildContext(
+            BuildContext() with { ReservoirUnits = 50, ReservoirIsUpperBound = true, ReservoirFloor = 36.5m });
+        upper.GetProperty("reservoir_is_upper_bound").GetBoolean().Should().BeTrue();
+        upper.GetProperty("reservoir_floor").GetDecimal().Should().Be(36.5m);
+        upper.TryGetProperty("reservoir_is_lower_bound", out _).Should().BeFalse();
+
+        var lower = RustEnvelopeMapper.BuildContext(BuildContext() with { ReservoirUnits = 50, ReservoirIsLowerBound = true });
+        lower.GetProperty("reservoir_is_lower_bound").GetBoolean().Should().BeTrue();
+        lower.TryGetProperty("reservoir_is_upper_bound", out _).Should().BeFalse();
+        lower.TryGetProperty("reservoir_floor", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void BuildContext_sends_a_windows_tenant_zone_as_iana()
     {
         var context = BuildContext() with { TenantTimeZoneId = "AUS Eastern Standard Time" };

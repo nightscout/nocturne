@@ -103,7 +103,7 @@ internal sealed partial class LoopAnalysisService
                 common.Boluses.Where(b => b.Insulin > 0).Select(b => b.Mills)
                     .Concat(carbs.Where(c => c.Carbs > 0).Select(c => c.Mills))),
             TargetAt = await TargetRangesAsync(
-                delivery.HasTherapy ? common.Profiles : [], ActiveTemporaryTargets(common.Spans, to), zone, to, ct),
+                common.Profiles, ActiveTemporaryTargets(common.Spans, to), zone, to, ct),
         };
 
         return new DailyProfileLoaded(
@@ -116,7 +116,7 @@ internal sealed partial class LoopAnalysisService
     /// activation's own targets when it carries them, else the profile's stored version in force, as
     /// <see cref="ActiveSchedule"/> reads it for one instant, from versions read once per profile.
     /// </summary>
-    private async Task<Func<long, (double Low, double High)?>> TargetRangesAsync(
+    internal async Task<Func<long, (double Low, double High)?>> TargetRangesAsync(
         IReadOnlyList<ProfileSpan> profiles,
         IEnumerable<(StateSpan Span, MillsInterval Interval)> temporaryTargets,
         TimeZoneInfo zone,

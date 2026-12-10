@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from "$app/paths";
   import { labelFor } from "#lib/components/ui/enum-value.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -48,6 +49,8 @@
   }
 
   let { variant = "dialog" }: Props = $props();
+
+  const sensorChangeSettingsHref = resolve("/(authenticated)/settings/data-quality");
 
   const deviceList = new DeviceListState();
   const inlineSubmission = useSubmission();
@@ -425,6 +428,9 @@
               {/if}
               {#if device.serialNumber}
                 <span class="font-mono">SN: {device.serialNumber}</span>
+              {/if}
+              {#if device.deviceCategory === DeviceCategory.CGM}
+                <a class="underline" href={sensorChangeSettingsHref}>Sensor change detection</a>
               {/if}
             </div>
           </div>

@@ -6,7 +6,7 @@ namespace Nocturne.API.Tests.Integration.Parity.V1;
 
 /// <summary>
 /// Parity tests for /api/v1/status endpoints.
-/// Verifies that Nocturne status responses match Nightscout 15.0.3 structure.
+/// Verifies that Nocturne status responses match Nightscout 15.0.9 structure.
 /// </summary>
 [Collection(ParityShards.Two)]
 public class StatusParityTests : ParityTestBase
@@ -17,8 +17,7 @@ public class StatusParityTests : ParityTestBase
     protected override ComparisonOptions GetComparisonOptions()
     {
         // Status endpoint has some fields that will always differ
-        // Nocturne reports the parity pin (CompatibleVersion) while the container runs NightscoutContainer.PinnedImage.
-        return ComparisonOptions.Default.WithPresenceOnlyFields("version").WithIgnoredFields(
+        return ComparisonOptions.Default.WithIgnoredFields(
             "serverTime",      // Current server time
             "serverTimeEpoch", // Same as above in epoch
             "bgnow",           // Current BG calculation

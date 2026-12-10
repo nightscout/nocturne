@@ -35,6 +35,19 @@ public class ReportSpecValidatorTests
         return validation.Errors.Should().ContainSingle(string.Join("\n", validation.Errors)).Subject;
     }
 
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"none\"")]
+    [InlineData("7")]
+    public void A_chart_whose_tracks_or_layers_are_not_a_list_is_refused_at_that_path(string notAList)
+    {
+        var tracks = $$"""{ "version": 1, "panels": [ { "kind": "chart", "tracks": {{notAList}} } ] }""";
+        var layers = $$"""{ "version": 1, "panels": [ { "kind": "chart", "tracks": [ { "layers": {{notAList}} } ] } ] }""";
+
+        SingleError(tracks).Path.Should().Be("panels[0].tracks");
+        SingleError(layers).Path.Should().Be("panels[0].tracks[0].layers");
+    }
+
     /// <summary>A report of one chart panel with <paramref name="tracks"/> (JSON of the tracks' contents, comma-separated).</summary>
     internal static string Chart(string tracks, string panelExtras = "", string reportExtras = "") =>
         $$"""{ "version": 1 {{reportExtras}}, "panels": [ { "kind": "chart" {{panelExtras}}, "tracks": [ {{tracks}} ] } ] }""";
@@ -455,6 +468,12 @@ public class ReportSpecValidatorTests
         error.Path.Should().Be("panels[0].tracks[0].layers[0].bindings");
         error.Message.Should().Contain("'Level' cannot be folded onto the grid");
         validator.Validate(JsonDocument.Parse(Layers(Layer("""{ "name": "loose" }""", "line"))).RootElement).Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_dataset_that_declares_no_layer_check_refuses_no_layer()
+    {
+        ((IReportDataset)new LooseDataset()).RefusesLayerWithoutParameters(ReportMark.Line).Should().BeFalse();
     }
 
     private sealed record LooseParameters : ReportDatasetParameters

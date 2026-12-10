@@ -481,7 +481,7 @@ describe("The time in ranges bar", () => {
 
   it("names the bands without a range when the review gives no edges", async () => {
     const people = crowd({});
-    const state = review(people);
+    const state = review(people, { thresholds: undefined });
     if (state.status !== "ready") throw new Error("not ready");
     render(PeopleRoster, {
       props: { people, review: { ...state, response: { ...state.response, thresholds: undefined } } },

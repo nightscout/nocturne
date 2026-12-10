@@ -7,6 +7,8 @@
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { BasalDeliveryOrigin } from "@nocturne/charts/core";
   import { bg, bgLabel, formatLocale, time } from "#lib/utils/formatting.js";
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import type { MissingTherapySetting } from "@nocturne/charts/core";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
@@ -28,9 +30,10 @@
     activityStates?: string[];
     iob?: number;
     noInsulinActionTime?: boolean;
+    cobMissingSettings?: readonly MissingTherapySetting[];
     isStaleBasal: boolean;
     dataSource?: string;
-    glucoseData: { time: Date; sgv: number; color: string }[];
+    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
     highThreshold: number;
     lowThreshold: number;
     hasGlucoseContext: boolean;
@@ -54,6 +57,7 @@
     activityStates,
     iob,
     noInsulinActionTime = false,
+    cobMissingSettings = [],
     isStaleBasal,
     dataSource,
     glucoseData,
@@ -251,6 +255,15 @@
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         <span class="text-muted-foreground">IOB</span>
         <span class="font-medium">No insulin action time</span>
+      </div>
+    {/if}
+
+    {#if cobMissingSettings.length > 0 && snapshot?.cob == null}
+      <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
+        <span class="text-muted-foreground">COB</span>
+        <span class="font-medium">
+          {missingSettingLabels(cobMissingSettings)}
+        </span>
       </div>
     {/if}
 

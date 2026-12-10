@@ -85,7 +85,7 @@ public class DataFetchStageTests
     {
         // ISensorGlucoseRepository.GetAsync
         _mockSensorGlucoseRepo
-            .Setup(r => r.GetForAnalyticsAsync(
+            .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
@@ -250,7 +250,24 @@ public class DataFetchStageTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_ReadsPumpModeOverrideTemporaryTargetAndTheDrawnActivityCategories()
+    public async Task ExecuteAsync_ReadsTheNewestTrustedReadingWithinFortyFiveMinutesBeforeTheWindowForTheGapJudgement()
+    {
+        var before = new SensorGlucose { Id = Guid.NewGuid(), Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime - 3_600_000).UtcDateTime, Mgdl = 110 };
+        _mockSensorGlucoseRepo
+            .Setup(r => r.GetTrustedAsync(
+                DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime.AddMinutes(-45), DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime, 1, 0, true,
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync([before]);
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, IntervalMinutes = 5 },
+            CancellationToken.None);
+
+        result.SensorGlucoseBefore.Should().BeSameAs(before);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ReadsPumpModeOverrideTemporaryTargetDataExclusionAndTheDrawnActivityCategories()
     {
         var inputContext = new ChartDataContext
         {
@@ -263,7 +280,7 @@ public class DataFetchStageTests
 
         _mockStateSpanRepo.Verify(r => r.GetByCategories(
             It.Is<IEnumerable<StateSpanCategory>>(c => c.OrderBy(x => x).SequenceEqual(
-                new[] { StateSpanCategory.PumpMode, StateSpanCategory.Override, StateSpanCategory.TemporaryTarget }
+                new[] { StateSpanCategory.PumpMode, StateSpanCategory.Override, StateSpanCategory.TemporaryTarget, StateSpanCategory.DataExclusion }
                     .Concat(StateSpanCategories.DrawnActivities).OrderBy(x => x))),
             It.IsAny<DateTime?>(),
             It.IsAny<DateTime?>(),
@@ -289,7 +306,7 @@ public class DataFetchStageTests
         var bolus = new Bolus { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime + 1000).UtcDateTime };
 
         _mockSensorGlucoseRepo
-            .Setup(r => r.GetForAnalyticsAsync(
+            .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
@@ -589,7 +606,7 @@ public class DataFetchStageTests
     private static IobCobComputeStage IobStage()
     {
         var therapy = new TherapySnapshot(
-            3.0, TherapySnapshot.DefaultCarbsPerHour, null, null, 0, null, null);
+            3.0, 30.0, null, null, 0, null, null);
         var timelines = new Mock<ITherapyTimelineResolver>();
         timelines
             .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -737,6 +754,33 @@ public class DataFetchStageTests
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int?>(), It.IsAny<int>(),
                 It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ReadsTheCanonicalStream_AndSetsInvalidReadingsApart()
+    {
+        SensorGlucose At(int minutes, double mgdl, SensorGlucoseQuality? quality) => new()
+        {
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime + minutes * 60_000L).UtcDateTime,
+            Mgdl = mgdl,
+            Quality = quality,
+        };
+        _mockSensorGlucoseRepo
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
+            .ReturnsAsync([
+                At(10, 120, null),
+                At(5, 45, SensorGlucoseQuality.Invalid),
+                At(0, 110, SensorGlucoseQuality.Uncertain),
+            ]);
+
+        var result = await _stage.ExecuteAsync(Window(includeHealthSeries: false), CancellationToken.None);
+
+        result.SensorGlucoseList.Select(r => r.Mgdl).Should().Equal(120, 110);
+        result.InvalidSensorGlucoseList.Should().ContainSingle().Which.Mgdl.Should().Be(45);
     }
 
     private static ChartDataContext Window(bool includeHealthSeries) => new()

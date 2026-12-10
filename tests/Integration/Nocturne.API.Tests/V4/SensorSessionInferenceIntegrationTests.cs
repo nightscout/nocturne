@@ -2,8 +2,15 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.V4;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -109,6 +116,141 @@ public class SensorSessionInferenceIntegrationTests : ApiIntegrationTestBase
         await EditStartDateAsync(client, deviceId, device, oldSensorEnds.AddDays(-2));
 
         (await InferredStartsAsync(client, oldSensorEnds, newSensorBegins)).Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// Turning sensor change detection off hides the starts inference wrote, and turning it on shows
+    /// the same rows again: nothing is deleted.
+    /// </summary>
+    [Fact]
+    public async Task TurningDetectionOff_HidesTheInferredStartsAndTurningItOnShowsThemAgain()
+    {
+        using var client = CreateAuthenticatedClient();
+        var (oldSensorEnds, newSensorBegins, cleanup) = await RegisterACgmWithAChangeAsync(client, daysAgo: 6);
+        await using var _ = cleanup;
+        try
+        {
+            var shown = await InferredStartsAsync(client, oldSensorEnds, newSensorBegins);
+            shown.Should().ContainSingle();
+
+            await SetDetectionAsync(client, enabled: false);
+            (await InferredStartsAsync(client, oldSensorEnds, newSensorBegins)).Should().BeEmpty();
+
+            await SetDetectionAsync(client, enabled: true);
+            var again = await InferredStartsAsync(client, oldSensorEnds, newSensorBegins);
+            again.Should().ContainSingle().Which.GetProperty("id").GetGuid()
+                .Should().Be(shown[0].GetProperty("id").GetGuid());
+        }
+        finally
+        {
+            await SetDetectionAsync(client, enabled: true);
+        }
+    }
+
+    /// <summary>
+    /// A member clamped to the last 24 hours who turns detection off still hides a start older than
+    /// that, and turning it on shows it again.
+    /// </summary>
+    [Fact]
+    public async Task AClampedMembersSettingsWrite_HidesAndShowsAStartOlderThanTheirClamp()
+    {
+        using var client = CreateAuthenticatedClient();
+        var (oldSensorEnds, newSensorBegins, cleanup) = await RegisterACgmWithAChangeAsync(client, daysAgo: 3);
+        await using var _ = cleanup;
+        try
+        {
+            (await InferredStartsAsync(client, oldSensorEnds, newSensorBegins)).Should().ContainSingle();
+
+            await SetDetectionAsClampedMemberAsync(enabled: false);
+            (await InferredStartsAsync(client, oldSensorEnds, newSensorBegins)).Should().BeEmpty();
+
+            await SetDetectionAsClampedMemberAsync(enabled: true);
+            (await InferredStartsAsync(client, oldSensorEnds, newSensorBegins)).Should().ContainSingle();
+        }
+        finally
+        {
+            await SetDetectionAsync(client, enabled: true);
+        }
+    }
+
+    [Fact]
+    public async Task APublicShare_SeesNoInferredStartAfterDetectionIsTurnedOff_AndSeesItAfterItIsOn()
+    {
+        using var client = CreateAuthenticatedClient();
+        var (oldSensorEnds, newSensorBegins, cleanup) = await RegisterACgmWithAChangeAsync(client, daysAgo: 5);
+        await using var _ = cleanup;
+        try
+        {
+            await SetDetectionAsync(client, enabled: false);
+            (await InferredStartsAsShareAsync(oldSensorEnds, newSensorBegins)).Should().BeEmpty();
+
+            await SetDetectionAsync(client, enabled: true);
+            (await InferredStartsAsShareAsync(oldSensorEnds, newSensorBegins)).Should().ContainSingle();
+        }
+        finally
+        {
+            await SetDetectionAsync(client, enabled: true);
+        }
+    }
+
+    /// <summary>
+    /// Posts a day of readings either side of a G7 warm-up <paramref name="daysAgo"/> days back and
+    /// registers the G7, which infers the start of the new sensor.
+    /// </summary>
+    private static async Task<(DateTime OldSensorEnds, DateTime NewSensorBegins, DeviceCleanup Cleanup)> RegisterACgmWithAChangeAsync(
+        HttpClient client, int daysAgo)
+    {
+        var serial = Guid.NewGuid().ToString("N")[..12];
+        var now = DateTime.UtcNow;
+        var oldSensorEnds = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0, DateTimeKind.Utc).AddDays(-daysAgo);
+        var newSensorBegins = oldSensorEnds.AddMinutes(40);
+
+        var readings = new List<object>();
+        for (var t = oldSensorEnds.AddDays(-1); t <= oldSensorEnds; t = t.AddMinutes(5))
+            readings.Add(Reading(t, serial));
+        for (var t = newSensorBegins; t <= newSensorBegins.AddDays(1); t = t.AddMinutes(5))
+            readings.Add(Reading(t, serial));
+        (await client.PostAsJsonAsync("/api/v4/glucose/sensor/bulk", readings)).EnsureSuccessStatusCode();
+
+        var registered = await client.PostAsJsonAsync("/api/v4/patient-record/devices", new
+        {
+            deviceCategory = "CGM",
+            manufacturer = "Dexcom",
+            model = "G7",
+            catalogId = "dexcom-g7",
+            serialNumber = serial,
+            isCurrent = true,
+        });
+        registered.EnsureSuccessStatusCode();
+        return (oldSensorEnds, newSensorBegins, new DeviceCleanup(client, await IdOfAsync(registered)));
+    }
+
+    private Task SetDetectionAsClampedMemberAsync(bool enabled) =>
+        WithTenantScopeAsync(async services =>
+        {
+            services.GetRequiredService<ICategoryReadContext>().ClampMemberHistory();
+            return await services.GetRequiredService<IUISettingsService>().PatchSectionAsync<DataQualitySettings>(
+                UISettingsSections.DataQuality,
+                JsonSerializer.SerializeToElement(new { sensorChangeDetection = new { enabled } }));
+        });
+
+    private Task<List<DeviceEvent>> InferredStartsAsShareAsync(DateTime oldSensorEnds, DateTime newSensorBegins) =>
+        WithTenantScopeAsync(async services =>
+        {
+            var read = services.GetRequiredService<ICategoryReadContext>();
+            read.MarkShare();
+            read.SetVisibleCategories(Scope.DevicesRead);
+            read.SetFullHistory(true);
+            var events = await services.GetRequiredService<IDeviceEventRepository>().GetAsync(
+                oldSensorEnds.AddHours(-1), newSensorBegins.AddHours(1), device: null, source: DataSources.SensorSessionInference);
+            return events.ToList();
+        });
+
+    private static async Task SetDetectionAsync(HttpClient client, bool enabled)
+    {
+        var response = await client.PatchAsJsonAsync(
+            "/api/v4/ui-settings/dataQuality", new { sensorChangeDetection = new { enabled } });
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
     }
 
     private static async Task EditStartDateAsync(HttpClient client, Guid deviceId, object device, DateTime startDate)

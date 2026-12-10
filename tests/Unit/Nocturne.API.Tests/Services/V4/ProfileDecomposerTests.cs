@@ -121,6 +121,16 @@ public class ProfileDecomposerTests
     }
 
     [Fact]
+    public async Task DecomposeBatchAsync_AStoreUploadedWithoutCarbsHr_StoresNoAbsorptionRate()
+    {
+        var repos = new Repositories();
+
+        await repos.Decomposer.DecomposeBatchAsync([Upload("doc", "\"startDate\": \"2025-10-01T06:00:00.000Z\"")], WriteOrigin.Live);
+
+        repos.Written.OfType<TherapySettings>().Single().CarbsHr.Should().BeNull();
+    }
+
+    [Fact]
     public async Task DecomposeBatchAsync_AStoreUploadedWithADia_StoresIt()
     {
         var repos = new Repositories();
@@ -695,6 +705,38 @@ public class ProfileDecomposerTests
             [new TimeValue { Time = "00:00", Value = mmol }], "mmol")[0].Value;
 
         ProfileDecomposer.FromMgdl(stored, "mmol").Should().Be(mmol);
+    }
+
+    [Theory]
+    [InlineData("mmoll")]
+    [InlineData(" mmol")]
+    [InlineData("mmol/L ")]
+    [InlineData("MMOL/L")]
+    public void EveryMmolSpelling_ConvertsTargetsAndSensitivityToMgdlOnWriteAndBackOnRead(string units)
+    {
+        var sens = ProfileDecomposer.ConvertSensitivityValues([new TimeValue { Time = "00:00", Value = 2.8 }], units);
+        var targets = ProfileDecomposer.MergeTargets(At(5.0), At(7.0), units);
+
+        sens[0].Value.Should().Be(50);
+        targets.Should().ContainSingle().Which.Should().Match<TargetRangeEntry>(t => t.Low == 90 && t.High == 126);
+        ProfileDecomposer.FromMgdl(sens[0].Value, units).Should().Be(2.8);
+        ProfileDecomposer.FromMgdl(targets[0].Low, units).Should().Be(5.0);
+        ProfileDecomposer.FromMgdl(targets[0].High, units).Should().Be(7.0);
+    }
+
+    [Theory]
+    [InlineData("mg/dl")]
+    [InlineData("mgdl")]
+    [InlineData(" mg/dL ")]
+    [InlineData(null)]
+    public void MgdlProfile_IsNotConvertedOrRounded(string? units)
+    {
+        var sens = ProfileDecomposer.ConvertSensitivityValues([new TimeValue { Time = "00:00", Value = 45.5 }], units);
+        var targets = ProfileDecomposer.MergeTargets(At(90), At(120), units);
+
+        sens[0].Value.Should().Be(45.5);
+        targets.Should().ContainSingle().Which.Should().Match<TargetRangeEntry>(t => t.Low == 90 && t.High == 120);
+        ProfileDecomposer.FromMgdl(sens[0].Value, units).Should().Be(45.5);
     }
 
     private static List<TimeValue> At(params double[] values) =>

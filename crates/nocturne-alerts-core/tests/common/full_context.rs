@@ -303,6 +303,8 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
         half_present(quantity()),
         half_present(quantity()),
         any::<bool>(),
+        any::<bool>(),
+        half_present(quantity()),
         half_present(temp_basal()),
         half_present(at(60)),
         half_present(at(60)),
@@ -355,7 +357,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
         .prop_map(
             |(
                 (value, timestamp, received, rate, last_reading, trend, bucket, predictions),
-                (iob, cob, reservoir, lower_bound, temp, carb, bolus),
+                (iob, cob, reservoir, lower_bound, upper_bound, floor, temp, carb, bolus),
                 (site, sensor, cycle, enacted, pump_battery, uploader_battery, sensitivity),
                 (voltage_a, voltage_b, resistance, days),
                 (suspension, override_, dnd, pump_modes, state_spans, alerts, trackers),
@@ -378,6 +380,8 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                     ("cob_grams", cob),
                     ("reservoir_units", reservoir),
                     ("reservoir_is_lower_bound", Some(lower_bound.into())),
+                    ("reservoir_is_upper_bound", Some(upper_bound.into())),
+                    ("reservoir_floor", floor),
                     ("last_site_change_at", site),
                     ("last_sensor_start_at", sensor),
                     ("predictions", predictions),

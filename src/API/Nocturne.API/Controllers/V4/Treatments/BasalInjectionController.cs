@@ -105,7 +105,6 @@ public class BasalInjectionController(
         Guid id, UpdateBasalInjectionRequest request, BasalInjection existing) => new BasalInjection
     {
         Id = id,
-        SyncIdentifier = request.SyncIdentifier,
         Units = request.Units,
         Notes = request.Notes,
         CorrelationId = request.CorrelationId ?? existing.CorrelationId,

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Services.Caching;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
@@ -387,6 +388,7 @@ public class StateSpansController : ControllerBase
     public async Task<ActionResult<StateSpan>> UpdateStateSpan(
         string id,
         [FromBody] UpdateStateSpanRequest request,
+        [FromServices] DataExclusionCacheInvalidation? exclusions = null,
         CancellationToken cancellationToken = default)
     {
         if (request.Category == StateSpanCategory.Profile)
@@ -414,7 +416,6 @@ public class StateSpansController : ControllerBase
             EndTimestamp = request.EndMills.HasValue
                 ? request.EndMills.Value.ToUtcDateTime()
                 : existing.EndTimestamp,
-            Source = request.Source ?? existing.Source,
             Metadata = request.Metadata ?? existing.Metadata,
             OriginalId = existing.OriginalId,
         };
@@ -422,6 +423,9 @@ public class StateSpansController : ControllerBase
         var result = await _stateSpanService.UpdateStateSpanAsync(id, updated, cancellationToken);
         if (result is not null)
             await _broadcast.StateSpanUpdatedAsync(existing, result);
+        // The service clears for an exclusion it writes; a span moved out of the category it cannot see.
+        if (existing.Category == StateSpanCategory.DataExclusion && updated.Category != existing.Category && exclusions is not null)
+            await exclusions.ClearForAsync([existing]);
         return Ok(result);
     }
 
@@ -563,7 +567,6 @@ public class UpdateStateSpanRequest
     public string? State { get; set; }
     public long? StartMills { get; set; }
     public long? EndMills { get; set; }
-    public string? Source { get; set; }
     public Dictionary<string, object>? Metadata { get; set; }
 }
 

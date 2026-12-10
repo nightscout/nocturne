@@ -1,7 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { extname, join } from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { packageSourceFiles } from "./test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "./test-utils/tree-scan";
 
 const packages = fileURLToPath(new URL("../../../", import.meta.url));
@@ -55,18 +55,11 @@ export function contextKeyOffences(text: string): string[] {
   return [...new Set(offences)];
 }
 
-function sources(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return ["generated", "node_modules"].includes(entry.name) ? [] : sources(path);
-    return [".ts", ".svelte"].includes(extname(path)) && !/\.test\./.test(path) ? [path] : [];
-  });
-}
-
 function packageSources(): string[] {
-  return readdirSync(packages, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && existsSync(join(packages, entry.name, "src")))
-    .flatMap((entry) => sources(join(packages, entry.name, "src")));
+  return packageSourceFiles(packages, {
+    extensions: [".ts", ".svelte"],
+    skip: ["generated"],
+  }).filter((path) => !/\.test\./.test(path));
 }
 
 describe("context keys", () => {

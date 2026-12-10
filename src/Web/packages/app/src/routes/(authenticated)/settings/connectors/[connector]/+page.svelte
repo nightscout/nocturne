@@ -17,6 +17,7 @@
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import OuraImportCard from "#lib/components/connectors/OuraImportCard.svelte";
   import ReadOnlyNotice from "#lib/components/settings/ReadOnlyNotice.svelte";
+  import MyFitnessPalMatchingCard from "./MyFitnessPalMatchingCard.svelte";
   import RepullHistoryCard from "./RepullHistoryCard.svelte";
   import type { AvailableConnector } from "@nocturne/api-client";
 
@@ -26,6 +27,9 @@
   );
   // Oura has no sync to enable, configure or repeat: its data arrives as an uploaded export.
   const isOura = $derived(connectorName?.toLowerCase() === "oura");
+  const isMyFitnessPal = $derived(
+    connectorName?.toLowerCase() === "myfitnesspal"
+  );
   const permissionsQuery = getMyPermissions();
   const canManage = $derived(
     canChangeTenantSettings(
@@ -77,6 +81,15 @@
         </ReadOnlyNotice>
       {:else if connector.id && !isOura}
         <RepullHistoryCard connectorId={connector.id} />
+      {/if}
+
+      {#if isMyFitnessPal && canManage}
+        <MyFitnessPalMatchingCard />
+      {:else if isMyFitnessPal && permissionsQuery.current}
+        <ReadOnlyNotice data-testid="myfitnesspal-matching-read-only">
+          Only members who can manage this site's settings can change meal
+          matching.
+        </ReadOnlyNotice>
       {/if}
 
       {#if isHomeAssistant}

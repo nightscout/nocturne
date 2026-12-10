@@ -24,7 +24,6 @@ public class ServiceDefaultsLoggingTests
 
         var values = new Dictionary<string, string?>
         {
-            ["ASPNETCORE_URLS"] = "http://127.0.0.1:0",
             ["OTEL_EXPORTER_OTLP_ENDPOINT"] = otlpEndpoint,
         };
         foreach (var (key, value) in settings ?? [])

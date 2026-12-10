@@ -587,7 +587,7 @@ public static class Scope
 
     /// <summary>
     /// Expand and normalize a tenant member's effective permissions into granted scopes.
-    /// Behaves like <see cref="Normalize"/> but recognizes <see cref="MemberGrantableScopes"/>, so
+    /// Behaves like <see cref="Normalize(IEnumerable{string})"/> but recognizes <see cref="MemberGrantableScopes"/>, so
     /// the tenant-administration atoms survive instead of being dropped. Call this only for
     /// permissions that came from a tenant membership (role rows and direct permissions), never
     /// for scopes supplied by a client.
@@ -766,7 +766,7 @@ public static class Scope
     /// <summary>
     /// Validates scopes a caller is delegating against the scopes the caller itself holds. Unlike
     /// <see cref="ValidateGrant"/> this speaks the scope vocabulary rather than permission atoms:
-    /// aliases such as <see cref="HealthRead"/> are expanded through <see cref="Normalize"/> first,
+    /// aliases such as <see cref="HealthRead"/> are expanded through <see cref="Normalize(IEnumerable{string})"/> first,
     /// and a scope need not be an atom to be delegable.
     /// </summary>
     /// <param name="requested">The scopes being delegated. <c>null</c> or empty is always allowed.</param>

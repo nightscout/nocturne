@@ -1,6 +1,6 @@
 using Nocturne.API.Services.Caching;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Jobs;
-using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -13,7 +13,8 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// </summary>
 /// <remarks>
 /// The cursor's <see cref="JobCursor.At"/> is the latest snapshot write a run has reopened temp basals
-/// for. A tenant whose temp basals changed has its cached treatment and statistics reads dropped.
+/// for. A run that changed a tenant's temp basals announces them (<see cref="IRecordChangePublisher"/>)
+/// and drops the tenant's cached statistics.
 /// </remarks>
 internal sealed class TempBasalOriginCorroborationJob(ILogger<TempBasalOriginCorroborationJob> logger) : IScheduledJob
 {
@@ -63,7 +64,7 @@ internal sealed class TempBasalOriginCorroborationJob(ILogger<TempBasalOriginCor
 
         if (written > 0)
         {
-            await run.Services.GetRequiredService<ILegacyReadCacheInvalidation>().WrittenAsync([typeof(TempBasal)]);
+            await run.Services.GetRequiredService<IRecordChangePublisher>().PublishWrittenAsync([typeof(TempBasal)]);
             await run.Services.GetRequiredService<ITenantCache>().RemoveFamilyAsync(TenantCacheFamily.Statistics, ct);
             logger.LogInformation(
                 "Temp basal origin corroboration judged {Written} temp basal(s) of tenant {TenantId}", written, tenantId);

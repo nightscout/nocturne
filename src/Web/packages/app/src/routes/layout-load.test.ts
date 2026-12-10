@@ -27,8 +27,8 @@ vi.mock("#lib/api/user-preferences.remote.js", () => ({ updateDisplayPreferences
 
 // The real loaders read catalogs that only a wuchale build compiles.
 vi.mock("wuchale/load-utils", () => ({ loadLocale: vi.fn() }));
-vi.mock("../../../../locales/main.loader.svelte.js", () => ({}));
-vi.mock("../../../../locales/js.loader.js", () => ({}));
+vi.mock("@nocturne/translations/main.loader.svelte.js", () => ({}));
+vi.mock("@nocturne/translations/js.loader.js", () => ({}));
 
 const { load } = await import("./+layout");
 

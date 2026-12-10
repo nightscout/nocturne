@@ -79,7 +79,7 @@ public class DataOverviewServiceTests : IDisposable
 
         _therapySettings.Setup(p => p.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync("UTC");
         var mockStatisticsService = new Mock<IStatisticsService>();
-        mockStatisticsService.SetupGet(s => s.HourlyBandThresholds).Returns(ServedThresholds);
+        mockStatisticsService.Setup(s => s.HourlyBandThresholds(It.IsAny<DiabetesPopulation>())).Returns(ServedThresholds);
 
         var store = TestTenantCache.Distributed(new MemoryCache(new MemoryCacheOptions()));
         _distributed

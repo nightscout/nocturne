@@ -117,7 +117,6 @@ function preserved(data: EntryRecord["data"]) {
   return {
     device: data.device || undefined,
     dataSource: data.dataSource || undefined,
-    syncIdentifier: data.syncIdentifier || undefined,
   };
 }
 

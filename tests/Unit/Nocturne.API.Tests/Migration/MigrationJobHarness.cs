@@ -47,6 +47,14 @@ internal static class MigrationJobHarness
             Task.FromResult(respond(request.RequestUri!.AbsolutePath));
     }
 
+    /// <summary>Answers each request from <paramref name="respond"/>, given the whole URI with its query.</summary>
+    internal sealed class RoutedNightscoutWithQuery(Func<Uri, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request.RequestUri!));
+    }
+
     internal static HttpResponseMessage Json(System.Net.HttpStatusCode status, string body = "[]") =>
         new(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
 

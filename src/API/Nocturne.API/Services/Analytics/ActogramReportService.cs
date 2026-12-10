@@ -1,7 +1,7 @@
 using System.Globalization;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Constants;
+using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Health;
@@ -16,20 +16,10 @@ namespace Nocturne.API.Services.Analytics;
 /// <remarks>
 /// Issues the required queries (glucose, sleep state spans, step counts,
 /// heart rates) sequentially (<see cref="Nocturne.Infrastructure.Data.Services.INocturneDbContextFactory"/>).
-/// Threshold resolution
-/// mirrors <c>ProfileLoadStage</c>: the clinical low/high band is fixed, and the
-/// active profile's personal target is carried separately in
-/// <see cref="ChartThresholdsDto.TargetLow"/>/<see cref="ChartThresholdsDto.TargetHigh"/>
-/// at the requested end time.
+/// Thresholds are <see cref="ChartThresholdsBuilder"/>'s, at the requested end time.
 /// </remarks>
 public sealed class ActogramReportService : IActogramReportService
 {
-    // Match ProfileLoadStage so the actogram and dashboard agree on band edges.
-    private const double DefaultVeryLow = GlucoseConstants.VeryLowMgdl;
-    private const double DefaultVeryHigh = GlucoseConstants.VeryHighMgdl;
-    private const double DefaultLow = GlucoseConstants.TargetBottomMgdl;
-    private const double DefaultHigh = GlucoseConstants.TargetTopMgdl;
-
     // Sleep spans are sparse (≤ a few per day). Cap is generous but bounded.
     private const int SleepSpanLimit = 10000;
 
@@ -39,7 +29,6 @@ public sealed class ActogramReportService : IActogramReportService
     private readonly ISleepService _sleepService;
     private readonly IStepCountService _stepCountService;
     private readonly IHeartRateService _heartRateService;
-    private readonly ITherapySettingsResolver _therapySettingsResolver;
     private readonly ITargetRangeResolver _targetRangeResolver;
     private readonly TenantClockResolver _tenantClock;
     private readonly ILogger<ActogramReportService> _logger;
@@ -49,7 +38,6 @@ public sealed class ActogramReportService : IActogramReportService
         ISleepService sleepService,
         IStepCountService stepCountService,
         IHeartRateService heartRateService,
-        ITherapySettingsResolver therapySettingsResolver,
         ITargetRangeResolver targetRangeResolver,
         TenantClockResolver tenantClock,
         ILogger<ActogramReportService> logger
@@ -59,7 +47,6 @@ public sealed class ActogramReportService : IActogramReportService
         _sleepService = sleepService;
         _stepCountService = stepCountService;
         _heartRateService = heartRateService;
-        _therapySettingsResolver = therapySettingsResolver;
         _targetRangeResolver = targetRangeResolver;
         _tenantClock = tenantClock;
         _logger = logger;
@@ -110,7 +97,7 @@ public sealed class ActogramReportService : IActogramReportService
             cancellationToken
         );
 
-        var thresholdsRaw = await BuildThresholdsAsync(endTime, cancellationToken);
+        var thresholdsRaw = await ChartThresholdsBuilder.BuildAsync(_targetRangeResolver, endTime, cancellationToken);
 
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
         var zone = clock.Zone ?? TimeZoneInfo.Utc;
@@ -267,29 +254,4 @@ public sealed class ActogramReportService : IActogramReportService
             .SelectMany(_ => Enumerable.Range(1, 3), (dayOffset, step) => (dayOffset, hour: step * HourMarkSpacing))
             .Select(mark => LocalSlotBinning.LocalInstantMills(day.AddDays(mark.dayOffset), mark.hour, zone))
             .ToList();
-
-    private async Task<ChartThresholdsDto> BuildThresholdsAsync(long atMills, CancellationToken ct)
-    {
-        if (!await _therapySettingsResolver.HasDataAsync(ct))
-        {
-            return new ChartThresholdsDto
-            {
-                VeryLow = DefaultVeryLow,
-                Low = DefaultLow,
-                High = DefaultHigh,
-                VeryHigh = DefaultVeryHigh,
-            };
-        }
-
-        var target = await _targetRangeResolver.FindBGTargetRangeAsync(atMills, ct: ct);
-        return new ChartThresholdsDto
-        {
-            VeryLow = DefaultVeryLow,
-            Low = DefaultLow,
-            High = DefaultHigh,
-            VeryHigh = DefaultVeryHigh,
-            TargetLow = target?.Low,
-            TargetHigh = target?.High,
-        };
-    }
 }

@@ -14,7 +14,7 @@ public class InsulinActionTimesTests
 
     private static TherapySegment Segment(long startHours, long endHours, double? dia) =>
         new(From + startHours * Hour, From + endHours * Hour,
-            new TherapySnapshot(dia, TherapySnapshot.DefaultCarbsPerHour, null, null, 0, null, null));
+            new TherapySnapshot(dia, 30.0, null, null, 0, null, null));
 
     private static readonly TherapyTimeline ThreeHours = new([Segment(-48, 100, 3.0)]);
 

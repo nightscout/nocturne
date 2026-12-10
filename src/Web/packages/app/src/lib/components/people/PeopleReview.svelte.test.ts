@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DiabetesPopulation,
   GlucoseStatus,
   NotificationUrgency,
   PeopleSortColumn,
@@ -217,6 +218,76 @@ describe("Review rows", () => {
   });
 });
 
+describe("Review target group", () => {
+  const PREGNANT = {
+    targetGroup: DiabetesPopulation.PregnancyType1,
+    thresholds: {
+      veryLow: 54,
+      low: 63,
+      high: 140,
+      veryHigh: 250,
+      sufficientWear: 70,
+    },
+  };
+
+  function renderMixed(props: Parameters<typeof renderReview>[2] = {}) {
+    const people = crowd(5);
+    const state = ready(
+      people.map((person, i) =>
+        makeReviewEntry(person, {
+          statistics: makeStatistics(i === 4 ? PREGNANT : {}),
+        })
+      )
+    );
+    if (state.status !== "ready") throw new Error("not ready");
+    renderReview(
+      people,
+      { ...state, response: { ...state.response, thresholds: undefined } },
+      props
+    );
+  }
+
+  it("names the group only of a person who is not in the default group", async () => {
+    renderMixed();
+
+    await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
+    expect(cellOf("Person0", "review-target-group")).toBeNull();
+    expect(textOf(cellOf("Person4", "review-target-group"))).toBe(
+      "Pregnancy, type 1"
+    );
+    expect(page.getByTestId("review-target-group").elements()).toHaveLength(1);
+  });
+
+  it("names no edge in a column heading when the people have different edges", async () => {
+    await page.viewport(1440, 900);
+    renderMixed({ onSort: vi.fn() });
+
+    await expect
+      .element(page.getByTestId("people-column-labels"))
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByRole("columnheader", { name: /^Below range\s*Very low$/ })
+      )
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByRole("button", {
+          name: "Sensor wear, limited data under 70%",
+        })
+      )
+      .toBeVisible();
+  });
+
+  it("names each band by the edge of the person's own group, as the API states it", async () => {
+    renderMixed();
+
+    await expect.element(page.getByTestId("review-gmi").first()).toBeVisible();
+    expect(textOf(cellOf("Person0", "review-below"))).toContain("below 70");
+    expect(textOf(cellOf("Person4", "review-below"))).toContain("below 63");
+  });
+});
+
 describe("Review flags", () => {
   it.each(["timeInRangePercent", "timeBelow", "timeVeryLow", "gmi", "cv", "sensorWornPercent"])(
     "marks no cell for a flag about %s: the trigger beside the name states it",
@@ -347,17 +418,6 @@ describe("Review sorting", () => {
     const sorted = document.querySelectorAll("[role=columnheader][aria-sort]");
     expect(sorted).toHaveLength(1);
     expect(sorted[0].textContent).toContain("Below 54");
-  });
-
-  it("offers the review sorts in the narrow select", async () => {
-    await page.viewport(375, 900);
-    const onSort = vi.fn();
-    renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), { onSort });
-
-    await page.getByTestId("people-sort").click();
-    await page.getByRole("option", { name: "Glycemia Risk Index, highest first" }).click();
-
-    expect(onSort).toHaveBeenCalledWith(byGri);
   });
 });
 

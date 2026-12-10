@@ -7,7 +7,6 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 
 namespace Nocturne.API.Tests.Services.V4;
 
@@ -292,7 +291,7 @@ public class RefoldCutShortPumpModeSpansJobTests
     }
 
     private async Task<JobOutcome> RunAsync(
-        JobCursor? cursor, int inputsPerRun = RefoldCutShortPumpModeSpansJob.InputsPerRun, int attempts = 0)
+        JobCursor? cursor, int inputsPerRun = PumpModeSpanRefold.InputsPerRun, int attempts = 0)
     {
         await using var provider = new ServiceCollection()
             .AddSingleton(_store.Object)

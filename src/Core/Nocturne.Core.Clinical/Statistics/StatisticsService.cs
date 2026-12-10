@@ -218,6 +218,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     }
 
     /// <summary>
+    /// The fewest goals an overall grade is given on. A population whose consensus sets fewer (pregnancy with type 2 or
+    /// gestational diabetes) gets no grade: meeting one goal is not a picture of the whole.
+    /// </summary>
+    public const int MinimumGradedGoals = 3;
+
+    /// <summary>
     /// Assess glucose data against clinical targets for a specific diabetes population
     /// Based on International Consensus on Time in Range (2019) and subsequent updates
     /// </summary>
@@ -226,12 +232,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// zero: every maximum target is met at zero, so a window with no readings would otherwise
     /// report its below-range, above-range and variability targets as met. The time-in-range
     /// targets need a reading (<see cref="BasicGlucoseStats.Count"/>), the CV target a
-    /// <see cref="GlucoseAnalytics.GlycemicVariability"/>, and the overall grade all six. The CV is
-    /// judged as a whole percent, the way the summary reports print it.
+    /// <see cref="GlucoseAnalytics.GlycemicVariability"/>, and the overall grade every goal the population sets, and
+    /// at least <see cref="MinimumGradedGoals"/> of them. The CV is judged as a whole percent, the way the summary
+    /// reports print it.
     /// </remarks>
     public ClinicalTargetAssessment AssessAgainstTargets(
         GlucoseAnalytics analytics,
-        DiabetesPopulation population = DiabetesPopulation.Type1Adult
+        DiabetesPopulation population = TargetGroups.Default
     )
     {
         var targets = ClinicalTargets.ForPopulation(population);
@@ -245,7 +252,6 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         {
             Population = population,
             Targets = targets,
-            TotalTargets = 6,
         };
 
         assessment.TIRAssessment = AssessMinimumTarget(
@@ -294,31 +300,30 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             assessment.CVAssessment,
         };
 
+        assessment.TotalTargets = assessments.Count(a => a.TargetValue is not null);
         assessment.TargetsMet = assessments.Count(a => a.Status == TargetStatus.Met);
         assessment.TargetsAssessed = assessments.Count(a => a.Status != TargetStatus.NotAssessed);
 
-        assessment.OverallAssessment =
-            assessment.TargetsAssessed < assessment.TotalTargets
-                ? ClinicalAssessmentLevel.InsufficientData
-                : assessment.TargetsMet switch
-                {
-                    6 => ClinicalAssessmentLevel.Excellent,
-                    >= 4 => ClinicalAssessmentLevel.Good,
-                    >= 2 => ClinicalAssessmentLevel.NeedsAttention,
-                    _ => ClinicalAssessmentLevel.NeedsSignificantImprovement,
-                };
+        assessment.OverallAssessment = GradeOf(assessment.TargetsMet, assessment.TotalTargets, assessment.TargetsAssessed);
 
         GenerateActionableInsights(
             assessment,
             tir ?? new TimeInRangePercentages(),
-            cv ?? 0,
-            targets
+            cv ?? 0
         );
 
         return assessment;
     }
 
-    private static TargetAssessment NotAssessedTarget(string name, double target, bool isMaximum) =>
+    internal static ClinicalAssessmentLevel GradeOf(int met, int total, int assessed) =>
+        assessed < total || total < MinimumGradedGoals
+            ? ClinicalAssessmentLevel.InsufficientData
+            : met == total ? ClinicalAssessmentLevel.Excellent
+            : met * 3 >= total * 2 ? ClinicalAssessmentLevel.Good
+            : met * 3 >= total ? ClinicalAssessmentLevel.NeedsAttention
+            : ClinicalAssessmentLevel.NeedsSignificantImprovement;
+
+    private static TargetAssessment NotAssessedTarget(string name, double? target, bool isMaximum) =>
         new()
         {
             MetricName = name,
@@ -327,10 +332,10 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             Status = TargetStatus.NotAssessed,
         };
 
-    private TargetAssessment AssessMinimumTarget(string name, double? measured, double target)
+    private TargetAssessment AssessMinimumTarget(string name, double? measured, double? goal)
     {
-        if (measured is not { } current)
-            return NotAssessedTarget(name, target, isMaximum: false);
+        if (measured is not { } current || goal is not { } target)
+            return NotAssessedTarget(name, goal, isMaximum: false);
 
         var status =
             current >= target ? TargetStatus.Met
@@ -350,10 +355,10 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         };
     }
 
-    private TargetAssessment AssessMaximumTarget(string name, double? measured, double target)
+    private TargetAssessment AssessMaximumTarget(string name, double? measured, double? goal)
     {
-        if (measured is not { } current)
-            return NotAssessedTarget(name, target, isMaximum: true);
+        if (measured is not { } current || goal is not { } target)
+            return NotAssessedTarget(name, goal, isMaximum: true);
 
         var status =
             current <= target ? TargetStatus.Met
@@ -378,19 +383,18 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     private void GenerateActionableInsights(
         ClinicalTargetAssessment assessment,
         TimeInRangePercentages tir,
-        double cv,
-        ClinicalTargets targets
+        double cv
     )
     {
         // Strengths
-        if (assessment.TIRAssessment.Status == TargetStatus.Met)
+        if (assessment.TIRAssessment is { Status: TargetStatus.Met, TargetValue: { } tirGoal })
             assessment.Strengths.Add(new LocalizedInsight
             {
                 Key = InsightKey.TimeInRangeExcellent,
                 Context = new Dictionary<string, double>
                 {
                     { "actual", ScaledRounding.Round(tir.Target, 1) },
-                    { "target", targets.TargetTIR },
+                    { "target", tirGoal },
                 }
             });
 
@@ -409,7 +413,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             });
 
         // Priority areas for improvement
-        if (assessment.VeryLowAssessment.Status == TargetStatus.NotMet)
+        if (assessment.VeryLowAssessment is { Status: TargetStatus.NotMet, TargetValue: { } veryLowGoal })
         {
             assessment.PriorityAreas.Add(new LocalizedInsight
             {
@@ -422,12 +426,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 Context = new Dictionary<string, double>
                 {
                     { "actual", ScaledRounding.Round(tir.VeryLow, 1) },
-                    { "target", targets.MaxTBRVeryLow },
+                    { "target", veryLowGoal },
                 }
             });
         }
 
-        if (assessment.TBRAssessment.Status == TargetStatus.NotMet)
+        if (assessment.TBRAssessment is { Status: TargetStatus.NotMet, TargetValue: { } belowGoal })
         {
             assessment.PriorityAreas.Add(new LocalizedInsight
             {
@@ -440,12 +444,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 Context = new Dictionary<string, double>
                 {
                     { "actual", ScaledRounding.Round(tir.VeryLow + tir.Low, 1) },
-                    { "target", targets.MaxTBR },
+                    { "target", belowGoal },
                 }
             });
         }
 
-        if (assessment.TIRAssessment.Status == TargetStatus.NotMet)
+        if (assessment.TIRAssessment is { Status: TargetStatus.NotMet, TargetValue: { } tirMissGoal })
         {
             assessment.PriorityAreas.Add(new LocalizedInsight
             {
@@ -458,12 +462,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 Context = new Dictionary<string, double>
                 {
                     { "actual", ScaledRounding.Round(tir.Target, 1) },
-                    { "target", targets.TargetTIR },
+                    { "target", tirMissGoal },
                 }
             });
         }
 
-        if (assessment.VeryHighAssessment.Status == TargetStatus.NotMet)
+        if (assessment.VeryHighAssessment is { Status: TargetStatus.NotMet, TargetValue: { } veryHighGoal })
         {
             assessment.PriorityAreas.Add(new LocalizedInsight
             {
@@ -476,12 +480,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 Context = new Dictionary<string, double>
                 {
                     { "actual", ScaledRounding.Round(tir.VeryHigh, 1) },
-                    { "target", targets.MaxTARVeryHigh },
+                    { "target", veryHighGoal },
                 }
             });
         }
 
-        if (assessment.CVAssessment.Status == TargetStatus.NotMet)
+        if (assessment.CVAssessment is { Status: TargetStatus.NotMet, TargetValue: { } cvGoal })
         {
             assessment.PriorityAreas.Add(new LocalizedInsight
             {
@@ -494,13 +498,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 Context = new Dictionary<string, double>
                 {
                     { "actual", ScaledRounding.Round(cv, 1) },
-                    { "target", targets.TargetCV },
+                    { "target", cvGoal },
                 }
             });
         }
 
-        // If everything is good
-        if (assessment.TargetsMet == assessment.TotalTargets)
+        if (assessment.OverallAssessment == ClinicalAssessmentLevel.Excellent)
         {
             assessment.ActionableInsights.Add(new LocalizedInsight
             {
@@ -631,25 +634,21 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     public const int ClinicalMinimumDays = 14;
 
     /// <summary>
-    /// The analysis config a caller who passed none gets: the target range
-    /// <paramref name="population"/> is graded against, so that its time in range is measured over
-    /// the same range its target is a percentage of. The hypoglycaemia and hyperglycaemia
-    /// boundaries outside that range, and the 70-140 tight range, are population-independent.
+    /// The band edges <paramref name="population"/> is judged on: the target range it is graded against, so that its
+    /// time in range is measured over the same range its target is a percentage of. The very low and very high
+    /// limits, and the 70-140 tight range, are population-independent. A fresh instance on every call.
     /// </summary>
     /// <seealso cref="ClinicalTargets.ForPopulation"/>
-    private static ExtendedAnalysisConfig ConfigForPopulation(DiabetesPopulation population)
+    private static GlycemicThresholds ThresholdsOf(DiabetesPopulation population)
     {
         var targets = ClinicalTargets.ForPopulation(population);
 
-        return new ExtendedAnalysisConfig
+        return new GlycemicThresholds
         {
-            Thresholds = new GlycemicThresholds
-            {
-                Low = targets.TargetLow,
-                TargetBottom = targets.TargetLow,
-                TargetTop = targets.TargetHigh,
-                High = targets.TargetHigh,
-            },
+            Low = targets.TargetLow,
+            TargetBottom = targets.TargetLow,
+            TargetTop = targets.TargetHigh,
+            High = targets.TargetHigh,
         };
     }
 
@@ -663,9 +662,29 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         int windowDays,
         DateTime? startDate,
         DateTime? endDate,
-        DiabetesPopulation population = DiabetesPopulation.Type1Adult,
-        ExtendedAnalysisConfig? config = null,
+        DiabetesPopulation population = TargetGroups.Default,
         TimeZoneInfo? timeZone = null
+    ) => AnalyzeExtended(entries, boluses, carbIntakes, windowDays, startDate, endDate, population, timeZone, figuresOnly: false);
+
+    public ExtendedGlucoseAnalytics AnalyzeGlucoseFigures(
+        IEnumerable<SensorGlucose> entries,
+        int windowDays,
+        DateTime? startDate,
+        DateTime? endDate,
+        DiabetesPopulation population,
+        TimeZoneInfo? timeZone
+    ) => AnalyzeExtended(entries, [], [], windowDays, startDate, endDate, population, timeZone, figuresOnly: true);
+
+    private ExtendedGlucoseAnalytics AnalyzeExtended(
+        IEnumerable<SensorGlucose> entries,
+        IEnumerable<Bolus> boluses,
+        IEnumerable<CarbIntake> carbIntakes,
+        int windowDays,
+        DateTime? startDate,
+        DateTime? endDate,
+        DiabetesPopulation population,
+        TimeZoneInfo? timeZone,
+        bool figuresOnly
     )
     {
         var entriesList = entries.ToList();
@@ -673,15 +692,17 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var carbIntakesList = carbIntakes.ToList();
 
         // Get base analytics
-        var baseAnalytics = AnalyzeGlucoseData(
+        var baseAnalytics = AnalyzeGlucose(
             entriesList,
             bolusesList,
             carbIntakesList,
             windowDays,
-            config ?? ConfigForPopulation(population),
+            population,
             startDate,
             endDate,
-            timeZone: timeZone
+            deviceEvents: null,
+            timeZone,
+            figuresOnly
         );
 
         // Calculate GMI
@@ -690,13 +711,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         // Calculate GRI
         var gri = CalculateGRI(baseAnalytics.TimeInRange);
 
-        // Assess against clinical targets
-        var clinicalAssessment = AssessAgainstTargets(baseAnalytics, population);
+        var clinicalAssessment = figuresOnly ? new ClinicalTargetAssessment() : AssessAgainstTargets(baseAnalytics, population);
+        var dataSufficiency = figuresOnly ? new DataSufficiencyAssessment() : AssessDataSufficiency(entriesList, windowDays, timeZone: timeZone);
 
-        // Assess data sufficiency
-        var dataSufficiency = AssessDataSufficiency(entriesList, windowDays, timeZone: timeZone);
-
-        // Calculate treatment summary if data available
         TreatmentSummary? treatmentSummary = null;
         if (bolusesList.Any() || carbIntakesList.Any())
         {
@@ -847,12 +864,10 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var valuesList = values.Where(IsPlausibleReading).ToList();
         var entriesList = entries.Where(IsPlausibleReading).ToList();
 
-        if (valuesList.Count < 2)
+        if (CalculateSpread(valuesList) is not { } spread)
             return null;
 
         var mean = valuesList.Average();
-        var standardDeviation = GlucoseStatistics.StandardDeviation(valuesList, mean);
-        var coefficientOfVariation = (standardDeviation / mean) * 100;
 
         var mage = CalculateMAGE(valuesList);
         var conga = CalculateCONGA(valuesList, 2);
@@ -869,8 +884,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         return new GlycemicVariability
         {
-            CoefficientOfVariation = ScaledRounding.Round(coefficientOfVariation, 1),
-            StandardDeviation = ScaledRounding.Round(standardDeviation, 1),
+            CoefficientOfVariation = spread.CoefficientOfVariation,
+            StandardDeviation = spread.StandardDeviation,
             MeanAmplitudeGlycemicExcursions = ScaledRounding.Round(mage, 1),
             ContinuousOverlappingNetGlycemicAction = ScaledRounding.Round(conga, 1),
             AverageDailyRiskRange = adrr is { } risk ? ScaledRounding.Round(risk, 1) : null,
@@ -884,6 +899,26 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             Gmi = CalculateGMI(mean),
             MeanTotalDailyChange = Math.Round(meanTotalDailyChange),
             TimeInFluctuation = ScaledRounding.Round(timeInFluctuation, 1),
+        };
+    }
+
+    /// <summary>
+    /// The coefficient of variation and standard deviation of the plausible readings among <paramref name="values"/>,
+    /// each to one place, and none of the other metrics of <see cref="CalculateGlycemicVariability"/>, whose floor of two
+    /// readings they share. Null below it.
+    /// </summary>
+    private static GlycemicVariability? CalculateSpread(IEnumerable<double> values)
+    {
+        var plausible = values.Where(IsPlausibleReading).ToList();
+        if (plausible.Count < 2)
+            return null;
+
+        var mean = plausible.Average();
+        var standardDeviation = GlucoseStatistics.StandardDeviation(plausible, mean);
+        return new GlycemicVariability
+        {
+            CoefficientOfVariation = ScaledRounding.Round(standardDeviation / mean * 100, 1),
+            StandardDeviation = ScaledRounding.Round(standardDeviation, 1),
         };
     }
 
@@ -1233,8 +1268,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         );
 
     /// <summary>
-    /// The per-hour consensus bands: the default <see cref="GlycemicThresholds"/>, never a tenant's,
-    /// with each edge on the side <see cref="CalculateTimeInRange"/> puts it (the target and
+    /// The per-hour consensus bands: the edges of a population (<see cref="ThresholdsOf"/>), never a tenant's own
+    /// range, with each edge on the side <see cref="CalculateTimeInRange"/> puts it (the target and
     /// tight-target bands closed), and the target band split at the tight-target top so the six
     /// partition the hour.
     /// </summary>
@@ -1248,16 +1283,10 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         VeryHigh,
     }
 
-    private static readonly GlycemicThresholds Consensus = new();
+    private static readonly GlycemicThresholds Consensus = ThresholdsOf(TargetGroups.Default);
 
     /// <inheritdoc/>
-    public GlycemicThresholds HourlyBandThresholds => CopyOfConsensus();
-
-    /// <summary>
-    /// A fresh copy of <see cref="Consensus"/>. The model is mutable and the instance is shared by
-    /// every tenant, so it never leaves the service itself.
-    /// </summary>
-    private static GlycemicThresholds CopyOfConsensus() => CopyOf(Consensus);
+    public GlycemicThresholds HourlyBandThresholds(DiabetesPopulation population) => ThresholdsOf(population);
 
     private static GlycemicThresholds CopyOf(GlycemicThresholds source) =>
         new()
@@ -1689,11 +1718,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// <inheritdoc/>
     public IEnumerable<AveragedStats> CalculateAveragedStats(
         IEnumerable<SensorGlucose> entries,
-        TimeZoneInfo? tenantTimeZone
+        TimeZoneInfo? tenantTimeZone,
+        DiabetesPopulation population = TargetGroups.Default
     )
     {
         var byHour = GroupByLocalHour(entries, tenantTimeZone);
-        return Enumerable.Range(0, 24).Select(hour => HourStats<AveragedStats>(hour, byHour[hour], out _)).ToList();
+        var bands = HourlyBandScale(ThresholdsOf(population));
+        return Enumerable.Range(0, 24).Select(hour => HourStats<AveragedStats>(hour, byHour[hour], bands, out _)).ToList();
     }
 
     /// <inheritdoc/>
@@ -1708,7 +1739,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         for (var hour = 0; hour < 24; hour++)
         {
-            var pattern = HourStats<HourlyPattern>(hour, byHour[hour], out var bands);
+            var pattern = HourStats<HourlyPattern>(hour, byHour[hour], HourlyBands, out var bands);
             var total = bands.Sum();
             var below = bands[(int)HourlyBand.VeryLow] + bands[(int)HourlyBand.Low];
             var above = bands[(int)HourlyBand.High] + bands[(int)HourlyBand.VeryHigh];
@@ -1773,7 +1804,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             MinimumReadingsToRank = HourlyPatternsMinimumReadings,
             MinimumSpreadToRank = HourlyPatternsMinimumSpread,
             MinimumLowDaysToList = HourlyPatternsMinimumLowDays,
-            Thresholds = CopyOfConsensus(),
+            Thresholds = ThresholdsOf(TargetGroups.Default),
             ClockBasis = tenantTimeZone is null ? HourlyClockBasis.ReadingOffsets : HourlyClockBasis.TenantTimeZone,
             TimeZone = tenantTimeZone?.Id,
         };
@@ -1920,16 +1951,16 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         return byHour;
     }
 
-    private T HourStats<T>(int hour, HourBucket bucket, out double[] bandMinutes)
+    private T HourStats<T>(int hour, HourBucket bucket, GlucoseZoneScale scale, out double[] bandMinutes)
         where T : AveragedStats, new()
     {
         var readings = bucket.Readings;
         var values = readings.Select(r => r.Mgdl).ToList();
         var basicStats = CalculateBasicStats(values);
 
-        var minutesByBand = new double[HourlyBands.ZoneCount];
+        var minutesByBand = new double[scale.ZoneCount];
         foreach (var covered in bucket.Covered)
-            minutesByBand[HourlyBands.Classify(covered.Mgdl)] += covered.Minutes;
+            minutesByBand[scale.Classify(covered.Mgdl)] += covered.Minutes;
         bandMinutes = minutesByBand;
         var coveredMinutes = minutesByBand.Sum();
 
@@ -2010,12 +2041,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// <param name="carbIntakes">Collection of carb intakes</param>
     /// <param name="foodsByCarbIntake">Optional lookup of treatment foods grouped by carb intake ID</param>
     /// <param name="dayCount">Calendar days the collections cover, for the per-day averages</param>
+    /// <param name="deliveredTempBasals">The extended boluses given as temp basals, which pair with a meal as <see cref="InsulinDeliveryStatistics.IcRatio"/> does.</param>
     /// <returns>Treatment summary with totals and counts</returns>
     public TreatmentSummary CalculateTreatmentSummary(
         IEnumerable<Bolus> boluses,
         IEnumerable<CarbIntake> carbIntakes,
         IReadOnlyDictionary<Guid, List<TreatmentFood>>? foodsByCarbIntake = null,
-        int dayCount = 1
+        int dayCount = 1,
+        DeliveredTempBasals? deliveredTempBasals = null
     )
     {
         var bolusList = boluses.ToList();
@@ -2064,7 +2097,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         summary.DailyBoluses = (double)summary.BolusCount / days;
         summary.DailyCarbs = summary.Totals.Food.Carbs / days;
 
-        summary.CarbToInsulinRatio = PairMealBoluses(bolusList, carbIntakeList).Ratio;
+        summary.CarbToInsulinRatio = PairMealBoluses(bolusList, ExtendedBolusDoses(deliveredTempBasals), carbIntakeList).Ratio;
 
         return summary;
     }
@@ -2124,8 +2157,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
     /// <summary>
     /// Internal building block: calculates bolus-only stats.
-    /// Called by the public overload which adds basal data on top. <c>extendedBolusInsulin</c> is
-    /// bolus insulin an extended bolus gave as a temp basal: manual bolus insulin, but no bolus event.
+    /// Called by the public overload which adds basal data on top. <paramref name="extendedBolusInsulin"/>
+    /// is the bolus insulin extended boluses gave as temp basals: manual bolus insulin, but no bolus
+    /// event. <paramref name="extendedDoses"/> are those that pair a meal.
     /// </summary>
     private InsulinDeliveryStatistics CalculateBolusDeliveryStatistics(
         IEnumerable<Bolus> boluses,
@@ -2133,7 +2167,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IEnumerable<CarbIntake> carbIntakes,
         DateTime startDate,
         DateTime endDate,
-        double extendedBolusInsulin = 0
+        double extendedBolusInsulin,
+        IReadOnlyList<InsulinDose> extendedDoses
     )
     {
         var manualList = CountedBoluses(boluses).ToList();
@@ -2142,7 +2177,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var dayCount = WindowDays(startDate, endDate);
 
-        var pairing = PairMealBoluses([.. manualList, .. automaticList], carbList);
+        var pairing = PairMealBoluses([.. manualList, .. automaticList], extendedDoses, carbList);
 
         double manualBolus = 0;
         int correctionBoluses = 0;
@@ -2211,9 +2246,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// bolus with, over the units of every bolus paired with those meals, to one decimal, or null with
     /// none. An automatic bolus never pairs a meal on its own: the loop gives one before most carb
     /// entries, hypo treatments included. Grams of the other meals are
-    /// <see cref="MealBolusPairing.UnpairedCarbs"/>.
+    /// <see cref="MealBolusPairing.UnpairedCarbs"/>. <paramref name="extendedDoses"/> are the bolus
+    /// insulin of extended boluses given as temp basals, each at the start of its record: manual
+    /// doses that pair a meal and give it units, though they are not in <see cref="MealBolusPairing.Paired"/>.
     /// </summary>
-    private static MealBolusPairing PairMealBoluses(IReadOnlyList<Bolus> boluses, IReadOnlyList<CarbIntake> carbIntakes)
+    private static MealBolusPairing PairMealBoluses(
+        IReadOnlyList<Bolus> boluses, IReadOnlyList<InsulinDose> extendedDoses, IReadOnlyList<CarbIntake> carbIntakes)
     {
         var pairing = new MealPairing(carbIntakes.Select(c => new CarbEvent(c.Mills, c.Carbs, c.CorrelationId)));
         var mealOf = new int?[boluses.Count];
@@ -2226,6 +2264,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 bolusedMeal[meal] = true;
         }
 
+        var extendedMeal = new int?[extendedDoses.Count];
+        for (var i = 0; i < extendedDoses.Count; i++)
+        {
+            extendedMeal[i] = pairing.MealOf(extendedDoses[i]);
+            if (extendedMeal[i] is { } meal)
+                bolusedMeal[meal] = true;
+        }
+
         var mealInsulin = new double[pairing.Meals.Count];
         var paired = new bool[boluses.Count];
         for (var i = 0; i < boluses.Count; i++)
@@ -2234,6 +2280,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 continue;
             mealInsulin[meal] += boluses[i].Insulin;
             paired[i] = true;
+        }
+
+        for (var i = 0; i < extendedDoses.Count; i++)
+        {
+            if (extendedMeal[i] is { } meal)
+                mealInsulin[meal] += extendedDoses[i].Units;
         }
 
         double pairedGrams = 0, unpairedGrams = 0;
@@ -2254,6 +2306,23 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// <param name="Ratio">Grams of paired carbs per unit of meal insulin, rounded to one place; null when no meal has insulin.</param>
     /// <param name="UnpairedCarbs">Grams of the meals no bolus pairs with.</param>
     private readonly record struct MealBolusPairing(double? Ratio, double UnpairedCarbs, bool[] Paired);
+
+    /// <summary>
+    /// The bolus insulin of each extended bolus piece in <paramref name="delivered"/> that pairs a meal, at
+    /// the start of its record. A record that began before the window is left out: its meal is not in it.
+    /// </summary>
+    private static List<InsulinDose> ExtendedBolusDoses(DeliveredTempBasals? delivered)
+    {
+        var doses = new List<InsulinDose>();
+        foreach (var piece in delivered?.Pieces ?? [])
+        {
+            var bolus = DeliveredPieceSplit.Of(piece).Bolus;
+            if (bolus > 0 && piece.RecordStartMills >= delivered!.WindowStartMills)
+                doses.Add(new InsulinDose(piece.RecordStartMills, bolus, Automatic: false, piece.CorrelationId));
+        }
+
+        return doses;
+    }
 
     /// <summary>
     /// The boluses that <see cref="InsulinDeliveryStatistics.TotalBolus"/> and the bolus counts
@@ -2585,6 +2654,11 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         return result;
     }
 
+    /// <summary><see cref="DeliveredWithin"/> with where the window starts, for what pairs a meal in it.</summary>
+    public static DeliveredTempBasals DeliveredTempBasalsWithin(
+        IEnumerable<TempBasal> tempBasals, PumpSuspensions suspensions, DateTime startDate, long untilMills) =>
+        new(DeliveredWithin(tempBasals, suspensions, startDate, untilMills), startDate.ToMills());
+
     private static long OpenEndBound(List<(string Key, List<TempBasal> Temps)> rankedStreams, int rank, long startMills)
     {
         var bound = startMills + (long)TempBasal.MaxDuration.TotalMilliseconds;
@@ -2644,7 +2718,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var extendedBolusCount = 0;
         var splitKnown = true;
         var tempBasalCount = 0;
-        foreach (var tb in DeliveredWithin(tempBasals, suspensions, startDate, untilMills))
+        var delivered = DeliveredTempBasalsWithin(tempBasals, suspensions, startDate, untilMills);
+        foreach (var tb in delivered.Pieces)
         {
             var split = DeliveredPieceSplit.Of(tb);
             if (split.Insulin <= 0)
@@ -2663,7 +2738,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         }
 
         var stats = CalculateBolusDeliveryStatistics(
-            boluses, algorithmBoluses, carbIntakes, startDate, endDate, extendedBolusInsulin);
+            boluses, algorithmBoluses, carbIntakes, startDate, endDate, extendedBolusInsulin,
+            ExtendedBolusDoses(delivered));
 
         // Sum basal injections (MDI long-acting insulin) — these are scheduled baseline coverage
         var basalInjectionInsulin = 0.0;
@@ -3340,14 +3416,27 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IEnumerable<Bolus> boluses,
         IEnumerable<CarbIntake> carbIntakes,
         int windowDays,
-        ExtendedAnalysisConfig? config = null,
+        DiabetesPopulation population,
         DateTime? startDate = null,
         DateTime? endDate = null,
         IEnumerable<DeviceEvent>? deviceEvents = null,
         TimeZoneInfo? timeZone = null
+    ) => AnalyzeGlucose(entries, boluses, carbIntakes, windowDays, population, startDate, endDate, deviceEvents, timeZone, figuresOnly: false);
+
+    private GlucoseAnalytics AnalyzeGlucose(
+        IEnumerable<SensorGlucose> entries,
+        IEnumerable<Bolus> boluses,
+        IEnumerable<CarbIntake> carbIntakes,
+        int windowDays,
+        DiabetesPopulation population,
+        DateTime? startDate,
+        DateTime? endDate,
+        IEnumerable<DeviceEvent>? deviceEvents,
+        TimeZoneInfo? timeZone,
+        bool figuresOnly
     )
     {
-        config ??= new ExtendedAnalysisConfig();
+        var thresholds = ThresholdsOf(population);
         var glucoseValues = ExtractGlucoseValues(entries).ToList();
 
         if (!glucoseValues.Any())
@@ -3361,7 +3450,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                     TimeOfAnalysis = timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
                 },
                 BasicStats = new BasicGlucoseStats(),
-                TimeInRange = new TimeInRangeMetrics { Thresholds = CopyOf(config.Thresholds) },
+                TimeInRange = new TimeInRangeMetrics { Thresholds = CopyOf(thresholds) },
                 DataQuality = new DataQuality(),
             };
         }
@@ -3369,8 +3458,10 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var sortedEntries = InTimeOrder(entries.Where(entry => entry.Mgdl > 0));
 
         var basicStats = CalculateBasicStats(glucoseValues);
-        var timeInRange = CalculateTimeInRange(sortedEntries, config.Thresholds);
-        var glycemicVariability = CalculateGlycemicVariability(glucoseValues, sortedEntries, timeZone);
+        var timeInRange = CalculateTimeInRange(sortedEntries, thresholds);
+        var glycemicVariability = figuresOnly
+            ? CalculateSpread(glucoseValues)
+            : CalculateGlycemicVariability(glucoseValues, sortedEntries, timeZone);
         var dataQuality = AssessDataQuality(sortedEntries, startDate, endDate, deviceEvents);
 
         var timeStart = sortedEntries.FirstOrDefault()?.Mills ?? 0;
@@ -3463,7 +3554,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             },
             NoiseLevel = 0,
             CalibrationEvents = 0,
-            SensorWarmups = deviceEvents is null ? 0 : SensorSessionInference.DistinctSessions(deviceEvents).Count,
+            SensorWarmups = deviceEvents is null ? null : SensorSessionInference.DistinctSessions(deviceEvents).Count,
         };
     }
 
@@ -3563,7 +3654,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     {
         var result = new SiteChangeImpactAnalysis
         {
-            Thresholds = CopyOfConsensus(),
+            Thresholds = ThresholdsOf(TargetGroups.Default),
             HoursBeforeChange = hoursBeforeChange,
             HoursAfterChange = hoursAfterChange,
             BucketSizeMinutes = bucketSizeMinutes,

@@ -1,5 +1,14 @@
 import { describe, it, expect } from "vitest";
-import { conditionIssuesMessage, storedConditionIssuesMessage } from "./conditionIssues.svelte";
+import {
+  conditionIssueSentence,
+  conditionIssuesMessage,
+  renotifyIntervalRefusal,
+  storedConditionIssuesMessage,
+} from "./conditionIssues.svelte";
+import {
+  ALERT_SETTING_OPTIONS as limits,
+  TIGHT_ALERT_SETTING_OPTIONS as tight,
+} from "#lib/test-stubs/alert-setting-options.js";
 import type { RustValidationIssue } from "@nocturne/api-client";
 
 const rejected = (status: number, issues: RustValidationIssue[]) => ({
@@ -190,37 +199,226 @@ const repeatIssue = (reason: string, field?: string, path = "renotify"): RustVal
 });
 
 describe("repeat issues", () => {
-	it("says what is wrong with each part of a refused repeat", () => {
-		for (const [reason, field, sentence] of [
-			["out_of_range", "interval_minutes", "The minutes between alerts must be a whole number from 1 to 1440."],
-			["invalid_field", "interval_minutes", "The minutes between alerts must be a whole number from 1 to 1440."],
-			["field_missing", "interval_minutes", "The minutes between alerts must be a whole number from 1 to 1440."],
-			["out_of_range", "after", "Each repeat step needs a whole number of repeats, 1 or more."],
-			["field_missing", "level", "Each repeat step needs a level from 1 to 9."],
-			["not_increasing", "after", "Each repeat step must start after more repeats than the step before it."],
-			["not_increasing", "level", "Each repeat step must use a higher level than the step before it."],
-			["too_many", "steps", "An alert can have 9 repeat steps at most."],
-			["unknown_field", undefined, "The repeat settings of this rule have a setting that Nocturne does not know, so they cannot be saved."],
-			["invalid_field", "steps", "The repeat settings of this rule are malformed, so they cannot be saved."],
-		] as const) {
-			expect(conditionIssuesMessage(rejected(400, [repeatIssue(reason, field)]))).toBe(sentence);
-		}
-	});
+  const intervalSentence = `The minutes between alerts must be a whole number from ${limits.minRenotifyIntervalMinutes} to ${limits.maxRenotifyIntervalMinutes}.`;
 
-	it("reads a repeat issue by its scope, not as a condition issue", () => {
-		expect(conditionIssuesMessage(rejected(400, [repeatIssue("field_missing", "after", "renotify.steps[0]")]))).toBe(
-			"Each repeat step needs a whole number of repeats, 1 or more."
-		);
-	});
+  it("says what is wrong with each part of a refused repeat, with the limits the engine serves", () => {
+    for (const [reason, field, sentence] of [
+      ["out_of_range", "interval_minutes", intervalSentence],
+      ["invalid_field", "interval_minutes", intervalSentence],
+      ["field_missing", "interval_minutes", intervalSentence],
+      [
+        "out_of_range",
+        "after",
+        `Each repeat step needs a whole number of repeats, ${limits.minRenotifyStepAfter} or more.`,
+      ],
+      [
+        "field_missing",
+        "level",
+        `Each repeat step needs a level from ${limits.minRenotifyLevel} to ${limits.maxRenotifyLevel}.`,
+      ],
+      [
+        "not_increasing",
+        "after",
+        "Each repeat step must start after more repeats than the step before it.",
+      ],
+      [
+        "not_increasing",
+        "level",
+        "Each repeat step must use a higher level than the step before it.",
+      ],
+      [
+        "too_many",
+        "steps",
+        `An alert can have ${limits.maxRenotifySteps} repeat steps at most.`,
+      ],
+      [
+        "unknown_field",
+        undefined,
+        "The repeat settings of this rule have a setting that Nocturne does not know, so they cannot be saved.",
+      ],
+      [
+        "invalid_field",
+        "steps",
+        "The repeat settings of this rule are malformed, so they cannot be saved.",
+      ],
+    ] as const) {
+      expect(
+        conditionIssuesMessage(
+          rejected(400, [repeatIssue(reason, field)]),
+          limits
+        )
+      ).toBe(sentence);
+    }
+  });
 
-	it("names the repeat settings of a stored rule before what is wrong in them", () => {
-		expect(storedConditionIssuesMessage([repeatIssue("not_increasing", "level", "renotify.steps[1]")])).toBe(
-			"The repeat settings of this rule cannot run as set, so the alert does not repeat. Each repeat step must use a higher level than the step before it."
-		);
-		expect(storedConditionIssuesMessage([repeatIssue("not_an_object")])).toBe(
-			"The repeat settings of this rule cannot run as set, so the alert does not repeat. Edit the repeat settings and save the rule."
-		);
-	});
+  it("states the limits it is given, not fixed numbers", () => {
+    const interval =
+      "The minutes between alerts must be a whole number from 3 to 30.";
+    const level = "Each repeat step needs a level from 2 to 4.";
+    for (const [reason, field, sentence] of [
+      ["out_of_range", "interval_minutes", interval],
+      ["invalid_field", "interval_minutes", interval],
+      ["field_missing", "interval_minutes", interval],
+      ["out_of_range", "level", level],
+      ["invalid_field", "level", level],
+      [
+        "out_of_range",
+        "after",
+        "Each repeat step needs a whole number of repeats, 4 or more.",
+      ],
+      ["too_many", "steps", "An alert can have 2 repeat steps at most."],
+    ] as const) {
+      expect(
+        conditionIssuesMessage(
+          rejected(400, [repeatIssue(reason, field)]),
+          tight
+        )
+      ).toBe(sentence);
+    }
+  });
+
+  it("says a single step is the most in the singular", () => {
+    expect(
+      conditionIssuesMessage(
+        rejected(400, [repeatIssue("too_many", "steps")]),
+        {
+          ...tight,
+          maxRenotifySteps: 1,
+        }
+      )
+    ).toBe("An alert can have 1 repeat step at most.");
+  });
+
+  it("says only what is true of the reason before the limits have loaded", () => {
+    for (const [reason, field, sentence] of [
+      [
+        "out_of_range",
+        "interval_minutes",
+        "The minutes between alerts are out of range.",
+      ],
+      [
+        "invalid_field",
+        "interval_minutes",
+        "The minutes between alerts must be a whole number.",
+      ],
+      [
+        "field_missing",
+        "interval_minutes",
+        "The minutes between alerts must be a whole number.",
+      ],
+      [
+        "out_of_range",
+        "level",
+        "A repeat step has a level that is out of range.",
+      ],
+      [
+        "field_missing",
+        "level",
+        "Each repeat step needs a whole number for its level.",
+      ],
+      [
+        "invalid_field",
+        "level",
+        "Each repeat step needs a whole number for its level.",
+      ],
+      [
+        "out_of_range",
+        "after",
+        "A repeat step has a number of repeats that is out of range.",
+      ],
+      [
+        "field_missing",
+        "after",
+        "Each repeat step needs a whole number of repeats.",
+      ],
+      ["too_many", "steps", "An alert has too many repeat steps."],
+    ] as const) {
+      expect(
+        conditionIssuesMessage(rejected(400, [repeatIssue(reason, field)]))
+      ).toBe(sentence);
+    }
+  });
+
+  it("gives the refusal of the interval, and only that, for the field", () => {
+    for (const reason of ["out_of_range", "invalid_field", "field_missing"]) {
+      expect(
+        renotifyIntervalRefusal(
+          rejected(400, [repeatIssue(reason, "interval_minutes")]),
+          limits
+        )
+      ).toBe(intervalSentence);
+    }
+    expect(
+      renotifyIntervalRefusal(
+        rejected(400, [
+          repeatIssue("out_of_range", "after", "renotify.steps[0]"),
+        ]),
+        limits
+      )
+    ).toBeNull();
+    expect(
+      renotifyIntervalRefusal(
+        rejected(400, [issue("out_of_range", "interval_minutes")]),
+        limits
+      )
+    ).toBeNull();
+    expect(renotifyIntervalRefusal(new Error("offline"), limits)).toBeNull();
+    expect(
+      renotifyIntervalRefusal(
+        rejected(400, [
+          repeatIssue("not_increasing", "level", "renotify.steps[1]"),
+          repeatIssue("out_of_range", "interval_minutes"),
+        ]),
+        limits
+      )
+    ).toBe(intervalSentence);
+  });
+
+  it("reads a repeat issue by its scope, not as a condition issue", () => {
+    expect(
+      conditionIssuesMessage(
+        rejected(400, [
+          repeatIssue("field_missing", "after", "renotify.steps[0]"),
+        ])
+      )
+    ).toBe("Each repeat step needs a whole number of repeats.");
+  });
+
+  it("names the repeat settings of a stored rule before what is wrong in them", () => {
+    expect(
+      storedConditionIssuesMessage([
+        repeatIssue("not_increasing", "level", "renotify.steps[1]"),
+      ])
+    ).toBe(
+      "The repeat settings of this rule cannot run as set, so the alert does not repeat. Each repeat step must use a higher level than the step before it."
+    );
+    expect(storedConditionIssuesMessage([repeatIssue("not_an_object")])).toBe(
+      "The repeat settings of this rule cannot run as set, so the alert does not repeat. Edit the repeat settings and save the rule."
+    );
+  });
+
+  it("names the limits in a stored repeat that is out of range", () => {
+    expect(
+      storedConditionIssuesMessage(
+        [repeatIssue("out_of_range", "interval_minutes")],
+        tight
+      )
+    ).toBe(
+      "The repeat settings of this rule cannot run as set, so the alert does not repeat. The minutes between alerts must be a whole number from 3 to 30."
+    );
+  });
+});
+
+describe("conditionIssueSentence", () => {
+  it("gives the sentence for a reason and field", () => {
+    expect(
+      conditionIssueSentence("margin_under_sustained", "clear_margin")
+    ).toBe(
+      conditionIssuesMessage(
+        rejected(400, [issue("margin_under_sustained", "clear_margin")])
+      )
+    );
+  });
 });
 
 describe("storedConditionIssuesMessage", () => {

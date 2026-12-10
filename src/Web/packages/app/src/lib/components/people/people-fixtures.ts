@@ -65,6 +65,13 @@ export function makeStatistics(
     cgmActivePercent: 91,
     reliability: { meetsReliabilityCriteria: true, daysOfData: 14 },
     timeInRangeChange: 4,
+    thresholds: {
+      veryLow: 54,
+      low: 70,
+      high: 180,
+      veryHigh: 250,
+      sufficientWear: 70,
+    },
     timeBelowRange: 4,
     timeVeryLow: 1,
     timeAboveRange: 34,
@@ -117,6 +124,7 @@ export function makeReview(
     previousTo: "2026-11-07T00:00:00Z",
     people,
     thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250, sufficientWear: 70 },
+    sufficientWear: 70,
   };
 }
 

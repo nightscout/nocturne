@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -531,7 +532,8 @@ internal sealed class LegacyTreatmentStore(
     /// <paramref name="write"/>, which adds to the set it is handed each key it applied: the only place
     /// a row is keyed, for an edit and for a create. A key the write did not apply, because it threw or
     /// stored nothing under it, or a key that failed part-way, leaves the records it keyed without a
-    /// legacy id again: a row with none is how a V4 client's is told from a connector's.
+    /// legacy id again: a row with none is how a V4 client's is told from a connector's. The write names
+    /// the records it keys (<see cref="NamedRecordScope"/>).
     /// </summary>
     private async Task<T> KeyedAsync<T>(
         IReadOnlyList<KeyedRecords> keyed, Func<ISet<string>, Task<T>> write, CancellationToken ct)
@@ -541,6 +543,10 @@ internal sealed class LegacyTreatmentStore(
         {
             foreach (var records in keyed)
                 await UpsertKeyAsync(records.Key, records.Records, records.Given, ct);
+            using var named = NamedRecordScope.Open(keyed
+                .SelectMany(k => k.Records.Select(r => r.Record.LegacyId).Append(k.Key))
+                .OfType<string>()
+                .ToHashSet(StringComparer.Ordinal));
             return await write(applied);
         }
         finally
@@ -716,7 +722,8 @@ internal sealed class LegacyTreatmentStore(
     /// <summary>
     /// Writes <paramref name="treatment"/> over the treatment stored under <paramref name="key"/>, or
     /// deletes it (<see cref="InvalidateAsync"/>) when it was sent with <c>isValid: false</c>, answering
-    /// <paramref name="served"/>, the treatment as reads served it, marked deleted.
+    /// <paramref name="served"/>, the treatment as reads served it, marked deleted. The write keeps the
+    /// client ids <paramref name="served"/> holds that it omits (<see cref="TreatmentClientId.KeepStored"/>).
     /// </summary>
     /// <returns>The deleted treatment, or <see langword="null"/> when the write stored the edit.</returns>
     private async Task<Treatment?> WriteUnderKeyAsync(Treatment treatment, string key, Treatment served, CancellationToken ct)
@@ -724,6 +731,7 @@ internal sealed class LegacyTreatmentStore(
         if (treatment.IsValid == false)
             return await InvalidateAsync(key, served, ct);
 
+        TreatmentClientId.KeepStored(treatment, served);
         treatment.Id = key;
         (await _decomposer.DecomposeBatchAsync([treatment], WriteOrigin.Live, ct)).ThrowIfRejected(0);
         return null;
@@ -766,8 +774,6 @@ internal sealed class LegacyTreatmentStore(
         {
             if (await Store.ProjectAsync(Record, ct) is not { } existing)
                 return null;
-
-            TreatmentClientId.KeepStored(treatment, existing);
 
             Treatment? invalidated = null;
             var upsertKey = await Store.KeyedAsync(this, async key =>

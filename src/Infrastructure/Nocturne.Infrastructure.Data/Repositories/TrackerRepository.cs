@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Abstractions;
@@ -13,17 +14,26 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// PostgreSQL repository for Tracker operations (definitions, instances, presets). Each call runs
 /// on its own context, or on the caller's <see cref="DbUnitOfWork"/> when constructed over one.
 /// </summary>
+/// <remarks>
+/// A committed write of a definition or an instance is announced (<see cref="IRecordChangePublisher"/>)
+/// as <see cref="TrackerDefinition"/> or <see cref="TrackerInstance"/>, naming no record; one on a unit is
+/// announced by the unit's owner after its commit (<see cref="DbUnitOfWork.AnnounceAsync"/>). Thresholds,
+/// presets and an instance's acknowledgement are not announced: no alert fact reads them.
+/// </remarks>
 public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
 {
     private readonly INocturneDbContextFactory? _contexts;
     private readonly DbUnitOfWork? _unit;
     private readonly TimeProvider _time;
+    private readonly IRecordChangePublisher? _changes;
 
     /// <summary>A repository whose calls each open their own context.</summary>
-    public TrackerRepository(INocturneDbContextFactory contexts, TimeProvider? timeProvider = null)
+    public TrackerRepository(
+        INocturneDbContextFactory contexts, TimeProvider? timeProvider = null, IRecordChangePublisher? changes = null)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _time = timeProvider ?? TimeProvider.System;
+        _changes = changes;
     }
 
     /// <summary>A repository whose calls run on <paramref name="unit"/>, which the caller owns.</summary>
@@ -102,6 +112,7 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
 
         db.TrackerDefinitions.Add(row);
         await db.SaveChangesAsync(cancellationToken);
+        await lease.WroteAsync(_changes, typeof(TrackerDefinition));
 
         return TrackerMapper.ToDomain(row);
     }
@@ -126,6 +137,7 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         existing.UpdatedAt = _time.GetUtcNow().UtcDateTime;
 
         await db.SaveChangesAsync(cancellationToken);
+        await lease.WroteAsync(_changes, typeof(TrackerDefinition));
 
         await db.Entry(existing).Collection(d => d.NotificationThresholds).LoadAsync(cancellationToken);
 
@@ -150,7 +162,11 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
 
         db.TrackerDefinitions.Remove(definition);
         var result = await db.SaveChangesAsync(cancellationToken);
-        return result > 0;
+        if (result == 0)
+            return false;
+
+        await lease.WroteAsync(_changes, typeof(TrackerDefinition));
+        return true;
     }
 
     /// <inheritdoc />
@@ -392,6 +408,7 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
 
         db.TrackerInstances.Add(instance);
         await db.SaveChangesAsync(cancellationToken);
+        await lease.WroteAsync(_changes, typeof(TrackerInstance));
 
         await db.Entry(instance).Reference(i => i.Definition).LoadAsync(cancellationToken);
         await db.Entry(instance.Definition).Collection(d => d.NotificationThresholds).LoadAsync(cancellationToken);
@@ -416,7 +433,7 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         // Lifted so a clamped member can complete a run at a time before the window. It targets only
         // running instances, which the clamp shows (see ShareDataCategories.HiddenSpanEndColumns), and
         // reads back only the one it completed.
-        return await db.WriteWithHistoryClampLiftedAsync(
+        var completed = await db.WriteWithHistoryClampLiftedAsync(
             async token =>
             {
                 var updated = await db
@@ -433,6 +450,9 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
                 return updated == 0 ? null : await InstanceByIdAsync(db, instanceId, token);
             },
             cancellationToken);
+        if (completed is not null)
+            await lease.WroteAsync(_changes, typeof(TrackerInstance));
+        return completed;
     }
 
     /// <inheritdoc />
@@ -502,6 +522,7 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         var reopened = await Runs(db)
             .Where(i => reopenedIds.Contains(i.Id))
             .ToListAsync(cancellationToken);
+        await lease.WroteAsync(_changes, typeof(TrackerInstance));
         return new TrackerStartRevert(TrackerMapper.ToDomain(removed), ToDomain(reopened));
     }
 
@@ -553,6 +574,7 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
                 .SetProperty(i => i.CompleteTreatmentId, (string?)null),
             cancellationToken
         );
+        await lease.WroteAsync(_changes, typeof(TrackerInstance));
 
         return ToDomain(await Runs(db)
             .Where(i => reopenedIds.Contains(i.Id))
@@ -580,8 +602,10 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
             return await CommitUnderLockAsync(_unit, this, definitionId, work, verifySucceeded, cancellationToken);
 
         await using var unit = await DbUnitOfWork.OpenAsync(_contexts!, cancellationToken);
-        return await CommitUnderLockAsync(
+        var result = await CommitUnderLockAsync(
             unit, new TrackerRepository(unit, _time), definitionId, work, verifySucceeded, cancellationToken);
+        await unit.AnnounceAsync(_changes);
+        return result;
     }
 
     private static Task<T> CommitUnderLockAsync<T>(
@@ -618,8 +642,10 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
             return await CommitUnderConsumableLockAsync(_unit, this, work, verifySucceeded, cancellationToken);
 
         await using var unit = await DbUnitOfWork.OpenAsync(_contexts!, cancellationToken);
-        return await CommitUnderConsumableLockAsync(
+        var result = await CommitUnderConsumableLockAsync(
             unit, new TrackerRepository(unit, _time), work, verifySucceeded, cancellationToken);
+        await unit.AnnounceAsync(_changes);
+        return result;
     }
 
     private static Task<T> CommitUnderConsumableLockAsync<T>(
@@ -680,14 +706,19 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
 
         db.TrackerInstances.Remove(instance);
         var result = await db.SaveChangesAsync(cancellationToken);
-        return result > 0;
+        if (result == 0)
+            return false;
+
+        await lease.WroteAsync(_changes, typeof(TrackerInstance));
+        return true;
     }
 
     /// <inheritdoc />
     public virtual async Task PurgeInstancesAsync(Guid definitionId, CancellationToken cancellationToken = default)
     {
         await using var lease = await OpenAsync(cancellationToken);
-        await lease.Context.TrackerInstances.PurgeAsync(i => i.DefinitionId == definitionId, cancellationToken);
+        if (await lease.Context.TrackerInstances.PurgeAsync(i => i.DefinitionId == definitionId, cancellationToken) > 0)
+            await lease.WroteAsync(_changes, typeof(TrackerInstance));
     }
 
     #endregion

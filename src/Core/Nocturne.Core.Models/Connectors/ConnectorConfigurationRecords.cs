@@ -34,6 +34,9 @@ public sealed record ConnectorConfigurationRecord(
     /// </summary>
     public const int LastErrorMessageMaxLength = 1000;
 
+    /// <summary>Whether <see cref="SecretsJson"/> holds a saved secret.</summary>
+    public bool HoldsSecrets => !string.IsNullOrEmpty(SecretsJson) && SecretsJson != "{}";
+
     /// <summary>
     /// Leaves <see cref="SecretsJson"/>, <see cref="EncryptedAddressesJson"/> and the configuration out of
     /// the generated text form, so a logged record never carries them.

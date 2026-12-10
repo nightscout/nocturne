@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MissingTherapySetting } from "../enums.js";
 import { transformChartData } from "../transform.js";
 import { createChartDataView, createStaticChartView, type ChartDataViewSource } from "./chart-data-view.svelte.js";
 
@@ -39,5 +40,25 @@ describe("the chart view's reason for an unknown IOB", () => {
     const view = createChartDataView({ serverChartData: null } as unknown as ChartDataViewSource);
 
     expect(view.noInsulinActionTime).toBe(false);
+  });
+});
+
+describe("the chart view's settings an unknown COB lacked", () => {
+  it.each([[[MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio]], [[]]])(
+    "are the server's, %j",
+    (cobMissingSettings) => {
+      const view = createStaticChartView({
+        data: transformChartData({ ...limits, cobMissingSettings }),
+        range,
+      });
+
+      expect(view.cobMissingSettings).toEqual(cobMissingSettings);
+    }
+  );
+
+  it("are not claimed before the server answers", () => {
+    const view = createChartDataView({ serverChartData: null } as unknown as ChartDataViewSource);
+
+    expect(view.cobMissingSettings).toEqual([]);
   });
 });

@@ -130,6 +130,10 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Reads with the history clamp lifted, as <see cref="BlockingCorrelationIdsAsync"/> does: a stored row
+    /// the clamp hides holds its re-send off as a shown one does.
+    /// </remarks>
     public async Task<IReadOnlyList<DeviceStatusExtras?>> FindStoredAsync(
         IReadOnlyList<DeviceStatusExtras> candidates, CancellationToken ct = default)
     {
@@ -138,9 +142,11 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
 
         var timestamps = candidates.Select(c => c.Timestamp).Distinct().ToList();
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        var stored = (await ctx.DeviceStatusExtras.AsNoTracking()
-                .Where(e => timestamps.Contains(e.Timestamp))
-                .ToListAsync(ct))
+        var stored = (await ctx.WriteWithHistoryClampLiftedAsync(
+                token => ctx.DeviceStatusExtras.AsNoTracking()
+                    .Where(e => timestamps.Contains(e.Timestamp))
+                    .ToListAsync(token),
+                ct))
             .ToLookup(e => e.Timestamp);
 
         return [.. candidates.Select(candidate =>

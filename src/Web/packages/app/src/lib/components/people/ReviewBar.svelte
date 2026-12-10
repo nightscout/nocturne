@@ -82,7 +82,7 @@
           data-hatched={hatch ? "" : undefined}
         >
           <WhenNear class="pointer-events-none size-full">
-            <TIRStackedChart {percentages} orientation="horizontal" compact showLabels={false} />
+            <TIRStackedChart {percentages} orientation="horizontal" compact showLabels={false} summary={false} />
           </WhenNear>
           {#if hatch}
             <div

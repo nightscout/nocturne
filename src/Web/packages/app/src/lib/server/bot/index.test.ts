@@ -202,6 +202,36 @@ describe("the bot an alert is delivered by", { timeout: 60_000 }, () => {
 		expect(sent).toEqual([]);
 	});
 
+  it("is in flight while it waits for the bot, so a stop records it failed with the stop's error", async () => {
+    const { handleBotDispatch } = await import("./index");
+    const { drainDeliveries, STOPPED_BEFORE_CONFIRMED } =
+      await import("./in-flight-deliveries");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.useFakeTimers();
+
+    void handleBotDispatch(alert(), api);
+    const drained = drainDeliveries(1_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await drained;
+
+    expect(api.alerts.markFailed).toHaveBeenCalledExactlyOnceWith(
+      "delivery-1",
+      { error: STOPPED_BEFORE_CONFIRMED }
+    );
+  });
+
+  it("is no longer in flight once it has been sent, so a stop leaves it as delivered", async () => {
+    const { startBot, handleBotDispatch } = await import("./index");
+    const { drainDeliveries } = await import("./in-flight-deliveries");
+    startBot();
+
+    await handleBotDispatch(alert(), api);
+    await drainDeliveries(1_000);
+
+    expect(api.alerts.markDelivered).toHaveBeenCalledOnce();
+    expect(api.alerts.markFailed).not.toHaveBeenCalled();
+  });
+
 	it("does not reject when recording the failure fails too", async () => {
 		const { handleBotDispatch, BOT_WAIT_MS } = await import("./index");
 		vi.spyOn(console, "error").mockImplementation(() => {});

@@ -270,13 +270,13 @@ public class AlertSetupService(
                 && stored is { } before
                 && rule.Rule.AutoResolveEnabled
                 && ConditionTreeEquality.Same(rule.Rule.AutoResolveParams, OppositeOf(@operator, before));
-            await writer.UpdateAsync(ruleId, AlertRuleWrite.Of(rule) with
+            await writer.SetManagedFieldsAsync(ruleId, AlertRuleManagedFields.StandInsOf(rule) with
             {
                 ConditionParams = conditionParams,
-                AutoResolveParams = resolveFollows ? autoResolve : rule.Rule.AutoResolveParams,
+                AutoResolveParams = resolveFollows ? autoResolve : null,
                 ScopeClass = scopeClassifier.Classify(rule.Rule.ConditionType, conditionParams),
                 IsEnabled = enabled,
-                AllowThroughDnd = rule.Rule.AllowThroughDnd || throughDnd,
+                AllowThroughDnd = throughDnd ? true : null,
             }, ct);
             await writer.ReplaceChannelsAsync(ruleId, channelWrites, kept: c => IsMemberChannel(c, callerId), ct);
         }

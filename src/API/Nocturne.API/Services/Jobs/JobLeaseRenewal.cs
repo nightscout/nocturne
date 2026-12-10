@@ -18,8 +18,9 @@ namespace Nocturne.API.Services.Jobs;
 /// The lease's end is also a deadline on the <see cref="TimeProvider"/>, moved on every granted renewal, so a
 /// renewal call still in flight at the end cannot keep the holder running past the point another run can claim
 /// the row. A loss is told and cancelled once, by whichever of the deadline and the loop gets there first, and the
-/// loop renews nothing after it. The deadline is disposed by awaiting it, so a callback already running finishes
-/// before the holder can dispose the lost source.
+/// loop renews and retries nothing after it, except a retry the loop is already telling when the deadline fires. The
+/// deadline is disposed by awaiting it, so a callback already running finishes before the holder can dispose the lost
+/// source.
 /// </remarks>
 internal static class JobLeaseRenewal
 {
@@ -93,6 +94,9 @@ internal static class JobLeaseRenewal
         bool Retry(Exception error, DateTimeOffset beatAt)
         {
             var now = time.GetUtcNow();
+            if (IsLost())
+                return true;
+
             if (now < heldUntil && (now - beatAt >= beat || now + beat <= heldUntil))
             {
                 told(HoldTrouble.Retrying, error);

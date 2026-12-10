@@ -7,8 +7,10 @@ using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 using Xunit;
 using static Nocturne.API.Tests.Reports.ReportSpecValidatorTests;
 
@@ -50,6 +52,15 @@ public class ReportSpecRunnerTests
         return data;
     }
 
+    /// <summary>The readings <see cref="ChartData"/> draws over the same times.</summary>
+    private static IEnumerable<SensorGlucose> Readings(DateTime from, DateTime to, int spacingMinutes)
+    {
+        var step = spacingMinutes * 60_000L;
+        var first = new DateTimeOffset(from).ToUnixTimeMilliseconds();
+        for (var t = first + (step - first % step) % step; t <= new DateTimeOffset(to).ToUnixTimeMilliseconds(); t += step)
+            yield return new SensorGlucose { Id = Guid.NewGuid(), Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(t).UtcDateTime, Mgdl = 100 + t / step % 50 };
+    }
+
     private static (ReportSpecRunner Runner, ReportRunContext Context, ReportReadLog ReadLog, Mock<IChartDataService> Chart) Arrange(
         IReportDatasetRegistry registry, params string[] scopes) => ArrangeWith(registry, 5, false, scopes);
 
@@ -61,8 +72,18 @@ public class ReportSpecRunnerTests
             .Setup(c => c.GetDashboardChartDataAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long from, long to, int _, bool _, CancellationToken _) => ChartData(from, to, spacingMinutes));
 
+        var glucose = new Mock<ISensorGlucoseRepository>();
+        glucose
+            .Setup(g => g.GetForAnalyticsAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), 0, false,
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, GlucoseStreams.Canonical))
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _,
+                DateTime? after, Guid? _, CancellationToken _, Guid? _, GlucoseStreams _) =>
+                Readings(from!.Value, to!.Value, spacingMinutes).Where(r => after is null || r.Timestamp > after).Take(limit));
+
         var services = new ServiceCollection()
             .AddSingleton(chartData.Object)
+            .AddSingleton(glucose.Object)
             .AddSingleton<IStatisticsService>(new StatisticsService(TimeProvider.System))
             .AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = new DefaultHttpContext() })
             .BuildServiceProvider();
@@ -474,7 +495,8 @@ public class ReportSpecRunnerTests
         await runner.RunAsync(spec, context, CancellationToken.None);
 
         readLog.Datasets.Should().BeEquivalentTo("glucose", "treatments");
-        readLog.RecordCount.Should().Be(37 * 4, "37 readings and the IOB, COB and basal point at each");
+        readLog.RecordCount.Should().Be(37 * 5,
+            "37 readings for the line and again for its summary, which reads them as statistics do, and the IOB, COB and basal point at each");
     }
 
     [Fact]

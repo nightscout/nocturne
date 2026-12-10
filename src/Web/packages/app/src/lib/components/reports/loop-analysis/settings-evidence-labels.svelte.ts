@@ -153,6 +153,8 @@ export function ruleText(rule: SettingsEvidenceRule | undefined, rules: Settings
       return `Carbs from ${spanHoursText(rules?.isfCarbFreeBeforeMs)} before to ${spanHoursText(rules?.isfMinimumWindowMs)} after`;
     case SettingsEvidenceRule.NoTarget:
       return "No target range was set";
+    case SettingsEvidenceRule.NoSensitivity:
+      return "No insulin sensitivity was set";
     case SettingsEvidenceRule.NotAboveTarget:
       return "Glucose was not above the target range";
     case SettingsEvidenceRule.IobAtBolus:

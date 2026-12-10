@@ -23,12 +23,16 @@ public sealed class DeviceStatusSocketCollection(IDeviceStatusService statuses)
 
     public override string Name => "devicestatus";
 
-    protected override DeviceStatus Read(JsonObject document)
+    protected override DeviceStatus Prepare(DeviceStatus record)
     {
-        var status = base.Read(document);
-        status.Device ??= string.Empty;
-        return status;
+        record.Device ??= string.Empty;
+        return record;
     }
+
+    protected override void PrepareChange(DeviceStatus record, IReadOnlyCollection<string> named, bool retimed) =>
+        record.Device ??= string.Empty;
+
+    protected override void Retime(DeviceStatus record) => record.Mills = 0;
 
     protected override Task<DeviceStatus?> GetAsync(string id, CancellationToken cancellationToken) =>
         statuses.GetDeviceStatusByIdAsync(id, cancellationToken);

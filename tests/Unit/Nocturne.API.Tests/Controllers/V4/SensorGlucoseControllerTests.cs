@@ -502,30 +502,6 @@ public class SensorGlucoseControllerTests
     }
 
     [Fact]
-    public async Task Update_KeepsTheStoredSyncIdentifier()
-    {
-        var id = Guid.NewGuid();
-        SensorGlucose? updated = null;
-        _repoMock
-            .Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SensorGlucose
-            {
-                Id = id, Timestamp = DateTime.UtcNow, Mgdl = 120, DataSource = "xdrip", SyncIdentifier = "sg-1",
-            });
-        _repoMock
-            .Setup(r => r.UpdateAsync(id, It.IsAny<SensorGlucose>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid, SensorGlucose, WriteOrigin, CancellationToken>((_, m, _, _) => updated = m)
-            .ReturnsAsync((Guid _, SensorGlucose m, WriteOrigin _, CancellationToken _) => m);
-
-        await CreateController().Update(id, new UpsertSensorGlucoseRequest
-        {
-            Timestamp = DateTimeOffset.UtcNow, Mgdl = 95, DataSource = "xdrip", SyncIdentifier = "other",
-        });
-
-        updated!.SyncIdentifier.Should().Be("sg-1");
-    }
-
-    [Fact]
     public async Task GetAll_FullPageWithoutIncludeTotal_LeavesTotalNullWithoutCounting()
     {
         _repoMock
@@ -570,5 +546,26 @@ public class SensorGlucoseControllerTests
         response.Pagination.Total.Should().Be(9);
         _repoMock.Verify(r => r.CountAsync(
             null, null, "g7", "dexcom", patientDeviceId, GlucoseStreams.All, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetTrusted_ReadsAndCountsOnlyTheTrustedReadings()
+    {
+        var from = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        _repoMock
+            .Setup(r => r.GetTrustedAsync(from, null, 50, 0, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SensorGlucose { Mgdl = 120 }]);
+        _repoMock.Setup(r => r.CountTrustedAsync(from, null, It.IsAny<CancellationToken>())).ReturnsAsync(7);
+
+        var result = await CreateController().GetTrusted(from, to: null, limit: 50, includeTotal: true);
+
+        var response = ((OkObjectResult)result.Result!).Value.Should().BeOfType<PaginatedResponse<SensorGlucose>>().Subject;
+        response.Data.Select(r => r.Mgdl).Should().Equal(120);
+        response.Pagination.Total.Should().Be(7);
+        _repoMock.Verify(r => r.GetAsync(
+            It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+            It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+            It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+            It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()), Times.Never);
     }
 }

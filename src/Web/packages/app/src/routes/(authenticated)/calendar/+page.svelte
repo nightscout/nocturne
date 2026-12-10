@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { refreshHistoryOnTrackerChange } from "#lib/components/trackers/refresh-history-on-tracker-change.svelte.js";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -85,6 +86,7 @@
   const punchCardQuery = $derived(getPunchCardData(dateRangeInput));
   const trackersQuery = getActiveInstances();
   const historyQuery = getInstanceHistory({ limit: 100 });
+  refreshHistoryOnTrackerChange(historyQuery);
   const definitionsQuery = getDefinitions({});
   // Only the first month's query needs starting with the others; the template reads every later one.
   // svelte-ignore state_referenced_locally

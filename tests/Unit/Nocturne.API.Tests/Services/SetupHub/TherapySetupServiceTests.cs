@@ -21,6 +21,7 @@ using Nocturne.Core.Models.SetupHub;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -43,6 +44,8 @@ public class TherapySetupServiceTests : IDisposable
         _database = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
         _db = _database.CreateContext();
         _factory = new TestNocturneDbContextFactory(_db);
+        _db.PatientRecords.Add(new PatientRecordEntity { Id = Guid.CreateVersion7(), Timezone = "Australia/Melbourne" });
+        _db.SaveChanges();
     }
 
     public void Dispose()
@@ -54,11 +57,10 @@ public class TherapySetupServiceTests : IDisposable
 
     private TherapySettingsRepository SettingsRepo => new(_factory, _audit, NullLogger<TherapySettingsRepository>.Instance);
 
+    private PatientRecordRepository Patients => new(_factory, NullLogger<PatientRecordRepository>.Instance);
+
     internal TherapySetupService Service()
     {
-        var patients = new Mock<IPatientRecordRepository>();
-        patients.Setup(p => p.GetAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PatientRecord { Timezone = "Australia/Melbourne" });
         return new TherapySetupService(
             _factory,
             SettingsRepo,
@@ -66,11 +68,13 @@ public class TherapySetupServiceTests : IDisposable
             new CarbRatioScheduleRepository(_factory, _audit, NullLogger<CarbRatioScheduleRepository>.Instance),
             new SensitivityScheduleRepository(_factory, _audit, NullLogger<SensitivityScheduleRepository>.Instance),
             new TargetRangeScheduleRepository(_factory, _audit, NullLogger<TargetRangeScheduleRepository>.Instance),
-            patients.Object,
+            Patients,
             TimeProvider.System);
     }
 
-    private SetupHubService Hub() => new(_factory, new TenantRepository(_factory), new TenantMembershipRepository(_factory, AccountLinkRoutes.Off), [new TherapyItem(_factory)]);
+    private SetupHubService Hub() => new(
+        _factory, new TenantRepository(_factory), new TenantMembershipRepository(_factory, AccountLinkRoutes.Off),
+        [new TherapyItem(_factory)], SetupHubServiceTests.NoGaps());
 
     private ProfileDecomposer Decomposer() => new(
         SettingsRepo,
@@ -246,7 +250,7 @@ public class TherapySetupServiceTests : IDisposable
     public async Task EnteringInMmol_StoresMgdl_LabelledMgdl_AsTheDefaultProfile_AndFinishesTheItem()
     {
         var review = await Service().EnterAsync(
-            "mmol", One(0.8), One(10), One(3), [new("00:00", 5.5, 7)], CancellationToken.None);
+            "mmol", One(0.8), One(10), One(3), [new("00:00", 5.5, 7)], 25, CancellationToken.None);
 
         review.Source.Should().Be(TherapySource.Entered);
         review.Settings!.Units.Should().Be("mg/dL");
@@ -267,7 +271,7 @@ public class TherapySetupServiceTests : IDisposable
         var review = await Service().EnterAsync(
             "mg/dl", [], [],
             [new("06:00", 45), new("00:00", 50)],
-            [], CancellationToken.None);
+            [], null, CancellationToken.None);
 
         review.Sensitivity!.Entries.Select(e => (e.Time, e.Value)).Should().Equal(("00:00", 50d), ("06:00", 45d));
         review.Basal.Should().BeNull("a schedule left blank is not written");
@@ -279,7 +283,7 @@ public class TherapySetupServiceTests : IDisposable
     public async Task AnIncompleteEntry_IsRefused_AndWritesNothing(
         List<TherapyEntryInput> basal, List<TargetEntryInput> target)
     {
-        var enter = () => Service().EnterAsync("mg/dl", basal, [], [], target, CancellationToken.None);
+        var enter = () => Service().EnterAsync("mg/dl", basal, [], [], target, null, CancellationToken.None);
 
         await enter.Should().ThrowAsync<ArgumentException>();
         (await _db.TherapySettings.AnyAsync()).Should().BeFalse();
@@ -298,11 +302,70 @@ public class TherapySetupServiceTests : IDisposable
     };
 
     [Fact]
+    public async Task EnteredCarbsHr_GoesToTheTenantsOwnRate_NeverTheProfile()
+    {
+        var review = await Service().EnterAsync("mg/dl", One(0.8), [], [], [], 25, CancellationToken.None);
+
+        (await Patients.GetCarbAbsorptionRateAsync()).Should().Be(25);
+        review.Settings!.CarbsHr.Should().BeNull("a synced profile read must never carry it");
+    }
+
+    [Fact]
+    public async Task EnteringOnlyCarbsHr_StoresTheRate_AndWritesNoProfile()
+    {
+        var review = await Service().EnterAsync("mg/dl", [], [], [], [], 30, CancellationToken.None);
+
+        (await Patients.GetCarbAbsorptionRateAsync()).Should().Be(30);
+        review.Source.Should().Be(TherapySource.None);
+        (await _db.TherapySettings.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task EnteringNoCarbsHr_LeavesItUnset()
+    {
+        await Service().EnterAsync("mg/dl", One(0.8), [], [], [], null, CancellationToken.None);
+
+        (await Patients.GetCarbAbsorptionRateAsync()).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public async Task ACarbsHrAtOrBelowZero_IsRefused_AndWritesNothing(int carbsHr)
+    {
+        var enter = () => Service().EnterAsync("mg/dl", One(0.8), [], [], [], carbsHr, CancellationToken.None);
+
+        await enter.Should().ThrowAsync<ArgumentException>();
+        (await _db.TherapySettings.AnyAsync()).Should().BeFalse();
+        (await Patients.GetCarbAbsorptionRateAsync()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AZeroCarbsHr_IsRefusedAsAnInvalidValue_EvenOverAnExistingProfile()
+    {
+        await Decomposer().DecomposeBatchAsync([UploadedProfile("5f0000000000000000000001")], WriteOrigin.Live);
+
+        var enter = () => Service().EnterAsync("mg/dl", [], [], [], [], 0, CancellationToken.None);
+
+        await enter.Should().ThrowExactlyAsync<ArgumentException>()
+            .WithMessage("Carbs absorbed per hour needs a value above zero.");
+    }
+
+    [Fact]
+    public async Task AnEntryWithNoScheduleAndNoCarbsHr_SaysWhatToEnter()
+    {
+        var enter = () => Service().EnterAsync("mg/dl", [], [], [], [], null, CancellationToken.None);
+
+        await enter.Should().ThrowExactlyAsync<ArgumentException>()
+            .WithMessage("Enter at least one schedule or the carbs absorbed per hour.");
+    }
+
+    [Fact]
     public async Task Entering_OverAnExistingProfile_IsRefused()
     {
         await Decomposer().DecomposeBatchAsync([UploadedProfile("5f0000000000000000000001")], WriteOrigin.Live);
 
-        var enter = () => Service().EnterAsync("mg/dl", One(0.8), [], [], [], CancellationToken.None);
+        var enter = () => Service().EnterAsync("mg/dl", One(0.8), [], [], [], null, CancellationToken.None);
 
         await enter.Should().ThrowAsync<InvalidOperationException>();
     }
@@ -369,6 +432,8 @@ public class TherapySetupServiceTests : IDisposable
         var request = new EnterTherapySettingsRequest { GlucoseUnits = "mg/dl", Basal = One(0.8) };
 
         (await controller.EnterTherapySettings(new EnterTherapySettingsRequest { GlucoseUnits = "mg/dl" }, CancellationToken.None))
+            .Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+        (await controller.EnterTherapySettings(request with { CarbsHr = 0 }, CancellationToken.None))
             .Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
         (await controller.EnterTherapySettings(request, CancellationToken.None))
             .Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<TherapyReview>()

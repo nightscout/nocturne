@@ -56,7 +56,6 @@ export const getDayInReviewData = query(
 					entries,
 					boluses,
 					carbIntakes,
-					population: 0 as const, // Type1Adult
 					startDate: dayStart,
 					endDate: dayEnd,
 				})

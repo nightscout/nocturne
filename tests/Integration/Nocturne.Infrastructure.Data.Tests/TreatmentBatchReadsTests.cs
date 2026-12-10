@@ -38,6 +38,19 @@ public class TreatmentBatchReadsTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
+    public async Task GetStoredGroupRowsAsync_ReadsNothingForAWriterTheClampDoesNotLimit()
+    {
+        await using var store = await OpenAsync();
+        await Notes(store).BulkCreateAsync([Note("n-0", 0)], WriteOrigin.Live);
+        store.Recorder.Clear();
+
+        var group = await new DecomposedTreatmentKeys(store.Factory, TimeProvider.System).GetStoredGroupRowsAsync(["n-0"]);
+
+        group.Should().BeNull("the writer's own per-table reads already hold every row");
+        store.Recorder.Count("SELECT").Should().Be(0);
+    }
+
+    [Fact]
     public async Task GetByServedIdsAsync_FindsEachKeyOfEachIdInOneStatementPerFifty()
     {
         await using var store = await OpenAsync();

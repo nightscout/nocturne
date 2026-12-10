@@ -5,7 +5,13 @@
     reorderPeopleViews,
     updatePeopleView,
   } from "#lib/api/generated/peopleViews.generated.remote.js";
-  import type { PeopleFilter, PeopleView, PeopleViewSummary, StaffGroup } from "@nocturne/api-client";
+  import type {
+    PeopleFilter,
+    PeopleView,
+    PeopleViewSummary,
+    StaffGroup,
+    TenantReviewThresholds,
+  } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -43,7 +49,8 @@
     withLens,
     type Shown,
   } from "./people-query.js";
-  import { SORT_CHOICES, sortChoiceLabel } from "./people-sort-text.svelte.js";
+  import { sortChoices } from "./people-columns.js";
+  import { sortChoiceLabel } from "./people-sort-text.svelte.js";
   import { REVIEW_DAYS, parseDays, parseLens } from "./review-lens.js";
 
   interface Props {
@@ -58,9 +65,19 @@
     onDeleting: (viewId: string) => void;
     /** Called as a delete ends, with whether the view is gone. */
     onDeleted: (viewId: string, gone: boolean) => void;
+    /** The review's band edges, which name the band sorts. */
+    thresholds?: TenantReviewThresholds;
   }
 
-  let { open = $bindable(), views, limit, groups, onDeleting, onDeleted }: Props = $props();
+  let {
+    open = $bindable(),
+    views,
+    limit,
+    groups,
+    onDeleting,
+    onDeleted,
+    thresholds,
+  }: Props = $props();
   const uid = $props.id();
 
   /** The view being renamed, by id. */
@@ -249,11 +266,14 @@
             }}
           >
             <Select.Trigger id="{uid}-sort" class="w-64">
-              {sortChoiceLabel(draft.query.sort, flaggedFirst)}
+              {sortChoiceLabel(draft.query.sort, flaggedFirst, thresholds)}
             </Select.Trigger>
             <Select.Content>
-              {#each [null, ...SORT_CHOICES[draft.lens]] as choice (encodeSort(choice))}
-                <Select.Item value={encodeSort(choice)} label={sortChoiceLabel(choice, flaggedFirst)} />
+              {#each sortChoices(draft.columns, draft.query.sort) as choice (encodeSort(choice))}
+                <Select.Item
+                  value={encodeSort(choice)}
+                  label={sortChoiceLabel(choice, flaggedFirst, thresholds)}
+                />
               {/each}
             </Select.Content>
           </Select.Root>

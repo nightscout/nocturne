@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Controllers.V4.Treatments;
@@ -9,6 +10,7 @@ using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Configuration;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4;
@@ -23,6 +25,7 @@ public class MealMatchingControllerDismissTests
 {
     private readonly Mock<IMealMatchingService> _service = new();
     private readonly Mock<IInAppNotificationService> _notifications = new();
+    private readonly Mock<IMyFitnessPalMatchingSettingsService> _settings = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 7, 21, 9, 30, 0, TimeSpan.Zero));
 
     private MealMatchingController Controller()
@@ -36,7 +39,8 @@ public class MealMatchingControllerDismissTests
 
         return new MealMatchingController(
             _service.Object, Mock.Of<IMealMatchLinker>(), Mock.Of<IConnectorFoodEntryRepository>(),
-            _notifications.Object, _time)
+            _notifications.Object, _time,
+            _settings.Object, Mock.Of<ILogger<MealMatchingController>>())
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
@@ -116,13 +120,14 @@ public class MealMatchingControllerDismissTests
     public async Task GetSuggestions_defaultsItsRangeToTheDayBeforeTheTimeProvidersNow()
     {
         _service
-            .Setup(s => s.GetSuggestionsAsync(It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSuggestionsAsync(
+                It.IsAny<MyFitnessPalMatchingSettings>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         await Controller().GetSuggestions(null, null);
 
         _service.Verify(
-            s => s.GetSuggestionsAsync(_time.GetUtcNow().AddDays(-1), _time.GetUtcNow(), It.IsAny<CancellationToken>()),
+            s => s.GetSuggestionsAsync(It.IsAny<MyFitnessPalMatchingSettings>(), _time.GetUtcNow().AddDays(-1), _time.GetUtcNow(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 }

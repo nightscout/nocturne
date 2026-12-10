@@ -15,11 +15,14 @@
   } from "#lib/api/generated/setupHubs.generated.remote.js";
   import { getPatientRelationship } from "#lib/api/generated/tenantSettings.generated.remote.js";
   import { SetupHubItemState, type SetupHubItemKey } from "#lib/api/index.js";
+  import { warmEngineWhenDue } from "#lib/engine-warm.svelte.js";
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { setupHubItems } from "#lib/setup-hub/items.svelte.js";
   import SetupChrome from "../SetupChrome.svelte";
 
   let { children } = $props();
+
+  warmEngineWhenDue();
 
   const key = $derived<SetupHubItemKey>(page.data.item);
   const view = $derived(setupHubItems()[key]);
@@ -27,7 +30,8 @@
   const hubQuery = getSetupHub();
   const relationshipQuery = getPatientRelationship();
   const voice = $derived(patientVoice(relationshipQuery.current));
-  const itemState = $derived(hubQuery.current?.items?.find((i) => i.key === key)?.state);
+  const hubItem = $derived(hubQuery.current?.items?.find((i) => i.key === key));
+  const itemState = $derived(hubItem?.state);
 
   let error = $state<string | undefined>(undefined);
 
@@ -77,16 +81,24 @@
 
       <div class="flex items-center gap-3">
         <FormError issues={error} />
-        {#if itemState === SetupHubItemState.Done}
-          <Badge variant="success"><Check />Done</Badge>
-        {:else if itemState === SetupHubItemState.NotForMe}
-          <Button variant="ghost" onclick={() => setAside(SetupHubItemState.Open)}>
-            Put it back on the list
-          </Button>
-        {:else if itemState === SetupHubItemState.Open}
-          <Button variant="ghost" onclick={() => setAside(SetupHubItemState.NotForMe)}>
-            {view.notForMeLabel ?? "Not for me"}
-          </Button>
+        {#if hubItem?.canSetAside}
+          {#if itemState === SetupHubItemState.Done}
+            <Badge variant="success"><Check />Done</Badge>
+          {:else if itemState === SetupHubItemState.NotForMe}
+            <Button
+              variant="ghost"
+              onclick={() => setAside(SetupHubItemState.Open)}
+            >
+              Put it back on the list
+            </Button>
+          {:else if itemState === SetupHubItemState.Open}
+            <Button
+              variant="ghost"
+              onclick={() => setAside(SetupHubItemState.NotForMe)}
+            >
+              {view.notForMeLabel ?? "Not for me"}
+            </Button>
+          {/if}
         {/if}
       </div>
     </div>

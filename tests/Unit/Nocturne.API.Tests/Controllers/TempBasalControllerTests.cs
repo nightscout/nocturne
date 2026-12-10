@@ -307,19 +307,23 @@ public class TempBasalControllerTests
     {
         var create = Request();
         var update = new UpdateTempBasalRequest { Timestamp = T0, DataSource = "trio" };
-        foreach (var target in new object[] { create, update })
+        var targets = property == nameof(CreateTempBasalRequest.SyncIdentifier)
+            ? new object[] { create }
+            : [create, update];
+        foreach (var target in targets)
             target.GetType().GetProperty(property)!.SetValue(target, new string('x', 256));
 
         new CreateTempBasalRequestValidator().Validate(create).IsValid.Should().BeTrue();
         new UpdateTempBasalRequestValidator().Validate(update).IsValid.Should().BeTrue();
 
-        foreach (var target in new object[] { create, update })
+        foreach (var target in targets)
             target.GetType().GetProperty(property)!.SetValue(target, new string('x', 257));
 
         new CreateTempBasalRequestValidator().Validate(create).Errors.Should().ContainSingle()
             .Which.PropertyName.Should().Be(property);
-        new UpdateTempBasalRequestValidator().Validate(update).Errors.Should().ContainSingle()
-            .Which.PropertyName.Should().Be(property);
+        if (targets.Contains(update))
+            new UpdateTempBasalRequestValidator().Validate(update).Errors.Should().ContainSingle()
+                .Which.PropertyName.Should().Be(property);
     }
 
     [Theory]

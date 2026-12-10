@@ -55,7 +55,7 @@ public abstract class LoopAnalysisIntegrationTestBase(ApiIntegrationTestFixture 
             {
                 ["Default"] = new
                 {
-                    dia = 4, timezone, units = "mg/dl",
+                    dia = 4, carbs_hr = 20, timezone, units = "mg/dl",
                     basal = Values(1.0),
                     carbratio = Values(10),
                     sens = Values(50),

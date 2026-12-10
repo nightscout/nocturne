@@ -8,6 +8,7 @@ using Nocturne.API.Multitenancy;
 using Nocturne.API.Services;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Jobs;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -139,7 +140,7 @@ public class ConnectorBackgroundServiceTests
         CancellationToken ct = default)
     {
         var tenant = new TenantContext(tenantId, slug, "Test", isActive, false);
-        await using var scope = TenantJobScope.Open(root, tenant, $"job:{sut.Name}");
+        await using var scope = TenantJobScope.Open(root, tenant, JobScheduler.AuditEndpointOf(sut.Name));
         return await sut.RunAsync(new JobRun(tenant, null, 0, scope.ServiceProvider, startedAt ?? Start + PhaseOf(tenantId)), ct);
     }
 

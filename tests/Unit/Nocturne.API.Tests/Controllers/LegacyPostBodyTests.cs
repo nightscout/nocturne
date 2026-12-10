@@ -292,7 +292,7 @@ public class LegacyPostBodyTests
             NullLogger<LegacyV1.EntriesController>.Instance));
         return new Handler(
             $$"""{"Type":"sgv","Sgv":"120","Mills":{{Millis}}}""",
-            """{"type":{}}""",
+            """{"meta":[]}""",
             async body => Unwrap(await controller.CreateEntries(Json(body))),
             () => entries.Count,
             () => entries.All(e => e.Sgv == 120));

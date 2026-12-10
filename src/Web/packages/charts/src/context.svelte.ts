@@ -23,12 +23,21 @@ export interface LegendState {
 	toggle(key: string): void;
 }
 
+/** A clicked reading. */
+export interface InspectedGlucose {
+	sgv: number;
+	color: string;
+	/** The sensor marked the reading invalid. */
+	invalid?: boolean;
+}
+
 /**
  * What a click on the plot asks of the host: `inspect` for a glucose reading, `inspectFromTrack`
  * for a time on another track. The host decides what opens.
  */
 export interface ChartInspector {
-	inspect(time: Date, glucosePoint: { sgv: number; color: string }, dataSource?: string): void;
+	/** `glucosePoint.invalid` marks a reading the sensor marked invalid, which is not the patient's glucose. */
+	inspect(time: Date, glucosePoint: InspectedGlucose, dataSource?: string): void;
 	inspectFromTrack(time: Date): void;
 }
 

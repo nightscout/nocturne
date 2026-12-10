@@ -7,24 +7,31 @@ using Nocturne.Core.Models.LoopAnalysis;
 namespace Nocturne.Core.Clinical.LoopAnalysis;
 
 /// <summary>A temporary target or override span read as <see cref="AdjustmentIdentity"/>.</summary>
+/// <param name="Identity">
+/// The span's identity: its preset or reason name, or its values when it has none or has one of
+/// <see cref="AdjustmentIdentity.DefaultNames"/>.
+/// </param>
 /// <param name="Values">
 /// The span's values as an identity by values, whatever its name: the values a named one ran with.
 /// </param>
+/// <param name="Interval">When the span ran, in Unix milliseconds.</param>
 public sealed record AdjustmentReading(AdjustmentIdentity Identity, AdjustmentIdentity Values, MillsInterval Interval);
 
 /// <summary>Every use of one <see cref="AdjustmentIdentity"/>.</summary>
+/// <param name="Identity">The identity every use shares.</param>
 /// <param name="Uses">
 /// Separate times it ran. Spans of one identity that overlap or touch are one use: Loop records one
 /// override twice, as a treatment and in its device status.
 /// </param>
 /// <param name="DurationMs">The time it ran, each instant once.</param>
+/// <param name="LastStartMills">When the use that started last began, in Unix milliseconds.</param>
 /// <param name="LastValues">The values of the use that started last.</param>
 public sealed record AdjustmentUse(
     AdjustmentIdentity Identity, int Uses, long DurationMs, long LastStartMills, AdjustmentIdentity LastValues);
 
 /// <summary>
-/// The temporary targets and overrides the person marked as exercise, and how the Loop Analysis
-/// exercise intervals (<see cref="LoopAnalysisMaskSources.Exercise"/>) take them in.
+/// The temporary targets and overrides that count as exercise, whether the person marked them or an
+/// override's name does, and how the Loop Analysis exercise intervals (<see cref="LoopAnalysisMaskSources.Exercise"/>) take them in.
 /// </summary>
 public static class ExerciseAdjustments
 {
@@ -112,6 +119,21 @@ public static class ExerciseAdjustments
         };
 
     /// <summary>
+    /// Whether <paramref name="identity"/> is an override whose name matches
+    /// <see cref="ExerciseKeywords"/>. A temporary target never is, and neither is an override
+    /// identified by its values.
+    /// </summary>
+    public static bool NamedLikeExercise(AdjustmentIdentity identity) =>
+        identity.Kind == AdjustmentKind.Override && ExerciseKeywords.Matches(identity.Name);
+
+    /// <summary>
+    /// Whether Loop Analysis counts <paramref name="identity"/> as exercise: the tenant ticked it, or it
+    /// is named like exercise (<see cref="NamedLikeExercise"/>) and the tenant did not opt it out.
+    /// </summary>
+    public static bool CountsAsExercise(AdjustmentIdentity identity, ExerciseMarks marks) =>
+        marks.Marked.Contains(identity) || (NamedLikeExercise(identity) && !marks.NotExercise.Contains(identity));
+
+    /// <summary>
     /// <see cref="Read"/> of each of <paramref name="spans"/>, where a span still open ends at the start
     /// of the next span of its category, else at <paramref name="openEnd"/>.
     /// </summary>
@@ -187,10 +209,11 @@ public static class ExerciseAdjustments
     ];
 
     /// <summary>
-    /// <see cref="LoopAnalysisMaskSources.Exercise"/>: the Exercise spans, and the marked temporary
-    /// targets and overrides. Intervals that overlap or touch a marked one become one interval, so one
-    /// session recorded both ways is one exercise start; Exercise spans that meet no marked one stay
-    /// as they are. With nothing marked this is <paramref name="exercise"/> itself.
+    /// <see cref="LoopAnalysisMaskSources.Exercise"/>: the Exercise spans, and the temporary targets and
+    /// overrides that count as exercise (<see cref="CountsAsExercise"/>). Intervals that overlap or touch
+    /// a counted one become one interval, so one session recorded both ways is one exercise start;
+    /// Exercise spans that meet no counted one stay as they are. With none counted this is
+    /// <paramref name="exercise"/> itself.
     /// </summary>
     public static IReadOnlyList<MillsInterval> Exercise(
         IReadOnlyList<MillsInterval> exercise, IReadOnlyList<MillsInterval> marked)

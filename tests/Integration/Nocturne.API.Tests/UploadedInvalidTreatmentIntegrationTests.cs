@@ -38,6 +38,29 @@ public class UploadedInvalidTreatmentIntegrationTests : ApiIntegrationTestBase
     {
         await base.InitializeAsync();
         await SetPrimaryBolusInsulinAsync();
+        await SetCarbSettingsAsync();
+    }
+
+    /// <summary>The carb ratio and absorption rate COB needs, in a profile that sets nothing else.</summary>
+    private async Task SetCarbSettingsAsync()
+    {
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/profile", new JsonObject
+        {
+            ["defaultProfile"] = "Default",
+            ["startDate"] = "2024-01-01T00:00:00.000Z",
+            ["units"] = "mg/dl",
+            ["store"] = new JsonObject
+            {
+                ["Default"] = new JsonObject
+                {
+                    ["timezone"] = "UTC",
+                    ["units"] = "mg/dl",
+                    ["carbs_hr"] = 30,
+                    ["carbratio"] = new JsonArray(new JsonObject { ["time"] = "00:00", ["value"] = 10 }),
+                },
+            },
+        });
+        response.EnsureSuccessStatusCode();
     }
 
     private static readonly string[] Kinds =

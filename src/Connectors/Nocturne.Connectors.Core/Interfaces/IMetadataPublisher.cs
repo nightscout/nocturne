@@ -41,14 +41,35 @@ public interface IMetadataPublisher
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Publishes the activities a source may already have delivered that nothing stored holds yet
-    /// under their id. A held activity is left as it is stored, and one the user deleted does not come back.
+    /// Publishes activities a source may already have delivered: one never stored is created, and one the
+    /// source has changed since it was stored is written again. An edit made in Nocturne stays until the
+    /// source changes the activity, and nothing the user deleted comes back.
     /// </summary>
     /// <returns>How many were written, or null when the write failed.</returns>
     Task<int?> PublishRecentActivityAsync(
         IEnumerable<Activity> activities,
         string source,
         WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The ids of the activities <paramref name="source"/> has stored with a time in
+    /// [<paramref name="from"/>, <paramref name="to"/>], each with that time.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, DateTime>> GetStoredActivityIdsAsync(
+        string source,
+        DateTime from,
+        DateTime to,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes <paramref name="source"/>'s activities under <paramref name="ids"/> as a system sweep, so
+    /// the source can publish them again should they reappear. Other sources' activities are left alone.
+    /// </summary>
+    /// <returns>How many activities were deleted.</returns>
+    Task<int> DeleteActivityAsync(
+        string source,
+        IReadOnlySet<string> ids,
         CancellationToken cancellationToken = default);
 
     Task<bool> PublishStateSpansAsync(

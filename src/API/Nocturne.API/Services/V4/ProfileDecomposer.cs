@@ -594,11 +594,11 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// are converted here at write time rather than each reader guessing.
     /// </remarks>
     /// <param name="timeValues">The sensitivity time-value entries from the profile store.</param>
-    /// <param name="units">The profile's glucose units ("mg/dl" or "mmol"); mmol values are converted to mg/dL.</param>
+    /// <param name="units">The profile's glucose units ("mg/dl" or "mmol", in any spelling <see cref="V4Models.GlucoseUnits.Parse"/> reads); mmol values are converted to mg/dL.</param>
     /// <returns>A list of <see cref="V4Models.ScheduleEntry"/> with <c>Value</c> in mg/dL per unit.</returns>
     internal static List<V4Models.ScheduleEntry> ConvertSensitivityValues(List<TimeValue> timeValues, string? units)
     {
-        var toMgdl = IsMmol(units)
+        var toMgdl = V4Models.GlucoseUnits.Parse(units) == V4Models.GlucoseUnit.Mmol
             ? (Func<double, double>)(value => Math.Round(value * GlucoseConstants.MgdlPerMmol))
             : value => value;
 
@@ -631,27 +631,27 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// </remarks>
     /// <param name="lows">The low-target time-value entries from the profile store.</param>
     /// <param name="highs">The high-target time-value entries from the profile store.</param>
-    /// <param name="units">The profile's glucose units ("mg/dl" or "mmol"); mmol values are converted to mg/dL.</param>
+    /// <param name="units">The profile's glucose units ("mg/dl" or "mmol", in any spelling <see cref="V4Models.GlucoseUnits.Parse"/> reads); mmol values are converted to mg/dL.</param>
     /// <returns>A merged list of <see cref="V4Models.TargetRangeEntry"/> with <c>Low</c> and <c>High</c> fields in mg/dL.</returns>
     internal static List<V4Models.TargetRangeEntry> MergeTargets(List<TimeValue> lows, List<TimeValue> highs, string? units) =>
         MergeTargets(lows, highs, units, out _);
 
     /// <param name="lows">The low-target time-value entries from the profile store.</param>
     /// <param name="highs">The high-target time-value entries from the profile store.</param>
-    /// <param name="units">The profile's glucose units ("mg/dl" or "mmol"); mmol values are converted to mg/dL.</param>
+    /// <param name="units">The profile's glucose units ("mg/dl" or "mmol", in any spelling <see cref="V4Models.GlucoseUnits.Parse"/> reads); mmol values are converted to mg/dL.</param>
     /// <param name="undone">Whether an extra conversion was undone.</param>
     internal static List<V4Models.TargetRangeEntry> MergeTargets(
         List<TimeValue> lows, List<TimeValue> highs, string? units, out bool undone)
     {
         var merged = MergeTargetsConverted(lows, highs, units);
-        var targets = IsMmol(units) ? UndoRepeatedTargetConversions(merged) : merged;
+        var targets = V4Models.GlucoseUnits.Parse(units) == V4Models.GlucoseUnit.Mmol ? UndoRepeatedTargetConversions(merged) : merged;
         undone = !ReferenceEquals(targets, merged);
         return targets;
     }
 
     private static List<V4Models.TargetRangeEntry> MergeTargetsConverted(List<TimeValue> lows, List<TimeValue> highs, string? units)
     {
-        var toMgdl = IsMmol(units)
+        var toMgdl = V4Models.GlucoseUnits.Parse(units) == V4Models.GlucoseUnit.Mmol
             ? (Func<double, double>)(value => Math.Round(value * GlucoseConstants.MgdlPerMmol))
             : value => value;
         var highLookup = highs.ToDictionary(h => h.Time, h => h.Value);
@@ -670,22 +670,14 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     }
 
     /// <summary>
-    /// Whether a profile's units string denotes mmol/L (matching the forms Nightscout profiles use).
-    /// Not <see cref="V4Models.GlucoseUnits.Parse"/>: the write and the read must agree on stored rows,
-    /// and rows already stored were converted under this rule.
-    /// </summary>
-    internal static bool IsMmol(string? units) =>
-        units is not null
-        && (units.Equals("mmol", StringComparison.OrdinalIgnoreCase)
-            || units.Equals("mmol/l", StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>
     /// Converts a stored mg/dL glucose value back to the profile's display units: the inverse of the
     /// write-time normalisation in <see cref="ConvertSensitivityValues"/> and <see cref="MergeTargets(List{TimeValue}, List{TimeValue}, string)"/>.
-    /// mmol values are rounded to one decimal place, the precision Nightscout profiles use.
+    /// mmol values are rounded to one decimal place, the precision Nightscout profiles use. mg/dL values
+    /// are not rounded, which <see cref="V4Models.GlucoseUnits.FromMgdl"/> does to a whole number: an
+    /// ISF of 45.5 reads back as 45.5.
     /// </summary>
     internal static double FromMgdl(double mgdl, string? units) =>
-        IsMmol(units) ? ScaledRounding.Round(mgdl / GlucoseConstants.MgdlPerMmol, 1) : mgdl;
+        V4Models.GlucoseUnits.Parse(units) == V4Models.GlucoseUnit.Mmol ? ScaledRounding.Round(mgdl / GlucoseConstants.MgdlPerMmol, 1) : mgdl;
 
     /// <summary>The highest stored mg/dL target one mmol conversion of a real target reaches (22.2 mmol/L).</summary>
     internal const double MaxSingleConversionMgdl = 400;

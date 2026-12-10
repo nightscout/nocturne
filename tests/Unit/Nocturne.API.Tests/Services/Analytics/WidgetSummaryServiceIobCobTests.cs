@@ -93,6 +93,31 @@ public class WidgetSummaryServiceIobCobTests
     }
 
     [Fact]
+    public async Task Cob_withCarbsOnBoardAndMissingSettings_isUnknownAndListsThemAll()
+    {
+        var summary = await Summary(
+            Reading(new IobResult { Iob = 1 }, cob: null, insulin: true, carbs: true, cobMissingSettings: [MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]));
+
+        summary.CobKnown.Should().BeFalse();
+        summary.CobMissingSettings.Should().Equal([MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]);
+    }
+
+    [Fact]
+    public async Task ACobThatIsKnownNeedsNoReason()
+    {
+        var known = await Summary(Reading(new IobResult { Iob = 1 }, new CobResult { Cob = 12 }, insulin: true, carbs: true));
+        var noCarbs = await Summary(Reading(new IobResult { Iob = 1 }, new CobResult { Cob = 0 }, insulin: true));
+        var device = await Summary(
+            Reading(new IobResult { Iob = 0 }, new CobResult { Cob = 9, ReportedByDevice = true }, insulin: false));
+        var failed = await Summary(Reading(new IobResult { Iob = 1 }, cob: null, insulin: true, carbs: true));
+
+        known.CobMissingSettings.Should().BeNull();
+        noCarbs.CobMissingSettings.Should().BeNull();
+        device.CobMissingSettings.Should().BeNull();
+        failed.CobMissingSettings.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Cob_reportedByADevice_isKnownWithNoCarbsInTheWindow()
     {
         var summary = await Summary(
@@ -138,10 +163,12 @@ public class WidgetSummaryServiceIobCobTests
         summary.CobKnown.Should().BeFalse();
     }
 
-    private static IobCobReading Reading(IobResult iob, CobResult? cob, bool insulin, bool carbs = false) =>
+    private static IobCobReading Reading(
+        IobResult iob, CobResult? cob, bool insulin, bool carbs = false, IReadOnlyList<MissingTherapySetting>? cobMissingSettings = null) =>
         new(iob, cob, new IobCobInputs([], [], carbs ? [new CarbIntake()] : [], PumpSuspensions.None))
         {
             InsulinInWindow = insulin,
+            CobMissingSettings = cobMissingSettings,
         };
 
     private Task<V4SummaryResponse> Summary(IobCobReading reading)

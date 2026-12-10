@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -172,6 +173,43 @@ public class ArrayInsertTests(ArrayInsertTests.Database database) : IClassFixtur
         await using var check = TestContexts.Context(database.AppConnectionString, tenant);
         (await check.HeartRates.AsNoTracking().AnyAsync(h => h.SyncIdentifier == "new"))
             .Should().BeFalse("the new row is inserted in the transaction the failed update rolled back");
+    }
+
+    [Fact]
+    public async Task Inside_the_scope_a_health_series_array_insert_is_announced_once_it_is_committed()
+    {
+        var tenant = await SeedTenantAsync();
+        await using var provider = Provider(actor: null);
+        await using var scope = provider.CreateAsyncScope();
+        TenantReaderData.Resolve(scope.ServiceProvider, tenant);
+        var published = new PublishedTypes();
+        var repository = new HeartRateRepository(
+            scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(), TimeProvider.System, published);
+        var at = DateTime.UtcNow.AddMinutes(-10);
+
+        using (ArrayInsertScope.Open())
+        {
+            await repository.UpsertAsync(
+            [
+                new HeartRate { Timestamp = at, Bpm = 70, DataSource = "watch", SyncIdentifier = "a" },
+                new HeartRate { Timestamp = at.AddMinutes(1), Bpm = 71, DataSource = "watch", SyncIdentifier = "b" },
+            ]);
+        }
+
+        published.Types.Should().Equal(typeof(HeartRate));
+        await using var check = TestContexts.Context(database.AppConnectionString, tenant);
+        (await check.HeartRates.AsNoTracking().CountAsync(h => h.DataSource == "watch")).Should().Be(2);
+    }
+
+    private sealed class PublishedTypes : IRecordChangePublisher
+    {
+        public List<Type> Types { get; } = [];
+
+        public Task PublishAsync(RecordsChanged batch, CancellationToken ct)
+        {
+            Types.AddRange(batch.Changes.Select(c => c.RecordType));
+            return Task.CompletedTask;
+        }
     }
 
     private ServiceProvider Provider(IAuditContext? actor) =>

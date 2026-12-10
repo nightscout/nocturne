@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.Statistics;
@@ -9,7 +10,10 @@ namespace Nocturne.Core.Clinical.Statistics;
 /// </summary>
 public static class StatisticsReadings
 {
-    /// <summary>The readings statistics use (<see cref="SensorGlucoseQualityRules.CountsInStatistics"/>).</summary>
-    public static IEnumerable<SensorGlucose> Counted(IEnumerable<SensorGlucose> readings) =>
-        readings.Where(r => r.CountsInStatistics());
+    /// <summary>
+    /// The readings statistics use (<see cref="SensorGlucoseQualityRules.CountsInStatistics"/>) outside
+    /// <paramref name="exclusions"/>, the time of the <see cref="Models.StateSpanCategory.DataExclusion"/> spans.
+    /// </summary>
+    public static IEnumerable<SensorGlucose> Counted(IEnumerable<SensorGlucose> readings, IntervalSet exclusions) =>
+        readings.Where(r => r.CountsInStatistics() && !exclusions.Contains(r.Mills));
 }

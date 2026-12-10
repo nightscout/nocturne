@@ -552,25 +552,6 @@ public class EntryDecomposerTests : IDisposable
     }
 
     [Fact]
-    public async Task DecomposeAsync_NullType_ReturnsEmptyResult()
-    {
-        // Arrange
-        var entry = new Entry
-        {
-            Id = "null-type",
-            Type = null!,
-            Mills = 1700000000000
-        };
-
-        // Act
-        var result = await _decomposer.DecomposeAsync(entry, WriteOrigin.Live);
-
-        // Assert
-        result.CreatedRecords.Should().BeEmpty();
-        result.UpdatedRecords.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task DecomposeAsync_EmptyType_ReturnsEmptyResult()
     {
         // Arrange

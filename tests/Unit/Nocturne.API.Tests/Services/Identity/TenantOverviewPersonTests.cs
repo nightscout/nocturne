@@ -535,7 +535,7 @@ public class TenantOverviewPersonTests
                 var category = sp.GetRequiredService<ICategoryReadContext>();
                 TenantData Of() => Data.GetValueOrDefault(tenantId) ?? new TenantData();
                 var canonical = new Mock<ICanonicalGlucoseService>();
-                canonical.Setup(s => s.GetLatestAsync(It.IsAny<CancellationToken>()))
+                canonical.Setup(s => s.GetLatestTrustedAsync(It.IsAny<CancellationToken>()))
                     .Returns(() => Task.FromResult(Of().Latest));
                 canonical.Setup(s => s.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .Returns(() => Task.FromResult(Of().Recent ?? []));

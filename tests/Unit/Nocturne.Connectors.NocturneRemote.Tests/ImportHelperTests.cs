@@ -103,6 +103,43 @@ public class ImportHelperTests
     }
 
     [Fact]
+    public void ABasalInjectionKeepsItsInsulinButNotTheRemotePatientInsulin()
+    {
+        var injection = new BasalInjection { Id = RemoteId, Units = 20, InsulinContext = RemoteInsulin("Tresiba") };
+
+        var prepared = ImportHelper.PrepareForImport([injection]).Single();
+
+        prepared.InsulinContext.Should().BeEquivalentTo(RemoteInsulin("Tresiba") with { PatientInsulinId = Guid.Empty });
+    }
+
+    [Fact]
+    public void ATempBasalKeepsItsInsulinButNotTheRemotePatientInsulin()
+    {
+        var tempBasal = new TempBasal { Id = RemoteId, InsulinContext = RemoteInsulin("Fiasp") };
+
+        var prepared = ImportHelper.PrepareForImport([tempBasal]).Single();
+
+        prepared.InsulinContext.Should().BeEquivalentTo(RemoteInsulin("Fiasp") with { PatientInsulinId = Guid.Empty });
+    }
+
+    [Fact]
+    public void ARecordWithNoInsulinContextGetsNone()
+    {
+        ImportHelper.PrepareForImport([new BasalInjection { Id = RemoteId }]).Single().InsulinContext.Should().BeNull();
+        ImportHelper.PrepareForImport([new TempBasal { Id = RemoteId }]).Single().InsulinContext.Should().BeNull();
+    }
+
+    private static TreatmentInsulinContext RemoteInsulin(string name) => new()
+    {
+        PatientInsulinId = Guid.CreateVersion7(),
+        InsulinName = name,
+        Dia = 4.5,
+        Peak = 55,
+        Curve = null,
+        Concentration = 100,
+    };
+
+    [Fact]
     public void ADeviceEventLosesTheRemoteDevices()
     {
         var deviceEvent = new DeviceEvent

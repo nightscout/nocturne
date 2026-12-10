@@ -16,6 +16,7 @@
   import { patternClass } from "@nocturne/charts/core";
   import { BasalDeliveryOrigin } from "#lib/api/index.js";
   import type { SleepStageInterval, SleepDawnPhenomenon } from "#lib/api/index.js";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
   interface Props {
     stages: SleepStageInterval[] | undefined;
@@ -264,6 +265,7 @@
 </script>
 
 <div class="w-full overflow-x-auto print:overflow-visible">
+  <ChartSummary text="Sleep stages through the night, with one lane for each stage. Glucose and basal rate show below when the night has them." />
   <div class="h-(--chart-h) min-w-[480px]" style:--chart-h="{chartHeight + 28}px">
     <Chart
       data={[]}

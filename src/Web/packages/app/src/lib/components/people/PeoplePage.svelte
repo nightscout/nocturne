@@ -39,6 +39,7 @@
   import PeopleRoster from "./PeopleRoster.svelte";
   import PeopleRuleStrip from "./PeopleRuleStrip.svelte";
   import PeopleSearch from "./PeopleSearch.svelte";
+  import PeopleSortMenu from "./PeopleSortMenu.svelte";
   import PeopleTeamsLink from "./PeopleTeamsLink.svelte";
   import PeopleTabs from "./PeopleTabs.svelte";
   import PeopleViewsManager from "./PeopleViewsManager.svelte";
@@ -692,6 +693,13 @@
                   {/each}
                 </ToggleGroup.Root>
               {/if}
+              <PeopleSortMenu
+                sort={query.sort}
+                onSort={sortBy}
+                columns={shown.columns}
+                flaggedFirst={hasDefaultOrder({ ...query, sort: null })}
+                thresholds={reviewData?.thresholds}
+              />
               <PeopleColumnsMenu
                 {lens}
                 columns={shown.columns}
@@ -797,7 +805,6 @@
                 sort={query.sort}
                 onSort={sortBy}
                 split={tab.kind === "everyone" && hasDefaultOrder(query)}
-                flaggedFirst={hasDefaultOrder({ ...query, sort: null })}
                 selectedSlug={selected?.slug ?? null}
                 onSelect={select}
                 hrefFor={personLocation}
@@ -857,6 +864,7 @@
   groups={groupsQuery.current}
   onDeleting={(viewId) => (deletingView = viewId)}
   onDeleted={deleted}
+  thresholds={reviewData?.thresholds}
 />
 
 <Dialog.Root bind:open={naming}>

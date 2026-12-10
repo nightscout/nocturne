@@ -212,9 +212,9 @@ public interface ITenantMembershipRepository
     Task<IReadOnlyDictionary<Guid, MembershipSources>> ListSourcesOfSubjectAsync(Guid subjectId, DateTime now, CancellationToken ct);
 
     /// <summary>
-    /// Whether any member of <paramref name="tenantId"/> holds a passkey or a working OIDC identity,
-    /// and whether the site is in recovery mode (<see cref="SetupGate"/>); null when the tenant has
-    /// no member, so no member can hold a credential.
+    /// Whether any member of <paramref name="tenantId"/> holds a passkey or an identity at any
+    /// provider (<c>SetupCredentialFilter</c>), and whether the site is in recovery mode
+    /// (<see cref="SetupGate"/>); null when the tenant has no member, so no member can hold a credential.
     /// </summary>
     /// <remarks>
     /// One statement for a site with no stuck member; a second only when one is stuck.
@@ -229,7 +229,10 @@ public interface ITenantMembershipRepository
     /// </param>
     Task<SetupGate?> ReadSetupGateAsync(Guid tenantId, DateTime now, CancellationToken ct);
 
-    /// <summary>How many members, passkeys and working OIDC identities the tenant has, for the log line of a refused setup gate.</summary>
+    /// <summary>
+    /// How many members, passkeys and identities at any provider the tenant has, counted as
+    /// <see cref="ReadSetupGateAsync"/> decides, for the log line of a refused setup gate.
+    /// </summary>
     /// <remarks>System-pinned, as <see cref="ReadSetupGateAsync"/> is.</remarks>
     Task<SetupCredentialCounts> CountSetupCredentialsAsync(Guid tenantId, CancellationToken ct);
 

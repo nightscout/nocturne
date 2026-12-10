@@ -267,8 +267,10 @@ public class OidcProviderAdminController : ControllerBase
     /// </summary>
     /// <remarks>
     /// The caller can pass <c>force</c> to go ahead anyway, e.g. to switch off a compromised
-    /// provider. The stranded members then recover through a recovery code
-    /// (<see cref="Identity.MemberRecoveryController"/>).
+    /// provider. The stranded members then recover through a recovery code from an administrator
+    /// (<see cref="Identity.MemberRecoveryController.IssueRecoveryCode"/>), or, when no administrator
+    /// can sign in and the site is in recovery mode, from the operator
+    /// (<see cref="PlatformAdmin.TenantController.IssueRecoveryCode"/>).
     /// </remarks>
     private async Task<IActionResult?> CheckWouldLockOutUsersAsync(Guid providerId, bool disable)
     {

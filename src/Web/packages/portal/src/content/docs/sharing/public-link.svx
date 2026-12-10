@@ -104,6 +104,17 @@ chose:
 
 <Screenshot id="share-anonymous-view" />
 
+<Callout type="note" title="Statistics on the link can differ from yours">
+
+  Your statistics do not use the readings from some periods. These are periods
+  that you marked as not accurate, and periods that Nocturne set aside for you,
+  such as a sensor error. A public link does not get these periods. Thus the
+  statistics on the link, such as time in range and average glucose, use all of
+  the readings. They can be different from the statistics that you see when you
+  sign in.
+
+</Callout>
+
 ## Turning it off or replacing it
 
 There is no expiry: the link works until you turn public access off. Two controls

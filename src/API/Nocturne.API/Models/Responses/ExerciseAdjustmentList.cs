@@ -4,15 +4,17 @@ namespace Nocturne.API.Models.Responses;
 
 /// <summary>
 /// Every temporary target and override the tenant has used, its Loop override presets that never ran,
-/// and which of them count as exercise in Loop Analysis. Read over all of history, so it does not
+/// and which of them count as exercise in Loop Analysis, whether the tenant marked them or their
+/// name does. Read over all of history, so it does not
 /// change with a report's range.
 /// </summary>
 public class ExerciseAdjustmentList
 {
     /// <summary>
     /// Whether the tenant has saved a choice. Until it has, nothing is marked and Loop Analysis
-    /// counts only Exercise spans as exercise; <see cref="ExerciseAdjustmentRow.Suggested"/> is the
-    /// choice the picker starts from.
+    /// counts only Exercise spans and overrides named like exercise
+    /// (<see cref="ExerciseAdjustmentRow.NamedLikeExercise"/>);
+    /// <see cref="ExerciseAdjustmentRow.Suggested"/> is the choice the picker starts from.
     /// </summary>
     public bool Saved { get; set; }
 
@@ -52,8 +54,23 @@ public class ExerciseAdjustmentRow
     /// <summary>The insulin percentage of its last use, or of the preset; null for a temporary target.</summary>
     public int? InsulinPercent { get; set; }
 
-    /// <summary>Whether the saved choice counts it as exercise.</summary>
+    /// <summary>Whether the tenant ticked it as exercise.</summary>
     public bool Marked { get; set; }
+
+    /// <summary>Whether the tenant opted this override out of exercise, whatever its name.</summary>
+    public bool NotExercise { get; set; }
+
+    /// <summary>
+    /// Whether this is an override whose name matches the exercise keywords
+    /// (<see cref="Nocturne.Core.Clinical.LoopAnalysis.ExerciseKeywords"/>); always false for a temporary target.
+    /// </summary>
+    public bool NamedLikeExercise { get; set; }
+
+    /// <summary>
+    /// Whether Loop Analysis counts it as exercise: <see cref="Marked"/>, or <see cref="NamedLikeExercise"/>
+    /// and not <see cref="NotExercise"/>.
+    /// </summary>
+    public bool CountsAsExercise { get; set; }
 
     /// <summary>
     /// Whether its values meet the rule the picker starts from before a choice is saved

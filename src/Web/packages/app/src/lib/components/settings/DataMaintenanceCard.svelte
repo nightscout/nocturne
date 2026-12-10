@@ -8,7 +8,6 @@
   } from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { foldStoredSpans } from "#lib/api/generated/stateSpanMaintenances.generated.remote.js";
-  import type { StateSpanFoldResult } from "@nocturne/api-client";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import Layers from "@lucide/svelte/icons/layers";
   import Link2 from "@lucide/svelte/icons/link-2";
@@ -20,6 +19,8 @@
   import { page } from "$app/state";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
+  import { DeduplicationJobState, type StateSpanFoldResult } from "@nocturne/api-client";
+  import { getCurrentJobStatus } from "#lib/api/generated/deduplications.generated.remote.js";
   import { getDemoDataPresence } from "#lib/api/generated/services.generated.remote.js";
 
   // The two tools answer to different gates: deduplication is RequireSuperuser, so it resolves to
@@ -32,8 +33,14 @@
   const canManageData = $derived(canChangeTenantSettings(effectivePermissions, page.data.refusedAsDemoSubject));
   const demoData = $derived(canManageData ? getDemoDataPresence() : null);
   const canRemoveDemoData = $derived(demoData?.current?.hasDemoData === true);
+  const currentRun = $derived(canDeduplicate ? getCurrentJobStatus() : null);
   let showDeduplicationDialog = $state(false);
-  let isDeduplicating = $state(false);
+  let dialogDeduplicating = $state(false);
+  const isDeduplicating = $derived(
+    dialogDeduplicating ||
+      currentRun?.current?.run?.state === DeduplicationJobState.Pending ||
+      currentRun?.current?.run?.state === DeduplicationJobState.Running
+  );
 
   // Fold contiguous pump-mode spans: a pump that reports its mode as a stream of short readings
   // leaves many same-state spans that the write path now merges; this applies the rule to what
@@ -176,7 +183,7 @@
 
   <DeduplicationDialog
     bind:open={showDeduplicationDialog}
-    bind:isDeduplicating
+    bind:isDeduplicating={dialogDeduplicating}
   />
 {/if}
 

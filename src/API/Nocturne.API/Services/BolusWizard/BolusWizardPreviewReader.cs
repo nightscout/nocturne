@@ -42,16 +42,11 @@ public sealed class BolusWizardPreviewReader(
         long now,
         CancellationToken cancellationToken = default)
     {
-        BwpProfile? profile = null;
-        if (await therapySettings.HasDataAsync(cancellationToken))
-        {
-            var targets = await targetRange.FindBGTargetRangeAsync(now, ct: cancellationToken);
-            profile = new BwpProfile(
-                await sensitivity.FindSensitivityAsync(now, ct: cancellationToken) ?? 0,
-                targets?.Low ?? 0,
-                targets?.High ?? 0,
-                scheduledBasal);
-        }
+        var targets = await targetRange.FindBGTargetRangeAsync(now, ct: cancellationToken);
+        var sensitivityValue = await sensitivity.FindSensitivityAsync(now, ct: cancellationToken);
+        var profile = targets is not null || sensitivityValue is not null || await therapySettings.HasDataAsync(cancellationToken)
+            ? new BwpProfile(sensitivityValue ?? 0, targets?.Low ?? 0, targets?.High ?? 0, scheduledBasal)
+            : null;
 
         return bolusWizard.Calculate(new BwpSandbox(
             now,

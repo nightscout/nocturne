@@ -33,7 +33,7 @@ public class ConfigurationControllerSaveSecretsTests
         };
         httpContext.Items["GrantedScopes"] = (IReadOnlySet<string>)new HashSet<string>(grantedScopes);
 
-        return new ConfigurationController(_configService.Object, NullLogger<ConfigurationController>.Instance)
+        return new ConfigurationController(_configService.Object, Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

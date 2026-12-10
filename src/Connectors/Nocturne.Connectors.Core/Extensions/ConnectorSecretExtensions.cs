@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 
 namespace Nocturne.Connectors.Core.Extensions;
@@ -14,9 +15,13 @@ public static class ConnectorSecretExtensions
     ///     rotates at runtime would drop the credentials the user configured. Reading first and
     ///     writing the merged result keeps them.
     /// </remarks>
+    /// <param name="configService">The store to read and write.</param>
+    /// <param name="connectorName">The connector whose secrets are merged.</param>
     /// <param name="updates">
     ///     Keys to write. A null or empty value removes the key rather than storing a blank.
     /// </param>
+    /// <param name="logger">Where a refusal to save is reported.</param>
+    /// <param name="ct">Cancels the read and the write.</param>
     /// <returns>True when the stored secrets changed and were saved.</returns>
     public static async Task<bool> MergeSecretsAsync(
         this IConnectorConfigurationService configService,
@@ -59,6 +64,29 @@ public static class ConnectorSecretExtensions
 
         await configService.SaveRuntimeSecretsAsync(connectorName, stored, ct);
         return true;
+    }
+
+    /// <summary>
+    ///     <see cref="MergeSecretsAsync"/> for a credential a run has just rotated, where a store that
+    ///     cannot be written is logged and the run goes on with the credential it holds.
+    /// </summary>
+    /// <returns>True when the stored secrets changed and were saved.</returns>
+    public static async Task<bool> TryPersistSecretsAsync(
+        this IConnectorConfigurationService configService,
+        string connectorName,
+        IReadOnlyDictionary<string, string?> updates,
+        ILogger logger,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await configService.MergeSecretsAsync(connectorName, updates, logger, ct);
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, ct))
+        {
+            logger.LogWarning(ex, "Failed to persist {ConnectorName} secrets", connectorName);
+            return false;
+        }
     }
 
     /// <summary>

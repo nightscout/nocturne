@@ -524,6 +524,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
                     sp.GetRequiredService<ILogger<JwtService>>(),
                     JwtClock)));
                 ContextOpenLog.Register(services);
+                BroadcastLog.Register(services);
                 RemoveJobScheduler(services);
                 RemoveSampleDataLiveFeed(services);
                 AlertEvaluations.Install(services);

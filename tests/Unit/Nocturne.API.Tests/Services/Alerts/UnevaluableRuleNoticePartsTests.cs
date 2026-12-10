@@ -217,7 +217,7 @@ public class UnevaluableRuleNoticePartsTests
 
         var partsVersion = UnevaluableRuleNotice.PartsVersionOf(rule, [issue]);
 
-        await notice.CheckAsync(new EnabledAlertRules([rule], []), CancellationToken.None);
+        await notice.CheckAsync(new EnabledAlertRules([rule], []), null, CancellationToken.None);
 
         repository.Verify(r => r.RecordUnevaluableNoticeAsync(
             rule, partsVersion, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -232,7 +232,7 @@ public class UnevaluableRuleNoticePartsTests
         var (notice, repository) = Notice([RepeatIssue]);
         var partsVersion = UnevaluableRuleNotice.PartsVersionOf(rule, [RepeatIssue]);
 
-        await notice.CheckAsync(new EnabledAlertRules([rule], []), CancellationToken.None);
+        await notice.CheckAsync(new EnabledAlertRules([rule], []), null, CancellationToken.None);
 
         repository.Verify(r => r.RecordUnevaluableNoticeAsync(
             rule, partsVersion, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -245,7 +245,7 @@ public class UnevaluableRuleNoticePartsTests
         var (notice, repository) = Notice([BodyIssue, AutoResolveIssue]);
         var partsVersion = UnevaluableRuleNotice.PartsVersionOf(rule, [AutoResolveIssue]);
 
-        await notice.CheckAsync(new EnabledAlertRules([rule], []), CancellationToken.None);
+        await notice.CheckAsync(new EnabledAlertRules([rule], []), null, CancellationToken.None);
 
         repository.Verify(r => r.RecordUnevaluableNoticeAsync(
             rule, UnevaluableRuleNotice.VersionOf(rule), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -274,8 +274,6 @@ public class UnevaluableRuleNoticePartsTests
             Mock.Of<IAlertRuleRepository>(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>>(
                     new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>())),
-            Mock.Of<ITenantMembershipRepository>(),
-            Mock.Of<INocturneDbContextFactory>(),
             SettableTenantAccessor.Resolved(Tenant),
             Mock.Of<IAlertDeliveryService>(),
             Mock.Of<ISensorContextEnricher>(),

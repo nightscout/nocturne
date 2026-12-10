@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Migrations;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -16,6 +17,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
 {
     private const string PriorMigration = "20261127173536_AddPeopleViews";
+    private const string Migration = "20261127213350_TruncateRecordTimesToTheMillisecond";
 
     private static readonly Guid TenantA = Guid.Parse("a1111111-1111-7111-8111-111111111111");
     private static readonly Guid TenantB = Guid.Parse("b2222222-2222-7222-8222-222222222222");
@@ -60,7 +62,7 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         VersionsBefore = await VersionsAsync();
 
         await using (var context = new NocturneDbContext(TestContexts.MigrationsOptions(_migrator)))
-            await context.GetService<IMigrator>().MigrateAsync();
+            await context.GetService<IMigrator>().MigrateAsync(Migration);
         StaleAfterUp = await StaleAsync();
         NotAtWholeAfterUp = await NotAtWholeAsync();
         VersionsAfterUp = await VersionsAsync();
@@ -82,7 +84,14 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("sensor_glucose", "sensor_status", "character varying(64)"),
         ("meter_glucose", "upstream_fingerprint", "text"),
         ("calibrations", "upstream_fingerprint", "text"),
+        ("heart_rates", "upstream_fingerprint", "text"),
+        ("step_counts", "upstream_fingerprint", "text"),
         ("uploader_snapshots", "has_uploader_block", "boolean NOT NULL DEFAULT true"),
+        ("device_events", "is_inferred", "boolean NOT NULL DEFAULT false"),
+        ("device_events", "latest_possible_mills", "bigint"),
+        ("device_events", "inference_hidden", "boolean NOT NULL DEFAULT false"),
+        ("state_spans", "sys_created_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
+        ("state_spans", "sys_updated_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
     ];
 
     /// <summary>
@@ -97,8 +106,8 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
             foreach (var (table, _) in TruncateRecordTimesToTheMillisecond.Tables)
             {
                 var entity = EntityOf(db, table);
-                var stale = RecordTableRows.New(entity, tenant, Whole);
-                var whole = RecordTableRows.New(entity, tenant, Whole);
+                var stale = AtPriorMigration(RecordTableRows.New(entity, tenant, Whole));
+                var whole = AtPriorMigration(RecordTableRows.New(entity, tenant, Whole));
                 db.AddRange(stale, whole);
                 rows.Add((table, ((IIdentified)stale).Id, ((IIdentified)whole).Id));
             }
@@ -119,6 +128,17 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         }
 
         await transaction.CommitAsync();
+    }
+
+    /// <summary>
+    /// <paramref name="row"/> with the columns the current model leaves null but the prior migration
+    /// still holds NOT NULL filled: <c>therapy_settings.carbs_hr</c>.
+    /// </summary>
+    private static object AtPriorMigration(object row)
+    {
+        if (row is TherapySettingsEntity therapy)
+            therapy.CarbsHr = 20;
+        return row;
     }
 
     private static IEntityType EntityOf(NocturneDbContext db, string table) =>

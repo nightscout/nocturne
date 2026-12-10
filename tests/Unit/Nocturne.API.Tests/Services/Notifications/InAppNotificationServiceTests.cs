@@ -39,6 +39,21 @@ public class InAppNotificationServiceTests
 
     private const string Source = "meal_matching";
 
+    [Theory]
+    [InlineData("membership.requested")]
+    [InlineData("alerts.channelNotSending")]
+    public async Task CreateNotificationAsync_ForATypeThatNamesAPerson_IsRefusedBeforeAnySideEffect(string type)
+    {
+        var act = () => _service.CreateNotificationAsync(
+            "user-1", type, "title", NotificationCategory.Alert, source: Source, cancellationToken: CancellationToken.None);
+
+        var thrown = (await act.Should().ThrowAsync<ArgumentException>()).Which;
+
+        thrown.Message.Should().NotContain("UnlessActive").And.NotContain("Async");
+        _repository.VerifyNoOtherCalls();
+        _broadcast.VerifyNoOtherCalls();
+    }
+
     private static InAppNotification Notification(
         string userId,
         DateTime? readAt = null,

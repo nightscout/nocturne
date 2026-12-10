@@ -206,8 +206,9 @@ export const connectorPropertyMeta = {
     category: 'Credentials',
   },
   UserId: {
-    label: 'User ID',
-    description: 'User identifier for the account',
+    label: 'Shared user ID (optional)',
+    description:
+      "Keep this empty to get your own data. To get the data of a different person who shares it with this account, enter that person's user ID. Do not enter an email address.",
     category: 'Credentials',
   },
   PatientUsername: {
@@ -218,6 +219,11 @@ export const connectorPropertyMeta = {
   RefreshToken: {
     label: 'Refresh token',
     description: 'Long-lived token used in place of the password once issued',
+    category: 'Credentials',
+  },
+  RefreshTokenUsername: {
+    label: 'Refresh token account',
+    description: 'Username the stored refresh token was issued for',
     category: 'Credentials',
   },
 

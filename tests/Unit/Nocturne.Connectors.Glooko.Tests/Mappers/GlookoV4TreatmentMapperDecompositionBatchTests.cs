@@ -136,6 +136,32 @@ public class GlookoV4TreatmentMapperDecompositionBatchTests
     #region V3 MapV3Boluses
 
     [Fact]
+    public void MapV3Boluses_AutomaticBolus_IsAnAlgorithmBolus()
+    {
+        var graphData = new GlookoV3GraphResponse
+        {
+            Series = new GlookoV3Series
+            {
+                AutomaticBolus =
+                [
+                    new GlookoV3BolusDataPoint
+                    {
+                        X = new DateTimeOffset(2026, 4, 28, 10, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(),
+                        Y = 0.4,
+                        Data = new GlookoV3BolusData { DeliveredUnits = 0.4 }
+                    }
+                ]
+            }
+        };
+
+        var (boluses, _, _) = _mapper.MapV3Boluses(graphData);
+
+        var bolus = boluses.Should().ContainSingle().Subject;
+        bolus.Automatic.Should().BeTrue();
+        bolus.Kind.Should().Be(BolusKind.Algorithm);
+    }
+
+    [Fact]
     public void MapV3Boluses_BolusWithCarbs_CreatesDecompositionBatch()
     {
         var graphData = new GlookoV3GraphResponse

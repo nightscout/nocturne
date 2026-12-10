@@ -53,23 +53,23 @@ public class SleepSessionUpsertConcurrencyTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task UpsertSessionAsync_SourceRecordAnUncommittedUpdateIsMovingOntoARow_WaitsAndReplacesThatRow()
+    public async Task UpsertSessionAsync_SourceRecordAnUncommittedUpdateHolds_WaitsAndReplacesThatRow()
     {
         SleepSession stored;
         await using (var seed = Fixture.CreateDbContext(Fixture.TenantId))
         {
             stored = await Repository(new TestNocturneDbContextFactory(seed))
-                .UpsertSessionAsync(Session(id: null, originalId: "sleep-race-before-update", score: 60));
+                .UpsertSessionAsync(Session(id: null, originalId: "sleep-race-update-holds", score: 60));
         }
         var storedId = Guid.Parse(stored.Id!);
 
         var (_, upserted) = await RaceAsync(
-            repo => repo.UpdateSessionAsync(storedId, Session(id: null, originalId: "sleep-race-after-update", score: 70)),
-            repo => repo.UpsertSessionAsync(Session(id: null, originalId: "sleep-race-after-update", score: 90)));
+            repo => repo.UpdateSessionAsync(storedId, Session(id: null, originalId: "sleep-race-update-sent", score: 70)),
+            repo => repo.UpsertSessionAsync(Session(id: null, originalId: "sleep-race-update-holds", score: 90)));
 
         upserted.Id.Should().Be(stored.Id);
         (await StoredAsync()).Should().ContainSingle()
-            .Which.Should().Be((storedId, (string?)"sleep-race-after-update", (short?)90));
+            .Which.Should().Be((storedId, (string?)"sleep-race-update-holds", (short?)90));
     }
 
     [Fact]

@@ -217,6 +217,8 @@ internal static class RustEnvelopeMapper
             CobGrams = ctx.CobGrams,
             ReservoirUnits = ctx.ReservoirUnits,
             ReservoirIsLowerBound = ctx.ReservoirIsLowerBound ? true : null,
+            ReservoirIsUpperBound = ctx.ReservoirIsUpperBound ? true : null,
+            ReservoirFloor = ctx.ReservoirFloor,
             LastSiteChangeAt = Utc(ctx.LastSiteChangeAt),
             LastSensorStartAt = Utc(ctx.LastSensorStartAt),
             Predictions = ctx.Predictions.Count == 0 ? null : WirePoints(ctx.Predictions),
@@ -428,6 +430,8 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("cob_grams")] public decimal? CobGrams { get; init; }
         [JsonPropertyName("reservoir_units")] public decimal? ReservoirUnits { get; init; }
         [JsonPropertyName("reservoir_is_lower_bound")] public bool? ReservoirIsLowerBound { get; init; }
+        [JsonPropertyName("reservoir_is_upper_bound")] public bool? ReservoirIsUpperBound { get; init; }
+        [JsonPropertyName("reservoir_floor")] public decimal? ReservoirFloor { get; init; }
         [JsonPropertyName("last_site_change_at")] public DateTime? LastSiteChangeAt { get; init; }
         [JsonPropertyName("last_sensor_start_at")] public DateTime? LastSensorStartAt { get; init; }
         [JsonPropertyName("predictions")] public List<WirePrediction>? Predictions { get; init; }

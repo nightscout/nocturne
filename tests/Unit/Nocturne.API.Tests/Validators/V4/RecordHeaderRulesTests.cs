@@ -148,7 +148,7 @@ public class RecordHeaderRulesTests
     }
 
     [Theory]
-    [MemberData(nameof(BasalInjectionValidators))]
+    [InlineData(typeof(CreateBasalInjectionRequestValidator))]
     public void A_basal_injection_sync_identifier_needs_a_data_source_in_the_words_every_record_uses(Type validatorType)
     {
         var failures = Validate(validatorType, ("DataSource", null), ("SyncIdentifier", "abc"));
@@ -211,7 +211,6 @@ public class RecordHeaderRulesTests
         { typeof(CreateStateSpanRequestValidator), "Source", 50 },
         { typeof(CreateStateSpanRequestValidator), "OriginalId", 255 },
         { typeof(UpdateStateSpanRequestValidator), "State", 100 },
-        { typeof(UpdateStateSpanRequestValidator), "Source", 50 },
         { typeof(TherapySettingsValidator), "ProfileName", RecordColumnLengths.ScheduleProfileName },
         { typeof(TherapySettingsValidator), "LegacyId", 255 },
         { typeof(TherapySettingsValidator), "Timezone", 64 },

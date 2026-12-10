@@ -331,3 +331,14 @@ describe("YearHeatmap month scrolling", () => {
     expect(page.getByRole("button", { name: "Previous month" }).query()).toBeNull();
   });
 });
+
+describe("YearHeatmap summary", () => {
+  it("describes the heatmap for a screen reader, with the year it shows", async () => {
+    const { container } = render(Harness, { yearData });
+    await waitForCells(container, 366);
+
+    const summary = container.querySelector("[data-testid='chart-summary']");
+    expect(summary?.className).toContain("sr-only");
+    expect(summary?.textContent).toContain("Heatmap of 2024");
+  });
+});

@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
-using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.ChartData.Stages;
 
@@ -16,7 +15,6 @@ namespace Nocturne.API.Services.ChartData.Stages;
 /// <seealso cref="IChartDataStage"/>
 /// <seealso cref="ChartDataContext"/>
 internal sealed class ProfileLoadStage(
-    ITherapySettingsResolver therapySettingsResolver,
     ITargetRangeResolver targetRangeResolver,
     IBasalRateResolver basalRateResolver,
     TenantClockResolver tenantClock,
@@ -25,22 +23,10 @@ internal sealed class ProfileLoadStage(
 {
     public async Task<ChartDataContext> ExecuteAsync(ChartDataContext context, CancellationToken cancellationToken)
     {
-        var hasData = await therapySettingsResolver.HasDataAsync(cancellationToken);
+        var thresholds = await ChartThresholdsBuilder.BuildAsync(
+            targetRangeResolver, context.EndTime, cancellationToken);
 
-        ChartThresholdsDto thresholds;
-
-        if (hasData)
-        {
-            thresholds = await ChartThresholdsBuilder.BuildAsync(
-                targetRangeResolver, hasProfile: true, context.EndTime, cancellationToken);
-
-            logger.LogDebug("Loaded profile data from V4 resolvers");
-        }
-        else
-        {
-            thresholds = await ChartThresholdsBuilder.BuildAsync(
-                targetRangeResolver, hasProfile: false, context.EndTime, cancellationToken);
-        }
+        logger.LogDebug("Loaded profile data from V4 resolvers");
 
         var defaultBasalRate = await basalRateResolver.GetBasalRateAsync(context.EndTime, ct: cancellationToken);
 

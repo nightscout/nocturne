@@ -150,7 +150,10 @@
 {#snippet railItem(item: RailItemId)}
   <div class="contents" data-rail-item={item}>
     {#if item === RailItemId.Cob}
-      <COBPill data={realtimeStore.pillsData.cob} />
+      <COBPill
+        data={realtimeStore.pillsData.cob}
+        cobMissingSettings={realtimeStore.cobMissingSettings}
+      />
     {:else if item === RailItemId.Basal}
       <BasalPill data={realtimeStore.pillsData.basal} />
     {:else if item === RailItemId.Iob}

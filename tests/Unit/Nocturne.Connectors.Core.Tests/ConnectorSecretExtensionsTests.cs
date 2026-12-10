@@ -1,6 +1,8 @@
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Connectors.Core.Extensions;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Contracts.Connectors;
 using Xunit;
 
@@ -134,5 +136,55 @@ public class ConnectorSecretExtensionsTests
                 It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(),
                 It.IsAny<string>(), It.IsAny<Nocturne.Core.Contracts.Connectors.ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task TryPersistSecretsAsync_SavesTheMergedSecrets()
+    {
+        var (service, saved) = Storage(new Dictionary<string, string> { ["password"] = "user-password" });
+
+        var changed = await service.Object.TryPersistSecretsAsync(
+            "Twiist",
+            new Dictionary<string, string?> { ["refreshToken"] = "new-token" },
+            NullLogger.Instance,
+            CancellationToken.None);
+
+        changed.Should().BeTrue();
+        saved.Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["password"] = "user-password",
+            ["refreshToken"] = "new-token",
+        });
+    }
+
+    [Fact]
+    public async Task TryPersistSecretsAsync_AStoreThatIsDownIsReportedAsNotSavedAndDoesNotThrow()
+    {
+        var service = new Mock<IConnectorConfigurationService>();
+        service
+            .Setup(s => s.GetSecretsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ConnectorStoreUnavailableException("down", new IOException()));
+
+        var changed = await service.Object.TryPersistSecretsAsync(
+            "Twiist",
+            new Dictionary<string, string?> { ["refreshToken"] = "new-token" },
+            NullLogger.Instance,
+            CancellationToken.None);
+
+        changed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TryPersistSecretsAsync_ADefectIsNotSwallowed()
+    {
+        var service = new Mock<IConnectorConfigurationService>();
+        service
+            .Setup(s => s.GetSecretsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("bug"));
+
+        var act = () => service.Object.TryPersistSecretsAsync(
+            "Twiist", new Dictionary<string, string?>(), NullLogger.Instance, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
     }
 }

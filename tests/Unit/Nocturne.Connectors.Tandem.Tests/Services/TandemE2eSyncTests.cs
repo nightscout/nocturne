@@ -42,9 +42,10 @@ public class TandemE2eSyncTests
     private const double TimezoneOffsetHours = -4;
 
     // One real pump for device selection (deviceAssignmentId redacted).
-    private const string PumperJson = """
-        {"pumps": [{"assignmentId": "e2e-device-assignment-id", "serialNumber": "1111111", "modelNumber": "0", "modelName": "Tandem Mobi™ System", "softwareVersion": "1.0", "maxDateOfEvents": "2026-05-18T10:19:55", "availableDataRange": {"start": "2026-05-14T00:01:00", "end": "2026-05-18T10:19:55"}}]}
-        """;
+    private static readonly string PumperJson = TandemPumpLogJson.Pumper(
+        "e2e-device-assignment-id", "2026-05-18T10:19:55", "2026-05-14T00:01:00", "2026-05-18T10:19:55", modelName: "Tandem Mobi™ System");
+
+    private static readonly TandemPumpLogJson Logs = new("e2e-device-assignment-id");
 
     // Representative slice of real captured pump-log events (verbatim from the tconnectsync e2e
     // test): 2 basal (279), a full standard bolus (64/65/66/20 + 55/280), 2 CGM (399),
@@ -82,6 +83,7 @@ public class TandemE2eSyncTests
     // window's own span and exercise, and a closed basal pair, a whole bolus and a complete
     // exercise pair belonging to the day itself.
     private const string NextDayEvents = """
+        {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 5, "sequenceGroup": 0, "sequenceNumber": 450050, "pumpDateTime": "2026-05-15T09:00:00", "eventProperties": {"alarmId": 3, "faultLocatorData": 8230, "param1": 0, "param2": 0}, "estimatedDateTime": "2026-05-15T09:00:00Z"},
         {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 229, "sequenceGroup": 0, "sequenceNumber": 450100, "pumpDateTime": "2026-05-15T10:00:00", "eventProperties": {"currentUserMode": 2, "previousUserMode": 0, "requestedAction": 3, "spareA3": 0, "sleepStartedByGui": 0, "activeSleepSchedule": [0], "spareB6": 0, "exerciseStoppedByTimer": 0, "exerciseChoice": 0, "exerciseTime": 0, "eatingSoonStoppedByTimer": 0}, "estimatedDateTime": "2026-05-15T10:00:00Z"},
         {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 279, "sequenceGroup": 0, "sequenceNumber": 450200, "pumpDateTime": "2026-05-16T09:00:00", "eventProperties": {"commandedRateSource": 1, "reservedA2": 3, "spareA3": 0, "commandedRate": 800, "profileBasalRate": 800, "algorithmRate": 800, "tempRate": 65535}, "estimatedDateTime": "2026-05-16T09:00:00Z"},
         {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 279, "sequenceGroup": 0, "sequenceNumber": 450210, "pumpDateTime": "2026-05-16T10:00:00", "eventProperties": {"commandedRateSource": 1, "reservedA2": 3, "spareA3": 0, "commandedRate": 900, "profileBasalRate": 900, "algorithmRate": 900, "tempRate": 65535}, "estimatedDateTime": "2026-05-16T10:00:00Z"},
@@ -593,6 +595,175 @@ public class TandemE2eSyncTests
         store.Stored.Keys.Should().BeEquivalentTo(stored);
     }
 
+    private const string OtherPumpAssignmentId = "e2e-replacement-assignment-id";
+
+    private static string ReplacementPumper(string? serial = "2222222") =>
+        PumperJson.Replace("e2e-device-assignment-id", OtherPumpAssignmentId)
+            .Replace("\"serialNumber\": \"1111111\"", serial is null ? "\"serialNumber\": null" : $"\"serialNumber\": \"{serial}\"");
+
+    private static string LogsOf(string assignmentId) =>
+        WithNextDayEvents().Replace("e2e-device-assignment-id", assignmentId);
+
+    private static readonly SyncRequest WholeWindow = new() { From = Utc(2026, 5, 14, 0, 0, 0), To = Utc(2026, 5, 19, 0, 0, 0) };
+
+    private static Dictionary<string, List<string>> KeysByType(StoringConnectorPublisher store) =>
+        store.Stored.Keys.GroupBy(k => k.Type).ToDictionary(g => g.Key, g => g.Select(k => k.Key).ToList());
+
+    [Fact]
+    public async Task A_replacement_pump_with_the_same_sequence_numbers_adds_its_records_beside_the_old_pumps()
+    {
+        var store = new StoringConnectorPublisher();
+        var first = new Fixture(pumpLogsJson: LogsOf("e2e-device-assignment-id"), publisher: store);
+        var second = new Fixture(ReplacementPumper(), LogsOf(OtherPumpAssignmentId), publisher: store);
+
+        (await first.RunAsync(WholeWindow)).Success.Should().BeTrue();
+        var firstKeys = KeysByType(store);
+        (await second.RunAsync(WholeWindow)).Success.Should().BeTrue();
+        var allKeys = KeysByType(store);
+
+        firstKeys.Keys.Should().Contain(
+            [nameof(SensorGlucose), nameof(Bolus), nameof(CarbIntake), nameof(BolusCalculation), nameof(TempBasal),
+             nameof(DeviceEvent), nameof(StateSpan), nameof(SystemEvent)]);
+        allKeys.Keys.Should().BeEquivalentTo(firstKeys.Keys);
+        foreach (var (type, keys) in firstKeys)
+        {
+            allKeys[type].Should().HaveCount(keys.Count * 2, type);
+            allKeys[type].Should().OnlyHaveUniqueItems(type);
+            allKeys[type].Should().Contain(keys, type);
+        }
+    }
+
+    [Fact]
+    public async Task The_pump_followed_first_keeps_the_keys_every_stored_record_has()
+    {
+        var store = new StoringConnectorPublisher();
+        var fixture = new Fixture(pumpLogsJson: LogsOf("e2e-device-assignment-id"), publisher: store);
+
+        (await fixture.RunAsync(WholeWindow)).Success.Should().BeTrue();
+
+        var keys = KeysByType(store);
+        keys[nameof(SensorGlucose)].Should().BeEquivalentTo("tandem_cgm_441314", "tandem_cgm_441339");
+        keys[nameof(Bolus)].Should().BeEquivalentTo("tandem_bolus_1583", "tandem_bolus_1600");
+        keys[nameof(TempBasal)].Should().Contain("tandem_basal_441311");
+        keys[nameof(DeviceEvent)].Should().Contain("tandem_devent_448073");
+        keys[nameof(StateSpan)].Should().BeEquivalentTo("tandem_usermode_450100_450300", "tandem_usermode_450400_450410");
+    }
+
+    [Fact]
+    public async Task The_bare_key_pump_is_recorded_once_and_a_later_pump_writes_serial_keys()
+    {
+        var store = new StoringConnectorPublisher();
+        var state = (InMemoryConnectorStateStore)store.State;
+        var first = new Fixture(pumpLogsJson: LogsOf("e2e-device-assignment-id"), publisher: store);
+        var second = new Fixture(ReplacementPumper(), LogsOf(OtherPumpAssignmentId), publisher: store);
+
+        (await first.RunAsync(WholeWindow)).Success.Should().BeTrue();
+        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey].GetValue<string>().Should().Be("e2e-device-assignment-id");
+        (await second.RunAsync(WholeWindow)).Success.Should().BeTrue();
+
+        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey].GetValue<string>().Should().Be("e2e-device-assignment-id");
+        var keys = KeysByType(store);
+        keys[nameof(SensorGlucose)].Should().BeEquivalentTo(
+            "tandem_cgm_441314", "tandem_cgm_441339", "tandem_cgm_2222222.441314", "tandem_cgm_2222222.441339");
+        keys[nameof(StateSpan)].Should().Contain("tandem_usermode_2222222.450100_2222222.450300");
+    }
+
+    [Fact]
+    public async Task The_old_pump_run_again_after_a_replacement_stores_no_new_row()
+    {
+        var store = new StoringConnectorPublisher();
+        var first = new Fixture(pumpLogsJson: LogsOf("e2e-device-assignment-id"), publisher: store);
+        var second = new Fixture(ReplacementPumper(), LogsOf(OtherPumpAssignmentId), publisher: store);
+
+        await first.RunAsync(WholeWindow);
+        await second.RunAsync(WholeWindow);
+        var stored = store.Stored.Keys.ToList();
+        await first.RunAsync(WholeWindow);
+        await second.RunAsync(WholeWindow);
+
+        store.Stored.Keys.Should().BeEquivalentTo(stored);
+    }
+
+    [Fact]
+    public async Task A_state_store_that_cannot_say_who_owns_the_bare_keys_fails_the_run_and_publishes_nothing()
+    {
+        var fixture = new Fixture(
+            stateOnRead: _ => throw new ConnectorStoreUnavailableException("connection refused", new InvalidOperationException()),
+            ownerStateFaults: true);
+
+        var result = await fixture.RunAsync();
+
+        result.Success.Should().BeFalse();
+        fixture.Publisher.PublishedAnything.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("42")]
+    [InlineData("{\"id\":\"e2e-device-assignment-id\"}")]
+    [InlineData("[\"e2e-device-assignment-id\"]")]
+    public async Task A_stored_owner_that_is_not_a_string_fails_the_run_and_publishes_nothing_and_is_not_replaced(string stored)
+    {
+        var store = new StoringConnectorPublisher();
+        var state = (InMemoryConnectorStateStore)store.State;
+        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey] = JsonNode.Parse(stored)!;
+        var fixture = new Fixture(publisher: store);
+
+        var result = await fixture.RunAsync(WholeWindow);
+
+        result.Success.Should().BeFalse();
+        store.StoredCount.Should().Be(0);
+        state.Vendor[TandemPumpKey.BareKeyOwnerStateKey].ToJsonString().Should().Be(stored);
+        result.Errors.Should().Contain(e => e.Contains("is not a string"));
+    }
+
+    [Fact]
+    public async Task A_state_store_that_cannot_record_the_bare_key_pump_fails_the_run_and_publishes_nothing()
+    {
+        var fixture = new Fixture(
+            stateOnWrite: _ => throw new ConnectorStoreUnavailableException("connection refused", new InvalidOperationException()),
+            ownerStateFaults: true);
+
+        var result = await fixture.RunAsync();
+
+        result.Success.Should().BeFalse();
+        fixture.Publisher.PublishedAnything.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_replacement_pump_the_account_lists_without_a_serial_is_keyed_by_its_assignment_id()
+    {
+        var store = new StoringConnectorPublisher();
+        var first = new Fixture(pumpLogsJson: LogsOf("e2e-device-assignment-id"), publisher: store);
+        var second = new Fixture(ReplacementPumper(serial: null), LogsOf(OtherPumpAssignmentId), publisher: store);
+
+        await first.RunAsync(WholeWindow);
+        await second.RunAsync(WholeWindow);
+
+        KeysByType(store)[nameof(SensorGlucose)].Should().Contain($"tandem_cgm_{OtherPumpAssignmentId}.441314");
+    }
+
+    [Fact]
+    public async Task A_history_read_names_records_as_a_sync_does_and_records_no_state()
+    {
+        var store = new StoringConnectorPublisher();
+        var state = (InMemoryConnectorStateStore)store.State;
+        var pumpDates = new[] { (new DateOnly(2026, 5, 14), new DateOnly(2026, 5, 15)) };
+        var first = new Fixture(pumpLogsJson: LogsWithDailyBasalOf("e2e-device-assignment-id"), publisher: store);
+        var second = new Fixture(ReplacementPumper(), LogsWithDailyBasalOf(OtherPumpAssignmentId), publisher: store);
+
+        var unowned = await first.ReadHistoryAsync(pumpDates, _ => { });
+        state.Vendor.Should().BeEmpty();
+        await first.RunAsync(WholeWindow);
+        var owner = await first.ReadHistoryAsync(pumpDates, _ => { });
+        var other = await second.ReadHistoryAsync(pumpDates, _ => { });
+
+        unowned!.Records.SensorGlucose!.Select(r => r.LegacyId).Should().Contain("tandem_cgm_441314");
+        owner!.Records.SensorGlucose!.Select(r => r.LegacyId).Should().Contain("tandem_cgm_441314");
+        other!.Records.SensorGlucose!.Select(r => r.LegacyId).Should().Contain("tandem_cgm_2222222.441314");
+        owner.DailyStatuses.Should().NotBeEmpty().And.OnlyContain(d => d.IdWithoutPump != null && d.IdWithoutPump.StartsWith("tandem_devicestatus_"));
+        other.DailyStatuses.Should().NotBeEmpty().And.OnlyContain(d => d.IdWithoutPump == null);
+    }
+
     /// <summary>
     /// A reset keeps the vendor state, the published-profile fingerprints and the zone in use, so the
     /// run after it offers every record of the window again, stores none of them twice and does not
@@ -646,6 +817,10 @@ public class TandemE2eSyncTests
     private const string DailyBasalEvent = """
         {"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": 81, "sequenceGroup": 0, "sequenceNumber": 447000, "pumpDateTime": "2026-05-15T00:00:00", "eventProperties": {}, "estimatedDateTime": "2026-05-15T00:00:00Z"},
         """;
+
+    private static string LogsWithDailyBasalOf(string assignmentId) =>
+        WithNextDayEvents().Replace("\"events\": [", "\"events\": [\n" + DailyBasalEvent)
+            .Replace("e2e-device-assignment-id", assignmentId);
 
     private static Mock<ILogger<TandemConnectorService>> LoggerAtEveryLevel()
     {
@@ -1320,26 +1495,20 @@ public class TandemE2eSyncTests
             (Utc(2026, 5, 14, 5, 10, 0), -240));
     }
 
-    private static string PumpEvent(int code, int seq, string wall, string properties) =>
-        $$"""{"deviceAssignmentId": "e2e-device-assignment-id", "eventCode": {{code}}, "sequenceGroup": 0, "sequenceNumber": {{seq}}, "pumpDateTime": "{{wall}}", "eventProperties": {{properties}}}""";
-
-    private static string Basal(int seq, string wall) =>
-        PumpEvent(279, seq, wall, """{"commandedRateSource": 3, "commandedRate": 800, "profileBasalRate": 800, "algorithmRate": 800, "tempRate": 65535}""");
-
     private static readonly string[] BolusBeforeASetBack =
     [
-        PumpEvent(64, 441301, "2026-05-14T01:20:00", """{"bolusId": 50, "bolusType": 3, "correctionBolusIncluded": 0, "carbAmount": 20, "bg": 120, "iob": 0, "carbRatio": 0}"""),
-        PumpEvent(20, 441302, "2026-05-14T01:20:30", """{"completionStatus": 3, "bolusId": 50, "iob": 2, "insulinDelivered": 2, "insulinRequested": 2}"""),
+        Logs.Event(64, 441301, "2026-05-14T01:20:00", """{"bolusId": 50, "bolusType": 3, "correctionBolusIncluded": 0, "carbAmount": 20, "bg": 120, "iob": 0, "carbRatio": 0}"""),
+        Logs.Event(20, 441302, "2026-05-14T01:20:30", """{"completionStatus": 3, "bolusId": 50, "iob": 2, "insulinDelivered": 2, "insulinRequested": 2}"""),
     ];
 
     private static readonly string SetBackAtTwo =
-        PumpEvent(13, 441313, "2026-05-14T02:00:00", """{"timePrior": 7200000, "timeAfter": 3600000}""");
+        Logs.Event(13, 441313, "2026-05-14T02:00:00", """{"timePrior": 7200000, "timeAfter": 3600000}""");
 
     /// <summary>The pump ran an hour ahead until it was set back at 02:00 on its clock, with a bolus and basal spans on either side.</summary>
     private static Fixture SetBackWithABolus() => new(pumpLogsJson: $$"""
         {"events": [{{string.Join(",",
-            Basal(441300, "2026-05-14T01:00:00"), BolusBeforeASetBack[0], BolusBeforeASetBack[1],
-            Basal(441303, "2026-05-14T01:30:00"), Basal(441314, "2026-05-14T01:10:00"))}}],
+            Logs.Basal(441300, "2026-05-14T01:00:00"), BolusBeforeASetBack[0], BolusBeforeASetBack[1],
+            Logs.Basal(441303, "2026-05-14T01:30:00"), Logs.Basal(441314, "2026-05-14T01:10:00"))}}],
          "clockChanges": [{{SetBackAtTwo}}]}
         """);
 
@@ -1433,10 +1602,10 @@ public class TandemE2eSyncTests
     {
         var fixture = InNewYork("2026-10-01T00:00:00", "2026-11-02T13:00:00", new DateTimeOffset(2026, 11, 3, 12, 0, 0, TimeSpan.Zero),
             [
-                Basal(100, "2026-10-10T12:00:00"), Basal(101, "2026-10-31T21:50:00"), Basal(103, "2026-10-31T21:05:00"),
-                Basal(104, "2026-11-01T00:59:00"), Basal(105, "2026-11-01T01:30:00"), Basal(106, "2026-11-02T12:00:00"),
+                Logs.Basal(100, "2026-10-10T12:00:00"), Logs.Basal(101, "2026-10-31T21:50:00"), Logs.Basal(103, "2026-10-31T21:05:00"),
+                Logs.Basal(104, "2026-11-01T00:59:00"), Logs.Basal(105, "2026-11-01T01:30:00"), Logs.Basal(106, "2026-11-02T12:00:00"),
             ],
-            PumpEvent(13, 102, "2026-10-31T22:00:00", """{"timePrior": 79200000, "timeAfter": 75600000}"""));
+            Logs.Event(13, 102, "2026-10-31T22:00:00", """{"timePrior": 79200000, "timeAfter": 75600000}"""));
 
         var result = await fixture.RunAsync(new SyncRequest { From = Utc(2026, 10, 1, 0, 0, 0) });
 
@@ -1454,11 +1623,11 @@ public class TandemE2eSyncTests
     public async Task A_sync_that_starts_after_a_set_back_the_evening_before_daylight_saving_ends_reads_it_as_the_zones_change()
     {
         var fixture = InNewYork("2025-03-01T00:00:00", "2026-11-01T12:00:00", new DateTimeOffset(2026, 11, 1, 18, 0, 0, TimeSpan.Zero),
-            [Basal(403, "2026-11-01T00:30:00"), Basal(404, "2026-11-01T01:30:00"), Basal(405, "2026-11-01T12:00:00")],
+            [Logs.Basal(403, "2026-11-01T00:30:00"), Logs.Basal(404, "2026-11-01T01:30:00"), Logs.Basal(405, "2026-11-01T12:00:00")],
             string.Join(",",
-                PumpEvent(14, 10, "2008-01-01T00:05:00", """{"datePrior": 0, "dateAfter": 6269}"""),
-                PumpEvent(13, 11, "2025-03-01T00:05:30", """{"timePrior": 330000, "timeAfter": 32400000}"""),
-                PumpEvent(13, 402, "2026-10-31T22:00:00", """{"timePrior": 79200000, "timeAfter": 75600000}""")));
+                Logs.Event(14, 10, "2008-01-01T00:05:00", """{"datePrior": 0, "dateAfter": 6269}"""),
+                Logs.Event(13, 11, "2025-03-01T00:05:30", """{"timePrior": 330000, "timeAfter": 32400000}"""),
+                Logs.Event(13, 402, "2026-10-31T22:00:00", """{"timePrior": 79200000, "timeAfter": 75600000}""")));
 
         var result = await fixture.RunAsync(new SyncRequest { From = Utc(2026, 11, 1, 4, 0, 0) });
 
@@ -1474,10 +1643,10 @@ public class TandemE2eSyncTests
     {
         var fixture = InNewYork("2027-02-01T00:00:00", "2027-03-15T13:00:00", new DateTimeOffset(2027, 3, 16, 12, 0, 0, TimeSpan.Zero),
             [
-                Basal(200, "2027-02-20T12:00:00"), Basal(202, "2027-03-13T23:30:00"), Basal(203, "2027-03-14T02:30:00"),
-                Basal(204, "2027-03-14T03:30:00"), Basal(205, "2027-03-15T12:00:00"),
+                Logs.Basal(200, "2027-02-20T12:00:00"), Logs.Basal(202, "2027-03-13T23:30:00"), Logs.Basal(203, "2027-03-14T02:30:00"),
+                Logs.Basal(204, "2027-03-14T03:30:00"), Logs.Basal(205, "2027-03-15T12:00:00"),
             ],
-            PumpEvent(13, 201, "2027-03-13T22:00:00", """{"timePrior": 79200000, "timeAfter": 82800000}"""));
+            Logs.Event(13, 201, "2027-03-13T22:00:00", """{"timePrior": 79200000, "timeAfter": 82800000}"""));
 
         var result = await fixture.RunAsync(new SyncRequest { From = Utc(2027, 2, 1, 0, 0, 0) });
 
@@ -1492,14 +1661,14 @@ public class TandemE2eSyncTests
 
     private static Fixture SixtyFourDaysAhead()
     {
-        var events = string.Join(",", Basal(236029, "2026-10-25T08:00:00"), Basal(251197, "2026-10-28T21:51:00"),
-            Basal(251230, "2026-12-31T21:56:00"), Basal(265374, "2027-01-04T19:48:00"),
-            Basal(265409, "2026-11-01T19:05:00"), Basal(391622, "2026-12-04T06:00:00"));
+        var events = string.Join(",", Logs.Basal(236029, "2026-10-25T08:00:00"), Logs.Basal(251197, "2026-10-28T21:51:00"),
+            Logs.Basal(251230, "2026-12-31T21:56:00"), Logs.Basal(265374, "2027-01-04T19:48:00"),
+            Logs.Basal(265409, "2026-11-01T19:05:00"), Logs.Basal(391622, "2026-12-04T06:00:00"));
         var sets = string.Join(",",
-            PumpEvent(14, 251212, "2026-10-28T21:53:10", """{"datePrior": 6875, "dateAfter": 6939}"""),
-            PumpEvent(13, 251213, "2026-12-31T21:53:28", """{"timePrior": 78808075, "timeAfter": 78660000}"""),
-            PumpEvent(14, 265385, "2027-01-04T19:52:00", """{"datePrior": 6943, "dateAfter": 6879}"""),
-            PumpEvent(13, 265386, "2026-11-01T19:52:00", """{"timePrior": 71520000, "timeAfter": 68105073}"""));
+            Logs.Event(14, 251212, "2026-10-28T21:53:10", """{"datePrior": 6875, "dateAfter": 6939}"""),
+            Logs.Event(13, 251213, "2026-12-31T21:53:28", """{"timePrior": 78808075, "timeAfter": 78660000}"""),
+            Logs.Event(14, 265385, "2027-01-04T19:52:00", """{"datePrior": 6943, "dateAfter": 6879}"""),
+            Logs.Event(13, 265386, "2026-11-01T19:52:00", """{"timePrior": 71520000, "timeAfter": 68105073}"""));
         return new Fixture(pumpLogsJson: $$"""{"events": [{{events}}], "clockChanges": [{{sets}}]}""", timeZoneId: "America/New_York");
     }
 
@@ -1817,6 +1986,10 @@ public class TandemE2eSyncTests
             Task.FromResult(true);
         public Task<int?> PublishRecentActivityAsync(IEnumerable<Activity> activities, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult<int?>(0);
+        public Task<IReadOnlyDictionary<string, DateTime>> GetStoredActivityIdsAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
+        public Task<int> DeleteActivityAsync(string source, IReadOnlySet<string> ids, CancellationToken ct = default) =>
+            Task.FromResult(0);
         public Task<bool> PublishStateSpansAsync(IEnumerable<StateSpan> stateSpans, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Record(StateSpans, stateSpans);
         public Task<bool> PublishProfileActivationsAsync(IEnumerable<ProfileActivation> activations, string source, WriteOrigin origin, CancellationToken ct = default) =>
@@ -1841,6 +2014,39 @@ public class TandemE2eSyncTests
             Task.FromResult<DateTime?>(null);
     }
 
+    /// <summary>
+    /// Passes every call to <paramref name="inner"/> except the bare-key owner's, which it serves from
+    /// <paramref name="inner"/> without the faults the tests set on it, so they reach the state a run can do without.
+    /// </summary>
+    private sealed class BareKeyOwnerSparedState(InMemoryConnectorStateStore inner) : IConnectorStateStore
+    {
+        public Task<IReadOnlyDictionary<string, DateTime>> ResumeAsync(string source, CancellationToken cancellationToken = default) =>
+            inner.ResumeAsync(source, cancellationToken);
+
+        public Task SetResumeAsync(string source, IReadOnlyDictionary<string, DateTime?> changes, CancellationToken cancellationToken = default) =>
+            inner.SetResumeAsync(source, changes, cancellationToken);
+
+        public Task<JsonNode?> VendorAsync(string source, string key, CancellationToken cancellationToken = default)
+        {
+            if (key != TandemPumpKey.BareKeyOwnerStateKey)
+                return inner.VendorAsync(source, key, cancellationToken);
+            lock (inner.Vendor)
+                return Task.FromResult(inner.Vendor.TryGetValue(key, out var value) ? value.DeepClone() : null);
+        }
+
+        public Task SetVendorAsync(string source, string key, JsonNode? value, CancellationToken cancellationToken = default)
+        {
+            if (key != TandemPumpKey.BareKeyOwnerStateKey)
+                return inner.SetVendorAsync(source, key, value, cancellationToken);
+            lock (inner.Vendor)
+                inner.Vendor[key] = value!.DeepClone();
+            return Task.CompletedTask;
+        }
+
+        public Task ClearAsync(string source, ConnectorStateSlots slots, CancellationToken cancellationToken = default) =>
+            inner.ClearAsync(source, slots, cancellationToken);
+    }
+
     private sealed class Fixture
     {
         public RecordingPublisher Publisher { get; }
@@ -1857,7 +2063,7 @@ public class TandemE2eSyncTests
         public int ZoneWrites { get; private set; }
 
         public Fixture(
-            string pumperJson = PumperJson,
+            string? pumperJson = null,
             string pumpLogsJson = PumpLogsJson,
             DateTime? latestEntry = null,
             DateTime? latestTreatment = null,
@@ -1876,7 +2082,8 @@ public class TandemE2eSyncTests
             ITherapySettingsResolver? therapySettings = null,
             ILogger<TandemConnectorService>? logger = null,
             ITimezoneTimelineService? timezoneTimeline = null,
-            bool honoursEventCodes = false)
+            bool honoursEventCodes = false,
+            bool ownerStateFaults = false)
         {
             _cancellation = cancellation;
             // Default watermarks put the catch-up start just before the pump's available range so
@@ -1909,11 +2116,11 @@ public class TandemE2eSyncTests
                 FollowsPublishes = watermarksFollowPublishes,
                 GlucoseWatermarkFails = glucoseWatermarkFails,
                 Misdated = misdated,
-                State = State,
+                State = ownerStateFaults ? State : new BareKeyOwnerSparedState(State),
             };
             _responses = new Dictionary<string, string>
             {
-                ["/api/reports/bff/pumper/"] = pumperJson,
+                ["/api/reports/bff/pumper/"] = pumperJson ?? PumperJson,
                 ["/api/reports/bff/pump-logs/"] = pumpLogsJson,
             };
             var handler = new CapturingHandler(_responses, Requests, servesEveryWindow, timesOutOn, cancellation, honoursEventCodes);

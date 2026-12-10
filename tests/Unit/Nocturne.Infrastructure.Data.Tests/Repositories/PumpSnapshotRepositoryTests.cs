@@ -107,8 +107,68 @@ public class PumpSnapshotRepositoryTests : IDisposable
         timeline.Select(p => p.Id).Should().BeEquivalentTo([ids[1], ids[2], ids[3], ids[4], ids[5]]);
     }
 
+    [Fact]
+    public async Task GetFirstDeliveringAfterAsync_reads_the_first_snapshot_not_suspended_after_each_time()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedStoredAsync(
+            (t, true, t), (t.AddMinutes(5), true, t), (t.AddMinutes(10), null, t), (t.AddMinutes(15), false, t),
+            (t.AddMinutes(20), true, t), (t.AddMinutes(30), false, t));
+
+        var read = await _repository.GetFirstDeliveringAfterAsync(
+            [t, t.AddMinutes(10), t.AddMinutes(10), t.AddMinutes(20), t.AddMinutes(40)], []);
+
+        read.Select(p => p.Id).Should().BeEquivalentTo([ids[2], ids[3], ids[5]]);
+    }
+
+    [Fact]
+    public async Task GetFirstDeliveringAfterAsync_of_snapshots_dated_together_reads_the_lower_id()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedStoredAsync((t.AddMinutes(10), false, t), (t.AddMinutes(10), false, t));
+
+        var read = await _repository.GetFirstDeliveringAfterAsync([t], []);
+
+        read.Should().ContainSingle().Which.Id.Should().Be(ids.Min());
+    }
+
+    [Fact]
+    public async Task GetFirstDeliveringAfterAsync_reads_only_the_snapshots_stored_by_the_time_given()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedStoredAsync((t.AddMinutes(10), false, t.AddMinutes(30)), (t.AddMinutes(20), false, t.AddMinutes(20)));
+
+        var read = await _repository.GetFirstDeliveringAfterAsync([t], [], storedBy: t.AddMinutes(20));
+
+        read.Should().ContainSingle().Which.Id.Should().Be(ids[1]);
+    }
+
+    [Fact]
+    public async Task GetFirstDeliveringAfterAsync_asked_for_no_time_reads_nothing()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        await SeedStoredAsync((t, false, t));
+
+        (await _repository.GetFirstDeliveringAfterAsync([], [])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetFirstDeliveringAfterAsync_reads_past_the_snapshots_it_is_told_to_leave_out()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedStoredAsync((t.AddMinutes(10), false, t), (t.AddMinutes(20), false, t));
+
+        var read = await _repository.GetFirstDeliveringAfterAsync([t], [ids[0]]);
+
+        read.Should().ContainSingle().Which.Id.Should().Be(ids[1]);
+    }
+
     /// <summary>Seeds snapshots dated and stored as given.</summary>
-    private async Task<List<Guid>> SeedStoredAsync(params (DateTime At, DateTime StoredAt)[] rows)
+    private Task<List<Guid>> SeedStoredAsync(params (DateTime At, DateTime StoredAt)[] rows) =>
+        SeedStoredAsync([.. rows.Select(row => (row.At, (bool?)null, row.StoredAt))]);
+
+    /// <summary>Seeds snapshots dated, read as suspended or not, and stored as given.</summary>
+    private async Task<List<Guid>> SeedStoredAsync(params (DateTime At, bool? Suspended, DateTime StoredAt)[] rows)
     {
         var ids = rows.Select(_ => Guid.CreateVersion7()).ToList();
         var entities = rows.Zip(ids, (row, id) => new PumpSnapshotEntity
@@ -116,13 +176,14 @@ public class PumpSnapshotRepositoryTests : IDisposable
             Id = id,
             TenantId = TenantA,
             Timestamp = row.At,
+            Suspended = row.Suspended,
             UtcOffset = 0,
         }).ToList();
         _context.PumpSnapshots.AddRange(entities);
         await _context.SaveChangesAsync();
 
         // The save stamps when a row was added, so the stored times are set on a second save.
-        foreach (var (entity, (_, storedAt)) in entities.Zip(rows))
+        foreach (var (entity, (_, _, storedAt)) in entities.Zip(rows))
             entity.SysCreatedAt = storedAt;
         await _context.SaveChangesAsync();
         return ids;

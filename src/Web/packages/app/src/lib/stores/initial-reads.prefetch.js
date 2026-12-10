@@ -12,7 +12,7 @@
       return path + "?from=" + enc(oneDayAgo) + "&to=" + enc(to) + "&limit=" + limit;
     };
     var urls = [
-      "/api/v4/glucose/sensor?from=" + enc(glucoseFrom) + "&limit=1000",
+      "/api/v4/glucose/sensor/trusted?from=" + enc(glucoseFrom) + "&limit=1000",
       "/api/v4/profile/summary",
       "/api/v4/trackers/definitions",
       "/api/v4/trackers/instances",

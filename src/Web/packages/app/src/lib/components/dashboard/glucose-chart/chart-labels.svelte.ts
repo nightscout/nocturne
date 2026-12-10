@@ -33,6 +33,8 @@ export function glucoseChartLabels(): ChartLabels {
     lastPumpSync: "Last pump sync",
     notReportedByPump: "Not reported by pump",
     fingerstickBg: "Fingerstick BG",
+    sensorError: "Sensor error",
+    excludedFromStatistics: "Not used in statistics",
     inRange: "In range",
     veryHigh: "Very high",
     high: "High",

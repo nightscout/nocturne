@@ -6,7 +6,7 @@ namespace Nocturne.API.Validators.V4;
 
 /// <summary>
 /// Validates <see cref="UpdateBasalInjectionRequest"/> for the V4 basal injection endpoint: a timestamp,
-/// the header caps of <see cref="RecordColumnRules"/>, a DataSource when a SyncIdentifier is supplied,
+/// the header caps of <see cref="RecordColumnRules"/>,
 /// and Notes at its column length.
 /// </summary>
 /// <seealso cref="Controllers.V4.Treatments.BasalInjectionController"/>
@@ -18,8 +18,6 @@ public class UpdateBasalInjectionRequestValidator : AbstractValidator<UpdateBasa
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();
         RuleFor(x => x.DataSource).WithinProvenance();
-        RuleFor(x => x.SyncIdentifier).WithinSyncIdentifier();
-        RuleFor(x => x.DataSource).DataSourceRequiredWithSyncIdentifier(x => x.SyncIdentifier);
         RuleFor(x => x.Notes).MaximumLength(ColumnLengths.BasalInjection.Notes);
     }
 }

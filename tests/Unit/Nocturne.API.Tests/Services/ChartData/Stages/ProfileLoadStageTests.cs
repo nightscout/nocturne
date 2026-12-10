@@ -19,7 +19,6 @@ public class ProfileLoadStageTests
 
     private ProfileLoadStage CreateStage() =>
         new(
-            _therapySettingsResolver.Object,
             _targetRangeResolver.Object,
             _basalRateResolver.Object,
             new TenantClockResolver(
@@ -74,6 +73,24 @@ public class ProfileLoadStageTests
         result.Thresholds.TargetLow.Should().Be(80.0);
         result.Thresholds.TargetHigh.Should().Be(160.0);
         result.DefaultBasalRate.Should().Be(0.8);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithATargetScheduleAndNoTherapySettings_CarriesTheTarget()
+    {
+        var endTime = 1700086400000L;
+
+        _therapySettingsResolver
+            .Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        _targetRangeResolver
+            .Setup(s => s.FindBGTargetRangeAsync(endTime, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((80.0, 160.0));
+
+        var result = await CreateStage().ExecuteAsync(CreateContext(endTime), CancellationToken.None);
+
+        result.Thresholds.TargetLow.Should().Be(80.0);
+        result.Thresholds.TargetHigh.Should().Be(160.0);
     }
 
     [Fact]

@@ -847,32 +847,25 @@ public class CareLinkConnectorService
         if (string.IsNullOrEmpty(currentRefreshToken) || currentRefreshToken == _initialRefreshToken)
             return;
 
-        try
+        // Merge rather than save outright: the stored secrets are one document, so writing
+        // only the session's own keys would drop the user's configured password.
+        var updates = new Dictionary<string, string?>
         {
-            // Merge rather than save outright: the stored secrets are one document, so writing
-            // only the session's own keys would drop the user's configured password.
-            var updates = new Dictionary<string, string?>
-            {
-                ["refresh_token"] = currentRefreshToken,
-                ["client_id"] = cached?.Metadata?.GetValueOrDefault("ClientId"),
-                ["token_url"] = cached?.Metadata?.GetValueOrDefault("TokenUrl"),
-                ["audience"] = cached?.Metadata?.GetValueOrDefault("Audience"),
-            };
+            ["refresh_token"] = currentRefreshToken,
+            ["client_id"] = cached?.Metadata?.GetValueOrDefault("ClientId"),
+            ["token_url"] = cached?.Metadata?.GetValueOrDefault("TokenUrl"),
+            ["audience"] = cached?.Metadata?.GetValueOrDefault("Audience"),
+        };
 
-            // A missing value means the session simply did not carry it, so leave what is stored.
-            foreach (var key in updates.Where(u => string.IsNullOrEmpty(u.Value)).Select(u => u.Key).ToList())
-                updates.Remove(key);
+        // A missing value means the session simply did not carry it, so leave what is stored.
+        foreach (var key in updates.Where(u => string.IsNullOrEmpty(u.Value)).Select(u => u.Key).ToList())
+            updates.Remove(key);
 
-            if (!await _configService.MergeSecretsAsync("CareLink", updates, _logger, ct))
-                return;
+        if (!await _configService.TryPersistSecretsAsync("CareLink", updates, _logger, ct))
+            return;
 
-            _logger.LogInformation("[{ConnectorSource}] Persisted updated refresh token", ConnectorSource);
-            _initialRefreshToken = currentRefreshToken;
-        }
-        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, ct))
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Failed to persist refresh token", ConnectorSource);
-        }
+        _logger.LogInformation("[{ConnectorSource}] Persisted updated refresh token", ConnectorSource);
+        _initialRefreshToken = currentRefreshToken;
     }
 
     /// <summary>

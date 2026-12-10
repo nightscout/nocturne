@@ -118,6 +118,13 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/V4/TempBasalRateReresolver.cs: TempBasalRateReresolver.RunAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DemoDataPurgeRepository.cs: DemoDataPurgeRepository.ReportInTenantAsync",
 
+        // A history-clamped writer's re-send replaces the stored record as an unclamped one's does. The scope
+        // reads the rows the clamp hides only to decide what to drop, settle or match; it answers nothing
+        // but the writer's own legacy ids and the tables that lost rows, and the meal match is written under
+        // the matched meal's id (TreatmentService.HiddenMatchEcho).
+        "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.DropAbsentAsync",
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
+
         // Notices a sender outside the tenant puts in members' trays. The operator's request has no
         // tenant of its own to read as; each returns only the ids of the notices the sender wrote.
         "src/API/Nocturne.API/Services/Notifications/External/ExternalNotificationService.cs: ExternalNotificationService.SendAsync",

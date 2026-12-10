@@ -57,7 +57,7 @@ public sealed class MetadataPublisherProfileActivationTests : IDisposable
             Mock.Of<ISleepService>(),
             Mock.Of<ITenantOwnerResolver>(),
             new SettableTenantAccessor(),
-            new ActivityDedupRepository(_context.AsFactory()),
+            new DecomposedActivityKeys(_context.AsFactory()),
             ProfileActivationTestDeps.Repository(_context),
             ProfileActivationTestDeps.Writer(_context),
             Mock.Of<IAuditContext>(),

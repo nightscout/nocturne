@@ -116,7 +116,7 @@ internal sealed partial class ReportSpecValidator(IReportDatasetRegistry registr
     /// <summary>The parameters a dataset's type binds, by wire name.</summary>
     private static Dictionary<string, Type> ParameterProperties(Type parametersType) =>
         parametersType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.CanWrite && p.GetCustomAttribute<JsonIgnoreAttribute>() is null)
+            .Where(p => p.CanWrite && p.GetCustomAttribute<JsonIgnoreAttribute>() is not { Condition: JsonIgnoreCondition.Always })
             .ToDictionary(p => JsonNamingPolicy.CamelCase.ConvertName(p.Name), p => p.PropertyType, StringComparer.Ordinal);
 
     /// <summary>

@@ -150,6 +150,35 @@ public class TreatmentServiceTests
     }
 
     [Fact]
+    public async Task CreateTreatmentsAsync_WhenTheDatabaseFailsTheReadBack_AnnouncesItAsWritten()
+    {
+        var created = new Treatment { Id = "1" };
+        StoresAll(created);
+        _mockStore.Setup(x => x.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Microsoft.EntityFrameworkCore.DbUpdateException("read"));
+
+        await _treatmentService.CreateTreatmentsAsync([new Treatment()]);
+
+        _mockEvents.Verify(x => x.OnCreatedAsync(
+            It.Is<IReadOnlyList<Treatment>>(announced => announced.Single() == created), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(typeof(NullReferenceException))]
+    [InlineData(typeof(OperationCanceledException))]
+    public async Task CreateTreatmentsAsync_ADefectOrACancellationInTheReadBack_IsNotSwallowed(Type failure)
+    {
+        StoresAll(new Treatment { Id = "1" });
+        _mockStore.Setup(x => x.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync((Exception)Activator.CreateInstance(failure)!);
+
+        var act = () => _treatmentService.CreateTreatmentsAsync([new Treatment()]);
+
+        await act.Should().ThrowAsync<Exception>().Where(ex => ex.GetType() == failure);
+        _mockEvents.Verify(x => x.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task CreateTreatmentsAsync_TwoTreatmentsServedAsOne_AreAnnouncedOnce()
     {
         var meal = new Treatment { Id = "meal" };
