@@ -73,8 +73,7 @@ internal static class LoopAnalysisDatasetRun
     /// resolved a filter and <paramref name="when"/> holds, and the masks it loads (the state span categories
     /// of <see cref="LoopAnalysisService.MaskCategories"/>, the marked exercise adjustments and the APS and pump
     /// snapshots) are recorded in the read log then, whether or not the caller's scopes later withhold a series.
-    /// Otherwise the result is
-    /// <paramref name="empty"/> and nothing is recorded. The response is not yet served.
+    /// Otherwise the result is <paramref name="empty"/> and nothing is recorded. The response is not yet served.
     /// </summary>
     public static async Task<T> CallServiceAsync<T>(
         ReportDatasetRequest request,

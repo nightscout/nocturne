@@ -634,8 +634,7 @@ public class StatisticsController : ControllerBase
     /// stands in for the time a period's temp basals leave uncovered. GMI reliability is
     /// assessed per period against a recommended-days minimum suited to the period's length. Time in range
     /// is judged by the person's target group, which a public share never reads (it gets the default
-    /// 70-180 group). Each
-    /// response is narrowed to the caller's read scopes.
+    /// 70-180 group). Each response is narrowed to the caller's read scopes.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A <see cref="MultiPeriodStatistics"/> containing a <see cref="PeriodStatistics"/>
