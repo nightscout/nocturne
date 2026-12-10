@@ -159,7 +159,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
                 _circuitBreaker.RecordSuccess();
             return body;
         }
-        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized && !ConnectorFaults.IsFinalRefusal(ex))
         {
             PauseForRefusedCredential(config, method);
         }
