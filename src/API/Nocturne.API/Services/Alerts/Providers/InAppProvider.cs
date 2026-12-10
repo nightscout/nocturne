@@ -58,6 +58,7 @@ internal sealed class InAppProvider(
 
     public const string AckActionId = "ack";
     public const string DismissActionId = "dismiss";
+    public const string NavigateActionId = "navigate";
 
     private static readonly List<NotificationActionDto> AlertActions = new()
     {

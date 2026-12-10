@@ -1,5 +1,4 @@
 using System.Reflection;
-using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
@@ -14,7 +13,6 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Services.Auth;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.ClientDevices;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
@@ -171,12 +169,14 @@ public class OAuthControllerAndConnectedAppsRevokeTests : IDisposable
                 Mock.Of<ISubjectService>(),
                 Mock.Of<IJwtService>(),
                 Mock.Of<IOAuthTokenRevocationCache>(),
-                NullLogger<OAuthController>.Instance) { ControllerContext = context }.DeleteGrant(grantId),
+                NullLogger<OAuthController>.Instance)
+            { ControllerContext = context }.DeleteGrant(grantId),
             Route.ConnectedApps => await new ConnectedAppsController(
                 grants,
                 Mock.Of<IOAuthTokenService>(),
                 Mock.Of<IClientDeviceService>(),
-                NullLogger<ConnectedAppsController>.Instance) { ControllerContext = context }
+                NullLogger<ConnectedAppsController>.Instance)
+            { ControllerContext = context }
                 .Revoke(grantId, CancellationToken.None),
             _ => throw new ArgumentOutOfRangeException(nameof(route)),
         };

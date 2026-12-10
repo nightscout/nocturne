@@ -76,6 +76,13 @@ function renderDialog(
   });
 }
 
+function signInRefusal() {
+  return Object.assign(new Error("http"), {
+    status: 403,
+    body: { message: "Sign in to do this.", code: "sign_in_required" },
+  });
+}
+
 describe("ConnectionDetailDialog", () => {
   beforeEach(() => {
     deleteArgs = [];
@@ -315,6 +322,11 @@ describe("ConnectionDetailDialog", () => {
 
     beforeEach(() => keepDeviceCredential.mockClear());
 
+    afterEach(() => {
+      vi.restoreAllMocks();
+      confirmIdentity.settle(false);
+    });
+
     it("says when it stops and who set it up", async () => {
       renderDialog(camp({ hasStopped: false }), SETTINGS);
 
@@ -338,6 +350,33 @@ describe("ConnectionDetailDialog", () => {
 
       await expect.poll(() => keepDeviceCredential.mock.calls).toEqual([[campGrant]]);
       expect(toastSuccess).toHaveBeenCalledWith("Connection kept.");
+    });
+
+    it("asks a session opened from a sign-in link to sign in, and does not offer the keep", async () => {
+      renderDialog(camp({ canKeep: true }), SETTINGS, true);
+
+      await expect
+        .element(page.getByText("Sign in again to change this access."))
+        .toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: "Keep this connection" }))
+        .toBeDisabled();
+    });
+
+    it("opens the sign-in prompt when the server refuses the keep for that reason", async () => {
+      const prompt = vi
+        .spyOn(confirmIdentity, "request")
+        .mockResolvedValue(false);
+      keepDeviceCredential.mockRejectedValueOnce(signInRefusal());
+      renderDialog(camp({ canKeep: true }), SETTINGS);
+
+      await page.getByRole("button", { name: "Keep this connection" }).click();
+
+      await expect
+        .poll(() => keepDeviceCredential.mock.calls)
+        .toEqual([[campGrant]]);
+      await expect.poll(() => prompt.mock.calls.length).toBe(1);
+      expect(toastSuccess).not.toHaveBeenCalled();
     });
 
     it("shows no keep control when the API says the viewer may not", async () => {
@@ -377,7 +416,7 @@ describe("ConnectionDetailDialog", () => {
       renderDialog(app, SETTINGS, true);
 
       await expect
-        .element(page.getByText("Sign in again to revoke access."))
+        .element(page.getByText("Sign in again to change this access."))
         .toBeVisible();
       await expect
         .element(page.getByRole("button", { name: "Revoke" }))
@@ -397,12 +436,7 @@ describe("ConnectionDetailDialog", () => {
       const prompt = vi
         .spyOn(confirmIdentity, "request")
         .mockResolvedValue(false);
-      revokeAppGrant.mockRejectedValue(
-        Object.assign(new Error("http"), {
-          status: 403,
-          body: { message: "Sign in to do this.", code: "sign_in_required" },
-        })
-      );
+      revokeAppGrant.mockRejectedValue(signInRefusal());
       renderDialog(app, SETTINGS);
 
       await page.getByRole("button", { name: "Revoke" }).click();

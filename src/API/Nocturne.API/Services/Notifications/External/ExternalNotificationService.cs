@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Repositories;
@@ -257,8 +258,8 @@ public sealed class ExternalNotificationService(
     {
         var actions = new List<NotificationActionDto>();
         if (link is not null)
-            actions.Add(new NotificationActionDto { ActionId = "navigate", Label = link.Label, Variant = "default" });
-        actions.Add(new NotificationActionDto { ActionId = "dismiss", Label = NotificationLabel.Dismiss.ToWireString(), Variant = "outline" });
+            actions.Add(new NotificationActionDto { ActionId = InAppProvider.NavigateActionId, Label = link.Label, Variant = "default" });
+        actions.Add(new NotificationActionDto { ActionId = InAppProvider.DismissActionId, Label = NotificationLabel.Dismiss.ToWireString(), Variant = "outline" });
         return actions;
     }
 

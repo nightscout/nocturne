@@ -115,8 +115,11 @@
     }
   });
 
-  let revokingId = $state<string | null>(null);
-  let revokeError = $state<string | null>(null);
+  type CredentialWrite = "keep" | "revoke";
+  let pendingWrite = $state<{ grantId: string; write: CredentialWrite } | null>(
+    null
+  );
+  let writeError = $state<string | null>(null);
 
   const isConnector = $derived(connection?.kind === ConnectionKind.Connector);
   const streams = $derived(connection?.streams ?? []);
@@ -140,43 +143,59 @@
     );
   }
 
-  let keepingId = $state<string | null>(null);
+  function canKeep(credential: ConnectionCredential): boolean {
+    return (
+      !!credential.stopsAt &&
+      credential.canKeep === true &&
+      !!credential.grantId
+    );
+  }
 
-  async function handleKeep(grantId: string) {
-    keepingId = grantId;
-    revokeError = null;
+  function isPending(grantId: string, write: CredentialWrite): boolean {
+    return pendingWrite?.grantId === grantId && pendingWrite.write === write;
+  }
+
+  async function runCredentialWrite(
+    grantId: string,
+    write: CredentialWrite,
+    send: () => Promise<unknown>,
+    done: string,
+    failed: string
+  ) {
+    pendingWrite = { grantId, write };
+    writeError = null;
     try {
-      await keepDeviceCredential(grantId);
-      toast.success("Connection kept.");
+      await send();
+      toast.success(done);
     } catch (err) {
-      revokeError = describeSubmitError(
-        err,
-        "Failed to keep the connection. Try again."
-      );
+      confirmIdentity.askAfterRefusal(err);
+      writeError = describeSubmitError(err, failed);
     } finally {
-      keepingId = null;
+      pendingWrite = null;
     }
   }
 
-  async function handleRevoke(grantId: string) {
-    revokingId = grantId;
-    revokeError = null;
-    try {
-      if (connection?.kind === ConnectionKind.App) {
-        await revokeAppGrant(grantId);
-      } else {
-        await revokeDirectGrant(grantId);
-      }
-      toast.success("Access revoked.");
-    } catch (err) {
-      confirmIdentity.askAfterRefusal(err);
-      revokeError = describeSubmitError(
-        err,
-        "Failed to revoke access. Try again."
-      );
-    } finally {
-      revokingId = null;
-    }
+  function handleKeep(grantId: string) {
+    return runCredentialWrite(
+      grantId,
+      "keep",
+      () => keepDeviceCredential(grantId),
+      "Connection kept.",
+      "Failed to keep the connection. Try again."
+    );
+  }
+
+  function handleRevoke(grantId: string) {
+    return runCredentialWrite(
+      grantId,
+      "revoke",
+      () =>
+        connection?.kind === ConnectionKind.App
+          ? revokeAppGrant(grantId)
+          : revokeDirectGrant(grantId),
+      "Access revoked.",
+      "Failed to revoke access. Try again."
+    );
   }
 </script>
 
@@ -236,7 +255,7 @@
   {/if}
 {/snippet}
 
-<Dialog.Root bind:open onOpenChange={() => (revokeError = null)}>
+<Dialog.Root bind:open onOpenChange={() => (writeError = null)}>
   <Dialog.Content class="flex max-h-[85vh] max-w-lg flex-col">
     {#if connection}
       {@const name = connection.name ?? "API token"}
@@ -343,26 +362,26 @@
           <section class="space-y-2">
             <h3 class="text-sm font-semibold">Access</h3>
 
-            {#if signInRequired && credentials.some(canRevoke)}
+            {#if signInRequired && credentials.some((c) => canRevoke(c) || canKeep(c))}
               <SignInGate
-                reason="Sign in again to revoke access."
+                reason="Sign in again to change this access."
                 onrequest={() => (open = false)}
               />
             {/if}
 
-            {#if revokeError}
+            {#if writeError}
               <div
                 role="alert"
                 class="flex items-start gap-2 text-sm text-destructive"
               >
                 <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <p class="flex-1">{revokeError}</p>
+                <p class="flex-1">{writeError}</p>
                 <Button
                   variant="ghost"
                   size="icon-sm"
                   class="shrink-0"
                   aria-label="Dismiss"
-                  onclick={() => (revokeError = null)}
+                  onclick={() => (writeError = null)}
                 >
                   <X class="size-4" aria-hidden="true" />
                 </Button>
@@ -450,16 +469,17 @@
                           </span>
                         </p>
                       {/if}
-                      {#if credential.canKeep && credential.grantId}
-                        {@const grantId = credential.grantId}
+                      {#if canKeep(credential)}
+                        {@const grantId = credential.grantId!}
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
-                          disabled={keepingId === grantId}
+                          disabled={signInRequired ||
+                            isPending(grantId, "keep")}
                           onclick={() => handleKeep(grantId)}
                         >
-                          {#if keepingId === grantId}
+                          {#if isPending(grantId, "keep")}
                             <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
                           {/if}
                           Keep this connection
@@ -484,9 +504,10 @@
                           variant="outline-destructive"
                           size="sm"
                           class="shrink-0"
-                          disabled={signInRequired || revokingId === grantId}
+                          disabled={signInRequired ||
+                            isPending(grantId, "revoke")}
                         >
-                          {#if revokingId === grantId}
+                          {#if isPending(grantId, "revoke")}
                             <Loader2
                               class="size-3.5 animate-spin"
                               aria-hidden="true"

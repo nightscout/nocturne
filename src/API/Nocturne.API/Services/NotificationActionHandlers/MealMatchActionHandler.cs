@@ -1,5 +1,6 @@
 using System.Globalization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Notifications;
@@ -82,7 +83,7 @@ public class MealMatchActionHandler(
                     _ => throw new InvalidOperationException($"Unhandled accept outcome {accepted}."),
                 };
 
-            case "dismiss":
+            case InAppProvider.DismissActionId:
                 if (httpContextAccessor.HttpContext?.HasScope(Scope.FoodReadWrite) != true)
                 {
                     return NotificationActionResult.NotHandled;

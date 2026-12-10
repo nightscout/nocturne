@@ -310,7 +310,7 @@ public class ChatBotProviderTests
     }
 
     [Fact]
-    public async Task SendAsync_PostsTheDispatchTheGeneratedClientDescribes()
+    public async Task SendAsync_PostsEveryEnvelopeField()
     {
         var handler = new MockHttpMessageHandler(HttpStatusCode.Accepted);
         var provider = CreateProvider(handler);

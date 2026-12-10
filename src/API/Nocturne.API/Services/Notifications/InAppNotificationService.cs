@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
@@ -395,8 +396,8 @@ public class InAppNotificationService : IInAppNotificationService
 
         var builtInArchive = actionId.ToLowerInvariant() switch
         {
-            "dismiss" => NotificationArchiveReason.Dismissed,
-            "navigate" => NotificationArchiveReason.Completed,
+            InAppProvider.DismissActionId => NotificationArchiveReason.Dismissed,
+            InAppProvider.NavigateActionId => NotificationArchiveReason.Completed,
             _ => (NotificationArchiveReason?)null,
         };
 

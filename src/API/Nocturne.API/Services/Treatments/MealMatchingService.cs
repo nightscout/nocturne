@@ -1,4 +1,5 @@
 using System.Globalization;
+using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Notifications;
@@ -315,7 +316,7 @@ public class MealMatchingService : IMealMatchingService
         {
             new() { ActionId = "accept", Label = "Accept", Variant = "default" },
             new() { ActionId = "review", Label = "Review", Variant = "outline" },
-            new() { ActionId = "dismiss", Label = "Dismiss", Variant = "outline" },
+            new() { ActionId = InAppProvider.DismissActionId, Label = "Dismiss", Variant = "outline" },
         };
 
         var metadata = new Dictionary<string, object>
