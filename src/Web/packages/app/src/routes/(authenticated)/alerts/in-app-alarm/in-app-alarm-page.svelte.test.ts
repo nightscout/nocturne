@@ -156,6 +156,11 @@ describe("alerts/in-app-alarm page", () => {
         )
       )
       .toBeVisible();
+    await expect
+      .element(
+        page.getByText("Sound and vibration during Do not disturb").first()
+      )
+      .toBeVisible();
   });
 
   it("saves the global volume when the field is committed", async () => {

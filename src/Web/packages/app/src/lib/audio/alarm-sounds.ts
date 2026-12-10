@@ -590,12 +590,17 @@ async function playBuiltIn(
 
 /**
  * Vibrates for an alarm without a sound, as the pattern of `soundId` says.
- * {@link playAlarmSound} states the channel rule it follows.
+ * {@link playAlarmSound} states the channel rule it follows. On a device that
+ * cannot vibrate it takes no channel and only stops what it would replace.
  */
 export async function vibrateAlarm(
   soundId: string,
   options: Pick<AlarmSoundOptions, "urgency" | "vibrationPattern">
 ): Promise<void> {
+  if (!canVibrate()) {
+    stopAlarmSoundUpTo(options.urgency);
+    return;
+  }
   const playback = claimChannel(options.urgency);
   if (playback === null) return;
   const ended = () => stopRequested || playback !== playbackGeneration;

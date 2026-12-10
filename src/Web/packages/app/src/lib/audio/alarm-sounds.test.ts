@@ -252,6 +252,21 @@ describe("a vibration without a sound", () => {
     expect(FakeAudioContext.gains).toBeGreaterThan(gainsBefore);
   });
 
+  it("takes no channel on a device that cannot vibrate", async () => {
+    const p = await loadPlayer();
+    const { vibrate: _vibrate, ...cannotVibrate } =
+      navigator as unknown as Record<string, unknown>;
+    vi.stubGlobal("navigator", cannotVibrate);
+    void p.vibrateAlarm("siren", URGENT);
+    await p.flush();
+    const gainsBefore = FakeAudioContext.gains;
+
+    void p.playAlarmSound("beep", WARNING);
+    await p.flush();
+
+    expect(FakeAudioContext.gains).toBeGreaterThan(gainsBefore);
+  });
+
   it("is replaced by a sound of the same urgency, which stops the vibration", async () => {
     const p = await loadPlayer();
     void p.vibrateAlarm("beep", WARNING);

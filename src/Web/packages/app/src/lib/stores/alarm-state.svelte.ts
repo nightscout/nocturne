@@ -233,10 +233,7 @@ function playProfileSound(
   });
 }
 
-/**
- * Vibration is its own channel: the server's answer can ask for it with the
- * sound off.
- */
+/** The server's answer can ask for vibration with the sound off. */
 async function vibrateWithoutSound(
   profile: AlarmProfileConfiguration,
   urgency: AlarmUrgency
