@@ -52906,28 +52906,24 @@ msgstr "<0/> Not opened yet"
 msgid "<0/> Show compatible requests (perfect & minor differences)"
 msgstr "<0/> Show compatible requests (perfect & minor differences)"
 
-#: src/lib/components/alerts/RepeatSection.svelte
-msgid "An alert can have 9 steps at most."
-msgstr "An alert can have 9 steps at most."
+#~ msgid "An alert can have 9 steps at most."
+#~ msgstr "An alert can have 9 steps at most."
 
-#: src/lib/components/alerts/RepeatSection.svelte
-msgid "The last step uses level 9, the highest level."
-msgstr "The last step uses level 9, the highest level."
+#~ msgid "The last step uses level 9, the highest level."
+#~ msgstr "The last step uses level 9, the highest level."
 
-#: src/lib/components/alerts/RepeatSection.svelte
-msgid "Use a whole number from 1 to 1440."
-msgstr "Use a whole number from 1 to 1440."
+#~ msgid "Use a whole number from 1 to 1440."
+#~ msgstr "Use a whole number from 1 to 1440."
 
-#: src/lib/components/alerts/RepeatSection.svelte
-msgid "Use a whole number, 1 or more."
-msgstr "Use a whole number, 1 or more."
+#~ msgid "Use a whole number, 1 or more."
+#~ msgstr "Use a whole number, 1 or more."
 
-#. 0: floor - 1
+#. 0: (floor ?? 1) - 1
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "Use a whole number more than {0}."
 msgstr "Use a whole number more than {0}."
 
-#. 0: levelFloor(i) - 1
+#. 0: floor - 1
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "Use a level higher than level {0}."
 msgstr "Use a level higher than level {0}."
@@ -52945,9 +52941,8 @@ msgstr "Level {0}"
 msgid "Send the alert again until someone acknowledges it"
 msgstr "Send the alert again until someone acknowledges it"
 
-#: src/lib/components/alerts/RepeatSection.svelte
-msgid "A whole number from 1 to 1440. A snooze stops the alert from repeating until the snooze ends."
-msgstr "A whole number from 1 to 1440. A snooze stops the alert from repeating until the snooze ends."
+#~ msgid "A whole number from 1 to 1440. A snooze stops the alert from repeating until the snooze ends."
+#~ msgstr "A whole number from 1 to 1440. A snooze stops the alert from repeating until the snooze ends."
 
 #: src/lib/components/alerts/RepeatSection.svelte
 msgid "Minutes between alerts"
@@ -52983,6 +52978,7 @@ msgid "<0/> Add a step"
 msgstr "<0/> Add a step"
 
 #: src/lib/components/alerts/RepeatSection.svelte
+#: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "The first alert goes to no channel. Set one channel to level 0."
 msgstr "The first alert goes to no channel. Set one channel to level 0."
 
@@ -53002,29 +52998,27 @@ msgstr "A channel gets the alert at its level or a higher level. The first alert
 msgid "The repeat settings of this rule are malformed, so they cannot be saved."
 msgstr "The repeat settings of this rule are malformed, so they cannot be saved."
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "The minutes between alerts must be a whole number from 1 to 1440."
-msgstr "The minutes between alerts must be a whole number from 1 to 1440."
+#~ msgid "The minutes between alerts must be a whole number from 1 to 1440."
+#~ msgstr "The minutes between alerts must be a whole number from 1 to 1440."
+
+#~ msgid "Each repeat step needs a whole number of repeats, 1 or more."
+#~ msgstr "Each repeat step needs a whole number of repeats, 1 or more."
+
+#~ msgid "Each repeat step needs a level from 1 to 9."
+#~ msgstr "Each repeat step needs a level from 1 to 9."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "Each repeat step needs a whole number of repeats, 1 or more."
-msgstr "Each repeat step needs a whole number of repeats, 1 or more."
-
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "Each repeat step needs a level from 1 to 9."
-msgstr "Each repeat step needs a level from 1 to 9."
-
-#: src/lib/components/alerts/conditionIssues.svelte.ts
+#: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "Each repeat step must start after more repeats than the step before it."
 msgstr "Each repeat step must start after more repeats than the step before it."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
+#: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "Each repeat step must use a higher level than the step before it."
 msgstr "Each repeat step must use a higher level than the step before it."
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "An alert can have 9 repeat steps at most."
-msgstr "An alert can have 9 repeat steps at most."
+#~ msgid "An alert can have 9 repeat steps at most."
+#~ msgstr "An alert can have 9 repeat steps at most."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "The repeat settings of this rule have a setting that Nocturne does not know, so they cannot be saved."
@@ -59471,3 +59465,99 @@ msgstr "The reset did not run. Try again."
 #: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
 msgid "The tenant no longer exists."
 msgstr "The tenant no longer exists."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "# step"
+msgid_plural "# steps"
+msgstr[0] "# step"
+msgstr[1] "# steps"
+
+#. 0: plural(maxSteps, ["# step", "# steps"])
+#. 0: plural(max, ["# repeat step", "# repeat steps"])
+#: src/lib/components/alerts/RepeatSection.svelte
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "An alert can have {0} at most."
+msgstr "An alert can have {0} at most."
+
+#. 0: maxLevel
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "The last step uses level {0}, the highest level."
+msgstr "The last step uses level {0}, the highest level."
+
+#. 0: minInterval; 1: maxInterval
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number from {0} to {1}."
+msgstr "Use a whole number from {0} to {1}."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number."
+msgstr "Use a whole number."
+
+#. 0: floor
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number, {0} or more."
+msgstr "Use a whole number, {0} or more."
+
+#. 0: minInterval; 1: maxInterval
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "A whole number from {0} to {1}."
+msgstr "A whole number from {0} to {1}."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "A whole number of minutes."
+msgstr "A whole number of minutes."
+
+#. 0: intervalBounded ? `A whole number from ${minInterval} to ${maxInterval}.` \\: "A whole number of minutes."
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "{0} A snooze stops the alert from repeating until the snooze ends."
+msgstr "{0} A snooze stops the alert from repeating until the snooze ends."
+
+#. 0: min; 1: max
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "The minutes between alerts must be a whole number from {0} to {1}."
+msgstr "The minutes between alerts must be a whole number from {0} to {1}."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "The minutes between alerts are out of range."
+msgstr "The minutes between alerts are out of range."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "The minutes between alerts must be a whole number."
+msgstr "The minutes between alerts must be a whole number."
+
+#. 0: min
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "Each repeat step needs a whole number of repeats, {0} or more."
+msgstr "Each repeat step needs a whole number of repeats, {0} or more."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "A repeat step has a number of repeats that is out of range."
+msgstr "A repeat step has a number of repeats that is out of range."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "Each repeat step needs a whole number of repeats."
+msgstr "Each repeat step needs a whole number of repeats."
+
+#. 0: min; 1: max
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "Each repeat step needs a level from {0} to {1}."
+msgstr "Each repeat step needs a level from {0} to {1}."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "A repeat step has a level that is out of range."
+msgstr "A repeat step has a level that is out of range."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "Each repeat step needs a whole number for its level."
+msgstr "Each repeat step needs a whole number for its level."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "An alert has too many repeat steps."
+msgstr "An alert has too many repeat steps."
+
+#: src/lib/components/alerts/renotifyText.svelte.ts
+msgid "# repeat step"
+msgid_plural "# repeat steps"
+msgstr[0] "# repeat step"
+msgstr[1] "# repeat steps"
