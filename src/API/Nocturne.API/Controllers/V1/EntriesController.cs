@@ -561,7 +561,8 @@ public class EntriesController : ControllerBase
             return true;
 
         // NIGHTSCOUT-COMPAT: Nightscout stores an entry whose only data is a time at or before the
-        // epoch. Mills reads the date and the dateString too, and such a time is no reading's time.
+        // epoch, or a dateString that does not parse, at the time of the upload. Mills reads the date
+        // and the dateString too, and neither gives a reading's time.
         if (entry.Mills > 0)
             return true;
 

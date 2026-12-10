@@ -647,7 +647,9 @@ public class EntriesControllerTests
     [InlineData("1970-01-01T00:00:00Z")]
     [InlineData("1970-01-01T00:00:00.000Z")]
     [InlineData("1969-12-31T23:59:59Z")]
-    public async Task CreateEntries_WithOnlyADateStringAtOrBeforeTheEpoch_IsRefused(string dateString)
+    [InlineData("not a date")]
+    [InlineData("Mon Jun 12 2023 10:30:00 GMT+1000")]
+    public async Task CreateEntries_WithOnlyADateStringWithNoUsableTime_IsRefused(string dateString)
     {
         var result = await _controller.CreateEntries(new[] { new Entry { DateString = dateString } });
 
