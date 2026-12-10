@@ -173,12 +173,16 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
     /// <summary>The dataset a span is read from, as the read log names it.</summary>
     private static string ReadOf(Span span) => span.Kind switch
     {
-        ReportSpanKind.PumpMode => ReportReadCategory.PumpModes,
-        ReportSpanKind.Profile => ReportReadCategory.Profiles,
         ReportSpanKind.Activity when span.Sleep => ReportReadCategory.Sleep,
-        ReportSpanKind.PumpConnectivity => ReportReadCategory.PumpConnectivity,
-        ReportSpanKind.DataExclusion => ReportReadCategory.DataExclusions,
-        _ => ReportReadCategory.Treatments,
+        ReportSpanKind.Activity or ReportSpanKind.TempBasal => ReportReadCategory.Treatments,
+        ReportSpanKind.PumpMode => ReportReadCategory.Of(StateSpanCategory.PumpMode),
+        ReportSpanKind.Profile => ReportReadCategory.Of(StateSpanCategory.Profile),
+        ReportSpanKind.Override => ReportReadCategory.Of(StateSpanCategory.Override),
+        ReportSpanKind.TemporaryTarget => ReportReadCategory.Of(StateSpanCategory.TemporaryTarget),
+        ReportSpanKind.PumpConnectivity => ReportReadCategory.Of(StateSpanCategory.PumpConnectivity),
+        ReportSpanKind.DataExclusion => ReportReadCategory.Of(StateSpanCategory.DataExclusion),
+        ReportSpanKind.Motion => ReportReadCategory.Of(StateSpanCategory.Motion),
+        _ => throw new ArgumentOutOfRangeException(nameof(span), span.Kind, null),
     };
 
     /// <summary>One span before it is a row.</summary>

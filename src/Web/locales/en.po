@@ -557,6 +557,7 @@ msgstr "Verification code"
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
@@ -1652,6 +1653,7 @@ msgid "<0/> Verify"
 msgstr "<0/> Verify"
 
 #: src/lib/components/auth/PasskeyRegistrationForm.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
@@ -6124,8 +6126,9 @@ msgstr "High ({0})"
 msgid "No schedule entries configured."
 msgstr "No schedule entries configured."
 
-#~ msgid "Stop"
-#~ msgstr "Stop"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Stop"
+msgstr "Stop"
 
 #~ msgid "Play Preview"
 #~ msgstr "Play Preview"
@@ -6412,8 +6415,10 @@ msgstr "You have unsaved changes"
 #~ msgid "Failed to load custom sounds"
 #~ msgstr "Failed to load custom sounds"
 
-#~ msgid "Delete \"{0}\"? This cannot be undone."
-#~ msgstr "Delete \"{0}\"? This cannot be undone."
+#. 0: sound.name
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Delete \"{0}\"? This cannot be undone."
+msgstr "Delete \"{0}\"? This cannot be undone."
 
 #~ msgid "Failed to delete sound"
 #~ msgstr "Failed to delete sound"
@@ -6440,14 +6445,17 @@ msgstr "You have unsaved changes"
 #~ msgstr "Optional: Give your sound a friendly name"
 
 #: src/lib/components/connectors/OuraImportCard.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
 msgid "<0/> Uploading..."
 msgstr "<0/> Uploading..."
 
-#~ msgid "<0/> Upload"
-#~ msgstr "<0/> Upload"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "<0/> Upload"
+msgstr "<0/> Upload"
 
-#~ msgid "<0/> Loading custom sounds..."
-#~ msgstr "<0/> Loading custom sounds..."
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "<0/> Loading custom sounds..."
+msgstr "<0/> Loading custom sounds..."
 
 #~ msgid "No custom sounds uploaded yet"
 #~ msgstr "No custom sounds uploaded yet"
@@ -11491,11 +11499,13 @@ msgid "Report generated from {0} records between {1} and {2}"
 msgstr "Report generated from {0} records between {1} and {2}"
 
 #. 0: view.name
+#. 0: sound.name
 #. 0: def.name
 #. 0: preset.name
 #. 0: report.name
 #. 0: getRowLabel(rowToDelete)
 #: src/lib/components/people/PeopleViewsManager.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
 #: src/lib/components/trackers/TrackerPresetsTab.svelte
 #: src/routes/(authenticated)/reports/custom/+page.svelte
@@ -14177,6 +14187,7 @@ msgstr "Failed to save DND settings"
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
 #: src/routes/(authenticated)/alerts/history/+page.svelte
 #: src/routes/(authenticated)/alerts/simulator/+page.svelte
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
 msgid "Back to alerts"
 msgstr "Back to alerts"
 
@@ -25668,11 +25679,15 @@ msgstr "Runs until another switch replaces it or it is ended."
 msgid "<0/> Record switch"
 msgstr "<0/> Record switch"
 
-#~ msgid "Choose one of these formats: {0}"
-#~ msgstr "Choose one of these formats: {0}"
+#. 0: FORMATS
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Choose one of these formats: {0}"
+msgstr "Choose one of these formats: {0}"
 
-#~ msgid "The file is larger than {0} MB"
-#~ msgstr "The file is larger than {0} MB"
+#. 0: MAX_CUSTOM_SOUND_SIZE_MB
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "The file is larger than {0} MB"
+msgstr "The file is larger than {0} MB"
 
 #~ msgid "This file could not be played. Check that it is a valid audio file."
 #~ msgstr "This file could not be played. Check that it is a valid audio file."
@@ -33468,9 +33483,8 @@ msgstr "Quick selection"
 msgid "<0/> Custom date range"
 msgstr "<0/> Custom date range"
 
-#: src/lib/components/layout/SidebarNotifications.svelte
-msgid "Configure trackers"
-msgstr "Configure trackers"
+#~ msgid "Configure trackers"
+#~ msgstr "Configure trackers"
 
 #: src/lib/components/meals/MealBolusDialog.svelte
 msgid "Add bolus"
@@ -33959,20 +33973,25 @@ msgstr "Failed to revoke access. Try again."
 msgid "From env"
 msgstr "From env"
 
-#~ msgid "Custom sounds"
-#~ msgstr "Custom sounds"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Custom sounds"
+msgstr "Custom sounds"
 
-#~ msgid "<0/> Upload sound"
-#~ msgstr "<0/> Upload sound"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "<0/> Upload sound"
+msgstr "<0/> Upload sound"
 
-#~ msgid "Upload custom sound"
-#~ msgstr "Upload custom sound"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Upload custom sound"
+msgstr "Upload custom sound"
 
-#~ msgid "Audio file"
-#~ msgstr "Audio file"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Audio file"
+msgstr "Audio file"
 
-#~ msgid "My custom alarm"
-#~ msgstr "My custom alarm"
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "My custom alarm"
+msgstr "My custom alarm"
 
 #~ msgid "Select \"Upload sound\" to add your own"
 #~ msgstr "Select \"Upload sound\" to add your own"
@@ -59399,3 +59418,78 @@ msgstr "Day to mark"
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "If the sensor readings were not accurate in a period, mark the period. Statistics then do not use its readings. Select a day that is not in the list, or use Mark a period on a day below."
 msgstr "If the sensor readings were not accurate in a period, mark the period. Statistics then do not use its readings. Select a day that is not in the list, or use Mark a period on a day below."
+
+#: src/routes/(authenticated)/alerts/+page.svelte
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
+msgid "<0/> Sounds"
+msgstr "<0/> Sounds"
+
+#: src/lib/components/layout/SidebarNotifications.svelte
+msgid "View notifications"
+msgstr "View notifications"
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not load the sounds."
+msgstr "Nocturne could not load the sounds."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne cannot play this file. Make sure it is a valid audio file."
+msgstr "Nocturne cannot play this file. Make sure it is a valid audio file."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "The file took too long to load."
+msgstr "The file took too long to load."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not save the sound. Delete a sound and try again."
+msgstr "Nocturne could not save the sound. Delete a sound and try again."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not add the sound. Try again."
+msgstr "Nocturne could not add the sound. Try again."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not delete the sound. Try again."
+msgstr "Nocturne could not delete the sound. Try again."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Nocturne could not play the sound."
+msgstr "Nocturne could not play the sound."
+
+#. 0: FORMATS; 1: MAX_CUSTOM_SOUND_SIZE_MB
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Formats: {0}. Size limit: {1} MB."
+msgstr "Formats: {0}. Size limit: {1} MB."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Sounds stay in this browser. Your other devices do not get them."
+msgstr "Sounds stay in this browser. Your other devices do not get them."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Choose an audio file to add to your sounds."
+msgstr "Choose an audio file to add to your sounds."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Optional. Name the sound so you can find it."
+msgstr "Optional. Name the sound so you can find it."
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "No custom sounds yet"
+msgstr "No custom sounds yet"
+
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Use the Upload sound button to add one."
+msgstr "Use the Upload sound button to add one."
+
+#. 0: sound.name
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "Play {0}"
+msgstr "Play {0}"
+
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
+msgid "Sounds · Alerts · Nocturne"
+msgstr "Sounds · Alerts · Nocturne"
+
+#: src/routes/(authenticated)/alerts/sounds/+page.svelte
+msgid "Add, play, and delete sounds here. Alert rules cannot use them at this time."
+msgstr "Add, play, and delete sounds here. Alert rules cannot use them at this time."

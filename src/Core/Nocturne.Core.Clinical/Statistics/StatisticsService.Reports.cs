@@ -90,6 +90,7 @@ public partial class StatisticsService
             carbs,
             deviceEvents: deviceEvents,
             windowDays: periodDays,
+            population: TargetGroups.Default,
             timeZone: timeZone);
 
         statistics.Analytics = analytics;

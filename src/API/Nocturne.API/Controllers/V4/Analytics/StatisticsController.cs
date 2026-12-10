@@ -261,7 +261,7 @@ public class StatisticsController : ControllerBase
     /// <summary>
     /// Master glucose analytics function that calculates comprehensive metrics
     /// </summary>
-    /// <param name="request">Request containing sensor glucose readings, boluses, carb intakes, and configuration</param>
+    /// <param name="request">Request containing sensor glucose readings, boluses, and carb intakes. The result is judged by the person's target group.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Comprehensive glucose analytics</returns>
     [HttpPost("comprehensive-analytics")]
@@ -278,7 +278,7 @@ public class StatisticsController : ControllerBase
             request.Boluses ?? Enumerable.Empty<Bolus>(),
             request.CarbIntakes ?? Enumerable.Empty<CarbIntake>(),
             StatisticsService.ClinicalMinimumDays,
-            request.Config,
+            await _patientRecords.GetTargetPopulationAsync(cancellationToken),
             timeZone: clock.Zone
         );
         return Ok(clock.Annotate(result));
@@ -287,7 +287,7 @@ public class StatisticsController : ControllerBase
     /// <summary>
     /// Extended glucose analytics including GMI, GRI, and clinical target assessment
     /// </summary>
-    /// <param name="request">Request containing sensor glucose readings, boluses, carb intakes, population type, and configuration</param>
+    /// <param name="request">Request containing sensor glucose readings, boluses, carb intakes, and an optional population type</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Extended glucose analytics with modern clinical metrics</returns>
     [HttpPost("extended-analytics")]
@@ -309,7 +309,6 @@ public class StatisticsController : ControllerBase
             request.StartDate?.AsUtc(),
             request.EndDate?.AsUtc(),
             request.Population ?? await _patientRecords.GetTargetPopulationAsync(cancellationToken),
-            request.Config,
             clock.Zone
         );
         return Ok(clock.Annotate(
@@ -1146,11 +1145,6 @@ public class GlucoseAnalyticsRequest
     /// Optional collection of carb intakes
     /// </summary>
     public IEnumerable<CarbIntake>? CarbIntakes { get; set; }
-
-    /// <summary>
-    /// Optional extended analysis configuration
-    /// </summary>
-    public ExtendedAnalysisConfig? Config { get; set; }
 }
 
 /// <summary>
@@ -1178,11 +1172,6 @@ public class ExtendedGlucoseAnalyticsRequest
     /// </summary>
     [EnumDataType(typeof(DiabetesPopulation))]
     public DiabetesPopulation? Population { get; set; }
-
-    /// <summary>
-    /// Optional extended analysis configuration
-    /// </summary>
-    public ExtendedAnalysisConfig? Config { get; set; }
 
     /// <summary>
     /// Start of the window the readings were requested for. With <see cref="EndDate"/> it sets the reliability minimum,

@@ -658,23 +658,6 @@ public class DayData
     public TimeInRangeMetrics TimeInRanges { get; set; } = new();
 }
 
-public class ExtendedAnalysisConfig
-{
-    public GlycemicThresholds Thresholds { get; set; } = new();
-
-    /// <summary>
-    /// Type of continuous glucose monitor sensor
-    /// </summary>
-    public string SensorType { get; set; } = "GENERIC_5MIN";
-
-    public bool IncludeLoopingMetrics { get; set; } = false;
-
-    /// <summary>
-    /// Units for glucose values (mg/dl or mmol/l)
-    /// </summary>
-    public string Units { get; set; } = "mg/dl";
-}
-
 public class DataQuality
 {
     /// <summary>
