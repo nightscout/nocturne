@@ -140,6 +140,9 @@ public class SensorSessionInferenceIntegrationTests : ApiIntegrationTestBase
             var again = await InferredStartsAsync(client, oldSensorEnds, newSensorBegins);
             again.Should().ContainSingle().Which.GetProperty("id").GetGuid()
                 .Should().Be(shown[0].GetProperty("id").GetGuid());
+            (await WithTenantScopeAsync(services =>
+                services.GetRequiredService<IUISettingsService>().GetPendingSensorDetectionStepAsync()))
+                .Should().BeNull("the step the write ran settled the step it owed");
         }
         finally
         {

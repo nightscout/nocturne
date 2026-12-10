@@ -44,6 +44,9 @@ public class SensorSessionInferenceServiceTests
     private readonly List<WarmingUpReport> _warmingUp = [];
     private readonly UISettingsConfiguration _uiSettings = new();
 
+    /// <summary>The tracker step the settings row holds owed, as <see cref="IUISettingsService"/> keeps it.</summary>
+    private Guid? _owedStep;
+
     /// <summary>The other records of a duplicate group, by its survivor. Every record not in one is unlinked.</summary>
     private readonly Dictionary<Guid, Guid[]> _groups = [];
     private readonly List<DeviceEvent> _storedEvents = [];
@@ -100,6 +103,15 @@ public class SensorSessionInferenceServiceTests
         _settings
             .Setup(s => s.GetSectionAsync<DataQualitySettings>(UISettingsSections.DataQuality, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _uiSettings.DataQuality);
+        _settings
+            .Setup(s => s.GetPendingSensorDetectionStepAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _owedStep);
+        _settings
+            .Setup(s => s.ClearPendingSensorDetectionStepAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Callback((Guid step, CancellationToken _) => _owedStep = _owedStep == step ? null : _owedStep);
+        _settings
+            .Setup(s => s.PendSensorDetectionStepIfOnAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => _owedStep = _uiSettings.DataQuality.SensorChangeDetection.Enabled ? Guid.CreateVersion7() : _owedStep);
 
         _service = NewService(_reactor.Object);
     }
@@ -1374,6 +1386,174 @@ public class SensorSessionInferenceServiceTests
         _reactor.Verify(r => r.OnReplayedAsync(
             It.Is<IReadOnlyList<DeviceEvent>>(l => l.Count == 1 && l[0].Id == start.Id), It.IsAny<CancellationToken>()),
             offered ? Times.Once() : Times.Never());
+    }
+
+    /// <summary>
+    /// The write that turned detection on already showed the starts, so the pass changes no mark; the
+    /// step the write still owes, lost after its commit or to a replay of it, is what the pass runs.
+    /// </summary>
+    [Fact]
+    public async Task ALivePassWithDetectionOnAndAStepOwed_OffersTheNewestStartAndSettlesTheStep()
+    {
+        GivenNothingFollowed();
+        var older = Inferred(KeyFor(Now.AddDays(-12)), Now.AddDays(-12));
+        var newest = Inferred(SyncIdentifierOfTheChange, NewSensorBegins.AddMinutes(-30));
+        _storedEvents.AddRange([older, newest]);
+        _owedStep = Guid.CreateVersion7();
+
+        await _service.InferAsync(From, Now);
+
+        _reactor.Verify(r => r.OnReplayedAsync(
+            It.Is<IReadOnlyList<DeviceEvent>>(l => l.Count == 1 && l[0].Id == newest.Id), It.IsAny<CancellationToken>()), Times.Once);
+        _owedStep.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ALivePassWithDetectionOnAndNoStepOwed_ReadsNoInferredStart()
+    {
+        _storedEvents.Add(Inferred(SyncIdentifierOfTheChange, NewSensorBegins.AddMinutes(-30)));
+
+        await _service.InferAsync(From, Now);
+
+        _events.Verify(e => e.GetInferredSessionStartsAsync(
+            It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        _reactor.Verify(r => r.OnReplayedAsync(It.IsAny<IReadOnlyList<DeviceEvent>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AStepThatFails_LeavesTheStepOwedForTheNextPass()
+    {
+        GivenNothingFollowed();
+        var start = Inferred(SyncIdentifierOfTheChange, NewSensorBegins.AddMinutes(-30));
+        _storedEvents.Add(start);
+        var owed = Guid.CreateVersion7();
+        _owedStep = owed;
+        _duplicates
+            .SetupSequence(d => d.GetSurvivorsAsync(RecordType.DeviceEvent, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException())
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<Guid>> { [start.Id] = [] });
+
+        var step = () => _service.ApplyDetectionSettingAsync();
+        await step.Should().ThrowAsync<TimeoutException>();
+        _owedStep.Should().Be(owed);
+
+        await _service.InferAsync(From, Now);
+
+        _reactor.Verify(r => r.OnReplayedAsync(
+            It.Is<IReadOnlyList<DeviceEvent>>(l => l.Count == 1 && l[0].Id == start.Id), It.IsAny<CancellationToken>()), Times.Once);
+        _owedStep.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnOwedStepThatKeepsFailing_HoldsUpNoDetectionAndStaysOwed()
+    {
+        _storedEvents.Add(Inferred(KeyFor(Now.AddDays(-12)), Now.AddDays(-12)));
+        var owed = Guid.CreateVersion7();
+        _owedStep = owed;
+        _reactor
+            .Setup(r => r.GetFollowedAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        var pass = () => _service.InferAsync(From, Now);
+        await pass.Should().ThrowAsync<TimeoutException>();
+
+        _events.Verify(e => e.CreateAsync(
+            It.Is<DeviceEvent>(d => d.SyncIdentifier == SyncIdentifierOfTheChange), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+        _owedStep.Should().Be(owed);
+    }
+
+    [Fact]
+    public async Task AnOffStepThatFailsAfterItUndidARun_LeavesAStepOwedWhenDetectionReadsOn()
+    {
+        _uiSettings.DataQuality.SensorChangeDetection.Enabled = false;
+        _storedEvents.Add(Inferred(SyncIdentifierOfTheChange, NewSensorBegins.AddMinutes(-30)));
+        _reactor
+            .Setup(r => r.OnDeletedAsync(It.IsAny<IReadOnlyList<DeviceEvent>>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                _uiSettings.DataQuality.SensorChangeDetection.Enabled = true;
+                return Task.FromException(new TimeoutException());
+            });
+
+        var step = () => _service.ApplyDetectionSettingAsync();
+        await step.Should().ThrowAsync<TimeoutException>();
+
+        _owedStep.Should().NotBeNull();
+    }
+
+    /// <summary>
+    /// A write turning detection on while the step of the write before it ran leaves a newer step owed,
+    /// which the older step does not settle.
+    /// </summary>
+    [Fact]
+    public async Task AnOnStep_SettlesOnlyTheStepOwedWhenItBegan()
+    {
+        GivenNothingFollowed();
+        _storedEvents.Add(Inferred(SyncIdentifierOfTheChange, NewSensorBegins.AddMinutes(-30)));
+        _owedStep = Guid.CreateVersion7();
+        var newer = Guid.CreateVersion7();
+        _reactor
+            .Setup(r => r.OnReplayedAsync(It.IsAny<IReadOnlyList<DeviceEvent>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _owedStep = newer);
+
+        await _service.ApplyDetectionSettingAsync();
+
+        _owedStep.Should().Be(newer);
+    }
+
+    public enum NothingToUndo { NoStart, NoRunFollows, TheDeviceIsGone }
+
+    [Theory]
+    [InlineData(NothingToUndo.NoStart)]
+    [InlineData(NothingToUndo.NoRunFollows)]
+    [InlineData(NothingToUndo.TheDeviceIsGone)]
+    public async Task ALivePassWithDetectionOffThatUndoesNoRun_WritesNoSettings(NothingToUndo why)
+    {
+        _uiSettings.DataQuality.SensorChangeDetection.Enabled = false;
+        var start = Inferred(SyncIdentifierOfTheChange, NewSensorBegins.AddMinutes(-30));
+        if (why == NothingToUndo.NoRunFollows)
+            GivenNothingFollowed();
+        if (why == NothingToUndo.TheDeviceIsGone)
+            start.PatientDeviceId = Guid.CreateVersion7();
+        if (why != NothingToUndo.NoStart)
+            _storedEvents.Add(start);
+
+        await _service.InferAsync(From, Now);
+
+        _settings.Verify(s => s.PendSensorDetectionStepIfOnAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// The off step read detection off, the on step offered the newest start and settled its step, and
+    /// then the off step undid that offer. The next live pass offers it again.
+    /// </summary>
+    [Fact]
+    public async Task AnOffStepThatFinishesAfterTheOnStep_LeavesTheNextPassToOfferTheNewestStart()
+    {
+        _uiSettings.DataQuality.SensorChangeDetection.Enabled = false;
+        var start = Inferred(SyncIdentifierOfTheChange, NewSensorBegins.AddMinutes(-30));
+        _storedEvents.Add(start);
+        var tracker = new ChainedTracker(start);
+        var undo = new Mock<IDeviceEventReactor>();
+        undo.Setup(r => r.GetFollowedAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .Returns((IReadOnlyCollection<Guid> ids, CancellationToken ct) => tracker.GetFollowedAsync(ids, ct));
+        undo.Setup(r => r.OnReplayedAsync(It.IsAny<IReadOnlyList<DeviceEvent>>(), It.IsAny<CancellationToken>()))
+            .Returns((IReadOnlyList<DeviceEvent> events, CancellationToken ct) => tracker.OnReplayedAsync(events, ct));
+        undo.Setup(r => r.OnDeletedAsync(It.IsAny<IReadOnlyList<DeviceEvent>>(), It.IsAny<CancellationToken>()))
+            .Returns((IReadOnlyList<DeviceEvent> deleted, CancellationToken ct) =>
+            {
+                _uiSettings.DataQuality.SensorChangeDetection.Enabled = true;
+                return tracker.OnDeletedAsync(deleted, ct);
+            });
+        var service = NewService(undo.Object);
+
+        await service.ApplyDetectionSettingAsync();
+        tracker.Running.Should().BeNull();
+
+        await service.InferAsync(From, Now);
+
+        tracker.Running.Should().Be(start.Id);
+        _owedStep.Should().BeNull();
     }
 
     /// <summary>

@@ -128,7 +128,7 @@ public class UISettingsService : IUISettingsService
                 }
 
                 await db.SaveChangesAsync(token);
-                marked = await MarkInferredSessionsAsync(db, UISettingsSections.DataQuality, settings.DataQuality, token);
+                marked = await MarkInferredSessionsAsync(db, row, UISettingsSections.DataQuality, settings.DataQuality, token);
             },
             cancellationToken
         );
@@ -189,7 +189,7 @@ public class UISettingsService : IUISettingsService
 
                 WriteSection(row, section.Name, value);
                 await db.SaveChangesAsync(token);
-                marked = await MarkInferredSessionsAsync(db, section.Name, value, token);
+                marked = await MarkInferredSessionsAsync(db, row, section.Name, value, token);
 
                 return value;
             },
@@ -354,6 +354,44 @@ public class UISettingsService : IUISettingsService
         );
     }
 
+    /// <inheritdoc />
+    public async Task<Guid?> GetPendingSensorDetectionStepAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.UISettings.Select(r => r.SensorDetectionStepPending).FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task ClearPendingSensorDetectionStepAsync(Guid step, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        await db.UISettings
+            .Where(r => r.SensorDetectionStepPending == step)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.SensorDetectionStepPending, (Guid?)null), cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task PendSensorDetectionStepIfOnAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                var row = await LockedRowAsync(db, token);
+                var settings = new UISettingsConfiguration();
+                ReadSection(settings, UISettingsSections.Find(UISettingsSections.DataQuality)!, row);
+                if (!settings.DataQuality.SensorChangeDetection.Enabled)
+                {
+                    return;
+                }
+
+                row.SensorDetectionStepPending = Guid.CreateVersion7();
+                await db.SaveChangesAsync(token);
+            },
+            cancellationToken
+        );
+    }
+
     /// <summary>
     /// Reads the alarm configuration, applies <paramref name="change"/> and writes the result, with
     /// the tenant's UI settings locked from the read to the commit, so concurrent changes and patches
@@ -397,20 +435,35 @@ public class UISettingsService : IUISettingsService
     /// <returns>
     /// The rows whose mark changed: none unless this write turned sensor change detection on or off,
     /// as read under the settings lock, so a write of the same value, or the loser of two concurrent
-    /// writes of one value, changes none.
+    /// writes of one value, changes none. A write that turned it on also leaves the tracker step owed
+    /// (<see cref="GetPendingSensorDetectionStepAsync"/>); a replay of a commit that landed changes
+    /// no row, so it keeps the step the landed commit left.
     /// </returns>
     private static async Task<int> MarkInferredSessionsAsync(
-        NocturneDbContext db, string sectionName, object? value, CancellationToken cancellationToken)
-        => sectionName == UISettingsSections.DataQuality && value is DataQualitySettings dataQuality
-            ? await db.SetInferredSensorSessionsHiddenAsync(!dataQuality.SensorChangeDetection.Enabled, cancellationToken)
-            : 0;
+        NocturneDbContext db, UISettingsEntity row, string sectionName, object? value, CancellationToken cancellationToken)
+    {
+        if (sectionName != UISettingsSections.DataQuality || value is not DataQualitySettings dataQuality)
+        {
+            return 0;
+        }
+
+        var enabled = dataQuality.SensorChangeDetection.Enabled;
+        var marked = await db.SetInferredSensorSessionsHiddenAsync(!enabled, cancellationToken);
+        if (marked > 0 && enabled)
+        {
+            row.SensorDetectionStepPending = Guid.CreateVersion7();
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return marked;
+    }
 
     /// <summary>
     /// Puts the trackers in step with a write whose mark changed rows
     /// (<see cref="Nocturne.Core.Contracts.Devices.ISensorSessionInferenceService.ApplyDetectionSettingAsync"/>).
     /// It runs through <see cref="ISensorSessionInferenceRunner"/>, which reads as no one, so a writer's
     /// history clamp narrows nothing, and with no token a caller can cancel: the setting is already
-    /// committed. A step that fails is repaired in the off direction by the next live pass.
+    /// committed.
     /// </summary>
     private Task FollowMarkAsync(int marked)
         => marked > 0 && _tenants.Context is { } tenant
