@@ -324,7 +324,8 @@ public class StoredLegacySocketCollectionsTests
     private static readonly IReadOnlySet<string> HeartRateOnly = Scope.Normalize([Scope.HeartRateReadWrite]);
 
     private static async Task<(string Answer, Func<Activity?> Saved)> ActivityUpdate(
-        LegacySocketEvent socketEvent, string data, IReadOnlySet<string> scopes, Activity stored)
+        LegacySocketEvent socketEvent, string data, IReadOnlySet<string> scopes, Activity stored,
+        List<Activity>? judged = null)
     {
         var activities = new Mock<IActivityService>();
         activities
@@ -338,6 +339,7 @@ public class StoredLegacySocketCollectionsTests
         var decomposer = new Mock<IActivityDecomposer>();
         decomposer
             .Setup(d => d.RequiredWriteScope(It.IsAny<Activity>()))
+            .Callback((Activity activity) => judged?.Add(activity))
             .Returns((Activity activity) => activity.Type == "heartrate" ? Scope.HeartRateReadWrite : Scope.TreatmentsReadWrite);
         var service = new LegacySocketWriteService(
             [new ActivitySocketCollection(activities.Object, decomposer.Object)],
@@ -373,6 +375,35 @@ public class StoredLegacySocketCollectionsTests
 
         answer.Should().Be("""{"result":"Not permitted"}""");
         saved().Should().BeNull();
+    }
+
+    private static Activity ExerciseWithBpm(int bpm) =>
+        new() { Id = "a", Type = "exercise", AdditionalProperties = new() { ["bpm"] = bpm } };
+
+    [Fact]
+    public async Task A_dbUpdateUnset_of_an_extension_key_in_another_case_removes_nothing_and_is_judged_so()
+    {
+        var judged = new List<Activity>();
+        var (answer, saved) = await ActivityUpdate(
+            LegacySocketEvent.DbUpdateUnset, """{"BPM":1}""", WritesEverything, ExerciseWithBpm(60), judged);
+
+        answer.Should().Be("""{"result":"success"}""");
+        saved()!.AdditionalProperties.Should().ContainKey("bpm").And.HaveCount(1);
+        judged[0].AdditionalProperties.Should().ContainKey("bpm").And.HaveCount(1);
+    }
+
+    [Fact]
+    public async Task A_dbUpdate_of_an_extension_key_in_another_case_adds_a_field_and_is_judged_so()
+    {
+        var judged = new List<Activity>();
+        var (answer, saved) = await ActivityUpdate(
+            LegacySocketEvent.DbUpdate, """{"BPM":70}""", WritesEverything, ExerciseWithBpm(60), judged);
+
+        answer.Should().Be("""{"result":"success"}""");
+        saved()!.AdditionalProperties!.Keys.Should().BeEquivalentTo("bpm", "BPM");
+        judged[0].AdditionalProperties!.Keys.Should().BeEquivalentTo(saved()!.AdditionalProperties!.Keys);
+        JsonSerializer.Serialize(judged[0].AdditionalProperties!["bpm"]).Should().Be("60");
+        JsonSerializer.Serialize(judged[0].AdditionalProperties!["BPM"]).Should().Be("70");
     }
 
     [Theory]
