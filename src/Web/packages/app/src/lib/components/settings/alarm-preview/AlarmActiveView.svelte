@@ -4,6 +4,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import type { AlarmProfileConfiguration } from "#lib/api/index.js";
   import type { AlarmEvent } from "#lib/websocket/types.js";
+  import { heldModal } from "#lib/utils/held-modal.js";
 
   interface Props {
     event: AlarmEvent;
@@ -24,6 +25,12 @@
     onDismiss,
     onEmergencyClick,
   }: Props = $props();
+
+  let primaryAction = $state<HTMLElement | null>(null);
+
+  $effect(() => {
+    primaryAction?.focus();
+  });
 </script>
 
 <!-- Screen flash overlay -->
@@ -34,9 +41,12 @@
   ></div>
 {/if}
 
-<!-- Alarm Banner Overlay -->
-<div
-  class="fixed inset-0 z-[1001] flex flex-col pointer-events-auto bg-black/80 backdrop-blur-sm animate-in fade-in duration-300"
+<dialog
+  {@attach heldModal}
+  oncancel={(e) => e.preventDefault()}
+  role="alertdialog"
+  aria-labelledby="alarm-title"
+  class="m-0 hidden open:flex h-dvh max-h-none w-screen max-w-none flex-col border-0 p-0 text-foreground bg-black/80 backdrop-blur-sm animate-in fade-in duration-300"
 >
   <!-- Top Alarm Banner -->
   <div
@@ -47,7 +57,7 @@
         class="flex items-center justify-center gap-2 text-xl font-bold uppercase tracking-wider opacity-90 animate-pulse"
       >
         <AlertCircle class="h-6 w-6" />
-        <span>{event.title || "Alarm"}</span>
+        <span id="alarm-title">{event.title || "Alarm"}</span>
         <AlertCircle class="h-6 w-6" />
       </div>
 
@@ -92,6 +102,7 @@
     {/if}
 
     <Button
+      bind:ref={primaryAction}
       variant="destructive"
       size="xl"
       onclick={onDismiss}
@@ -99,4 +110,4 @@
       Dismiss alarm
     </Button>
   </div>
-</div>
+</dialog>

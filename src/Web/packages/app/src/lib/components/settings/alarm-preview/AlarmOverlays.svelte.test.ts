@@ -1,0 +1,140 @@
+import { render } from "vitest-browser-svelte";
+import { page, userEvent } from "vitest/browser";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EffectiveAlarm } from "#lib/api/index.js";
+
+const mocks = vi.hoisted(() => ({
+  read: vi.fn(),
+  play: vi.fn(),
+  stop: vi.fn(),
+}));
+
+vi.mock("#lib/audio/alarm-sounds.js", () => ({
+  playAlarmSound: mocks.play,
+  stopAlarmSound: mocks.stop,
+}));
+vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
+  getEffectiveAlarm: () => {
+    let current: unknown;
+    return {
+      refresh: async () => {
+        current = await mocks.read();
+      },
+      get current() {
+        return current;
+      },
+    };
+  },
+}));
+
+import * as alarmState from "#lib/stores/alarm-state.svelte.js";
+import AlarmOverlays from "./AlarmOverlays.svelte";
+
+const jane = { id: "jane", name: "Jane Doe", phone: "+1 555-0123" };
+
+const answer = (overrides: Partial<EffectiveAlarm> = {}): EffectiveAlarm => ({
+  profile: {
+    id: "urgent",
+    audio: { enabled: true, soundId: "alarm-urgent" },
+    snooze: { defaultMinutes: 5, options: [5] },
+  },
+  fire: true,
+  playSound: true,
+  emergencyContacts: [jane],
+  ...overrides,
+});
+
+const urgentEvent = { level: "urgent", title: "Urgent low" };
+
+let behind: HTMLButtonElement;
+
+describe("AlarmOverlays", () => {
+  beforeEach(() => {
+    mocks.read.mockReset();
+    mocks.play.mockReset().mockResolvedValue(undefined);
+    mocks.stop.mockReset();
+    behind = document.createElement("button");
+    behind.textContent = "Page behind";
+    document.body.append(behind);
+  });
+
+  afterEach(() => {
+    alarmState.clear();
+    behind.remove();
+  });
+
+  async function raise(effective: EffectiveAlarm) {
+    mocks.read.mockResolvedValue(effective);
+    render(AlarmOverlays);
+    await alarmState.trigger(urgentEvent);
+  }
+
+  async function tabNeverReachesThePageBehind() {
+    for (let i = 0; i < 6; i++) {
+      await userEvent.tab();
+      expect(document.activeElement).not.toBe(behind);
+    }
+  }
+
+  it("starts focus on Dismiss and keeps Tab off the page behind the alarm", async () => {
+    await raise(answer());
+
+    await expect
+      .element(page.getByRole("button", { name: "Dismiss alarm" }))
+      .toHaveFocus();
+    await tabNeverReachesThePageBehind();
+  });
+
+  it("stops the sound and shows the contacts until the view is closed", async () => {
+    await raise(answer());
+    mocks.stop.mockClear();
+
+    await page.getByRole("button", { name: "Emergency contacts" }).click();
+
+    expect(mocks.stop).toHaveBeenCalled();
+    await expect.element(page.getByText("Jane Doe")).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "+1 555-0123" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Dismiss alarm" }))
+      .not.toBeInTheDocument();
+    await tabNeverReachesThePageBehind();
+
+    await page.getByRole("button", { name: "Close emergency view" }).click();
+
+    await expect.element(page.getByText("Jane Doe")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Dismiss alarm" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("hides the Emergency button when there are no contacts", async () => {
+    await raise(answer({ emergencyContacts: [] }));
+
+    await expect
+      .element(page.getByRole("button", { name: "Dismiss alarm" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Emergency contacts" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("shows no alarm and plays no sound when the answer says alarms are off", async () => {
+    await raise(answer({ fire: false }));
+
+    await expect
+      .element(page.getByRole("button", { name: "Dismiss alarm" }))
+      .not.toBeInTheDocument();
+    expect(mocks.play).not.toHaveBeenCalled();
+  });
+
+  it("shows the alarm without its sound when the answer mutes it", async () => {
+    await raise(answer({ playSound: false }));
+
+    await expect
+      .element(page.getByRole("button", { name: "Dismiss alarm" }))
+      .toBeVisible();
+    expect(mocks.play).not.toHaveBeenCalled();
+  });
+});

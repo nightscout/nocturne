@@ -12,7 +12,9 @@ using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 
@@ -53,6 +55,8 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     private readonly DemoUISettingsProxy _demoSettings;
     private readonly IUISettingsService _settingsService;
     private readonly TenantClockResolver _clock;
+    private readonly ITenantAlertSettingsRepository _alertSettings;
+    private readonly IDndWindowRepository _dndWindows;
     private readonly TimeProvider _time;
 
     /// <summary>
@@ -63,6 +67,8 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     /// <param name="demoSettings">The demo service's ui-settings, served in demo mode.</param>
     /// <param name="settingsService">Service for persisting and retrieving UI settings.</param>
     /// <param name="clock">The tenant's time zone, which an alarm schedule without its own reads the clock in.</param>
+    /// <param name="alertSettings">The tenant's recurring Do not disturb schedule.</param>
+    /// <param name="dndWindows">The tenant's manual Do not disturb windows.</param>
     /// <param name="time">The clock a schedule is read against.</param>
     public UISettingsController(
         ILogger<UISettingsController> logger,
@@ -70,6 +76,8 @@ public class UISettingsController : ControllerBase, IWriteScopedController
         DemoUISettingsProxy demoSettings,
         IUISettingsService settingsService,
         TenantClockResolver clock,
+        ITenantAlertSettingsRepository alertSettings,
+        IDndWindowRepository dndWindows,
         TimeProvider time
     )
     {
@@ -78,6 +86,8 @@ public class UISettingsController : ControllerBase, IWriteScopedController
         _demoSettings = demoSettings;
         _settingsService = settingsService;
         _clock = clock;
+        _alertSettings = alertSettings;
+        _dndWindows = dndWindows;
         _time = time;
     }
 
@@ -376,7 +386,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
 
         if (_demoMode.IsEnabled)
         {
-            return Ok(GenerateDemoAlarmConfiguration());
+            return Ok(DemoAlarmConfiguration.Create());
         }
 
         try
@@ -391,34 +401,34 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     }
 
     /// <summary>
-    /// The alarm profile an in-app alarm of an urgency plays now: the first enabled profile, by display order,
-    /// of that urgency whose schedule is active, else the generic profile of the urgency.
+    /// What an in-app alarm of an urgency does now: the first enabled profile, by display order, of that
+    /// urgency whose schedule is active, else the generic profile of the urgency, with whether the alarm
+    /// fires and plays its sound, and the emergency contacts it offers.
     /// </summary>
+    /// <remarks>
+    /// The tenant's Do not disturb, the recurring schedule or a manual mute of every alert, is the
+    /// alarm's quiet hours.
+    /// </remarks>
     /// <param name="urgency">Whether the alarm is a warning or an urgent alarm</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>The profile to play</returns>
+    /// <returns>The alarm to raise</returns>
     [HttpGet("notifications/alarms/effective")]
     [DenyNoAccountViewer]
     [RequireScope(Scope.AlertsRead)]
     [RemoteQuery]
-    [ProducesResponseType(typeof(AlarmProfileConfiguration), 200)]
+    [ProducesResponseType(typeof(EffectiveAlarm), 200)]
     [ProducesResponseType(500)]
-    public async Task<ActionResult<AlarmProfileConfiguration>> GetEffectiveAlarmProfile(
+    public async Task<ActionResult<EffectiveAlarm>> GetEffectiveAlarm(
         [FromQuery, BindRequired] AlarmUrgency urgency,
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug("Getting the effective {Urgency} alarm profile", urgency);
+        _logger.LogDebug("Getting the effective {Urgency} alarm", urgency);
 
         if (_demoMode.IsEnabled)
         {
             return Ok(
-                AlarmProfileSelection.Effective(
-                    GenerateDemoAlarmConfiguration().Profiles,
-                    urgency,
-                    _time.GetUtcNow(),
-                    null
-                )
+                AlarmProfileSelection.Resolve(DemoAlarmConfiguration.Create(), urgency, _time.GetUtcNow(), null, false)
             );
         }
 
@@ -426,14 +436,27 @@ public class UISettingsController : ControllerBase, IWriteScopedController
         {
             var config = await _settingsService.GetAlarmConfigurationAsync(cancellationToken);
             var zone = (await _clock.ResolveAsync(cancellationToken)).Zone;
+            var now = _time.GetUtcNow();
+            var quietHours = await InQuietHoursAsync(now, zone, cancellationToken);
 
-            return Ok(AlarmProfileSelection.Effective(config.Profiles, urgency, _time.GetUtcNow(), zone));
+            return Ok(AlarmProfileSelection.Resolve(config, urgency, now, zone, quietHours));
         }
         catch (Exception ex) when (SettingsReadFailure.Is(ex))
         {
             _logger.LogError(ex, "Alarm configuration could not be read");
             return AlarmConfigurationUnavailable();
         }
+    }
+
+    private async Task<bool> InQuietHoursAsync(DateTimeOffset now, TimeZoneInfo? zone, CancellationToken ct)
+    {
+        var schedule = await _alertSettings.GetAsync(ct);
+        if (schedule.Resolve(now.UtcDateTime, zone?.Id) is not null)
+        {
+            return true;
+        }
+
+        return (await _dndWindows.GetActiveAsync(DndScope.All, ct)).Count > 0;
     }
 
     /// <summary>
@@ -553,66 +576,6 @@ public class UISettingsController : ControllerBase, IWriteScopedController
                 title: "Not Found"
             )
             : Ok(config);
-    }
-
-    /// <summary>
-    /// Sample alarm profiles for the demo tenant. Real tenants are deliberately not seeded with
-    /// these: profiles nobody configured would fire alarms nobody asked for.
-    /// </summary>
-    private static UserAlarmConfiguration GenerateDemoAlarmConfiguration()
-    {
-        return new UserAlarmConfiguration
-        {
-            Profiles =
-            [
-                DemoProfile(AlarmTriggerType.UrgentLow, p =>
-                {
-                    p.Id = "default-urgent-low";
-                    p.Description = "Critical low glucose alarm";
-                    p.DisplayOrder = 0;
-                    p.PersistenceMinutes = 0;
-                    p.Audio.AscendingVolume = true;
-                    p.Audio.StartVolume = 50;
-                }),
-                DemoProfile(AlarmTriggerType.Low, p =>
-                {
-                    p.Id = "default-low";
-                    p.Description = "Low glucose warning";
-                    p.DisplayOrder = 1;
-                    p.PersistenceMinutes = 5;
-                    p.Audio.MaxVolume = 80;
-                }),
-                DemoProfile(AlarmTriggerType.High, p =>
-                {
-                    p.Id = "default-high";
-                    p.Description = "High glucose warning";
-                    p.DisplayOrder = 2;
-                    p.PersistenceMinutes = 15;
-                    p.Audio.MaxVolume = 70;
-                }),
-                DemoProfile(AlarmTriggerType.UrgentHigh, p =>
-                {
-                    p.Id = "default-urgent-high";
-                    p.Description = "Critical high glucose alarm";
-                    p.DisplayOrder = 3;
-                    p.PersistenceMinutes = 10;
-                    p.Priority = AlarmPriority.High;
-                    p.Audio.AscendingVolume = true;
-                    p.Audio.StartVolume = 40;
-                    p.Audio.AscendDurationSeconds = 45;
-                }),
-            ],
-        };
-    }
-
-    private static AlarmProfileConfiguration DemoProfile(
-        AlarmTriggerType type,
-        Action<AlarmProfileConfiguration> sample
-    )
-    {
-        var profile = AlarmProfileConfiguration.DefaultFor(type);
-        sample(profile);
-        return profile;
     }
 
     /// <summary>

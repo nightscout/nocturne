@@ -21,6 +21,46 @@ public enum AlarmUrgency
 public static class AlarmProfileSelection
 {
     /// <summary>
+    /// The alarm of an urgency the configuration gives at <paramref name="now"/>: the
+    /// <see cref="Effective"/> profile, whether it fires and whether it plays its sound.
+    /// </summary>
+    /// <param name="config">The tenant's alarm configuration.</param>
+    /// <param name="urgency">Whether the alarm is a warning or an urgent alarm.</param>
+    /// <param name="now">The moment a schedule is read at.</param>
+    /// <param name="tenantZone">
+    /// The zone a schedule without its own reads the clock in. Without one, UTC.
+    /// </param>
+    /// <param name="quietHours">
+    /// Whether the tenant's Do not disturb is in effect now, which mutes a profile that does not
+    /// <see cref="AlarmProfileConfiguration.OverrideQuietHours"/>.
+    /// </param>
+    public static EffectiveAlarm Resolve(
+        UserAlarmConfiguration config,
+        AlarmUrgency urgency,
+        DateTimeOffset now,
+        TimeZoneInfo? tenantZone,
+        bool quietHours
+    )
+    {
+        var profile = Effective(config.Profiles, urgency, now, tenantZone);
+
+        return new EffectiveAlarm
+        {
+            Profile = profile,
+            Fire = config.Enabled,
+            PlaySound = PlaysSound(config, profile, quietHours),
+            EmergencyContacts = profile.Visual is { ShowEmergencyContacts: true }
+                ? (config.EmergencyContacts ?? []).Where(c => c.Enabled).ToList()
+                : [],
+        };
+    }
+
+    private static bool PlaysSound(UserAlarmConfiguration config, AlarmProfileConfiguration profile, bool quietHours) =>
+        config.SoundEnabled
+        && profile.Audio is not { Enabled: false }
+        && (!quietHours || profile.OverrideQuietHours);
+
+    /// <summary>
     /// The first enabled profile, by <see cref="AlarmProfileConfiguration.DisplayOrder"/>, whose type has
     /// the urgency and whose schedule is active at <paramref name="now"/>. With none, the generic profile
     /// of the urgency: <see cref="AlarmTriggerType.UrgentLow"/> for urgent and

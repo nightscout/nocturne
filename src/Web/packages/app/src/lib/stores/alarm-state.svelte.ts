@@ -10,10 +10,12 @@
 import { browser } from "$app/env";
 import { playAlarmSound, stopAlarmSound } from "#lib/audio/alarm-sounds.js";
 import type { AlarmEvent } from "#lib/websocket/types.js";
-import { getEffectiveAlarmProfile } from "#lib/api/generated/uiSettings.generated.remote.js";
+import { getEffectiveAlarm } from "#lib/api/generated/uiSettings.generated.remote.js";
 import {
   AlarmUrgency,
   type AlarmProfileConfiguration,
+  type EffectiveAlarm,
+  type EmergencyContactConfig,
 } from "#lib/api/index.js";
 
 /**
@@ -23,7 +25,14 @@ import {
 export interface ActiveAlarm {
   event: AlarmEvent;
   profile: AlarmProfileConfiguration | null;
+  emergencyContacts: EmergencyContactConfig[];
   triggeredAt: number;
+}
+
+/** What the emergency view shows once the person has asked for it. */
+export interface EmergencyView {
+  profile: AlarmProfileConfiguration;
+  contacts: EmergencyContactConfig[];
 }
 
 const FAILED_READ_SOUND_ID = "alarm-default";
@@ -31,12 +40,20 @@ const FAILED_READ_VOLUME = 100;
 const FAILED_READ_SNOOZE_MINUTES = 15;
 
 let activeAlarm = $state<ActiveAlarm | null>(null);
+let emergencyView = $state<EmergencyView | null>(null);
 let isSnoozed = $state(false);
 let snoozeUntil = $state<number | null>(null);
+let snoozedUrgency: AlarmUrgency = AlarmUrgency.Warning;
 let snoozeTimer = $state<ReturnType<typeof setTimeout> | null>(null);
 let isFlashing = $state(false);
 let flashInterval = $state<ReturnType<typeof setInterval> | null>(null);
 let triggerSequence = 0;
+
+/**
+ * The last answer said alarms are switched off, so a new alarm waits for its
+ * read before it shows rather than flashing up and going away.
+ */
+let alarmsOff = false;
 
 /**
  * How long an alarm waits for its profile before it treats the read as failed,
@@ -44,11 +61,11 @@ let triggerSequence = 0;
  */
 const PROFILE_READ_DEADLINE_MS = 5000;
 
-async function readProfile(
+async function readAlarm(
   urgency: AlarmUrgency
-): Promise<AlarmProfileConfiguration | null> {
+): Promise<EffectiveAlarm | null> {
   // The answer depends on the time of day and on settings saved since, so a cached one is stale.
-  const query = getEffectiveAlarmProfile({ urgency });
+  const query = getEffectiveAlarm({ urgency });
   let deadline: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     deadline = setTimeout(
@@ -72,63 +89,99 @@ export function urgencyOf(event: AlarmEvent): AlarmUrgency {
   return event.level === "urgent" ? AlarmUrgency.Urgent : AlarmUrgency.Warning;
 }
 
+const URGENCY_RANK: Record<AlarmUrgency, number> = {
+  [AlarmUrgency.Warning]: 0,
+  [AlarmUrgency.Urgent]: 1,
+};
+
 /**
- * Show the overlay for a SignalR alarm event at once. The sound and flash start
- * when the server has picked the profile. If the read fails, the alarm sounds
- * with the profile an alarm of the same urgency still on screen carried, else
- * with the generic sound.
+ * A snooze holds alarms of its own urgency and lower; a louder one breaks
+ * through.
+ */
+function isHeld(urgency: AlarmUrgency): boolean {
+  return (
+    snoozeUntil !== null &&
+    Date.now() < snoozeUntil &&
+    URGENCY_RANK[urgency] <= URGENCY_RANK[snoozedUrgency]
+  );
+}
+
+/**
+ * Show the overlay for a SignalR alarm event at once, unless the last answer
+ * said alarms are off. The sound and flash start when the server has answered,
+ * and only as it says. If the read fails, the alarm shows and sounds with the
+ * profile an alarm of the same urgency still on screen carried, else with the
+ * generic sound.
  */
 export async function trigger(event: AlarmEvent) {
   if (!browser) return;
-  if (isSnoozed && snoozeUntil && Date.now() < snoozeUntil) {
-    return;
-  }
+  const urgency = urgencyOf(event);
+  if (isHeld(urgency)) return;
 
   isSnoozed = false;
   snoozeUntil = null;
+  emergencyView = null;
 
   const sequence = ++triggerSequence;
-  const urgency = urgencyOf(event);
-  const previous = activeAlarm;
-  activeAlarm = {
+  const previous =
+    activeAlarm && urgencyOf(activeAlarm.event) === urgency
+      ? activeAlarm
+      : null;
+  const triggeredAt = Date.now();
+  const carried: ActiveAlarm = {
     event,
-    profile:
-      previous && urgencyOf(previous.event) === urgency
-        ? previous.profile
-        : null,
-    triggeredAt: Date.now(),
+    profile: previous?.profile ?? null,
+    emergencyContacts: previous?.emergencyContacts ?? [],
+    triggeredAt,
   };
+  if (!alarmsOff) activeAlarm = carried;
 
-  let profile: AlarmProfileConfiguration | null = null;
-  let read = true;
+  let answer: EffectiveAlarm | null = null;
   try {
-    profile = await readProfile(urgency);
+    answer = await readAlarm(urgency);
   } catch (error) {
-    read = false;
-    console.error("The alarm profile could not be read", error);
+    console.error("The alarm could not be read", error);
   }
-  if (sequence !== triggerSequence || !activeAlarm) return;
+  if (sequence !== triggerSequence) return;
 
-  if (!read) profile = activeAlarm.profile;
-
-  activeAlarm = { event, profile, triggeredAt: activeAlarm.triggeredAt };
-
-  if (!profile) {
-    void playSound(FAILED_READ_SOUND_ID, { volume: FAILED_READ_VOLUME });
+  if (!answer?.profile) {
+    activeAlarm = carried;
+    const profile = carried.profile;
+    if (!profile) {
+      void playSound(FAILED_READ_SOUND_ID, { volume: FAILED_READ_VOLUME });
+      return;
+    }
+    playProfileSound(profile);
+    startFlashing(profile);
     return;
   }
 
-  if (profile.audio?.enabled) {
-    void playSound(profile.audio.soundId ?? FAILED_READ_SOUND_ID, {
-      volume: profile.audio.maxVolume,
-      ascending: profile.audio.ascendingVolume,
-      startVolume: profile.audio.startVolume,
-      ascendDurationSeconds: profile.audio.ascendDurationSeconds,
-      vibrate: profile.vibration?.enabled,
-    });
+  alarmsOff = answer.fire === false;
+  if (alarmsOff) {
+    stopAlarmSound();
+    stopFlashing();
+    activeAlarm = null;
+    return;
   }
 
-  startFlashing(profile);
+  activeAlarm = {
+    event,
+    profile: answer.profile,
+    emergencyContacts: answer.emergencyContacts ?? [],
+    triggeredAt,
+  };
+  if (answer.playSound !== false) playProfileSound(answer.profile);
+  startFlashing(answer.profile);
+}
+
+function playProfileSound(profile: AlarmProfileConfiguration) {
+  void playSound(profile.audio?.soundId ?? FAILED_READ_SOUND_ID, {
+    volume: profile.audio?.maxVolume,
+    ascending: profile.audio?.ascendingVolume,
+    startVolume: profile.audio?.startVolume,
+    ascendDurationSeconds: profile.audio?.ascendDurationSeconds,
+    vibrate: profile.vibration?.enabled,
+  });
 }
 
 /**
@@ -160,6 +213,7 @@ export function snooze(minutes?: number) {
     minutes ??
     activeAlarm?.profile?.snooze?.defaultMinutes ??
     FAILED_READ_SNOOZE_MINUTES;
+  if (activeAlarm) snoozedUrgency = urgencyOf(activeAlarm.event);
   triggerSequence++;
   stopAlarmSound();
   stopFlashing();
@@ -178,12 +232,32 @@ export function snooze(minutes?: number) {
   );
 }
 
+/**
+ * Silence the alarm as dismiss does and show its emergency contacts until the
+ * person closes them.
+ */
+export function showEmergencyContacts() {
+  if (!browser || !activeAlarm?.profile) return;
+  const view: EmergencyView = {
+    profile: activeAlarm.profile,
+    contacts: activeAlarm.emergencyContacts,
+  };
+  dismiss();
+  emergencyView = view;
+}
+
+export function closeEmergencyContacts() {
+  emergencyView = null;
+}
+
 export function clear() {
   if (!browser) return;
   triggerSequence++;
   stopAlarmSound();
   stopFlashing();
   activeAlarm = null;
+  emergencyView = null;
+  alarmsOff = false;
   isSnoozed = false;
   snoozeUntil = null;
   if (snoozeTimer) {
@@ -211,6 +285,10 @@ function stopFlashing() {
 
 export function getActiveAlarm(): ActiveAlarm | null {
   return activeAlarm;
+}
+
+export function getEmergencyView(): EmergencyView | null {
+  return emergencyView;
 }
 
 export function getIsSnoozed(): boolean {

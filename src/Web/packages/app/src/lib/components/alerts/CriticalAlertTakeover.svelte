@@ -7,6 +7,7 @@
   import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import { formatDateTimeCompact, relativeAge, toDate } from "#lib/utils/formatting.js";
+  import { heldModal } from "#lib/utils/held-modal.js";
   import { createAlertActions, SNOOZE_MINUTES } from "./alert-actions.svelte";
 
   /**
@@ -43,26 +44,11 @@
   $effect(() => {
     if (currentId) primaryAction?.focus();
   });
-
-  // A modal dialog sits in the browser's top layer, above every z-index (the coach-mark
-  // tour draws at 9999), and makes the page behind it inert. Escape must not close it;
-  // Chrome closes it anyway on a second Escape with no click between, so it reopens.
-  function modal(dialog: HTMLDialogElement) {
-    const keepOpen = () => {
-      if (!dialog.open) dialog.showModal();
-    };
-    keepOpen();
-    dialog.addEventListener("close", keepOpen);
-    return () => {
-      dialog.removeEventListener("close", keepOpen);
-      dialog.close();
-    };
-  }
 </script>
 
 {#if current}
   <dialog
-    {@attach modal}
+    {@attach heldModal}
     oncancel={(e) => e.preventDefault()}
     role="alertdialog"
     aria-labelledby="critical-alert-title"
