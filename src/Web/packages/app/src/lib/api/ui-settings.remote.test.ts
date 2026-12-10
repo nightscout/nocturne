@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { ApiException } from "@nocturne/api-client";
 import { errorMessage } from "#lib/forms/submit-error.js";
+import { answerUnauthorizedQuery } from "#lib/server/unauthorized-query.js";
 
 let upstream: () => Promise<unknown>;
 let isShareHost: boolean;
@@ -10,6 +11,9 @@ vi.mock("$app/server", () => ({
     locals: {
       isShareHost,
       signInAddress: () => "/auth/login?returnUrl=%2Fsettings",
+      answerUnauthorizedQuery(): never {
+        return answerUnauthorizedQuery(this);
+      },
       apiClient: {
         uiSettings: {
           getUISettings: () => upstream(),

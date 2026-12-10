@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
 import { transformWithEsbuild } from "vite";
-import { error, isHttpError, isRedirect, redirect } from "@sveltejs/kit";
+import { error, isHttpError } from "@sveltejs/kit";
 import config from "@nocturne/web-test-sources/remote-codegen-config";
 import {
   describeSubmitError,
@@ -14,7 +14,7 @@ import {
 } from "../forms/submit-error";
 import { missingItemError, rateLimitedError } from "../forms/submit-messages.svelte";
 import { remoteErrorMessage } from "./remote-error";
-import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
+import { answerUnauthorizedQuery } from "#lib/server/unauthorized-query.js";
 import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from "./error-body";
 import {
   EmailConfirmationClient,
@@ -437,46 +437,34 @@ describe("the problem code a generated remote function forwards", () => {
 });
 
 /**
- * What a generated query answers a 401 with. The event carries only what the
- * hooks leave on it, so the arm has to take the share-host decision and the
- * sign-in address from `locals` rather than reading the host or `event.url`.
- * `referer` is the page the browser says made the call.
+ * What a generated function's 401 arm does, run the way the build compiles it,
+ * with the locals the hooks leave on a signed-out request to the given host.
  */
-async function queryAnswerTo401(isShareHost: boolean, referer?: string): Promise<unknown> {
+async function answerTo401(
+  kind: string,
+  isShareHost: boolean
+): Promise<unknown> {
   const compiled = await transformWithEsbuild(
-    `(getRequestEvent, error, redirect) => { ${config.errorHandling.on401("query")}; }`,
+    `(getRequestEvent, error) => { ${config.errorHandling.on401(kind)}; }`,
     "on401.ts",
     { loader: "ts" }
   );
   const source = compiled.code.trim().replace(/;$/, "");
-
-  const answer: (
-    getRequestEvent: () => {
-      locals: { isShareHost: boolean; signInAddress: () => string };
-      url: URL;
-    },
-    error: typeof import("@sveltejs/kit").error,
-    redirect: typeof import("@sveltejs/kit").redirect
+  const arm: (
+    getRequestEvent: () => { locals: object },
+    err: typeof error
   ) => never = new Function(`return ${source}`)();
 
-  const endpoint = "https://nocturne.test/_app/remote/abc123/getThing";
-  const request = new Request(endpoint, {
-    headers: { "x-forwarded-host": "nocturne.test", ...(referer === undefined ? {} : { referer }) },
-  });
-  const hookEvent = { isRemoteRequest: true, request, url: new URL(endpoint) };
-  const event = {
-    locals: {
-      isShareHost,
-      signInAddress: () => signInAddressForRequest(hookEvent),
-    },
-    // SvelteKit throws here inside a query.
-    get url(): never {
-      throw new Error("a query cannot read event.url");
+  const locals = {
+    isShareHost,
+    signInAddress: () => "/auth/login?returnUrl=%2Fpeople%2Fwall",
+    answerUnauthorizedQuery(): never {
+      return answerUnauthorizedQuery(this);
     },
   };
 
   try {
-    answer(() => event, error, redirect);
+    arm(() => ({ locals }), error);
   } catch (thrown) {
     return thrown;
   }
@@ -484,32 +472,30 @@ async function queryAnswerTo401(isShareHost: boolean, referer?: string): Promise
   throw new Error("the 401 arm returned without throwing");
 }
 
-describe("a generated query refused as unauthenticated", () => {
-  it("fails on a share host rather than sending the viewer to sign in", async () => {
-    const answer = await queryAnswerTo401(true);
-
-    expect(isHttpError(answer) && answer.status).toBe(401);
-    expect(answer).not.toHaveProperty("location");
-  });
-
-  it("sends an expired session to sign in, returning to the page it was on", async () => {
-    const answer = await queryAnswerTo401(
-      false,
-      "https://nocturne.test/people/wall?group=family"
-    );
-
-    expect(isRedirect(answer)).toBe(true);
-    expect(answer).toMatchObject({
+describe("a generated function refused as unauthenticated", () => {
+  it("sends a query's expired session to sign in, returning to the page", async () => {
+    expect(await answerTo401("query", false)).toMatchObject({
       status: 302,
-      location: `/auth/login?returnUrl=${encodeURIComponent("/people/wall?group=family")}`,
+      location: "/auth/login?returnUrl=%2Fpeople%2Fwall",
     });
   });
 
-  it("sends an expired session to the bare sign-in address when the page is not known", async () => {
-    const answer = await queryAnswerTo401(false, "https://evil.test/steal");
+  it("fails a query on a share host rather than sending the viewer to sign in", async () => {
+    const thrown = await answerTo401("query", true);
 
-    expect(answer).toMatchObject({ status: 302, location: "/auth/login" });
+    expect(isHttpError(thrown) && thrown.status).toBe(401);
+    expect(thrown).not.toHaveProperty("location");
   });
+
+  it.each(["command", "form"])(
+    "fails a %s with a plain 401 for the browser to send the person to sign in",
+    async (kind) => {
+      const thrown = await answerTo401(kind, false);
+
+      expect(isHttpError(thrown) && thrown.status).toBe(401);
+      expect(thrown).not.toHaveProperty("location");
+    }
+  );
 });
 
 /** The settings page calls this with no fallback of its own, so the default is what ships. */

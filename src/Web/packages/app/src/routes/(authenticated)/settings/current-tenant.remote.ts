@@ -3,7 +3,7 @@
  * Shared across settings pages that need the current tenant context.
  */
 import { getRequestEvent, query } from "$app/server";
-import { error, redirect } from "@sveltejs/kit";
+import { error } from "@sveltejs/kit";
 import { classifyRequestHost } from "#lib/server/tenantless-host.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
 
@@ -17,9 +17,7 @@ import { errorStatus } from "#lib/forms/submit-error.js";
 export const getCurrentTenantId = query(async () => {
   const { locals, request } = getRequestEvent();
 
-  if (!locals.isAuthenticated) {
-    throw redirect(302, locals.signInAddress());
-  }
+  if (!locals.isAuthenticated) locals.answerUnauthorizedQuery();
 
   const apiClient = locals.apiClient;
   try {
@@ -29,9 +27,7 @@ export const getCurrentTenantId = query(async () => {
     return (tenants.find((t) => t.slug === slug) ?? tenants[0])?.id ?? null;
   } catch (err) {
     const status = errorStatus(err);
-    if (status === 401) {
-      throw redirect(302, locals.signInAddress());
-    }
+    if (status === 401) locals.answerUnauthorizedQuery();
     if (status === 403) throw error(403, "Forbidden");
     console.error("Error in getCurrentTenantId:", err);
     throw error(500, "Failed to get current tenant");

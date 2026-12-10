@@ -215,6 +215,28 @@ describe("hooks — the sign-in address a remote function reads from locals", ()
 
     expect(event.locals.signInAddress()).toBe(loginFor("/reports?range=7d"));
   });
+
+  it("is where a query whose caller is not signed in sends them", async () => {
+    getStatus.mockResolvedValue(ready);
+    const host = freshHost();
+    const event = browserQuery(
+      host,
+      `https://${host}/people/wall?group=family`
+    );
+
+    await run(event);
+
+    let thrown: unknown;
+    try {
+      event.locals.answerUnauthorizedQuery();
+    } catch (answer) {
+      thrown = answer;
+    }
+    expect(thrown).toMatchObject({
+      status: 302,
+      location: loginFor("/people/wall?group=family"),
+    });
+  });
 });
 
 describe("hooks — the status probe", () => {

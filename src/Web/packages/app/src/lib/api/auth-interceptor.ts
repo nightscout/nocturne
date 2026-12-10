@@ -82,40 +82,24 @@ class AuthInterceptorState {
 export const authInterceptorState = new AuthInterceptorState();
 
 /**
- * Create an authenticated fetch wrapper that handles 401 responses
+ * Sends the person to sign in when the API refuses a browser client's call with
+ * 401. A refusal from a sign-in endpoint itself is left to its caller, which
+ * would otherwise loop.
  */
 export function createAuthenticatedFetch(
   originalFetch: (url: RequestInfo, init?: RequestInit) => Promise<Response>
 ): (url: RequestInfo, init?: RequestInit) => Promise<Response> {
   return async (url: RequestInfo, init?: RequestInit): Promise<Response> => {
-    // Make the initial request
     const response = await originalFetch(url, init);
+    if (response.status !== 401 || !browser) return response;
 
-    // If not a 401, return the response as-is
-    if (response.status !== 401) {
-      return response;
-    }
-
-    // Skip auth flow for auth endpoints themselves (prevent infinite loops)
     const urlString = typeof url === "string" ? url : url.toString();
-    if (
+    const signInCall =
       urlString.includes("/api/auth/") ||
-      urlString.includes("/api/local-auth/")
-    ) {
-      return response;
-    }
+      urlString.includes("/api/local-auth/");
+    if (signInCall) return response;
 
-    // Only handle 401 in browser context
-    if (!browser) {
-      return response;
-    }
-
-    console.log("[Auth Interceptor] 401 detected, redirecting to login");
-
-    // Redirect to login page
     authInterceptorState.redirectToLogin();
-
-    // Return the 401 response (page will redirect before this matters)
     return response;
   };
 }

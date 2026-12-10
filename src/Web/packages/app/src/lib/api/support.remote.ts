@@ -1,5 +1,5 @@
 import { getRequestEvent, form } from "$app/server";
-import { error, redirect } from "@sveltejs/kit";
+import { error } from "@sveltejs/kit";
 import { errorStatus } from "#lib/forms/submit-error.js";
 
 export {
@@ -105,9 +105,7 @@ export const submitIssue = form("unchecked", async (data: IssueFormInput) => {
     );
   } catch (err) {
     const status = errorStatus(err);
-    if (status === 401) {
-      throw redirect(302, getRequestEvent().locals.signInAddress());
-    }
+    if (status === 401) throw error(401, "Unauthorized");
     if (status === 403) throw error(403, "Forbidden");
     console.error("Error in support.submitIssue:", err);
     throw error(502, "Failed to create issue");

@@ -4,7 +4,6 @@
  * Fetches TDD averages and device event intervals server-side
  */
 import { getRequestEvent, query } from "$app/server";
-import { redirect } from "@sveltejs/kit";
 
 /**
  * Get packing hints: average TDD from 14-day daily summary,
@@ -13,9 +12,7 @@ import { redirect } from "@sveltejs/kit";
 export const getPackingHints = query(async () => {
   const { locals } = getRequestEvent();
 
-  if (!locals.isAuthenticated) {
-    throw redirect(303, locals.signInAddress());
-  }
+  if (!locals.isAuthenticated) locals.answerUnauthorizedQuery();
 
   const { apiClient } = locals;
   const now = new Date();
