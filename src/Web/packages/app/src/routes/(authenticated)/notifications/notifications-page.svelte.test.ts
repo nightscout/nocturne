@@ -42,6 +42,7 @@ const infoNotice: InAppNotificationDto = {
   urgency: NotificationUrgency.Info,
   title: "Release notes ready",
   createdAt: now,
+  shownInBell: true,
   actions: [{ actionId: "dismiss", label: "Dismiss" }],
 };
 const urgentNotice: InAppNotificationDto = {
@@ -50,6 +51,7 @@ const urgentNotice: InAppNotificationDto = {
   urgency: NotificationUrgency.Urgent,
   title: "Pump battery low",
   createdAt: now,
+  shownInBell: true,
 };
 
 function show(setup: (store: RealtimeStore) => void) {
@@ -69,7 +71,7 @@ describe("notifications page", () => {
     server.executed = [];
   });
 
-  it("lists every in-app notification the bell counts, most urgent first, above the tracker section", async () => {
+  it("lists every in-app notification, most urgent first, above the tracker section", async () => {
     show((store) => {
       store.inAppNotifications = [infoNotice, urgentNotice];
     });
@@ -80,6 +82,17 @@ describe("notifications page", () => {
     expect(text.indexOf("Pump battery low")).toBeLessThan(text.indexOf("Release notes ready"));
     expect(text.indexOf("Release notes ready")).toBeLessThan(text.indexOf("Tracker alerts"));
     expect(page.getByText("No active notifications or tracker alerts").elements()).toHaveLength(0);
+  });
+
+  it("lists a notification that is turned off in the bell", async () => {
+    show((store) => {
+      store.inAppNotifications = [{ ...infoNotice, shownInBell: false }];
+    });
+
+    await expect.element(page.getByText("Release notes ready")).toBeVisible();
+    expect(
+      page.getByText("No active notifications or tracker alerts").elements()
+    ).toHaveLength(0);
   });
 
   it("runs a notification's action as the bell does", async () => {
@@ -104,6 +117,7 @@ describe("notifications page", () => {
           urgency: NotificationUrgency.Info,
           title: "Meal match found",
           createdAt: now,
+          shownInBell: true,
           sourceId: "food-1",
           metadata: { carbIntakeId: "carb-1", foodEntryCarbs: 40 },
           actions: [{ actionId: "review", label: "Review" }],

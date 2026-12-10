@@ -25,15 +25,16 @@
 
   // State
   let isOpen = $state(false);
-  const sortedNotifications = $derived(sortNotifications(realtimeStore?.inAppNotifications ?? []));
+  const inBell = $derived(
+    (realtimeStore?.inAppNotifications ?? []).filter((n) => n.shownInBell)
+  );
+  const sortedNotifications = $derived(sortNotifications(inBell));
   const actions = createNotificationActions(() => (isOpen = false));
 
   // Total active notifications drive the list / empty state; unread ones drive the
   // bell badge so the count clears when everything is marked read.
-  const totalCount = $derived((realtimeStore?.inAppNotifications ?? []).length);
-  const unread = $derived(
-    (realtimeStore?.inAppNotifications ?? []).filter((n) => !n.readAt)
-  );
+  const totalCount = $derived(inBell.length);
+  const unread = $derived(inBell.filter((n) => !n.readAt));
   const unreadCount = $derived(unread.length);
 
   // Badge color reflects the highest urgency among unread notifications

@@ -72,7 +72,8 @@ public static class BuiltInNotificationTemplates
             NamesSubject = false,
             DefaultUrgency = NotificationUrgency.Urgent,
             Icon = "trending-down",
-            Source = "glucose-engine"
+            Source = "glucose-engine",
+            AlwaysInBell = AlwaysInBellReason.Safety
         });
 
         registry.Register(new NotificationTemplate
@@ -135,10 +136,10 @@ public static class BuiltInNotificationTemplates
             Source = TeamRenameAnnouncer.Source
         });
 
-        foreach (var (type, source) in new[]
+        foreach (var (type, source, alwaysInBell) in new (string, string, AlwaysInBellReason?)[]
                  {
-                     (InAppNotificationType.TeamStaffWaiting.ToWireString(), TeamStaffAnnouncer.WaitingSource),
-                     (InAppNotificationType.TeamStaffJoined.ToWireString(), TeamStaffAnnouncer.JoinedSource),
+                     (InAppNotificationType.TeamStaffWaiting.ToWireString(), TeamStaffAnnouncer.WaitingSource, AlwaysInBellReason.Safety),
+                     (InAppNotificationType.TeamStaffJoined.ToWireString(), TeamStaffAnnouncer.JoinedSource, null),
                  })
         {
             registry.Register(new NotificationTemplate
@@ -148,7 +149,8 @@ public static class BuiltInNotificationTemplates
                 NamesSubject = false,
                 DefaultUrgency = NotificationUrgency.Info,
                 Icon = "users",
-                Source = source
+                Source = source,
+                AlwaysInBell = alwaysInBell
             });
         }
 
@@ -248,35 +250,40 @@ public static class BuiltInNotificationTemplates
         {
             Type = InAppNotificationType.AlertChannelNotSending.ToWireString(),
             Category = NotificationCategory.Alert,
-            NamesSubject = true
+            NamesSubject = true,
+            AlwaysInBell = AlwaysInBellReason.Safety
         });
 
         registry.Register(new NotificationTemplate
         {
             Type = InAppNotificationType.AlertsDeviceClockAhead.ToWireString(),
             Category = NotificationCategory.Alert,
-            NamesSubject = false
+            NamesSubject = false,
+            AlwaysInBell = AlwaysInBellReason.Safety
         });
 
         registry.Register(new NotificationTemplate
         {
             Type = InAppNotificationType.AlertFiring.ToWireString(),
             Category = NotificationCategory.Alert,
-            NamesSubject = false
+            NamesSubject = false,
+            AlwaysInBell = AlwaysInBellReason.AlertRuleChannel
         });
 
         registry.Register(new NotificationTemplate
         {
             Type = InAppNotificationType.AlertUnevaluable.ToWireString(),
             Category = NotificationCategory.Alert,
-            NamesSubject = false
+            NamesSubject = false,
+            AlwaysInBell = AlwaysInBellReason.Safety
         });
 
         registry.Register(new NotificationTemplate
         {
             Type = InAppNotificationType.AlertHeld.ToWireString(),
             Category = NotificationCategory.Alert,
-            NamesSubject = false
+            NamesSubject = false,
+            AlwaysInBell = AlwaysInBellReason.Safety
         });
 
         registry.Register(new NotificationTemplate

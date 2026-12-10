@@ -53,7 +53,7 @@ public sealed record InAppNotification
 
     public NotificationArchiveReason? ArchiveReason { get; init; }
 
-    public InAppNotificationDto ToDto() => new()
+    public InAppNotificationDto ToDto(bool shownInBell) => new()
     {
         Id = Id,
         Type = Type,
@@ -68,5 +68,6 @@ public sealed record InAppNotification
         SourceId = SourceId,
         Metadata = Metadata,
         Actions = [.. Actions],
+        ShownInBell = shownInBell,
     };
 }

@@ -42,6 +42,7 @@ const changeSite: InAppNotificationDto = {
   urgency: NotificationUrgency.Warn,
   title: "Change site",
   createdAt: new Date().toISOString(),
+  shownInBell: true,
   actions: [{ actionId: "dismiss", label: "Dismiss" }],
 };
 
@@ -73,6 +74,7 @@ describe("SidebarNotifications", () => {
           urgency: NotificationUrgency.Warn,
           title: NotificationLabel.AlertChannelStopped,
           createdAt: new Date().toISOString(),
+          shownInBell: true,
           metadata: { alertRuleId: "rule-7", state: "stopped", channelType: "webhook" },
         },
       ],
@@ -100,6 +102,7 @@ describe("SidebarNotifications", () => {
             urgency: NotificationUrgency.Info,
             title: type === InAppNotificationType.TeamStaffWaiting ? NotificationLabel.TeamStaffWaiting : NotificationLabel.TeamStaffJoined,
             createdAt: new Date().toISOString(),
+            shownInBell: true,
             metadata: { team: "Ward 4", teamId: "0199a1b2-0000-7000-8000-0000000000bb", count: 2 },
           },
         ],
@@ -126,6 +129,7 @@ describe("SidebarNotifications", () => {
           urgency: NotificationUrgency.Urgent,
           title: NotificationLabel.InstanceKeyChanged,
           createdAt: new Date().toISOString(),
+          shownInBell: true,
           metadata: {
             Connectors: ["Dexcom", "Glooko"],
             AlertChannels: [
@@ -166,6 +170,7 @@ describe("SidebarNotifications", () => {
           urgency: NotificationUrgency.Warn,
           title: NotificationLabel.InstanceKeyChangedPlatform,
           createdAt: new Date().toISOString(),
+          shownInBell: true,
           metadata: { PlatformSettings: ["discord", "resend"] },
           actions: [{ actionId: "open_platform_settings", label: NotificationLabel.OpenPlatformSettings }],
         },
@@ -191,6 +196,7 @@ describe("SidebarNotifications", () => {
           urgency: NotificationUrgency.Info,
           title: "Meal match found",
           createdAt: new Date().toISOString(),
+          shownInBell: true,
           sourceId: "food-1",
           metadata: { carbIntakeId: "carb-1", foodEntryCarbs: 40 },
           actions: [{ actionId: "review", label: "Review" }],
@@ -273,6 +279,43 @@ describe("SidebarNotifications", () => {
     answer.reject(Object.assign(new Error("Not found"), { status: 404 }));
 
     await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
+    expect(page.getByText("Change site").elements()).toHaveLength(0);
+  });
+
+  it("leaves a notification its member turned off out of the bell and its count", async () => {
+    render(Harness, {
+      notifications: [
+        changeSite,
+        {
+          id: "n3",
+          type: InAppNotificationType.MembershipApproved,
+          urgency: NotificationUrgency.Urgent,
+          title: "Access approved",
+          createdAt: new Date().toISOString(),
+          shownInBell: false,
+        },
+      ],
+    });
+
+    const bell = page.getByRole("button", { name: "Notifications" });
+    await expect.element(bell.getByText("1")).toBeVisible();
+    expect(bell.getByText("2").elements()).toHaveLength(0);
+    await bell.click();
+
+    await expect.element(page.getByText("Change site")).toBeVisible();
+    expect(page.getByText("Access approved").elements()).toHaveLength(0);
+  });
+
+  it("shows the empty bell when every notification is turned off", async () => {
+    render(Harness, { notifications: [{ ...changeSite, shownInBell: false }] });
+
+    const bell = page.getByRole("button", { name: "Notifications" });
+    expect(bell.getByText("1").elements()).toHaveLength(0);
+    await bell.click();
+
+    await expect
+      .element(page.getByText("No active notifications"))
+      .toBeVisible();
     expect(page.getByText("Change site").elements()).toHaveLength(0);
   });
 

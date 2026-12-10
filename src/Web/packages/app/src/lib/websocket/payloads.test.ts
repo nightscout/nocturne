@@ -77,14 +77,15 @@ describe("parseStorageEvent", () => {
 });
 
 describe("parseNotification", () => {
-  it("accepts a record with a string id", () => {
-    const notification = { id: "n1", title: "t" };
-    expect(parseNotification(notification)).toBe(notification);
+  it("accepts a record with a string id and whether the bell shows it", () => {
+    const notification = { id: "n1", title: "t", shownInBell: false };
+    expect(parseNotification(notification)).toEqual(notification);
   });
 
-  it("rejects a missing or non-string id and non-records", () => {
-    expect(parseNotification({ title: "t" })).toBeNull();
-    expect(parseNotification({ id: 1 })).toBeNull();
+  it("rejects a missing or non-string id, a missing bell flag, and non-records", () => {
+    expect(parseNotification({ title: "t", shownInBell: true })).toBeNull();
+    expect(parseNotification({ id: 1, shownInBell: true })).toBeNull();
+    expect(parseNotification({ id: "n1", title: "t" })).toBeNull();
     expect(parseNotification([{ id: "n1" }])).toBeNull();
     expect(parseNotification(null)).toBeNull();
   });

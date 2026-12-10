@@ -127,6 +127,49 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
 
     #endregion
 
+    #region Bell Settings Tests
+
+    [Fact]
+    public async Task ATypeTurnedOffLeavesTheBellButStaysListed()
+    {
+        var due = await WithServiceAsync(s => s.CreateNotificationAsync(
+            OwnerUserId, InAppNotificationType.TrackerAlert.ToWireString(), "Change site"));
+        var approved = await WithServiceAsync(s => s.CreateNotificationAsync(
+            OwnerUserId, InAppNotificationType.MembershipApproved.ToWireString(), "Approved"));
+
+        var off = await AuthenticatedClient.PutAsJsonAsync(
+            "/api/v4/notifications/bell-settings", new { type = "tracker.alert", shownInBell = false });
+        off.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var listed = await GetActiveOverHttpAsync();
+        listed.Should().ContainSingle(n => n.Id == due.Id).Which.ShownInBell.Should().BeFalse();
+        listed.Should().ContainSingle(n => n.Id == approved.Id).Which.ShownInBell.Should().BeTrue();
+
+        var settings = await AuthenticatedClient.GetFromJsonAsync<List<NotificationBellSetting>>(
+            "/api/v4/notifications/bell-settings");
+        settings!.Where(s => !s.ShownInBell).Select(s => s.Type).Should().Equal(InAppNotificationType.TrackerAlert);
+
+        var on = await AuthenticatedClient.PutAsJsonAsync(
+            "/api/v4/notifications/bell-settings", new { type = "tracker.alert", shownInBell = true });
+        on.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await GetActiveOverHttpAsync()).Should().ContainSingle(n => n.Id == due.Id).Which.ShownInBell.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ATypeThatAlwaysShowsCannotBeTurnedOff()
+    {
+        var response = await AuthenticatedClient.PutAsJsonAsync(
+            "/api/v4/notifications/bell-settings", new { type = "alert.held", shownInBell = false });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var settings = await AuthenticatedClient.GetFromJsonAsync<List<NotificationBellSetting>>(
+            "/api/v4/notifications/bell-settings");
+        settings!.Single(s => s.Type == InAppNotificationType.AlertHeld).Should().BeEquivalentTo(
+            new NotificationBellSetting(InAppNotificationType.AlertHeld, NotificationCategory.Alert, AlwaysInBellReason.Safety, true));
+    }
+
+    #endregion
+
     #region Dismiss Tests
 
     [Fact]
