@@ -199,7 +199,7 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
         ReportDayKind.Exercise => [ReportReadCategory.Of(StateSpanCategory.Exercise), ReportReadCategory.ExerciseMarks],
         ReportDayKind.Illness => [ReportReadCategory.Of(StateSpanCategory.Illness)],
         ReportDayKind.Carbs => [ReportReadCategory.Treatments],
-        _ => [ReportReadCategory.Glucose, ReportReadCategory.StateSpans],
+        _ => [ReportReadCategory.Glucose, ReportReadCategory.Of(StateSpanCategory.DataExclusion)],
     };
 
     /// <summary>Records <see cref="DayFilterCategories"/> with the spans and marks the filter read, which the other categories do not count.</summary>
@@ -208,7 +208,7 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
         foreach (var category in DayFilterCategories(days))
             log.Record(category, category switch
             {
-                ReportReadCategory.StateSpans => spans,
+                ReportReadCategory.StateSpans or ReportReadCategory.DataExclusions => spans,
                 ReportReadCategory.ExerciseMarks => marks,
                 _ => 0,
             });

@@ -182,6 +182,7 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
         ReportSpanKind.PumpConnectivity => ReportReadCategory.Of(StateSpanCategory.PumpConnectivity),
         ReportSpanKind.DataExclusion => ReportReadCategory.Of(StateSpanCategory.DataExclusion),
         ReportSpanKind.Motion => ReportReadCategory.Of(StateSpanCategory.Motion),
+        _ => throw new ArgumentOutOfRangeException(nameof(span), span.Kind, null),
     };
 
     /// <summary>One span before it is a row.</summary>

@@ -46,6 +46,7 @@ internal static class ReportReadCategory
         StateSpanCategory.DataExclusion => DataExclusions,
         StateSpanCategory.Exercise or StateSpanCategory.Illness or StateSpanCategory.Travel => StateSpans,
         StateSpanCategory.Override or StateSpanCategory.TemporaryTarget or StateSpanCategory.Motion => Treatments,
+        _ => throw new ArgumentOutOfRangeException(nameof(category), category, null),
     };
 }
 
