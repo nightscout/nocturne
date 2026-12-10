@@ -7,7 +7,10 @@ import {
   type AlertFiringSearchResult,
 } from "@nocturne/api-client";
 import { ALERT_PRESETS } from "#lib/test-stubs/alert-presets.js";
-import { ALERT_SETTING_OPTIONS } from "#lib/test-stubs/alert-setting-options.js";
+import {
+  ALERT_SETTING_OPTIONS,
+  TIGHT_ALERT_SETTING_OPTIONS,
+} from "#lib/test-stubs/alert-setting-options.js";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const calls = vi.hoisted(() => ({
@@ -21,10 +24,12 @@ const calls = vi.hoisted(() => ({
   opposites: [] as unknown[],
 }));
 
+let settingOptions = ALERT_SETTING_OPTIONS;
+
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getRules: () => remoteQuery(() => []),
   getPresets: () => remoteQuery(() => ALERT_PRESETS),
-  getSettingOptions: () => remoteQuery(() => ALERT_SETTING_OPTIONS),
+  getSettingOptions: () => remoteQuery(() => settingOptions),
   suggestAutoResolve: remoteCommand((request: unknown) => {
     calls.opposites.push(Reflect.get(Object(request), "condition"));
     return Promise.resolve({
@@ -106,6 +111,7 @@ describe("new alert wizard", () => {
     await page.viewport(1280, 900);
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     pageState.state = {};
+    settingOptions = ALERT_SETTING_OPTIONS;
     calls.created.length = 0;
     calls.opposites.length = 0;
     calls.searched.length = 0;
@@ -415,13 +421,20 @@ describe("new alert wizard", () => {
   });
 
   it("does not leave the settings step with a bound out of range", async () => {
+    settingOptions = TIGHT_ALERT_SETTING_OPTIONS;
     render(NewAlertPage, {});
+    const min = TIGHT_ALERT_SETTING_OPTIONS.minGlucoseFreshnessMinutes!;
+    const max = TIGHT_ALERT_SETTING_OPTIONS.maxGlucoseFreshnessMinutes!;
 
     await page.getByTestId("alert-type-low").click();
     await page.getByRole("button", { name: "Advanced" }).click();
-    await page.getByLabelText("Minutes until a glucose reading counts as missing").fill("5000");
+    await page
+      .getByLabelText("Minutes until a glucose reading counts as missing")
+      .fill(String(max + 1));
 
-    await expect.element(page.getByText("Enter a whole number from 1 to 1440.").first()).toBeVisible();
+    await expect
+      .element(page.getByText(`Enter a whole number from ${min} to ${max}.`).first())
+      .toBeVisible();
     await expect.element(next()).toBeDisabled();
   });
 
