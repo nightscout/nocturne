@@ -380,6 +380,7 @@ msgid "Connection error"
 msgstr "Error de conexión"
 
 #: src/lib/components/settings/alarm-preview/AlarmActiveView.svelte
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "Alarm"
 msgstr "Alarma"
 
@@ -524,6 +525,7 @@ msgstr "Código de verificación"
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/admin/RoleDialog.svelte
 #: src/lib/components/admin/SubjectEditDialog.svelte
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/connectors/ConnectorSelectionGrid.svelte
 #: src/lib/components/connectors/DataSourceManageDialog.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
@@ -763,6 +765,7 @@ msgstr "Activar"
 
 #: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/members/MemberCard.svelte
 #: src/lib/components/reports/ReportPageSwitcher.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
@@ -840,6 +843,7 @@ msgstr "Actualiza los datos y permisos del rol."
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/admin/RoleDialog.svelte
 #: src/lib/components/admin/SubjectEditDialog.svelte
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/alerts/wizard/CheckStep.svelte
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/members/RolesSection.svelte
@@ -5154,6 +5158,7 @@ msgstr "Eliminar miembro"
 
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/members/MemberCard.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/components/settings/TrustedDevices.svelte
@@ -6383,8 +6388,9 @@ msgstr "No disponible"
 #~ msgid "Click to enable notifications"
 #~ msgstr "Pulsa para activar las notificaciones"
 
-#~ msgid "Vibration"
-#~ msgstr "Vibración"
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "Vibration"
+msgstr "Vibración"
 
 #~ msgid "Vibrating..."
 #~ msgstr "Vibrando..."
@@ -12340,6 +12346,8 @@ msgstr "Activar detección automática"
 #~ msgstr "No se pudieron cargar los servicios"
 
 #: src/routes/(authenticated)/alerts/+page.svelte
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 msgid "Unknown error"
 msgstr "Error desconocido"
 
@@ -13522,6 +13530,7 @@ msgstr "Migrar mis datos de Nightscout"
 msgid "Entries"
 msgstr "Entradas"
 
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
 #: src/lib/components/migration/CollectionLanes.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
@@ -14429,6 +14438,7 @@ msgstr "No se pudieron guardar los ajustes de No molestar"
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
 #: src/routes/(authenticated)/alerts/history/+page.svelte
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 #: src/routes/(authenticated)/alerts/simulator/+page.svelte
 #: src/routes/(authenticated)/alerts/sounds/+page.svelte
 msgid "Back to alerts"
@@ -14962,6 +14972,7 @@ msgid "{0}u insulin"
 msgstr "{0} U de insulina"
 
 #: src/lib/components/alerts/channelText.svelte.ts
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 msgid "Email"
 msgstr "Correo electrónico"
 
@@ -22378,6 +22389,7 @@ msgstr "Proteína <0>opcional</0>"
 
 #. 0: rule.name
 #. 0: perm
+#. 0: contact.name
 #. 0: food.current?.name ?? 'food'
 #. 0: layer.name
 #. 0: signalPhrase(id)
@@ -22386,6 +22398,7 @@ msgstr "Proteína <0>opcional</0>"
 #. 0: item.l
 #: ../portal/src/lib/components/docs/alert-simulator/AlertSimulator.svelte
 #: src/lib/components/admin/RoleDialog.svelte
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/reports/custom/workspace/FoodPicker.svelte
 #: src/lib/components/reports/custom/workspace/GivenChartAdvanced.svelte
 #: src/lib/components/reports/custom/workspace/SignalRail.svelte
@@ -24188,9 +24201,11 @@ msgstr "Traducciones"
 msgid "Bolus insulin: {0}U"
 msgstr "Insulina en bolo: {0} U"
 
+#. 0: contact.name
 #. 0: member.displayName
 #. 0: def.name
 #. 0: row.displayName
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
@@ -36577,6 +36592,7 @@ msgstr "<0/> Contactos de emergencia"
 msgid "Dismiss alarm"
 msgstr "Descartar alarma"
 
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/settings/alarm-preview/EmergencyOverlay.svelte
 msgid "Emergency contacts"
 msgstr "Contactos de emergencia"
@@ -36696,8 +36712,9 @@ msgstr "Cerrar vista de emergencia"
 #~ msgid "Wake the screen when alarm triggers"
 #~ msgstr "Activar la pantalla cuando salte la alarma"
 
-#~ msgid "Show emergency contacts"
-#~ msgstr "Mostrar contactos de emergencia"
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Show emergency contacts"
+msgstr "Mostrar contactos de emergencia"
 
 #~ msgid "Specific instructions"
 #~ msgstr "Instrucciones específicas"
@@ -41573,6 +41590,7 @@ msgstr "Elige un tipo de alerta."
 msgid "Add at least one place for the alert to go."
 msgstr "Añade al menos un destino para la alerta."
 
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
 #: src/routes/(authenticated)/alerts/new/+page.svelte
 #: src/routes/(authenticated)/trackers/new/+page.svelte
@@ -60534,8 +60552,10 @@ msgid "Tell me about a possible match"
 msgstr "Avísame de una posible coincidencia"
 
 #. 0: min; 1: max
+#. 0: volumeMin; 1: volumeMax
 #. 0: range.min; 1: range.max
 #: src/lib/components/alerts/ruleIssueText.svelte.ts
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Enter a whole number from {0} to {1}."
 msgstr "Introduce un número entero entre {0} y {1}."
@@ -60627,3 +60647,113 @@ msgstr "Tolerancia de carbohidratos en gramos"
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "A meal and a treatment can match when their carbs differ by this many grams or less. A match needs only one of the two carb tolerances."
 msgstr "Una comida y un tratamiento pueden coincidir cuando la diferencia de carbohidratos no supera este número de gramos. Basta con cumplir una de las dos tolerancias de carbohidratos."
+
+#: src/routes/(authenticated)/alerts/+page.svelte
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "<0/> In-app alarm"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "The settings were not saved"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "In-app alarm · Alerts · Nocturne"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "The alarm that shows in Nocturne when a glucose alert is raised."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "The alarm settings did not load"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "You can see these settings but you cannot change them. Changing them needs the alerts.readwrite permission."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "Each change saves when you make it."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "In-app alarm"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "The alarm is off. The in-app alarm does not show at all."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "Sound"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "Vibration works when the sound is off."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "Global volume"
+msgstr ""
+
+#. 0: volumeMin; 1: volumeMax
+#: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+msgid "A number from {0} to {1}. Each profile plays at its own volume multiplied by this number as a percentage. 0 makes the alarm silent, as Sound off does."
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "A profile that Nocturne supplies is saved as your own profile when you change it."
+msgstr ""
+
+#. 0: loadError
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "The default profiles did not load: {0}"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Default profile"
+msgstr ""
+
+#. 0: profile.name
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Sound and vibration during Do not disturb, {0}"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Sound and vibration during Do not disturb"
+msgstr ""
+
+#. 0: profile.name
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "Show emergency contacts, {0}"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
+msgid "There are no profiles."
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+msgid "The people the Emergency contacts button lists. A profile shows them only when its Show emergency contacts switch is on."
+msgstr ""
+
+#. 0: contact.name
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+msgid "Offer {0}"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+msgid "There are no emergency contacts."
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+msgid "Phone"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+msgid "Save contact"
+msgstr ""
+
+#: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+msgid "<0/> Add contact"
+msgstr ""
