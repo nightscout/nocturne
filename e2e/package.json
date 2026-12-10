@@ -16,6 +16,7 @@
     "e2e:down": "node scripts/stack.ts down",
     "e2e:build": "node scripts/stack.ts build",
     "e2e:upgrade": "node scripts/migration-upgrade.ts",
+    "e2e:overlap": "node scripts/migration-overlap.ts",
     "test:api": "vitest run",
     "test:web": "playwright test",
     "typecheck": "tsc --noEmit"
