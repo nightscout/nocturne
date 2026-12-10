@@ -14,17 +14,30 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// transaction, and a run that gave up leaves the history as it was.
 /// </summary>
 [Trait("Category", "Integration")]
-public class MigrationLockTimeoutTests
+public class MigrationLockTimeoutTests(MigrationLockTimeoutTests.Databases databases)
+    : IClassFixture<MigrationLockTimeoutTests.Databases>
 {
     private static readonly LockRetry Fast = new(TimeSpan.FromMilliseconds(200), 2, TimeSpan.FromMilliseconds(50));
 
     private static readonly string[] All = ReadMigrations();
 
+    /// <summary>A migrated database, and one a migration short of it.</summary>
+    public sealed class Databases() : MigratedDatabase("lock_timeout")
+    {
+        public string OneShort { get; private set; } = string.Empty;
+
+        public override async Task InitializeAsync()
+        {
+            await base.InitializeAsync();
+            OneShort = (await SharedPostgres.CreateDatabaseAtMigrationAsync(All[^2], "lock_timeout_one_short"))
+                .MigratorConnectionString;
+        }
+    }
+
     [Fact]
     public async Task The_timeout_is_set_inside_each_transaction_and_nowhere_else()
     {
-        var database = await SharedPostgres.CreateMigratedDatabaseAsync("lock_timeout_scope");
-        await using var dataSource = new NpgsqlDataSourceBuilder(database.MigratorConnectionString).Build();
+        await using var dataSource = new NpgsqlDataSourceBuilder(databases.MigratorConnectionString).Build();
         using var context = DatabaseInitializationExtensions.CreateMigratorContext(
             dataSource, new TenantConnectionInterceptor(), NullLogger.Instance, lockRetry: Fast);
 
@@ -46,9 +59,9 @@ public class MigrationLockTimeoutTests
     [Fact(Timeout = 120_000)]
     public async Task A_migration_whose_table_another_session_holds_gives_up_after_a_bounded_wait_and_a_rerun_applies_it()
     {
-        var database = await SharedPostgres.CreateDatabaseAtMigrationAsync(All[^2], "lock_timeout_migrate");
+        var oneShort = databases.OneShort;
 
-        await using (var holder = new NpgsqlConnection(database.MigratorConnectionString))
+        await using (var holder = new NpgsqlConnection(oneShort))
         {
             await holder.OpenAsync();
             await using var holding = await holder.BeginTransactionAsync();
@@ -56,17 +69,17 @@ public class MigrationLockTimeoutTests
                 await lockTable.ExecuteNonQueryAsync();
 
             var clock = Stopwatch.StartNew();
-            var migrate = () => Migrate(database.MigratorConnectionString);
+            var migrate = () => Migrate(oneShort);
 
             await migrate.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("The migrations could not take a table lock in 2 attempts*");
             clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30));
-            (await HistoryAsync(database.MigratorConnectionString)).Should().NotContain(All[^1]);
+            (await HistoryAsync(oneShort)).Should().NotContain(All[^1]);
         }
 
-        await Migrate(database.MigratorConnectionString);
+        await Migrate(oneShort);
 
-        (await HistoryAsync(database.MigratorConnectionString)).Should().Contain(All[^1]);
+        (await HistoryAsync(oneShort)).Should().Contain(All[^1]);
     }
 
     private static Task<IReadOnlyList<string>> Migrate(string migratorConnectionString) =>
