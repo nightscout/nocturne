@@ -238,6 +238,81 @@ describe("ConnectorDetailsDialog", () => {
     expect(request.to).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
   });
 
+  describe("a range that does not start before it ends", () => {
+    const reason = "The start date must be before the end date.";
+    const rangeButton = () =>
+      page.getByRole("button", { name: "Sync a date range" });
+    const foodButton = () =>
+      page.getByRole("button", { name: "Download food definitions" });
+
+    it("disables both sync buttons and says why before any click, until the range is fixed", async () => {
+      renderDialog({ id: "myfitnesspal" });
+
+      await expect.element(rangeButton()).toBeEnabled();
+      await expect.element(foodButton()).toBeEnabled();
+      expect(page.getByText(reason).elements()).toHaveLength(0);
+
+      await page.getByLabelText("From").fill("2030-01-02T10:00");
+      await page.getByLabelText("To").fill("2030-01-01T10:00");
+
+      await expect.element(page.getByText(reason)).toBeVisible();
+      await expect.element(rangeButton()).toBeDisabled();
+      await expect.element(foodButton()).toBeDisabled();
+      await expect.element(rangeButton()).toHaveAccessibleDescription(reason);
+      await expect.element(foodButton()).toHaveAccessibleDescription(reason);
+
+      await page.getByLabelText("From").fill("2030-01-01T09:00");
+
+      await expect.element(rangeButton()).toBeEnabled();
+      await expect.element(foodButton()).toBeEnabled();
+      expect(page.getByText(reason).elements()).toHaveLength(0);
+    });
+
+    it("does not block a connector that has no date range to fix", async () => {
+      const connector = {
+        id: "nightscout",
+        name: "Nightscout",
+        status: "Active",
+        state: "Configured",
+        isHealthy: true,
+      };
+      const propsFor = (supportsHistoricalSync: boolean) => ({
+        component: ConnectorDetailsDialog,
+        componentProps: {
+          open: true,
+          onSync,
+          selectedConnector: connector,
+          selectedConnectorCapabilities: {
+            supportsManualSync: true,
+            supportsHistoricalSync,
+          },
+        },
+      });
+      const screen = render(WithTooltipProvider, { props: propsFor(true) });
+
+      await page.getByLabelText("From").fill("2030-01-02T10:00");
+      await page.getByLabelText("To").fill("2030-01-01T10:00");
+      await expect.element(rangeButton()).toBeDisabled();
+
+      await screen.rerender(propsFor(false));
+
+      const recent = page.getByRole("button", { name: "Sync recent data" });
+      await expect.element(recent).toBeEnabled();
+      await expect.element(recent).not.toHaveAttribute("aria-describedby");
+      expect(page.getByText(reason).elements()).toHaveLength(0);
+    });
+
+    it("refuses a range of one instant, as the server does", async () => {
+      renderDialog();
+
+      await page.getByLabelText("From").fill("2030-01-01T10:00");
+      await page.getByLabelText("To").fill("2030-01-01T10:00");
+
+      await expect.element(page.getByText(reason)).toBeVisible();
+      await expect.element(rangeButton()).toBeDisabled();
+    });
+  });
+
   it("disables both sync buttons while a manual sync runs, and says why", async () => {
     renderDialog({ manualSyncRunning: true, id: "myfitnesspal" });
 

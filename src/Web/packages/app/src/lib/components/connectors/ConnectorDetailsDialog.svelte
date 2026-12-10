@@ -89,9 +89,18 @@
     }
   });
 
-  const rangeInvalid = $derived(
+  const rangeMissing = $derived(
     Number.isNaN(new Date(granularSyncFrom).getTime()) ||
       Number.isNaN(new Date(granularSyncTo).getTime())
+  );
+  const rangeBackwards = $derived(
+    !rangeMissing &&
+      new Date(granularSyncFrom).getTime() >= new Date(granularSyncTo).getTime()
+  );
+  const rangeInvalid = $derived(rangeMissing || rangeBackwards);
+  const rangeBlocks = $derived(
+    rangeInvalid &&
+      selectedConnectorCapabilities?.supportsHistoricalSync !== false
   );
   const syncBlocked = $derived(manualSyncRunning || syncing);
 
@@ -410,8 +419,15 @@
                 </div>
               </div>
               {#if rangeInvalid}
-                <p class="text-xs text-destructive">
-                  Enter a start date and an end date.
+                <p
+                  id="granular-sync-range-error"
+                  class="text-xs text-destructive"
+                >
+                  {#if rangeMissing}
+                    Enter a start date and an end date.
+                  {:else}
+                    The start date must be before the end date.
+                  {/if}
                 </p>
               {/if}
             {/if}
@@ -421,7 +437,10 @@
               variant="outline"
               class="w-full"
               onclick={syncRange}
-              disabled={syncBlocked || rangeInvalid}
+              disabled={syncBlocked || rangeBlocks}
+              aria-describedby={rangeBlocks
+                ? "granular-sync-range-error"
+                : undefined}
             >
               <RefreshCw class="h-3 w-3" />
               {#if selectedConnectorCapabilities?.supportsHistoricalSync === false}
@@ -452,6 +471,9 @@
                 class="w-full"
                 onclick={syncFoodOnly}
                 disabled={syncBlocked || rangeInvalid}
+                aria-describedby={rangeInvalid
+                  ? "granular-sync-range-error"
+                  : undefined}
               >
                 <Download class="h-3 w-3" />
                 Download food definitions
