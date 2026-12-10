@@ -87,7 +87,7 @@ public abstract class ParityTestBase : IAsyncLifetime
             // This matches real-world behavior where clients only send fields they have
             var nsEntry = new Dictionary<string, object?>
             {
-                ["type"] = entry.Type ?? "sgv",
+                ["type"] = entry.Type,
                 ["device"] = entry.Device,
                 ["date"] = entry.Mills,
                 ["dateString"] = entry.DateString,
