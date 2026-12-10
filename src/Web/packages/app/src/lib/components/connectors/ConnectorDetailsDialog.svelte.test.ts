@@ -475,7 +475,7 @@ describe("ConnectorDetailsDialog", () => {
         isHealthy: true,
       }
     ) {
-      render(ConnectorDetailsDialog, {
+      renderIn({
         props: {
           open: true,
           selectedConnector: {
