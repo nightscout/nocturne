@@ -295,12 +295,13 @@ public class CompatibilityController : ControllerBase
 
         // Get Nocturne base URL from current request
         var nocturneBaseUrl = $"{Request.PublicScheme()}://{Request.Host}";
-        var nocturneUrl = nocturneBaseUrl + queryPath;
+        var nocturneUrl = new Uri(nocturneBaseUrl + queryPath);
+        var shownNocturneUrl = NightscoutAddress.ShownRequest(nocturneUrl);
 
         _logger.LogInformation(
             "Manual compatibility test: Nightscout={NightscoutOrigin}, Nocturne={NocturneUrl}",
             address.Origin,
-            nocturneUrl
+            shownNocturneUrl
         );
 
         // Fetch from Nightscout
@@ -405,7 +406,7 @@ public class CompatibilityController : ControllerBase
             ncStopwatch.Stop();
             result.NocturneResponseTimeMs = ncStopwatch.ElapsedMilliseconds;
             result.NocturneError = $"Failed to connect: {ex.Message}";
-            _logger.LogWarning(ex, "Error fetching from Nocturne: {Url}", nocturneUrl);
+            _logger.LogWarning(ex, "Error fetching from Nocturne: {Url}", shownNocturneUrl);
         }
 
         return Ok(result);
