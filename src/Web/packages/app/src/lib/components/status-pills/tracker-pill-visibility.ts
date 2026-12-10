@@ -5,18 +5,9 @@ import type {
   TrackerInstanceDto,
 } from "#lib/api/index.js";
 import { DashboardVisibility, NotificationUrgency } from "#lib/api/index.js";
+import { shownAtVisibility } from "#lib/utils/dashboard-visibility.js";
 import { reachedUrgency } from "#lib/components/trackers/schedule.js";
 import { urgencyRank } from "#lib/utils/notification-urgency.js";
-
-/** The step a pill waits for before it appears; null for always, undefined for never. */
-const SHOWN_FROM: Record<DashboardVisibility, NotificationUrgency | null | undefined> = {
-  [DashboardVisibility.Off]: undefined,
-  [DashboardVisibility.Always]: null,
-  [DashboardVisibility.Info]: NotificationUrgency.Info,
-  [DashboardVisibility.Warn]: NotificationUrgency.Warn,
-  [DashboardVisibility.Hazard]: NotificationUrgency.Hazard,
-  [DashboardVisibility.Urgent]: NotificationUrgency.Urgent,
-};
 
 export function trackerDefinition(
   instance: TrackerInstanceDto,
@@ -42,10 +33,10 @@ export function visibleTrackerInstances(
   return instances.filter((instance) => {
     const def = trackerDefinition(instance, definitions);
     if (!def) return false;
-    const shownFrom = SHOWN_FROM[def.dashboardVisibility ?? DashboardVisibility.Always];
-    if (shownFrom === undefined) return false;
-    if (shownFrom === null) return true;
-    return urgencyRank(reachedUrgency(instance, now)) >= urgencyRank(shownFrom);
+    return shownAtVisibility(
+      reachedUrgency(instance, now),
+      def.dashboardVisibility ?? DashboardVisibility.Always
+    );
   });
 }
 
