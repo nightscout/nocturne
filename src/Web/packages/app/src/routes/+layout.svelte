@@ -10,6 +10,7 @@
   import { setPreferencesContext } from "#lib/stores/appearance-store.svelte.js";
   import AlarmOverlays from "#lib/components/settings/alarm-preview/AlarmOverlays.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
+  import { lateSignIn } from "#lib/components/auth/late-sign-in.svelte.js";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import { createPageViewBeacon } from "#lib/telemetry/page-view-beacon.js";
 
@@ -21,6 +22,12 @@
   );
   $effect(() => {
     if (confirmIdentity.open) confirmIdentityDialog.open = true;
+  });
+  const lateSignInDialog = lazyComponent(
+    () => import("#lib/components/auth/LateSignInDialog.svelte")
+  );
+  $effect(() => {
+    if (lateSignIn.waiting) lateSignInDialog.open = true;
   });
 
   setPreferencesContext(() => ({
@@ -55,6 +62,9 @@
 
 {#if confirmIdentityDialog.component}
   <confirmIdentityDialog.component />
+{/if}
+{#if lateSignInDialog.component}
+  <lateSignInDialog.component />
 {/if}
 
 {@render children()}

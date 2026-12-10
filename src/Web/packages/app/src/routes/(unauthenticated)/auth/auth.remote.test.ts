@@ -2,10 +2,18 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { isRedirect, isValidationError } from "@sveltejs/kit";
 
 let login: (body: unknown) => Promise<{ success?: boolean }>;
+let recoveryVerify: (body: unknown) => Promise<{ success?: boolean }>;
+let isRemoteRequest = true;
 
 vi.mock("$app/server", () => ({
   getRequestEvent: () => ({
-    locals: { apiClient: { totp: { login: (body: unknown) => login(body) } } },
+    isRemoteRequest,
+    locals: {
+      apiClient: {
+        totp: { login: (body: unknown) => login(body) },
+        passkey: { recoveryVerify: (body: unknown) => recoveryVerify(body) },
+      },
+    },
   }),
   query: (_schema: unknown, fn: unknown) => fn,
   command: (_schema: unknown, fn: unknown) => fn,
@@ -14,13 +22,13 @@ vi.mock("$app/server", () => ({
 
 vi.spyOn(console, "error").mockImplementation(() => {});
 
-const { signInWithAuthenticator } = await import("./auth.remote");
+const { signInWithAuthenticator, signInWithRecoveryCode } =
+  await import("./auth.remote");
 
 type Submission = {
   stepUpToken: string;
   code: string;
   trustDevice?: boolean;
-  returnUrl?: string;
 };
 
 type Handler = (
@@ -105,17 +113,48 @@ describe("signing in with an authenticator code", () => {
     expect(issues[0].message).toBe(NOT_ACCEPTED);
   });
 
-  it("redirects to the safe return URL once the API accepts the code", async () => {
-    const thrown = await submit({ returnUrl: "/reports" });
+  it("answers without redirecting once the API accepts the code, so a closed form starts no navigation", async () => {
+    expect(await submit()).toBeUndefined();
+  });
+});
 
-    expect(isRedirect(thrown)).toBe(true);
-    expect(thrown).toMatchObject({ status: 303, location: "/reports" });
+describe("signing in with a recovery code", () => {
+  const ENROLMENT = "/auth/recovery/passkey?username=alex";
+
+  async function submitRecovery(): Promise<unknown> {
+    try {
+      return await (
+        signInWithRecoveryCode as unknown as (
+          data: { username: string; code: string },
+          issue: { code: (message: string) => { message: string } }
+        ) => Promise<unknown>
+      )({ username: "alex", code: "AAAA-BBBB" }, issue);
+    } catch (thrown) {
+      return thrown;
+    }
+  }
+
+  beforeEach(() => {
+    recoveryVerify = () => Promise.resolve({ success: true });
+    isRemoteRequest = true;
   });
 
-  it("redirects to the root when the return URL is not a path on this site", async () => {
-    const thrown = await submit({ returnUrl: "//evil.test" });
+  it("answers an enhanced submit with the enrolment address instead of redirecting", async () => {
+    expect(await submitRecovery()).toEqual({ enrolment: ENROLMENT });
+  });
+
+  it("redirects a plain post to the enrolment page, so it works without JavaScript", async () => {
+    isRemoteRequest = false;
+
+    const thrown = await submitRecovery();
 
     expect(isRedirect(thrown)).toBe(true);
-    expect(thrown).toMatchObject({ status: 303, location: "/" });
+    expect(thrown).toMatchObject({ status: 303, location: ENROLMENT });
+  });
+
+  it("neither answers nor redirects when the API refuses the code", async () => {
+    recoveryVerify = () => Promise.resolve({ success: false });
+
+    expect(isValidationError(await submitRecovery())).toBe(true);
   });
 });

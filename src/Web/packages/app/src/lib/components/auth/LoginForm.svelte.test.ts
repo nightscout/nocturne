@@ -41,7 +41,13 @@ vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
   },
   signInWithRecoveryCode: {
     pending: 0,
-    enhance: () => ({}),
+    get result() {
+      return signIn.recoveryResult;
+    },
+    enhance: (callback: unknown) => {
+      signIn.recoveryEnhance = callback as typeof signIn.recoveryEnhance;
+      return {};
+    },
     fields: (await import("#lib/test-stubs/remote-resource.js")).remoteFormFields(),
   },
 }));
@@ -69,9 +75,15 @@ const signIn = vi.hoisted(() => {
     setAuthCookies: vi.fn(async (): Promise<unknown> => ({ success: true })),
     goToReturnUrl: vi.fn(async (_url: string, _options?: unknown) => {}),
     invalidateAll: vi.fn(async () => {}),
+    invalidate: vi.fn(async (_key: string) => {}),
+    goto: vi.fn(async (_url: string, _options?: unknown) => {}),
     authenticatorEnhance: undefined as
       | undefined
-      | ((args: { submit: () => Promise<boolean> }) => Promise<void>),
+      | ((args: { submit: () => Submitted }) => Promise<void>),
+    recoveryEnhance: undefined as
+      | undefined
+      | ((args: { submit: () => Submitted }) => Promise<void>),
+    recoveryResult: undefined as undefined | { enrolment: string },
     autofillAvailable: false,
     beforeAssertion: undefined as undefined | ((conditional: boolean) => Promise<void>),
   };
@@ -97,11 +109,31 @@ vi.mock("#lib/navigation/return-url.js", () => ({
 vi.mock("$app/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$app/navigation")>()),
   invalidateAll: () => signIn.invalidateAll(),
+  invalidate: (key: string) => signIn.invalidate(key),
+  goto: (url: string, options?: unknown) => signIn.goto(url, options),
 }));
 
 import LoginForm from "./LoginForm.svelte";
 import ConfirmIdentityDialog from "./ConfirmIdentityDialog.svelte";
+import LateSignInDialog from "./LateSignInDialog.svelte";
 import { confirmIdentity } from "./confirm-identity.svelte";
+import { lateSignIn } from "./late-sign-in.svelte";
+import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
+
+/** What a remote form's `submit()` answers inside `enhance`. */
+type Submitted = Promise<boolean> & { updates: () => Promise<boolean> };
+
+/**
+ * A submission that answers `answer`, recording whether the form took over
+ * SvelteKit's refresh.
+ */
+function submission(answer: Promise<boolean>) {
+  const updates = vi.fn(() => answer);
+  return {
+    submitted: Object.assign(answer, { updates }) as Submitted,
+    updates,
+  };
+}
 
 /** The layout server load puts the parsed hint cookie here; the form only reads it. */
 function setLastSignIn(hint: LastSignIn | null) {
@@ -121,6 +153,8 @@ beforeEach(() => {
 
 afterEach(() => {
   confirmIdentity.settle(false);
+  while (lateSignIn.recoveryCodes.length > 0) lateSignIn.dismiss();
+  lateSignIn.dismissRecoveryEnrolment();
 });
 
 /** Opens the sign-in prompt over the real form; `asked` answers as the caller that opened it would hear. */
@@ -309,6 +343,49 @@ describe("LoginForm after an identity provider asks for the authenticator code",
       .toBeVisible();
     await expect.element(page.getByText("Authenticator code")).not.toBeInTheDocument();
   });
+
+  describe("once the code is accepted", () => {
+    beforeEach(() => {
+      signIn.goToReturnUrl.mockClear();
+      signIn.invalidateAll.mockClear();
+      signIn.invalidate.mockClear();
+    });
+
+    it("goes to the return address itself, in place of the refresh SvelteKit would make", async () => {
+      render(LoginForm, {
+        props: { pendingStepUpToken: "step-up-token", returnUrl: "/reports" },
+      });
+      await expect
+        .element(page.getByTestId("authenticator-step"))
+        .toBeVisible();
+      const { submitted, updates } = submission(Promise.resolve(true));
+
+      await signIn.authenticatorEnhance!({ submit: () => submitted });
+
+      expect(updates).toHaveBeenCalledExactlyOnceWith();
+      expect(signIn.goToReturnUrl).toHaveBeenCalledExactlyOnceWith("/reports", {
+        refreshAll: true,
+      });
+      expect(signIn.invalidate).not.toHaveBeenCalled();
+    });
+
+    it("hands a dialog's sign-in back after refreshing the page data, without navigating", async () => {
+      const onSuccess = vi.fn();
+      render(LoginForm, {
+        props: { pendingStepUpToken: "step-up-token", onSuccess },
+      });
+      await expect
+        .element(page.getByTestId("authenticator-step"))
+        .toBeVisible();
+      const { submitted } = submission(Promise.resolve(true));
+
+      await signIn.authenticatorEnhance!({ submit: () => submitted });
+
+      expect(signIn.invalidateAll).toHaveBeenCalled();
+      expect(onSuccess).toHaveBeenCalledOnce();
+      expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+    });
+  });
 });
 
 /**
@@ -434,6 +511,152 @@ describe("LoginForm after a passkey sign-in that issued the first recovery codes
 
     await vi.waitFor(() => expect(signIn.goToReturnUrl).toHaveBeenCalledWith("/reports", { refreshAll: true }));
     await expect.element(page.getByText("Recovery codes")).not.toBeInTheDocument();
+  });
+
+  it("hands codes it has not saved yet to the shell when the form unmounts", async () => {
+    signIn.result = {
+      success: true,
+      accessToken: "t",
+      recoveryCodes: ["AAAAA-BBBBB"],
+    };
+    signIn.invalidate.mockClear();
+    const form = render(LoginForm, { props: { returnUrl: "/reports" } });
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+    await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+
+    form.unmount();
+
+    expect(lateSignIn.recoveryCodes).toEqual(["AAAAA-BBBBB"]);
+    await vi.waitFor(() =>
+      expect(signIn.invalidate).toHaveBeenCalledWith(SHELL_DATA_KEY)
+    );
+    expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+  });
+
+  it("hands nothing to the shell once the codes are saved", async () => {
+    signIn.result = {
+      success: true,
+      accessToken: "t",
+      recoveryCodes: ["AAAAA-BBBBB"],
+    };
+    const form = render(LoginForm, { props: { returnUrl: "/reports" } });
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+    await page.getByRole("checkbox").click();
+    await page.getByRole("button", { name: "Continue" }).click();
+    await vi.waitFor(() => expect(signIn.goToReturnUrl).toHaveBeenCalled());
+
+    form.unmount();
+
+    expect(lateSignIn.recoveryCodes).toEqual([]);
+  });
+});
+
+/**
+ * A spent recovery code holds a recovery session, which allows only an
+ * enrolment. The server answers an enhanced submit with the enrolment address,
+ * and the form goes there only while it is on screen. A late answer waits in
+ * the shell as a link, because the code cannot be used again.
+ */
+describe("LoginForm after a recovery code is accepted", () => {
+  const ENROLMENT = "/auth/recovery/passkey?username=alex";
+
+  beforeEach(() => {
+    providersLoading = false;
+    providers = [];
+    setLastSignIn(null);
+    signIn.goto.mockClear();
+    signIn.goToReturnUrl.mockClear();
+    signIn.invalidate.mockClear();
+    signIn.invalidateAll.mockClear();
+    signIn.recoveryResult = { enrolment: ENROLMENT };
+  });
+
+  async function openRecoveryForm(props: Record<string, unknown> = {}) {
+    const form = render(LoginForm, { props });
+    await page.getByRole("button", { name: "Use a recovery code" }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Verify recovery code" }))
+      .toBeVisible();
+    return form;
+  }
+
+  it("goes to the enrolment page itself, in place of the refresh SvelteKit would make", async () => {
+    await openRecoveryForm({ returnUrl: "/reports" });
+    const { submitted, updates } = submission(Promise.resolve(true));
+
+    await signIn.recoveryEnhance!({ submit: () => submitted });
+
+    expect(updates).toHaveBeenCalledExactlyOnceWith();
+    expect(signIn.goto).toHaveBeenCalledExactlyOnceWith(ENROLMENT, undefined);
+    expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+    expect(signIn.invalidate).not.toHaveBeenCalled();
+    expect(signIn.invalidateAll).not.toHaveBeenCalled();
+  });
+
+  it("does not tell a dialog that the person signed in, since a recovery session is no sign-in", async () => {
+    const onSuccess = vi.fn();
+    await openRecoveryForm({ onSuccess });
+    const { submitted } = submission(Promise.resolve(true));
+
+    await signIn.recoveryEnhance!({ submit: () => submitted });
+
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(signIn.goto).toHaveBeenCalledExactlyOnceWith(ENROLMENT, undefined);
+  });
+
+  it("closes the confirm dialog unanswered when a code accepted inside it goes to the enrolment page", async () => {
+    render(ConfirmIdentityDialog);
+    const asked = confirmIdentity.request();
+    await page.getByRole("button", { name: "Use a recovery code" }).click();
+    const { submitted } = submission(Promise.resolve(true));
+
+    await signIn.recoveryEnhance!({ submit: () => submitted });
+
+    await expect(asked).resolves.toBe(false);
+    await expect
+      .element(page.getByText("Confirm it is you"))
+      .not.toBeInTheDocument();
+    expect(signIn.goto).toHaveBeenCalledExactlyOnceWith(ENROLMENT, undefined);
+    expect(signIn.invalidateAll).not.toHaveBeenCalled();
+  });
+
+  it("moves nowhere when the code is refused", async () => {
+    await openRecoveryForm();
+    const { submitted } = submission(Promise.resolve(false));
+
+    await signIn.recoveryEnhance!({ submit: () => submitted });
+
+    expect(signIn.goto).not.toHaveBeenCalled();
+    expect(lateSignIn.recoveryEnrolment).toBeNull();
+  });
+
+  it("starts no navigation once the form has closed, and the shell offers the enrolment link", async () => {
+    let accept!: (value: boolean) => void;
+    const answer = new Promise<boolean>((resolve) => (accept = resolve));
+    const onSuccess = vi.fn();
+    render(LateSignInDialog);
+    const form = await openRecoveryForm({ onSuccess });
+    const { submitted, updates } = submission(answer);
+    const pending = signIn.recoveryEnhance!({ submit: () => submitted });
+
+    form.unmount();
+    accept(true);
+    await pending;
+
+    expect(updates).toHaveBeenCalledExactlyOnceWith();
+    expect(signIn.goto).not.toHaveBeenCalled();
+    expect(signIn.invalidate).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    await expect
+      .element(page.getByRole("link", { name: "Create a passkey" }))
+      .toHaveAttribute("href", ENROLMENT);
+
+    document.addEventListener("click", (event) => event.preventDefault(), {
+      capture: true,
+      once: true,
+    });
+    await page.getByRole("link", { name: "Create a passkey" }).click();
+    expect(lateSignIn.recoveryEnrolment).toBeNull();
   });
 });
 
@@ -607,6 +830,114 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
       signIn.setAuthCookies.mockClear();
       signIn.goToReturnUrl.mockClear();
       signIn.invalidateAll.mockClear();
+      signIn.invalidate.mockClear();
+      signIn.goto.mockClear();
+    });
+
+    /**
+     * No navigation and no full refresh: only the shell's data, which carries
+     * the session.
+     */
+    function expectOnlyTheShellRefreshed() {
+      expect(signIn.invalidate).toHaveBeenCalledExactlyOnceWith(SHELL_DATA_KEY);
+      expect(signIn.invalidateAll).not.toHaveBeenCalled();
+      expect(signIn.goto).not.toHaveBeenCalled();
+      expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+    }
+
+    it("shows the first recovery codes in the shell's dialog until they are saved", async () => {
+      const request = hold<Record<string, unknown>>();
+      signIn.loginComplete.mockImplementation(() => request.promise);
+      const onSuccess = vi.fn();
+      render(LateSignInDialog);
+      const form = render(LoginForm, { props: { onSuccess } });
+      await page.getByRole("button", { name: "Sign in with passkey" }).click();
+      await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
+
+      form.unmount();
+      request.release({
+        success: true,
+        accessToken: "t",
+        recoveryCodes: ["AAAAA-BBBBB", "CCCCC-DDDDD"],
+      });
+
+      await expect
+        .element(page.getByText("Your new recovery codes"))
+        .toBeVisible();
+      await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+      await expect.element(page.getByText("CCCCC-DDDDD")).toBeVisible();
+      expect(
+        page.getByRole("button", { name: "Close" }).elements()
+      ).toHaveLength(0);
+      expectOnlyTheShellRefreshed();
+      expect(onSuccess).not.toHaveBeenCalled();
+
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+      await page.getByRole("checkbox").click();
+      await page.getByRole("button", { name: "Continue" }).click();
+
+      await expect
+        .element(page.getByText("Your new recovery codes"))
+        .not.toBeInTheDocument();
+      expect(signIn.goto).not.toHaveBeenCalled();
+    });
+
+    it("refreshes only the shell's data when the sign-in issued no codes", async () => {
+      const request = hold<Record<string, unknown>>();
+      signIn.loginComplete.mockImplementation(() => request.promise);
+      render(LateSignInDialog);
+      const form = render(LoginForm, { props: { returnUrl: "/reports" } });
+      await page.getByRole("button", { name: "Sign in with passkey" }).click();
+      await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
+
+      form.unmount();
+      request.release({ success: true, accessToken: "t" });
+
+      await vi.waitFor(() => expect(signIn.invalidate).toHaveBeenCalled());
+      await nextMacrotask();
+      expectOnlyTheShellRefreshed();
+      await expect
+        .element(page.getByText("Your new recovery codes"))
+        .not.toBeInTheDocument();
+    });
+
+    it("refreshes nothing and reports no failure when the sign-in was refused", async () => {
+      const failures = vi.spyOn(console, "error");
+      const request = hold<Record<string, unknown>>();
+      signIn.loginComplete.mockImplementation(() => request.promise);
+      const form = render(LoginForm, { props: { returnUrl: "/reports" } });
+      await page.getByRole("button", { name: "Sign in with passkey" }).click();
+      await vi.waitFor(() => expect(signIn.loginComplete).toHaveBeenCalled());
+
+      form.unmount();
+      request.release({ success: false });
+
+      await nextMacrotask();
+      expect(signIn.invalidate).not.toHaveBeenCalled();
+      expect(signIn.goToReturnUrl).not.toHaveBeenCalled();
+      expect(failures).not.toHaveBeenCalled();
+      failures.mockRestore();
+    });
+
+    it("starts no navigation and refreshes only the shell's data when the authenticator code lands", async () => {
+      const answer = hold<boolean>();
+      const form = render(LoginForm, {
+        props: { pendingStepUpToken: "step-up-token", returnUrl: "/reports" },
+      });
+      await expect
+        .element(page.getByTestId("authenticator-step"))
+        .toBeVisible();
+      const { submitted, updates } = submission(answer.promise);
+      const pending = signIn.authenticatorEnhance!({ submit: () => submitted });
+
+      form.unmount();
+      answer.release(true);
+      await pending;
+
+      expect(updates).toHaveBeenCalledExactlyOnceWith();
+      expectOnlyTheShellRefreshed();
+      expect(lateSignIn.recoveryCodes).toEqual([]);
     });
 
     it("sets the cookies but neither calls onSuccess nor navigates, from the explicit button", async () => {
@@ -678,9 +1009,15 @@ describe("LoginForm telling its dialog a passkey sign-in is in flight", () => {
     it("does not call onSuccess when the authenticator code lands after the form is destroyed", async () => {
       const submitted = hold<boolean>();
       const onSuccess = vi.fn();
-      const form = render(LoginForm, { props: { pendingStepUpToken: "step-up-token", onSuccess } });
-      await expect.element(page.getByTestId("authenticator-step")).toBeVisible();
-      const pending = signIn.authenticatorEnhance!({ submit: () => submitted.promise });
+      const form = render(LoginForm, {
+        props: { pendingStepUpToken: "step-up-token", onSuccess },
+      });
+      await expect
+        .element(page.getByTestId("authenticator-step"))
+        .toBeVisible();
+      const pending = signIn.authenticatorEnhance!({
+        submit: () => submission(submitted.promise).submitted,
+      });
 
       form.unmount();
       submitted.release(true);

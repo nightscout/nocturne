@@ -11,7 +11,9 @@
   import { getAuthStatus, recoveryModeRedeem } from "#lib/api/generated/passkeys.generated.remote.js";
   import { goto, replaceState } from "$app/navigation";
   import { resolve } from "$app/paths";
+  import { recoveryEnrolmentAddress } from "#lib/navigation/recovery-enrolment.js";
   import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import RecoveryNextStep from "#lib/components/auth/RecoveryNextStep.svelte";
   import LockedOutMembers from "#lib/components/members/LockedOutMembers.svelte";
 
@@ -40,7 +42,8 @@
     try {
       const { username } = await recoveryModeRedeem({ code: code.trim() });
 
-      await goto(resolve(`auth/recovery/passkey?${new URLSearchParams({ username: username ?? "" })}`), { replace: true });
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- a resolved route plus its query
+      await goto(recoveryEnrolmentAddress(username ?? ""), { replace: true });
     } catch(err) {
       codeRefused = errorStatus(err) !== 429;
       errorMessage = codeRefused
@@ -130,6 +133,6 @@
   </Card.Root>
 
   {#if page.data.isAuthenticated}
-    <LockedOutMembers signInRequired={page.data.isHandedOffSession === true} />
+    <LockedOutMembers signInRequired={isHandedOffSession()} />
   {/if}
 </div>
