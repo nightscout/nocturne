@@ -6,7 +6,6 @@ const createIssue = vi.fn();
 vi.mock("$app/server", () => ({
   getRequestEvent: () => ({
     locals: {
-      signInAddress: () => "/auth/login?returnUrl=%2Fsettings",
       apiClient: { support: { createIssue } },
     },
   }),

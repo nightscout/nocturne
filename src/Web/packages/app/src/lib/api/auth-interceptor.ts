@@ -1,9 +1,3 @@
-/**
- * Authentication Interceptor for API Client
- *
- * Intercepts 401 Unauthorized responses and redirects to login page.
- */
-
 import { browser } from "$app/env";
 import { signInAddress } from "#lib/navigation/sign-in-address.js";
 import { isAnonymousHost } from "#lib/wrapped-host.js";
@@ -11,18 +5,14 @@ import { isAnonymousHost } from "#lib/wrapped-host.js";
 const REMOTE_CALL_PATH = "/_app/remote/";
 const SELF_ANSWERING_PAGES = ["/auth/login", "/auth/recovery"];
 
-/**
- * Auth interceptor state
- */
 class AuthInterceptorState {
   private isRedirecting = false;
   private _isGuestSession = false;
   private baseDomain: string | null = null;
 
   /**
-   * Mark the current session as a guest session.
-   * Guest sessions should not redirect to login on 401 — the guest has
-   * limited scopes and some endpoints are expected to reject access.
+   * A guest is not sent to sign in on 401: it holds limited scopes, so some
+   * endpoints are expected to refuse it.
    */
   setGuestSession(isGuest: boolean): void {
     this._isGuestSession = isGuest;
@@ -37,9 +27,6 @@ class AuthInterceptorState {
     return this._isGuestSession;
   }
 
-  /**
-   * Redirect to login page with return URL
-   */
   redirectToLogin(): void {
     if (this.isRedirecting || this._isGuestSession) {
       return;
@@ -68,9 +55,6 @@ class AuthInterceptorState {
     window.location.href = signInAddress(window.location.pathname + window.location.search);
   }
 
-  /**
-   * Reset the interceptor state (for testing)
-   */
   reset(): void {
     this.isRedirecting = false;
     this._isGuestSession = false;
@@ -78,7 +62,6 @@ class AuthInterceptorState {
   }
 }
 
-// Singleton instance
 export const authInterceptorState = new AuthInterceptorState();
 
 /**

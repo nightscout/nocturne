@@ -52,7 +52,10 @@ export default {
       `import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from '#lib/api/error-body.js';`,
     ],
 
-    // See `answerUnauthorizedQuery` in `#lib/server/unauthorized-query`.
+    // See `answerUnauthorizedQuery` in `#lib/server/unauthorized-query`. It is
+    // reached through `locals` rather than an import because the codegen writes
+    // every `imports` line into every generated file, and a file with no query
+    // would then fail the type check on an unused import.
     on401: (kind: string) =>
       kind === 'query'
         ? `getRequestEvent().locals.answerUnauthorizedQuery()`

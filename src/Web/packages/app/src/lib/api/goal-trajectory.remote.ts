@@ -22,7 +22,7 @@ export const getGoalTrajectory = query(requestSchema, async (request) => {
     return await locals.apiClient.customReports.runCustomReport({ spec: goalTrajectorySpec(request, Date.now()) });
   } catch (err) {
     const status = typeof err === "object" && err !== null && "status" in err ? err.status : undefined;
-    if (status === 401) error(401, "Unauthorized");
+    if (status === 401) locals.answerUnauthorizedQuery();
     if (status === 403) error(403, "Forbidden");
     if (status === 429) error(429, "Too many requests");
     console.error("Error in goal-trajectory.getGoalTrajectory:", err);

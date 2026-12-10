@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { answerUnauthorizedQuery } from "#lib/server/unauthorized-query.js";
+import { signedOutLocals } from "#lib/test-utils/signed-out-locals.js";
 
 const getMyTenants = vi.fn();
 let isAuthenticated: boolean;
@@ -7,12 +7,8 @@ let isAuthenticated: boolean;
 vi.mock("$app/server", () => ({
   getRequestEvent: () => ({
     locals: {
+      ...signedOutLocals(false, "/settings/data-quality"),
       isAuthenticated,
-      isShareHost: false,
-      signInAddress: () => "/auth/login?returnUrl=%2Fsettings%2Fdata-quality",
-      answerUnauthorizedQuery(): never {
-        return answerUnauthorizedQuery(this);
-      },
       apiClient: { myTenants: { getMyTenants } },
     },
     url: new URL("https://nocturne.run/settings"),

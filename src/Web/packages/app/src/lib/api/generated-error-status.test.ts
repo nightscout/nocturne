@@ -14,7 +14,7 @@ import {
 } from "../forms/submit-error";
 import { missingItemError, rateLimitedError } from "../forms/submit-messages.svelte";
 import { remoteErrorMessage } from "./remote-error";
-import { answerUnauthorizedQuery } from "#lib/server/unauthorized-query.js";
+import { signedOutLocals } from "#lib/test-utils/signed-out-locals.js";
 import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from "./error-body";
 import {
   EmailConfirmationClient,
@@ -455,16 +455,11 @@ async function answerTo401(
     err: typeof error
   ) => never = new Function(`return ${source}`)();
 
-  const locals = {
-    isShareHost,
-    signInAddress: () => "/auth/login?returnUrl=%2Fpeople%2Fwall",
-    answerUnauthorizedQuery(): never {
-      return answerUnauthorizedQuery(this);
-    },
-  };
-
   try {
-    arm(() => ({ locals }), error);
+    arm(
+      () => ({ locals: signedOutLocals(isShareHost, "/people/wall") }),
+      error
+    );
   } catch (thrown) {
     return thrown;
   }

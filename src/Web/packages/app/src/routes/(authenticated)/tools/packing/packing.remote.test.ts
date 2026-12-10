@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { answerUnauthorizedQuery } from "#lib/server/unauthorized-query.js";
+import { signedOutLocals } from "#lib/test-utils/signed-out-locals.js";
 
 const getDailySummary = vi.fn();
 const getAll = vi.fn();
@@ -8,12 +8,8 @@ let isAuthenticated: boolean;
 vi.mock("$app/server", () => ({
   getRequestEvent: () => ({
     locals: {
+      ...signedOutLocals(false, "/tools/packing"),
       isAuthenticated,
-      isShareHost: false,
-      signInAddress: () => "/auth/login?returnUrl=%2Ftools%2Fpacking",
-      answerUnauthorizedQuery(): never {
-        return answerUnauthorizedQuery(this);
-      },
       apiClient: { dataOverview: { getDailySummary }, deviceEvent: { getAll } },
     },
   }),
