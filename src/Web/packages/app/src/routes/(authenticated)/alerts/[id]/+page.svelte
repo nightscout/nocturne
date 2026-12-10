@@ -70,7 +70,10 @@
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
   import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
   import { severity } from "#lib/components/alerts/severity.js";
-  import { endsLowCover, lastLowCoverMessage } from "#lib/components/alerts/lastLowCover.js";
+  import {
+    endsLowCover,
+    lastLowCoverMessage,
+  } from "#lib/components/alerts/lastLowCover.svelte.js";
   import {
     severityDescription,
     severityLabel,
@@ -815,7 +818,7 @@
   onConfirm={save}
 >
   {#snippet description()}
-    {lastLowCoverMessage}
+    {lastLowCoverMessage()}
   {/snippet}
 </ConfirmDialog>
 
@@ -828,7 +831,7 @@
 >
   {#snippet description()}
     {#if lastLowCover}
-      {lastLowCoverMessage}
+      {lastLowCoverMessage()}
     {/if}
     This rule will stop firing immediately. Existing alert history is preserved. This action
     cannot be undone.

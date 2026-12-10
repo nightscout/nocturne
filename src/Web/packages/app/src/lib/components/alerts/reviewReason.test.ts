@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { reviewReasonMessage } from "./reviewReason";
+import { reviewReasonMessage } from "./reviewReason.svelte";
 
 describe("reviewReasonMessage", () => {
 	it("says nothing about a rule no update changed", () => {
@@ -8,13 +8,13 @@ describe("reviewReasonMessage", () => {
 	});
 
 	it("explains a converted pre-redesign rule", () => {
-		expect(reviewReasonMessage("legacy_condition_converted")).toContain(
-			"confirmation readings and hysteresis could not be carried over"
+		expect(reviewReasonMessage("legacy_condition_converted")).toBe(
+			"This rule is from before the alerts redesign, and Nocturne converted it. Nocturne could not carry over its confirmation readings and hysteresis, so it alerts on the first reading that meets its condition. Check its conditions and save it."
 		);
 	});
 
 	it("asks for a converted threshold below 40 mg/dL to be checked", () => {
-		expect(reviewReasonMessage("legacy_threshold_implausible")).toContain("below 40 mg/dL");
+		expect(reviewReasonMessage("legacy_threshold_implausible")).toContain("is below 40 mg/dL");
 	});
 
 	it("says a rule with an unknown condition type does not run, whether an update turned it off or not", () => {

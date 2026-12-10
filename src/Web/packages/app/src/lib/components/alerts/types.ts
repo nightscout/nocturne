@@ -23,6 +23,11 @@ import {
   renotifyNoFirstChannelSentence,
   renotifyStepsSentence,
 } from "./renotifyText.svelte";
+import {
+  deviceKindMissingMessage,
+  wholeNumberBetweenMessage,
+  wholeNumberOfMinutesMessage,
+} from "./ruleIssueText.svelte";
 import type {
 	AlertRenotify,
 	AlertRuleResponse,
@@ -1181,8 +1186,8 @@ export function freshnessIssue(
 		(max !== undefined && minutes > max)
 	) {
 		return min !== undefined && max !== undefined
-			? `Enter a whole number from ${min} to ${max}.`
-			: "Enter a whole number of minutes.";
+			? wholeNumberBetweenMessage(min, max)
+			: wholeNumberOfMinutesMessage();
 	}
 	return null;
 }
@@ -1248,7 +1253,7 @@ export function applyChannelDestination(channel: ChannelDef, destination: string
 export function validateChannels(channels: ChannelDef[]): string | null {
 	for (const c of channels) {
 		if (c.channelType === ChannelType.DeviceAction && !c.destination) {
-			return "The Device channel has no device kind selected. Choose a kind or remove the channel.";
+			return deviceKindMissingMessage();
 		}
 	}
 	return null;

@@ -1222,6 +1222,12 @@ describe("the missing-data settings in a save", () => {
 		state.glucoseFreshnessMinutes = undefined;
 		expect(freshnessIssue(state, options)).toBeNull();
 	});
+
+	it("asks for a whole number of minutes when the API gave no range", () => {
+		const state = parseRule(null);
+		state.glucoseFreshnessMinutes = 2.5;
+		expect(freshnessIssue(state, undefined)).toBe("Enter a whole number of minutes.");
+	});
 });
 
 describe("curve choice", () => {

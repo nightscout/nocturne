@@ -144,6 +144,8 @@ export interface SummaryCardInput extends CardBase {
   summary: CardSummary;
 }
 
+// @wc-ignore
+// CSS font stacks, not copy.
 const FAMILIES: Record<Family, string> = {
   brand: "Montserrat, sans-serif",
   body: "Cabin, sans-serif",
