@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readFileSync } from "node:fs";
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sourceFiles } from "../../test-utils/source-files";
 
 /**
  * layerchart 2.x's <Text> renders its `value` prop and has no children snippet,
@@ -16,20 +17,6 @@ const roots = [
   ),
 ];
 
-function svelteFiles(dir: string): string[] {
-	const found: string[] = [];
-	for (const entry of readdirSync(dir, { withFileTypes: true })) {
-		const full = join(dir, entry.name);
-		if (entry.isDirectory()) {
-			if (entry.name === "node_modules" || entry.name === ".svelte-kit") continue;
-			found.push(...svelteFiles(full));
-		} else if (entry.name.endsWith(".svelte")) {
-			found.push(full);
-		}
-	}
-	return found;
-}
-
 /** A closing tag is the tell: only a children block needs one. */
 function textUsages(source: string): { withChildren: number; total: number } {
 	return {
@@ -40,7 +27,7 @@ function textUsages(source: string): { withChildren: number; total: number } {
 
 const scanned = roots
 	.flatMap((root) =>
-		svelteFiles(root).map((file) => ({
+    sourceFiles(root, { extensions: [".svelte"] }).map((file) => ({
 			id: relative(root, file).replaceAll("\\", "/"),
 			...textUsages(readFileSync(file, "utf8")),
 		})),

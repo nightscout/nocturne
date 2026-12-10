@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 
 /**
@@ -165,17 +167,15 @@ let cachedSources: SourceFile[] | undefined;
  * each taking its own.
  */
 function sources(): SourceFile[] {
-  // readdirSync yields the platform's separator, so the directory exclusions
-  // below would only bite on posix if the paths were left as they arrive.
-  cachedSources ??= readdirSync(SRC, { recursive: true, encoding: "utf8" })
-    .map((file) => file.replaceAll("\\", "/"))
-    .filter(
-      (file) =>
-        /\.(svelte|ts)$/.test(file) &&
-        !file.endsWith(".test.ts") &&
-        !/(^|\/)(generated|test-stubs)(\/|$)/.test(file)
-    )
-    .map((file) => ({ file, source: readFileSync(`${SRC}/${file}`, "utf8") }));
+  cachedSources ??= sourceFiles(SRC, {
+    extensions: [".svelte", ".ts"],
+    skip: ["generated", "test-stubs"],
+  })
+    .filter((path) => !path.endsWith(".test.ts"))
+    .map((path) => ({
+      file: relative(SRC, path).replaceAll("\\", "/"),
+      source: readFileSync(path, "utf8"),
+    }));
 
   return cachedSources;
 }
