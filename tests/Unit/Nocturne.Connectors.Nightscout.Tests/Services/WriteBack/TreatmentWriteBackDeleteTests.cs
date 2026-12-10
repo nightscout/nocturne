@@ -302,7 +302,7 @@ public class TreatmentWriteBackDeleteTests
         loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
             .ThrowsAsync((Exception)Activator.CreateInstance(defect)!);
         var sink = new NightscoutTreatmentWriteBackSink(
-            new HttpClient(new RecordingHttpMessageHandler()), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<IWriteBackSentRecords>(),
+            new HttpClient(new RecordingHttpMessageHandler()), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
 
         var delete = () => sink.DeleteUpstreamAsync(Meal(), [Key]);
