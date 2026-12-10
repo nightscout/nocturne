@@ -560,10 +560,10 @@ public class EntriesController : ControllerBase
         if (entry.Mgdl > 0)
             return true;
 
-        // Meaningful timestamp
+        // NIGHTSCOUT-COMPAT: Nightscout stores an entry whose only data is a time at or before the
+        // epoch, or a dateString that does not parse, at the time of the upload. Mills reads the date
+        // and the dateString too, and neither gives a reading's time.
         if (entry.Mills > 0)
-            return true;
-        if (entry.Date.HasValue)
             return true;
 
         // Non-sgv types with just a type specified (like calibrations)
