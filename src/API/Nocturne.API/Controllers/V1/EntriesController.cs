@@ -560,9 +560,13 @@ public class EntriesController : ControllerBase
         if (entry.Mgdl > 0)
             return true;
 
-        // Mills reads the date and the dateString too, and is zero or negative for an epoch or
-        // earlier one, which is no usable time.
+        // Meaningful timestamp
         if (entry.Mills > 0)
+            return true;
+        if (entry.Date.HasValue)
+            return true;
+        if (!string.IsNullOrEmpty(entry.DateString)
+            && entry.DateString != "1970-01-01T00:00:00.000Z")
             return true;
 
         // Non-sgv types with just a type specified (like calibrations)

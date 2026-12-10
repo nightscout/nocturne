@@ -462,7 +462,7 @@ public class PropertiesService : IPropertiesService
             ["timestamp"] = now,
             ["source"] = iobResult.Source ?? "Care Portal",
             // Nightscout's iob.js gives NaN, sent as null, where the activity is unknown.
-            ["activity"] = iobResult.Activity,
+            ["activity"] = iobResult.ReportedByDevice ? iobResult.DeviceActivity : iobResult.Activity,
             ["lastBolus"] = lastBolus is null
                 ? null
                 : ChartedTreatment(ddata, lastBolus, t => t.Mills == lastBolus.Mills && t.Insulin == lastBolus.Insulin),
@@ -478,8 +478,8 @@ public class PropertiesService : IPropertiesService
             if (iobResult.Device is { } device)
                 iob["device"] = device;
             iob["mills"] = iobResult.Mills;
-            if (iobResult.Source == "OpenAPS" && iobResult.BasalIob is { } deviceBasalIob)
-                iob["basaliob"] = deviceBasalIob;
+            if (iobResult.DeviceBasaliob is { } deviceBasaliob)
+                iob["basaliob"] = deviceBasaliob;
         }
 
         properties["iob"] = iob;
@@ -887,7 +887,7 @@ public class PropertiesService : IPropertiesService
                 ["treatmentDate"] = null,
                 ["checkForAlert"] = false,
                 ["level"] = age.Level,
-                // NIGHTSCOUT-COMPAT: Nightscout's trailing space.
+                // Nightscout's trailing space.
                 ["display"] = "n/a ",
             };
         }
@@ -922,7 +922,7 @@ public class PropertiesService : IPropertiesService
 
         if (!age.Found)
         {
-            // NIGHTSCOUT-COMPAT: Nightscout's trailing space.
+            // Nightscout's trailing space.
             result["display"] = "n/a ";
         }
 
@@ -1014,13 +1014,18 @@ public class PropertiesService : IPropertiesService
     }
 
     /// <summary>
-    /// Sets <c>bwp</c> as <c>boluswizardpreview.js</c> does. With an error its <c>calc</c> returns
-    /// before any display field, so only the totals, the reading and the errors are sent.
+    /// Sets <c>bwp</c> as <c>boluswizardpreview.js</c> does. With an error Nightscout builds the "0"
+    /// display fields before it returns; Nocturne sends only the totals, the reading and the errors.
     /// </summary>
     /// <remarks>
     /// NIGHTSCOUT-COMPAT: the glucose fields (<c>scaledSGV</c>, <c>effect</c>, <c>outcome</c>, their
     /// displays and <c>aimTarget</c>) are always mg/dl, where Nightscout gives them in the display
     /// units. The insulin fields do not depend on units.
+    /// <para>
+    /// NIGHTSCOUT-COMPAT: on a bolus wizard error Nightscout sends the display fields (<c>bolusEstimateDisplay</c>,
+    /// <c>outcomeDisplay</c>, <c>displayIOB</c>, <c>effectDisplay</c>) as "0" and <c>displayLine</c> as "BWP: 0U". Nocturne
+    /// omits them, so a client cannot show a zero dose as a result of a wizard that could not calculate.
+    /// </para>
     /// </remarks>
     private async Task SetBwpPropertiesAsync(
         Dictionary<string, object> properties,
@@ -1049,6 +1054,7 @@ public class PropertiesService : IPropertiesService
 
             if (result.Errors is { Count: > 0 } errors)
             {
+                // NIGHTSCOUT-COMPAT: the display fields are omitted; see the remarks.
                 bwp["errors"] = errors;
                 properties["bwp"] = bwp;
                 return;

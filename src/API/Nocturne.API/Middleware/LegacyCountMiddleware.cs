@@ -1,11 +1,14 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Primitives;
+using Nocturne.API.Configuration;
 
 namespace Nocturne.API.Middleware;
 
 /// <summary>
-/// Refuses a v1 request whose <c>count</c> is not a whole number of documents, the way Nightscout
-/// 15.0.9 does for every read under <c>/api/v1</c> (<c>lib/api/index.js</c>, <c>validateCount</c>).
+/// Refuses a v1 or v2 request whose <c>count</c> is not a whole number of documents, the way
+/// Nightscout 15.0.9 does (<c>lib/api/index.js</c>, <c>validateCount</c>; its v2 router mounts the v1
+/// app first, so v2 routes are refused too).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -17,8 +20,10 @@ namespace Nocturne.API.Middleware;
 /// it is never refused for one.
 /// </para>
 /// <para>
-/// Runs after <see cref="V2FallbackMiddleware"/>, so a v2 path served by the v1 routes is covered.
-/// The root <c>/pebble</c> route is outside Nightscout's v1 router and is not covered.
+/// Runs after <see cref="V2FallbackMiddleware"/>. The root <c>/pebble</c> route is outside
+/// Nightscout's v1 router and is not covered. Only the refusal and the <c>?</c> tolerance are
+/// reproduced: the <c>Deprecation</c> and <c>Warning</c> headers Nightscout adds for a tolerated
+/// count are not sent.
 /// </para>
 /// </remarks>
 public partial class LegacyCountMiddleware
@@ -26,8 +31,6 @@ public partial class LegacyCountMiddleware
     private const string CountKey = "count";
     private const string ReadDescription = "count must be a whole number of documents, 0 or greater";
     private const string DeleteDescription = "count must be a whole number of documents, 1 or greater";
-
-    private static readonly PathString V1Prefix = new("/api/v1");
 
     private readonly RequestDelegate _next;
 
@@ -50,7 +53,7 @@ public partial class LegacyCountMiddleware
         var request = context.Request;
 
         if (
-            request.Path.StartsWithSegments(V1Prefix, StringComparison.OrdinalIgnoreCase)
+            NightscoutApiPath.Version(request.Path) is 1 or 2
             && request.Query.TryGetValue(CountKey, out var values)
             && Refusal(request.Method, values, request) is { } description
         )
@@ -81,7 +84,7 @@ public partial class LegacyCountMiddleware
 
         var text = values.Count == 1 ? values[0] : null;
 
-        if (!isDelete && text is not null && LeadingCount(text) is { } leading)
+        if (!isDelete && text is not null && LeadingCount(text) is { } leading && IsWholeCount(leading))
         {
             Replace(request, leading);
             return null;
@@ -103,23 +106,29 @@ public partial class LegacyCountMiddleware
     }
 
     private static bool IsWholeCount(string? text) =>
-        text is not null
-        && WholeNumber().IsMatch(text)
-        && decimal.Parse(text.Trim()) <= SafeIntegerMax;
+        text is not null && WholeNumber().IsMatch(text) && IsSafeInteger(text.Trim().TrimStart('0'));
+
+    private static bool IsSafeInteger(string digits) =>
+        digits.Length == 0
+        || (digits.Length <= SafeIntegerDigits
+            && long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+            && value <= SafeIntegerMax);
 
     private static bool IsZero(string? text) => text is not null && ZeroNumber().IsMatch(text);
 
     private static string? LeadingCount(string text) =>
         LeadingNumber().Match(text) is { Success: true } match ? match.Groups[1].Value : null;
 
-    private const decimal SafeIntegerMax = 9_007_199_254_740_991m;
+    private const long SafeIntegerMax = 9_007_199_254_740_991;
 
-    [GeneratedRegex(@"^\s*\d+\s*$")]
+    private const int SafeIntegerDigits = 16;
+
+    [GeneratedRegex(@"^\s*[0-9]+\s*$")]
     private static partial Regex WholeNumber();
 
     [GeneratedRegex(@"^\s*0+\s*$")]
     private static partial Regex ZeroNumber();
 
-    [GeneratedRegex(@"^\s*(\d+)\?")]
+    [GeneratedRegex(@"^\s*([0-9]+)\?")]
     private static partial Regex LeadingNumber();
 }

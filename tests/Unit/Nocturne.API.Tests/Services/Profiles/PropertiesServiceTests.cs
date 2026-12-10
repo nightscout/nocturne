@@ -744,7 +744,8 @@ public class PropertiesServiceTests
         {
             Iob = 1.5,
             BasalIob = 0.31,
-            Activity = 0.0123,
+            DeviceBasaliob = 0.31,
+            DeviceActivity = 0.0123,
             Source = "OpenAPS",
             ReportedByDevice = true,
             Mills = 1_700_000_000_000,

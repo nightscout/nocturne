@@ -61,6 +61,12 @@ public readonly record struct DeviceReading(
     long? ReadingMills = null,
     double? Activity = null)
 {
+    /// <summary>The <see cref="Name"/> of a Loop snapshot.</summary>
+    public const string LoopName = "Loop";
+
+    /// <summary>The <see cref="Name"/> of an OpenAPS, AAPS or Trio snapshot.</summary>
+    public const string OpenApsName = "OpenAPS";
+
     public static DeviceReading FromAps(ApsIobCobPoint point) =>
         new(point.Timestamp.ToMills(), DeviceSource.Aps, point.Iob, point.Cob);
 

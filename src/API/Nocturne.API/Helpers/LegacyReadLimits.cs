@@ -25,8 +25,10 @@ namespace Nocturne.API.Helpers;
 /// </para>
 /// <para>
 /// Nightscout 15.0.9 refuses a count that is not a whole number of documents with 400 before a
-/// route reads it (<see cref="Middleware.LegacyCountMiddleware"/>), and reads a count of zero as a
-/// count that was not sent: <see cref="ZeroAsAbsent"/> maps it, and the route serves its default page.
+/// route reads it (<see cref="Middleware.LegacyCountMiddleware"/>). A count of zero reads as a count
+/// that was not sent: <see cref="ZeroAsAbsent"/> maps it, and the route serves its default page.
+/// Nightscout does so only when the <c>find</c> does not bound a date field from both sides; a
+/// <c>count=0</c> read that does gets every document in the range, which Nocturne does not do yet.
 /// </para>
 /// <para>
 /// <c>MaxCount</c> shares a value with <c>EntryReadService.MaxFilterFetch</c> and

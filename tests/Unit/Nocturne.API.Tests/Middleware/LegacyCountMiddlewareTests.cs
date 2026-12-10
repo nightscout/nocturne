@@ -48,6 +48,10 @@ public class LegacyCountMiddlewareTests
     [InlineData("?count=9007199254740992")]
     [InlineData("?count=1&count=2")]
     [InlineData("?count=1&count=")]
+    [InlineData("?count=99999999999999999999999999999999")]
+    [InlineData("?count=%D9%A3")]
+    [InlineData("?count=%D9%A3%3Fx")]
+    [InlineData("?count=99999999999999999999999999999999%3Fx")]
     public async Task A_ReadWithACountThatIsNotAWholeNumber_AnswersBadCount(string query)
     {
         var (status, body, nextCalled, _) = await Run("GET", "/api/v1/entries", query);
@@ -65,6 +69,7 @@ public class LegacyCountMiddlewareTests
     [InlineData("?count=")]
     [InlineData("?count=0")]
     [InlineData("?count=00")]
+    [InlineData("?count=0000000000000000000000005")]
     [InlineData("?count=1")]
     [InlineData("?count=%2010%20")]
     [InlineData("?count=9007199254740991")]
@@ -98,12 +103,22 @@ public class LegacyCountMiddlewareTests
     }
 
     [Theory]
+    [InlineData("/api/v2/properties")]
+    [InlineData("/api/v2/summary")]
+    public async Task AV2Route_RefusesANegativeCount(string path)
+    {
+        var (status, _, nextCalled, _) = await Run("GET", path, "?count=-1");
+
+        status.Should().Be(400);
+        nextCalled.Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData("/api/v3/entries")]
     [InlineData("/api/v4/glucose")]
-    [InlineData("/api/v2/properties")]
     [InlineData("/pebble")]
     [InlineData("/api/v10/entries")]
-    public async Task ARouteOutsideV1_IsLeftAlone(string path)
+    public async Task ARouteOutsideV1AndV2_IsLeftAlone(string path)
     {
         var (status, _, nextCalled, _) = await Run("GET", path, "?count=-1");
 
