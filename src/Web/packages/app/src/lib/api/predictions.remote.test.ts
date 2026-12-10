@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { signedOutLocals } from "#lib/test-utils/signed-out-locals.js";
+import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 const getPredictions = vi.fn();
 let isShareHost = false;
@@ -7,7 +7,7 @@ let isShareHost = false;
 vi.mock("$app/server", () => ({
   getRequestEvent: () => ({
     locals: {
-      ...signedOutLocals(isShareHost, "/"),
+      ...signInLocals(isShareHost, "/"),
       apiClient: { predictions: { getPredictions } },
     },
   }),

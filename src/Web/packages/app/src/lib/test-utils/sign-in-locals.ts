@@ -6,7 +6,7 @@ import { answerUnauthorizedQuery } from "#lib/server/unauthorized-query.js";
  * made from `page`, for a test that stubs `getRequestEvent`. Spread it into the
  * stub's locals beside what the test needs.
  */
-export function signedOutLocals(isShareHost: boolean, page: string) {
+export function signInLocals(isShareHost: boolean, page: string) {
   const locals = {
     isShareHost,
     signInAddress: () => signInAddress(page),

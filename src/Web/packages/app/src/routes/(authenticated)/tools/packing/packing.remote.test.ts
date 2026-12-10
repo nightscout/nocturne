@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { signedOutLocals } from "#lib/test-utils/signed-out-locals.js";
+import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 const getDailySummary = vi.fn();
 const getAll = vi.fn();
@@ -8,7 +8,7 @@ let isAuthenticated: boolean;
 vi.mock("$app/server", () => ({
   getRequestEvent: () => ({
     locals: {
-      ...signedOutLocals(false, "/tools/packing"),
+      ...signInLocals(false, "/tools/packing"),
       isAuthenticated,
       apiClient: { dataOverview: { getDailySummary }, deviceEvent: { getAll } },
     },

@@ -8,6 +8,7 @@
 import { getRequestEvent, query } from "$app/server";
 import { error } from "@sveltejs/kit";
 import { z } from "zod";
+import { errorStatus } from "#lib/forms/submit-error.js";
 import { DateRangeSchema, resolveReportRange } from "#lib/api/report-range.js";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -45,7 +46,7 @@ export const getTemplateRun = query(requestSchema, async ({ template, units, per
           label(periods.b.label)
         );
   } catch (err) {
-    const status = typeof err === "object" && err !== null && "status" in err ? err.status : undefined;
+    const status = errorStatus(err);
     if (status === 401) locals.answerUnauthorizedQuery();
     if (status === 403) error(403, "Forbidden");
     if (status === 404) error(404, "No such report");

@@ -1,3 +1,7 @@
+// Reads text, not code. It cannot see a 401 tested other than as `== 401` or
+// thrown other than as `error(401`, nor an arm in a helper declared above every
+// remote function in its file; an arm belongs to the remote function declared
+// last above it, so a helper written below a query counts as the query's.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { relative } from "node:path";
@@ -5,15 +9,10 @@ import { fileURLToPath } from "node:url";
 import { sourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 
-/**
- * Reads text, not code: a 401 tested other than as `== 401` is not seen, and an
- * arm belongs to the remote function declared last above it, so a helper
- * written below a query is counted as the query's.
- */
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
 const REMOTE_FUNCTION = /=\s*(query|command|form)\b/g;
-const UNAUTHORIZED_ARM = /===?\s*401\b[^;]*;/g;
+const UNAUTHORIZED_ARM = /===?\s*401\b[^;]*;|\berror\(\s*401\b/g;
 
 type Offence = { file: string; line: number };
 
@@ -60,7 +59,10 @@ describe("a hand-written remote function refused as unauthenticated", () => {
   it(
     "never builds a sign-in address itself",
     () => {
-      expect(ownSignInAddresses()).toEqual([]);
+      const files = handWrittenRemotes();
+
+      expect(files.length).toBeGreaterThan(20);
+      expect(ownSignInAddresses(files)).toEqual([]);
     },
     TREE_SCAN_TIMEOUT_MS
   );
@@ -68,7 +70,10 @@ describe("a hand-written remote function refused as unauthenticated", () => {
   it(
     "answers a query through answerUnauthorizedQuery",
     () => {
-      expect(queryArmsOfTheirOwn()).toEqual([]);
+      const files = handWrittenRemotes();
+
+      expect(files.length).toBeGreaterThan(20);
+      expect(queryArmsOfTheirOwn(files)).toEqual([]);
     },
     TREE_SCAN_TIMEOUT_MS
   );
@@ -76,6 +81,7 @@ describe("a hand-written remote function refused as unauthenticated", () => {
   it("sees an arm of a query's own, and leaves a form's alone", () => {
     const source = [
       "export const read = query(async () => {",
+      "  if (!locals.isAuthenticated) throw error(401, 'Unauthorized');",
       "  try { return await api.read(); } catch (err) {",
       "    if (status === 401) error(401, 'Unauthorized');",
       "    if (errorStatus(err) === 401) locals.answerUnauthorizedQuery();",
@@ -89,10 +95,11 @@ describe("a hand-written remote function refused as unauthenticated", () => {
     const files = [{ file: "x.remote.ts", source }];
 
     expect(queryArmsOfTheirOwn(files)).toEqual([
-      { file: "x.remote.ts", line: 3 },
+      { file: "x.remote.ts", line: 2 },
+      { file: "x.remote.ts", line: 4 },
     ]);
     expect(ownSignInAddresses(files)).toEqual([
-      { file: "x.remote.ts", line: 9 },
+      { file: "x.remote.ts", line: 10 },
     ]);
   });
 });

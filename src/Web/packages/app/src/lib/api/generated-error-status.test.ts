@@ -14,7 +14,7 @@ import {
 } from "../forms/submit-error";
 import { missingItemError, rateLimitedError } from "../forms/submit-messages.svelte";
 import { remoteErrorMessage } from "./remote-error";
-import { signedOutLocals } from "#lib/test-utils/signed-out-locals.js";
+import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from "./error-body";
 import {
   EmailConfirmationClient,
@@ -456,10 +456,7 @@ async function answerTo401(
   ) => never = new Function(`return ${source}`)();
 
   try {
-    arm(
-      () => ({ locals: signedOutLocals(isShareHost, "/people/wall") }),
-      error
-    );
+    arm(() => ({ locals: signInLocals(isShareHost, "/people/wall") }), error);
   } catch (thrown) {
     return thrown;
   }

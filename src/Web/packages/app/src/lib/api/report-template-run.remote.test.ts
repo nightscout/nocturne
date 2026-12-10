@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { signedOutLocals } from "#lib/test-utils/signed-out-locals.js";
+import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 const { runCustomReportTemplate, resolveReportRange } = vi.hoisted(() => ({
   runCustomReportTemplate: vi.fn(async (..._args: unknown[]) => ({ result: { panels: [] }, spec: {}, errors: [] })),
@@ -22,7 +22,7 @@ vi.mock("$app/server", () => ({
       handler(schema.parse(input)),
   getRequestEvent: () => ({
     locals: {
-      ...signedOutLocals(isShareHost, "/reports/agp"),
+      ...signInLocals(isShareHost, "/reports/agp"),
       apiClient: { customReportTemplates: { runCustomReportTemplate } },
     },
   }),

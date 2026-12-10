@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { goalTrajectorySpec } from "#lib/components/goals/goal-trajectory-spec.js";
-import { signedOutLocals } from "#lib/test-utils/signed-out-locals.js";
+import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 const { runCustomReport } = vi.hoisted(() => ({
   runCustomReport: vi.fn(async (_request: { spec: unknown }) => ({ result: { panels: [] }, errors: [] })),
@@ -16,7 +16,7 @@ vi.mock("$app/server", () => ({
       handler(schema.parse(input)),
   getRequestEvent: () => ({
     locals: {
-      ...signedOutLocals(isShareHost, "/goals"),
+      ...signInLocals(isShareHost, "/goals"),
       apiClient: { customReports: { runCustomReport } },
     },
   }),

@@ -1,5 +1,6 @@
 import { getRequestEvent, query } from "$app/server";
 import { z } from "zod";
+import { errorStatus } from "#lib/forms/submit-error.js";
 
 const treatmentIdSchema = z.object({
   treatmentId: z.string(),
@@ -43,7 +44,8 @@ export const getEntryByTreatmentId = query(
       try {
         const data = await fetch();
         if (data?.id) return { kind, data };
-      } catch {
+      } catch (err) {
+        if (errorStatus(err) === 401) locals.answerUnauthorizedQuery();
         // A 404 or other error means this type did not match, so try the next one.
       }
     }
