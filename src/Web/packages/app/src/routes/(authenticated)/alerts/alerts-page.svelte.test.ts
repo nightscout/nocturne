@@ -93,6 +93,23 @@ describe("alerts page", () => {
     }
   );
 
+  it.each([
+    ["without", []],
+    ["with", ["alerts.readwrite"]],
+  ])(
+    "links to the in-app alarm page for a reader %s alerts.readwrite",
+    async (_, effectivePermissions) => {
+      pageState.data = { effectivePermissions };
+
+      render(AlertsPage, {});
+
+      await expect.element(ruleName()).toBeVisible();
+      await expect
+        .element(page.getByRole("link", { name: "In-app alarm" }))
+        .toHaveAttribute("href", "/alerts/in-app-alarm");
+    }
+  );
+
   it("shows the Do not disturb notice for a schedule in effect, without a way to turn it off", async () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     dndSettings = {

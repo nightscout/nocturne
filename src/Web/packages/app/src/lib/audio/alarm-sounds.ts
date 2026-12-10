@@ -186,6 +186,10 @@ const VIBRATION_PATTERNS: Record<string, number[]> = {
   'soft': [100, 100, 150],
 };
 
+function vibrationPatternFor(soundId: string, override?: number[]): number[] {
+  return override ?? VIBRATION_PATTERNS[soundId] ?? [200, 100, 200];
+}
+
 // Audio context singleton
 let audioContext: AudioContext | null = null;
 let currentOscillator: OscillatorNode | null = null;
@@ -458,9 +462,10 @@ async function playTone(
  * playback runs, a playback of lower urgency is dropped: it returns at once,
  * plays nothing and leaves the running one, its wake lock, notification and
  * vibration alone. It is not queued. A playback of the same or higher urgency
- * replaces the running one. {@link stopAlarmSound} stops every playback;
- * {@link stopAlarmSoundUpTo} stops it only when it is no more urgent than the
- * caller.
+ * replaces the running one. {@link vibrateAlarm}, a vibration without a sound,
+ * follows the same rule and holds the channel for the pattern's length.
+ * {@link stopAlarmSound} stops every playback; {@link stopAlarmSoundUpTo} stops
+ * it only when it is no more urgent than the caller.
  */
 export async function playAlarmSound(
   soundId: string,
@@ -515,9 +520,7 @@ async function playBuiltIn(
 
     // Trigger vibration if requested and supported
     if (options.vibrate !== false && canVibrate()) {
-      const vibrationPattern = options.vibrationPattern ??
-        VIBRATION_PATTERNS[soundId] ?? [200, 100, 200];
-      triggerVibration(vibrationPattern);
+      triggerVibration(vibrationPatternFor(soundId, options.vibrationPattern));
     }
 
     const ctx = getAudioContext();
@@ -582,6 +585,34 @@ async function playBuiltIn(
       stopVibration();
     }
     // Note: We don't close notification here - let user dismiss it
+  }
+}
+
+/**
+ * Vibrates for an alarm without a sound, as the pattern of `soundId` says.
+ * {@link playAlarmSound} states the channel rule it follows. On a device that
+ * cannot vibrate it takes no channel and only stops what it would replace.
+ */
+export async function vibrateAlarm(
+  soundId: string,
+  options: Pick<AlarmSoundOptions, "urgency" | "vibrationPattern">
+): Promise<void> {
+  if (!canVibrate()) {
+    stopAlarmSoundUpTo(options.urgency);
+    return;
+  }
+  const playback = claimChannel(options.urgency);
+  if (playback === null) return;
+  const ended = () => stopRequested || playback !== playbackGeneration;
+  try {
+    const pattern = vibrationPatternFor(soundId, options.vibrationPattern);
+    triggerVibration(pattern);
+    for (const ms of pattern) {
+      if (ended()) break;
+      await new Promise((resolve) => setTimeout(resolve, ms));
+    }
+  } finally {
+    releaseChannel(playback);
   }
 }
 

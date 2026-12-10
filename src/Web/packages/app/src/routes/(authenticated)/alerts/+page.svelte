@@ -198,6 +198,9 @@
       <Button variant="outline" href={resolve("alerts/sounds")}>
         <Volume2 class="h-4 w-4 mr-2" /> Sounds
       </Button>
+      <Button variant="outline" href={resolve("alerts/in-app-alarm")}>
+        <BellRing class="h-4 w-4 mr-2" /> In-app alarm
+      </Button>
       {#if canManageAlerts}
         <Button onclick={newRule}>
           <Plus class="h-4 w-4 mr-2" /> New alert

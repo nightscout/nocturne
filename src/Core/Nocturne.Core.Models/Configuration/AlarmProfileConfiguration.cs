@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Constants;
 
@@ -406,6 +407,7 @@ public class UserAlarmConfiguration
     /// Global volume level (0-100)
     /// </summary>
     [JsonPropertyName("globalVolume")]
+    [Range(0, 100)]
     public int GlobalVolume { get; set; } = 80;
 
     [JsonPropertyName("profiles")]
