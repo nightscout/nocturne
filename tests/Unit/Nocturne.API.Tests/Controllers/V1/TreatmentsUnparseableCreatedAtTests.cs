@@ -63,4 +63,27 @@ public class TreatmentsUnparseableCreatedAtTests
         stored.CreatedAt.Should().Be("2026-10-20T12:34:56.789Z");
         stored.UtcOffset.Should().Be(0);
     }
+
+    [Theory]
+    [InlineData("mills")]
+    [InlineData("date")]
+    public async Task Post_WithAnUnparseableCreatedAtAndATime_KeepsTheTreatmentsOwnTime(string timeField)
+    {
+        var past = Now.AddHours(-3).ToUnixTimeMilliseconds();
+        var body = JsonSerializer.SerializeToElement(new Dictionary<string, object>
+        {
+            ["identifier"] = "client-2",
+            ["eventType"] = "Correction Bolus",
+            ["insulin"] = 2.5,
+            ["created_at"] = "garbage",
+            [timeField] = past,
+        });
+
+        var result = await _controller.CreateTreatments(body);
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        var stored = _created.Should().ContainSingle().Subject;
+        stored.Mills.Should().Be(past);
+        stored.CreatedAt.Should().Be("2026-10-20T09:34:56.789Z");
+    }
 }
