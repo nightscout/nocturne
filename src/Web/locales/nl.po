@@ -59624,3 +59624,7 @@ msgstr ""
 #: src/lib/components/clock-builder/ElementInspector.svelte
 msgid "Prediction style"
 msgstr ""
+
+#: src/lib/components/settings/DataMaintenanceCard.svelte
+msgid "Deduplication is not available. It reads all of your history, and this access is limited to the last 24 hours."
+msgstr ""
