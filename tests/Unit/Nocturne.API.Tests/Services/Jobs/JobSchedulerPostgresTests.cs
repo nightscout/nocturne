@@ -34,7 +34,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
 
     private static readonly DateTimeOffset Start = new(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);
 
-    private readonly DeadlineTrackingClock _clock = new(Start);
+    private readonly TimerObservingClock _clock = new(Start);
     private readonly List<ServiceProvider> _providers = [];
     private readonly string _app = database.AppConnectionString;
     private readonly string _migrator = database.MigratorConnectionString;
@@ -394,7 +394,7 @@ public sealed class JobSchedulerPostgresTests(JobSchedulerPostgresTests.Database
             "the heartbeat to extend the lease",
             async () => (await RowAsync(GatedJob.JobName, tenant)).LeaseUntil == Start + JobScheduler.HeartbeatInterval + JobScheduler.LeaseLength,
             step: TimeSpan.FromMilliseconds(20));
-        (await _clock.DeadlineMoved.WaitAsync(Eventually.DefaultPatience)).Should().BeTrue("the heartbeat moves the lease end once the ledger granted it");
+        await _clock.WaitForChangedAsync(1, timer => timer.IsOneShot, "the heartbeat to move the lease end once the ledger granted it");
         _clock.Advance(JobScheduler.LeaseLength - JobScheduler.HeartbeatInterval + TimeSpan.FromSeconds(10));
 
         (await RunDueAsync(Scheduler(job))).Should().Be(0, "the heartbeat extended the lease past its first expiry");

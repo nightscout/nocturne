@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'http';
 import type { AddressInfo } from 'node:net';
-import { io as connectClient, type Socket as ClientSocket } from 'socket.io-client';
+import type { Socket as ClientSocket } from 'socket.io-client';
 import { signHandshakeTicket } from './lib/handshake-ticket.js';
-import { socketConnected } from './test-stubs/socket-events.js';
+import { connectClient, socketConnected } from './test-stubs/socket-events.js';
 import type { BridgeInstance } from './types.js';
 
 const hubs = vi.hoisted(() => {

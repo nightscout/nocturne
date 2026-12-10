@@ -129,7 +129,7 @@ public class ProfileActivationIntegrationTests : ApiIntegrationTestBase
         await PostV1Async(client, ProfileSwitchV1("6500000000000000000000b1", switchMills));
         await PostV1Async(client, EffectiveSwitchV1("6500000000000000000000b2", switchMills + 30_000));
 
-        var active = await GetAsync(client, "/api/v4/profile/activations/active");
+        var active = (await GetAsync(client, "/api/v4/profile/activations/active"))["activation"]!;
         active["phase"]!.GetValue<string>().Should().Be("Effective");
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -173,11 +173,11 @@ public class ProfileActivationIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task No_activation_answers_no_content()
+    public async Task No_activation_answers_ok_with_a_null_activation()
     {
-        var response = await CreateAuthenticatedClient().GetAsync("/api/v4/profile/activations/active");
+        var answer = await GetAsync(CreateAuthenticatedClient(), "/api/v4/profile/activations/active");
 
-        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        answer["activation"].Should().BeNull();
     }
 
     [Fact]

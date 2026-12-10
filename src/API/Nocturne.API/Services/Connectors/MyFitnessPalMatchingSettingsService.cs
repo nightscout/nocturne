@@ -11,46 +11,24 @@ namespace Nocturne.API.Services.Connectors;
 public class MyFitnessPalMatchingSettingsService : IMyFitnessPalMatchingSettingsService
 {
     private readonly IMyFitnessPalMatchingSettingsRepository _settings;
-    private readonly ILogger<MyFitnessPalMatchingSettingsService> _logger;
 
     public MyFitnessPalMatchingSettingsService(
-        IMyFitnessPalMatchingSettingsRepository settings,
-        ILogger<MyFitnessPalMatchingSettingsService> logger
+        IMyFitnessPalMatchingSettingsRepository settings
     )
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    public async Task<MyFitnessPalMatchingSettings?> GetSettingsAsync(
+    public async Task<MyFitnessPalMatchingSettings> GetSettingsAsync(
         CancellationToken cancellationToken = default
-    )
-    {
-        try
-        {
-            return await _settings.GetAsync(cancellationToken) ?? new MyFitnessPalMatchingSettings();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error retrieving MyFitnessPal matching settings");
-            return null;
-        }
-    }
+    ) => await _settings.GetAsync(cancellationToken) ?? new MyFitnessPalMatchingSettings();
 
     public async Task<MyFitnessPalMatchingSettings> SaveSettingsAsync(
         MyFitnessPalMatchingSettings settings,
         CancellationToken cancellationToken = default
     )
     {
-        try
-        {
-            await _settings.SaveAsync(settings, cancellationToken);
-            return settings;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error saving MyFitnessPal matching settings");
-            throw;
-        }
+        await _settings.SaveAsync(settings, cancellationToken);
+        return settings;
     }
 }

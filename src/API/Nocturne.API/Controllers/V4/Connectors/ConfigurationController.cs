@@ -49,18 +49,22 @@ namespace Nocturne.API.Controllers.V4.Connectors;
 public class ConfigurationController : ControllerBase
 {
     private readonly IConnectorConfigurationService _configService;
+    private readonly IConnectorConfigurationGuard _guard;
     private readonly ILogger<ConfigurationController> _logger;
 
     /// <summary>
     /// Initializes a new instance of <see cref="ConfigurationController"/>.
     /// </summary>
     /// <param name="configService">Service for connector configuration storage and retrieval.</param>
+    /// <param name="guard">Judges what a guarded caller may save over a stored configuration.</param>
     /// <param name="logger">Logger instance.</param>
     public ConfigurationController(
         IConnectorConfigurationService configService,
+        IConnectorConfigurationGuard guard,
         ILogger<ConfigurationController> logger)
     {
         _configService = configService;
+        _guard = guard;
         _logger = logger;
     }
 
@@ -84,16 +88,16 @@ public class ConfigurationController : ControllerBase
     {
         _logger.LogDebug("Getting configuration for connector {ConnectorName}", connectorName);
 
-        var config = await _configService.GetConfigurationAsync(connectorName, ct);
-        if (config == null)
+        var stored = await _configService.GetStoredAsync(connectorName, ct);
+        if (stored is not { Response: var config })
         {
             return Problem(detail: $"No configuration found for connector '{connectorName}'", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
 
+        var lockedKeys = IsGuarded() ? _guard.GetGuardedKeys(connectorName, stored) : [];
         config = await WithoutUnusableKeysAsync(connectorName, config, ct);
         config.Configuration = (await AddressesAsync(connectorName, ct)).Shown(config.Configuration);
-        if (IsGuarded())
-            config.LockedKeys = await _configService.GetGuardedKeysAsync(connectorName, ct);
+        config.LockedKeys = lockedKeys;
         return Ok(config);
     }
 
@@ -254,7 +258,8 @@ public class ConfigurationController : ControllerBase
         }
 
         var addresses = await AddressesAsync(connectorName, ct);
-        var unreadable = await _configService.GetUnreadableAddressesAsync(connectorName, ct);
+        var stored = await _configService.GetStoredAsync(connectorName, ct);
+        var unreadable = stored?.Unreadable ?? [];
         var keptUnreadable = addresses.Kept(configuration, unreadable.Select(address => address.Key).ToList());
         if (keptUnreadable.Where(addresses.IsRequired).ToList() is [_, ..] unreadableRequired)
         {
@@ -269,12 +274,12 @@ public class ConfigurationController : ControllerBase
 
         var carried = unreadable.Where(address => keptUnreadable.Contains(address.Key)).ToList();
 
-        configuration = addresses.WithStored(
-            configuration, (await _configService.GetConfigurationAsync(connectorName, ct))?.Configuration);
+        configuration = addresses.WithStored(configuration, stored?.Response.Configuration);
         if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName) is { } configType)
             configuration = ConnectorConfigurationBinder.WithHeaderValuesTrimmed(configType, configuration);
 
-        var validationErrors = await ValidateConfigurationAsync(connectorName, configuration, ct);
+        var validationErrors = await ValidateConfigurationAsync(
+            connectorName, configuration, new Lazy<Task<JsonDocument?>>(Task.FromResult(stored?.Response.Configuration)), ct);
         if (validationErrors.Count > 0)
         {
             _logger.LogWarning("Configuration validation failed for connector {ConnectorName}: {Errors}",
@@ -283,7 +288,7 @@ public class ConfigurationController : ControllerBase
         }
 
         if (IsGuarded()
-            && await _configService.GetGuardedRefusalsAsync(connectorName, configuration, ct) is [_, ..] refused)
+            && _guard.GetGuardedRefusals(connectorName, configuration, stored) is [_, ..] refused)
         {
             _logger.LogWarning("Refused a guarded change to {Fields} on connector {ConnectorName}",
                 string.Join(", ", refused), connectorName);
@@ -324,7 +329,7 @@ public class ConfigurationController : ControllerBase
 
     /// <summary>
     /// The problem code of a save that would keep a required stored address whose ciphertext does
-    /// not decrypt (<see cref="IConnectorConfigurationService.GetUnreadableAddressesAsync"/>).
+    /// not decrypt (<see cref="StoredConnectorConfiguration.Unreadable"/>).
     /// </summary>
     public const string AddressUnreadableCode = "connector_address_unreadable";
 
@@ -356,14 +361,11 @@ public class ConfigurationController : ControllerBase
     /// <paramref name="field"/>. A number stored before its property became a choice saves back
     /// unchanged, so the rest of the document stays editable.
     /// </summary>
-    private async Task<bool> IsStoredNumberAsync(string connectorName, string field, double value, CancellationToken ct)
-    {
-        var stored = await _configService.GetConfigurationAsync(connectorName, ct);
-        return stored?.Configuration is { RootElement: { ValueKind: JsonValueKind.Object } root }
+    private static bool IsStoredNumber(JsonDocument? stored, string field, double value) =>
+        stored is { RootElement: { ValueKind: JsonValueKind.Object } root }
             && root.TryGetProperty(field, out var current)
             && current.ValueKind == JsonValueKind.Number
             && current.GetDouble() == value;
-    }
 
     /// <summary>
     /// Each of <paramref name="values"/> the connector sends in a request header
@@ -392,10 +394,13 @@ public class ConfigurationController : ControllerBase
 
     /// <summary>
     /// Validates the configuration against the connector's schema, as each refused field and why.
+    /// <paramref name="stored"/> yields the stored configuration a number kept as stored is judged
+    /// against, and is awaited only when a number needs it.
     /// </summary>
     private async Task<List<(string Field, string Message)>> ValidateConfigurationAsync(
         string connectorName,
         JsonDocument configuration,
+        Lazy<Task<JsonDocument?>> stored,
         CancellationToken ct)
     {
         var errors = new List<(string Field, string Message)>();
@@ -413,21 +418,16 @@ public class ConfigurationController : ControllerBase
                 .Select(property => KeyValuePair.Create(property.Name, property.Value.GetString()!))));
         }
 
-        // Get the schema for this connector
         var schema = await _configService.GetSchemaAsync(connectorName, ct);
         var schemaRoot = schema.RootElement;
 
-        // Check if schema has properties defined
         if (!schemaRoot.TryGetProperty("properties", out var schemaProperties))
         {
-            // No schema available, allow any configuration
             return errors.Distinct().ToList();
         }
 
         var configRoot = configuration.RootElement;
 
-        // Build set of secret fields to skip in required validation
-        // (secrets are saved via a separate endpoint)
         var secretFields = new HashSet<string>();
         if (schemaRoot.TryGetProperty("secrets", out var secretsArray))
         {
@@ -440,7 +440,6 @@ public class ConfigurationController : ControllerBase
 
         var required = ConnectorAddresses.RequiredIn(schemaRoot);
 
-        // Validate required fields (skip secrets - they're saved separately)
         foreach (var fieldName in required)
         {
             if (!secretFields.Contains(fieldName) && !configRoot.TryGetProperty(fieldName, out _))
@@ -449,18 +448,14 @@ public class ConfigurationController : ControllerBase
             }
         }
 
-        // Validate each property in the configuration
         foreach (var configProp in configRoot.EnumerateObject())
         {
-            // Check if the property exists in the schema
             if (!schemaProperties.TryGetProperty(configProp.Name, out var propSchema))
             {
                 // Unknown property - could be a secret field or removed property
-                // Don't error, just skip validation for unknown fields
                 continue;
             }
 
-            // Validate minimum/maximum for numbers
             if (propSchema.TryGetProperty("minimum", out var minProp) && configProp.Value.ValueKind == JsonValueKind.Number)
             {
                 var minValue = minProp.GetDouble();
@@ -481,7 +476,6 @@ public class ConfigurationController : ControllerBase
                 }
             }
 
-            // Validate enum values
             if (propSchema.TryGetProperty("enum", out var enumProp) && configProp.Value.ValueKind == JsonValueKind.String)
             {
                 var actualValue = configProp.Value.GetString();
@@ -503,18 +497,14 @@ public class ConfigurationController : ControllerBase
                     .Select(v => v.GetDouble())
                     .ToList();
                 if (validValues.Count > 0 && !validValues.Contains(actualValue)
-                    && !await IsStoredNumberAsync(connectorName, configProp.Name, actualValue, ct))
+                    && !IsStoredNumber(await stored.Value, configProp.Name, actualValue))
                 {
                     errors.Add((configProp.Name, $"Field '{configProp.Name}' value {actualValue} is not one of: {string.Join(", ", validValues)}"));
                 }
             }
 
-            // Validate format: "uri". Declared by every connector that takes a base URL
-            // (Nightscout, remote Nocturne, MyLife) and previously unenforced, so anything at all
-            // could be stored — a non-http scheme, or a string that is not a URL, which then
-            // failed at sync time instead of at the write. The address the URL resolves to is not
-            // judged here; that is enforced at the sink, where a row stored by any other path is
-            // covered too (see LinkLocalGuardHandler).
+            // The address the URL resolves to is not judged here; that is enforced at the sink,
+            // where a row stored by any other path is covered too (see LinkLocalGuardHandler).
             if (propSchema.TryGetProperty("format", out var formatProp)
                 && formatProp.GetString() == "uri"
                 && configProp.Value.ValueKind == JsonValueKind.String)
@@ -679,7 +669,9 @@ public class ConfigurationController : ControllerBase
         // one the connector acts on without the bounds its schema declares.
         if (request.Configuration is { } submitted)
         {
-            var validationErrors = await ValidateConfigurationAsync(connectorName, submitted, ct);
+            var stored = new Lazy<Task<JsonDocument?>>(
+                async () => (await _configService.GetStoredAsync(connectorName, ct))?.Response.Configuration);
+            var validationErrors = await ValidateConfigurationAsync(connectorName, submitted, stored, ct);
             if (validationErrors.Count > 0)
                 return ValidationRefusal(validationErrors);
         }

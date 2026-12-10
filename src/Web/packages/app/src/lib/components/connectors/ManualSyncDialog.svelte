@@ -6,7 +6,10 @@
   import Download from "@lucide/svelte/icons/download";
   import CheckCircle from "@lucide/svelte/icons/circle-check-big";
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import {
+    EmptyState,
+    SkippedRecordsNote,
+  } from "#lib/components/shared/index.js";
   import { SyncPhase, type SyncResult } from "@nocturne/api-client";
   import type { SyncProgressEvent } from "#lib/websocket/types.js";
   import { formatSyncMessage } from "#lib/utils/sync-messages.svelte.js";
@@ -79,6 +82,21 @@
     return "all-succeeded";
   });
 </script>
+
+<!--
+  A failed sync is usually a partial one, so this total is the only thing that says how much of the
+  run still landed.
+-->
+{#snippet syncedTotal(items: SyncResult["itemsSynced"])}
+  {#if items}
+    <p class="text-xs text-muted-foreground">
+      {plural(
+        Object.values(items).reduce<number>((a, b) => a + (b ?? 0), 0),
+        ["# item synced", "# items synced"]
+      )}
+    </p>
+  {/if}
+{/snippet}
 
 <Dialog.Root bind:open>
   <Dialog.Content class="max-w-2xl max-h-[80vh] overflow-y-auto">
@@ -184,6 +202,12 @@
                           {result.message}
                         </p>
                       {/if}
+                      {@render syncedTotal(result.itemsSynced)}
+                      <SkippedRecordsNote
+                        deleted={result.itemsSkipped}
+                        refused={result.itemsRefused}
+                        class="text-xs text-muted-foreground"
+                      />
                     </div>
                   </div>
                   <div class="text-right text-xs text-muted-foreground">

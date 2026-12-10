@@ -1,8 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Extensions;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 
@@ -20,14 +21,20 @@ namespace Nocturne.API.Controllers.V4.Profiles;
 public class MyFitnessPalSettingsController : ControllerBase
 {
     private readonly IMyFitnessPalMatchingSettingsService _settingsService;
+    private readonly ILogger<MyFitnessPalSettingsController> _logger;
 
     /// <summary>
     /// Initializes a new instance of <see cref="MyFitnessPalSettingsController"/>.
     /// </summary>
     /// <param name="settingsService">Service for MyFitnessPal matching settings persistence.</param>
-    public MyFitnessPalSettingsController(IMyFitnessPalMatchingSettingsService settingsService)
+    /// <param name="logger">Logger instance.</param>
+    public MyFitnessPalSettingsController(
+        IMyFitnessPalMatchingSettingsService settingsService,
+        ILogger<MyFitnessPalSettingsController> logger
+    )
     {
         _settingsService = settingsService;
+        _logger = logger;
     }
 
     /// <summary>
@@ -40,18 +47,18 @@ public class MyFitnessPalSettingsController : ControllerBase
     public async Task<ActionResult<MyFitnessPalMatchingSettings>> GetSettings()
     {
         // Defaults served for a read that failed are what the settings form then saves back.
-        // <see cref="SettingsUnavailableException"/>.
-        var settings = await _settingsService.GetSettingsAsync(HttpContext.RequestAborted);
-        if (settings == null)
+        // <see cref="SettingsReadFailure"/>.
+        try
         {
-            return Problem(
-                detail: "Settings could not be read and have not been changed. Try again.",
-                statusCode: StatusCodes.Status503ServiceUnavailable,
-                title: "Settings Unavailable"
+            return Ok(await _settingsService.GetSettingsAsync(HttpContext.RequestAborted));
+        }
+        catch (Exception ex) when (SettingsReadFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "MyFitnessPal matching settings could not be read");
+            return this.SettingsUnavailableProblem(
+                "Settings could not be read and have not been changed. Try again."
             );
         }
-
-        return Ok(settings);
     }
 
     /// <summary>

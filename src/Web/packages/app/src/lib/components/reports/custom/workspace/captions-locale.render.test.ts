@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadLocales } from "wuchale/load-utils/server";
-import * as main from "../../../../../../../../locales/main.loader.server.svelte.js";
+import * as main from "@nocturne/translations/main.loader.server.svelte.js";
 import { EventAnchorKind } from "#lib/api/index.js";
 import { renderInLanguage } from "#lib/test-fixtures/render-in-language.js";
 
@@ -56,7 +56,9 @@ function seed(context: string, source: string, translation?: Compiled) {
 /** Waits for the translation plugin to write the manifest with the messages of the module under test, which it does as it transforms it. */
 async function waitForContexts(contexts: string[]) {
   const fresh = () =>
-    import(/* @vite-ignore */ `${new URL("../../../../../../../../locales/.wuchale/main.0.manifest.js", import.meta.url).href}?read=${Date.now()}`);
+    import(
+      /* @vite-ignore */ `@nocturne/translations/.wuchale/main.0.manifest.js?read=${Date.now()}`
+    );
   const deadline = Date.now() + 100_000;
   while (Date.now() < deadline) {
     const keys: Manifest = await fresh().then((module) => module.keys, () => []);
@@ -70,9 +72,15 @@ beforeAll(async () => {
   ({ Workspace } = await import("./workspace.svelte.js"));
   ({ liveCatalogue } = await import("./catalogue.fixtures.js"));
   await waitForContexts(["moment-in-sentence", "moment-heading", "when-caption", "caption-clause", "caption-clause-without-signals"]);
-  manifest = (await import("../../../../../../../../locales/.wuchale/main.0.manifest.js")).keys as Manifest;
-  english = (await import("../../../../../../../../locales/.wuchale/main.0.en.compiled.js")).c as Compiled[];
-  german = (await import("../../../../../../../../locales/.wuchale/main.0.de.compiled.js")).c as Compiled[];
+  manifest = (
+    await import("@nocturne/translations/.wuchale/main.0.manifest.js")
+  ).keys as Manifest;
+  english = (
+    await import("@nocturne/translations/.wuchale/main.0.en.compiled.js")
+  ).c as Compiled[];
+  german = (
+    await import("@nocturne/translations/.wuchale/main.0.de.compiled.js")
+  ).c as Compiled[];
   seed("caption-clause", "{0} {1} {2}");
   seed("caption-clause-without-signals", "{0} {1}");
   await loadLocales(main.key, main.loadCount, main.loadCatalog, ["en", "de"]);

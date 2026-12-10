@@ -161,6 +161,8 @@ public class ShareReadSurfaceReachabilityTests
         {
             ["StatisticsController.GetMultiPeriodStatistics"] = Scope.GlucoseRead,
             ["StatisticsController.GetPunchCardData"] = Scope.GlucoseRead,
+            // DataExclusion spans are glucose data (StateSpanWriteScopeGuard), so their time needs the glucose scope.
+            ["StatisticsController.GetExcludedTime"] = Scope.GlucoseRead,
             // Basal delivery is wholly the treatment category, so none of these actions is broadened
             // to the OR its controller's mixed payloads need.
             ["ChartDataController.GetBasalSeries"] = Scope.TreatmentsRead,

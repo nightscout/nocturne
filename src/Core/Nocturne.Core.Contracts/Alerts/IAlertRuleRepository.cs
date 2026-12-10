@@ -11,9 +11,8 @@ namespace Nocturne.Core.Contracts.Alerts;
 /// <remarks>
 /// Every method runs as the scope's reader on its tenant, except <see cref="SetScopeClassAsync"/>,
 /// which pins the tenant it is given. A write that returns <c>false</c> or null found no such rule
-/// of the tenant and changed nothing, as called on a repository that opens its own context; on a unit of
-/// work, which tracks what it read, a rule deleted since is still found, as the implementation's unit
-/// constructor says.
+/// of the tenant and changed nothing, including a rule deleted since a caller's unit of work read it
+/// (the implementation's unit constructor says what the unit does with it).
 /// </remarks>
 public interface IAlertRuleRepository
 {
@@ -27,18 +26,11 @@ public interface IAlertRuleRepository
     Task<bool> UpdateAsync(Guid ruleId, AlertRuleWrite rule, CancellationToken ct);
 
     /// <summary>
-    /// Sets the fields of <paramref name="fields"/> on the stored rule and stamps it updated, and
-    /// writes no other column, so a change another writer made to the rest since the caller read the
-    /// rule is kept. A null <see cref="AlertRuleManagedFields.Description"/> keeps the stored one. False
-    /// when the rule is not of the tenant.
+    /// Sets the fields of <paramref name="fields"/> that are not null on the stored rule and stamps it
+    /// updated, and writes no other column, so a change another writer made to the rest since the
+    /// caller read the rule is kept. False when the rule is not of the tenant.
     /// </summary>
     Task<bool> SetManagedFieldsAsync(Guid ruleId, AlertRuleManagedFields fields, CancellationToken ct);
-
-    /// <summary>
-    /// Turns the rule off, sets its review reason to <paramref name="reviewReason"/>, and stamps it
-    /// updated, and writes no other column. False when the rule is not of the tenant.
-    /// </summary>
-    Task<bool> DisableAsync(Guid ruleId, string? reviewReason, CancellationToken ct);
 
     /// <summary>
     /// Replaces the rule's channels with <paramref name="channels"/>, stored in the order given,

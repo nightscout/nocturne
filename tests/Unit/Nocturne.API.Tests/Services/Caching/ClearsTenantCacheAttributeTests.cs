@@ -8,7 +8,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Devices;
 using Nocturne.API.Controllers.V4.Glucose;
-using Nocturne.API.Controllers.V4.TenantAdmin;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Services.Caching;
 
@@ -55,7 +54,6 @@ public class ClearsTenantCacheAttributeTests
     {
         { typeof(SensorGlucoseController), [TenantCacheFamily.Statistics, TenantCacheFamily.EHbA1c] },
         { typeof(MeterGlucoseController), [TenantCacheFamily.EHbA1c] },
-        { typeof(CompressionLowController), [TenantCacheFamily.Statistics, TenantCacheFamily.EHbA1c] },
         { typeof(DeviceEventController), [TenantCacheFamily.Statistics] },
         { typeof(BolusController), [TenantCacheFamily.Statistics] },
         { typeof(BasalInjectionController), [TenantCacheFamily.Statistics] },

@@ -24,6 +24,7 @@ public class CompressionLowService : ICompressionLowService
 {
     private readonly ICompressionLowRepository _repository;
     private readonly IStateSpanService _stateSpanService;
+    private readonly IDataExclusionService _dataExclusions;
     private readonly IEntryService _entryService;
     private readonly ITreatmentService _treatmentService;
     private readonly IInAppNotificationService _notificationService;
@@ -37,6 +38,7 @@ public class CompressionLowService : ICompressionLowService
     public CompressionLowService(
         ICompressionLowRepository repository,
         IStateSpanService stateSpanService,
+        IDataExclusionService dataExclusions,
         IEntryService entryService,
         ITreatmentService treatmentService,
         IInAppNotificationService notificationService,
@@ -49,6 +51,7 @@ public class CompressionLowService : ICompressionLowService
     {
         _repository = repository;
         _stateSpanService = stateSpanService;
+        _dataExclusions = dataExclusions;
         _entryService = entryService;
         _treatmentService = treatmentService;
         _notificationService = notificationService;
@@ -127,25 +130,17 @@ public class CompressionLowService : ICompressionLowService
         if (suggestion.Status != CompressionLowStatus.Pending)
             throw new InvalidOperationException($"Suggestion {id} is not pending");
 
-        // Create DataExclusion StateSpan
-        var stateSpan = new StateSpan
+        var metadata = new Dictionary<string, object>
         {
-            Category = StateSpanCategory.DataExclusion,
-            State = nameof(DataExclusionState.CompressionLow),
-            StartTimestamp = startMills.ToUtcDateTime(),
-            EndTimestamp = endMills.ToUtcDateTime(),
-            Source = "compression-low-detection",
-            Metadata = new Dictionary<string, object>
-            {
-                ["Confidence"] = suggestion.Confidence,
-                ["DetectedAt"] = suggestion.CreatedAt,
-                ["SuggestionId"] = suggestion.Id.ToString()
-            }
+            ["Confidence"] = suggestion.Confidence,
+            ["DetectedAt"] = suggestion.CreatedAt,
+            ["SuggestionId"] = suggestion.Id.ToString()
         };
         if (demoSeed)
-            stateSpan.Metadata["DemoSeed"] = true;
+            metadata["DemoSeed"] = true;
 
-        var createdSpan = await _stateSpanService.UpsertStateSpanAsync(stateSpan, cancellationToken);
+        var createdSpan = await _dataExclusions.MarkAsync(
+            DataExclusionState.CompressionLow, startMills, endMills, "compression-low-detection", metadata, cancellationToken);
 
         // Update suggestion
         suggestion.Status = CompressionLowStatus.Accepted;

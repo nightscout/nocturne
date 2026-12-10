@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { loadLocales } from "wuchale/load-utils/server";
-import * as main from "../../../../../../locales/main.loader.server.svelte.js";
+import * as main from "@nocturne/translations/main.loader.server.svelte.js";
 import type { JoinInviteInfo, TeamSiteAccess } from "@nocturne/api-client";
 import type { SupportedLocale } from "#lib/stores/appearance-store.svelte.js";
 import { renderInLanguage } from "#lib/test-fixtures/render-in-language.js";

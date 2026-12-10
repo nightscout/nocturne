@@ -64,6 +64,7 @@ internal static class ChartDataReadScopeGuard
             data.InvalidGlucoseData = [];
             data.Thresholds = new ChartThresholdsDto();
             data.BgCheckMarkers = [];
+            data.DataExclusionSpans = [];
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))

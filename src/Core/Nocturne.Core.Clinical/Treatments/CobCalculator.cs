@@ -412,7 +412,8 @@ public class CobCalculator(
             device: null, source: null, limit: 1, offset: 0, descending: true, ct: ct))
             .Select(s => new DeviceReading(
                 s.Timestamp.ToMills(), DeviceSource.Aps, s.Iob, s.Cob,
-                Name: s.AidAlgorithm == AidAlgorithm.Loop ? "Loop" : "OpenAPS", Device: s.Device));
+                Name: s.AidAlgorithm == AidAlgorithm.Loop ? "Loop" : "OpenAPS", Device: s.Device,
+                ReadingMills: ApsStoredColumns.CobMills(s)));
 
         if (new DeviceReadings(aps, []).At(time, live).Cob is not { } reading)
             return null;
@@ -422,7 +423,7 @@ public class CobCalculator(
             Cob = reading.Cob!.Value,
             Source = reading.Name,
             Device = reading.Device,
-            Mills = reading.Mills,
+            Mills = reading.ReadingMills ?? reading.Mills,
             ReportedByDevice = true,
         };
     }

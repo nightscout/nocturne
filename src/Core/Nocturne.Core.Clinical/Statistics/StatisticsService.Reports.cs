@@ -199,7 +199,8 @@ public partial class StatisticsService
                 bolusesByDay[i],
                 carbsByDay[i],
                 new DeliveredTempBasals(tempBasalsByDay[i], windows[i].StartMs),
-                dailyInsulin);
+                dailyInsulin,
+                untilMills);
 
             monthBucket.Days.Add(dayStats);
             coveredMinutesByDate[dayStats.Date] = coveredMinutes;
@@ -239,7 +240,8 @@ public partial class StatisticsService
         IReadOnlyList<Bolus> dayBoluses,
         IReadOnlyList<CarbIntake> dayCarbs,
         DeliveredTempBasals dayTempBasals,
-        IReadOnlyDictionary<string, (double Basal, double Bolus)> dailyInsulin)
+        IReadOnlyDictionary<string, (double Basal, double Bolus)> dailyInsulin,
+        long untilMills)
     {
         TimeInRangeMetrics? tir = null;
         double coveredMinutes = 0;
@@ -267,6 +269,7 @@ public partial class StatisticsService
             .ToList();
 
         var totalReadings = entries.Count;
+        var coverage = CoveragePercent(window, untilMills, coveredMinutes, entries.Count > 0 ? entries[^1].Mills : null);
 
         var punchCardDay = new PunchCardDay
         {
@@ -274,6 +277,8 @@ public partial class StatisticsService
             Timestamp = window.StartMs,
             EndTimestamp = window.EndMs + 1,
             TotalReadings = totalReadings,
+            CoveragePercent = coverage,
+            IsLowCoverage = totalReadings > 0 && coverage < DataSufficiencyAssessment.MinimumCompleteness,
             InRangeCount = ReadingsAt(inRangePct, totalReadings),
             VeryLowCount = ReadingsAt(veryLowPct, totalReadings),
             LowCount = ReadingsAt(lowPct, totalReadings),
@@ -294,6 +299,29 @@ public partial class StatisticsService
         };
 
         return (punchCardDay, coveredMinutes);
+    }
+
+    /// <summary>
+    /// The trailing time without a reading that the day in progress does not count against itself: an uploader that
+    /// syncs hourly has not sent it yet.
+    /// </summary>
+    private const long UploadGraceMills = 60 * 60_000;
+
+    /// <summary>
+    /// <paramref name="coveredMinutes"/> as a percent of the day's minutes up to <paramref name="untilMills"/>, less up
+    /// to <see cref="UploadGraceMills"/> after the last reading while the day is in progress; null when no time is left
+    /// to measure. A last reading's credit can run past that end, so it is capped at 100.
+    /// </summary>
+    private static double? CoveragePercent(
+        PunchCardDayWindow window, long untilMills, double coveredMinutes, long? lastReadingMills)
+    {
+        var endMills = Math.Min(window.EndMs + 1, untilMills);
+        // A range ends at its last day's last tick, so a day is over once untilMills reaches it.
+        if (untilMills < window.EndMs && lastReadingMills is { } last)
+            endMills -= Math.Clamp(endMills - last, 0, UploadGraceMills);
+        var elapsedMills = endMills - window.StartMs;
+        if (elapsedMills <= 0) return null;
+        return ScaledRounding.Round(Math.Min(100, coveredMinutes * 60_000 / elapsedMills * 100), 1);
     }
 
     private static int ReadingsAt(double percent, int totalReadings) =>

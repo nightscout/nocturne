@@ -43,9 +43,9 @@ import {
   withFreshBitsIdCounter,
 } from "#lib/server/bits-id.js";
 import { runWithLocale, loadLocales } from 'wuchale/load-utils/server';
-import * as main from '../../../locales/main.loader.server.svelte.js'
-import * as js from '../../../locales/js.loader.server.js'
-import { locales } from '../../../locales/data.js'
+import * as main from "@nocturne/translations/main.loader.server.svelte.js";
+import * as js from "@nocturne/translations/js.loader.server.js";
+import { locales } from "@nocturne/translations/data.js";
 import supportedLocales from "@nocturne/locales";
 import { renderRootClasses } from "#lib/server/root-class-html.js";
 import { dropModulepreloads } from "#lib/server/link-header.js";

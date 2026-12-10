@@ -104,6 +104,7 @@ export function transformChartData(data: DashboardChartDataDto) {
       reason: t.reason ?? null,
     })),
     activitySpans: mapSpans(data.activitySpans),
+    dataExclusionSpans: mapSpans(data.dataExclusionSpans),
     tempBasalSpans: mapSpans(data.tempBasalSpans),
     basalDeliverySpans: (data.basalDeliverySpans ?? []).map((s) => ({
       ...s,

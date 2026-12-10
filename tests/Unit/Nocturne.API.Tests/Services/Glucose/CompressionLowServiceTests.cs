@@ -48,6 +48,7 @@ public class CompressionLowServiceTests
         _sut = new CompressionLowService(
             _repository.Object,
             _stateSpanService.Object,
+            new DataExclusionService(_stateSpanService.Object),
             Mock.Of<IEntryService>(),
             Mock.Of<ITreatmentService>(),
             _notificationService.Object,
@@ -97,6 +98,7 @@ public class CompressionLowServiceTests
         var sut = new CompressionLowService(
             _repository.Object,
             _stateSpanService.Object,
+            new DataExclusionService(_stateSpanService.Object),
             entryService.Object,
             treatmentService.Object,
             _notificationService.Object,
@@ -170,6 +172,13 @@ public class CompressionLowServiceTests
 
         captured!.Metadata.Should().ContainKey("DemoSeed").WhoseValue.Should().Be(true);
         captured.Metadata.Should().ContainKey("SuggestionId").WhoseValue.Should().Be(suggestion.Id.ToString());
+        captured.Metadata.Should().ContainKeys("Confidence", "DetectedAt");
+        captured.Should().BeEquivalentTo(new
+        {
+            Category = StateSpanCategory.DataExclusion,
+            State = nameof(DataExclusionState.CompressionLow),
+            Source = "compression-low-detection",
+        });
     }
 
     [Fact]

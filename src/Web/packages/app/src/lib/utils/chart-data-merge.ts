@@ -116,6 +116,7 @@ export function mergeChartData(
 		overrideSpans: mergeSpansById(initial.overrideSpans, historical.overrideSpans),
 		temporaryTargetSpans: mergeSpansById(initial.temporaryTargetSpans, historical.temporaryTargetSpans),
 		activitySpans: mergeSpansById(initial.activitySpans, historical.activitySpans),
+		dataExclusionSpans: mergeSpansById(initial.dataExclusionSpans, historical.dataExclusionSpans),
 		tempBasalSpans: mergeSpansById(initial.tempBasalSpans, historical.tempBasalSpans),
 		basalDeliverySpans: mergeSpansById(
 			initial.basalDeliverySpans,
@@ -276,6 +277,7 @@ export function replaceWindow(
 		overrideSpans: swapSpans(current.overrideSpans, recent.overrideSpans),
 		temporaryTargetSpans: swapSpans(current.temporaryTargetSpans, recent.temporaryTargetSpans),
 		activitySpans: swapSpans(current.activitySpans, recent.activitySpans),
+		dataExclusionSpans: swapSpans(current.dataExclusionSpans, recent.dataExclusionSpans),
 		tempBasalSpans: swapSpans(current.tempBasalSpans, recent.tempBasalSpans),
 		basalDeliverySpans: swapSpans(current.basalDeliverySpans, recent.basalDeliverySpans),
 		lastPumpSyncMills: highestOf(current.lastPumpSyncMills, recent.lastPumpSyncMills),

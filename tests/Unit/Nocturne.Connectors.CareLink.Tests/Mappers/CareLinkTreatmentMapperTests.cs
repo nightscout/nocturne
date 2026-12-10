@@ -167,14 +167,19 @@ public class CareLinkTreatmentMapperTests
         CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().BeEmpty();
     }
 
-    [Fact]
-    public void MapBoluses_MapsADualBolus_WithOneDeliveredPartMissing_AsTheSumOfThePresentParts()
+    [Theory]
+    [InlineData(1.0, null, 1.0)]
+    [InlineData(null, 1.5, 1.5)]
+    public void MapBoluses_StoresTheKnownPartOfADualBolus_WhoseOtherDeliveredPartIsMissing(
+        double? deliveredFast, double? deliveredExtended, double known)
     {
-        var data = Bolus("DUAL", deliveredFast: 1, deliveredExtended: null, programmedFast: 1, programmedExtended: 1);
+        var data = Bolus("DUAL", deliveredFast: deliveredFast, deliveredExtended: deliveredExtended,
+            programmedFast: 1, programmedExtended: 1.5);
 
         var bolus = CareLinkTreatmentMapper.MapBoluses(data, NoOffset).Should().ContainSingle().Subject;
-        bolus.Delivered.Should().Be(1);
-        bolus.Programmed.Should().Be(2);
+        bolus.Delivered.Should().Be(known);
+        bolus.Insulin.Should().Be(known);
+        bolus.Programmed.Should().Be(2.5);
     }
 
     [Fact]

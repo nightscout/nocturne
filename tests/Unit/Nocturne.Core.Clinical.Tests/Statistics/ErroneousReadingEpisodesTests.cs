@@ -161,6 +161,83 @@ public class ErroneousReadingEpisodesTests
     }
 
     [Fact]
+    public void A_persons_mark_is_an_episode_named_by_its_span_and_counted_in_the_summary()
+    {
+        var mark = new StateSpan
+        {
+            Id = "mark-1",
+            Category = StateSpanCategory.DataExclusion,
+            State = nameof(DataExclusionState.UserMarked),
+            StartTimestamp = T0.AddMinutes(60),
+            EndTimestamp = T0.AddMinutes(150),
+            Source = "erroneous-readings",
+        };
+        var before = new StateSpan
+        {
+            Id = "mark-0",
+            Category = StateSpanCategory.DataExclusion,
+            State = nameof(DataExclusionState.UserMarked),
+            StartTimestamp = T0.AddMinutes(-120),
+            EndTimestamp = T0.AddMinutes(-60),
+        };
+
+        var report = Build(Series(), spans: [mark, before]);
+
+        var episode = Episodes(report).Should().ContainSingle("a mark belongs to the window it starts in").Subject;
+        episode.Should().BeEquivalentTo(new
+        {
+            Kind = ErroneousEpisodeKind.Marked,
+            Id = "mark-1",
+            StartMills = T0.AddMinutes(60).ToMills(),
+            EndMills = (long?)T0.AddMinutes(150).ToMills(),
+            InvalidCount = 0,
+            ExcludedMinutes = 90.0,
+        });
+        report.Summary.Marks.Should().Be(1);
+        report.Summary.MarkedMinutes.Should().Be(90);
+        report.Summary.Episodes.Should().Be(0, "a mark is not an episode of the sensor");
+    }
+
+    [Fact]
+    public void Overlapping_marks_count_the_time_they_cover_once()
+    {
+        StateSpan Mark(string id, int from, int to) => new()
+        {
+            Id = id,
+            Category = StateSpanCategory.DataExclusion,
+            State = nameof(DataExclusionState.UserMarked),
+            StartTimestamp = T0.AddMinutes(from),
+            EndTimestamp = T0.AddMinutes(to),
+        };
+
+        var report = Build(Series(), spans: [Mark("a", 60, 120), Mark("b", 60, 120), Mark("c", 90, 150), Mark("d", 200, 230)]);
+
+        report.Summary.Marks.Should().Be(4);
+        report.Summary.MarkedMinutes.Should().Be(120, "60 to 150 and 200 to 230");
+    }
+
+    [Fact]
+    public void An_empty_day_is_cut_as_a_day_of_the_report_is()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
+        var mark = new StateSpan
+        {
+            Category = StateSpanCategory.DataExclusion,
+            State = nameof(DataExclusionState.UserMarked),
+            StartTimestamp = T0,
+            EndTimestamp = T0.AddMinutes(30),
+        };
+        var day = Build(Series(), spans: [mark], zone: zone).Days.Single();
+
+        var empty = ErroneousReadingEpisodes.EmptyDay(DateOnly.Parse(day.Date), zone);
+
+        empty.Should().BeEquivalentTo(new { day.Date, day.FromMills, day.ToMills });
+        empty.Episodes.Should().BeEmpty();
+        ErroneousReadingEpisodes.EmptyDay(new DateOnly(2026, 10, 22), null).FromMills
+            .Should().Be(new DateTime(2026, 10, 22, 0, 0, 0, DateTimeKind.Utc).ToMills());
+    }
+
+    [Fact]
     public void TrioNote_RunsToTheNextReading()
     {
         var readings = Series().Where(r => r.Timestamp < T0.AddMinutes(60) || r.Timestamp > T0.AddMinutes(90)).ToList();

@@ -74,6 +74,23 @@ describe("alerts page", () => {
     pageState.data = {};
   });
 
+  it.each([
+    ["without", []],
+    ["with", ["alerts.readwrite"]],
+  ])(
+    "links to the sounds page for a reader %s alerts.readwrite",
+    async (_, effectivePermissions) => {
+      pageState.data = { effectivePermissions };
+
+      render(AlertsPage, {});
+
+      await expect.element(ruleName()).toBeVisible();
+      await expect
+        .element(page.getByRole("link", { name: "Sounds" }))
+        .toHaveAttribute("href", "/alerts/sounds");
+    }
+  );
+
   it("shows the Do not disturb notice for a schedule in effect, without a way to turn it off", async () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     dndSettings = {

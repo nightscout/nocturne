@@ -536,6 +536,16 @@ public class ComparisonOptions
     }
 
     /// <summary>
+    /// Create options that compare <paramref name="fields"/> by value, though they are timestamp fields by default
+    /// </summary>
+    public ComparisonOptions WithExactFields(params string[] fields)
+    {
+        var options = new ComparisonOptions(this);
+        options.TimestampFields.ExceptWith(fields);
+        return options;
+    }
+
+    /// <summary>
     /// Create options that compare the paths of <see cref="ReloadLagToleranceTable"/> to within their tolerance
     /// </summary>
     public ComparisonOptions WithReloadLagTolerance() => new(this) { ReloadLagTolerances = ReloadLagToleranceTable };

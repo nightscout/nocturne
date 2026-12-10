@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createServer } from 'http';
 import type { AddressInfo } from 'node:net';
-import { io as connectClient, type Socket as ClientSocket } from 'socket.io-client';
+import type { Socket as ClientSocket } from 'socket.io-client';
 import SocketIOServer, {
   isShareHost,
   isWrappedHost,
@@ -14,7 +14,7 @@ import SocketIOServer, {
 } from './socketio-server.js';
 import { signHandshakeTicket, signOverviewTicket, type RealtimeGrant } from './handshake-ticket.js';
 import MessageTranslator from './message-translator.js';
-import { socketDisconnected, socketEvent } from '../test-stubs/socket-events.js';
+import { connectClient, socketDisconnected, socketEvent } from '../test-stubs/socket-events.js';
 
 const SECRET = 'test-instance-key-0123456789';
 const TENANT_ID = '0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b';
@@ -566,7 +566,7 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
 
   async function listening() {
     const http = createServer();
-    const server = servingTenant(new SocketIOServer(http, {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
+    const server = servingTenant(new SocketIOServer(http, { legacyDeltaWindowMs: 20 }, 'nocturne.run', null, SECRET, 'http://api.internal'));
     await server.start();
     await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
     return { server, port: (http.address() as AddressInfo).port };
@@ -1022,7 +1022,9 @@ describe('SocketIOServer loadRetro', () => {
     const { server, client, retro } = await connected({ client: 'AndroidAPS', token: TOKEN });
 
     const ack = await client.emitWithAck('loadRetro', {});
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const [serverSocket] = server.getIO()!.of('/').sockets.values();
+    serverSocket.emit('sentinel');
+    await socketEvent(client, 'sentinel');
 
     expect(ack).toEqual({ result: 'Not permitted' });
     expect(retro).toEqual([]);
@@ -1069,7 +1071,7 @@ describe('SocketIOServer loadRetro', () => {
     const { server, client } = await connected({ client: 'AndroidAPS', token: TOKEN });
 
     client.emit('loadRetro', {}, 1);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await client.emitWithAck('loadRetro', {});
 
     expect(client.connected).toBe(true);
     await server.stop();
@@ -2077,8 +2079,11 @@ describe('SocketIOServer storage category fan-out', () => {
     return received;
   }
 
-  /** Lets in-flight emits land, so an absent event is absent rather than late. */
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const status = { status: 'ok' };
+
+  /** Waits until the socket's latest event is `payload`: it has then received everything emitted to it before. */
+  const latestIs = (received: { event: string; payload: unknown }[], event: string, payload: unknown) =>
+    vi.waitFor(() => expect(received.at(-1)).toEqual({ event, payload }));
 
   const bolus = { colName: 'care', recordType: 'bolus', doc: { id: 'b1', insulin: 2 } };
 
@@ -2089,10 +2094,15 @@ describe('SocketIOServer storage category fan-out', () => {
       const glucoseOnly = await browser(port, grant(true, { categories: ['entries', 'glucose'] }));
 
       server.broadcastStorageEvent('create', bolus, 'rhys');
+      server.broadcastStatusUpdate(status, 'rhys');
 
-      await vi.waitFor(() => expect(treatmentsReader).toEqual([{ event: 'create', payload: bolus }]));
-      await settle();
-      expect(glucoseOnly).toEqual([]);
+      await latestIs(glucoseOnly, 'status', status);
+      expect(glucoseOnly).toEqual([{ event: 'status', payload: status }]);
+      await latestIs(treatmentsReader, 'status', status);
+      expect(treatmentsReader).toEqual([
+        { event: 'create', payload: bolus },
+        { event: 'status', payload: status },
+      ]);
     } finally {
       await server.stop();
     }
@@ -2127,8 +2137,7 @@ describe('SocketIOServer storage category fan-out', () => {
       server.broadcastStorageEvent('create', entry, 'rhys');
       server.broadcastStorageEvent('update', sensorGlucose, 'rhys');
 
-      await vi.waitFor(() => expect(guest).toHaveLength(2));
-      await settle();
+      await latestIs(guest, 'update', sensorGlucose);
       expect(guest).toEqual([
         { event: 'create', payload: entry },
         { event: 'update', payload: sensorGlucose },
@@ -2145,14 +2154,19 @@ describe('SocketIOServer storage category fan-out', () => {
       const guest = await browser(port, grant(false, { categories: ['entries', 'care'] }));
 
       broadcastEverything(server);
+      const closing = { colName: 'care', recordType: 'bolus', doc: { id: 'b2', insulin: 1 } };
+      server.broadcastStorageEvent('create', closing, 'rhys');
 
       const tenantWide = ['dataUpdate', 'trackerUpdate', 'trackerDefinitionUpdate', 'status', 'announcement',
         'alarm', 'notification', 'syncProgress', 'configChanged'];
-      await vi.waitFor(() => expect(member).toHaveLength(tenantWide.length + 1));
-      await settle();
-      expect(member.map(({ event }) => event).sort()).toEqual([...tenantWide, 'create'].sort());
+      await latestIs(member, 'create', closing);
+      await latestIs(guest, 'create', closing);
+      expect(member.map(({ event }) => event).sort()).toEqual([...tenantWide, 'create', 'create'].sort());
       expect(member.find(({ event }) => event === 'create')?.payload).toEqual(bolus);
-      expect(guest).toEqual([{ event: 'create', payload: bolus }]);
+      expect(guest).toEqual([
+        { event: 'create', payload: bolus },
+        { event: 'create', payload: closing },
+      ]);
     } finally {
       await server.stop();
     }
@@ -2163,13 +2177,17 @@ describe('SocketIOServer storage category fan-out', () => {
     try {
       const clampedGuest = await browser(port, grant(false, { categories: ['entries', 'care'], historyClamped: true }));
       const clamped = await browser(port, grant(true, { categories: ['entries', 'care'], historyClamped: true }));
+      const [guestSocket] = server.getIO()!.of('/').sockets.values();
 
       server.broadcastStorageEvent('create', bolus, 'rhys');
       server.broadcastStorageEvent('create', { colName: 'entries', doc: { sgv: 120 } }, 'rhys');
+      server.broadcastStatusUpdate(status, 'rhys');
+      guestSocket.emit('sentinel', status);
 
-      await settle();
-      expect(clampedGuest).toEqual([]);
-      expect(clamped).toEqual([]);
+      await latestIs(clamped, 'status', status);
+      await latestIs(clampedGuest, 'sentinel', status);
+      expect(clamped).toEqual([{ event: 'status', payload: status }]);
+      expect(clampedGuest).toEqual([{ event: 'sentinel', payload: status }]);
     } finally {
       await server.stop();
     }
@@ -2185,8 +2203,7 @@ describe('SocketIOServer storage category fan-out', () => {
       server.broadcastStorageEvent('create', { colName: 'device', recordType: 'apsSnapshot', doc: { id: 'a1' } }, 'rhys');
       server.broadcastStorageEvent('create', entry, 'rhys');
 
-      await vi.waitFor(() => expect(glucoseOnly).toEqual([{ event: 'create', payload: entry }]));
-      await settle();
+      await latestIs(glucoseOnly, 'create', entry);
       expect(glucoseOnly).toHaveLength(1);
     } finally {
       await server.stop();
@@ -2199,9 +2216,10 @@ describe('SocketIOServer storage category fan-out', () => {
       const member = await browser(port, grant(true, { categories: ['entries', 'care'] }));
 
       server.broadcastStorageEvent('create', { doc: { id: 'x' } }, 'rhys');
+      server.broadcastStatusUpdate(status, 'rhys');
 
-      await settle();
-      expect(member).toEqual([]);
+      await latestIs(member, 'status', status);
+      expect(member).toEqual([{ event: 'status', payload: status }]);
     } finally {
       await server.stop();
     }
@@ -2211,7 +2229,6 @@ describe('SocketIOServer storage category fan-out', () => {
   async function overviewBrowser(port: number, tenantIds: string[]) {
     const client = connectClient(`http://127.0.0.1:${port}/overview`, {
       transports: ['websocket'],
-      forceNew: true,
       extraHeaders: { 'X-Forwarded-Host': 'nocturne.run' },
       auth: { token: signOverviewTicket(SECRET, 'nocturne.run', { subjectId: OVERVIEW_SUBJECT, tenantIds }) },
     });
@@ -2237,7 +2254,6 @@ describe('SocketIOServer storage category fan-out', () => {
       server.broadcastOverviewUpdate(TENANT_ID);
 
       await vi.waitFor(() => expect(overview).toHaveLength(1));
-      await settle();
       expect(overview).toEqual([{ event: 'overviewUpdate', payload: { tenantId: TENANT_ID } }]);
     } finally {
       await server.stop();
@@ -2253,11 +2269,12 @@ describe('SocketIOServer storage category fan-out', () => {
         const otherFollower = await overviewBrowser(port, [OTHER_TENANT_ID]);
 
         relayEvent(new MessageTranslator(server, 'rhys', TENANT_ID));
+        server.broadcastOverviewUpdate(OTHER_TENANT_ID);
 
-        await vi.waitFor(() => expect(follower).toHaveLength(1));
-        await settle();
-        expect(follower).toEqual([{ event: 'overviewUpdate', payload: { tenantId: TENANT_ID } }]);
-        expect(otherFollower).toEqual([]);
+        await latestIs(otherFollower, 'overviewUpdate', { tenantId: OTHER_TENANT_ID });
+        await latestIs(follower, 'overviewUpdate', { tenantId: TENANT_ID });
+        expect(follower).toHaveLength(1);
+        expect(otherFollower).toHaveLength(1);
       } finally {
         await server.stop();
       }
@@ -2268,7 +2285,7 @@ describe('SocketIOServer storage category fan-out', () => {
     const { server, port } = await listening();
     try {
       const member = await browser(port, grant(true, { subjectId: OVERVIEW_SUBJECT, categories: ['entries'] }));
-      const overview = await overviewBrowser(port, [TENANT_ID]);
+      const overview = await overviewBrowser(port, [TENANT_ID, OTHER_TENANT_ID]);
       const relay = new MessageTranslator(server, 'rhys', TENANT_ID);
 
       relay.handleDataUpdate([{ _id: 'e1', sgv: 120, date: 1000 }]);
@@ -2277,13 +2294,14 @@ describe('SocketIOServer storage category fan-out', () => {
       relay.handleStorageDelete({ colName: 'entries', doc: { _id: 'e1' } });
       relay.handleStorageCreate({ colName: 'settings', doc: { _id: 's1' } });
       relay.handleStatusUpdate({ status: 'ok' });
+      server.broadcastOverviewUpdate(OTHER_TENANT_ID);
 
-      await vi.waitFor(() => expect(overview).toHaveLength(4));
+      await latestIs(overview, 'overviewUpdate', { tenantId: OTHER_TENANT_ID });
       await vi.waitFor(() => expect(member.map(({ event }) => event)).toContain('status'));
-      await settle();
-      expect(overview.every(({ event, payload }) =>
+      const pings = overview.slice(0, -1);
+      expect(pings.every(({ event, payload }) =>
         event === 'overviewUpdate' && JSON.stringify(payload) === JSON.stringify({ tenantId: TENANT_ID }))).toBe(true);
-      expect(overview).toHaveLength(4);
+      expect(pings).toHaveLength(4);
       expect(member.map(({ event }) => event)).not.toContain('overviewUpdate');
     } finally {
       await server.stop();
@@ -2880,6 +2898,49 @@ describe.each([
   );
 });
 
+describe('a client on a port an earlier client connected to', () => {
+  const clients: ClientSocket[] = [];
+
+  afterEach(() => {
+    for (const client of clients.splice(0)) client.disconnect();
+  });
+
+  async function serverOn(port: number) {
+    const http = createServer();
+    const server = new SocketIOServer(http, {}, 'nocturne.run', null, SECRET);
+    await server.start();
+    await new Promise<void>((resolve) => http.listen(port, '127.0.0.1', resolve));
+    return { server, port: (http.address() as AddressInfo).port };
+  }
+
+  it('sends its own host, not the host of the earlier client', async () => {
+    const first = await serverOn(0);
+    const earlier = connectClient(`http://127.0.0.1:${first.port}/`, {
+      transports: ['websocket'],
+      reconnection: false,
+      extraHeaders: { 'X-Forwarded-Host': 'rhys.nocturne.run' },
+    });
+    clients.push(earlier);
+    await socketEvent(earlier, 'connect', 'connect_error');
+    earlier.disconnect();
+    await first.server.stop();
+
+    const second = await serverOn(first.port);
+    try {
+      const client = connectClient(`http://127.0.0.1:${second.port}/storage`, {
+        transports: ['websocket'],
+        reconnection: false,
+        extraHeaders: { 'X-Forwarded-Host': 'abc123.share.nocturne.run' },
+      });
+      clients.push(client);
+
+      expect(await refusal(client)).toBe(SHARE_REALTIME_UNSUPPORTED);
+    } finally {
+      await second.server.stop();
+    }
+  });
+});
+
 describe('SocketIOServer /overview namespace', () => {
   const clients: ClientSocket[] = [];
 
@@ -2903,7 +2964,6 @@ describe('SocketIOServer /overview namespace', () => {
     const client = connectClient(`http://127.0.0.1:${port}${namespace}`, {
       transports: ['websocket'],
       reconnection: false,
-      forceNew: true,
       extraHeaders: { 'X-Forwarded-Host': host },
       auth: { token },
     });
@@ -2918,8 +2978,6 @@ describe('SocketIOServer /overview namespace', () => {
     const [socket] = server.getIO()!.of('/overview').sockets.values();
     return [...socket.rooms].filter((room) => room !== socket.id).sort();
   }
-
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
   it('joins exactly one overview room per tenant its ticket names, and no tenant, subject or category room', async () => {
     const { server, port } = await listening();
@@ -3017,17 +3075,22 @@ describe('SocketIOServer /overview namespace', () => {
     const { server, port } = await listening();
     try {
       const client = open(port, '/overview', overviewTicket([TENANT_ID]));
-      const received: string[] = [];
-      client.onAny((event: string) => received.push(event));
+      const received: { event: string; payload: unknown }[] = [];
+      client.onAny((event: string, payload: unknown) => received.push({ event, payload }));
       await connected(client);
 
+      const [serverSocket] = server.getIO()!.of('/overview').sockets.values();
+      const subscribed = new Promise<void>((resolve) =>
+        serverSocket.onAny((event) => event === 'subscribe' && resolve()));
       client.emit('join', `overview:${OTHER_TENANT_ID}`);
       client.emit('subscribe', { tenantIds: [OTHER_TENANT_ID] });
-      await settle();
+      await subscribed;
       server.broadcastOverviewUpdate(OTHER_TENANT_ID);
-      await settle();
+      server.broadcastOverviewUpdate(TENANT_ID);
 
-      expect(received).toEqual([]);
+      await vi.waitFor(() =>
+        expect(received.at(-1)).toEqual({ event: 'overviewUpdate', payload: { tenantId: TENANT_ID } }));
+      expect(received).toHaveLength(1);
       expect(overviewRooms(server)).toEqual([`overview:${TENANT_ID}`]);
     } finally {
       await server.stop();

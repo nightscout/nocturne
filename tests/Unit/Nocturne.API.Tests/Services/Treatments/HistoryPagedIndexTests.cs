@@ -32,7 +32,7 @@ public class HistoryPagedIndexTests
             .Concat(LastModifiedReadTables)
             .ToList();
 
-        paged.Should().HaveCount(21, "an empty set would let the equality below pass vacuously");
+        paged.Should().HaveCount(22, "an empty set would let the equality below pass vacuously");
 
         var indexed = Model().GetEntityTypes()
             .Where(e => e.GetIndexes().Any(IsHistoryIndex))
@@ -92,10 +92,10 @@ public class HistoryPagedIndexTests
     ];
 
     /// <summary>
-    /// Read by no history endpoint, but the treatments last-modified read takes the newest
-    /// <c>sys_updated_at</c> of each.
+    /// Paged by no history endpoint on this index, but the treatments last-modified read takes the
+    /// newest <c>sys_updated_at</c> of each.
     /// </summary>
-    private static readonly Type[] LastModifiedReadTables = [typeof(BasalInjectionEntity)];
+    private static readonly Type[] LastModifiedReadTables = [typeof(BasalInjectionEntity), typeof(StateSpanEntity)];
 
     private static bool IsHistoryIndex(IIndex index) =>
         index.GetDatabaseName() == $"ix_{index.DeclaringEntityType.GetTableName()}_tenant_history"

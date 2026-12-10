@@ -188,6 +188,10 @@ public static class CareLinkTreatmentMapper
     /// Whether the part a bolus of <paramref name="bolusType"/> delivers through is reported: the fast part
     /// of a normal bolus, the extended part of a square one, either part of a dual one.
     /// </summary>
+    /// <remarks>
+    /// A dual bolus with one delivered part missing is stored with the part that is known, a lower bound
+    /// of what it delivered: skipping it would lose insulin the pump reported.
+    /// </remarks>
     private static bool DeliveredAmountKnown(CareLinkMarker marker, BolusType bolusType) => bolusType switch
     {
         BolusType.Square => marker.DeliveredExtendedAmount is not null,
