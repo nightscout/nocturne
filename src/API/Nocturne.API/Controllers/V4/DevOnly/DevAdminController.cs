@@ -1266,7 +1266,7 @@ public class DevAdminController : ControllerBase
     private async Task<ActionResult> SlugRejectionAsync(
         string? slug, string? message, bool allowReserved, CancellationToken ct)
     {
-        var normalized = (slug ?? string.Empty).Trim().ToLowerInvariant();
+        var normalized = ITenantService.NormalizeSlug(slug ?? string.Empty);
         var candidates = string.IsNullOrEmpty(normalized)
             ? ["test", "sandbox", "demo2"]
             : new[]

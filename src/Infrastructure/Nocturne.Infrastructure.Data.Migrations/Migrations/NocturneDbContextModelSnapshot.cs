@@ -8514,6 +8514,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("notifications");
 
+                    b.Property<Guid?>("SensorDetectionStepPending")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sensor_detection_step_pending");
+
                     b.Property<string>("Services")
                         .HasColumnType("jsonb")
                         .HasColumnName("services");
