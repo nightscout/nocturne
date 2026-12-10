@@ -12,16 +12,18 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.API.Services.BackgroundServices;
 
 /// <summary>
-/// Repairs what AAPS doses stored before the legacy write linked them hold: each AAPS bolus that holds the
-/// insulin of an <c>icfg</c> and no patient insulin is linked to the insulin its <c>insulinLabel</c> names
-/// (<see cref="PatientInsulinLinker"/>), and the curve the write invented for an <c>icfg</c> is cleared
-/// from the bolus and from the profile switch that carries it.
+/// Repairs what AAPS records stored before the legacy write linked them hold: each AAPS bolus, and each AAPS
+/// profile switch, that holds the insulin of an <c>icfg</c> and no patient insulin is linked to the insulin
+/// its <c>insulinLabel</c> names (<see cref="PatientInsulinLinker"/>: a bolus by <see cref="InsulinRole.Bolus"/>,
+/// a profile switch by <see cref="InsulinRole.Basal"/>), and the curve the write invented for an <c>icfg</c>
+/// is cleared from each.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Two steps, counted apart. The link step never creates an insulin: a label that names none the person
-/// has leaves the dose unlinked. A stored record keeps no <c>icfg</c>, only the context built from it, so an
-/// AAPS record (<see cref="ProfileActivations.ProfileActivationSource.IsAaps"/>: <c>app</c> or an
+/// Three steps, counted apart: the bolus link, the profile switch link and the curve clear. A link step never
+/// creates an insulin: a label that names none the person has leaves the record unlinked. A stored record
+/// keeps no <c>icfg</c>, only the context built from it, so an AAPS record
+/// (<see cref="ProfileActivations.ProfileActivationSource.IsAaps"/>: <c>app</c> or an
 /// <c>openaps://AndroidAPS</c> uploader) whose context is unlinked and holds a DIA and a peak is the
 /// <c>icfg</c>'s. The curve step clears <see cref="InventedCurve"/> only from such a context, so a curve the
 /// person's insulin or another source supplied stays.
@@ -35,7 +37,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob> logger, int pagesPerRun = AapsIcfgInsulinRepairJob.PagesPerRun)
     : IScheduledJob
 {
-    internal const string JobName = "aaps-icfg-insulin-repair";
+    internal const string JobName = "aaps-icfg-insulin-repair-v2";
 
     internal const int PagesPerRun = 20;
 
@@ -58,13 +60,13 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
         var contexts = run.Services.GetRequiredService<INocturneDbContextFactory>();
 
         var (phase, after) = (run.Cursor?.Page ?? BolusPhase, run.Cursor?.Id ?? Guid.Empty);
-        var total = new Repaired(0, 0, 0, 0);
+        var total = default(Repaired);
         for (var pages = 0; pages < pagesPerRun; pages++)
         {
             await using var db = await contexts.CreateAsync(ct);
             var (last, page) = phase == BolusPhase
                 ? await RepairBolusPageAsync(db, insulins, after, ct)
-                : await RepairActivationPageAsync(db, after, ct);
+                : await RepairActivationPageAsync(db, insulins, after, ct);
             total += page;
 
             if (last is { } id)
@@ -105,44 +107,44 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
             .Take(TenantSweepPaging.PageSize)
             .ToListAsync(ct);
         if (page.Count == 0)
-            return (null, new Repaired(0, 0, 0, 0));
+            return (null, default);
 
-        int cleared = 0, linked = 0, unmatched = 0;
+        var repaired = default(Repaired);
         foreach (var bolus in page)
         {
             var stored = JsonSerializer.Deserialize<TreatmentInsulinContext>(bolus.InsulinContextJson!)!;
-            if (stored is not { Dia: > 0, Peak: > 0 })
-                continue;
-
-            var context = ClearInventedCurve(stored);
-            if (context != stored)
-                cleared++;
-
-            if (PatientInsulinLinker.Link(context, insulins, InsulinRole.Bolus) is { } link)
-            {
-                context = link;
-                linked++;
-            }
-            else if (context.NamesAnInsulin())
-                unmatched++;
-
+            var (context, linked, unmatched, cleared) = RepairContext(stored, insulins, InsulinRole.Bolus);
+            repaired += new Repaired(Linked: linked, Unmatched: unmatched, Cleared: cleared);
             if (context != stored)
                 bolus.InsulinContextJson = JsonSerializer.Serialize(context);
         }
 
         await db.SaveChangesAsync(ct);
-        return (page[^1].Id, new Repaired(linked, unmatched, cleared, 0));
+        return (page[^1].Id, repaired);
+    }
+
+    private static (TreatmentInsulinContext Context, int Linked, int Unmatched, int Cleared) RepairContext(
+        TreatmentInsulinContext stored, IReadOnlyList<PatientInsulin> insulins, InsulinRole role)
+    {
+        if (stored is not { Dia: > 0, Peak: > 0 })
+            return (stored, 0, 0, 0);
+
+        var context = ClearInventedCurve(stored);
+        var cleared = context != stored ? 1 : 0;
+        if (PatientInsulinLinker.Link(context, insulins, role) is { } link)
+            return (link, 1, 0, cleared);
+
+        return (context, 0, context.NamesAnInsulin() ? 1 : 0, cleared);
     }
 
     private static async Task<(Guid? Last, Repaired Repaired)> RepairActivationPageAsync(
-        NocturneDbContext db, Guid after, CancellationToken ct)
+        NocturneDbContext db, IReadOnlyList<PatientInsulin> insulins, Guid after, CancellationToken ct)
     {
         var page = await db.ProfileActivations
             .FromSql($"""
                 SELECT * FROM profile_activations
                 WHERE deleted_at IS NULL
                   AND (lower(app) = 'aaps' OR lower(entered_by) LIKE 'openaps://androidaps%')
-                  AND snapshot -> 'Insulin' ->> 'Curve' = {InventedCurve}
                   AND snapshot -> 'Insulin' ->> 'PatientInsulinId' = {NoInsulin}
                 """)
             .Where(a => a.Id > after)
@@ -150,36 +152,48 @@ internal sealed class AapsIcfgInsulinRepairJob(ILogger<AapsIcfgInsulinRepairJob>
             .Take(TenantSweepPaging.PageSize)
             .ToListAsync(ct);
         if (page.Count == 0)
-            return (null, new Repaired(0, 0, 0, 0));
+            return (null, default);
 
+        var repaired = default(Repaired);
         foreach (var activation in page)
         {
             var snapshot = JsonNode.Parse(activation.SnapshotJson!)!;
-            snapshot["Insulin"]!["Curve"] = null;
-            activation.SnapshotJson = snapshot.ToJsonString();
+            var stored = snapshot["Insulin"].Deserialize<TreatmentInsulinContext>()!;
+            var (context, linked, unmatched, cleared) = RepairContext(stored, insulins, InsulinRole.Basal);
+            repaired += new Repaired(LinkedActivations: linked, UnmatchedActivations: unmatched, ClearedActivations: cleared);
+            if (context != stored)
+            {
+                snapshot["Insulin"] = JsonSerializer.SerializeToNode(context);
+                activation.SnapshotJson = snapshot.ToJsonString();
+            }
         }
 
         await db.SaveChangesAsync(ct);
-        return (page[^1].Id, new Repaired(0, 0, 0, page.Count));
+        return (page[^1].Id, repaired);
     }
 
     private async Task ReportAsync(JobRun run, Guid tenantId, Repaired total, CancellationToken ct)
     {
-        if (total.Linked + total.Cleared + total.ClearedActivations == 0)
+        if (total.Written == 0)
             return;
 
         await run.Services.GetRequiredService<IRecordChangePublisher>().PublishWrittenAsync([typeof(Bolus), typeof(ProfileActivation)]);
         await run.Services.GetRequiredService<ITenantCache>().RemoveFamilyAsync(TenantCacheFamily.Statistics, ct);
         logger.LogInformation(
-            "Linked {Linked} AAPS bolus(es) to a patient insulin and left {Unmatched} unlinked, cleared the invented curve of {Cleared} bolus(es) and {Activations} profile switch(es) for tenant {TenantId}",
-            total.Linked, total.Unmatched, total.Cleared, total.ClearedActivations, tenantId);
+            "Linked {Linked} AAPS bolus(es) and {LinkedActivations} profile switch(es) to a patient insulin and left {Unmatched} bolus(es) and {UnmatchedActivations} profile switch(es) unlinked, cleared the invented curve of {Cleared} bolus(es) and {ClearedActivations} profile switch(es) for tenant {TenantId}",
+            total.Linked, total.LinkedActivations, total.Unmatched, total.UnmatchedActivations, total.Cleared, total.ClearedActivations, tenantId);
     }
 
-    private readonly record struct Repaired(int Linked, int Unmatched, int Cleared, int ClearedActivations)
+    private readonly record struct Repaired(
+        int Linked = 0, int Unmatched = 0, int Cleared = 0, int LinkedActivations = 0, int UnmatchedActivations = 0,
+        int ClearedActivations = 0)
     {
-        public int Written => Linked + Cleared + ClearedActivations;
+        public int Written => Linked + Cleared + LinkedActivations + ClearedActivations;
 
         public static Repaired operator +(Repaired a, Repaired b) =>
-            new(a.Linked + b.Linked, a.Unmatched + b.Unmatched, a.Cleared + b.Cleared, a.ClearedActivations + b.ClearedActivations);
+            new(
+                a.Linked + b.Linked, a.Unmatched + b.Unmatched, a.Cleared + b.Cleared,
+                a.LinkedActivations + b.LinkedActivations, a.UnmatchedActivations + b.UnmatchedActivations,
+                a.ClearedActivations + b.ClearedActivations);
     }
 }
