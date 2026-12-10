@@ -20,10 +20,8 @@
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Utensils from "@lucide/svelte/icons/utensils";
-  import {
-    describeSubmitError,
-    errorMessage,
-  } from "#lib/forms/submit-error.js";
+  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { remoteErrorMessage } from "#lib/api/remote-error.js";
 
   const READ_FALLBACK = "We could not read the match settings. Try again.";
   const SAVE_FALLBACK = "We could not save the match settings. Try again.";
@@ -36,7 +34,7 @@
   const query = getMyFitnessPalSettings();
   const settings = $derived(query.current);
   const readError = $derived(
-    query.error ? (errorMessage(query.error) ?? READ_FALLBACK) : null
+    query.error ? remoteErrorMessage(query.error, READ_FALLBACK) : null
   );
 
   let editedEnabled = $state<boolean | undefined>(undefined);
