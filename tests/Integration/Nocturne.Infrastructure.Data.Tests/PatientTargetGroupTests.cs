@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Tests.Rls;
@@ -83,6 +84,23 @@ public class PatientTargetGroupTests
         await Repository(first).SetTargetGroupAsync(DiabetesPopulation.Pregnancy);
 
         (await Repository(second).GetTargetPopulationAsync()).Should().Be(TargetGroups.Default);
+    }
+
+    [Fact]
+    public async Task A_public_share_cannot_read_the_group_so_the_people_who_ask_it_judge_by_the_default()
+    {
+        var tenant = await SeedTenantAsync(_fx, "target-group-share");
+        await Repository(tenant).SetTargetGroupAsync(DiabetesPopulation.PregnancyType1);
+
+        await using var conn = await _fx.OpenAppConnectionAsync();
+        await conn.PinTenantAsync(tenant);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText =
+            "SELECT set_config('app.is_share', 'true', false), set_config('app.visible_categories', 'glucose.read,treatments.read', false); " +
+            "SELECT count(*) FROM patient_records WHERE tenant_id = @tid";
+        cmd.Parameters.AddWithValue("tid", tenant);
+
+        (await cmd.ExecuteScalarAsync()).Should().Be(0L);
     }
 
     private sealed class TenantFactory(string connectionString, Guid tenant) : INocturneDbContextFactory
