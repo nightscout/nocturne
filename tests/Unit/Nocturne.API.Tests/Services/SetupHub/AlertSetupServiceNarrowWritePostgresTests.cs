@@ -8,10 +8,12 @@ using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -69,8 +71,11 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
         Channels = [new CreateAlertRuleChannelRequest { ChannelType = ChannelType.TelegramDm, Destination = TelegramUserId }],
     };
 
-    /// <summary>A tenant whose starter rules a first save has stored.</summary>
-    private async Task<Setup> CreateAsync()
+    /// <summary>
+    /// A tenant whose starter rules a first save has stored. With <paramref name="actor"/>, the
+    /// service's saves are audited as that actor's.
+    /// </summary>
+    private async Task<Setup> CreateAsync(IAuditContext? actor = null)
     {
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
@@ -85,7 +90,9 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
             .Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
             .Callback(interleaving.Classified)
             .Returns(RuleScopeClass.Undirected);
-        var contexts = new SuppliedContextFactory(() => Context(tenant));
+        var contexts = new SuppliedContextFactory(() => actor is null
+            ? Context(tenant)
+            : TestContexts.Context(database.AppConnectionString, tenant, [new MutationAuditInterceptor()]).ActingAs(actor));
         var service = new AlertSetupService(
             contexts,
             new TenantRepository(contexts),
@@ -171,6 +178,80 @@ public class AlertSetupServiceNarrowWritePostgresTests(AlertSetupServiceNarrowWr
         await using var read = Context(setup.Tenant);
         (await read.AlertRules.AsNoTracking().AnyAsync(r => r.Id == urgent)).Should().BeFalse();
         (await read.AlertRules.AsNoTracking().SingleAsync(r => r.Id == low)).ConditionParams.Should().Contain("65");
+    }
+
+    private async Task StoreColumnAsync(Guid tenant, Guid rule, string column, string value)
+    {
+        await using var db = Context(tenant);
+        await db.Database.ExecuteSqlRawAsync($"UPDATE alert_rules SET {column} = {{0}} WHERE id = {{1}}", value, rule);
+    }
+
+    /// <summary>The stored condition type, severity and review reason, as text.</summary>
+    private async Task<string> StoredColumnsAsync(Guid tenant, Guid rule)
+    {
+        await using var db = Context(tenant);
+        return await db.Database
+            .SqlQuery<string>($"SELECT condition_type || ',' || severity || ',' || coalesce(review_reason, 'none') AS \"Value\" FROM alert_rules WHERE id = {rule}")
+            .SingleAsync();
+    }
+
+    [Theory]
+    [InlineData("severity", "normal", "threshold", "critical", AlertRuleReviewReasons.SeverityUnrecognized)]
+    [InlineData("condition_type", "threshold_low", "composite", "warning", AlertRuleReviewReasons.ConditionTypeUnrecognized)]
+    public async Task A_value_still_unrecognized_at_the_write_is_stored_as_its_stand_in_with_the_reason_that_says_so(
+        string column, string unrecognized, string conditionType, string severity, string reason)
+    {
+        var setup = await CreateAsync();
+        var rule = await RuleOfAsync(setup.Tenant, StarterAlertKind.Low);
+        await StoreColumnAsync(setup.Tenant, rule, column, unrecognized);
+
+        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+
+        (await StoredColumnsAsync(setup.Tenant, rule)).Should().Be($"{conditionType},{severity},{reason}");
+    }
+
+    [Theory]
+    [InlineData("severity", "normal", "threshold,info,none")]
+    [InlineData("condition_type", "threshold_low", "threshold,warning,none")]
+    public async Task An_owner_who_saves_a_member_over_a_stand_in_during_a_setup_save_waits_for_it_and_their_save_stands(
+        string column, string unrecognized, string expected)
+    {
+        var setup = await CreateAsync();
+        var rule = await RuleOfAsync(setup.Tenant, StarterAlertKind.Low);
+        await StoreColumnAsync(setup.Tenant, rule, column, unrecognized);
+        RuleEditorSave? save = null;
+        setup.Interleaving.Arm(async () =>
+        {
+            var starters = await PersonRepository(setup.Tenant).GetStarterRulesAsync(CancellationToken.None);
+            var form = AlertRuleWrite.Of(starters[StarterAlertKind.Low]) with { ReviewReason = null };
+            var edit = column == "severity"
+                ? form with { Severity = AlertRuleSeverity.Info }
+                : form with { ConditionType = AlertConditionType.Threshold };
+            save = RuleEditorSave.Start(new SuppliedContextFactory(() => Context(setup.Tenant)), rule, edit);
+        });
+
+        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+        await save!.Saved;
+
+        save.Waited.Should().BeTrue("setup holds the relation lock from its read to its commit");
+        (await StoredColumnsAsync(setup.Tenant, rule)).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task A_stand_in_and_its_reason_are_recorded_in_the_mutation_audit_log()
+    {
+        var setup = await CreateAsync(new TestAuditActor { Endpoint = "PUT /api/v4/setup/alerts" });
+        var rule = await RuleOfAsync(setup.Tenant, StarterAlertKind.Low);
+        await StoreColumnAsync(setup.Tenant, rule, "severity", "normal");
+
+        await setup.Service.SaveAsync(Caller, null, Request(65), CancellationToken.None);
+
+        await using var read = Context(setup.Tenant);
+        var changes = await read.MutationAuditLog.AsNoTracking()
+            .Where(a => a.EntityId == rule && a.Action == "update")
+            .Select(a => a.ChangesJson)
+            .ToListAsync();
+        changes.Should().ContainSingle(c => c!.Contains("\"Severity\"") && c.Contains("\"ReviewReason\"") && c.Contains("severity_unrecognized"));
     }
 
     private async Task<(bool AllowThroughDnd, string? AutoResolveParams)> StoredAsync(Guid tenant, Guid rule)
