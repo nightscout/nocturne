@@ -61,7 +61,15 @@ function manualTimers() {
 
 function recordingOutbox() {
   const sent = [];
-  return { sent, send: (message) => sent.push(message) };
+  return {
+    sent,
+    replaced: [],
+    send: (message) => sent.push(message),
+    replace(message) {
+      this.replaced.push(sent.length);
+      sent.push(message);
+    }
+  };
 }
 
 async function settle() {

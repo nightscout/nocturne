@@ -21,6 +21,21 @@ test('one message is in flight; what waits is merged, newest keys winning', () =
   assert.deepEqual(p.calls[1].message, { 2: 'c', 3: 'd' });
 });
 
+test('replace drops what waits and the retry of a failed send', () => {
+  const p = phone();
+  let retry = null;
+  const outbox = new Outbox(p.send, (callback) => { retry = callback; });
+  outbox.send({ 1: 'old reading' });
+  outbox.send({ 2: 'old notice' });
+  outbox.replace({ 9: 'forget' });
+  p.calls[0].onFailure();
+  assert.equal(retry, null, 'the failed old reading is not retried');
+  assert.deepEqual(p.calls[1].message, { 9: 'forget' });
+  outbox.send({ 1: 'new reading' });
+  p.calls[1].onSuccess();
+  assert.deepEqual(p.calls[2].message, { 1: 'new reading' });
+});
+
 test('a failed send retries with backoff, under newer values', () => {
   const p = phone();
   const delays = [];

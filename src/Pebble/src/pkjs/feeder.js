@@ -158,9 +158,14 @@ Feeder.prototype.settingsSaved = function (previousServer) {
     signOuts.push(this._client.signOut(previousServer));
   }
   if (forget) {
+    // End the old feed first: a read of the old server finishing now, or its reading still
+    // waiting to go, would otherwise reach the watch after the Forget.
+    this._generation++;
+    this._cancel(this._timer);
+    this._timer = null;
     var message = {};
     message[Key.Forget] = wire.Source.Nocturne;
-    this._send(message);
+    this._outbox.replace(message);
   }
   if (values.signOut) {
     settings.clearSignOut(this._store);

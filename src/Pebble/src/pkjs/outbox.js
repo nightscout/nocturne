@@ -21,10 +21,20 @@ function Outbox(send, schedule) {
   this._inFlight = false;
   this._waiting = false;
   this._attempt = 0;
+  // Bumped by `replace`: a failed message sent before it is not retried.
+  this._epoch = 0;
 }
 
 Outbox.prototype.send = function (message) {
   this._pending = merge(this._pending, message);
+  this._flush();
+};
+
+// Drops what waits, and a failed message's retry, for `message`: what waited belongs to a feed that
+// has ended. Messages sent after it merge behind it as usual.
+Outbox.prototype.replace = function (message) {
+  this._epoch++;
+  this._pending = merge(null, message);
   this._flush();
 };
 
@@ -34,6 +44,7 @@ Outbox.prototype._flush = function () {
   }
   var self = this;
   var message = this._pending;
+  var epoch = this._epoch;
   this._pending = null;
   this._inFlight = true;
 
@@ -43,6 +54,11 @@ Outbox.prototype._flush = function () {
     self._flush();
   }, function () {
     self._inFlight = false;
+    if (epoch !== self._epoch) {
+      self._attempt = 0;
+      self._flush();
+      return;
+    }
     self._attempt++;
     if (self._attempt > RETRIES) {
       self._attempt = 0;

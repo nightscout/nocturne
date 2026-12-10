@@ -383,9 +383,13 @@ impl GlucoseState {
         }
     }
 
+    /// Stale once older than its window, or when dated beyond [`FUTURE_TOLERANCE_SECONDS`]: a
+    /// reading held from before that check is not shown as current.
     #[must_use]
     pub fn is_stale(&self, now: i64) -> bool {
-        self.has_reading() && self.age_seconds(now) > i64::from(self.reading.stale_after)
+        self.has_reading()
+            && (self.age_seconds(now) > i64::from(self.reading.stale_after)
+                || i64::from(self.reading.time) > now.saturating_add(FUTURE_TOLERANCE_SECONDS))
     }
 
     #[must_use]
@@ -602,6 +606,14 @@ mod tests {
 
         assert!(!applied.persist);
         assert_eq!(state.reading.time, 1_000);
+    }
+
+    #[test]
+    fn a_reading_held_from_the_future_reads_as_stale() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&reading_message(10_000)), 10_000);
+        assert!(!state.is_stale(10_000 - FUTURE_TOLERANCE_SECONDS));
+        assert!(state.is_stale(10_000 - FUTURE_TOLERANCE_SECONDS - 1));
     }
 
     #[test]

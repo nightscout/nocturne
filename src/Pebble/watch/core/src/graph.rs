@@ -38,6 +38,8 @@ impl<'a> Plot<'a> {
         }
         let highest = graph
             .values
+            .get(shift..)
+            .unwrap_or_default()
             .iter()
             .map(|&v| i32::from(v) * 2)
             .max()
@@ -178,6 +180,21 @@ mod tests {
             None,
             "the oldest slot has aged off"
         );
+    }
+
+    #[test]
+    fn a_high_that_has_aged_off_no_longer_sets_the_scale() {
+        let mut graph = graph_with(&[(0, 200), (35, 60)]);
+        graph.end_time = 10_000;
+        let rect = Rect::new(0, 0, 10, 101);
+        let fresh = Plot::new(&graph, rect, 10_000);
+        let aged = Plot::new(&graph, rect, 10_000 + SLOT_SECONDS);
+        assert_eq!(
+            fresh.map(|p| p.y(400)),
+            Some(0),
+            "400 mg/dL is the top while it is drawn"
+        );
+        assert_eq!(aged.map(|p| p.y(MIN_TOP_MGDL)), Some(0));
     }
 
     #[test]

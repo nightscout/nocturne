@@ -137,6 +137,27 @@ test('every reading repeats the clear of the sign-in code', async () => {
   assert.equal(outbox.sent[outbox.sent.length - 1][Key.AuthCode], '');
 });
 
+test('a read of the old server that finishes after a server change is not sent', async () => {
+  const { feeder, outbox, store } = setup({ settings: configured, store: signedIn });
+  let answerRead;
+  let answerSignOut;
+  feeder._client.summary = () => new Promise((resolve) => { answerRead = resolve; });
+  feeder._client.signOut = () => new Promise((resolve) => { answerSignOut = resolve; });
+  feeder.start();
+  await settle();
+
+  store.set('clay-settings', Object.assign({}, configured, { [SettingKey.ServerUrl]: 'other.nocturne.run' }));
+  const saved = feeder.settingsSaved(SERVER);
+  answerRead(routes['GET /api/v4/summary'].json); // the old server answers while the sign-out is slow
+  await settle();
+  answerSignOut();
+  await saved;
+
+  const forgetAt = outbox.sent.findIndex((m) => m[Key.Forget] === Source.Nocturne);
+  assert.ok(forgetAt >= 0);
+  assert.equal(outbox.sent.slice(forgetAt).filter((m) => m[Key.ValueText] === '6.5').length, 0);
+});
+
 test('a new server or a sign-out makes the watch forget the server reading', async () => {
   const forgets = (outbox) => outbox.sent.filter((m) => m[Key.Forget] === Source.Nocturne).length;
 
