@@ -393,6 +393,48 @@ public class MealMatchingServiceTests
             .Which.CarbIntakeId.Should().Be(carbIntakeId);
     }
 
+    [Theory]
+    [InlineData(0, 60, 100, 10, false)]
+    [InlineData(0, 60, 100, 0, false)]
+    [InlineData(0, 5, 100, 10, true)]
+    [InlineData(0, 0, 0, 0, true)]
+    [InlineData(50, 60, 20, 0, true)]
+    [InlineData(50, 60, 19, 0, false)]
+    [InlineData(50, 100, 100, 0, true)]
+    [InlineData(50, 101, 100, 0, false)]
+    public async Task GetSuggestionsAsync_MatchesOnTheGramsOrThePercentOfTheTreatmentsCarbs(
+        double treatmentCarbs, decimal mealCarbs, int tolerancePercent, int toleranceGrams, bool matches)
+    {
+        _carbIntakeRepository
+            .Setup(s => s.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new CarbIntake
+            {
+                Id = Guid.CreateVersion7(),
+                Carbs = treatmentCarbs,
+                Timestamp = ConsumedAt.UtcDateTime,
+            }]);
+        var meal = Entry(Guid.NewGuid());
+        meal.Carbs = mealCarbs;
+        _foodEntryRepository
+            .Setup(r => r.GetPendingInTimeRangeAsync(
+                It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([meal]);
+
+        var suggestions = await NewService().GetSuggestionsAsync(
+            new MyFitnessPalMatchingSettings
+            {
+                MatchCarbTolerancePercent = tolerancePercent,
+                MatchCarbToleranceGrams = toleranceGrams,
+            },
+            ConsumedAt.AddHours(-1),
+            ConsumedAt.AddHours(1));
+
+        suggestions.Count.Should().Be(matches ? 1 : 0);
+    }
+
     /// <summary>
     /// A window holding more candidates than the fetch limit is truncated by the database, so
     /// the fetch has to be newest-first — the pending entries being matched are the recent

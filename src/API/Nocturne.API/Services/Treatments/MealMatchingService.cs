@@ -256,10 +256,10 @@ public class MealMatchingService : IMealMatchingService
         }
 
         var carbDiff = Math.Abs((double)entry.Carbs - carbIntake.Carbs);
-        var carbPercent = carbIntake.Carbs > 0 ? (carbDiff / carbIntake.Carbs) * 100 : 100;
 
+        // A percentage of zero grams is undefined, so a 0 g treatment can match on grams alone.
         return carbDiff <= settings.MatchCarbToleranceGrams ||
-               carbPercent <= settings.MatchCarbTolerancePercent;
+               (carbIntake.Carbs > 0 && carbDiff / carbIntake.Carbs * 100 <= settings.MatchCarbTolerancePercent);
     }
 
     private static double CalculateMatchScore(
