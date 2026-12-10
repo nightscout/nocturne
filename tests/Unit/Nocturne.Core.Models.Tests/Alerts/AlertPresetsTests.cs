@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Alerts;
 using Xunit;
 
@@ -63,5 +64,17 @@ public class AlertPresetsTests
     {
         AlertPresets.All.Where(p => p.ConditionType == type)
             .Should().NotBeEmpty().And.OnlyContain(p => !p.AutoResolve);
+    }
+
+    [Theory]
+    [InlineData("urgent_low")]
+    [InlineData("urgent_low_soon")]
+    public void AnUrgentLowPresetReadsTheConsensusVeryLowEdge(string id)
+    {
+        var preset = AlertPresets.All.Single(p => p.Id == id);
+
+        using var json = JsonDocument.Parse(preset.ConditionParams!);
+
+        json.RootElement.GetProperty("value").GetDouble().Should().Be(GlucoseConstants.VeryLowMgdl);
     }
 }

@@ -10,7 +10,7 @@ import {
 export const ALERT_PRESETS: AlertPresetResponse[] = [
 	preset("urgent_low", AlertPresetGroup.Common, AlertRuleSeverity.Critical, true, true, AlertConditionType.Threshold, {
 		operator: "<",
-		value: 55,
+		value: 54,
 	}),
 	preset("low", AlertPresetGroup.Common, AlertRuleSeverity.Warning, true, true, AlertConditionType.Threshold, {
 		operator: "<",
@@ -33,7 +33,7 @@ export const ALERT_PRESETS: AlertPresetResponse[] = [
 	}),
 	preset("urgent_low_soon", AlertPresetGroup.More, AlertRuleSeverity.Critical, false, false, AlertConditionType.Predicted, {
 		operator: "<=",
-		value: 55,
+		value: 54,
 		within_minutes: 20,
 	}),
 	preset("reservoir_low", AlertPresetGroup.More, AlertRuleSeverity.Warning, false, true, AlertConditionType.Reservoir, {
