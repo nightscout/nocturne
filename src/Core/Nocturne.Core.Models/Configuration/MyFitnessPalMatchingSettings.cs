@@ -8,6 +8,18 @@ namespace Nocturne.Core.Models.Configuration;
 /// </summary>
 public class MyFitnessPalMatchingSettings
 {
+    /// <summary>The shortest match window the matcher can score: it divides by the window.</summary>
+    public const int MinMatchTimeWindowMinutes = 1;
+
+    /// <summary>One day, so the window cannot overflow the date arithmetic of the matcher.</summary>
+    public const int MaxMatchTimeWindowMinutes = 1440;
+
+    /// <summary>A tolerance is a difference, so it cannot be negative.</summary>
+    public const int MinCarbTolerance = 0;
+
+    /// <summary>The largest percent tolerance a setting may hold.</summary>
+    public const int MaxCarbTolerancePercent = 100;
+
     /// <summary>Time window (in minutes) within which a MyFitnessPal entry can match an existing treatment.</summary>
     [JsonPropertyName("matchTimeWindowMinutes")]
     public int MatchTimeWindowMinutes { get; set; } = 30;

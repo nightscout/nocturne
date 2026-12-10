@@ -67,6 +67,7 @@ public class MyFitnessPalSettingsController : ControllerBase
     [HttpPut]
     [Authorize]
     [ProducesResponseType(typeof(MyFitnessPalMatchingSettings), 200)]
+    [ProducesResponseType(400)]
     public async Task<ActionResult<MyFitnessPalMatchingSettings>> SaveSettings(
         [FromBody] MyFitnessPalMatchingSettings settings
     )

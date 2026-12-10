@@ -28,6 +28,44 @@ public class CareLinkDeviceStatusMapperTests
         CurrentServerTime = new DateTimeOffset(2024, 1, 15, 13, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(),
     };
 
+    [Fact]
+    public void Map_GivesTheSamePayloadTheSameId()
+    {
+        var first = CareLinkDeviceStatusMapper.Map(CreatePumpData(), 0)!;
+        var second = CareLinkDeviceStatusMapper.Map(CreatePumpData(), 0)!;
+
+        first.Id.Should().NotBeNullOrEmpty().And.Be(second.Id);
+    }
+
+    [Fact]
+    public void Map_GivesAnotherPumpAtTheSameTimeAnotherId()
+    {
+        var one = CreatePumpData();
+        one.MedicalDeviceSerialNumber = "NG1";
+        var other = CreatePumpData();
+        other.MedicalDeviceSerialNumber = "NG2";
+
+        CareLinkDeviceStatusMapper.Map(one, 0)!.Id
+            .Should().NotBe(CareLinkDeviceStatusMapper.Map(other, 0)!.Id);
+    }
+
+    [Fact]
+    public void Map_GivesAnotherStatusTimeAnotherId()
+    {
+        var later = CreatePumpData();
+        later.MedicalDeviceTime = "2024-01-15T14:35:00";
+
+        CareLinkDeviceStatusMapper.Map(CreatePumpData(), 0)!.Id
+            .Should().NotBe(CareLinkDeviceStatusMapper.Map(later, 0)!.Id);
+    }
+
+    [Fact]
+    public void Map_GivesAGuardianWithNoSerialAStableId()
+    {
+        CareLinkDeviceStatusMapper.Map(CreateGuardianData(), 0)!.Id
+            .Should().Be(CareLinkDeviceStatusMapper.Map(CreateGuardianData(), 0)!.Id);
+    }
+
     [Theory]
     [InlineData("AUTO_BASAL", "Automatic")]
     [InlineData("SAFE_BASAL", "Automatic")]
