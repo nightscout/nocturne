@@ -21,16 +21,24 @@ public class MyFitnessPalMatchingSettings
     /// <summary>The largest percent tolerance a setting may hold.</summary>
     public const int MaxCarbTolerancePercent = 100;
 
+    /// <summary>
+    /// The largest gram tolerance a setting may hold. A larger one lets any meal match any treatment, since no
+    /// single entry carries that many grams of carbohydrate.
+    /// </summary>
+    public const int MaxCarbToleranceGrams = 1000;
+
     /// <summary>Time window (in minutes) within which a MyFitnessPal entry can match an existing treatment.</summary>
     [Range(MinMatchTimeWindowMinutes, MaxMatchTimeWindowMinutes)]
     [JsonPropertyName("matchTimeWindowMinutes")]
     public int MatchTimeWindowMinutes { get; set; } = 30;
 
     /// <summary>Maximum percentage difference in carbs allowed for a match (relative tolerance).</summary>
+    [Range(MinCarbTolerance, MaxCarbTolerancePercent)]
     [JsonPropertyName("matchCarbTolerancePercent")]
     public int MatchCarbTolerancePercent { get; set; } = 20;
 
     /// <summary>Maximum absolute difference in carb grams allowed for a match.</summary>
+    [Range(MinCarbTolerance, MaxCarbToleranceGrams)]
     [JsonPropertyName("matchCarbToleranceGrams")]
     public int MatchCarbToleranceGrams { get; set; } = 10;
 

@@ -70,6 +70,35 @@ describe("MyFitnessPal match settings on the connector page", () => {
     await expect
       .element(browser.getByLabelText("Match window in minutes"))
       .toHaveValue(45);
+    await expect
+      .element(browser.getByLabelText("Carb tolerance in percent"))
+      .toHaveValue(15);
+    await expect
+      .element(browser.getByLabelText("Carb tolerance in grams"))
+      .toHaveValue(7);
+  });
+
+  it("saves a changed percent tolerance and leaves the rest as read", async () => {
+    openPage("myfitnesspal");
+
+    await browser.getByLabelText("Carb tolerance in percent").fill("25");
+    await browser.getByTestId("myfitnesspal-matching-save").click();
+
+    await vi.waitFor(() => expect(server.saved).toHaveLength(1));
+    expect(server.saved[0]).toEqual({
+      ...stored,
+      matchCarbTolerancePercent: 25,
+    });
+  });
+
+  it("saves a changed grams tolerance and leaves the rest as read", async () => {
+    openPage("myfitnesspal");
+
+    await browser.getByLabelText("Carb tolerance in grams").fill("12");
+    await browser.getByTestId("myfitnesspal-matching-save").click();
+
+    await vi.waitFor(() => expect(server.saved).toHaveLength(1));
+    expect(server.saved[0]).toEqual({ ...stored, matchCarbToleranceGrams: 12 });
   });
 
   it("saves a change with the other fields as they were read", async () => {
@@ -96,6 +125,38 @@ describe("MyFitnessPal match settings on the connector page", () => {
     await expect
       .element(browser.getByTestId("myfitnesspal-matching-save"))
       .toBeDisabled();
+  });
+
+  it.each([
+    ["Carb tolerance in percent", "101"],
+    ["Carb tolerance in percent", "-1"],
+    ["Carb tolerance in percent", "1.5"],
+    ["Carb tolerance in grams", "1001"],
+    ["Carb tolerance in grams", "-1"],
+    ["Carb tolerance in grams", ""],
+  ])("refuses %s of %j before saving", async (label, text) => {
+    openPage("myfitnesspal");
+
+    await browser.getByLabelText(label).fill(text);
+
+    await expect
+      .element(browser.getByTestId("myfitnesspal-matching-save"))
+      .toBeDisabled();
+  });
+
+  it.each([
+    ["Carb tolerance in percent", "0"],
+    ["Carb tolerance in percent", "100"],
+    ["Carb tolerance in grams", "0"],
+    ["Carb tolerance in grams", "1000"],
+  ])("accepts %s of %j at the bounds", async (label, text) => {
+    openPage("myfitnesspal");
+
+    await browser.getByLabelText(label).fill(text);
+
+    await expect
+      .element(browser.getByTestId("myfitnesspal-matching-save"))
+      .toBeEnabled();
   });
 
   it("shows the server's message and offers no save when the read fails", async () => {
@@ -126,6 +187,12 @@ describe("MyFitnessPal match settings on the connector page", () => {
       .toBeVisible();
     await expect
       .element(browser.getByTestId("myfitnesspal-matching"))
+      .not.toBeInTheDocument();
+    await expect
+      .element(browser.getByLabelText("Carb tolerance in percent"))
+      .not.toBeInTheDocument();
+    await expect
+      .element(browser.getByLabelText("Carb tolerance in grams"))
       .not.toBeInTheDocument();
     expect(server.reads).toBe(0);
   });
