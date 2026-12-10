@@ -369,7 +369,7 @@ jobs:
             --ignore-file-override sdk/swift/.openapi-generator-ignore \
             --additional-properties=podVersion=${{ needs.generate-spec.outputs.sdk_version }}
 
-      - name: Fix Swift type inference in generated code
+      - name: Patch generated Swift code
         run: |
           python3 sdk/swift/fix-generated.py sdk/swift/out/Sources
 
