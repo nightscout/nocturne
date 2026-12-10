@@ -14,12 +14,7 @@
   import { channelLabel } from "./channelText.svelte";
   import { isNotSending } from "./channelState.svelte";
   import { findChannelMeta } from "./channelMeta";
-  import {
-    highestLevel,
-    limitRange,
-    wholeWithin,
-    type ChannelDef,
-  } from "./types";
+  import { highestLevel, wholeWithin, type ChannelDef } from "./types";
 
   interface Props {
     /** How often the open alert is sent again, and its escalation steps; null sends it once. */
@@ -47,7 +42,9 @@
   const minLevel = $derived(options?.minRenotifyLevel);
   const maxSteps = $derived(options?.maxRenotifySteps);
   const maxLevel = $derived(options?.maxRenotifyLevel);
-  const intervalRange = $derived(limitRange(minInterval, maxInterval));
+  const intervalBounded = $derived(
+    minInterval !== undefined && maxInterval !== undefined
+  );
   const steps = $derived(renotify?.steps ?? []);
   const highest = $derived(highestLevel(renotify));
   const levels = $derived(Array.from({ length: highest + 1 }, (_, l) => l));
@@ -73,9 +70,9 @@
   );
   const intervalError = $derived(
     renotify && !wholeWithin(renotify.intervalMinutes, minInterval, maxInterval)
-      ? intervalRange === undefined
-        ? "Use a whole number."
-        : `Use a whole number ${intervalRange}.`
+      ? intervalBounded
+        ? `Use a whole number from ${minInterval} to ${maxInterval}.`
+        : "Use a whole number."
       : intervalRefusal
   );
   const effectiveLevels = $derived(
@@ -213,9 +210,9 @@
           id="alert-repeat-interval-help"
           class="text-xs text-muted-foreground"
         >
-          {intervalRange === undefined
-            ? "A whole number of minutes."
-            : `A whole number ${intervalRange}.`}
+          {intervalBounded
+            ? `A whole number from ${minInterval} to ${maxInterval}.`
+            : "A whole number of minutes."}
           A snooze stops the alert from repeating until the snooze ends.
         </p>
       {/if}

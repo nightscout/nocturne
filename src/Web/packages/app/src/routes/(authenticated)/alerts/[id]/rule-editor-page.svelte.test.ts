@@ -23,8 +23,16 @@ let rule = {
   conditionParams: { operator: "<", value: 70 },
   channels: [],
 } as unknown as AlertRuleResponse;
-let otherRule = { ...rule, id: OTHER_RULE_ID, name: "Other rule" } as unknown as AlertRuleResponse;
-const lastCover = { ...rule, coversLow: true, isLastLowCover: true } as unknown as AlertRuleResponse;
+let otherRule = {
+  ...rule,
+  id: OTHER_RULE_ID,
+  name: "Other rule",
+} as unknown as AlertRuleResponse;
+const lastCover = {
+  ...rule,
+  coversLow: true,
+  isLastLowCover: true,
+} as unknown as AlertRuleResponse;
 const rules = [rule];
 let settingOptions = ALERT_SETTING_OPTIONS;
 const history = { items: [], totalCount: 0 };
@@ -42,7 +50,8 @@ const refusal = vi.hoisted(() => ({
 
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getRules: () => remoteQuery(() => rules),
-  getRule: (id: string) => remoteQuery(() => (id === OTHER_RULE_ID ? otherRule : rule)),
+  getRule: (id: string) =>
+    remoteQuery(() => (id === OTHER_RULE_ID ? otherRule : rule)),
   getSettingOptions: () => remoteQuery(() => settingOptions),
   updateRule: remoteCommand(() => refusal.update()),
   deleteRule: remoteCommand(() => refusal.remove()),
@@ -82,7 +91,10 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getDefinitions: () => remoteQuery(() => []),
 }));
 
-vi.mock("$app/state", () => import("#lib/test-stubs/alert-editor-route.svelte.js"));
+vi.mock(
+  "$app/state",
+  () => import("#lib/test-stubs/alert-editor-route.svelte.js")
+);
 
 import RuleEditorPage from "./+page.svelte";
 
@@ -265,14 +277,22 @@ describe("alert rule editor", () => {
       settingOptions = TIGHT_ALERT_SETTING_OPTIONS;
       const renotify = { intervalMinutes: 10, steps: [] };
       rule = { ...original, renotify } as unknown as AlertRuleResponse;
-      otherRule = { ...originalOther, renotify } as unknown as AlertRuleResponse;
+      otherRule = {
+        ...originalOther,
+        renotify,
+      } as unknown as AlertRuleResponse;
       refusal.update = () =>
         Promise.reject({
           status: 400,
           body: {
             message: "The rule cannot be saved.",
             issues: [
-              { scope: "renotify", path: "renotify", reason: "out_of_range", field: "interval_minutes" },
+              {
+                scope: "renotify",
+                path: "renotify",
+                reason: "out_of_range",
+                field: "interval_minutes",
+              },
             ],
           },
         });
@@ -288,7 +308,9 @@ describe("alert rule editor", () => {
 
       openRule(OTHER_RULE_ID);
 
-      await expect.element(page.getByLabelText("Name")).toHaveValue("Other rule");
+      await expect
+        .element(page.getByLabelText("Name"))
+        .toHaveValue("Other rule");
       await expect.element(interval).toHaveAttribute("aria-invalid", "false");
     });
   });

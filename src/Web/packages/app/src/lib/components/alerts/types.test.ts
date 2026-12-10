@@ -402,7 +402,11 @@ describe("renotify", () => {
   });
 
   it("needs a channel for the first alert only when the rule has channels", () => {
-    const inApp = { _uid: "a", channelType: ChannelType.InApp, destination: "" };
+    const inApp = {
+      _uid: "a",
+      channelType: ChannelType.InApp,
+      destination: "",
+    };
     const state = parseRule(stored);
     state.renotify = { intervalMinutes: 10, steps: [{ after: 2, level: 1 }] };
     const issueFor = (channels: ChannelDef[]) => {
@@ -412,7 +416,12 @@ describe("renotify", () => {
 
     expect(issueFor([])).toBeNull();
     expect(issueFor([{ ...inApp, fromLevel: 1 }])).not.toBeNull();
-    expect(issueFor([{ ...inApp, fromLevel: 1 }, { ...inApp, fromLevel: 0 }])).toBeNull();
+    expect(
+      issueFor([
+        { ...inApp, fromLevel: 1 },
+        { ...inApp, fromLevel: 0 },
+      ])
+    ).toBeNull();
     expect(issueFor([{ ...inApp, fromLevel: 2 }])).toBeNull();
   });
 

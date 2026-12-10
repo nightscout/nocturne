@@ -14,7 +14,15 @@ import {
 	AlertLimitFact,
 	AlertWindowExtreme,
 } from "@nocturne/api-client";
-import { plural } from "#lib/utils/plural.js";
+import {
+  renotifyAfterOrderSentence,
+  renotifyAfterSentence,
+  renotifyIntervalSentence,
+  renotifyLevelOrderSentence,
+  renotifyLevelSentence,
+  renotifyNoFirstChannelSentence,
+  renotifyStepsSentence,
+} from "./renotifyText.svelte";
 import type {
 	AlertRenotify,
 	AlertRuleResponse,
@@ -1047,19 +1055,6 @@ export function highestLevel(renotify: AlertRenotify | null): number {
 	return Math.max(0, ...(renotify?.steps ?? []).map((s) => s.level ?? 0));
 }
 
-/**
- * The words for a range the engine bounds, or `undefined` until the limits have
- * loaded.
- */
-export function limitRange(
-  min: number | undefined,
-  max: number | undefined
-): string | undefined {
-  return min !== undefined && max !== undefined
-    ? `from ${min} to ${max}`
-    : undefined;
-}
-
 /** Whether `n` is a whole number within the bounds that are known. */
 export function wholeWithin(
   n: number | undefined,
@@ -1072,63 +1067,6 @@ export function wholeWithin(
     (min === undefined || n >= min) &&
     (max === undefined || n <= max)
   );
-}
-
-/**
- * The sentence for a refused repeat interval. With the limits it names them;
- * without, it says only what is true of the reason.
- */
-export function renotifyIntervalSentence(
-  options: AlertRuleSettingOptionsResponse | undefined,
-  reason: "out_of_range" | "not_whole"
-): string {
-  const range = limitRange(
-    options?.minRenotifyIntervalMinutes,
-    options?.maxRenotifyIntervalMinutes
-  );
-  if (range !== undefined)
-    return `The minutes between alerts must be a whole number ${range}.`;
-  return reason === "out_of_range"
-    ? "The minutes between alerts are out of range."
-    : "The minutes between alerts must be a whole number.";
-}
-
-/** The sentence for a repeat step whose number of repeats is refused. */
-export function renotifyAfterSentence(
-  options: AlertRuleSettingOptionsResponse | undefined,
-  reason: "out_of_range" | "not_whole"
-): string {
-  const min = options?.minRenotifyStepAfter;
-  if (min !== undefined)
-    return `Each repeat step needs a whole number of repeats, ${min} or more.`;
-  return reason === "out_of_range"
-    ? "A repeat step has a number of repeats that is out of range."
-    : "Each repeat step needs a whole number of repeats.";
-}
-
-/** The sentence for a repeat step whose level is refused. */
-export function renotifyLevelSentence(
-  options: AlertRuleSettingOptionsResponse | undefined,
-  reason: "out_of_range" | "not_whole"
-): string {
-  const range = limitRange(
-    options?.minRenotifyLevel,
-    options?.maxRenotifyLevel
-  );
-  if (range !== undefined) return `Each repeat step needs a level ${range}.`;
-  return reason === "out_of_range"
-    ? "A repeat step has a level that is out of range."
-    : "Each repeat step needs a whole number for its level.";
-}
-
-/** The sentence for a repeat with more steps than the engine allows. */
-export function renotifyStepsSentence(
-  options: AlertRuleSettingOptionsResponse | undefined
-): string {
-  const max = options?.maxRenotifySteps;
-  return max === undefined
-    ? "An alert has too many repeat steps."
-    : `An alert can have ${plural(max, ["# repeat step", "# repeat steps"])} at most.`;
 }
 
 /**
@@ -1166,7 +1104,7 @@ export function renotifyIssue(
     if (!wholeWithin(step.after, afterFloor, undefined))
       return i === 0
         ? renotifyAfterSentence(options, "out_of_range")
-        : "Each repeat step must start after more repeats than the step before it.";
+        : renotifyAfterOrderSentence();
     if (!Number.isInteger(step.level))
       return renotifyLevelSentence(options, "not_whole");
     const maxLevel = options?.maxRenotifyLevel;
@@ -1175,7 +1113,7 @@ export function renotifyIssue(
     if (!wholeWithin(step.level, levelFloor, undefined))
       return i === 0
         ? renotifyLevelSentence(options, "out_of_range")
-        : "Each repeat step must use a higher level than the step before it.";
+        : renotifyLevelOrderSentence();
     afterFloor = step.after! + 1;
     levelFloor = step.level! + 1;
   }
@@ -1186,7 +1124,7 @@ export function renotifyIssue(
       (c) => (c.fromLevel ?? 0) === 0 || (c.fromLevel ?? 0) > highest
     )
   )
-    return "The first alert goes to no channel. Set one channel to level 0.";
+    return renotifyNoFirstChannelSentence();
   return null;
 }
 

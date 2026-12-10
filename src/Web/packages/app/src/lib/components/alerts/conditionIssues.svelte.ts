@@ -8,7 +8,7 @@ import {
   renotifyIntervalSentence,
   renotifyLevelSentence,
   renotifyStepsSentence,
-} from "./types";
+} from "./renotifyText.svelte";
 
 /**
  * The limits the engine holds a repeat to; absent until the setting options

@@ -2,12 +2,18 @@ import { SvelteURL } from "svelte/reactivity";
 
 export { navigating } from "./navigating.svelte.js";
 
-const route = $state<{ params: Record<string, string>; data: Record<string, unknown> }>({
+const route = $state<{
+  params: Record<string, string>;
+  data: Record<string, unknown>;
+}>({
   params: {},
   data: {},
 });
 
-/** A `$app/state` page whose `params` and `data` are reactive, so a test can switch the open rule. */
+/**
+ * A `$app/state` page whose `params` and `data` are reactive, so a test can
+ * switch the open rule.
+ */
 export const page = {
   url: new SvelteURL("http://localhost"),
   route: { id: "" },
