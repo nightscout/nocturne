@@ -114,7 +114,7 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
                 Carbs = [.. carbs.Select(c => new CarbEvent(c.Mills, c.Carbs))],
                 IobCob = IobCobSeries.Build(
                     iob, cob, boluses, carbs, temps, PumpSuspensions.None, timeline, scheduled,
-                    DeviceReadings.Of(run.Snapshots.Select(s => new ApsIobCobPoint(s.Timestamp, s.Iob, s.Cob, null)), null),
+                    DeviceReadings.Of(run.Snapshots.Select(s => new ApsIobCobPoint(s.Timestamp, s.Iob, s.Cob, null, default)), null),
                     from, to - 1, to - 1, 5 * Minute),
                 CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
                     evidence, boluses.Select(b => b.Mills).Concat(carbs.Select(c => c.Mills))),

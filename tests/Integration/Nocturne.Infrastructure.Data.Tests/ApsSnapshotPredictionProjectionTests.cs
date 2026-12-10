@@ -133,6 +133,110 @@ public class ApsSnapshotPredictionProjectionTests(RlsCompletenessFixture fx)
         points.Select(p => p.ClosedLoop).Should().Equal(false, true, null);
     }
 
+    private sealed record CobRow(
+        DateTime At,
+        string System,
+        double? Cob = null,
+        string? Suggested = null,
+        string? Enacted = null,
+        string? Loop = null,
+        string? LegacyId = null,
+        bool Deleted = false);
+
+    [Fact]
+    public async Task Iob_cob_points_carry_the_facts_the_device_cob_rule_reads_without_the_blobs()
+    {
+        var curve = string.Join(",", Enumerable.Range(0, 200));
+        var bulkyPredictions = "{\"COB\":30,\"timestamp\":\"2024-06-10T00:01:00Z\",\"predBGs\":{\"COB\":[" + curve + "]}}";
+        var tenant = await SeedCobRowsAsync(
+            new CobRow(Start.AddMinutes(1), "AndroidAps", Cob: 5, Suggested: bulkyPredictions,
+                Enacted: """{"COB":31,"timestamp":"2024-06-10T00:02:00Z"}""", LegacyId: "abc"),
+            new CobRow(Start.AddMinutes(2), "Loop", Cob: 12, Loop: """{"cob":{"cob":12,"timestamp":"2024-06-10T00:01:30Z"}}"""),
+            new CobRow(Start.AddMinutes(3), "OpenAps", Cob: 9, Suggested: """{"COB":"text","timestamp":"2024-06-10T00:03:00Z"}"""),
+            new CobRow(Start.AddMinutes(4), "Trio", Cob: 7),
+            new CobRow(Start.AddMinutes(5), "Trio", Cob: 8, Deleted: true));
+        var recorder = new StatementRecorder();
+
+        var points = await ReadAsync(tenant, (repository, from, to) => repository.GetIobCobPointsAsync(from, to), recorder);
+
+        points.Select(p => p.CobFacts).Should().Equal(
+            new ApsCobFacts(AidAlgorithm.AndroidAps, true, null, 31, "2024-06-10T00:02:00Z", 30, "2024-06-10T00:01:00Z"),
+            new ApsCobFacts(AidAlgorithm.Loop, false, "2024-06-10T00:01:30Z"),
+            new ApsCobFacts(AidAlgorithm.OpenAps, false, null, null, null, null, "2024-06-10T00:03:00Z"),
+            new ApsCobFacts(AidAlgorithm.Trio));
+        points.Select(p => p.Cob).Should().Equal(5, 12, 9, 7);
+        var query = recorder.All.Should().ContainSingle(s => s.Contains("aps_snapshots")).Subject;
+        query.Should().NotContain("predicted_").And.NotContain("additional_properties").And.NotContain("*");
+        System.Diagnostics.Debug.WriteLine(query);
+    }
+
+    [Fact]
+    public async Task Iob_cob_points_choose_the_same_device_cob_as_the_stored_snapshots_do()
+    {
+        var tenant = await SeedCobRowsAsync(
+            new CobRow(Start.AddMinutes(1), "Loop", Cob: 11, Loop: """{"cob":{"cob":11,"timestamp":"2024-06-10T00:00:10Z"}}"""),
+            new CobRow(Start.AddMinutes(5), "AndroidAps", Cob: 5, Enacted: """{"COB":22,"timestamp":"2024-06-10T00:04:00Z"}"""),
+            new CobRow(Start.AddMinutes(6), "OpenAps", Cob: 33, LegacyId: "abc"),
+            new CobRow(Start.AddMinutes(7), "OpenAps", Cob: 44));
+
+        var points = await ReadAsync(tenant, (repository, from, to) => repository.GetIobCobPointsAsync(from, to));
+
+        points.Select(p => ApsStoredColumns.DeviceCob(p.Cob, p.Timestamp.ToMills(), p.CobFacts)).Should().Equal(
+            (11.0, Start.AddSeconds(10).ToMills()),
+            (22.0, Start.AddMinutes(4).ToMills()),
+            null,
+            (44.0, Start.AddMinutes(7).ToMills()));
+    }
+
+    [Fact]
+    public async Task Iob_cob_points_choose_the_same_device_cob_as_the_points_of_the_snapshots_read_back()
+    {
+        var tenant = await SeedCobRowsAsync(
+            new CobRow(Start.AddMinutes(1), "AndroidAps", Cob: 5,
+                Enacted: """{"COB":22,"timestamp":"2024-06-10T00:00:50Z","duration":30}"""),
+            new CobRow(Start.AddMinutes(2), "AndroidAps", Cob: 30,
+                Suggested: """{"COB":25,"timestamp":"2024-06-10T00:01:58Z","duration":30.5}"""),
+            new CobRow(Start.AddMinutes(3), "OpenAps", Cob: 9,
+                Suggested: """{"COB":"text","timestamp":"2024-06-10T00:02:58Z"}"""),
+            new CobRow(Start.AddMinutes(4), "Trio", Cob: 8,
+                Suggested: """{"COB":20,"timestamp":1718000000000}"""),
+            new CobRow(Start.AddMinutes(5), "Trio", Cob: 8,
+                Suggested: """{"COB":20.50,"timestamp":null}""", Enacted: """{"COB":true}"""),
+            new CobRow(Start.AddMinutes(6), "Loop", Cob: 12,
+                Loop: """{"cob":{"cob":12,"timestamp":"2024-06-10T00:05:30Z"},"iob":{"iob":"x"}}"""),
+            new CobRow(Start.AddMinutes(7), "Loop", Cob: 13, Loop: """{"cob":{"cob":13,"timestamp":1718000000000}}"""),
+            new CobRow(Start.AddMinutes(8), "OpenAps", Cob: 40, Suggested: """{"timestamp":"2024-06-10T00:07:00Z"}""", LegacyId: "abc"),
+            new CobRow(Start.AddMinutes(9), "OpenAps", Cob: 41, Suggested: """{"timestamp":"2024-06-10T00:08:00Z"}"""),
+            new CobRow(Start.AddMinutes(10), "OpenAps", Cob: 42),
+            new CobRow(Start.AddMinutes(11), "OpenAps", Cob: 43, Suggested: "[1,2]", Enacted: "\"text\""),
+            new CobRow(Start.AddMinutes(12), "OpenAps", Cob: 44, Suggested: """{"COB":1e400,"timestamp":"2024-06-10T00:11:00Z"}"""),
+            new CobRow(Start.AddMinutes(13), "OpenAps", Cob: 45, Suggested: """{"COB":1e-400,"timestamp":"2024-06-10T00:12:00Z"}"""));
+
+        var (series, snapshots) = await ReadAsync(tenant, async (repository, from, to) =>
+            (await repository.GetIobCobPointsAsync(from, to),
+                await repository.GetAsync(from, to, null, null, 100, 0, false)));
+
+        series.Should().HaveCount(13);
+        snapshots.Should().HaveCount(13);
+        series.Select(p => ApsStoredColumns.DeviceCob(p.Cob, p.Timestamp.ToMills(), p.CobFacts)).Should().Equal(
+            snapshots.OrderBy(x => x.Timestamp).Select(x => ApsStoredColumns.IobCobPoint(x))
+                .Select(p => ApsStoredColumns.DeviceCob(p.Cob, p.Timestamp.ToMills(), p.CobFacts)));
+    }
+
+    [Fact]
+    public async Task Iob_cob_points_include_the_rows_stamped_exactly_at_both_bounds()
+    {
+        var tenant = await SeedCobRowsAsync(
+            new CobRow(Start.AddSeconds(-1), "Trio", Cob: 1),
+            new CobRow(Start, "Trio", Cob: 2),
+            new CobRow(Start.AddHours(1), "Trio", Cob: 3),
+            new CobRow(Start.AddHours(1).AddSeconds(1), "Trio", Cob: 4));
+
+        var points = await ReadAsync(tenant, (repository, from, to) => repository.GetIobCobPointsAsync(from, to));
+
+        points.Select(p => p.Cob).Should().Equal(2, 3);
+    }
+
     private async Task<Guid> SeedAsync(params Row[] rows)
     {
         var tenant = Guid.NewGuid();
@@ -160,6 +264,37 @@ public class ApsSnapshotPredictionProjectionTests(RlsCompletenessFixture fx)
             cmd.Parameters.AddWithValue("iob", (object?)row.Iob ?? DBNull.Value);
             cmd.Parameters.AddWithValue("blob", Blob);
             cmd.Parameters.AddWithValue("closedLoop", (object?)row.ClosedLoop ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("deleted", row.Deleted ? DateTime.UtcNow : DBNull.Value);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        return tenant;
+    }
+
+    private async Task<Guid> SeedCobRowsAsync(params CobRow[] rows)
+    {
+        var tenant = Guid.NewGuid();
+        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await conn.SeedTenantAsync(tenant, $"cob-{tenant:N}", "iob-cob-projection-test");
+        await conn.PinTenantAsync(tenant);
+
+        foreach (var row in rows)
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO aps_snapshots (id, tenant_id, timestamp, device, aps_system, enacted, cob,
+                    suggested_json, enacted_json, loop_json, legacy_id, deleted_at, sys_created_at, sys_updated_at)
+                VALUES (gen_random_uuid(), @tid, @at, 'openaps://phone', @system, false, @cob,
+                    @suggested::jsonb, @enacted::jsonb, @loop::jsonb, @legacy, @deleted, now(), now())
+                """;
+            cmd.Parameters.AddWithValue("tid", tenant);
+            cmd.Parameters.AddWithValue("at", row.At);
+            cmd.Parameters.AddWithValue("system", row.System);
+            cmd.Parameters.AddWithValue("cob", (object?)row.Cob ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("suggested", (object?)row.Suggested ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("enacted", (object?)row.Enacted ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("loop", (object?)row.Loop ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("legacy", (object?)row.LegacyId ?? DBNull.Value);
             cmd.Parameters.AddWithValue("deleted", row.Deleted ? DateTime.UtcNow : DBNull.Value);
             await cmd.ExecuteNonQueryAsync();
         }

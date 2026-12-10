@@ -7,6 +7,8 @@ namespace Nocturne.Core.Models.V4;
 /// </summary>
 /// <param name="Timestamp">Snapshot timestamp (UTC).</param>
 /// <param name="Iob">Device-reported total IOB, or <c>null</c> when the snapshot carried none.</param>
-/// <param name="Cob">Device-reported COB, or <c>null</c> when the snapshot carried none.</param>
+/// <param name="Cob">The snapshot's stored COB column, or <c>null</c> when it carried none.</param>
 /// <param name="ClosedLoop">The snapshot's <see cref="ApsSnapshot.ClosedLoop"/>.</param>
-public readonly record struct ApsIobCobPoint(DateTime Timestamp, double? Iob, double? Cob, bool? ClosedLoop);
+/// <param name="CobFacts">What beside <paramref name="Cob"/> decides the device COB; read by the device COB rule.</param>
+public readonly record struct ApsIobCobPoint(
+    DateTime Timestamp, double? Iob, double? Cob, bool? ClosedLoop, ApsCobFacts CobFacts);

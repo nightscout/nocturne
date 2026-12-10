@@ -340,7 +340,7 @@ public class IobCobComputeStageTests
         for (var t = startTime; t <= endTime; t += 5 * 60 * 1000)
         {
             snapshots.Add(new ApsIobCobPoint(
-                DateTimeOffset.FromUnixTimeMilliseconds(t).UtcDateTime, 1.25, 18.0, null));
+                DateTimeOffset.FromUnixTimeMilliseconds(t).UtcDateTime, 1.25, 18.0, null, default));
         }
 
         var context = new ChartDataContext
@@ -411,7 +411,7 @@ public class IobCobComputeStageTests
             }],
             TempBasalList = [],
             ApsSnapshotList = [new ApsIobCobPoint(
-                DateTimeOffset.FromUnixTimeMilliseconds(startTime - 45 * 60 * 1000).UtcDateTime, 9.99, 99.0, null)],
+                DateTimeOffset.FromUnixTimeMilliseconds(startTime - 45 * 60 * 1000).UtcDateTime, 9.99, 99.0, null, default)],
         };
 
         var result = await _stage.ExecuteAsync(context, CancellationToken.None);
@@ -447,7 +447,7 @@ public class IobCobComputeStageTests
             }],
             TempBasalList = [],
             ApsSnapshotList = [new ApsIobCobPoint(
-                DateTimeOffset.FromUnixTimeMilliseconds(startTime - 60 * 1000).UtcDateTime, 1.5, null, null)],
+                DateTimeOffset.FromUnixTimeMilliseconds(startTime - 60 * 1000).UtcDateTime, 1.5, null, null, default)],
         };
 
         var result = await _stage.ExecuteAsync(context, CancellationToken.None);
@@ -490,10 +490,38 @@ public class IobCobComputeStageTests
         var second = await _stage.ExecuteAsync(baseContext with
         {
             ApsSnapshotList = [new ApsIobCobPoint(
-                DateTimeOffset.FromUnixTimeMilliseconds(startTime - 60 * 1000).UtcDateTime, 1.5, null, null)],
+                DateTimeOffset.FromUnixTimeMilliseconds(startTime - 60 * 1000).UtcDateTime, 1.5, null, null, default)],
         }, CancellationToken.None);
 
         second.IobSeries.Should().ContainSingle().Which.Value.Should().Be(1.5);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ACommandCobChangedUnderTheSameStatus_InvalidatesCachedSeries()
+    {
+        var startTime = TestMills;
+        var stamp = DateTimeOffset.FromUnixTimeMilliseconds(startTime - 60 * 1000).UtcDateTime;
+        var context = new ChartDataContext
+        {
+            StartTime = startTime,
+            EndTime = startTime,
+            IntervalMinutes = 5,
+            DefaultBasalRate = 1.0,
+            BolusList = [],
+            CarbIntakeList = [],
+            TempBasalList = [],
+        };
+
+        ChartDataContext WithCommandCob(double cob) => context with
+        {
+            ApsSnapshotList = [new ApsIobCobPoint(stamp, 1.5, null, null, new ApsCobFacts(EnactedCob: cob))],
+        };
+
+        var first = await _stage.ExecuteAsync(WithCommandCob(18), CancellationToken.None);
+        var second = await _stage.ExecuteAsync(WithCommandCob(25), CancellationToken.None);
+
+        first.CobSeries.Should().ContainSingle().Which.Value.Should().Be(18);
+        second.CobSeries.Should().ContainSingle().Which.Value.Should().Be(25);
     }
 
     [Fact]
@@ -513,7 +541,7 @@ public class IobCobComputeStageTests
         }];
         // Stamped two minutes after the second tick, so only that tick, while live, takes it.
         IReadOnlyList<ApsIobCobPoint> aps = [new ApsIobCobPoint(
-            DateTimeOffset.FromUnixTimeMilliseconds(start + 7 * minute).UtcDateTime, 1.5, null, null)];
+            DateTimeOffset.FromUnixTimeMilliseconds(start + 7 * minute).UtcDateTime, 1.5, null, null, default)];
         var calculated = 2.0;
         _mockIobCalculator
             .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
