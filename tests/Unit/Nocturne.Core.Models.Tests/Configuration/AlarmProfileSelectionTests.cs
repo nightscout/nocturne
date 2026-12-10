@@ -373,6 +373,62 @@ public class AlarmProfileSelectionTests
         Resolve(WithUrgentProfile(p => p.Audio = null!)).PlaySound.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    public void ResolveVibratesWhenTheAlarmAndTheProfileBothVibrate(bool alarmOn, bool profileOn, bool vibrates)
+    {
+        var config = WithUrgentProfile(p => p.Vibration.Enabled = profileOn);
+        config.VibrationEnabled = alarmOn;
+
+        Resolve(config).Vibrate.Should().Be(vibrates);
+    }
+
+    [Fact]
+    public void ResolveVibratesForAStoredProfileWithoutVibrationSettings()
+    {
+        Resolve(WithUrgentProfile(p => p.Vibration = null!)).Vibrate.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(100, 80, 20, 80, 20)]
+    [InlineData(50, 80, 20, 40, 10)]
+    [InlineData(0, 80, 20, 0, 0)]
+    [InlineData(33, 75, 15, 25, 5)]
+    [InlineData(25, 90, 50, 23, 13)]
+    [InlineData(100, 100, 0, 100, 0)]
+    [InlineData(250, 80, 20, 80, 20)]
+    [InlineData(-10, 80, 20, 0, 0)]
+    public void ResolveScalesTheProfileVolumesByTheGlobalVolume(
+        int global, int max, int start, int servedMax, int servedStart)
+    {
+        var config = WithUrgentProfile(p =>
+        {
+            p.Audio.MaxVolume = max;
+            p.Audio.StartVolume = start;
+        });
+        config.GlobalVolume = global;
+
+        var alarm = Resolve(config);
+
+        alarm.MaxVolume.Should().Be(servedMax);
+        alarm.StartVolume.Should().Be(servedStart);
+    }
+
+    [Fact]
+    public void ResolveServesTheDefaultVolumesOfAStoredProfileWithoutAudioSettings()
+    {
+        var config = WithUrgentProfile(p => p.Audio = null!);
+        config.GlobalVolume = 50;
+
+        var alarm = Resolve(config);
+
+        alarm.MaxVolume.Should().Be(50);
+        alarm.StartVolume.Should().Be(10);
+    }
+
     [Fact]
     public void ResolveOffersTheEnabledContactsWhenTheProfileShowsThem()
     {

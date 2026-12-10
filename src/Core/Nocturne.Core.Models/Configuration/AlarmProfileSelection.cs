@@ -22,7 +22,7 @@ public static class AlarmProfileSelection
 {
     /// <summary>
     /// The alarm of an urgency the configuration gives at <paramref name="now"/>: the
-    /// <see cref="Effective"/> profile, whether it fires and whether it plays its sound.
+    /// <see cref="Effective"/> profile, whether it fires, plays its sound and vibrates, and the volumes it plays at.
     /// </summary>
     /// <param name="config">The tenant's alarm configuration.</param>
     /// <param name="urgency">Whether the alarm is a warning or an urgent alarm.</param>
@@ -49,11 +49,21 @@ public static class AlarmProfileSelection
             Profile = profile,
             Fire = config.Enabled,
             PlaySound = PlaysSound(config, profile, quietHours),
+            Vibrate = config.VibrationEnabled && profile.Vibration is not { Enabled: false },
+            MaxVolume = ScaledVolume((profile.Audio ?? new()).MaxVolume, config.GlobalVolume),
+            StartVolume = ScaledVolume((profile.Audio ?? new()).StartVolume, config.GlobalVolume),
             EmergencyContacts = profile.Visual is { ShowEmergencyContacts: true }
                 ? (config.EmergencyContacts ?? []).Where(c => c.Enabled).ToList()
                 : [],
         };
     }
+
+    private static int ScaledVolume(int volume, int globalVolume) =>
+        (int)ScaledRounding.Round(
+            Math.Clamp(volume, 0, 100) * Math.Clamp(globalVolume, 0, 100) / 100.0,
+            0,
+            MidpointRounding.AwayFromZero
+        );
 
     private static bool PlaysSound(UserAlarmConfiguration config, AlarmProfileConfiguration profile, bool quietHours) =>
         config.SoundEnabled

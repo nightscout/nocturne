@@ -20,6 +20,24 @@ public class EffectiveAlarm
     public bool PlaySound { get; set; }
 
     /// <summary>
+    /// Whether the device vibrates: the alarm's vibration switch and the profile's own are both on.
+    /// </summary>
+    [JsonPropertyName("vibrate")]
+    public bool Vibrate { get; set; }
+
+    /// <summary>
+    /// The profile's maximum volume (0-100) scaled by the alarm's global volume.
+    /// </summary>
+    [JsonPropertyName("maxVolume")]
+    public int MaxVolume { get; set; }
+
+    /// <summary>
+    /// The profile's start volume (0-100) scaled by the alarm's global volume.
+    /// </summary>
+    [JsonPropertyName("startVolume")]
+    public int StartVolume { get; set; }
+
+    /// <summary>
     /// The people the alarm offers to call, empty when the profile shows none.
     /// </summary>
     [JsonPropertyName("emergencyContacts")]

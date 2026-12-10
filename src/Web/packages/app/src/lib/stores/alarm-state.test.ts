@@ -23,7 +23,8 @@ vi.mock("#lib/audio/alarm-sounds.js", () => ({
   stopAlarmSound: mocks.stop,
   stopAlarmSoundUpTo: mocks.stopUpTo,
 }));
-// A test that answers with a bare profile gets an alarm that fires with sound.
+// A test that answers with a bare profile gets an alarm that fires with sound, at the volumes
+// and vibration the profile stores, as the server serves them with the global volume at 100.
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
   getEffectiveAlarm: (args: unknown) => {
     let current: unknown;
@@ -37,6 +38,9 @@ vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
                 profile: read,
                 fire: true,
                 playSound: true,
+                vibrate: read?.vibration?.enabled,
+                maxVolume: read?.audio?.maxVolume,
+                startVolume: read?.audio?.startVolume,
                 emergencyContacts: [],
               };
       },
@@ -80,6 +84,9 @@ const answer = (overrides: Partial<EffectiveAlarm> = {}): EffectiveAlarm => ({
   profile: profile(),
   fire: true,
   playSound: true,
+  vibrate: false,
+  maxVolume: 60,
+  startVolume: 10,
   emergencyContacts: [],
   ...overrides,
 });
@@ -116,6 +123,35 @@ describe("alarm-state", () => {
       vibrate: false,
     });
     expect(alarmState.getActiveAlarm()?.profile?.id).toBe("night-low");
+  });
+
+  it("plays the volumes the server served and vibrates only when it says so", async () => {
+    mocks.read.mockResolvedValue(
+      answer({ maxVolume: 30, startVolume: 5, vibrate: true })
+    );
+
+    await alarmState.trigger(urgentEvent);
+
+    expect(mocks.play).toHaveBeenCalledWith(
+      "my-sound",
+      expect.objectContaining({ volume: 30, startVolume: 5, vibrate: true })
+    );
+  });
+
+  it("does not vibrate when the server says no, whatever the profile stores", async () => {
+    mocks.read.mockResolvedValue(
+      answer({
+        profile: profile({ vibration: { enabled: true } }),
+        vibrate: false,
+      })
+    );
+
+    await alarmState.trigger(urgentEvent);
+
+    expect(mocks.play).toHaveBeenCalledWith(
+      "my-sound",
+      expect.objectContaining({ vibrate: false })
+    );
   });
 
   it("asks for the warning profile on a warn alarm", async () => {
@@ -225,6 +261,26 @@ describe("alarm-state", () => {
       startVolume: 10,
       ascendDurationSeconds: 20,
       vibrate: false,
+    });
+  });
+
+  it("sounds a carried profile with no audio or vibration settings on a failed re-read", async () => {
+    mocks.read.mockResolvedValueOnce(
+      answer({ profile: { id: "bare", name: "Bare" } })
+    );
+    await alarmState.trigger(urgentEvent);
+    mocks.play.mockClear();
+    mocks.read.mockRejectedValue(new Error("offline"));
+
+    await alarmState.trigger(urgentEvent);
+
+    expect(mocks.play).toHaveBeenCalledTimes(1);
+    expect(mocks.play).toHaveBeenCalledWith("alarm-default", {
+      volume: undefined,
+      ascending: undefined,
+      startVolume: undefined,
+      ascendDurationSeconds: undefined,
+      vibrate: undefined,
     });
   });
 
@@ -702,11 +758,11 @@ describe("alarm-state", () => {
 
       expect(mocks.play).toHaveBeenCalledWith("alarm-default", {
         urgency: AlarmUrgency.Urgent,
-        volume: undefined,
+        volume: 60,
         ascending: undefined,
-        startVolume: undefined,
+        startVolume: 10,
         ascendDurationSeconds: undefined,
-        vibrate: undefined,
+        vibrate: false,
       });
     });
   });
