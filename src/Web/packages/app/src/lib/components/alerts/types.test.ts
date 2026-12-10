@@ -1206,14 +1206,16 @@ describe("the missing-data settings in a save", () => {
 	});
 
 	it("refuses a bound outside the range the API gave", () => {
-		const options = { minGlucoseFreshnessMinutes: 1, maxGlucoseFreshnessMinutes: 1440 };
+		const options = tight;
+		const min = options.minGlucoseFreshnessMinutes!;
+		const max = options.maxGlucoseFreshnessMinutes!;
 		const state = parseRule(null);
 
-		state.glucoseFreshnessMinutes = 1440;
+		state.glucoseFreshnessMinutes = max;
 		expect(freshnessIssue(state, options)).toBeNull();
-		state.glucoseFreshnessMinutes = 1441;
-		expect(freshnessIssue(state, options)).toBe("Enter a whole number from 1 to 1440.");
-		state.glucoseFreshnessMinutes = 0;
+		state.glucoseFreshnessMinutes = max + 1;
+		expect(freshnessIssue(state, options)).toBe(`Enter a whole number from ${min} to ${max}.`);
+		state.glucoseFreshnessMinutes = min - 1;
 		expect(freshnessIssue(state, options)).not.toBeNull();
 		state.glucoseFreshnessMinutes = 2.5;
 		expect(freshnessIssue(state, options)).not.toBeNull();
