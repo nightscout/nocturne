@@ -133,11 +133,11 @@ public class TotalIobAgreementTests
 
     private List<ApsIobCobPoint> ApsPoints(DateTime from, DateTime to) =>
         [.. _apsRows.Where(s => s.Timestamp >= from && s.Timestamp <= to).OrderBy(s => s.Timestamp)
-            .Select(s => new ApsIobCobPoint(s.Timestamp, s.Iob, s.Cob, null, default))];
+            .Select(ApsStoredColumns.IobCobPoint)];
 
     private List<PumpIobPoint> PumpPoints(DateTime from, DateTime to) =>
         [.. _pumpRows.Where(s => s.Timestamp >= from && s.Timestamp <= to).OrderBy(s => s.Timestamp)
-            .Select(s => new PumpIobPoint(s.Timestamp, s.Iob, s.BolusIob))];
+            .Select(PumpIobPoint.Of)];
 
     private static Bolus BolusBefore(long reading) => new()
     {
@@ -314,10 +314,10 @@ public class TotalIobAgreementTests
     }
 
     // The device path: beside the same bolus and suspend, a recent device snapshot holds instead of
-    // the calculation, the APS snapshot before the pump's. Each is placed before the fixed reading and
-    // before the wall clock, which the widget and /properties read at.
+    // the calculation, the APS snapshot before the pump snapshot of its own status. Each is placed before
+    // the fixed reading and before the wall clock, which the widget and /properties read at.
 
-    private void ApsReports(double iob, double cob, long minutesBefore)
+    private void ApsReports(double iob, double cob, long minutesBefore, Guid? status = null)
     {
         foreach (var anchor in new[] { ReadingMills, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() })
             _apsRows.Add(new ApsSnapshot
@@ -326,16 +326,18 @@ public class TotalIobAgreementTests
                 Iob = iob,
                 Cob = cob,
                 AidAlgorithm = AidAlgorithm.OpenAps,
+                CorrelationId = status,
             });
     }
 
-    private void PumpReports(double iob, long minutesBefore)
+    private void PumpReports(double iob, long minutesBefore, Guid? status = null)
     {
         foreach (var anchor in new[] { ReadingMills, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() })
             _pumpRows.Add(new PumpSnapshot
             {
                 Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(anchor - minutesBefore * Minute).UtcDateTime,
                 Iob = iob,
+                CorrelationId = status,
             });
     }
 
@@ -358,10 +360,20 @@ public class TotalIobAgreementTests
     [Fact]
     public async Task AnApsCoveredInstant_EveryReaderReportsTheApsTotal()
     {
-        ApsReports(iob: 1.234, cob: 12, minutesBefore: 2);
-        PumpReports(iob: 9.876, minutesBefore: 1);
+        var status = Guid.NewGuid();
+        ApsReports(iob: 1.234, cob: 12, minutesBefore: 2, status);
+        PumpReports(iob: 9.876, minutesBefore: 2, status);
 
         await EveryReaderReports(1.234, 1.234m, 1.23, "1.23");
+    }
+
+    [Fact]
+    public async Task ALaterPumpIobOfAnotherStatus_EveryReaderReportsThePumpTotal()
+    {
+        ApsReports(iob: 1.234, cob: 12, minutesBefore: 2);
+        PumpReports(iob: 0.777, minutesBefore: 1);
+
+        await EveryReaderReports(0.777, 0.777m, 0.78, "0.78");
     }
 
     [Fact]

@@ -354,3 +354,137 @@ describe("playback ownership of the wake lock and vibration", () => {
     expect(lock.release).toHaveBeenCalled();
   });
 });
+
+describe("the custom sound database connection", () => {
+  type FakeDb = {
+    close: ReturnType<typeof vi.fn>;
+    onversionchange?: () => void;
+    onclose?: () => void;
+    objectStoreNames: { contains: () => boolean };
+    transaction: () => unknown;
+  };
+
+  const stubIndexedDb = (
+    outcomes: ("open" | "fail")[] = [],
+    transactionFails = false
+  ) => {
+    const databases: FakeDb[] = [];
+    const open = vi.fn(() => {
+      const request: {
+        result?: FakeDb;
+        error?: Error;
+        onsuccess?: () => void;
+        onerror?: () => void;
+      } = {};
+      const outcome = outcomes.shift() ?? "open";
+      queueMicrotask(() => {
+        if (outcome === "fail") {
+          request.error = new Error("blocked");
+          request.onerror?.();
+          return;
+        }
+        const db: FakeDb = {
+          close: vi.fn(),
+          objectStoreNames: { contains: () => true },
+          transaction: () => {
+            if (transactionFails) throw new Error("the connection is closing");
+            return {
+              set oncomplete(handler: () => void) {
+                queueMicrotask(handler);
+              },
+              objectStore: () => ({
+                getAll: () => {
+                  const read: { result: unknown[]; onsuccess?: () => void } = {
+                    result: [{ id: "a" }],
+                  };
+                  queueMicrotask(() => read.onsuccess?.());
+                  return read;
+                },
+                delete: () => undefined,
+              }),
+            };
+          },
+        };
+        databases.push(db);
+        request.result = db;
+        request.onsuccess?.();
+      });
+      return request;
+    });
+    vi.stubGlobal("indexedDB", { open });
+    return { open, databases };
+  };
+
+  const load = async () => {
+    vi.resetModules();
+    return import("./alarm-sounds");
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("opens one connection for a read and a write made together", async () => {
+    const idb = stubIndexedDb();
+    const sounds = await load();
+
+    await Promise.all([
+      sounds.loadCustomSounds(),
+      sounds.deleteCustomSound("a"),
+    ]);
+
+    expect(idb.open).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a new connection after the old one reports a version change, closing the old one", async () => {
+    const idb = stubIndexedDb();
+    const sounds = await load();
+    await sounds.loadCustomSounds();
+    idb.databases[0].onversionchange?.();
+
+    await sounds.deleteCustomSound("a");
+
+    expect(idb.open).toHaveBeenCalledTimes(2);
+    expect(idb.databases[0].close).toHaveBeenCalled();
+  });
+
+  it("opens a new connection after the browser closes the old one", async () => {
+    const idb = stubIndexedDb();
+    const sounds = await load();
+    await sounds.loadCustomSounds();
+    idb.databases[0].onclose?.();
+
+    await sounds.deleteCustomSound("a");
+
+    expect(idb.open).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries again after an open failed", async () => {
+    const idb = stubIndexedDb(["open", "fail"]);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const sounds = await load();
+    await sounds.loadCustomSounds();
+    idb.databases[0].onclose?.();
+
+    await expect(sounds.deleteCustomSound("a")).rejects.toThrow();
+    await expect(sounds.deleteCustomSound("a")).resolves.toBe(true);
+
+    expect(idb.open).toHaveBeenCalledTimes(3);
+  });
+
+  it("falls back to local storage when a read cannot start its transaction", async () => {
+    stubIndexedDb([], true);
+    vi.stubGlobal("localStorage", {
+      getItem: () =>
+        JSON.stringify([
+          { id: "stored", name: "S", fileName: "s.wav", dataUrl: "data:," },
+        ]),
+    });
+    const sounds = await load();
+
+    const loaded = await sounds.loadCustomSounds();
+
+    expect(loaded.map((sound) => sound.id)).toEqual(["stored"]);
+  });
+});

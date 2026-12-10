@@ -4455,7 +4455,6 @@ msgstr "<0/> Restablecer"
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/layout/SidebarNotifications.svelte
 #: src/lib/components/layout/SidebarNotifications.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
 #: src/lib/components/ui/dropdown-menu/nested-in-popover.test.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/routes/(authenticated)/notifications/+page.svelte
@@ -6350,78 +6349,63 @@ msgstr "Revocar"
 #~ msgstr "Reproducción de audio"
 
 #: src/lib/components/alerts/ChannelsSection.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
 msgid "Unavailable"
 msgstr "No disponible"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Playing test sound..."
-msgstr "Reproduciendo sonido de prueba..."
+#~ msgid "Playing test sound..."
+#~ msgstr "Reproduciendo sonido de prueba..."
 
 #~ msgid "Click to test audio"
 #~ msgstr "Pulsa para probar el audio"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Web Audio API not supported"
-msgstr "La API Web Audio no es compatible"
+#~ msgid "Web Audio API not supported"
+#~ msgstr "La API Web Audio no es compatible"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Blocked"
-msgstr "Bloqueado"
+#~ msgid "Blocked"
+#~ msgstr "Bloqueado"
 
 #~ msgid "Needs Permission"
 #~ msgstr "Necesita permiso"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Requesting permission..."
-msgstr "Solicitando permiso..."
+#~ msgid "Requesting permission..."
+#~ msgstr "Solicitando permiso..."
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Notification API not supported"
-msgstr "La API de notificaciones no es compatible"
+#~ msgid "Notification API not supported"
+#~ msgstr "La API de notificaciones no es compatible"
 
 #~ msgid "Click to send test"
 #~ msgstr "Pulsa para enviar una prueba"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Permission blocked in browser settings"
-msgstr "Permiso bloqueado en los ajustes del navegador"
+#~ msgid "Permission blocked in browser settings"
+#~ msgstr "Permiso bloqueado en los ajustes del navegador"
 
 #~ msgid "Click to enable notifications"
 #~ msgstr "Pulsa para activar las notificaciones"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Vibration"
-msgstr "Vibración"
+#~ msgid "Vibration"
+#~ msgstr "Vibración"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Vibrating..."
-msgstr "Vibrando..."
+#~ msgid "Vibrating..."
+#~ msgstr "Vibrando..."
 
 #~ msgid "Click to test vibration"
 #~ msgstr "Pulsa para probar la vibración"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Only available on mobile devices"
-msgstr "Solo disponible en dispositivos móviles"
+#~ msgid "Only available on mobile devices"
+#~ msgstr "Solo disponible en dispositivos móviles"
 
 #~ msgid "Screen Wake Lock"
 #~ msgstr "Bloqueo de suspensión de pantalla"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Active (releases in 5s)"
-msgstr "Activo (se libera en 5 s)"
+#~ msgid "Active (releases in 5s)"
+#~ msgstr "Activo (se libera en 5 s)"
 
 #~ msgid "Click to test (5 seconds)"
 #~ msgstr "Pulsa para probar (5 segundos)"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Wake Lock API not supported"
-msgstr "La API Wake Lock no es compatible"
+#~ msgid "Wake Lock API not supported"
+#~ msgstr "La API Wake Lock no es compatible"
 
 #~ msgid "App access revoked successfully."
 #~ msgstr "Acceso de la aplicación revocado correctamente."
@@ -30144,9 +30128,8 @@ msgstr "Obsoleto: cambiar a una clave por dispositivo"
 #~ msgid "Choose a label and select the scopes that this token can access."
 #~ msgstr "Elige una etiqueta y selecciona los permisos a los que podrá acceder este token."
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "This is a test notification from Nocturne. Alarms will appear like this."
-msgstr "Esta es una notificación de prueba de Nocturne. Las alarmas aparecerán así."
+#~ msgid "This is a test notification from Nocturne. Alarms will appear like this."
+#~ msgstr "Esta es una notificación de prueba de Nocturne. Las alarmas aparecerán así."
 
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 msgid "Configure glucose processing defaults per uploading client. Rules are evaluated from top to bottom. The first match wins."
@@ -34683,49 +34666,38 @@ msgstr "No se pudieron cerrar las demás sesiones. Inténtalo de nuevo."
 #~ msgid "Save alarm"
 #~ msgstr "Guardar alarma"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Nocturne test"
-msgstr "Prueba de Nocturne"
+#~ msgid "Nocturne test"
+#~ msgstr "Prueba de Nocturne"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Audio playback"
-msgstr "Reproducción de audio"
+#~ msgid "Audio playback"
+#~ msgstr "Reproducción de audio"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to test audio"
-msgstr "Selecciona para probar el audio"
+#~ msgid "Select to test audio"
+#~ msgstr "Selecciona para probar el audio"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Needs permission"
-msgstr "Se necesita permiso"
+#~ msgid "Needs permission"
+#~ msgstr "Se necesita permiso"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to send test"
-msgstr "Selecciona para enviar una prueba"
+#~ msgid "Select to send test"
+#~ msgstr "Selecciona para enviar una prueba"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to enable notifications"
-msgstr "Selecciona para activar las notificaciones"
+#~ msgid "Select to enable notifications"
+#~ msgstr "Selecciona para activar las notificaciones"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to test vibration"
-msgstr "Selecciona para probar la vibración"
+#~ msgid "Select to test vibration"
+#~ msgstr "Selecciona para probar la vibración"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Screen wake lock"
-msgstr "Bloqueo de suspensión de pantalla"
+#~ msgid "Screen wake lock"
+#~ msgstr "Bloqueo de suspensión de pantalla"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to test (5 seconds)"
-msgstr "Selecciona para probar (5 segundos)"
+#~ msgid "Select to test (5 seconds)"
+#~ msgstr "Selecciona para probar (5 segundos)"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "<0/> Browser capabilities"
-msgstr "<0/> Funciones del navegador"
+#~ msgid "<0/> Browser capabilities"
+#~ msgstr "<0/> Funciones del navegador"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select each capability to test it. These determine what alarm features are available in your browser."
-msgstr "Selecciona cada función para probarla. Estas determinan qué funciones de alarma están disponibles en tu navegador."
+#~ msgid "Select each capability to test it. These determine what alarm features are available in your browser."
+#~ msgstr "Selecciona cada función para probarla. Estas determinan qué funciones de alarma están disponibles en tu navegador."
 
 #: src/lib/components/settings/ClientDevices.svelte
 msgid "Failed to rename device. Try again."
@@ -60429,4 +60401,12 @@ msgstr ""
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "The start date must be before the end date."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
+msgid "The reset did not run. Try again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
+msgid "The tenant no longer exists."
 msgstr ""

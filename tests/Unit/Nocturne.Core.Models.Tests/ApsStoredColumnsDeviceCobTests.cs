@@ -190,7 +190,7 @@ public class ApsStoredColumnsDeviceCobTests
     [InlineData(null, null)]
     public void A_cob_is_a_finite_double_or_none(string? text, double? expected)
     {
-        ApsStoredColumns.ParseCob(text).Should().Be(expected);
+        ApsStoredColumns.ParseNumber(text).Should().Be(expected);
     }
 
     [Fact]

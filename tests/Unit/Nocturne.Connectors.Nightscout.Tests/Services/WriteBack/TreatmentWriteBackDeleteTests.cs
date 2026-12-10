@@ -311,6 +311,45 @@ public class TreatmentWriteBackDeleteTests
 
     private sealed class UnreadableConfiguration() : System.Data.Common.DbException("The connection broke.");
 
+    /// <summary>
+    /// A request the outbound guard refuses for good is a fault of the configured address, not of the
+    /// upstream. It is not thrown, as the delete follows one the person already made, and it does not
+    /// open the breaker.
+    /// </summary>
+    [Fact]
+    public async Task A_final_refusal_is_not_thrown_and_does_not_count_against_the_breaker()
+    {
+        var upstream = new RecordingHttpMessageHandler
+        {
+            ThrowFor = _ => new Nocturne.Infrastructure.Outbound.OutboundRefusedException("refused", isFinal: true)
+        };
+        var sink = Sink(upstream);
+
+        for (var i = 0; i < 5; i++)
+        {
+            var delete = () => sink.DeleteUpstreamAsync(Meal(), [Key]);
+            await delete.Should().NotThrowAsync();
+        }
+
+        _breaker.IsOpen.Should().BeFalse();
+        upstream.RequestCount.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task A_failed_read_of_the_response_counts_against_the_breaker()
+    {
+        var upstream = new RecordingHttpMessageHandler
+        {
+            ThrowFor = _ => new IOException("connection reset")
+        };
+        var sink = Sink(upstream);
+
+        for (var i = 0; i < 5; i++)
+            await sink.DeleteUpstreamAsync(Meal(), [Key]);
+
+        _breaker.IsOpen.Should().BeTrue();
+    }
+
     [Fact]
     public async Task A_delete_upstream_refuses_is_not_thrown_and_counts_against_the_breaker()
     {

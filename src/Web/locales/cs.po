@@ -4386,7 +4386,6 @@ msgstr "<0/> Resetovat"
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/layout/SidebarNotifications.svelte
 #: src/lib/components/layout/SidebarNotifications.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
 #: src/lib/components/ui/dropdown-menu/nested-in-popover.test.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/routes/(authenticated)/notifications/+page.svelte
@@ -6233,78 +6232,63 @@ msgstr "Zneplatnit"
 #~ msgstr "Přehrávání zvuku"
 
 #: src/lib/components/alerts/ChannelsSection.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
-#: src/lib/components/settings/BrowserCapabilities.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
 msgid "Unavailable"
 msgstr "Nedostupné"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Playing test sound..."
-msgstr "Přehrává se testovací zvuk..."
+#~ msgid "Playing test sound..."
+#~ msgstr "Přehrává se testovací zvuk..."
 
 #~ msgid "Click to test audio"
 #~ msgstr "Kliknutím otestujete zvuk"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Web Audio API not supported"
-msgstr "Rozhraní Web Audio API není podporováno"
+#~ msgid "Web Audio API not supported"
+#~ msgstr "Rozhraní Web Audio API není podporováno"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Blocked"
-msgstr "Blokováno"
+#~ msgid "Blocked"
+#~ msgstr "Blokováno"
 
 #~ msgid "Needs Permission"
 #~ msgstr "Vyžaduje oprávnění"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Requesting permission..."
-msgstr "Žádost o oprávnění..."
+#~ msgid "Requesting permission..."
+#~ msgstr "Žádost o oprávnění..."
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Notification API not supported"
-msgstr "Rozhraní Notification API není podporováno"
+#~ msgid "Notification API not supported"
+#~ msgstr "Rozhraní Notification API není podporováno"
 
 #~ msgid "Click to send test"
 #~ msgstr "Kliknutím odešlete test"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Permission blocked in browser settings"
-msgstr "Oprávnění je zablokováno v nastavení prohlížeče"
+#~ msgid "Permission blocked in browser settings"
+#~ msgstr "Oprávnění je zablokováno v nastavení prohlížeče"
 
 #~ msgid "Click to enable notifications"
 #~ msgstr "Kliknutím povolíte oznámení"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Vibration"
-msgstr "Vibrace"
+#~ msgid "Vibration"
+#~ msgstr "Vibrace"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Vibrating..."
-msgstr "Vibruje..."
+#~ msgid "Vibrating..."
+#~ msgstr "Vibruje..."
 
 #~ msgid "Click to test vibration"
 #~ msgstr "Kliknutím otestujete vibrace"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Only available on mobile devices"
-msgstr "Dostupné pouze na mobilních zařízeních"
+#~ msgid "Only available on mobile devices"
+#~ msgstr "Dostupné pouze na mobilních zařízeních"
 
 #~ msgid "Screen Wake Lock"
 #~ msgstr "Zámek probuzené obrazovky"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Active (releases in 5s)"
-msgstr "Aktivní (uvolní se za 5 s)"
+#~ msgid "Active (releases in 5s)"
+#~ msgstr "Aktivní (uvolní se za 5 s)"
 
 #~ msgid "Click to test (5 seconds)"
 #~ msgstr "Kliknutím otestujete (5 sekund)"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Wake Lock API not supported"
-msgstr "Rozhraní Wake Lock API není podporováno"
+#~ msgid "Wake Lock API not supported"
+#~ msgstr "Rozhraní Wake Lock API není podporováno"
 
 #~ msgid "App access revoked successfully."
 #~ msgstr "Přístup aplikace byl úspěšně zrušen."
@@ -29474,9 +29458,8 @@ msgstr "Zastaralé: přejít na klíč pro jednotlivá zařízení"
 #~ msgid "Choose a label and select the scopes that this token can access."
 #~ msgstr ""
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "This is a test notification from Nocturne. Alarms will appear like this."
-msgstr "Toto je testovací upozornění z Nocturne. Takto budou vypadat alarmy."
+#~ msgid "This is a test notification from Nocturne. Alarms will appear like this."
+#~ msgstr "Toto je testovací upozornění z Nocturne. Takto budou vypadat alarmy."
 
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 msgid "Configure glucose processing defaults per uploading client. Rules are evaluated from top to bottom. The first match wins."
@@ -33896,49 +33879,38 @@ msgstr "Ostatní relace se nepodařilo odhlásit. Zkuste to znovu."
 #~ msgid "Save alarm"
 #~ msgstr "Uložit alarm"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Nocturne test"
-msgstr "Test Nocturne"
+#~ msgid "Nocturne test"
+#~ msgstr "Test Nocturne"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Audio playback"
-msgstr "Přehrávání zvuku"
+#~ msgid "Audio playback"
+#~ msgstr "Přehrávání zvuku"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to test audio"
-msgstr "Výběrem otestujete zvuk"
+#~ msgid "Select to test audio"
+#~ msgstr "Výběrem otestujete zvuk"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Needs permission"
-msgstr "Vyžaduje oprávnění"
+#~ msgid "Needs permission"
+#~ msgstr "Vyžaduje oprávnění"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to send test"
-msgstr "Výběrem odešlete test"
+#~ msgid "Select to send test"
+#~ msgstr "Výběrem odešlete test"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to enable notifications"
-msgstr "Výběrem povolíte oznámení"
+#~ msgid "Select to enable notifications"
+#~ msgstr "Výběrem povolíte oznámení"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to test vibration"
-msgstr "Výběrem otestujete vibrace"
+#~ msgid "Select to test vibration"
+#~ msgstr "Výběrem otestujete vibrace"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Screen wake lock"
-msgstr "Zámek probuzení obrazovky"
+#~ msgid "Screen wake lock"
+#~ msgstr "Zámek probuzení obrazovky"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select to test (5 seconds)"
-msgstr "Výběrem otestujete (5 sekund)"
+#~ msgid "Select to test (5 seconds)"
+#~ msgstr "Výběrem otestujete (5 sekund)"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "<0/> Browser capabilities"
-msgstr "<0/> Možnosti prohlížeče"
+#~ msgid "<0/> Browser capabilities"
+#~ msgstr "<0/> Možnosti prohlížeče"
 
-#: src/lib/components/settings/BrowserCapabilities.svelte
-msgid "Select each capability to test it. These determine what alarm features are available in your browser."
-msgstr "Výběrem jednotlivých možností je otestujete. Podle nich se určuje, které funkce alarmu jsou v prohlížeči dostupné."
+#~ msgid "Select each capability to test it. These determine what alarm features are available in your browser."
+#~ msgstr "Výběrem jednotlivých možností je otestujete. Podle nich se určuje, které funkce alarmu jsou v prohlížeči dostupné."
 
 #: src/lib/components/settings/ClientDevices.svelte
 msgid "Failed to rename device. Try again."
@@ -59490,4 +59462,12 @@ msgstr ""
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "The start date must be before the end date."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
+msgid "The reset did not run. Try again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
+msgid "The tenant no longer exists."
 msgstr ""
