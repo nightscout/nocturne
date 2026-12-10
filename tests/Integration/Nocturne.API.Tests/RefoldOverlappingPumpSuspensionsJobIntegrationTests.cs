@@ -265,17 +265,15 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : PumpModeRefol
         await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, "test:upload"))
         {
             var store = scope.ServiceProvider.GetRequiredService<IStateSpanRepository>();
-            foreach (var (key, start, end) in spans)
+            // Stored as given: UpsertStateSpanAsync would fold a suspension into one it touches.
+            await store.BulkUpsertAsync(spans.Select(span => new StateSpan
             {
-                await store.UpsertStateSpanAsync(new StateSpan
-                {
-                    Category = StateSpanCategory.PumpMode,
-                    State = Suspended,
-                    StartTimestamp = start,
-                    EndTimestamp = end,
-                    OriginalId = key,
-                });
-            }
+                Category = StateSpanCategory.PumpMode,
+                State = Suspended,
+                StartTimestamp = span.Start,
+                EndTimestamp = span.End,
+                OriginalId = span.Key,
+            }));
         }
 
         await using var conn = await OpenPostgresAsync();
