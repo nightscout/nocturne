@@ -3330,6 +3330,7 @@ msgstr "<0/> Retry"
 msgid "Cone of probabilities"
 msgstr "Cone of probabilities"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/dashboard/PredictionSettings.svelte
 msgid "Cone"
 msgstr "Cone"
@@ -3338,6 +3339,7 @@ msgstr "Cone"
 msgid "All prediction lines"
 msgstr "All prediction lines"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "Lines"
@@ -16957,6 +16959,7 @@ msgstr "Auto-switch to dark at night"
 msgid "Timezone is automatically detected from your device. Data is displayed in this timezone."
 msgstr "Timezone is automatically detected from your device. Data is displayed in this timezone."
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -16964,6 +16967,7 @@ msgstr "Timezone is automatically detected from your device. Data is displayed i
 msgid "Threshold bands"
 msgstr "Threshold bands"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -16971,6 +16975,7 @@ msgstr "Threshold bands"
 msgid "Continuous gradient"
 msgstr "Continuous gradient"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -28293,6 +28298,7 @@ msgstr "After the event"
 #~ msgid "Cannot load Loop Analysis"
 #~ msgstr "Cannot load Loop Analysis"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/loop-analysis/prediction-labels.svelte.ts
 msgid "Zero temp"
@@ -59605,3 +59611,20 @@ msgstr "Match window in minutes"
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
 msgstr "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Main"
+msgstr "Main"
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Line color"
+msgstr "Line color"
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Prediction range"
+msgstr "Prediction range"
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Prediction style"
+msgstr "Prediction style"
