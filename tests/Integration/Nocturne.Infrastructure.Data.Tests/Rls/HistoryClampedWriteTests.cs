@@ -1,14 +1,11 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
-using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
-using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
+using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
@@ -132,15 +129,7 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
     [Fact]
     public async Task ClampedMember_CannotUpdateAHiddenRowByAttachingIt()
     {
-        var hidden = Guid.CreateVersion7();
-        await using (var owner = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant))
-        {
-            owner.BodyWeights.Add(new BodyWeightEntity
-            {
-                Id = hidden, Mills = DateTimeOffset.UtcNow.AddDays(-3).ToUnixTimeMilliseconds(), WeightKg = 70,
-            });
-            await owner.SaveChangesAsync();
-        }
+        var hidden = await SeedBodyWeightAsync();
 
         await using var scope = ClampedScope();
         await using var db = await Factory(scope).CreateAsync();
@@ -183,6 +172,118 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
         retried!.ClearedAt.Should().BeCloseTo(clearedAt, TimeSpan.FromMilliseconds(1), "the first clear is not rewritten");
         (await repository.ClearAsync(expired, default)).Should().BeNull("a hidden window that was never cleared is not cleared now");
         (await repository.ClearAsync(Guid.CreateVersion7(), default)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALiftInsideALift_LeavesTheRestOfTheOuterLifted(bool outerJoinsATransaction)
+    {
+        await using var scope = ClampedScope();
+        await using var db = await Factory(scope).CreateAsync();
+
+        async Task<int> OuterAsync(CancellationToken token) =>
+            await db.WriteWithHistoryClampLiftedAsync(
+                async t =>
+                {
+                    (await db.WriteWithHistoryClampLiftedAsync(c => db.StepCounts.CountAsync(c), t)).Should().Be(2);
+                    return await db.StepCounts.CountAsync(t);
+                },
+                token);
+
+        var outer = outerJoinsATransaction
+            ? await db.ExecuteInTransactionAsync(async token =>
+            {
+                var read = await OuterAsync(token);
+                (await db.StepCounts.CountAsync(token)).Should().Be(1, "the clamp is back once the outer lift returns");
+                return read;
+            })
+            : await OuterAsync(default);
+
+        outer.Should().Be(2, "the step count from 30 hours ago is still read after the inner lift returns");
+        (await db.StepCounts.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AFailedSaveInsideALift_PutsBackTheSettingItFound()
+    {
+        var stored = await SeedBodyWeightAsync();
+        await using var scope = ClampedScope();
+        await using var db = await Factory(scope).CreateAsync();
+
+        var outer = await db.ExecuteInTransactionAsync(async token =>
+        {
+            var read = await db.WriteWithHistoryClampLiftedAsync(
+                async t =>
+                {
+                    db.BodyWeights.Add(new BodyWeightEntity
+                    {
+                        Id = stored,
+                        Mills = DateTimeOffset.UtcNow.AddDays(-3).ToUnixTimeMilliseconds(),
+                        WeightKg = 71,
+                    });
+                    var clash = () => db.WriteWithHistoryClampLiftedAsync(c => db.SaveChangesAsync(c), t);
+                    await clash.Should().ThrowAsync<DbUpdateException>();
+                    db.ChangeTracker.Clear();
+                    return await db.StepCounts.CountAsync(t);
+                },
+                token);
+            (await db.StepCounts.CountAsync(token)).Should().Be(1, "the clamp is back once the outer lift returns");
+            return read;
+        });
+
+        outer.Should().Be(2, "the save rolled back to its savepoint and the outer lift still holds");
+    }
+
+    [Fact]
+    public async Task AFailedLiftedSaveInAnUnliftedTransaction_LeavesTheRestOfItClamped()
+    {
+        var stored = await SeedBodyWeightAsync();
+        await using var scope = ClampedScope();
+        await using var db = await Factory(scope).CreateAsync();
+
+        var after = await db.ExecuteInTransactionAsync(async token =>
+        {
+            db.BodyWeights.Add(new BodyWeightEntity
+            {
+                Id = stored,
+                Mills = DateTimeOffset.UtcNow.AddDays(-3).ToUnixTimeMilliseconds(),
+                WeightKg = 71,
+            });
+            var clash = () => db.WriteWithHistoryClampLiftedAsync(c => db.SaveChangesAsync(c), token);
+            await clash.Should().ThrowAsync<DbUpdateException>();
+            db.ChangeTracker.Clear();
+            return await db.StepCounts.CountAsync(token);
+        });
+
+        after.Should().Be(1, "a lifted write that fails leaves the transaction clamped as it found it");
+    }
+
+    [Fact]
+    public async Task AWriteThatAbortsTheTransaction_FailsWithItsOwnError_AndTheRollbackDiscardsTheLift()
+    {
+        await using var scope = ClampedScope();
+        await using var db = await Factory(scope).CreateAsync();
+
+        var aborted = () => db.ExecuteInTransactionAsync(token =>
+            db.WriteWithHistoryClampLiftedAsync(t => db.Database.ExecuteSqlRawAsync("SELECT 1 / 0", t), token));
+
+        (await aborted.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.DivisionByZero);
+        (await db.StepCounts.CountAsync()).Should().Be(1);
+    }
+
+    private async Task<Guid> SeedBodyWeightAsync()
+    {
+        await using var owner = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);
+        var weight = new BodyWeightEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Mills = DateTimeOffset.UtcNow.AddDays(-3).ToUnixTimeMilliseconds(),
+            WeightKg = 70,
+        };
+        owner.BodyWeights.Add(weight);
+        await owner.SaveChangesAsync();
+        return weight.Id;
     }
 
     private async Task<Guid> SeedDndWindowAsync(DateTime startedAt, DateTime? clearedAt, DateTime? endsAt = null)

@@ -10,7 +10,8 @@
     glucoseRangePalette,
     type GlucoseUnits,
   } from "#lib/stores/appearance-store.svelte.js";
-  import { chartFormat } from "#lib/utils/formatting.js";
+  import { chartFormat, getUnitLabel } from "#lib/utils/formatting.js";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { glucoseChartLabels } from "./chart-labels.svelte";
 
@@ -26,11 +27,13 @@
   let { engine, glucoseUnits, rangePalette, ...rest }: Props = $props();
 
   const print = new PrintMode();
+  const units = $derived(glucoseUnits ?? glucoseUnitsPreference.current);
 </script>
 
+<ChartSummary text={`Line chart of glucose over time, in ${getUnitLabel(units)}.`} />
 <GlucoseChartShell
   view={engine}
-  glucoseUnits={glucoseUnits ?? glucoseUnitsPreference.current}
+  glucoseUnits={units}
   rangePalette={rangePalette ?? glucoseRangePalette.current}
   labels={glucoseChartLabels()}
   format={chartFormat()}

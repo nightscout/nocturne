@@ -1,6 +1,5 @@
 #pragma warning disable ASPIREPIPELINES003 // Experimental container image APIs
 
-using Aspire.Hosting;
 using Aspire.Hosting.Publishing;
 using Aspire.Hosting.Yarp;
 using Aspire.Hosting.Yarp.Transforms;

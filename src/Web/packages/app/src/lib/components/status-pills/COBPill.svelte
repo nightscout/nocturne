@@ -1,6 +1,8 @@
 <script lang="ts">
   import { formatCarbDisplay, formatLocale } from "#lib/utils/formatting.js";
   import StatusPill from "./StatusPill.svelte";
+  import { missingTherapySettingCopy } from "#lib/utils/missing-therapy-setting.js";
+  import type { MissingTherapySetting } from "@nocturne/charts";
   import type {
     COBPillData,
     PillInfoItem,
@@ -9,13 +11,23 @@
 
   interface COBPillProps {
     data: COBPillData | null;
+    /**
+     * The server has no COB because these settings are missing, so the pill
+     * names them.
+     */
+    cobMissingSettings?: readonly MissingTherapySetting[];
   }
 
-  let { data }: COBPillProps = $props();
+  let { data, cobMissingSettings = [] }: COBPillProps = $props();
 
   /** Build info items for the popover */
   const info = $derived.by((): PillInfoItem[] => {
-    if (!data) return [];
+    if (!data) {
+      return cobMissingSettings.map((setting) => {
+        const { label, help } = missingTherapySettingCopy(setting);
+        return { label, value: help };
+      });
+    }
 
     const items: PillInfoItem[] = [];
 
@@ -51,7 +63,9 @@
   });
 
   const level = $derived<AlertLevel>(data?.level ?? "none");
-  const display = $derived(data?.display ?? "---g");
+  const display = $derived(
+    data?.display ?? (cobMissingSettings.length > 0 ? "--" : "---g")
+  );
   const isStale = $derived(data?.isStale ?? false);
 </script>
 

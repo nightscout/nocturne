@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import type { MissingTherapySetting } from "@nocturne/charts/core";
   import { formatInsulinToCarbRatio } from "#lib/utils/formatting.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -44,8 +46,9 @@
     iob?: number;
     noInsulinActionTime?: boolean;
     cob?: number;
+    cobMissingSettings?: readonly MissingTherapySetting[];
     glucoseValue?: number;
-    glucoseData: { time: Date; sgv: number; color: string }[];
+    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
     highThreshold: number;
     lowThreshold: number;
     hasGlucoseContext: boolean;
@@ -71,6 +74,7 @@
     iob,
     noInsulinActionTime = false,
     cob,
+    cobMissingSettings = [],
     glucoseValue,
     glucoseData,
     highThreshold,
@@ -193,7 +197,7 @@
     </Dialog.Header>
 
     <!-- Context row: IOB, COB, glucose, source -->
-    {#if iob != null || noInsulinActionTime || cob != null || glucoseValue != null || bolusSourceName || carbSourceName}
+    {#if iob != null || noInsulinActionTime || cob != null || cobMissingSettings.length > 0 || glucoseValue != null || bolusSourceName || carbSourceName}
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         {#if glucoseValue != null}
           <span class="text-muted-foreground">BG at time</span>
@@ -211,6 +215,11 @@
         {#if cob != null && cob > 0}
           <span class="text-muted-foreground">COB</span>
           <span class="font-medium">{cob.toFixed(0)} g</span>
+        {:else if cob == null && cobMissingSettings.length > 0}
+          <span class="text-muted-foreground">COB</span>
+          <span class="font-medium">
+            {missingSettingLabels(cobMissingSettings)}
+          </span>
         {/if}
 
         {#if unifiedSourceName}

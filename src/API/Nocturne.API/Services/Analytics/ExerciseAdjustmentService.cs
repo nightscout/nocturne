@@ -7,22 +7,22 @@ using Nocturne.Core.Models.LoopAnalysis;
 
 namespace Nocturne.API.Services.Analytics;
 
-/// <summary>The temporary targets and overrides the person marks as exercise for Loop Analysis.</summary>
+/// <summary>The temporary targets and overrides the person marks as exercise, or opts out, for Loop Analysis.</summary>
 public interface IExerciseAdjustmentService
 {
     /// <summary>The tenant's <see cref="ExerciseAdjustmentList"/>.</summary>
     Task<ExerciseAdjustmentList> GetAsync(CancellationToken ct = default);
 
-    /// <summary>Replaces the marked identities with <paramref name="marked"/> and returns the list after the save.</summary>
-    Task<ExerciseAdjustmentList> SaveAsync(IReadOnlyList<AdjustmentIdentity> marked, CancellationToken ct = default);
+    /// <summary>Replaces both lists of marks with <paramref name="marks"/> and returns the list after the save.</summary>
+    Task<ExerciseAdjustmentList> SaveAsync(ExerciseMarks marks, CancellationToken ct = default);
 }
 
 /// <summary>
 /// Lists every temporary target and override identity in the tenant's history from the state spans
 /// (<see cref="ExerciseAdjustments.ReadAll"/>), and the override presets of the newest Loop settings that
-/// never ran. Trio's override presets are not listed: Trio uploads an override as an Exercise
-/// treatment, which is stored as a note, so none of its runs is an override span and every preset
-/// would read as never used.
+/// never ran. A Trio override preset is listed once it has run, because Trio uploads each run as an
+/// Exercise treatment that is stored as an override span; Trio's presets themselves are not uploaded,
+/// so one that never ran is not listed.
 /// </summary>
 internal sealed class ExerciseAdjustmentService(
     IExerciseAdjustmentRepository repository,
@@ -32,27 +32,27 @@ internal sealed class ExerciseAdjustmentService(
 {
     public async Task<ExerciseAdjustmentList> GetAsync(CancellationToken ct = default)
     {
-        var marked = await repository.GetMarkedAsync(ct);
+        var marks = await repository.GetAsync(ct);
         var now = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         var spans = await stateSpanRepository.GetByCategories(
             [StateSpanCategory.TemporaryTarget, StateSpanCategory.Override], cancellationToken: ct);
         var readings = ExerciseAdjustments.ReadAll(spans.Values.SelectMany(list => list), now);
         var newest = await therapySettingsRepository.GetNewestDocumentRowAsync(ct);
-        return List(ExerciseAdjustments.Uses(readings), newest?.LoopSettings?.OverridePresets ?? [], marked);
+        return List(ExerciseAdjustments.Uses(readings), newest?.LoopSettings?.OverridePresets ?? [], marks);
     }
 
-    public async Task<ExerciseAdjustmentList> SaveAsync(IReadOnlyList<AdjustmentIdentity> marked, CancellationToken ct = default)
+    public async Task<ExerciseAdjustmentList> SaveAsync(ExerciseMarks marks, CancellationToken ct = default)
     {
-        await repository.SaveMarkedAsync(marked, ct);
+        await repository.SaveAsync(marks, ct);
         return await GetAsync(ct);
     }
 
     internal static ExerciseAdjustmentList List(
         IReadOnlyList<AdjustmentUse> uses,
         IEnumerable<LoopOverridePreset> presets,
-        IReadOnlyList<AdjustmentIdentity>? marked)
+        ExerciseMarks? saved)
     {
-        var markedSet = (marked ?? []).ToHashSet();
+        var marks = saved ?? ExerciseMarks.None;
         var rows = uses.Select(use => Row(use.Identity, use.LastValues, use)).ToList();
         var listed = rows.Select(r => r.Identity).ToHashSet();
 
@@ -63,18 +63,23 @@ internal sealed class ExerciseAdjustmentService(
                 rows.Add(Row(identity, values, null));
         }
 
-        foreach (var identity in markedSet.Where(listed.Add))
+        foreach (var identity in marks.Marked.Concat(marks.NotExercise).Where(listed.Add))
             rows.Add(Row(identity, identity, null));
 
         foreach (var row in rows)
-            row.Marked = markedSet.Contains(row.Identity);
+        {
+            row.Marked = marks.Marked.Contains(row.Identity);
+            row.NotExercise = marks.NotExercise.Contains(row.Identity);
+            row.NamedLikeExercise = ExerciseAdjustments.NamedLikeExercise(row.Identity);
+            row.CountsAsExercise = ExerciseAdjustments.CountsAsExercise(row.Identity, marks);
+        }
 
         return new ExerciseAdjustmentList
         {
-            Saved = marked is not null,
+            Saved = saved is not null,
             RaisedTargetMgdl = ExerciseAdjustments.RaisedTargetMgdl,
-            MarkedTemporaryTargets = markedSet.Count(i => i.Kind == AdjustmentKind.TemporaryTarget),
-            MarkedOverrides = markedSet.Count(i => i.Kind == AdjustmentKind.Override),
+            MarkedTemporaryTargets = marks.Marked.Count(i => i.Kind == AdjustmentKind.TemporaryTarget),
+            MarkedOverrides = marks.Marked.Count(i => i.Kind == AdjustmentKind.Override),
             Adjustments = rows,
         };
     }

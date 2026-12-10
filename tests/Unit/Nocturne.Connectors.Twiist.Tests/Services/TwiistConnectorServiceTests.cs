@@ -14,6 +14,7 @@ using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Connectors.Twiist.Services;
 using Nocturne.Connectors.Twiist.Tests.Mappers;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -268,7 +269,8 @@ public class TwiistConnectorServiceTests
         new ConnectorServerResolver<TwiistConnectorConfiguration>(null, null, null),
         ResolvedTenant.Accessor(),
         NullLogger<TwiistAuthTokenProvider>.Instance,
-        Mock.Of<IRetryDelayStrategy>())
+        Mock.Of<IRetryDelayStrategy>(),
+        Mock.Of<IConnectorConfigurationService>())
     {
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
             TwiistConnectorConfiguration config, CancellationToken cancellationToken) =>
@@ -322,6 +324,7 @@ public class TwiistConnectorServiceTests
                 NullLogger<TwiistConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 new FakeTwiistAuthTokenProvider(token),
+                Mock.Of<IConnectorConfigurationService>(),
                 publisher);
         }
     }

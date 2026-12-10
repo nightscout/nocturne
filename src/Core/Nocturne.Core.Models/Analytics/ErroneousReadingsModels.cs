@@ -23,6 +23,12 @@ public enum ErroneousEpisodeKind
     /// reading ends it. There are no readings in it.
     /// </summary>
     Note,
+
+    /// <summary>
+    /// A <see cref="StateSpanCategory.DataExclusion"/> span with state <see cref="DataExclusionState.UserMarked"/>: time a
+    /// person marked as inaccurate. Statistics leave its readings out.
+    /// </summary>
+    Marked,
 }
 
 /// <summary>
@@ -36,6 +42,10 @@ public readonly record struct ErroneousReadingsCategories(bool Glucose, bool Not
 public class ErroneousReadingEpisode
 {
     public ErroneousEpisodeKind Kind { get; set; }
+
+    /// <summary>The span's id for a <see cref="ErroneousEpisodeKind.Marked"/> episode, which an edit or a delete names.</summary>
+    public string? Id { get; set; }
+
     public long StartMills { get; set; }
 
     /// <summary>Null while the episode is still open.</summary>
@@ -45,7 +55,9 @@ public class ErroneousReadingEpisode
     public int InvalidCount { get; set; }
     public int UncertainCount { get; set; }
 
-    /// <summary>The time the episode's invalid readings stand for, which statistics leave out.</summary>
+    /// <summary>
+    /// The time statistics leave out for the episode: its invalid readings' time, or a marked period's length.
+    /// </summary>
     public double ExcludedMinutes { get; set; }
 
     public double? MinMgdl { get; set; }
@@ -66,6 +78,7 @@ public class ErroneousEpisodeMeterReading
 
 public class ErroneousReadingsSummary
 {
+    /// <summary>The sensor's episodes; a person's marks are counted in <see cref="Marks"/>.</summary>
     public int Episodes { get; set; }
     public int InvalidReadings { get; set; }
 
@@ -74,6 +87,12 @@ public class ErroneousReadingsSummary
 
     public int UncertainReadings { get; set; }
     public double ExcludedMinutes { get; set; }
+
+    /// <summary>The marks that start in the window.</summary>
+    public int Marks { get; set; }
+
+    /// <summary>The time those marks cover, which statistics leave out.</summary>
+    public double MarkedMinutes { get; set; }
 }
 
 /// <summary>
@@ -121,4 +140,14 @@ public class ErroneousReadingsReport
 
     /// <summary>Whether the report read the treatments category: Trio's sensor-state notes.</summary>
     public bool NotesIncluded { get; set; } = true;
+}
+
+/// <summary>A period to mark as inaccurate: <c>[StartMills, EndMills)</c>, Unix milliseconds.</summary>
+public class DataExclusionMarkRequest
+{
+    /// <summary>The first instant in the period.</summary>
+    public long StartMills { get; set; }
+
+    /// <summary>The instant the period ends, after its last reading.</summary>
+    public long EndMills { get; set; }
 }

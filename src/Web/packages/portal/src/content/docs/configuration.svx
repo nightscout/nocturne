@@ -107,6 +107,33 @@ roles yourself and point Nocturne at them with connection strings.
 Leave any of these blank or commented out if you do not use them.
 Nothing here is required for a working install.
 
+### Alert webhooks on a private network
+
+Alert webhooks require publicly routable destinations by default. To allow a
+LAN service, add this setting to `nocturne-api` in your Compose override and
+recreate the API container:
+
+```yaml
+services:
+  nocturne-api:
+    environment:
+      WebhookDelivery__AllowPrivateDestinations: "true"
+```
+
+This setting applies to the whole instance. Enable it only if you trust everyone
+who can configure webhook URLs to reach private and loopback services from the
+API. That includes site owners, who can use the webhook test endpoint. By
+default, signed-in users can create a site and become its owner.
+
+If you host sites for other people, leave private webhook destinations off, or
+set `Operator__AllowSelfServiceCreation: "false"` on `nocturne-api` to disable
+self-service site creation. With self-service creation off, enable private
+destinations only if you trust the owners of the sites you host.
+
+The webhook address check rejects link-local addresses, including
+`169.254.169.254`, and the EC2 IPv6 metadata address. Webhook delivery uses the
+API's proxy configuration and standard TLS validation.
+
 ### Loop remote commands
 
 Remote commands to a Loop phone go through Apple Push Notification service (APNs),

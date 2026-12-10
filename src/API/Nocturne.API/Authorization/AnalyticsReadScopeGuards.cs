@@ -64,6 +64,7 @@ internal static class ChartDataReadScopeGuard
             data.InvalidGlucoseData = [];
             data.Thresholds = new ChartThresholdsDto();
             data.BgCheckMarkers = [];
+            data.DataExclusionSpans = [];
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
@@ -71,6 +72,7 @@ internal static class ChartDataReadScopeGuard
             data.IobSeries = [];
             data.CobSeries = [];
             data.NoInsulinActionTime = false;
+            data.CobMissingSettings = null;
             data.BasalSeries = [];
             data.BolusMarkers = [];
             data.CarbMarkers = [];
@@ -142,6 +144,7 @@ internal static class RetrospectiveReadScopeGuard
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
         {
             data.NoInsulinActionTime = false;
+            data.CobMissingSettings = null;
             data.Iob = null;
             data.Cob = null;
             data.Basal = null;
@@ -202,16 +205,17 @@ internal static class PredictionReadScopeGuard
     {
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead))
         {
-            data.CurrentBg = 0;
-            data.Delta = 0;
-            data.EventualBg = 0;
+            data.CurrentBg = null;
+            data.Delta = null;
+            data.EventualBg = null;
             data.Predictions = new PredictionCurves();
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
         {
-            data.Iob = 0;
-            data.Cob = 0;
+            data.Iob = null;
+            data.Cob = null;
+            data.CarbsNotCounted = false;
             data.SensitivityRatio = null;
         }
 
@@ -277,6 +281,7 @@ internal static class WidgetSummaryReadScopeGuard
             data.NoInsulinActionTime = false;
             data.Cob = 0;
             data.CobKnown = false;
+            data.CobMissingSettings = null;
             data.BasalInjection = null;
         }
 
@@ -415,7 +420,7 @@ internal static class StatisticsReadScopeGuard
         Gmi = period.Gmi,
         Reliability = period.Reliability,
         EntryCount = period.EntryCount,
-        TreatmentCount = treatments ? period.TreatmentCount : 0,
+        TreatmentCount = treatments ? period.TreatmentCount : null,
     };
 
     private static GlucoseAnalytics? WithoutSensorWarmups(GlucoseAnalytics? analytics) =>
@@ -435,7 +440,7 @@ internal static class StatisticsReadScopeGuard
                     GapAnalysis = analytics.DataQuality.GapAnalysis,
                     NoiseLevel = analytics.DataQuality.NoiseLevel,
                     CalibrationEvents = analytics.DataQuality.CalibrationEvents,
-                    SensorWarmups = 0,
+                    SensorWarmups = null,
                 },
                 Reliability = analytics.Reliability,
                 Time = analytics.Time,
@@ -720,7 +725,7 @@ internal static partial class LoopAnalysisReadScopeGuard
     {
         if (withheld.Contains(LoopAnalysisSeries.PredictionCount))
         {
-            range.Predictions = 0;
+            range.Predictions = null;
             range.Algorithms = [];
         }
 
@@ -904,7 +909,7 @@ internal static partial class LoopAnalysisReadScopeGuard
         {
             range.Summary.NetLoopCorrectionPerDay = null;
             range.Summary.NetLoopCorrectionTddPercent = null;
-            range.Summary.NetLoopCorrectionDays = 0;
+            range.Summary.NetLoopCorrectionDays = null;
         }
         if (Hidden(LoopAnalysisSeries.InsulinSummary)) range.Summary.Insulin = null;
         if (Hidden(LoopAnalysisSeries.DeliveredToScheduledRatio)) range.Summary.DeliveredToScheduledRatio = null;

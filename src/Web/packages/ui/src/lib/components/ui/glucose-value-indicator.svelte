@@ -34,6 +34,13 @@
      * when `glucoseTileFill` says the tile is painted.
      */
     background?: Snippet;
+    /** Range of the reading as text, shown beside the value (e.g. "In range"), so colour is not the only cue */
+    rangeLabel?: string;
+    /**
+     * What a screen reader speaks, politely, when it changes: the value, its direction and its range.
+     * Empty while there is no current reading to speak. Without it the indicator holds no live region.
+     */
+    announcement?: string;
     /** Set after the value inside the tile, in the tile's own foreground, e.g. a trend arrow */
     trailing?: Snippet;
     /** Additional CSS classes for the container */
@@ -52,6 +59,8 @@
     onSyncClick,
     size = "lg",
     background,
+    rangeLabel,
+    announcement,
     trailing,
     class: className = "",
   }: Props = $props();
@@ -132,6 +141,10 @@
   data-slot="glucose-value-indicator"
   class="items-center gap-2 {size === 'xl' ? 'flex @container w-full min-w-0' : 'inline-flex'} {className}"
 >
+  {#if announcement !== undefined}
+    <!-- Kept mounted through loading: a live region added with its text already in it is not spoken. -->
+    <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">{announcement}</span>
+  {/if}
   {#if isLoading}
     <!-- Loading skeleton -->
     <Skeleton class="rounded-lg {skeletonSizeClasses}" />
@@ -162,6 +175,9 @@
         <span class="relative">{displayValue}</span>
       {:else}
         {displayValue}
+      {/if}
+      {#if rangeLabel}
+        <span class="relative text-xs font-semibold">{rangeLabel}</span>
       {/if}
       {#if trailing}
         <span class="relative inline-flex">{@render trailing()}</span>

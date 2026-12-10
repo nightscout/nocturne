@@ -1,0 +1,61 @@
+using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Models;
+
+namespace Nocturne.API.Services.Glucose;
+
+/// <summary>
+/// Default <see cref="IDataExclusionService"/>, over <see cref="IStateSpanService"/>, which clears the cached statistics
+/// a write of one of these spans changes.
+/// </summary>
+public sealed class DataExclusionService(IStateSpanService stateSpans) : IDataExclusionService
+{
+    private const string UserMarked = nameof(DataExclusionState.UserMarked);
+
+    public Task<StateSpan> MarkAsync(
+        DataExclusionState state,
+        long startMills,
+        long endMills,
+        string source,
+        IReadOnlyDictionary<string, object>? metadata = null,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfEmpty(startMills, endMills);
+        return stateSpans.UpsertStateSpanAsync(new StateSpan
+        {
+            Category = StateSpanCategory.DataExclusion,
+            State = state.ToString(),
+            StartTimestamp = startMills.ToUtcDateTime(),
+            EndTimestamp = endMills.ToUtcDateTime(),
+            Source = source,
+            Metadata = metadata is null ? null : new Dictionary<string, object>(metadata),
+        }, cancellationToken);
+    }
+
+    public async Task<StateSpan?> UpdateMarkAsync(
+        string id, long startMills, long endMills, CancellationToken cancellationToken = default)
+    {
+        ThrowIfEmpty(startMills, endMills);
+        if (await FindMarkAsync(id, cancellationToken) is not { } mark)
+            return null;
+
+        mark.StartTimestamp = startMills.ToUtcDateTime();
+        mark.EndTimestamp = endMills.ToUtcDateTime();
+        return await stateSpans.UpdateStateSpanAsync(id, mark, cancellationToken);
+    }
+
+    public async Task<bool> DeleteMarkAsync(string id, CancellationToken cancellationToken = default) =>
+        await FindMarkAsync(id, cancellationToken) is not null
+        && await stateSpans.DeleteStateSpanAsync(id, cancellationToken);
+
+    private async Task<StateSpan?> FindMarkAsync(string id, CancellationToken cancellationToken)
+    {
+        var span = await stateSpans.GetStateSpanByIdAsync(id, cancellationToken);
+        return span is { Category: StateSpanCategory.DataExclusion, State: UserMarked } ? span : null;
+    }
+
+    private static void ThrowIfEmpty(long startMills, long endMills)
+    {
+        if (endMills <= startMills)
+            throw new ArgumentException("A data exclusion ends after it starts.", nameof(endMills));
+    }
+}

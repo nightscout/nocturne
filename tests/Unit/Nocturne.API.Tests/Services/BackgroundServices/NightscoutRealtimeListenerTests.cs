@@ -494,6 +494,62 @@ public class NightscoutRealtimeListenerTests
     }
 
     /// <summary>
+    /// A real-time address that no longer decrypts reads as unset, so the listener connects to the
+    /// Nightscout URL as it does when no real-time address was given.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_RealtimeUrlUnreadable_ListensOnTheNightscoutUrl()
+    {
+        const string sitePath = "site-path";
+        var tenantId = Guid.NewGuid();
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(tenantId, "test-tenant");
+        using var site = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        site.Start();
+        var port = ((System.Net.IPEndPoint)site.LocalEndpoint).Port;
+
+        using var context = db.CreateContext(tenantId);
+        var stored = new ConnectorConfigurationService(
+            new ConnectorConfigurationRepository(context.AsFactory()),
+            new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off),
+            new OAuthGrantRepository(context.AsFactory()),
+            new MarkingSecrets(),
+            Mock.Of<ISignalRBroadcastService>(),
+            Mock.Of<IAuditContext>(),
+            new ConfigurationBuilder().Build(),
+            Mock.Of<IHostEnvironment>(),
+            [],
+            TimeProvider.System,
+            NullLogger<ConnectorConfigurationService>.Instance);
+        await stored.SaveConfigurationAsync("nightscout", JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(
+            new { enabled = true, url = $"http://127.0.0.1:{port}/{sitePath}", realtimeUrl = "http://127.0.0.1:9/live" })));
+        var row = context.ConnectorConfigurations.Single();
+        row.EncryptedAddressesJson = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["url"] = $"{MarkingSecrets.Mark}http://127.0.0.1:{port}/{sitePath}",
+            ["realtimeUrl"] = "previous-key:http://127.0.0.1:9/live",
+        });
+        await context.SaveChangesAsync();
+        (await stored.GetConfigurationAsync("nightscout"))!.UnreadableAddresses.Should().Equal("realtimeUrl");
+
+        var clock = new FakeTimeProvider();
+        var serviceProvider = BuildServiceProvider(db, stored: stored);
+        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), new ListLogger<NightscoutConnectorBackgroundService>(), clock)
+        {
+            ConnectTimeout = TimeSpan.FromHours(1),
+        };
+
+        var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        using var accepted = await site.AcceptTcpClientAsync().WaitAsync(Eventually.DefaultPatience);
+        using var reader = new StreamReader(accepted.GetStream());
+        var requestLine = await reader.ReadLineAsync().WaitAsync(Eventually.DefaultPatience);
+
+        clock.Advance(TimeSpan.FromHours(1));
+        await start.WaitAsync(Eventually.DefaultPatience);
+
+        requestLine.Should().StartWith($"GET /{sitePath}/socket.io/");
+    }
+
+    /// <summary>
     /// SocketIOClient does not fall back to polling when the WebSocket upgrade fails, so a site behind
     /// a proxy that refuses the handshake would never connect without the listener's own fallback.
     /// </summary>

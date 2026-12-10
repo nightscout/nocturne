@@ -55,6 +55,8 @@ importers:
         specifier: ^4.3.6
         version: 4.3.6
 
+  locales: {}
+
   packages/api-client:
     dependencies:
       zod:
@@ -91,6 +93,12 @@ importers:
       '@nocturne/coach':
         specifier: workspace:*
         version: link:../coach
+      '@nocturne/locales':
+        specifier: workspace:*
+        version: link:../locales
+      '@nocturne/translations':
+        specifier: workspace:*
+        version: link:../../locales
       '@nocturne/ui':
         specifier: workspace:*
         version: link:../ui
@@ -182,6 +190,9 @@ importers:
       '@nocturne/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config
+      '@nocturne/web-test-sources':
+        specifier: workspace:*
+        version: link:../web-test-sources
       '@playwright/test':
         specifier: ^1.60.0
         version: 1.60.0
@@ -758,6 +769,8 @@ importers:
         specifier: ^8.59.3
         version: 8.59.3(eslint@10.3.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
 
+  packages/locales: {}
+
   packages/portal:
     dependencies:
       '@nocturne/api-client':
@@ -769,6 +782,9 @@ importers:
       '@nocturne/charts':
         specifier: workspace:*
         version: link:../charts
+      '@nocturne/locales':
+        specifier: workspace:*
+        version: link:../locales
       '@nocturne/ui':
         specifier: workspace:*
         version: link:../ui
@@ -1013,6 +1029,8 @@ importers:
       vite:
         specifier: ^8.0.12
         version: 8.0.12(@types/node@25.6.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.20.6)(yaml@2.9.0)
+
+  packages/web-test-sources: {}
 
   vendor/water-ui/packages/water-ui:
     dependencies:

@@ -49,6 +49,21 @@ public static class StateSpanMetadataExtensions
     public const string UploadedDurationKey = "duration";
 
     /// <summary>
+    /// The duration a write sent for <paramref name="treatment"/>, now or when it was stored, or null when
+    /// it holds one a read computed or that derives from insulin and rate: only a duration a write sent is
+    /// kept as uploaded, since a computed one serves whole and must follow its span.
+    /// </summary>
+    public static double? UploadedDurationOf(Treatment treatment) =>
+        treatment.DurationIsSent || treatment.DurationIsUploaded ? treatment.Duration : null;
+
+    /// <summary>Writes <see cref="UploadedDurationOf"/> under <see cref="UploadedDurationKey"/>, when there is one.</summary>
+    public static void KeepUploadedDuration(this IDictionary<string, object> metadata, Treatment treatment)
+    {
+        if (UploadedDurationOf(treatment) is { } duration)
+            metadata[UploadedDurationKey] = duration;
+    }
+
+    /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="decimal"/>; returns <see langword="null"/>
     /// if missing, non-finite, or unparseable. Numeric strings are parsed with
     /// <see cref="CultureInfo.InvariantCulture"/>.

@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
-using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
@@ -59,7 +58,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     private Task ReportWrittenAsync(IReadOnlyCollection<Type> models) =>
         models.Count == 0
             ? Task.CompletedTask
-            : _changes?.PublishAsync(RecordsChanged.Written(models), CancellationToken.None) ?? Task.CompletedTask;
+            : _changes.PublishWrittenAsync(models);
 
     /// <summary>The tables a purge deletes from (<see cref="SourceOwnedDataRepository"/>).</summary>
     private static readonly IReadOnlyList<V4RecordTable> PurgedTables =
@@ -127,13 +126,27 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
 
     /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<WriterBucket>> WriterBucketsAsync(
-        DateTime windowStart, DateTime last24Hours, bool excludeDuplicates, CancellationToken ct)
+        DateTime windowStart, DateTime last24Hours, bool shownOnly, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
         var buckets = new List<WriterBucket>();
         foreach (var table in V4RecordTables.All)
-            buckets.AddRange(await table.WriterBucketsAsync(db, windowStart, last24Hours, excludeDuplicates, ct));
+            buckets.AddRange(await table.WriterBucketsAsync(db, windowStart, last24Hours, shownOnly, ct));
         return buckets;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<DuplicateCredit>> DuplicateCreditsAsync(
+        DateTime windowStart, DateTime last24Hours, IReadOnlyCollection<string> relayStreams, CancellationToken ct)
+    {
+        if (relayStreams.Count == 0)
+            return [];
+
+        await using var db = await _contexts.CreateAsync(ct);
+        var credits = new List<DuplicateCredit>();
+        foreach (var table in V4RecordTables.Deduplicated)
+            credits.AddRange(await table.DuplicateCreditsAsync(db, windowStart, last24Hours, [.. relayStreams], ct));
+        return credits;
     }
 
     /// <inheritdoc/>

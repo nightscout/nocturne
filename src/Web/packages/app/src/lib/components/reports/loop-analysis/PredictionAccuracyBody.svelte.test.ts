@@ -139,6 +139,28 @@ describe("PredictionAccuracyBody", () => {
     await expect.element(tooltip.getByText("Compared bias")).toBeVisible();
   });
 
+  it("reads an unknown prediction count as no figure, not as 0 predictions", async () => {
+    const response = predictionResponse({ comparison: true });
+    response.primary!.predictions = undefined;
+    response.comparison!.predictions = undefined;
+    render(PredictionAccuracyBody, { props: { response } });
+
+    await expect.element(page.getByText("From", { exact: true })).toBeVisible();
+    expect(page.getByText("Predictions analyzed").elements()).toHaveLength(0);
+    expect(page.getByText(/in the compared range/).elements()).toHaveLength(0);
+  });
+
+  it("explains the count with the cadence when the compared range has none", async () => {
+    const response = predictionResponse({ comparison: true });
+    response.comparison!.predictions = undefined;
+    render(PredictionAccuracyBody, { props: { response } });
+
+    await expect
+      .element(page.getByText("One per device per five minutes"))
+      .toBeVisible();
+    expect(page.getByText(/in the compared range/).elements()).toHaveLength(0);
+  });
+
   it("hides every curve when the caller cannot read the device data they come from", async () => {
     render(PredictionAccuracyBody, { props: { response: predictionResponse({ scopes: NO_DEVICES }) } });
 

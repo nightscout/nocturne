@@ -87,6 +87,7 @@ public class ApsSnapshotController(IApsSnapshotRepository repo, ILoopClosedLoopS
         RecommendedBolus = request.RecommendedBolus,
         SensitivityRatio = request.SensitivityRatio,
         Enacted = request.Enacted,
+        ClosedLoop = request.ClosedLoop,
         EnactedRate = request.EnactedRate,
         EnactedDuration = request.EnactedDuration,
         EnactedBolusVolume = request.EnactedBolusVolume,

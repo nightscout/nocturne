@@ -21,14 +21,17 @@ public readonly record struct InsulinRecords(
 
 /// <summary>What <see cref="InsulinDeliveryReader.ScheduledBasalFillAsync"/> adds to a pump's reported basal.</summary>
 /// <param name="Pieces">The schedule over the time no reported delivery covers.</param>
-/// <param name="Uncounted">
-/// Whether some of that time has no schedule either, so the basal the pump delivered then is not counted.
+/// <param name="UncountedTime">
+/// How much of that time has no schedule either, so the basal the pump delivered then is not counted.
 /// </param>
 /// <param name="ScheduleRead">Whether the profile's basal schedule was read to make the fill.</param>
-public sealed record ScheduledBasalFill(List<TempBasal> Pieces, bool Uncounted, bool ScheduleRead = true)
+public sealed record ScheduledBasalFill(List<TempBasal> Pieces, TimeSpan UncountedTime, bool ScheduleRead = true)
 {
     /// <summary>A fill that reads no schedule, adds nothing and leaves nothing uncounted.</summary>
-    public static ScheduledBasalFill None => new([], Uncounted: false, ScheduleRead: false);
+    public static ScheduledBasalFill None => new([], TimeSpan.Zero, ScheduleRead: false);
+
+    /// <summary>Whether any time is <see cref="UncountedTime"/>.</summary>
+    public bool Uncounted => UncountedTime > TimeSpan.Zero;
 
     /// <summary>
     /// <paramref name="tempBasals"/> and the fill's pieces, as one list: the temp basals a basal total is computed over.
@@ -235,10 +238,10 @@ public sealed class InsulinDeliveryReader(
             }));
         }
 
-        var uncounted = false;
+        var uncountedMills = 0L;
         covered.Union(IntervalSet.Of(steps))
-            .ForEachGap(startMills, Math.Min(endMills, untilMills), (_, _) => uncounted = true);
-        return new ScheduledBasalFill(pieces, uncounted);
+            .ForEachGap(startMills, Math.Min(endMills, untilMills), (start, end) => uncountedMills += end - start);
+        return new ScheduledBasalFill(pieces, TimeSpan.FromMilliseconds(uncountedMills));
     }
 
     /// <summary>

@@ -110,6 +110,13 @@ public sealed class DeduplicationAdmin(
     }
 
     /// <inheritdoc />
+    public async Task<DeduplicationJobStatus?> GetCurrentRunStatusAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await contexts.CreateAsync(cancellationToken);
+        return Read(await RunJsonAsync(db, cancellationToken))?.Status;
+    }
+
+    /// <inheritdoc />
     public async Task<bool> CancelRunAsync(Guid runId, CancellationToken cancellationToken = default)
     {
         await using var db = await contexts.CreateAsync(cancellationToken);

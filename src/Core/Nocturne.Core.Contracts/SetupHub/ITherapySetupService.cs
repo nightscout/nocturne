@@ -17,6 +17,9 @@ public interface ITherapySetupService
     /// <summary>
     /// Writes a hand-entered profile as the tenant's default. Sensitivity and target values are in
     /// <paramref name="glucoseUnits"/> and stored in mg/dL. A schedule left wholly blank is not written.
+    /// <paramref name="carbsHr"/>, the carbs absorbed per hour in grams, goes to the tenant's own rate
+    /// (<see cref="V4.Repositories.IPatientRecordRepository.SetCarbAbsorptionRateAsync"/>), never the profile;
+    /// null leaves it unset. With no schedule entered, only that rate is written.
     /// </summary>
     /// <exception cref="InvalidOperationException">A therapy profile already exists.</exception>
     /// <exception cref="ArgumentException">The entry is incomplete or malformed; the message says how.</exception>
@@ -26,5 +29,6 @@ public interface ITherapySetupService
         IReadOnlyList<TherapyEntryInput> carbRatio,
         IReadOnlyList<TherapyEntryInput> sensitivity,
         IReadOnlyList<TargetEntryInput> targetRange,
+        int? carbsHr,
         CancellationToken ct);
 }

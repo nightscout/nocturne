@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Alerts.Native;
 
@@ -35,26 +36,10 @@ public static class AlertEnvelopeJson
     private sealed class UtcDateTimeConverter : JsonConverter<DateTime>
     {
         public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        {
-            var value = reader.GetDateTime();
-            return value.Kind switch
-            {
-                DateTimeKind.Utc => value,
-                DateTimeKind.Local => value.ToUniversalTime(),
-                _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
-            };
-        }
+            => reader.GetDateTime().AsUtc();
 
         public override void Write(Utf8JsonWriter writer, DateTime value, JsonSerializerOptions options)
-        {
-            var utc = value.Kind switch
-            {
-                DateTimeKind.Utc => value,
-                DateTimeKind.Local => value.ToUniversalTime(),
-                _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
-            };
-            writer.WriteStringValue(utc);
-        }
+            => writer.WriteStringValue(value.AsUtc());
     }
 }
 
@@ -857,3 +842,18 @@ public sealed record RustDescribeResponse : IRustResponseEnvelope
     [JsonPropertyName("auto_resolve_tree")]
     public JsonElement? AutoResolveTree { get; init; }
 }
+
+/// <summary>The limits a rule's repeat (<c>renotify</c>) is held to (docs/alerts/engine-semantics.md §6.5.7).</summary>
+/// <param name="MinIntervalMinutes">The shortest repeat interval.</param>
+/// <param name="MaxIntervalMinutes">The longest repeat interval.</param>
+/// <param name="MaxSteps">The most escalation steps a rule declares.</param>
+/// <param name="MinStepAfter">The fewest interval repeats a step can wait for.</param>
+/// <param name="MinLevel">The lowest escalation level a step names.</param>
+/// <param name="MaxLevel">The highest escalation level a step names.</param>
+public sealed record RenotifyLimits(
+    [property: JsonPropertyName("min_interval_minutes"), JsonRequired] int MinIntervalMinutes,
+    [property: JsonPropertyName("max_interval_minutes"), JsonRequired] int MaxIntervalMinutes,
+    [property: JsonPropertyName("max_steps"), JsonRequired] int MaxSteps,
+    [property: JsonPropertyName("min_step_after"), JsonRequired] int MinStepAfter,
+    [property: JsonPropertyName("min_level"), JsonRequired] int MinLevel,
+    [property: JsonPropertyName("max_level"), JsonRequired] int MaxLevel);

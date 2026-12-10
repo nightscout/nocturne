@@ -100,8 +100,8 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
     }
 
     private sealed record Answers(
-        double Sens, double? CarbRatio, double? Basal, double? BatchBasal, (double, double) Targets,
-        double? Dia, double? CarbsHr, double TimelineSens, double? TimelineCarbRatio,
+        double? Sens, double? CarbRatio, double? Basal, double? BatchBasal, (double, double) Targets,
+        double? Dia, double? CarbsHr, double? TimelineSens, double? TimelineCarbRatio,
         double? TimelineDia, IReadOnlyList<BasalSegment> Segments);
 
     private Task<Answers> ResolveAtAsync(long at) =>
@@ -116,14 +116,14 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
                 segments.Add(segment);
 
             return new Answers(
-                await services.GetRequiredService<ISensitivityResolver>().GetSensitivityAsync(at),
+                await services.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(at),
                 await services.GetRequiredService<ICarbRatioResolver>().GetCarbRatioAsync(at),
                 await services.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(at),
                 batch(at),
                 await services.GetRequiredService<ITargetRangeResolver>().GetBGTargetRangeAsync(at),
                 await services.GetRequiredService<ITherapySettingsResolver>().GetDIAAsync(at),
                 await services.GetRequiredService<ITherapySettingsResolver>().GetCarbAbsorptionRateAsync(at),
-                timeline.SensitivityAt(at),
+                timeline.FindSensitivityAt(at),
                 timeline.CarbRatioAt(at),
                 timeline.Dia,
                 segments);
@@ -194,7 +194,7 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
 
         var inside = await WithTenantScopeAsync(async services =>
             await services.GetRequiredService<ISensitivityResolver>()
-                .GetSensitivityAsync(switchedAt.AddMinutes(30).ToUnixTimeMilliseconds()));
+                .FindSensitivityAsync(switchedAt.AddMinutes(30).ToUnixTimeMilliseconds()));
         inside.Should().Be(Day.Sens);
 
         ShouldBe(await ResolveAtAsync(Now.AddMinutes(-30).ToUnixTimeMilliseconds()), Night, "Night");
@@ -247,7 +247,7 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
         foreach (var (at, store) in new[] { (before, Old), (after, Day) })
         {
             var snapshot = range.timeline.SnapshotAt(at);
-            snapshot.SensitivityAt(at).Should().Be(store.Sens);
+            snapshot.FindSensitivityAt(at).Should().Be(store.Sens);
             snapshot.CarbRatioAt(at).Should().Be(store.CarbRatio);
             snapshot.Dia.Should().Be(store.Dia);
         }
@@ -370,7 +370,7 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
             return (Basal: batch(past), Snapshot: timeline.SnapshotAt(past));
         });
         range.Basal.Should().Be(Day.Basal);
-        range.Snapshot.SensitivityAt(past).Should().Be(Day.Sens);
+        range.Snapshot.FindSensitivityAt(past).Should().Be(Day.Sens);
         range.Snapshot.Dia.Should().Be(Day.Dia);
     }
 
@@ -559,9 +559,9 @@ public class DefaultProfileStoreResolutionIntegrationTests : ApiIntegrationTestB
                     segments.Add(segment);
                 return (
                     Point: await services.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(atMills),
-                    PointSens: await services.GetRequiredService<ISensitivityResolver>().GetSensitivityAsync(atMills),
+                    PointSens: await services.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(atMills),
                     Batch: batch(atMills),
-                    TimelineSens: timeline.SensitivityAt(atMills),
+                    TimelineSens: timeline.FindSensitivityAt(atMills),
                     Segments: segments);
             });
 

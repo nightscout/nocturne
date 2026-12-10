@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
@@ -97,6 +98,20 @@ public class PatientRecordEntity : ITenantScoped, ISoftDeletable, ISystemTimesta
     /// </summary>
     [Column("takes_no_insulin")]
     public bool TakesNoInsulin { get; set; }
+
+    /// <summary>
+    /// Carbs absorbed per hour, in grams, for when the active therapy profile sets none; the
+    /// profile's own rate wins. Kept out of the profile so a synced profile never carries it.
+    /// </summary>
+    [Column("carb_absorption_rate")]
+    public int? CarbAbsorptionRate { get; set; }
+
+    /// <summary>
+    /// The <see cref="DiabetesPopulation"/> whose consensus targets the person's review is judged against;
+    /// null is <see cref="TargetGroups.Default"/>. Chosen by the person, never inferred.
+    /// </summary>
+    [Column("target_group")]
+    public DiabetesPopulation? TargetGroup { get; set; }
 
     /// <summary>
     /// System tracking: when record was inserted

@@ -1,5 +1,6 @@
 using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.BackgroundServices;
@@ -203,7 +204,7 @@ public class DemoServiceHealthMonitor : BackgroundService
                 string.Join(", ", result.DeletedCounts.Select(kv => $"{kv.Value} {kv.Key}"))
             );
         }
-        catch (Exception ex)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogError(ex, "Failed to cleanup demo data");
         }

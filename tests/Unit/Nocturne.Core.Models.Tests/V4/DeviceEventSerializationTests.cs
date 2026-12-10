@@ -1,6 +1,5 @@
 using System.Text.Json;
 using FluentAssertions;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -29,7 +28,7 @@ public class DeviceEventSerializationTests
             new DeviceEvent
             {
                 EventType = DeviceEventType.SensorStart,
-                DataSource = DataSources.SensorSessionInference,
+                IsInferred = true,
             },
             Options
         );

@@ -90,6 +90,32 @@ describe("CurrentBGDisplay", () => {
     expect(() => render(CurrentBGDisplay, { showPills: false })).not.toThrow();
   });
 
+  it.each([
+    [GlucoseStatus.Low, "Low"],
+    [GlucoseStatus.InRange, "In range"],
+    [GlucoseStatus.High, "High"],
+  ])("speaks the reading, its direction and its %s range, and shows the range as text", async (status, label) => {
+    await page.viewport(1280, 900);
+    dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
+    summary.current = { mills: now, status };
+    render(CurrentBGDisplay, { showPills: false });
+
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent(`123 mg/dL, trend stable, ${label}`);
+    await expect.element(page.getByText(label, { exact: true })).toBeVisible();
+  });
+
+  it("speaks nothing while the server has not classified the reading", async () => {
+    await page.viewport(1280, 900);
+    dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
+    render(CurrentBGDisplay, { showPills: false });
+
+    await expect.element(page.getByText("123", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("status")).toHaveTextContent("");
+    expect(page.getByText("In range").elements()).toHaveLength(0);
+  });
+
   it("keeps the reading in the header while the Current glucose widget is not showing", async () => {
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
     render(CurrentBGDisplay, { showPills: false });
@@ -147,7 +173,7 @@ describe("CurrentBGDisplay", () => {
     ];
     render(CurrentBGDisplay, { showPills: false });
 
-    await expect.element(page.getByText("123")).toBeVisible();
+    await expect.element(page.getByText("123", { exact: true })).toBeVisible();
     expect(page.getByRole("button", { name: /Sensor/ }).elements()).toHaveLength(0);
   });
 

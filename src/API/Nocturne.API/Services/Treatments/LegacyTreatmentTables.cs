@@ -434,8 +434,8 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
 
 /// <summary>
 /// The <see cref="StateSpan"/>s of one category that <see cref="TreatmentDecomposer"/> wrote from a
-/// legacy treatment, read back as that treatment. Their <see cref="StateSpanEntity.UpdatedAt"/> is the
-/// modification stamp a history read pages on.
+/// legacy treatment, read back as that treatment. Their <see cref="StateSpanEntity.SysUpdatedAt"/> is the
+/// modification stamp a history read pages on; <see cref="StateSpanEntity.UpdatedAt"/> is the edit time a person sees.
 /// </summary>
 internal sealed class LegacyStateSpanTable(
     StateSpanCategory category,
@@ -486,7 +486,7 @@ internal sealed class LegacyStateSpanTable(
         Rows(context).InWindow(s => s.StartTimestamp, from, to);
 
     internal FetchedRecord Fetched(StateSpanEntity span) =>
-        new(this, span, span.Id, span.CreatedAt, span.UpdatedAt, span.DeletedAt is not null);
+        new(this, span, span.Id, span.CreatedAt, span.SysUpdatedAt, span.DeletedAt is not null);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> InRangeAsync(
@@ -544,7 +544,7 @@ internal sealed class LegacyStateSpanTable(
         var spans = await HistoryPage.GetAsync(
             context,
             Served(context.StateSpans.IncludingDeleted().AsNoTracking()).ExcludeDuplicatesKeepingDeleted(),
-            s => s.UpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, ct);
+            s => s.SysUpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, ct);
 
         return spans.Select(Fetched).ToList();
     }
@@ -762,7 +762,7 @@ internal static class LegacyTreatmentTables
     /// </summary>
     internal static readonly string[] UploadedOverrideFields = ["correctionRange", "remoteAddress"];
 
-    internal static readonly IReadOnlyList<LegacyStateSpanTable> StateSpanTables =
+    internal static readonly IReadOnlyList<LegacyStateSpanTable> StateSpanTableDefinitions =
     [
         new(StateSpanCategory.Override,
             StateSpanOrigin.WrittenFromTreatment,
@@ -811,6 +811,17 @@ internal static class LegacyTreatmentTables
                 Units = metadata.TryReadString("units"),
             }),
     ];
+
+    /// <summary>
+    /// One table per category of <see cref="StateSpanCategories.TreatmentSpans"/>, in its order. A category
+    /// without a definition, or a definition without a category, fails when the type loads.
+    /// </summary>
+    internal static readonly IReadOnlyList<LegacyStateSpanTable> StateSpanTables =
+        StateSpanTableDefinitions.Count == StateSpanCategories.TreatmentSpans.Count
+            ? [.. StateSpanCategories.TreatmentSpans
+                .Select(category => StateSpanTableDefinitions.Single(table => table.Category == category))]
+            : throw new InvalidOperationException(
+                "StateSpanTableDefinitions and StateSpanCategories.TreatmentSpans name different categories.");
 
     internal static readonly LegacyProfileActivationTable ProfileActivationTable = new();
 

@@ -1,3 +1,10 @@
+import {
+  registerStopSignals,
+  setTelemetryShutdown,
+} from "#lib/server/shutdown.js";
+
+export { setServerClose } from "#lib/server/shutdown.js";
+
 // Keep the long-lived SvelteKit server process alive across a single request's
 // stray promise rejection. Node treats unhandled rejections as fatal by default,
 // so a benign mid-flight failure — e.g. a backend fetch aborted because the client
@@ -37,6 +44,8 @@ if (!import.meta.env.DEV) {
 
 		const { registerOptions } = createAddHookMessageChannel();
 		register('import-in-the-middle/hook.mjs', import.meta.url, registerOptions);
+
+    registerStopSignals();
 
 		const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 
@@ -92,9 +101,7 @@ if (!import.meta.env.DEV) {
 				};
 			}
 
-			process.on('SIGTERM', () => {
-				sdk.shutdown().finally(() => process.exit(0));
-			});
+      setTelemetryShutdown(() => sdk.shutdown());
 		}
 	})();
 }

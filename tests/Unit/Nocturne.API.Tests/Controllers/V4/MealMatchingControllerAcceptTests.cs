@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.Core.Contracts.Connectors;
@@ -20,6 +21,7 @@ namespace Nocturne.API.Tests.Controllers.V4;
 public class MealMatchingControllerAcceptTests
 {
     private readonly Mock<IMealMatchLinker> _linker = new();
+    private readonly Mock<IMyFitnessPalMatchingSettingsService> _settings = new();
     private readonly Mock<IInAppNotificationService> _notifications = new();
 
     private MealMatchingController Controller()
@@ -33,7 +35,8 @@ public class MealMatchingControllerAcceptTests
 
         return new MealMatchingController(
             Mock.Of<IMealMatchingService>(), _linker.Object, Mock.Of<IConnectorFoodEntryRepository>(),
-            _notifications.Object, TimeProvider.System)
+            _notifications.Object, TimeProvider.System,
+            _settings.Object, Mock.Of<ILogger<MealMatchingController>>())
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

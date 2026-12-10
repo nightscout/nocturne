@@ -2,6 +2,7 @@ import type {
 	BasalDeliveryOrigin,
 	BolusType2,
 	ChartColor,
+	MissingTherapySetting,
 	ChartSpanKind,
 	DeviceEventType,
 	MealPeriod,
@@ -44,6 +45,7 @@ export interface GlucosePointDto {
 	sgv?: number;
 	direction?: string | undefined;
 	dataSource?: string | undefined;
+	startsRun?: boolean;
 }
 
 export interface BolusMarkerDto {
@@ -165,7 +167,9 @@ export interface DashboardChartDataDto {
 	maxIob: number;
 	maxCob: number;
 	noInsulinActionTime?: boolean;
+	cobMissingSettings?: MissingTherapySetting[];
 	glucoseData?: GlucosePointDto[];
+	glucoseGapLimitMinutes?: number;
 	invalidGlucoseData?: GlucosePointDto[];
 	thresholds?: ChartThresholdsDto;
 	bolusMarkers?: BolusMarkerDto[];
@@ -177,6 +181,7 @@ export interface DashboardChartDataDto {
 	overrideSpans?: ChartStateSpanDto[];
 	temporaryTargetSpans?: ChartTemporaryTargetDto[];
 	activitySpans?: ChartStateSpanDto[];
+	dataExclusionSpans?: ChartStateSpanDto[];
 	tempBasalSpans?: ChartStateSpanDto[];
 	basalDeliverySpans?: BasalDeliverySpanDto[];
 	lastPumpSyncMills?: number | undefined;

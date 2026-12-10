@@ -7,6 +7,7 @@ using Nocturne.API.Services.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
@@ -14,6 +15,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -40,6 +42,7 @@ internal class TreatmentService : ITreatmentService
     private readonly ILogger<TreatmentService> _logger;
     private readonly IRejectedUploadRecorder? _rejected;
     private readonly ITreatmentUpstreamDeletion? _upstreamDeletion;
+    private readonly IServiceProvider? _services;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TreatmentService"/>.
@@ -51,6 +54,7 @@ internal class TreatmentService : ITreatmentService
     /// <param name="logger">The logger instance.</param>
     /// <param name="rejected">Keeps the treatments a create refused; none in tests that do not look.</param>
     /// <param name="upstreamDeletion">None where no write-back connector is installed.</param>
+    /// <param name="services">The request's services; none in tests that send no history-clamped writer.</param>
     public TreatmentService(
         ITreatmentStore store,
         ITreatmentDecomposer decomposer,
@@ -58,8 +62,10 @@ internal class TreatmentService : ITreatmentService
         IDataEventSink<Treatment> events,
         ILogger<TreatmentService> logger,
         IRejectedUploadRecorder? rejected = null,
-        ITreatmentUpstreamDeletion? upstreamDeletion = null)
+        ITreatmentUpstreamDeletion? upstreamDeletion = null,
+        IServiceProvider? services = null)
     {
+        _services = services;
         _rejected = rejected;
         _upstreamDeletion = upstreamDeletion;
         _store = store;
@@ -132,21 +138,72 @@ internal class TreatmentService : ITreatmentService
 
     /// <inheritdoc />
     public async Task<string?> FindSameEventIdAsync(
+        Treatment treatment, CancellationToken cancellationToken = default) =>
+        (await FindSameEventAsync(treatment, _store, cancellationToken))?.Id;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The stored meal is found in a scope that reads as no one (<see cref="TenantJobScope"/>), and only the
+    /// match decision reads it: the meal is written under its legacy id with the client ids it keeps
+    /// (<see cref="TreatmentClientId.KeepStored"/>), as <see cref="UpdateV1TreatmentAsync"/> writes a shown
+    /// one, and answered as <see cref="HiddenMatchEcho"/> says. A hidden meal stored without a legacy id is not
+    /// matched, so a clamped re-send of it is stored again.
+    /// </remarks>
+    public async Task<Treatment?> ReplaceHiddenSameEventAsync(
         Treatment treatment, CancellationToken cancellationToken = default)
+    {
+        if (_services is null
+            || !PreBolusSplit.Applies(treatment)
+            || _services.GetService<ICategoryReadContext>() is not { IsHistoryClamped: true })
+            return null;
+
+        Treatment? stored;
+        await using (var job = TenantJobScope.Open(
+                         _services, _services.GetRequiredService<ITenantAccessor>().Context, SameEventActor))
+            stored = await FindSameEventAsync(treatment, job.ServiceProvider.GetRequiredService<ITreatmentStore>(), cancellationToken);
+        if (stored is not { LegacyId: { Length: > 0 } key })
+            return null;
+
+        var meal = treatment.ShallowCopy();
+        meal.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : null;
+        TreatmentClientId.KeepStored(meal, stored);
+        meal.Id = key;
+        var written = await CreateV1TreatmentsAsync([meal], WriteOrigin.Live, cancellationToken);
+        return HiddenMatchEcho(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault());
+    }
+
+    /// <summary>The audit actor of the read that matches a re-sent meal to one the writer's history clamp hides.</summary>
+    private const string SameEventActor = "treatment-same-event";
+
+    /// <summary>
+    /// The answer to a meal <see cref="ReplaceHiddenSameEventAsync"/> wrote over a stored one the writer's
+    /// history clamp hides: the treatment as written, under the stored meal's id, as Nightscout and an
+    /// unclamped writer are answered. It is the one stored value a clamped writer is answered
+    /// (<see cref="Infrastructure.Data.Extensions.HistoryClampLiftExtensions"/>).
+    /// </summary>
+    private static Treatment? HiddenMatchEcho(Treatment? written) => written;
+
+    /// <summary>
+    /// The stored treatment <see cref="ITreatmentService.FindSameEventIdAsync"/> names, as
+    /// <paramref name="store"/> reads it.
+    /// </summary>
+    private static async Task<Treatment?> FindSameEventAsync(
+        Treatment treatment, ITreatmentStore store, CancellationToken cancellationToken)
     {
         if (treatment.Mills <= 0)
             return null;
 
-        var stored = (await _store.GetByRangeAsync(treatment.Mills, treatment.Mills, cancellationToken))
-            .Where(t => !string.IsNullOrEmpty(t.Id))
-            .ToList();
-        var bolus = PreBolusSplit.AsBolusStored(treatment);
-        // NIGHTSCOUT-COMPAT: when no record matches the meal as its bolus is stored, it is matched
-        // with its carbs, as a meal stored whole (by the socket's dbAdd, or before the split) still
-        // holds them. Nightscout keeps the re-send beside it, which counts the carbs twice.
-        return (stored.FirstOrDefault(t => TreatmentFallbackKey.Matches(bolus, t, withAmounts: true))
-                ?? stored.FirstOrDefault(t => TreatmentFallbackKey.Matches(treatment, t, withAmounts: true)))
-            ?.Id;
+        var asStored = PreBolusSplit.AsStored(treatment);
+        var stored = new List<Treatment>();
+        foreach (var at in new[] { asStored.Mills, treatment.Mills }.Distinct())
+            stored.AddRange((await store.GetByRangeAsync(at, at, cancellationToken)).Where(t => !string.IsNullOrEmpty(t.Id)));
+
+        // NIGHTSCOUT-COMPAT: when no record matches the meal as it is stored, it is matched as sent,
+        // with its carbs at its own time, as a meal stored whole (by the socket's dbAdd, or before the
+        // split) still holds them. Nightscout keeps the re-send beside it, which counts the carbs
+        // twice. The carbs split off another meal are not a meal stored whole.
+        return (stored.FirstOrDefault(t => TreatmentFallbackKey.Matches(asStored, t, withAmounts: true))
+                ?? stored.FirstOrDefault(t => t.PreBolusMealId is null && TreatmentFallbackKey.Matches(treatment, t, withAmounts: true)));
     }
 
     /// <inheritdoc />
@@ -308,7 +365,7 @@ internal class TreatmentService : ITreatmentService
         {
             return await _store.ReadBackAsync(stored, CancellationToken.None);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogWarning(ex, "{Count} created treatments could not be read back", stored.Count);
             return null;
@@ -318,10 +375,12 @@ internal class TreatmentService : ITreatmentService
     /// <summary>
     /// <see cref="PreBolusSplit"/> over a batch. A meal whose id the user deleted keeps its carbs
     /// deleted too: its bolus is refused under that id, and its carbs would otherwise be written
-    /// fresh under their own.
+    /// fresh under their own. The meals it splits have their ids settled first, as the carbs take an
+    /// id derived from the meal's.
     /// </summary>
     private async Task<List<Treatment>> SplitPreBolusAsync(List<Treatment> treatments, CancellationToken ct)
     {
+        await _decomposer.SettleIdentitiesAsync([.. treatments.Where(PreBolusSplit.Applies)], ct);
         var meals = treatments.Select(t => PreBolusSplit.Split(t, TreatmentDecomposer.NormalizeIdentity)).ToList();
         var split = meals.Where(halves => halves.Count == 2).Select(halves => halves[0].Id!).ToList();
         if (split.Count == 0)
@@ -450,20 +509,9 @@ internal class TreatmentService : ITreatmentService
 
     internal static void ApplyJsonPatch(Treatment treatment, JsonElement patchData)
     {
-        // The identity used to upsert (LegacyId matching) must survive the round-trip. Serializing
-        // rewrites _id to its 24-hex ObjectId form, so capture the real Id and restore it after the
-        // merge.
         var originalId = treatment.Id;
-        // The merge reads the record back from its wire form, which carries no mark of an uploaded
-        // duration and would round it; a patch that names no duration leaves the uploader's value.
-        var uploadedDuration = treatment.DurationIsUploaded && !patchData.TryGetProperty("duration", out _)
-            ? treatment.Duration
-            : null;
 
-        JsonMergePatch.ApplyInPlace(treatment, patchData);
-
-        if (uploadedDuration is { } minutes)
-            treatment.Duration = minutes;
+        JsonMergePatch.ApplyClientPatch(treatment, patchData);
 
         // A PATCH updates the record identified by the URL; it never changes identity. Restore the
         // upsert key even if the client echoed an _id in the body (AAPS sends the derived ObjectId,

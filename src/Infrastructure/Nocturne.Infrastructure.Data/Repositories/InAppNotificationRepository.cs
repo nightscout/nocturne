@@ -116,6 +116,8 @@ public class InAppNotificationRepository : IInAppNotificationRepository
         {
             await db.LockForTransactionAsync(
                 SourceLockClass, $"{db.TenantId}|{notification.UserId}|{notification.Type}|{notification.SourceId}", token);
+            if (!await NoticeNamedSubjects.HoldAsync(db, notification, token))
+                return null;
             if (await db.InAppNotifications.AnyAsync(
                     n => n.UserId == notification.UserId
                          && n.Type == notification.Type
@@ -144,6 +146,9 @@ public class InAppNotificationRepository : IInAppNotificationRepository
         CancellationToken cancellationToken = default
     )
     {
+        foreach (var notification in notifications)
+            NotificationSubjectNaming.RequireTypeNamesNoOne(notification.Type);
+
         await using var db = await _contexts.CreateAsync(cancellationToken);
         await db.ExecuteInTransactionAsync(async token =>
         {

@@ -42,6 +42,15 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public const string SoftDeleteFilterKey = "soft_delete";
 
     /// <summary>
+    /// Key of the global query filter hiding the rows marked <see cref="DeviceEventEntity.InferenceHidden"/>:
+    /// the sensor starts the sensor session inference wrote, while the tenant has turned sensor change
+    /// detection off. The rows stay stored, so turning it on again shows them; a read that has to see
+    /// them lifts only this key. The mark is a column of the row, not a read of the setting, because a
+    /// public share cannot read the setting.
+    /// </summary>
+    public const string InferredSensorSessionFilterKey = "inferred_sensor_sessions";
+
+    /// <summary>
     /// Name of the shadow property flagging a user-initiated soft delete.
     /// </summary>
     public const string DeletedByUserProperty = "DeletedByUser";
@@ -580,11 +589,13 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
                     Security.TotpSecretProtection.CreateProtector(ApplicationServices)));
 
         ConfigureTenantFilters(modelBuilder);
+        ConfigureInferredSensorSessionFilter(modelBuilder);
 
         ModelConventions.ConfigureTenantCascadeDeletes(modelBuilder);
 
         Jsonb.Register(modelBuilder);
         LocalAccountFilter.Register(modelBuilder);
+        StatisticsExclusions.Register(modelBuilder);
 
         // EF Core's default convention emits the C# property name verbatim for the column, which
         // would leave case-sensitive quoted "Id" columns in an otherwise snake_case schema. The
@@ -830,11 +841,12 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     /// <summary>
     /// Tables a v3 history endpoint pages through <see cref="HistoryPage"/> on <c>sys_updated_at</c>:
-    /// the V4 record tables the legacy treatment projection reads (its state
-    /// spans page on <c>ix_state_spans_tenant_category_updated_at</c>), the four tables a device
-    /// status is decomposed into, the three glucose types the entry projection reads and the five
-    /// profile-decomposition tables; and <see cref="BasalInjectionEntity"/>, which no history
-    /// endpoint pages but whose newest <c>sys_updated_at</c> the treatments last-modified read takes.
+    /// the V4 record tables the legacy treatment projection pages, the four tables a device status is
+    /// decomposed into, the three glucose types the entry projection reads and the five
+    /// profile-decomposition tables; and <see cref="BasalInjectionEntity"/> and
+    /// <see cref="StateSpanEntity"/>, whose newest <c>sys_updated_at</c> the treatments last-modified
+    /// read takes. State span history pages by category on
+    /// <c>ix_state_spans_tenant_category_sys_updated_at</c>, not on this index.
     /// </summary>
     internal static readonly Type[] V4HistoryPagedEntities =
     [
@@ -846,6 +858,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         typeof(DeviceEventEntity),
         typeof(TempBasalEntity),
         typeof(ProfileActivationEntity),
+        typeof(StateSpanEntity),
         typeof(BolusCalculationEntity),
         typeof(ApsSnapshotEntity),
         typeof(PumpSnapshotEntity),
@@ -1185,8 +1198,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     private static void ApplyUpstreamFingerprint(EntityEntry entry)
     {
         if (entry.State is EntityState.Deleted or EntityState.Detached
-            || entry.Entity is not IUpstreamFingerprinted { LegacyId: { } legacyId } row
-            || !UpstreamFingerprintScope.TryGet(row.UpstreamSource, legacyId, out var fingerprint)
+            || entry.Entity is not IUpstreamFingerprinted row
+            || row.UpstreamKey is not { } key
+            || !UpstreamFingerprintScope.TryGet(row.UpstreamSource, key, out var fingerprint)
             || row.UpstreamFingerprint == fingerprint)
             return;
 
@@ -1381,6 +1395,12 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
                 oauthRefreshToken.IssuedAt = utcNow;
                 break;
         }
+    }
+
+    private void ConfigureInferredSensorSessionFilter(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<DeviceEventEntity>().HasQueryFilter(
+            InferredSensorSessionFilterKey, e => !e.InferenceHidden);
     }
 
     /// <summary>

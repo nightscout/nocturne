@@ -112,7 +112,6 @@ public class LoopAnalysisLoopHealthZoneTests
             patientDeviceRepository: devices.Object,
             targetRangeScheduleRepository: Mock.Of<ITargetRangeScheduleRepository>(),
             therapyTimelineResolver: timeline.Object,
-            therapySettingsResolver: Mock.Of<ITherapySettingsResolver>(),
             activeProfileResolver: profiles.Object,
             basalSeriesBuilder: series.Object,
             basalSegmentService: MockBasalSegments.None().Object,

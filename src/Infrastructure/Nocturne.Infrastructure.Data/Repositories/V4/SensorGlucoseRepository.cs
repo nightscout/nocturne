@@ -329,9 +329,10 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         GlucoseStreams streams = GlucoseStreams.All)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        var exclusions = await StatisticsExclusions.ReadAsync(ctx, ct);
         return await BuildReadQuery(ctx, from, to, device, source, limit, offset,
                 descending, afterTimestamp, afterId, patientDeviceId, streams,
-                narrow: query => query.CountedInStatistics())
+                narrow: query => query.CountedInStatistics(exclusions))
             .Select(e => new SensorGlucose
             {
                 Id = e.Id,
@@ -372,7 +373,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <remarks>
-    /// With <paramref name="includeDeleted"/>, a deleted reading is kept whichever stream it was, as
+    /// With <paramref name="includeDeleted"/>, a deleted or untrusted reading is kept whichever stream it was, as
     /// <see cref="GetCanonicalModifiedSinceAsync"/> keeps it.
     /// </remarks>
     private static IQueryable<SensorGlucoseEntity> WithAttribution(
@@ -382,7 +383,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             query = query.Where(e => e.PatientDeviceId == patientDeviceId.Value);
         if (streams != GlucoseStreams.All)
             query = includeDeleted
-                ? query.Where(e => e.DeletedAt != null || !e.IsSecondaryStream)
+                ? query.CanonicalOrDeliveredAsDeleted()
                 : query.Where(e => !e.IsSecondaryStream);
         if (streams == GlucoseStreams.CanonicalExcludingEphemeral)
             query = query.Where(e => e.DataSource == null
@@ -519,7 +520,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         return await ctx.SensorGlucose.AsNoTracking()
             .Where(e => e.PatientDeviceId == patientDeviceId && e.Timestamp >= from && e.Timestamp <= to)
             .OrderBy(e => e.Timestamp)
-            .Select(e => new SensorGlucose { Timestamp = e.Timestamp, UtcOffset = e.UtcOffset })
+            .Select(e => new SensorGlucose { Timestamp = e.Timestamp, UtcOffset = e.UtcOffset, DataSource = e.DataSource })
             .ToListAsync(ct);
     }
 
@@ -717,7 +718,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         DateTime from, DateTime to, Guid? patientDeviceId = null, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var query = ctx.SensorGlucose.AsNoTracking().ExcludeDuplicates().CountedInStatistics()
+        var exclusions = await StatisticsExclusions.ReadAsync(ctx, ct);
+        var query = ctx.SensorGlucose.AsNoTracking().ExcludeDuplicates().CountedInStatistics(exclusions)
             .Where(e => e.Timestamp >= from && e.Timestamp <= to);
         if (patientDeviceId is { } deviceId)
             query = query.Where(e => e.PatientDeviceId == deviceId);
@@ -737,7 +739,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         var entities = await HistoryPage.GetAsync(
             ctx,
             ctx.SensorGlucose.IncludingDeleted().AsNoTracking()
-                .Where(e => e.DeletedAt != null || (!e.IsDuplicate && !e.IsSecondaryStream)),
+                .ExcludeDuplicatesKeepingDeleted()
+                .CanonicalOrDeliveredAsDeleted(),
             e => e.SysUpdatedAt,
             e => e.Id,
             cursorMills,

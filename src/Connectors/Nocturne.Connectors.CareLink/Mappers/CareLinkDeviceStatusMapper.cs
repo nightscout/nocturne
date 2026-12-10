@@ -1,5 +1,7 @@
+using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Models;
 using Nocturne.Connectors.CareLink.Utilities;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.CareLink.Mappers;
@@ -7,6 +9,8 @@ namespace Nocturne.Connectors.CareLink.Mappers;
 public static class CareLinkDeviceStatusMapper
 {
     private const string GuardianFamily = "Guardian";
+
+    private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<CareLinkConnectorConfiguration>();
 
     public static DeviceStatus? Map(CareLinkData? data, double pumpOffsetMs)
     {
@@ -23,7 +27,10 @@ public static class CareLinkDeviceStatusMapper
 
         var status = new DeviceStatus
         {
-            Id = Guid.CreateVersion7().ToString(),
+            // A status is stored under its id across the tenant, so the id names the pump and the status
+            // time: a repeat sync of one payload replaces its status. A payload with no serial, such as a
+            // Guardian's, names the device by its name instead.
+            Id = LegacyIds.Of("devicestatus", data.MedicalDeviceSerialNumber ?? deviceName, mills),
             Mills = mills,
             Device = deviceName,
         };

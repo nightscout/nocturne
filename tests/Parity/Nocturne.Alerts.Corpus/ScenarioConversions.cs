@@ -61,6 +61,8 @@ public static class ScenarioConversions
             CobGrams = ctx.CobGrams,
             ReservoirUnits = ctx.ReservoirUnits,
             ReservoirIsLowerBound = ctx.ReservoirIsLowerBound ?? false,
+            ReservoirIsUpperBound = ctx.ReservoirIsUpperBound ?? false,
+            ReservoirFloor = ctx.ReservoirFloor,
             LastSiteChangeAt = Utc(ctx.LastSiteChangeAt),
             LastSensorStartAt = Utc(ctx.LastSensorStartAt),
             Predictions = ctx.Predictions?.Select(p => new PredictedGlucosePoint(p.OffsetMinutes, p.Mgdl)).ToList()

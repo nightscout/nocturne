@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.WebUtilities;
+using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.GoogleHealth.Configurations;
@@ -18,7 +19,6 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Health;
-using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
 
 namespace Nocturne.API.Services.Health.GoogleHealth;
@@ -83,7 +83,7 @@ public sealed class GoogleHealthService(
         configuration["syncSleep"] = options.DataTypes.Contains("sleep", StringComparer.Ordinal);
         using var document = JsonDocument.Parse(configuration.ToJsonString(Json));
         await connectorConfigurations.SaveConfigurationAsync(
-            GoogleHealthConnectorService.ConnectorName, document, subject.ToString(), ct);
+            GoogleHealthConnectorService.ConnectorName, document, subject.ToString(), ct: ct);
         await connectorConfigurations.SetActiveAsync(
             GoogleHealthConnectorService.ConnectorName, true, subject.ToString(), ct);
     }
@@ -336,7 +336,7 @@ public sealed class GoogleHealthService(
         {
             await sessions.ReleaseUnstoredAsync(CancellationToken.None);
         }
-        catch (Exception ex) when (StoreFailure.Is(ex) || ex is ConnectorStoreUnavailableException)
+        catch (Exception ex) when (ConnectorStoreFailure.IsRawOrTranslated(ex))
         {
             logger.LogWarning(ex, "Google Health could not release the hold of tenant {TenantId} on an unstored grant", TenantId);
         }

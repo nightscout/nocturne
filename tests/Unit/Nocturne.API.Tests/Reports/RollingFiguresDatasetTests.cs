@@ -251,7 +251,7 @@ public class RollingFiguresDatasetTests
         harness.Temps.Invocations.Should().ContainSingle();
         harness.Injections.Invocations.Should().ContainSingle();
         harness.ScheduleReads.Should().Be(2, "the profile and its target range schedule, once");
-        log.Datasets.Should().BeEquivalentTo("glucose", "treatments", "profiles");
+        log.Datasets.Should().BeEquivalentTo(new[] { "glucose", "treatments", "profiles", "target_group" }, "a run measures time in range at the person's target group, which it reads and records");
         var once = new ReportReadLog();
         var span = Request(services, new RollingFiguresParameters(), spanFrom, Now, log: once) with { Parameters = new GlucoseStatisticsParameters() };
         await new ReportRunCache().GlucoseAsync(span, CancellationToken.None);
@@ -497,7 +497,7 @@ public class RollingFiguresDatasetTests
             var end = DateTimeOffset.FromUnixTimeMilliseconds((long)row[RollingFiguresDataset.TimeField]!);
             row["timeInRangePercent"].Should().Be((await StatisticsAsync(services, end, 14, Scope.GlucoseRead))["timeInRangePercent"]);
         }
-        readLog.Datasets.Should().Equal("glucose");
+        readLog.Datasets.Should().BeEquivalentTo(new[] { "glucose", "target_group" }, "a run measures time in range at the person's target group, which it reads and records");
     }
 
     [Fact]
@@ -518,7 +518,7 @@ public class RollingFiguresDatasetTests
         result.Panels[0].Tracks.Single().Layers.Single().Rows.Should().NotBeEmpty();
         result.Panels[1].Rows.Should().NotBeEmpty();
         harness.VerifyNoInsulinRead();
-        readLog.Datasets.Should().Equal("glucose");
+        readLog.Datasets.Should().BeEquivalentTo(new[] { "glucose", "target_group" }, "a run measures time in range at the person's target group, which it reads and records");
         harness.GlucoseReads.Should().Be(2, "the chart and the table share one span read: 98 days, in two spans of at most 90");
     }
 

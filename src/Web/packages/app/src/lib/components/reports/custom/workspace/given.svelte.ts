@@ -40,6 +40,18 @@ export interface GivenLayer {
   axis: string | null;
   /** Its own range in hours, or null for the chart's; undefined when its axis takes none. */
   rangeHours: number | null | undefined;
+  /**
+   * Whether it is a goals layer with no fact and no field of its own to draw,
+   * so it draws nothing.
+   */
+  needsFact: boolean;
+}
+
+function needsFact(layer: Json): boolean {
+  const dataset = asObject(layer.dataset);
+  if (dataset?.name !== "goals" || asObject(dataset.fact)) return false;
+  const y = asObject(layer.bindings)?.y;
+  return !Array.isArray(y) || y.length === 0;
 }
 
 /** A calculated signal the member can add to a given chart. */
@@ -298,6 +310,7 @@ export function givenLayers(catalogue: CustomReportCatalogue, panel: Json): Give
         derived: Boolean(layer.derived),
         axis,
         rangeHours: ranged || rangeHoursOf(layer.range) !== null ? rangeHoursOf(layer.range) : undefined,
+        needsFact: needsFact(layer),
       };
     });
   });

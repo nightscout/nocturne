@@ -543,7 +543,7 @@ public class TreatmentSummary
 
     /// <summary>
     /// Insulin-to-carb ratio as dosed, as <see cref="InsulinDeliveryStatistics.IcRatio"/>; null when
-    /// no manual bolus is paired with a meal
+    /// no manual bolus (an extended bolus given as a temp basal included) is paired with a meal
     /// </summary>
     public double? CarbToInsulinRatio { get; set; }
 
@@ -658,23 +658,6 @@ public class DayData
     public TimeInRangeMetrics TimeInRanges { get; set; } = new();
 }
 
-public class ExtendedAnalysisConfig
-{
-    public GlycemicThresholds Thresholds { get; set; } = new();
-
-    /// <summary>
-    /// Type of continuous glucose monitor sensor
-    /// </summary>
-    public string SensorType { get; set; } = "GENERIC_5MIN";
-
-    public bool IncludeLoopingMetrics { get; set; } = false;
-
-    /// <summary>
-    /// Units for glucose values (mg/dl or mmol/l)
-    /// </summary>
-    public string Units { get; set; } = "mg/dl";
-}
-
 public class DataQuality
 {
     /// <summary>
@@ -703,7 +686,8 @@ public class DataQuality
 
     public int CalibrationEvents { get; set; }
 
-    public int SensorWarmups { get; set; }
+    /// <summary>Sensor sessions begun; null when the caller cannot read devices, or when no device events were counted.</summary>
+    public int? SensorWarmups { get; set; }
 }
 
 public class GapAnalysis
@@ -861,7 +845,7 @@ public class PeriodStatistics
 
     public int EntryCount { get; set; }
 
-    public int TreatmentCount { get; set; }
+    public int? TreatmentCount { get; set; }
 }
 
 /// <summary>
@@ -1088,27 +1072,39 @@ public class WeekdayAveragesResponse
 }
 
 /// <summary>
-/// Diabetes population types for clinical target assessment
+/// Diabetes population types for clinical target assessment. The numbers are stored and sent on the wire: never renumber.
 /// </summary>
 public enum DiabetesPopulation
 {
-    /// <summary>Type 1 diabetes adult</summary>
-    Type1Adult,
+    /// <summary>Adults with type 1 or type 2 diabetes; the default group</summary>
+    Type1Adult = 0,
 
-    /// <summary>Type 2 diabetes adult</summary>
-    Type2Adult,
+    /// <summary>Older or high-risk individuals (over 65 or significant comorbidities)</summary>
+    Elderly = 3,
 
-    /// <summary>Type 1 diabetes pediatric (under 18)</summary>
-    Type1Pediatric,
-
-    /// <summary>Elderly or high-risk individuals (over 65 or significant comorbidities)</summary>
-    Elderly,
-
-    /// <summary>Pregnancy with gestational diabetes</summary>
-    Pregnancy,
+    /// <summary>Pregnancy with type 2 or gestational diabetes; the consensus sets the target range and no percentage goals</summary>
+    Pregnancy = 4,
 
     /// <summary>Pregnancy with pre-existing Type 1 diabetes</summary>
-    PregnancyType1,
+    PregnancyType1 = 5,
+}
+
+/// <summary>
+/// The populations a person can be judged against. The choice is the person's: it is never read from age or diabetes type.
+/// </summary>
+public static class TargetGroups
+{
+    /// <summary>The group of a person who has chosen none.</summary>
+    public const DiabetesPopulation Default = DiabetesPopulation.Type1Adult;
+
+    /// <summary>The four groups of the consensus, in the order a person is offered them.</summary>
+    public static readonly IReadOnlyList<DiabetesPopulation> Choices =
+    [
+        DiabetesPopulation.Type1Adult,
+        DiabetesPopulation.Elderly,
+        DiabetesPopulation.PregnancyType1,
+        DiabetesPopulation.Pregnancy,
+    ];
 }
 
 /// <summary>
@@ -1116,20 +1112,20 @@ public enum DiabetesPopulation
 /// </summary>
 public class ClinicalTargets
 {
-    /// <summary>Target time in range percentage (70-180 mg/dL)</summary>
-    public double TargetTIR { get; set; }
+    /// <summary>Target time in range percentage; null where the consensus sets no goal for the population</summary>
+    public double? TargetTIR { get; set; }
 
-    /// <summary>Maximum time below range percentage (&lt;70 mg/dL)</summary>
-    public double MaxTBR { get; set; }
+    /// <summary>Maximum time below range percentage; null where the consensus sets no goal for the population</summary>
+    public double? MaxTBR { get; set; }
 
-    /// <summary>Maximum time very low percentage (&lt;54 mg/dL)</summary>
-    public double MaxTBRVeryLow { get; set; }
+    /// <summary>Maximum time very low percentage (&lt;54 mg/dL); null where the consensus sets no goal for the population</summary>
+    public double? MaxTBRVeryLow { get; set; }
 
-    /// <summary>Maximum time above range percentage (&gt;180 mg/dL)</summary>
-    public double MaxTAR { get; set; }
+    /// <summary>Maximum time above range percentage; null where the consensus sets no goal for the population</summary>
+    public double? MaxTAR { get; set; }
 
-    /// <summary>Maximum time very high percentage (&gt;250 mg/dL)</summary>
-    public double MaxTARVeryHigh { get; set; }
+    /// <summary>Maximum time very high percentage (&gt;250 mg/dL); null where the consensus sets no goal for the population</summary>
+    public double? MaxTARVeryHigh { get; set; }
 
     /// <summary>Target coefficient of variation percentage</summary>
     public double TargetCV { get; set; }
@@ -1158,7 +1154,7 @@ public class ClinicalTargets
     {
         return population switch
         {
-            DiabetesPopulation.Type1Adult or DiabetesPopulation.Type2Adult or DiabetesPopulation.Type1Pediatric => new ClinicalTargets
+            DiabetesPopulation.Type1Adult => new ClinicalTargets
             {
                 TargetTIR = 70,
                 MaxTBR = 4,
@@ -1176,25 +1172,31 @@ public class ClinicalTargets
             {
                 TargetTIR = 50,
                 MaxTBR = 1,
-                MaxTBRVeryLow = 0,
-                MaxTAR = 50,
+                MaxTBRVeryLow = null,
+                MaxTAR = null,
                 MaxTARVeryHigh = 10,
                 TargetCV = GlucoseConstants.CoefficientOfVariationTargetPercent,
                 TargetLow = GlucoseConstants.TargetBottomMgdl,
                 TargetHigh = GlucoseConstants.TargetTopMgdl,
             },
-            DiabetesPopulation.Pregnancy or DiabetesPopulation.PregnancyType1 => new ClinicalTargets
+            DiabetesPopulation.PregnancyType1 => new ClinicalTargets
             {
                 TargetTIR = 70,
                 MaxTBR = 4,
                 MaxTBRVeryLow = 1,
                 MaxTAR = 25,
-                MaxTARVeryHigh = 5,
+                MaxTARVeryHigh = null,
                 TargetCV = GlucoseConstants.CoefficientOfVariationTargetPercent,
                 TargetLow = 63,
                 TargetHigh = 140,
             },
-            _ => ForPopulation(DiabetesPopulation.Type1Adult),
+            DiabetesPopulation.Pregnancy => new ClinicalTargets
+            {
+                TargetCV = GlucoseConstants.CoefficientOfVariationTargetPercent,
+                TargetLow = 63,
+                TargetHigh = 140,
+            },
+            _ => throw new ArgumentOutOfRangeException(nameof(population), population, "Not a defined target group."),
         };
     }
 }
@@ -1351,7 +1353,8 @@ public class TargetAssessment
     /// <summary>Current value, or null when <see cref="Status"/> is <see cref="TargetStatus.NotAssessed"/></summary>
     public double? CurrentValue { get; set; }
 
-    public double TargetValue { get; set; }
+    /// <summary>The goal, or null when the population has none; <see cref="Status"/> is then <see cref="TargetStatus.NotAssessed"/></summary>
+    public double? TargetValue { get; set; }
 
     /// <summary>Whether target is a maximum (true) or minimum (false)</summary>
     public bool IsMaximumTarget { get; set; }
@@ -1401,7 +1404,7 @@ public class ClinicalTargetAssessment
 
     public int TargetsMet { get; set; }
 
-    /// <summary>Total number of targets, assessed or not</summary>
+    /// <summary>Number of targets the population sets a goal for, assessed or not</summary>
     public int TotalTargets { get; set; }
 
     /// <summary>
@@ -1784,13 +1787,13 @@ public class InsulinDeliveryStatistics
     /// <summary>
     /// Insulin-to-carb ratio as dosed: grams of the meals a manual bolus is paired with, per unit of
     /// every bolus, manual or automatic, paired with those meals; null when no manual bolus is paired
-    /// with a meal
+    /// with a meal. A manual bolus includes an extended bolus delivered as a temp basal.
     /// </summary>
     public double? IcRatio { get; set; }
 
     /// <summary>
-    /// Grams of the meals no manual bolus is paired with, such as hypo treatments and unbolused
-    /// snacks, which <see cref="IcRatio"/> leaves out
+    /// Grams of the meals no manual bolus is paired with, an extended bolus delivered as a temp basal
+    /// counting as one, such as hypo treatments and unbolused snacks, which <see cref="IcRatio"/> leaves out
     /// </summary>
     public double UnpairedCarbs { get; set; }
 

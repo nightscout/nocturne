@@ -22,6 +22,7 @@
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
+  import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
 
   const realtimeStore = tryGetRealtimeStore();
 
@@ -70,6 +71,10 @@
   const displayBG = $derived(
     value === null ? "—" : formatGlucoseValue(value, units)
   );
+  const rangeLabel = $derived(
+    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
+      .rangeLabel
+  );
 
   // Trend metadata
   const bgDelta = $derived(glucose.bgDelta);
@@ -100,6 +105,7 @@
         {isLoading}
         {isStale}
         {isDisconnected}
+        {rangeLabel}
         size="lg"
         class="text-lg"
       />
@@ -163,6 +169,9 @@
     size="xs"
     class="text-lg"
   />
+  {#if rangeLabel}
+    <span class="text-2xs font-semibold leading-tight text-center">{rangeLabel}</span>
+  {/if}
   {#if hasData && !isStale && bgDelta !== null}
     <div class="flex items-center gap-0.5 {deltaColorClass(direction)}">
       <ArrowRight

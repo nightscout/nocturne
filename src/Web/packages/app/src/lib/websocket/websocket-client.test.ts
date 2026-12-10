@@ -611,6 +611,25 @@ describe("WebSocketClient tracker updates", () => {
   });
 });
 
+describe("WebSocketClient notification archives", () => {
+  it("hands the notification inside the server's archive payload to the handler", async () => {
+    stubTicketEndpoint({ token: "a-verifiable-ticket" });
+    const client = new WebSocketClient(config);
+    client.connect();
+    await lastSocket!.handshake();
+    const handler = vi.fn();
+    client.on("notificationArchived", handler);
+    const notification = { id: "n1", title: "Urgent low" };
+
+    lastSocket!.handlers.get("notificationArchived")?.({
+      notification,
+      archiveReason: "Expired",
+    });
+
+    expect(handler).toHaveBeenCalledWith(notification);
+  });
+});
+
 describe("WebSocketClient on another bridge namespace", () => {
   const overviewConfig: WebSocketConfig = {
     ...config,

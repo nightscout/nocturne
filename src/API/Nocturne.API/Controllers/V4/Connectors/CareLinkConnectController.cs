@@ -282,7 +282,7 @@ public partial class CareLinkConnectController : ControllerBase
             var existing = await _configService.GetConfigurationAsync(ConnectorName, ct);
             using var merged = MergeSignedInAccount(existing?.Configuration, server, username, country);
             await _configService.SaveConfigurationAsync(
-                ConnectorName, merged, User.Identity?.Name ?? "carelink-connect", ct);
+                ConnectorName, merged, User.Identity?.Name ?? "carelink-connect", ct: ct);
         }
         catch (OperationCanceledException)
         {

@@ -45,8 +45,11 @@ public class SensorIntegrityService : ISensorIntegrityService
         var fromUtc = from.AsUtc();
         var toUtc = to.AsUtc();
 
-        var glucoseTask = _sensorGlucoseRepository.GetForAnalyticsAsync(
-            fromUtc, toUtc, device: null, source: source, limit: int.MaxValue, descending: false, ct: ct);
+        // Trusted, not the statistics read: an accepted compression low becomes a data exclusion
+        // span, and the detector must still see the readings it found the cluster in.
+        var glucoseTask = _sensorGlucoseRepository.GetTrustedAsync(
+            fromUtc, toUtc, limit: int.MaxValue, offset: 0, descending: false, ct: ct,
+            source: source, streams: GlucoseStreams.All);
         // All bolus kinds (manual + APS micro-boluses) count toward insulin-during-cluster.
         var bolusTask = _bolusRepository.GetAsync(
             fromUtc, toUtc, device: null, source: null, limit: int.MaxValue, descending: false, ct: ct);

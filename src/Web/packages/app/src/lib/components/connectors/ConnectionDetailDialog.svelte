@@ -45,6 +45,7 @@
   import ConnectionStatusLabel from "./ConnectionStatusLabel.svelte";
   import ConnectionTime from "./ConnectionTime.svelte";
   import DeleteRecordsConfirmDialog from "./DeleteRecordsConfirmDialog.svelte";
+  import SyncRunningNote from "./SyncRunningNote.svelte";
   import { plural } from "#lib/utils/plural.js";
 
   let {
@@ -56,6 +57,7 @@
     canSetUp,
     syncing = false,
     quickSyncing = false,
+    manualSyncRunning = false,
     supportsManualSync = true,
     onQuickSync,
     onConnectorDetails,
@@ -72,6 +74,8 @@
     canSetUp: boolean;
     syncing?: boolean;
     quickSyncing?: boolean;
+    /** Whether a manual sync of any connector is running. One runs at a time. */
+    manualSyncRunning?: boolean;
     supportsManualSync?: boolean;
     onQuickSync: (connectorId: string) => void;
     /** Opens the connector's health and date-range sync. Absent while its status is not loaded. */
@@ -288,6 +292,11 @@
             No record arrived in the last {activeWithinMinutes} minutes. This
             connection sends glucose or device status all the time. It is
             possible that it stopped.
+          </p>
+        {:else if connection.direction === ConnectionDirection.Fetches && connection.status === ConnectionStatus.Stopped}
+          <p class="text-sm text-muted-foreground">
+            The sync works, but the source sends no glucose readings. Make sure
+            that sharing is on in the app for your sensor.
           </p>
         {:else if connection.direction === ConnectionDirection.Sends && connection.status === ConnectionStatus.Quiet}
           <p class="text-sm text-muted-foreground">
@@ -589,7 +598,7 @@
               <Button
                 variant="outline"
                 size="sm"
-                disabled={quickSyncing || syncing}
+                disabled={quickSyncing || syncing || manualSyncRunning}
                 onclick={() => onQuickSync(connectorId)}
               >
                 {#if quickSyncing || syncing}
@@ -599,6 +608,9 @@
                 {/if}
                 Sync now
               </Button>
+              {#if manualSyncRunning && !quickSyncing && !syncing}
+                <SyncRunningNote />
+              {/if}
             {/if}
             {#if onConnectorDetails}
               <Button variant="outline" size="sm" onclick={onConnectorDetails}>

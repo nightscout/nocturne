@@ -146,6 +146,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             {
                 ReservoirUnits = estimate?.Units,
                 ReservoirIsLowerBound = estimate?.IsLowerBound ?? false,
+                ReservoirIsUpperBound = estimate?.IsUpperBound ?? false,
+                ReservoirFloor = estimate?.Floor,
             };
         }
 

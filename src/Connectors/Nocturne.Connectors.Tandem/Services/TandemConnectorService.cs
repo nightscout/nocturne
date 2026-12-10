@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -105,12 +106,13 @@ public class TandemConnectorService
                 return result;
             }
 
+            var pump = await PumpKeyAsync(device, remember: true, cancellationToken);
             var time = await ResolveTimeAsync(config, cancellationToken);
 
             await SyncProfilesAsync(device, activeTypes, result, config, cancellationToken);
 
             var unclosed = await SyncEventsAsync(
-                request, region, pumperId, device, activeTypes, time, result, config, session, cancellationToken);
+                request, region, pumperId, device, pump, activeTypes, time, result, config, session, cancellationToken);
 
             // Assigned here, after everything that can fail: on a run that did, Message is the
             // failure summary the tenant's card reads and must not be a coverage notice instead.
@@ -221,7 +223,7 @@ public class TandemConnectorService
     /// <returns>What the run has to say about a span it could not close, or <c>null</c>.</returns>
     private async Task<string?> SyncEventsAsync(
         SyncRequest request, TandemConstants.RegionUrls region, string pumperId, TandemBffPump device,
-        HashSet<SyncDataType> activeTypes, TandemTimeResolver time, SyncResult result,
+        TandemPumpKey pump, HashSet<SyncDataType> activeTypes, TandemTimeResolver time, SyncResult result,
         TandemConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
     {
         // The pump's newest event is a hard ceiling: there is nothing above it to ask for. So is now,
@@ -287,10 +289,10 @@ public class TandemConnectorService
 
         var stretches = allEvents
             .Where(e => TandemEventClasses.ForEvent(e) == TandemEventClass.Basal)
-            .ToDictionary(TandemBasalMapper.LegacyIdOf, clock.StretchOf);
+            .ToDictionary(e => TandemBasalMapper.LegacyIdOf(pump, e), clock.StretchOf);
         var unclosed = await PublishEventsAsync(
-            MapEvents(device, allEvents, clock, fetchedThrough, config),
-            MapEvents(device, allEvents, TandemPumpClock.Of(time, [], []), fetchedThrough, config),
+            MapEvents(pump, allEvents, clock, fetchedThrough, config),
+            MapEvents(pump, allEvents, TandemPumpClock.Of(time, [], []), fetchedThrough, config),
             span => stretches.GetValueOrDefault(span.LegacyId!, -1),
             activeTypes, window, result, config, cancellationToken);
 
@@ -335,6 +337,7 @@ public class TandemConnectorService
         if (ChooseDevice(pumper?.Pumps ?? [], config.PumpSerialNumber) is not { } device)
             return null;
 
+        var pump = await PumpKeyAsync(device, remember: false, cancellationToken);
         var time = await ReadTimeAsync(config, cancellationToken);
         var (events, clockChanges) = await FetchEventsAsync(
             region, pumperId, device.AssignmentId, Windows(pumpDates), eventIdsFilter: null, config, session,
@@ -361,17 +364,17 @@ public class TandemConnectorService
             ? (DateTime?)ceiling
             : null;
 
-        var deviceStatus = new TandemDeviceStatusMapper(_logger, clock, device.AssignmentId);
+        var deviceStatus = new TandemDeviceStatusMapper(_logger, clock, pump);
         var dailyStatuses = events
             .Where(e => TandemEventClasses.ForEvent(e) == TandemEventClass.DeviceStatus)
             .SelectMany(e => deviceStatus.Map([e]).Select(status =>
-                new TandemDailyStatus(status, time.ToUtc(e.RawTimestampSeconds), TandemDeviceStatusMapper.IdWithoutPump(e))))
+                new TandemDailyStatus(status, time.ToUtc(e.RawTimestampSeconds), pump.Qualifier is null ? TandemDeviceStatusMapper.IdWithoutPump(e) : null)))
             .ToList();
 
         return new TandemPumpHistory(
             device, clock, [.. pumpDates, .. shifted], events,
-            MapEvents(device, events, clock, fetchedThrough, config),
-            MapEvents(device, events, TandemPumpClock.Of(time, [], []), fetchedThrough, config),
+            MapEvents(pump, events, clock, fetchedThrough, config),
+            MapEvents(pump, events, TandemPumpClock.Of(time, [], []), fetchedThrough, config),
             dailyStatuses);
 
         IEnumerable<(DateTime Start, DateTime End)> Windows(IEnumerable<(DateOnly From, DateOnly To)> ranges) =>
@@ -417,7 +420,7 @@ public class TandemConnectorService
     /// <c>null</c>, so a sync publishes nothing for it.
     /// </summary>
     private TandemRecords MapEvents(
-        TandemBffPump device, IReadOnlyCollection<TandemPumpEvent> events, TandemPumpClock clock, DateTime? fetchedThrough,
+        TandemPumpKey pump, IReadOnlyCollection<TandemPumpEvent> events, TandemPumpClock clock, DateTime? fetchedThrough,
         TandemConnectorConfiguration config)
     {
         var groups = events
@@ -428,23 +431,52 @@ public class TandemConnectorService
 
         return new TandemRecords(
             groups.TryGetValue(TandemEventClass.CgmReading, out var cgmEvents)
-                ? new TandemCgmMapper(_logger, clock).Map(cgmEvents)
+                ? new TandemCgmMapper(_logger, clock, pump).Map(cgmEvents)
                 : null,
             groups.TryGetValue(TandemEventClass.Bolus, out var bolusEvents)
-                ? new TandemBolusMapper(_logger, clock).Map(bolusEvents)
+                ? new TandemBolusMapper(_logger, clock, pump).Map(bolusEvents)
                 : null,
             groups.TryGetValue(TandemEventClass.Basal, out var basalEvents)
-                ? new TandemBasalMapper(_logger, clock).Map(basalEvents, fetchedThrough, config.IgnoreZeroUnitBasal)
+                ? new TandemBasalMapper(_logger, clock, pump).Map(basalEvents, fetchedThrough, config.IgnoreZeroUnitBasal)
                 : null,
-            new TandemDeviceEventMapper(_logger, clock).Map(Concat(groups, TandemEventClass.Cartridge,
+            new TandemDeviceEventMapper(_logger, clock, pump).Map(Concat(groups, TandemEventClass.Cartridge,
                 TandemEventClass.CgmStartJoinStop, TandemEventClass.BasalSuspension, TandemEventClass.BasalResume)),
-            new TandemSystemEventMapper(_logger, clock).Map(Concat(groups, TandemEventClass.Alarm, TandemEventClass.CgmAlert)),
+            new TandemSystemEventMapper(_logger, clock, pump).Map(Concat(groups, TandemEventClass.Alarm, TandemEventClass.CgmAlert)),
             groups.TryGetValue(TandemEventClass.UserMode, out var userModeEvents)
-                ? new TandemUserModeMapper(_logger, clock).Map(userModeEvents)
+                ? new TandemUserModeMapper(_logger, clock, pump).Map(userModeEvents)
                 : null,
             groups.TryGetValue(TandemEventClass.DeviceStatus, out var dailyBasal)
-                ? new TandemDeviceStatusMapper(_logger, clock, device.AssignmentId).Map(dailyBasal)
+                ? new TandemDeviceStatusMapper(_logger, clock, pump).Map(dailyBasal)
                 : null);
+    }
+
+    /// <summary>
+    /// The key <paramref name="device"/> writes its records under. The pump the vendor state names owns
+    /// the bare keys; with none named, <paramref name="device"/> does, and is recorded as the owner when
+    /// <paramref name="remember"/> before anything is published.
+    /// </summary>
+    /// <remarks>
+    /// Not best effort: a store that cannot say who owns the bare keys fails the run, since the guess
+    /// would key a pump's records over another's.
+    /// </remarks>
+    private async Task<TandemPumpKey> PumpKeyAsync(TandemBffPump device, bool remember, CancellationToken cancellationToken)
+    {
+        var stored = await VendorStateAsync<JsonNode>(TandemPumpKey.BareKeyOwnerStateKey, cancellationToken);
+        var owner = stored switch
+        {
+            null => null,
+            JsonValue value when value.TryGetValue<string>(out var id) => id,
+            _ => throw new InvalidOperationException(
+                "The stored owner of the bare keys is not a string, so the run cannot tell which pump owns them."),
+        };
+        if (string.IsNullOrEmpty(owner))
+        {
+            owner = device.AssignmentId;
+            if (remember)
+                await SetVendorStateAsync(TandemPumpKey.BareKeyOwnerStateKey, owner, cancellationToken);
+        }
+
+        return TandemPumpKey.Of(device, owner);
     }
 
     private Task<TandemPosition?> PositionAsync(TandemBffPump device, CancellationToken cancellationToken) =>

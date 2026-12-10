@@ -92,6 +92,32 @@ public class ReportTemplateTests
     }
 
     [Fact]
+    public async Task The_agp_template_measures_at_the_standards_ranges_whatever_the_persons_target_group()
+    {
+        var harness = new Harness();
+        harness.JudgedAs(DiabetesPopulation.PregnancyType1);
+        var (runner, context, readLog) = harness.Arrange(Scope.GlucoseRead);
+        var figures = ReportTemplates.Normalise(Validator, new
+        {
+            version = ReportSpec.CurrentVersion,
+            range = new { hours = 14 * 24 },
+            panels = new object[]
+            {
+                new { id = "figures", kind = "stat_tiles", dataset = new { name = GlucoseStatisticsParameters.Name }, bindings = new { columns = new[] { "timeInRangePercent" } } },
+            },
+        }, false);
+
+        var agp = await runner.RunAsync(ReportTemplates.Normalise(Validator, ReportTemplates.AgpSpec(14), false), context, CancellationToken.None);
+
+        readLog.Datasets.Should().Equal(["glucose"], "the AGP does not read the person's target group");
+        var own = await runner.RunAsync(figures, context, CancellationToken.None);
+        readLog.Datasets.Should().Equal("glucose", ReportReadCategory.TargetGroup);
+        own.Panels[0].Rows[0]["timeInRangePercent"].Should().Be(26.8, "the person's own figures are measured at 63-140");
+        agp.Panels[0].Rows[0]["timeInRangePercent"].Should().Be(40.2, "the AGP's figures are measured at 70-180");
+        agp.Panels[2].Tracks[0].Layers[0].Rows[0]["inRange"].Should().Be(40.2, "its range bar is measured at 70-180");
+    }
+
+    [Fact]
     public void A_template_run_puts_its_periods_in_place_of_the_comparison_templates()
     {
         var spec = System.Text.Json.JsonSerializer.SerializeToNode(ReportTemplates.ComparisonSpec())!.AsObject();

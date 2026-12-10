@@ -45,7 +45,7 @@ public static class PreBolusSplit
         }, CarbsId);
 
     /// <summary>
-    /// What Nightscout write-back sends for a stored treatment: <see cref="Split"/> of a copy of it,
+    /// What Nightscout write-back sends for a stored treatment: <see cref="Split(Treatment, Action{Treatment})"/> of a copy of it,
     /// keyed by its legacy id as a v1 POST keys the meal, so a meal stored as one record goes upstream
     /// as the two documents a v1 POST of it stores, and its carbs come back under an id the pull
     /// resolves to it (<see cref="WriteBackCarbsId"/> of that legacy id). Anything else goes as it
@@ -66,23 +66,16 @@ public static class PreBolusSplit
         || string.Equals(eventType, TreatmentTypes.SnackBolus, StringComparison.OrdinalIgnoreCase)
         || string.Equals(eventType, TreatmentTypes.ComboBolus, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Whether <see cref="Split"/> changes <paramref name="treatment"/> once it has an id.</summary>
+    /// <summary>Whether <see cref="Split(Treatment, Action{Treatment})"/> changes <paramref name="treatment"/> once it has an id.</summary>
     public static bool Applies(Treatment treatment) => CarbsAt(treatment) is not null;
 
     /// <summary>
     /// <paramref name="treatment"/> as <see cref="Split(Treatment, Action{Treatment})"/> stores the record
-    /// it keeps at the treatment's own time: a copy without carbs when the carbs become a treatment of
-    /// their own, else the treatment itself.
+    /// that keeps the treatment's id: a copy without carbs when the carbs become a treatment of their
+    /// own, a copy moved to the carbs' time when the meal has no insulin, else the treatment itself.
     /// </summary>
-    public static Treatment AsBolusStored(Treatment treatment)
-    {
-        if (!Applies(treatment) || !KeepsBolus(treatment))
-            return treatment;
-
-        var bolus = treatment.ShallowCopy();
-        bolus.Carbs = null;
-        return bolus;
-    }
+    public static Treatment AsStored(Treatment treatment) =>
+        Applies(treatment) ? Split(treatment.ShallowCopy(), _ => string.Empty, carbsIdOf: id => id)[0] : treatment;
 
     private static bool KeepsBolus(Treatment treatment) => treatment.Insulin is > 0;
 
@@ -166,6 +159,7 @@ public static class PreBolusSplit
         return name == carbsId || name == MongoObjectId.Coerce(carbsId);
     }
 
+    /// <summary>
     /// The key a carb intake keeps <see cref="Treatment.PreBolusMealId"/> under in its additional
     /// properties, so the carbs record is announced with it when read back.
     /// </summary>

@@ -94,7 +94,7 @@ public class SignalDatasetTests
         DeviceEvent[] stored =
         [
             new DeviceEvent { Timestamp = To.AddDays(-2).UtcDateTime, EventType = DeviceEventType.SiteChange },
-            new DeviceEvent { Timestamp = To.AddDays(-1).UtcDateTime, EventType = DeviceEventType.SensorStart, DataSource = DataSources.SensorSessionInference },
+            new DeviceEvent { Timestamp = To.AddDays(-1).UtcDateTime, EventType = DeviceEventType.SensorStart, DataSource = DataSources.SensorSessionInference, IsInferred = true },
             new DeviceEvent { Timestamp = To.AddHours(-5).UtcDateTime, EventType = DeviceEventType.PumpSuspend },
             new DeviceEvent { Timestamp = To.AddHours(-4).UtcDateTime, EventType = DeviceEventType.ProfileSwitch },
         ];
@@ -119,6 +119,27 @@ public class SignalDatasetTests
         log.Datasets.Should().Equal("device_events");
         new DeviceEventsDataset().Validate(new DeviceEventsParameters { Groups = [ReportDeviceEventGroup.Pump, ReportDeviceEventGroup.Pump] })
             .Should().ContainSingle().Which.Field.Should().Be("groups");
+    }
+
+    [Fact]
+    public async Task A_change_estimated_from_a_level_says_so_and_that_its_time_is_approximate()
+    {
+        var events = new Mock<IDeviceEventRepository>();
+        DeviceEvent[] stored =
+        [
+            new DeviceEvent { Timestamp = To.AddDays(-2).UtcDateTime, EventType = DeviceEventType.ReservoirChange, IsInferred = true },
+            new DeviceEvent { Timestamp = To.AddDays(-1).UtcDateTime, EventType = DeviceEventType.PumpBatteryChange, IsInferred = true },
+        ];
+        events.Setup(e => e.GetOfTypesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<DeviceEventType>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
+        var services = new ServiceCollection().AddSingleton(events.Object).BuildServiceProvider();
+
+        var result = await new DeviceEventsDataset().RunAsync(
+            Request(new DeviceEventsParameters(), services, new ReportReadLog(), TimeSpan.FromDays(7)), CancellationToken.None);
+
+        result.Rows.Select(r => (string)r["label"]!).Should().Equal(
+            "Reservoir change (estimated from the reservoir level, at an approximate time)",
+            "Pump battery change (estimated from the battery level, at an approximate time)");
     }
 
     [Fact]
@@ -371,6 +392,16 @@ public class SignalDatasetTests
             lanes.FieldsFor(ReportPanelKind.Table).Select(f => f.Name).Should().Equal("kind", "label", "start", "end", "color");
         new IReportDataset[] { new MeterGlucoseDataset(), new AlertInstancesDataset(), new CompressionLowsDataset() }
             .Should().OnlyContain(d => d.PanelKinds.SequenceEqual(new[] { ReportPanelKind.StatTiles, ReportPanelKind.Table }));
+    }
+
+    [Fact]
+    public void Data_exclusion_spans_are_audited_under_the_category_the_lows_day_filter_reads_them_by()
+    {
+        var span = new StateSpansDataset.Span(ReportSpanKind.DataExclusion, "Compression low", 0, 1, ChartColor.SystemEventWarning);
+
+        StateSpansDataset.ReadOf(span).Should().Be(ReportReadCategory.DataExclusions);
+        DailyProfileDataset.DayFilterCategories(new ReportDayFilter { Kind = ReportDayKind.Low })
+            .Should().Contain(ReportReadCategory.DataExclusions).And.NotContain(ReportReadCategory.StateSpans);
     }
 
     [Fact]

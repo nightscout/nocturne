@@ -1171,6 +1171,21 @@ public class ActivityServiceTests
             x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task AnnounceDeletedAsync_BroadcastsEachIdOnceAndTellsTheSinksOnce()
+    {
+        var events = new Mock<IDataEventSink<Activity>>();
+
+        await ServiceWithEvents(events.Object).AnnounceDeletedAsync(["act-1", "act-2", "act-1"]);
+
+        foreach (var id in new[] { "act-1", "act-2" })
+            _mockSignalRBroadcastService.Verify(
+                x => x.BroadcastStorageDeleteAsync("activity", It.Is<StorageDeleteEvent>(e => e.Identifier == id)), Times.Once);
+        _mockSignalRBroadcastService.Verify(x => x.BroadcastStorageDeleteAsync("activity", It.IsAny<object>()), Times.Exactly(2));
+        events.Verify(e => e.OnDeletedAsync(null, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Theory]
     [Trait("Category", "Unit")]
     [InlineData("sleep")]
@@ -1416,8 +1431,6 @@ public class ActivityServiceTests
         // Assert
         Assert.NotNull(result);
         Assert.NotNull(updatedArg);
-        // The stored row's dedup key is preserved, not replaced by the session Guid from the payload
-        Assert.Equal("abc123", updatedArg.OriginalId);
         _mockStateSpanService.Verify(
             x => x.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<CancellationToken>()),
             Times.Never

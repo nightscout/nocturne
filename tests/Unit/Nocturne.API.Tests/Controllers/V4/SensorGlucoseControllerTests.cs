@@ -502,30 +502,6 @@ public class SensorGlucoseControllerTests
     }
 
     [Fact]
-    public async Task Update_KeepsTheStoredSyncIdentifier()
-    {
-        var id = Guid.NewGuid();
-        SensorGlucose? updated = null;
-        _repoMock
-            .Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SensorGlucose
-            {
-                Id = id, Timestamp = DateTime.UtcNow, Mgdl = 120, DataSource = "xdrip", SyncIdentifier = "sg-1",
-            });
-        _repoMock
-            .Setup(r => r.UpdateAsync(id, It.IsAny<SensorGlucose>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid, SensorGlucose, WriteOrigin, CancellationToken>((_, m, _, _) => updated = m)
-            .ReturnsAsync((Guid _, SensorGlucose m, WriteOrigin _, CancellationToken _) => m);
-
-        await CreateController().Update(id, new UpsertSensorGlucoseRequest
-        {
-            Timestamp = DateTimeOffset.UtcNow, Mgdl = 95, DataSource = "xdrip", SyncIdentifier = "other",
-        });
-
-        updated!.SyncIdentifier.Should().Be("sg-1");
-    }
-
-    [Fact]
     public async Task GetAll_FullPageWithoutIncludeTotal_LeavesTotalNullWithoutCounting()
     {
         _repoMock

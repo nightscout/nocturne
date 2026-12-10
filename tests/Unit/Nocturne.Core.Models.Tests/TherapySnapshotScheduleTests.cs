@@ -49,7 +49,7 @@ public class TherapySnapshotScheduleTests
         var withSeconds = Snapshot(WithSeconds(1.0, 0.8, 1.2));
         var at = At(hour);
 
-        Assert.Equal(withSeconds.SensitivityAt(at), timeOnly.SensitivityAt(at));
+        Assert.Equal(withSeconds.FindSensitivityAt(at), timeOnly.FindSensitivityAt(at));
         Assert.Equal(withSeconds.CarbRatioAt(at), timeOnly.CarbRatioAt(at));
     }
 
@@ -58,8 +58,8 @@ public class TherapySnapshotScheduleTests
     {
         var snapshot = Snapshot(TimeOnly(10, 8, 12));
 
-        Assert.Equal(8, snapshot.SensitivityAt(At(12)));
-        Assert.Equal(10, snapshot.SensitivityAt(At(3)));
+        Assert.Equal(8, snapshot.FindSensitivityAt(At(12)));
+        Assert.Equal(10, snapshot.FindSensitivityAt(At(3)));
     }
 
     [Fact]
@@ -123,6 +123,33 @@ public class TherapySnapshotScheduleTests
         var snapshot = new TherapySnapshot(3, 30, null, 50, 0, null, TimeOnly(10, 10, 10));
 
         Assert.Equal(20, snapshot.CarbRatioAt(At(12)));
+    }
+
+    [Fact]
+    public void NoSensitivitySchedule_FindsNoSensitivity()
+    {
+        var snapshot = new TherapySnapshot(3, 30, null, null, 0, null, TimeOnly(10, 10, 10));
+
+        Assert.Null(snapshot.FindSensitivityAt(At(12)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void ASensitivityOfZeroOrLess_IsNotFound(double stored)
+    {
+        var snapshot = new TherapySnapshot(3, 30, null, 100, 0, TimeOnly(stored, 40, 40), null);
+
+        Assert.Null(snapshot.FindSensitivityAt(At(3)));
+        Assert.Equal(40, snapshot.FindSensitivityAt(At(12)));
+    }
+
+    [Fact]
+    public void TheFoundSensitivity_IsScaledInverselyByTheCcpPercentage()
+    {
+        var snapshot = new TherapySnapshot(3, 30, null, 50, 0, TimeOnly(40, 40, 40), null);
+
+        Assert.Equal(80, snapshot.FindSensitivityAt(At(12)));
     }
 
     [Theory]

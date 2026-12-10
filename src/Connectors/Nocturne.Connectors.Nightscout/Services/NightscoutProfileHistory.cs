@@ -1,0 +1,74 @@
+namespace Nocturne.Connectors.Nightscout.Services;
+
+/// <summary>
+///     Reads a Nightscout site's profile documents. Legacy Nightscout serves only its newest 10
+///     (<c>PROFILES_DEFAULT_COUNT</c>) to <c>/api/v1/profile</c> without a <c>count</c>, and Loop,
+///     Trio and AAPS upload a whole document on each settings change, so that read holds only the
+///     last few weeks or months of a long history.
+/// </summary>
+/// <remarks>
+///     The full history is paged through <c>/api/v1/profiles</c>, newest <c>startDate</c> first.
+///     That route filters by <c>find[startDate]</c>, and without a filter it serves only the last
+///     four days, so even the first page names a bound. The site rewrites the bound to an ISO
+///     string and compares it with the stored <c>startDate</c> as a string. Each next page is bounded
+///     with <c>$lte</c> the oldest <c>startDate</c> of the last one, so documents that share it on
+///     both sides of a page break are read again and dropped by <c>_id</c> rather than skipped. A
+///     site without the route (it answers 404), or whose route serves nothing, is read through
+///     <c>/api/v1/profile.json</c> with a <c>count</c> that holds any real history.
+/// </remarks>
+public static class NightscoutProfileHistory
+{
+    /// <summary>The newest 10 documents: what a sync that already holds the history reads.</summary>
+    public const string LatestPath = "api/v1/profile.json";
+
+    public const int PageSize = 100;
+
+    /// <summary>The <c>count</c> of the read for a site that cannot page.</summary>
+    public const int UnpagedCount = 10_000;
+
+    /// <summary>The first page's bound: later than any document's <c>startDate</c>.</summary>
+    internal const string Newest = "3000-01-01T00:00:00.000Z";
+
+    public static string PagePath(string startDateAtOrBefore) =>
+        $"api/v1/profiles.json?count={PageSize}&find[startDate][$lte]={Uri.EscapeDataString(startDateAtOrBefore)}";
+
+    public static string UnpagedPath => $"api/v1/profile.json?count={UnpagedCount}";
+
+    /// <summary>
+    ///     Every profile document the site holds, newest first, or <c>null</c> when it serves profiles
+    ///     on neither route.
+    /// </summary>
+    /// <param name="read">
+    ///     Reads one path relative to the site. Answers <c>null</c> when the site has no such route;
+    ///     any other failure is the caller's to throw or to answer as no route.
+    /// </param>
+    /// <param name="idOf">The document's <c>_id</c>.</param>
+    /// <param name="startDateOf">The document's <c>startDate</c> as the site sent it.</param>
+    public static async Task<IReadOnlyList<T>?> ReadAllAsync<T>(
+        Func<string, CancellationToken, Task<T[]?>> read,
+        Func<T, string?> idOf,
+        Func<T, string?> startDateOf,
+        CancellationToken cancellationToken)
+    {
+        var documents = new List<T>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var bound = Newest;
+
+        while (true)
+        {
+            var page = await read(PagePath(bound), cancellationToken);
+            if (page is null)
+                return await read(UnpagedPath, cancellationToken);
+
+            var unseen = page.Where(document => idOf(document) is not { } id || seen.Add(id)).ToList();
+            documents.AddRange(unseen);
+
+            if (page.Length < PageSize || unseen.Count == 0 || startDateOf(page[^1]) is not { } oldest)
+                break;
+
+            bound = oldest;
+        }
+
+        return documents.Count > 0 ? documents : await read(UnpagedPath, cancellationToken);
+    }
+}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { appChartContext } from "#lib/components/dashboard/glucose-chart/app-chart-context.svelte.js";
   /**
    * Tiny glucose curve for embedding in calendar day cells. Uses the shared
@@ -126,6 +127,7 @@
 
 {#if entries.length > 0 && xDomain && glucoseYMax !== null && layout}
   <div class="h-full w-full">
+    <ChartSummary text={`Glucose trace of ${entries.length} readings.`} />
     <Chart
       data={glucoseData}
       x={(d) => d.time}

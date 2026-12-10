@@ -43,9 +43,9 @@ public class OrefProfile
     [JsonPropertyName("sens")]
     public double Sens { get; set; } = 50.0;
 
-    /// <summary>Carb ratio (g per unit)</summary>
+    /// <summary>Carb ratio (g per unit). Null when none is set, and then left out of what oref is sent.</summary>
     [JsonPropertyName("carbRatio")]
-    public double CarbRatio { get; set; } = 10.0;
+    public double? CarbRatio { get; set; }
 
     /// <summary>Insulin curve type (bilinear, rapid-acting, ultra-rapid)</summary>
     [JsonPropertyName("curve")]

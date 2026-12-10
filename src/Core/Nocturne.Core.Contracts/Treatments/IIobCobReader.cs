@@ -63,6 +63,12 @@ public sealed record IobCobReading(IobResult Iob, CobResult? Cob, IobCobInputs I
     public bool NoInsulinActionTime => Iob.Iob is null;
 
     /// <summary>
+    /// The settings whose absence made <see cref="Cob"/> null; null when it is known, a device's, or the
+    /// calculation failed. Set by the reader from <see cref="ICobCalculator.CalculateTotalAsync"/>.
+    /// </summary>
+    public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; init; }
+
+    /// <summary>
     /// Whether anything stood behind <see cref="Cob"/>: a device total, or a carb intake in the window.
     /// </summary>
     public bool HasCob => Cob is not null && (Cob.ReportedByDevice || Inputs.CarbIntakes.Count > 0);

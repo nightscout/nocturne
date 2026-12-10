@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -18,19 +18,19 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
 {
     private readonly INocturneDbContextFactory _contexts;
     private readonly ILogger<ConnectorFoodEntryRepository> _logger;
-    private readonly ILegacyReadCacheInvalidation? _legacyReads;
+    private readonly IRecordChangePublisher? _changes;
     private readonly TimeProvider _time;
 
     /// <inheritdoc cref="IConnectorFoodEntryRepository" />
     public ConnectorFoodEntryRepository(
         INocturneDbContextFactory contexts,
         ILogger<ConnectorFoodEntryRepository> logger,
-        ILegacyReadCacheInvalidation? legacyReads = null,
+        IRecordChangePublisher? changes = null,
         TimeProvider? time = null)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _legacyReads = legacyReads;
+        _changes = changes;
         _time = time ?? TimeProvider.System;
     }
 
@@ -163,10 +163,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             standsWithoutCheck: result => result != AcceptMatchOutcome.Linked,
             ct: ct);
 
-        if (outcome == AcceptMatchOutcome.Linked && _legacyReads is not null)
-        {
-            await _legacyReads.WrittenAsync([typeof(TreatmentFood)]);
-        }
+        if (outcome == AcceptMatchOutcome.Linked)
+            await _changes.PublishWrittenAsync([typeof(TreatmentFood)]);
 
         return outcome;
     }
@@ -370,10 +368,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
 
         await db.SaveChangesAsync(ct);
 
-        if (foodsChanged && _legacyReads is not null)
-        {
-            await _legacyReads.WrittenAsync([typeof(Food)]);
-        }
+        if (foodsChanged)
+            await _changes.PublishWrittenAsync([typeof(Food)]);
 
         return new ConnectorFoodEntryUpsert(results, idsForMatching);
     }

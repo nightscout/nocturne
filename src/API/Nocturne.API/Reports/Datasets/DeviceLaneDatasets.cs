@@ -57,7 +57,7 @@ internal sealed class DeviceEventsDataset : LaneDataset<DeviceEventsParameters>
 
     protected override string LaneWords => "Sensor, Site and insulin, or Pump: the lane the event is drawn in.";
 
-    protected override string LabelWords => "The event: Site change, Sensor start, Pump suspend. An event Nocturne found from a gap in the data says so.";
+    protected override string LabelWords => "The event: Site change, Sensor start, Pump suspend. An event Nocturne found from a gap in the data, or estimated from a reservoir or battery level, says so.";
 
     protected override string Noun => "event";
 
@@ -83,8 +83,16 @@ internal sealed class DeviceEventsDataset : LaneDataset<DeviceEventsParameters>
         var events = await request.Services.GetRequiredService<IDeviceEventRepository>().GetOfTypesAsync(
             Utc(from), Utc(to), types, limit, cancellationToken);
         return new([.. events.Select(e => new Span(GroupWords(GroupOf(e.EventType)!.Value),
-            e.IsInferred ? $"{Words(e.EventType)} (found from a gap)" : Words(e.EventType), e.Mills, e.Mills, ChartColorMapper.FromDeviceEvent(e.EventType)))]);
+            e.IsInferred ? $"{Words(e.EventType)} ({InferredWords(e.EventType)})" : Words(e.EventType), e.Mills, e.Mills, ChartColorMapper.FromDeviceEvent(e.EventType)))]);
     }
+
+    /// <summary>What an inferred event of the type was found from.</summary>
+    internal static string InferredWords(DeviceEventType type) => type switch
+    {
+        DeviceEventType.ReservoirChange => "estimated from the reservoir level, at an approximate time",
+        DeviceEventType.PumpBatteryChange => "estimated from the battery level, at an approximate time",
+        _ => "found from a gap",
+    };
 
     /// <summary>The lane an event is drawn in, or null for one no lane draws.</summary>
     internal static ReportDeviceEventGroup? GroupOf(DeviceEventType type) => type switch

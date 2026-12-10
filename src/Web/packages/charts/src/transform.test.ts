@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { transformChartData } from "./transform";
-import { BasalDeliveryOrigin, DeviceEventType } from "./enums";
+import { BasalDeliveryOrigin, DeviceEventType, MissingTherapySetting } from "./enums";
 
 const noLimits = { maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 };
 
@@ -18,10 +18,26 @@ describe("transformChartData", () => {
         sgv: 120,
         direction: "Flat",
         dataSource: "dexcom",
+        startsRun: false,
         color: "var(--glucose-in-range)",
       },
     ]);
     expect(data.iobSeries).toEqual([{ time: new Date(1_700_000_300_000), value: 1.5 }]);
+  });
+
+  it("carries the server's run starts and gap limit, and no run start where it sent none", () => {
+    const data = transformChartData({
+      ...noLimits,
+      glucoseGapLimitMinutes: 15,
+      glucoseData: [
+        { time: 1_000, sgv: 100 },
+        { time: 2_000, sgv: 100, startsRun: true },
+      ],
+    });
+
+    expect(data.glucoseData.map((p) => p.startsRun)).toEqual([false, true]);
+    expect(data.glucoseGapLimitMinutes).toBe(15);
+    expect(transformChartData(noLimits).glucoseGapLimitMinutes).toBe(0);
   });
 
   it("keeps the server's axis limits as sent, with no limit of its own", () => {
@@ -34,6 +50,12 @@ describe("transformChartData", () => {
     expect(transformChartData({ ...noLimits, noInsulinActionTime: true }).noInsulinActionTime).toBe(true);
     expect(transformChartData({ ...noLimits, noInsulinActionTime: false }).noInsulinActionTime).toBe(false);
     expect(transformChartData(noLimits).noInsulinActionTime).toBe(false);
+  });
+
+  it("carries every setting the server says an unknown COB lacked, and none when it gives none", () => {
+    const missing = [MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate];
+    expect(transformChartData({ ...noLimits, cobMissingSettings: missing }).cobMissingSettings).toEqual(missing);
+    expect(transformChartData(noLimits).cobMissingSettings).toEqual([]);
   });
 
   it("keeps an unknown IOB or COB as null so the lane draws a gap, never 0", () => {

@@ -7,13 +7,14 @@ using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
 /// <summary>
 /// <see cref="TenantAlertSettingsRepository"/> over an InMemory store: that the settings write
-/// and the manual toggle commit as one save.
+/// and the manual toggle commit as one save, announced together after it.
 /// </summary>
 public class TenantAlertSettingsRepositoryTests
 {
@@ -55,14 +56,45 @@ public class TenantAlertSettingsRepositoryTests
     public async Task AFailedSettingsSaveStoresNoManualWindow()
     {
         var failing = Options().AddInterceptors(new RefuseSettingsSave()).Options;
-        var repo = new TenantAlertSettingsRepository(new TestNocturneDbContextFactory(Db(failing)), _clock);
+        var changes = new RecordingRecordChanges();
+        var repo = new TenantAlertSettingsRepository(new TestNocturneDbContextFactory(Db(failing)), _clock, changes);
 
         var update = () => repo.UpdateAsync(Settings, new ManualDndToggle(true, At(3)), default);
 
         await update.Should().ThrowAsync<InvalidOperationException>();
+        changes.Batches.Should().BeEmpty();
         await using var db = Db();
         (await db.DndWindows.CountAsync()).Should().Be(0, "the window and the settings row share one save");
         (await db.TenantAlertSettings.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TheSettingsWriteIsAnnouncedWithItsManualWindowOnceSaved()
+    {
+        var changes = new ReadAtPublishRecordChanges<int>(async () =>
+        {
+            await using var db = Db();
+            return await db.DndWindows.CountAsync() + await db.TenantAlertSettings.CountAsync();
+        });
+        var repo = new TenantAlertSettingsRepository(new TestNocturneDbContextFactory(Db()), _clock, changes);
+
+        await repo.UpdateAsync(Settings, new ManualDndToggle(true, At(3)), default);
+
+        var published = changes.Published.Should().ContainSingle().Subject;
+        published.Types.Should().BeEquivalentTo([typeof(TenantAlertSettingsSnapshot), typeof(DndWindowRecord)]);
+        published.Read.Should().Be(2, "the settings row and the window are saved before they are announced");
+    }
+
+    [Fact]
+    public async Task OnlyTheReadThatCreatesTheSettingsRowAnnouncesIt()
+    {
+        var changes = new RecordingRecordChanges();
+        var repo = new TenantAlertSettingsRepository(new TestNocturneDbContextFactory(Db()), _clock, changes);
+
+        await repo.GetOrCreateAsync(default);
+        await repo.GetOrCreateAsync(default);
+
+        changes.Changes.Select(c => c.RecordType).Should().Equal(typeof(TenantAlertSettingsSnapshot));
     }
 
     private sealed class RefuseSettingsSave : SaveChangesInterceptor

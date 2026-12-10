@@ -79,7 +79,7 @@ public sealed class DeviceStatusServicePostCommitFailureTests : IDisposable
             .Returns(() => cancelled ? Task.FromException(new OperationCanceledException("the client went away")) : Task.CompletedTask);
         var spans = new StateSpanService(
             new StateSpanRepository(_context.AsFactory(), Mock.Of<IDuplicateLinker>(), new SystemAuditContext(),
-                NullLogger<StateSpanRepository>.Instance, legacyReads.Object),
+                NullLogger<StateSpanRepository>.Instance, legacyReads.Object.AsRecordChanges()),
             NullLogger<StateSpanService>.Instance);
         var service = Service(Decomposer(uploaderBroadcaster: null, spans: spans));
         var suspended = new DeviceStatus

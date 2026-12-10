@@ -7,14 +7,8 @@ namespace Nocturne.Core.Contracts.Profiles.Resolvers;
 public interface ISensitivityResolver
 {
     /// <summary>
-    /// Returns the effective ISF at the given time,
-    /// applying inverse CCP percentage scaling when active.
-    /// </summary>
-    Task<double> GetSensitivityAsync(long timeMills, string? specProfile = null, CancellationToken ct = default);
-
-    /// <summary>
-    /// As <see cref="GetSensitivityAsync"/>, but null when no schedule gives a value at that time
-    /// in place of the default.
+    /// Returns the effective ISF at the given time, applying inverse CCP percentage scaling when
+    /// active; null when no schedule gives a value at that time. A value of 0 or less is not set.
     /// </summary>
     Task<double?> FindSensitivityAsync(long timeMills, string? specProfile = null, CancellationToken ct = default);
 

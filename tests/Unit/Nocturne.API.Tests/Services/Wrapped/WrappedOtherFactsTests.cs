@@ -373,6 +373,44 @@ public class WrappedOtherFactsTests
     }
 
     [Fact]
+    public void ACreditMovesItsCountFromTheRelayToTheDeviceSoAReadingIsCountedOnce()
+    {
+        WriterBucket[] buckets =
+        [
+            new(SourceDataTypes.Glucose, null, "glooko-connector", null, 1_000, 10, default, default),
+            new(SourceDataTypes.Glucose, null, "dexcom-connector", null, 20, 0, default, default),
+        ];
+        DuplicateCredit[] credits = [new(SourceDataTypes.Glucose, "glooko-connector", null, "dexcom-connector", null, 900, 5)];
+
+        var moved = WrappedOtherFacts.WithCredits(buckets, credits).ToList();
+
+        long Held(string dataSource) => moved.Where(b => b.DataSource == dataSource).Sum(b => b.Count - b.CountLast24Hours);
+        Held("glooko-connector").Should().Be(1_000 - 10 - (900 - 5));
+        Held("dexcom-connector").Should().Be(20 + 900 - 5);
+        moved.Sum(b => b.Count).Should().Be(buckets.Sum(b => b.Count), "the credit adds what it takes off");
+    }
+
+    [Fact]
+    public void ADeviceWhoseReadingsAreAllCopiesOfRelayReadingsIsInTheLineupOnceCredited()
+    {
+        WriterBucket[] buckets =
+        [
+            new(SourceDataTypes.Glucose, null, "glooko-connector", null, 10_000, 0, default, default),
+            new(SourceDataTypes.Glucose, null, "dexcom-connector", null, 100, 0, default, default),
+        ];
+        DuplicateCredit[] credits = [new(SourceDataTypes.Glucose, "glooko-connector", null, "dexcom-connector", null, 9_900, 0)];
+
+        static IEnumerable<WrappedOtherFacts.SourceSeen> Seen(IEnumerable<WriterBucket> counted) =>
+            counted.GroupBy(b => b.DataSource).Select(g => g.Key == "glooko-connector"
+                ? new WrappedOtherFacts.SourceSeen("Glooko", "connector", SourceDataTypes.Glucose, g.Sum(b => b.Count), Relay: true)
+                : new WrappedOtherFacts.SourceSeen("Dexcom", "cgm", SourceDataTypes.Glucose, g.Sum(b => b.Count)));
+
+        WrappedOtherFacts.Lineup(Seen(buckets), null).Should().BeNull("a hundredth of the readings is under the floor");
+        WrappedOtherFacts.Lineup(Seen(WrappedOtherFacts.WithCredits(buckets, credits)), null)!
+            .Devices.Select(d => d.Name).Should().Equal("Dexcom");
+    }
+
+    [Fact]
     public void StreamsOfOneNameAreMergedBeforeTheirShareIsTaken()
     {
         WrappedOtherFacts.SourceSeen[] sources =

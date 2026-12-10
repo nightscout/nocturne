@@ -21,8 +21,6 @@ internal sealed class SensitivityResolver : ISensitivityResolver
     private readonly TimeProvider _time;
     private readonly ILogger<SensitivityResolver> _logger;
 
-    private const double DefaultSensitivity = 50.0;
-
     public SensitivityResolver(
         ISensitivityScheduleRepository repo,
         ITherapySettingsRepository therapyRepo,
@@ -43,22 +41,11 @@ internal sealed class SensitivityResolver : ISensitivityResolver
         _logger = logger;
     }
 
-    public async Task<double> GetSensitivityAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
-    {
-        var schedule = await ResolveScheduleAsync(timeMills, specProfile, ct);
-        if (schedule is null)
-            return DefaultSensitivity;
-
-        return Scaled(
-            ScheduleResolution.FindValueAtTime(schedule.Entries, schedule.SecondsFromMidnight) ?? DefaultSensitivity,
-            schedule);
-    }
-
     public async Task<double?> FindSensitivityAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
     {
         var schedule = await ResolveScheduleAsync(timeMills, specProfile, ct);
         return schedule is not null
-            && ScheduleResolution.FindValueAtTime(schedule.Entries, schedule.SecondsFromMidnight) is { } value
+            && ScheduleResolution.FindValueAtTime(schedule.Entries, schedule.SecondsFromMidnight) is > 0 and var value
                 ? Scaled(value, schedule)
                 : null;
     }

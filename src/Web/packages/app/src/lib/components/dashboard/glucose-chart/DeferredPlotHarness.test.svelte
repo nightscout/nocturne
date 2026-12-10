@@ -1,7 +1,7 @@
 <script lang="ts">
   // Mounts the real chart card with a glucose window on hand, so whether the plot is drawn
   // turns on `deferDrawing` alone.
-  import { createRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { createTestRealtimeStore } from "#lib/test-stubs/test-realtime-store.js";
   import { transformChartData } from "@nocturne/charts/core";
   import type { MealPeriod } from "#lib/api/index.js";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -29,14 +29,7 @@
     onready,
   }: Props = $props();
 
-  createRealtimeStore({
-    url: "",
-    reconnectAttempts: 0,
-    reconnectDelay: 0,
-    maxReconnectDelay: 0,
-    pingTimeout: 0,
-    pingInterval: 0,
-  });
+  createTestRealtimeStore();
 
   const now = Date.now();
   // svelte-ignore state_referenced_locally

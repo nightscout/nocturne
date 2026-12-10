@@ -245,7 +245,7 @@ public class SubjectRepository : ISubjectRepository
                 && !db.TotpCredentials.Any(t => t.SubjectId == s.Id)
                 && !db.RefreshTokens.Any(t => t.SubjectId == s.Id && t.ExpiresAt > now)
                 && !liveCodes.Any(c => c.SubjectId == s.Id))
-            .WithoutSignInFactor(db, _linkRoute, db.SubjectOidcIdentities);
+            .WithoutSignInFactor(db, _linkRoute, db.SetupIdentities());
         return ToRecord(await candidates.FirstOrDefaultAsync(ct));
     }
 
@@ -316,6 +316,47 @@ public class SubjectRepository : ISubjectRepository
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
+        var now = Now;
+        return await EnrolmentWithNoCredential(db, subjectId, match, storedPasskeyId: null)
+            .Where(s => !db.RefreshTokens.Any(t => t.SubjectId == s.Id && t.ExpiresAt > now))
+            .AnyAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The subject's row is held <c>FOR UPDATE</c> before the check, as account deletion holds it, so
+    /// a write that names the subject either commits first and is seen, or waits for the delete.
+    /// </remarks>
+    public virtual async Task<bool> DeleteAbandonedEnrolmentAsync(
+        Guid subjectId, EnrolmentMatch match, Guid storedPasskeyId, CancellationToken ct)
+    {
+        await using var db = await Transactional.CreateAsync(ct);
+        return await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                await db.LockSubjectRowAsync(subjectId, token);
+                var deleted = await EnrolmentWithNoCredential(db, subjectId, match, storedPasskeyId)
+                    .Where(s => !db.TenantMembers.Any(m => m.SubjectId == s.Id))
+                    .ExecuteDeleteAsync(token);
+                return deleted == 1;
+            },
+            verifySucceeded: async (deleted, token) =>
+                !deleted || !await db.Subjects.AnyAsync(s => s.Id == subjectId, token),
+            ct: ct);
+    }
+
+    /// <summary>
+    /// <paramref name="subjectId"/> while it is of the kind and under the name <paramref name="match"/>
+    /// names, of this server, not a system subject, and holds no identity-provider link, no
+    /// authenticator and no passkey but <paramref name="storedPasskeyId"/>.
+    /// </summary>
+    private static IQueryable<SubjectEntity> EnrolmentWithNoCredential(
+        NocturneDbContext db, Guid subjectId, EnrolmentMatch match, Guid? storedPasskeyId)
+    {
+        var otherPasskeys = storedPasskeyId is { } stored
+            ? db.PasskeyCredentials.Where(c => c.Id != stored)
+            : db.PasskeyCredentials;
+
         var subject = db.Subjects.Where(s => s.Id == subjectId);
         var candidates = match switch
         {
@@ -326,15 +367,12 @@ public class SubjectRepository : ISubjectRepository
             _ => throw new ArgumentOutOfRangeException(nameof(match)),
         };
 
-        var now = Now;
-        return await candidates
+        return candidates
             .OfThisServer()
             .Where(s => !s.IsSystemSubject
-                && !db.PasskeyCredentials.Any(c => c.SubjectId == s.Id)
+                && !otherPasskeys.Any(c => c.SubjectId == s.Id)
                 && !db.SubjectOidcIdentities.Any(o => o.SubjectId == s.Id)
-                && !db.TotpCredentials.Any(t => t.SubjectId == s.Id)
-                && !db.RefreshTokens.Any(t => t.SubjectId == s.Id && t.ExpiresAt > now))
-            .AnyAsync(ct);
+                && !db.TotpCredentials.Any(t => t.SubjectId == s.Id));
     }
 
     /// <inheritdoc/>
@@ -1315,9 +1353,8 @@ public class SubjectRepository : ISubjectRepository
         await using var db = await Pinnable.CreateSystemPinnedAsync(tenantId, ct);
         return await db.TenantMembers.AsNoTracking()
             .Where(m => m.TenantId == tenantId)
-            .AnyAsync(m =>
-                db.PasskeyCredentials.Any(c => c.SubjectId == m.SubjectId) ||
-                db.WorkingOidcIdentities().Any(o => o.SubjectId == m.SubjectId), ct);
+            .WhoHoldSetupCredentials(db)
+            .AnyAsync(ct);
     }
 
     /// <inheritdoc/>

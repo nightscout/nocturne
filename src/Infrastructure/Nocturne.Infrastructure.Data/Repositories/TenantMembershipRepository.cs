@@ -914,14 +914,13 @@ public class TenantMembershipRepository : ITenantMembershipRepository
         // One statement on every API request: no member row means no member can hold a credential.
         // Credentials and OIDC identities are subject-scoped, so both checks join through the members.
         var members = db.TenantMembers.Where(m => m.TenantId == tenantId);
+        var credentialed = members.WhoHoldSetupCredentials(db);
         var stuck = db.OrphanedSubjectsOf(tenantId, _linkRoute);
         var gate = await members
             .Take(1)
             .Select(_ => new
             {
-                HasCredentials = members.Any(m =>
-                    db.PasskeyCredentials.Any(c => c.SubjectId == m.SubjectId) ||
-                    db.WorkingOidcIdentities().Any(i => i.SubjectId == m.SubjectId)),
+                HasCredentials = credentialed.Any(),
                 HasStuckMember = stuck.Any(),
             })
             .FirstOrDefaultAsync(ct);
@@ -985,7 +984,7 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             .SelectMany(m => db.PasskeyCredentials.Where(c => c.SubjectId == m.SubjectId))
             .CountAsync(ct);
         var identities = await members
-            .SelectMany(m => db.WorkingOidcIdentities().Where(i => i.SubjectId == m.SubjectId))
+            .SelectMany(m => db.SetupIdentities().Where(i => i.SubjectId == m.SubjectId))
             .CountAsync(ct);
         return new SetupCredentialCounts(memberCount, passkeys, identities);
     }

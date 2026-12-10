@@ -97,6 +97,13 @@ public interface IActivityService
     Task<bool> DeleteActivityAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Announces activities deleted under <paramref name="ids"/>: a storage-delete event per id over
+    /// SignalR, then one delete to the activity event sinks. <see cref="DeleteActivityAsync"/> announces
+    /// its own; a delete made around this service announces through this.
+    /// </summary>
+    Task AnnounceDeletedAsync(IEnumerable<string> ids);
+
+    /// <summary>
     /// Count <see cref="Activity"/> records across all decomposed sources (StateSpans, HeartRate, StepCount).
     /// </summary>
     /// <param name="find">Optional MongoDB-style query filter string.</param>

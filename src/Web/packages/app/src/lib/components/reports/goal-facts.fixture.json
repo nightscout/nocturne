@@ -10,7 +10,7 @@
         "range": "consensus",
         "scopes": ["glucose.read", "reports.read"],
         "maxDays": 90,
-        "band": { "kind": "inRange", "fromMgdl": 70, "toMgdl": 180 }
+        "band": { "kind": "inRange" }
       }
     },
     {
@@ -21,7 +21,7 @@
         "range": "consensus",
         "scopes": ["glucose.read", "reports.read"],
         "maxDays": 90,
-        "band": { "kind": "below", "toMgdl": 70 }
+        "band": { "kind": "below" }
       }
     },
     {
@@ -32,7 +32,7 @@
         "range": "consensus",
         "scopes": ["glucose.read", "reports.read"],
         "maxDays": 90,
-        "band": { "kind": "above", "fromMgdl": 180 }
+        "band": { "kind": "above" }
       }
     },
     {

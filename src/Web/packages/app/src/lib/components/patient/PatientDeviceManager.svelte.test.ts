@@ -65,6 +65,19 @@ describe("PatientDeviceManager", () => {
     await expect.element(page.getByRole("button", { name: "Register as device" })).toBeVisible();
   });
 
+  it("links a CGM to the sensor change detection setting and no other device", async () => {
+    devicesCurrent = [
+      makeDevice("11111111-1111-1111-1111-111111111111", { deviceCategory: "CGM" }),
+      makeDevice("22222222-2222-2222-2222-222222222222", { deviceCategory: "InsulinPump", model: "Omnipod" }),
+    ];
+    render(PatientDeviceManager, { variant: "dialog" });
+
+    const link = page.getByRole("link", { name: "Sensor change detection" });
+    await expect.element(link).toHaveAttribute("href", "/settings/data-quality");
+    await expect.element(link).toBeVisible();
+    expect(page.getByRole("link", { name: "Sensor change detection" }).elements()).toHaveLength(1);
+  });
+
   it("reorders devices by persisting rank = new index", async () => {
     const a = "11111111-1111-1111-1111-111111111111";
     const b = "22222222-2222-2222-2222-222222222222";

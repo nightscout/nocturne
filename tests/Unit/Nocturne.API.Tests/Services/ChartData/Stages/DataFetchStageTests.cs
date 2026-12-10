@@ -250,7 +250,24 @@ public class DataFetchStageTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_ReadsPumpModeOverrideTemporaryTargetAndTheDrawnActivityCategories()
+    public async Task ExecuteAsync_ReadsTheNewestTrustedReadingWithinFortyFiveMinutesBeforeTheWindowForTheGapJudgement()
+    {
+        var before = new SensorGlucose { Id = Guid.NewGuid(), Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime - 3_600_000).UtcDateTime, Mgdl = 110 };
+        _mockSensorGlucoseRepo
+            .Setup(r => r.GetTrustedAsync(
+                DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime.AddMinutes(-45), DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime, 1, 0, true,
+                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<GlucoseStreams>()))
+            .ReturnsAsync([before]);
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, IntervalMinutes = 5 },
+            CancellationToken.None);
+
+        result.SensorGlucoseBefore.Should().BeSameAs(before);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ReadsPumpModeOverrideTemporaryTargetDataExclusionAndTheDrawnActivityCategories()
     {
         var inputContext = new ChartDataContext
         {
@@ -263,7 +280,7 @@ public class DataFetchStageTests
 
         _mockStateSpanRepo.Verify(r => r.GetByCategories(
             It.Is<IEnumerable<StateSpanCategory>>(c => c.OrderBy(x => x).SequenceEqual(
-                new[] { StateSpanCategory.PumpMode, StateSpanCategory.Override, StateSpanCategory.TemporaryTarget }
+                new[] { StateSpanCategory.PumpMode, StateSpanCategory.Override, StateSpanCategory.TemporaryTarget, StateSpanCategory.DataExclusion }
                     .Concat(StateSpanCategories.DrawnActivities).OrderBy(x => x))),
             It.IsAny<DateTime?>(),
             It.IsAny<DateTime?>(),

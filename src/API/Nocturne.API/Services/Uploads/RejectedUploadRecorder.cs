@@ -115,7 +115,7 @@ public sealed class RejectedUploadRecorder(
 
         var bounded = (Shortened(node)?.ToJsonString() ?? "null");
         if (bounded.Length > MaxPayloadLength)
-            bounded = new JsonObject { ["excerpt"] = Cut(bounded, MaxPayloadLength) }.ToJsonString();
+            bounded = new JsonObject { ["excerpt"] = ColumnText.Fit(bounded, MaxPayloadLength) }.ToJsonString();
 
         return (bounded, bytes);
     }
@@ -145,12 +145,9 @@ public sealed class RejectedUploadRecorder(
         JsonObject obj => new JsonObject(obj.Select(p => KeyValuePair.Create(p.Key, Shortened(p.Value?.DeepClone())))),
         JsonArray array => new JsonArray([.. array.Select(e => Shortened(e?.DeepClone()))]),
         JsonValue value when value.TryGetValue<string>(out var text) && text.Length > MaxStringLength =>
-            JsonValue.Create(Cut(text, MaxStringLength) + "…"),
+            JsonValue.Create(ColumnText.Fit(text, MaxStringLength) + "…"),
         _ => node?.DeepClone(),
     };
-
-    private static string Cut(string text, int length) =>
-        text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];
 
     /// <summary>Replaces unpaired surrogates and NUL, which jsonb refuses, with U+FFFD.</summary>
     internal static string? Clean(string? text) => text is null ? null : StorableText.ForJsonb(text);

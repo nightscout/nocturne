@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import { leafFactBinding } from "./factSnapshot";
+import { FactSnapshotLog, leafFactBinding, leafFactText } from "./factSnapshot";
 import { summarizeCondition } from "./summarizeCondition.svelte";
 import type { ConditionNode } from "./types";
 
@@ -31,5 +31,57 @@ describe("leafFactBinding rate_of_change", () => {
     expect(format(1.5)).toBe("1.5 mg/dL per minute");
     glucoseUnits.current = "mmol";
     expect(format(1.5)).toBe("0.08 mmol/L per minute");
+  });
+});
+
+describe("leafFactText reservoir", () => {
+  const leaf: ConditionNode = {
+    type: "reservoir",
+    reservoir: { operator: "<=", value: 20 },
+  };
+  const log = (bound: number | undefined) =>
+    new FactSnapshotLog({
+      reservoir: [{ atMs: 0, value: 18 }],
+      reservoir_is_upper_bound:
+        bound === undefined ? [] : [{ atMs: 0, value: bound }],
+    });
+
+  it("shows an upper bound as at most the estimate", () => {
+    expect(leafFactText(leaf, log(1), 10)).toBe("≤ 18 U (estimate)");
+  });
+
+  it.each([0, undefined])("shows an exact reservoir plainly when the bound is %s", (bound) => {
+    expect(leafFactText(leaf, log(bound), 10)).toBe("18.0 U");
+  });
+
+  it("shows nothing before the first reading", () => {
+    expect(leafFactText(leaf, log(1), -1)).toBeNull();
+  });
+});
+
+describe("leafFactBinding unit suffixes", () => {
+  const format = (type: ConditionNode["type"]) =>
+    leafFactBinding({ type } as ConditionNode)!.format;
+
+  it("writes each unit after the value", () => {
+    expect(format("iob")(1.234)).toBe("1.23 U");
+    expect(format("cob")(12.34)).toBe("12.3 g");
+    expect(format("sensor_age")(2.26)).toBe("2.3d");
+    expect(format("site_age")(5)).toBe("5.0h");
+  });
+
+  it("shows hours of a day or more as days", () => {
+    expect(format("site_age")(36)).toBe("1.5d");
+  });
+
+  it("shows transmitter days as whole days", () => {
+    const transmitter = (metric: string) =>
+      leafFactBinding({
+        type: "transmitter_battery",
+        transmitter_battery: { metric, operator: "<", value: 10 },
+      } as ConditionNode)!;
+    expect(transmitter("days").format(45.4)).toBe("45d");
+    expect(transmitter("days").factKey).toBe("transmitter_days");
+    expect(transmitter("voltage_a").format(45.4)).toBe("45");
   });
 });

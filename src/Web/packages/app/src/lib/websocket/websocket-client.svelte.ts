@@ -12,6 +12,7 @@ import { realtimeSocketOptions } from "./socket-options";
 import {
   parseAlarm,
   parseAnnouncement,
+  parseArchivedNotification,
   parseDataUpdate,
   parseNotification,
   parseStatus,
@@ -455,7 +456,7 @@ export class WebSocketClient {
 
     this.socket.on("notificationArchived", (data: unknown) => {
       this.updateMessageStats();
-      const notification = parseNotification(data);
+      const notification = parseArchivedNotification(data);
       if (notification) this.eventHandlers.notificationArchived?.(notification);
     });
 

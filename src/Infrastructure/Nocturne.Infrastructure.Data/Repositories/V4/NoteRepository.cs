@@ -36,6 +36,10 @@ public class NoteRepository : SyncUpsertRepositoryBase<Note, NoteEntity>, INoteR
     /// <inheritdoc />
     protected override NoteEntity ToEntity(Note model) => NoteMapper.ToEntity(model);
 
+    /// <inheritdoc cref="DecomposedTreatmentTables.IsStoredRecord"/>
+    protected override bool UpdatesStored(NoteEntity stored, Note record) =>
+        DecomposedTreatmentTables.IsStoredRecord(stored, () => ToEntity(record));
+
     /// <inheritdoc />
     protected override Note ToDomain(NoteEntity entity) => NoteMapper.ToDomainModel(entity);
 

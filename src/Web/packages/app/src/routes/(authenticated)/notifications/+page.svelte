@@ -34,6 +34,13 @@
     type TrackerInstanceDto,
   } from "#lib/api/index.js";
 
+  import NotificationItem from "#lib/components/layout/NotificationItem.svelte";
+  import NotificationDialogs from "#lib/components/layout/NotificationDialogs.svelte";
+  import {
+    createNotificationActions,
+    sortNotifications,
+  } from "#lib/components/layout/notification-actions.svelte.js";
+  import { refreshHistoryOnTrackerChange } from "#lib/components/trackers/refresh-history-on-tracker-change.svelte.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import { untrack } from "svelte";
 
@@ -41,6 +48,10 @@
   const realtimeStore = getRealtimeStore();
 
   const historyQuery = trackersRemote.getInstanceHistory(undefined);
+  refreshHistoryOnTrackerChange(historyQuery);
+
+  const inAppNotifications = $derived(sortNotifications(realtimeStore.inAppNotifications));
+  const actions = createNotificationActions();
 
   // Use active tracker notifications from realtime store
   const trackerNotifications = $derived(realtimeStore.trackerNotifications);
@@ -164,7 +175,9 @@
   }
 
   // Total active count for header
-  const totalActiveCount = $derived(trackerNotifications.length);
+  const totalActiveCount = $derived(
+    inAppNotifications.length + trackerNotifications.length
+  );
 </script>
 
 <svelte:head>
@@ -195,6 +208,35 @@
   </div>
 
   <div class="space-y-6">
+    {#if totalActiveCount === 0}
+      <EmptyState art="confirmation-mark" title="No active notifications or tracker alerts" />
+    {:else}
+    <Card>
+      <CardHeader>
+        <CardTitle class="flex items-center gap-2">
+          <Bell class="h-5 w-5 text-muted-foreground" />
+          Notifications
+        </CardTitle>
+        <CardDescription>
+          Messages from Nocturne
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {#if inAppNotifications.length === 0}
+          <p class="text-sm text-muted-foreground">No active notifications</p>
+        {:else}
+          <div class="divide-y rounded-lg border">
+            {#each inAppNotifications as notification (notification.id)}
+              <NotificationItem
+                {notification}
+                onAction={(actionId) => actions.handleAction(notification, actionId)}
+              />
+            {/each}
+          </div>
+        {/if}
+      </CardContent>
+    </Card>
+
     <!-- Tracker Notifications Section -->
     <Card>
       <CardHeader class="flex flex-row items-center justify-between">
@@ -227,7 +269,7 @@
         </CardHeader>
         <CardContent>
           {#if trackerNotifications.length === 0}
-            <EmptyState art="confirmation-mark" title="No active tracker alerts" />
+            <p class="text-sm text-muted-foreground">No active tracker alerts</p>
         {:else}
           <div class="space-y-3">
             {#each trackerNotifications as notification (notification.id)}
@@ -265,6 +307,8 @@
         {/if}
       </CardContent>
     </Card>
+
+    {/if}
 
     <!-- History Section -->
     <Card>
@@ -370,3 +414,5 @@
       </Card>
     </div>
 </div>
+
+<NotificationDialogs {actions} />

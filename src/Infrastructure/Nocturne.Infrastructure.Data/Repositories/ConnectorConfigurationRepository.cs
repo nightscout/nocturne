@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
@@ -473,11 +474,7 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
         if (message.Length <= max)
             return message;
 
-        var cut = max - marker.Length;
-        if (char.IsHighSurrogate(message[cut - 1]))
-            cut--;
-
-        return string.Concat(message.AsSpan(0, cut), marker);
+        return ColumnText.Fit(message, max - marker.Length) + marker;
     }
 
     private static ConnectorConfigurationRecord ToRecord(ConnectorConfigurationEntity entity) => new(

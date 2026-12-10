@@ -1,4 +1,3 @@
-using Nocturne.Tests.Shared.Infrastructure;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -15,6 +14,8 @@ using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
 using Xunit;
 
@@ -31,6 +32,7 @@ public class AlertAcknowledgementServiceTests
     private readonly Mock<IEngineAlarmRelay> _alarmRelay = new();
     private readonly Mock<ITenantMemberService> _members = new();
     private readonly AlertAcknowledgementService _service;
+    private readonly ReadAtPublishRecordChanges<int> _changes;
 
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly ITenantAccessor _tenantAccessor;
@@ -50,6 +52,7 @@ public class AlertAcknowledgementServiceTests
 
         _tenantAccessor = tenantAccessor;
 
+        _changes = new ReadAtPublishRecordChanges<int>(AcknowledgedCountAsync);
         _service = new AlertAcknowledgementService(
             _factory,
             _broadcast.Object,
@@ -57,8 +60,18 @@ public class AlertAcknowledgementServiceTests
             _alarmRelay.Object,
             Lifecycles.Engine(),
             NullLogger<AlertAcknowledgementService>.Instance,
-            TimeProvider.System);
+            TimeProvider.System,
+            _changes);
     }
+
+    private async Task<int> AcknowledgedCountAsync()
+    {
+        await using var db = NewUnfilteredContext();
+        return await db.AlertExcursions.IgnoreQueryFilters().CountAsync(e => e.AcknowledgedAt != null);
+    }
+
+    /// <summary>The excursions stored as acknowledged when each acknowledgement was announced.</summary>
+    private IReadOnlyList<int> AnnouncedAcknowledgements => _changes.ReadsAtEachPublishOf(typeof(AlertExcursion));
 
     /// <summary>
     /// Returns a context with query filters disabled — convenient for seed/assert paths
@@ -122,6 +135,7 @@ public class AlertAcknowledgementServiceTests
         var instance = await db.AlertInstances.IgnoreQueryFilters()
             .FirstAsync(i => i.Id == instanceId);
         instance.Status.Should().Be("acknowledged");
+        AnnouncedAcknowledgements.Should().Equal([1], "the acknowledgement is saved before it is announced");
 
         _broadcast.Verify(
             x => x.BroadcastAlertAcknowledgedAsync(It.IsAny<AlertAcknowledgedEvent>()),
@@ -148,6 +162,7 @@ public class AlertAcknowledgementServiceTests
         var excursion = await db2.AlertExcursions.IgnoreQueryFilters()
             .FirstAsync(e => e.Id == excursionId);
         excursion.AcknowledgedBy.Should().NotBe("user:bob");
+        AnnouncedAcknowledgements.Should().BeEmpty();
 
         _broadcast.Verify(
             x => x.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()),
@@ -165,6 +180,7 @@ public class AlertAcknowledgementServiceTests
         var excursion = await db.AlertExcursions.IgnoreQueryFilters()
             .FirstAsync(e => e.Id == excursionId);
         excursion.AcknowledgedAt.Should().BeNull();
+        AnnouncedAcknowledgements.Should().BeEmpty();
 
         _broadcast.Verify(
             x => x.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()),
@@ -248,6 +264,7 @@ public class AlertAcknowledgementServiceTests
         mute.SubjectId.Should().Be(viewer);
         mute.AlertExcursionId.Should().Be(excursionId);
         mute.TenantId.Should().Be(_tenantId);
+        AnnouncedAcknowledgements.Should().BeEmpty("a mute moves no alert's state");
 
         _broadcast.Verify(x => x.BroadcastAlertAcknowledgedAsync(It.IsAny<AlertAcknowledgedEvent>()), Times.Never);
         _broadcast.Verify(
@@ -600,6 +617,7 @@ public class AlertAcknowledgementServiceTests
         await _service.AcknowledgeAllAsync(_tenantId, "user:bob", CancellationToken.None);
 
         _broadcast.Verify(x => x.BroadcastAlertAcknowledgedAsync(It.IsAny<AlertAcknowledgedEvent>()), Times.Never);
+        AnnouncedAcknowledgements.Should().BeEmpty();
     }
 
     [Fact]
@@ -620,6 +638,7 @@ public class AlertAcknowledgementServiceTests
         sent.ExcursionIds.Should().BeEquivalentTo([e1, e2]);
         sent.AcknowledgedBy.Should().Be("user:bob");
         sent.AcknowledgedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
+        AnnouncedAcknowledgements.Should().Equal([2], "both acknowledgements are saved before one announcement");
     }
 
     [Fact]

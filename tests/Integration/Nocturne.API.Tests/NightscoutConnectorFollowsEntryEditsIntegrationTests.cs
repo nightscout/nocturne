@@ -174,6 +174,18 @@ public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegration
     }
 
     [Fact]
+    public async Task An_entry_the_source_marked_invalid_is_deleted_even_when_its_row_has_no_fingerprint()
+    {
+        var id = await ImportOldReadingAsync();
+        await SetStoredAsync(id, 150, keepFingerprint: false);
+
+        _upstream.Edit(id, e => e["isValid"] = false);
+        await CatchUpAsync();
+
+        (await StoredMgdlAsync(id)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task An_edit_made_in_nocturne_stays_until_the_source_changes_the_entry()
     {
         var id = await ImportOldReadingAsync();

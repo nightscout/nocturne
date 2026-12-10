@@ -17,7 +17,7 @@ namespace Nocturne.API.Services.V4;
 /// create-or-update by the id a record arrives under.
 /// </summary>
 /// <seealso cref="IActivityDecomposer"/>
-public class ActivityDecomposer : IActivityDecomposer
+public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
 {
     private const string XDripHeartRateType = "hr-bpm";
 
@@ -25,7 +25,6 @@ public class ActivityDecomposer : IActivityDecomposer
     private readonly IStateSpanRepository _stateSpanRepository;
     private readonly ISleepService _sleepService;
     private readonly TimeProvider _time;
-    private readonly ILogger<ActivityDecomposer> _logger;
 
     /// <param name="records">Writes heart rates and step counts and reads the activity tombstones.</param>
     /// <param name="stateSpanRepository">Repository for bulk-creating regular activities as StateSpans.</param>
@@ -38,16 +37,27 @@ public class ActivityDecomposer : IActivityDecomposer
         ISleepService sleepService,
         TimeProvider timeProvider,
         ILogger<ActivityDecomposer> logger)
+        : base(logger)
     {
         _records = records ?? throw new ArgumentNullException(nameof(records));
         _stateSpanRepository = stateSpanRepository;
         _sleepService = sleepService;
         _time = timeProvider;
-        _logger = logger;
     }
 
     /// <inheritdoc />
     public ActivityDestination Classify(Activity activity) => ActivityRouting.Classify(activity);
+
+    /// <summary>
+    /// The <see cref="DecomposerBase.Fingerprint"/> of an upstream activity as the source serves it, its
+    /// extension fields in key order.
+    /// </summary>
+    internal static string UpstreamFingerprint(Activity a) => Fingerprint(
+    [
+        a.Type, a.CreatedAt, a.Timestamp, a.Mills, a.UtcOffset, a.Description, a.Duration, a.Intensity,
+        a.Notes, a.EnteredBy, a.Distance, a.DistanceUnits, a.Energy, a.EnergyUnits, a.Name,
+        a.AdditionalProperties?.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new[] { p.Key, p.Value }).ToArray(),
+    ]);
 
     /// <summary>
     /// Precedence is mills, <c>timestamp</c>, <c>timeStamp</c>, <c>created_at</c>, then
@@ -118,7 +128,8 @@ public class ActivityDecomposer : IActivityDecomposer
     /// classified and mapped, heart rates and step counts are written together
     /// (<see cref="IActivityRecordRepository.WriteHealthSeriesAsync"/>), then the regular activities
     /// are written as state spans. Sleep activities are written one by one, each upserted as a
-    /// sleep session, and are always reported as created.
+    /// sleep session, and are always reported as created. Written with no connector publish under way,
+    /// the rows' upstream fingerprints are cleared (<see cref="DecomposerBase.OpenRestatedScope"/>).
     /// <para>
     /// <paramref name="origin"/> is unused, since none of the writes made here takes one; it stays for
     /// the shape every decomposer's batch shares.
@@ -161,6 +172,14 @@ public class ActivityDecomposer : IActivityDecomposer
             }
         }
 
+        var stateSpans = regular.Select(ActivityStateSpanMapper.ToStateSpan).ToList();
+        using var restated = OpenRestatedScope(
+        [
+            .. heartRates.Select(h => (h.Model.DataSource, h.Model.Id)),
+            .. stepCounts.Select(s => (s.Model.DataSource, s.Model.Id)),
+            .. stateSpans.Select(s => (s.Source, s.OriginalId)),
+        ]);
+
         var written = await _records.WriteHealthSeriesAsync(heartRates, stepCounts, ct);
         foreach (var index in written.HeartRateWrites.DeletedByUser.Concat(written.StepCountWrites.DeletedByUser))
             result.DeletedByUser(index);
@@ -169,14 +188,13 @@ public class ActivityDecomposer : IActivityDecomposer
 
         await WriteSleepAsync(sleep, groups, result, ct);
 
-        if (regular.Count > 0)
+        if (stateSpans.Count > 0)
         {
-            var stateSpans = regular.Select(ActivityStateSpanMapper.ToStateSpan).ToList();
             var created = await _stateSpanRepository.CreateActivitiesAsStateSpansAsync(stateSpans, ct);
             result.CreatedRecords.AddRange(created.Select(s => ActivityStateSpanMapper.ToActivity(s)!));
         }
 
-        _logger.LogDebug(
+        Logger.LogDebug(
             "Batch-decomposed {Count} activities ({HeartRate} HR, {StepCount} steps, {Sleep} sleep, {Regular} regular)",
             activities.Count, heartRates.Count, stepCounts.Count, sleep.Count, regular.Count);
 
@@ -234,7 +252,7 @@ public class ActivityDecomposer : IActivityDecomposer
     {
         var deleted = await _records.DeleteByLegacyIdAsync(legacyId, ct);
         if (deleted > 0)
-            _logger.LogDebug(
+            Logger.LogDebug(
                 "Deleted {Count} decomposed records for legacy activity {LegacyId}",
                 deleted,
                 legacyId
@@ -349,7 +367,7 @@ public class ActivityDecomposer : IActivityDecomposer
         var props = activity.AdditionalProperties ?? new Dictionary<string, object>();
         var hasMetric = props.ContainsKey("metric");
         var isXDripSteps = !hasMetric
-            && string.Equals(activity.Type, "steps-total", StringComparison.OrdinalIgnoreCase);
+            && string.Equals(activity.Type, StepCount.XDripStepsTotalType, StringComparison.OrdinalIgnoreCase);
 
         var stepCount = new StepCount
         {
@@ -357,7 +375,7 @@ public class ActivityDecomposer : IActivityDecomposer
             Type = activity.Type,
             Mills = activity.Mills,
             Metric = hasMetric ? GetIntValue(props, "metric") : GetIntValue(props, "steps"),
-            // StepCount.Source is the absolute/delta bitmask, not provenance — that is DataSource.
+            // Source is not provenance: that is DataSource.
             Source = GetIntValue(props, "source") | (isXDripSteps ? StepCount.PossibleRunningTotalFlag : 0),
             Device = GetStringValue(props, "device") ?? activity.EnteredBy,
             EnteredBy = activity.EnteredBy,
@@ -369,7 +387,7 @@ public class ActivityDecomposer : IActivityDecomposer
         if (isXDripSteps && activity.Id is null && activity.Mills > 0)
         {
             stepCount.DataSource ??= DataSources.XDrip;
-            stepCount.SyncIdentifier = $"steps-total:{activity.Mills}";
+            stepCount.SyncIdentifier = $"{StepCount.XDripStepsTotalType}:{activity.Mills}";
         }
 
         return stepCount;

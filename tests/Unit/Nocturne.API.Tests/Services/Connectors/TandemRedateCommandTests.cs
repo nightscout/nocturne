@@ -325,7 +325,10 @@ public class TandemRedateCommandTests
             .And.Contain("The step could not stop.").And.NotContain("One or more errors occurred");
     }
 
-    /// <summary>Holds the sync lease, moves the clock by each of <paramref name="steps"/>, and waits for the hold to be lost.</summary>
+    /// <summary>
+    /// Holds the sync lease, moves the clock by each of <paramref name="steps"/>, and waits for the hold to be lost.
+    /// Each step but the last must make the renewal report a line, which the next step waits for.
+    /// </summary>
     private static async Task<(string[] Lines, int Extensions)> LoseTheSyncLeaseAsync(
         Action<Moq.Language.Flow.ISetup<IJobLedger, Task<bool>>> answer, params TimeSpan[] steps)
     {
@@ -333,12 +336,9 @@ public class TandemRedateCommandTests
         var lease = new JobLease(Guid.CreateVersion7(), Job, null, null, 0, DateTimeOffset.UnixEpoch, "me:1");
         var ledger = new Mock<IJobLedger>();
         ledger.Setup(l => l.TryHoldAsync("me", Job, tenant, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(lease);
-        using var extended = new SemaphoreSlim(0);
-        var renewal = ledger.Setup(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()));
-        renewal.Callback(() => extended.Release());
-        answer(renewal);
+        answer(ledger.Setup(l => l.ExtendLeaseAsync(lease, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())));
         var time = new FakeTimeProvider();
-        var output = new StringWriter();
+        var output = new ReportedLines();
 
         var (hold, busy) = await TandemRedateCommand.HoldSyncAsync(ledger.Object, tenant, "me", time, output, CancellationToken.None);
         busy.Should().BeFalse();
@@ -350,14 +350,43 @@ public class TandemRedateCommandTests
             {
                 time.Advance(steps[step]);
                 if (step < steps.Length - 1)
-                    (await extended.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeTrue();
+                    await output.ReportAsync(step + 1);
             }
 
             await lost.Task.WaitAsync(TimeSpan.FromSeconds(30));
         }
 
-        return (output.ToString().Split(Environment.NewLine),
-            ledger.Invocations.Count(i => i.Method.Name == nameof(IJobLedger.ExtendLeaseAsync)));
+        return (output.Lines, ledger.Invocations.Count(i => i.Method.Name == nameof(IJobLedger.ExtendLeaseAsync)));
+    }
+
+    /// <summary>Output that can be waited on for the number of lines written to it.</summary>
+    private sealed class ReportedLines : StringWriter
+    {
+        private readonly object _gate = new();
+        private readonly SemaphoreSlim _written = new(0);
+        private int _waitedFor;
+
+        public string[] Lines
+        {
+            get
+            {
+                lock (_gate)
+                    return ToString().Split(NewLine);
+            }
+        }
+
+        public override void WriteLine(string? value)
+        {
+            lock (_gate)
+                base.WriteLine(value);
+            _written.Release();
+        }
+
+        public async Task ReportAsync(int count)
+        {
+            for (; _waitedFor < count; _waitedFor++)
+                (await _written.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeTrue("the renewal reports each step before the clock moves again");
+        }
     }
 
     private static ServiceProvider Services(ITenantRepository tenants, IJobLedger ledger, TimeProvider time) =>

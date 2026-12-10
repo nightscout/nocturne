@@ -12,6 +12,7 @@ import {
 } from "./initial-reads";
 import { relativeAge, toDate } from "#lib/utils/formatting.js";
 import { afterNextPaint } from "#lib/utils/after-next-paint.js";
+import type { MissingTherapySetting } from "@nocturne/charts";
 import type {
   Entry,
   WebSocketConfig,
@@ -50,7 +51,11 @@ export interface DeviceStatus extends PillsDeviceStatus {
   _id?: string;
   uploader?: Record<string, unknown>;
 }
-import { NotificationUrgency, TrackerRealtimeAction } from "#lib/api/index.js";
+import {
+  AlarmUrgency,
+  NotificationUrgency,
+  TrackerRealtimeAction,
+} from "#lib/api/index.js";
 import { reachedStep } from "#lib/components/trackers/schedule.js";
 import {
   mergeEntryRecords,
@@ -271,6 +276,8 @@ export class RealtimeStore {
   deviceStatuses = $state.raw<DeviceStatus[]>([]);
   profile = $state<ProfileSummary | null>(null);
   trackerInstances = $state.raw<TrackerInstanceDto[]>([]);
+  /** Bumped when a realtime tracker Complete or Delete changes what the history lists. */
+  trackerHistoryRevision = $state(0);
   trackerDefinitions = $state.raw<TrackerDefinitionDto[]>([]);
   /** The legacy consumable ages no tracker covers; empty for a reader the server shows none. */
   legacyFallbacks = $state.raw<LegacyFallbackDto[]>([]);
@@ -307,6 +314,11 @@ export class RealtimeStore {
    * the authenticated layout.
    */
   noInsulinActionTime = $state(false);
+  /**
+   * The settings whose absence leaves the server with no COB, set by the
+   * authenticated layout.
+   */
+  cobMissingSettings = $state<readonly MissingTherapySetting[]>([]);
   /** Server-calculated COB for the COB pill's fallback, set by the authenticated layout. */
   calculatedCob = $state<number | undefined>();
   /** Server-read last long-acting dose for the Basal pill, set by the authenticated layout. */
@@ -879,11 +891,11 @@ export class RealtimeStore {
 
   /** Handle alarms */
   private handleAlarm(event: AlarmEvent): void {
-    const isUrgent = event.level === "urgent";
+    const isUrgent = alarmState.urgencyOf(event) === AlarmUrgency.Urgent;
     const toastMethod = isUrgent ? "error" : "warning";
 
     // Trigger full-screen alarm overlay and sound
-    alarmState.trigger(event);
+    void alarmState.trigger(event);
 
     // Keep toast as secondary notification
     toast[toastMethod](event.message || "Glucose alarm", {
@@ -945,6 +957,7 @@ export class RealtimeStore {
     this.trackersApplied = read;
     this.trackerDefinitions = definitions;
     this.trackerInstances = instances;
+    this.trackerHistoryRevision++;
   }
 
   /**
@@ -1015,6 +1028,7 @@ export class RealtimeStore {
       case TrackerRealtimeAction.Delete:
         // Remove from active instances
         this.trackerInstances = this.trackerInstances.filter((i) => i.id !== instance.id);
+        this.trackerHistoryRevision++;
         if (action === TrackerRealtimeAction.Complete) {
           toast.success(`Tracker completed: ${instance.definitionName}`);
         }

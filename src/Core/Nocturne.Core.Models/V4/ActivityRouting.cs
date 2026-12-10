@@ -35,7 +35,7 @@ public static class ActivityRouting
         if (props != null
             && (props.ContainsKey("metric")
                 || (props.ContainsKey("steps")
-                    && string.Equals(activity.Type, "steps-total", StringComparison.OrdinalIgnoreCase))))
+                    && string.Equals(activity.Type, StepCount.XDripStepsTotalType, StringComparison.OrdinalIgnoreCase))))
             return ActivityDestination.StepCount;
         if (IsSleepType(activity.Type))
             return ActivityDestination.SleepSession;

@@ -11,6 +11,7 @@
     CreateBasalInjectionRequest,
   } from "#lib/api/index.js";
   import { InsulinCategory as InsulinCategoryEnum, InsulinRole } from "#lib/api/index.js";
+  import { inferredDeviceEventText } from "./edit-dialog/inferred-device-event-text.svelte.js";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
   import {
@@ -546,11 +547,7 @@
               <WandSparkles class="mt-0.5 h-4 w-4 shrink-0" />
               <div class="space-y-1">
                 <Badge variant="outline">Inferred</Badge>
-                <p>
-                  Nocturne inferred this sensor start from the warm-up gap in your CGM's
-                  readings. Correct the time if it is off, or delete it if this was not a
-                  sensor change.
-                </p>
+                <p>{inferredDeviceEventText(activeRecord.data.eventType)}</p>
               </div>
             </div>
           {/if}

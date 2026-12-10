@@ -177,6 +177,69 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
         ops.Values.Should().OnlyContain(o => o.SourceFieldKinds.SequenceEqual(new[] { "number", "percent" }));
     }
 
+    private sealed record BrokenParameters : ReportDatasetParameters
+    {
+        public const string Name = "broken";
+    }
+
+    private sealed record NeedsFactParameters : ReportDatasetParameters
+    {
+        public const string Name = "needs_fact";
+    }
+
+    private abstract class FakeDataset<TParameters>(string name, ReportLayerBindings defaults) : ReportDataset<TParameters>
+        where TParameters : ReportDatasetParameters
+    {
+        public override string Label => name;
+        public override string Description => name;
+        public override string RequiredScope => Scope.GlucoseRead;
+        public override IReadOnlyList<ReportField> Fields { get; } =
+        [
+            new("time", "Time", ReportFieldKind.Time, null, "A time."),
+            new("level", "Level", ReportFieldKind.Number, null, "A level.", Aggregate: ReportAggregate.Last),
+        ];
+        public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [];
+        public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Line];
+        public override TimeSpan DefaultRange => TimeSpan.FromHours(1);
+        public override int PointBudget => 1;
+        public override ReportLayerBindings? DefaultBindings(ReportMark mark) => defaults;
+        public override Task<ReportDatasetOutput> RunAsync(TParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class BrokenDefaultsDataset() : FakeDataset<BrokenParameters>("broken", new ReportLayerBindings { X = "time", Y = ["nope"] });
+
+    private sealed class NeedsFactDataset() : FakeDataset<NeedsFactParameters>("needs_fact", new ReportLayerBindings { X = "time", Y = ["level"] })
+    {
+        public override IEnumerable<(string Field, string Message)> ValidateLayer(
+            NeedsFactParameters parameters, ReportMark mark, IReadOnlySet<string> sentBindings) =>
+            sentBindings.Contains("y") ? [] : [("fact", "Send a fact.")];
+    }
+
+    private static CustomReportCatalogue CatalogueOf(IReportDataset dataset)
+    {
+        var registry = new ReportDatasetRegistry([.. ReportSpecValidatorTests.Registry.All, dataset]);
+        return new ReportCatalogue(registry, new ReportSpecValidator(registry, TimeProvider.System), null!, null!, null!)
+            .Build(new HashSet<string>(), false);
+    }
+
+    [Fact]
+    public void Defaults_that_fail_outside_the_datasets_own_layer_check_stop_the_catalogue()
+    {
+        var build = () => CatalogueOf(new BrokenDefaultsDataset());
+
+        build.Should().Throw<InvalidOperationException>().WithMessage("broken as line has no default bindings: *'nope' is not a field here*");
+    }
+
+    [Fact]
+    public void A_dataset_whose_layer_check_refuses_a_layer_with_no_parameter_gets_its_own_defaults()
+    {
+        var mark = CatalogueOf(new NeedsFactDataset()).Datasets.Single(d => d.Name == "needs_fact").Marks.Single();
+
+        mark.DefaultBindings.X.Should().Be("time");
+        mark.DefaultBindings.Y.Should().Equal("level");
+    }
+
     [Fact]
     public void Every_default_binding_validates_and_names_only_the_fields_its_binding_may_name()
     {
@@ -216,7 +279,11 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
                         },
                     },
                 }, options);
-                Validator.Validate(spec).Errors.Should().BeEmpty(at);
+                var errors = Validator.Validate(spec).Errors;
+                if (dataset.Name == "goals")
+                    errors.Should().ContainSingle(e => e.Path.EndsWith("dataset.fact", StringComparison.Ordinal), at);
+                else
+                    errors.Should().BeEmpty(at);
             }
 
             foreach (var kind in dataset.PanelKinds)

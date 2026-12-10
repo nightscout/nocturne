@@ -113,7 +113,9 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
         var timestamp = timeMills.ToUtcDateTime();
         var settings = await GetCachedSettingsAsync(profileName, timestamp, ct);
 
-        return settings?.CarbsHr is > 0 and var carbsHr ? carbsHr : null;
+        return settings?.CarbsHr is > 0 and var carbsHr
+            ? carbsHr
+            : await _patientRecordRepo.GetCarbAbsorptionRateAsync(ct) is > 0 and var ownRate ? ownRate : null;
     }
 
     public Task<string?> GetTimezoneAsync(string? specProfile = null, CancellationToken ct = default) =>

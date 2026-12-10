@@ -10,8 +10,11 @@ public static class IsoTimestamp
 {
     private const string Pattern = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
 
-    /// <summary>Formats <paramref name="utc"/>, whose clock reading is taken as UTC.</summary>
-    public static string Format(DateTime utc) => utc.ToString(Pattern, CultureInfo.InvariantCulture);
+    /// <summary>
+    /// Formats <paramref name="at"/> as <see cref="DateTimeUtcExtensions.ToMills"/> reads it: a Local value
+    /// is converted to UTC, and a Utc or Unspecified one is written as its clock reads.
+    /// </summary>
+    public static string Format(DateTime at) => at.AsUtc().ToString(Pattern, CultureInfo.InvariantCulture);
 
     public static string Format(DateTimeOffset at) => Format(at.UtcDateTime);
 

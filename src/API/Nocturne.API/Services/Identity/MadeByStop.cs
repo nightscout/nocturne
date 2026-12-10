@@ -10,8 +10,9 @@ namespace Nocturne.API.Services.Identity;
 
 /// <summary>
 /// Stops, on one tenant unit, what a subject made there: every live guest link they made, whoever the
-/// link's data owner is, every live public year-in-review link they made, and every live member invite
-/// they made, each audited, and when asked, the device credentials and alert channels they made
+/// link's data owner is, every live public year-in-review link they made and every live member invite
+/// they made, each audited, every live alert invite they made, which is deleted without an audit row,
+/// and, when asked, the device credentials and alert channels they made
 /// (<see cref="MemberCreations"/>). It also stops the typed channels others made that point at the
 /// subject's chat links (<see cref="MemberCreations.StopTypedDestinationsLinkedToAsync"/>).
 /// <see cref="MembershipRemoval"/> and <see cref="SubjectDeletion"/> both stop them through it.
@@ -35,6 +36,7 @@ internal sealed class MadeByStop
     private readonly IReadOnlyList<AuthAuditLogEntity> _auditRows;
     private readonly IReadOnlyList<Guid> _revokedInvites;
     private readonly IReadOnlyList<Guid> _wrappedLinks;
+    private readonly IReadOnlyList<AlertInviteEntity> _alertInvites;
 
     private MadeByStop(
         DbUnitOfWork unit,
@@ -44,7 +46,8 @@ internal sealed class MadeByStop
         IReadOnlyList<OAuthGrantRecord> guestLinks,
         IReadOnlyList<AuthAuditLogEntity> auditRows,
         IReadOnlyList<Guid> revokedInvites,
-        IReadOnlyList<Guid> wrappedLinks)
+        IReadOnlyList<Guid> wrappedLinks,
+        IReadOnlyList<AlertInviteEntity> alertInvites)
     {
         _unit = unit;
         _invites = invites;
@@ -54,6 +57,7 @@ internal sealed class MadeByStop
         _auditRows = auditRows;
         _revokedInvites = revokedInvites;
         _wrappedLinks = wrappedLinks;
+        _alertInvites = alertInvites;
     }
 
     /// <summary>
@@ -79,7 +83,7 @@ internal sealed class MadeByStop
     /// <summary>
     /// Finds the guest links and public year-in-review links <paramref name="subjectId"/> made that are
     /// live at <paramref name="now"/> and stages their audit rows, and stages the audited revocation of the
-    /// invites they made on <paramref name="tenantId"/>. Saves nothing.
+    /// invites they made on <paramref name="tenantId"/> and the deletion of their live alert invites. Saves nothing.
     /// </summary>
     public static async Task<MadeByStop> StageAsync(
         DbUnitOfWork unit, Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct)
@@ -92,8 +96,9 @@ internal sealed class MadeByStop
         var wrappedLinks = await WrappedLinksMadeBy.StageMemberRemovalAuditAsync(unit, tenantId, subjectId, now, ct);
         var invites = new MemberInviteRepository(unit);
         var revokedInvites = await invites.StageRevokeLiveMadeByAsync(tenantId, subjectId, now, ct);
+        var alertInvites = await MemberCreations.StageRevokeAlertInvitesAsync(context, subjectId, now, ct);
         var auditRows = AddedAuditRows(context).Except(before).ToList();
-        return new MadeByStop(unit, invites, subjectId, now, guestLinks, auditRows, revokedInvites, wrappedLinks);
+        return new MadeByStop(unit, invites, subjectId, now, guestLinks, auditRows, revokedInvites, wrappedLinks, alertInvites);
     }
 
     /// <summary>Takes back everything <see cref="StageAsync"/> staged.</summary>
@@ -102,6 +107,7 @@ internal sealed class MadeByStop
         foreach (var row in _auditRows)
             _unit.Context.Entry(row).State = EntityState.Detached;
         _invites.UnstageRevokeLiveMadeBy(_revokedInvites.ToHashSet());
+        MemberCreations.UnstageRevokeAlertInvites(_unit.Context, _alertInvites);
     }
 
     /// <summary>

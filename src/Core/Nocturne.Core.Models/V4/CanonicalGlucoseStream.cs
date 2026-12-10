@@ -9,11 +9,14 @@ namespace Nocturne.Core.Models.V4;
 /// <para>
 /// Multiple CGMs worn at once (sensor-overlap warmup, n=1 comparisons) produce overlapping
 /// readings that double-count in statistics and jitter single-stream consumers (v1/v3 clients,
-/// alarms). The canonical view resolves this per aligned 5-minute UTC bucket: the
-/// highest-priority stream that has at least one reading wins, and <b>all</b> of that stream's
-/// readings in the bucket are emitted (preserving 1-minute-cadence density). No data is discarded
-/// at rest: the outcome is stored on each reading as <c>is_secondary_stream</c>, which canonical
-/// reads filter on.
+/// alarms). The canonical view resolves this per aligned 5-minute UTC bucket: a stream with at
+/// least one reading that has a usable value (<see cref="SensorGlucoseQualityRules.HasUsableValue"/>)
+/// beats every stream with none; among streams that both have a usable reading, the highest-priority
+/// one wins; and <b>all</b> of that stream's readings in the bucket are emitted
+/// (preserving 1-minute-cadence density), usable or not. A bucket where no stream has a usable
+/// reading goes to the highest-priority stream, so an error episode is still shown, marked. No data
+/// is discarded at rest: the outcome is stored on each reading as <c>is_secondary_stream</c>, which
+/// canonical reads filter on.
 /// </para>
 /// <para>
 /// Ephemeral sources (<see cref="DataSources.IsEphemeral"/>) compete only within their own source:
@@ -54,15 +57,17 @@ public static class CanonicalGlucoseStream
 
         var priority = BuildPriorityMap(readings, devices);
 
-        // Per bucket, the present stream with the lowest priority value wins.
-        var bucketWinner = new Dictionary<(string, long), (int Priority, string Key)>();
+        var bucketWinner = new Dictionary<(string, long), (int Unusable, int Priority, string Key)>();
         foreach (var reading in readings)
         {
             var bucket = BucketOf(reading);
             var key = StreamKey(reading);
+            var unusable = reading.HasUsableValue() ? 0 : 1;
             var p = priority[key];
-            if (!bucketWinner.TryGetValue(bucket, out var winner) || p < winner.Priority)
-                bucketWinner[bucket] = (p, key);
+            if (!bucketWinner.TryGetValue(bucket, out var winner)
+                || unusable < winner.Unusable
+                || (unusable == winner.Unusable && p < winner.Priority))
+                bucketWinner[bucket] = (unusable, p, key);
         }
 
         var result = new List<SensorGlucose>(readings.Count);

@@ -876,6 +876,41 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
+    public async Task PublishBasalInjectionsAsync_AContextWithNoCurveCreatesAnInsulinThatTakesTheInsulinTypesOwnDefault()
+    {
+        PatientInsulin? created = null;
+        _mockPatientInsulinRepository
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _mockPatientInsulinRepository
+            .Setup(r => r.CreateAsync(It.IsAny<PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((PatientInsulin m, WriteOrigin _, CancellationToken _) => created = m)
+            .ReturnsAsync((PatientInsulin m, WriteOrigin _, CancellationToken _) => m);
+        _mockBasalInjectionRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<BasalInjection>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<BasalInjection> records, WriteOrigin _, CancellationToken _) => [.. records]);
+
+        var records = new List<BasalInjection>
+        {
+            new()
+            {
+                Id = Guid.NewGuid(),
+                Timestamp = DateTime.UtcNow,
+                Units = 22,
+                DataSource = "glooko-connector",
+                InsulinContext = new TreatmentInsulinContext { InsulinName = "Tresiba", Dia = 42.0, Peak = 660 },
+            }
+        };
+
+        await _publisher.PublishBasalInjectionsAsync(records, "glooko-connector", WriteOrigin.Live);
+
+        created.Should().NotBeNull();
+        created!.Curve.Should().Be(new PatientInsulin().Curve, "the insulin keeps the default of its own type");
+        records[0].InsulinContext!.PatientInsulinId.Should().Be(created.Id);
+        records[0].InsulinContext!.Curve.Should().BeNull();
+    }
+
+    [Fact]
     public async Task PublishBasalInjectionsAsync_ResolvesPatientInsulin_WhenGuidEmpty()
     {
         _mockPatientInsulinRepository

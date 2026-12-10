@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { mergeChartData, replaceWindow } from "./chart-data-merge";
 import type { TransformedChartData } from "@nocturne/charts/core";
-import { resolveChartThresholds } from "@nocturne/charts/core";
+import {
+  MissingTherapySetting,
+  resolveChartThresholds,
+} from "@nocturne/charts/core";
 
 function thresholds(
   overrides: Partial<TransformedChartData["thresholds"]> = {}
@@ -21,6 +24,7 @@ function chartData(
     cobSeries: [],
     basalSeries: [],
     glucoseData: [],
+    glucoseGapLimitMinutes: 0,
     invalidGlucoseData: [],
     bolusMarkers: [],
     carbMarkers: [],
@@ -34,6 +38,7 @@ function chartData(
     overrideSpans: [],
     temporaryTargetSpans: [],
     activitySpans: [],
+    dataExclusionSpans: [],
     tempBasalSpans: [],
     basalDeliverySpans: [],
     lastPumpSyncMills: null,
@@ -43,6 +48,7 @@ function chartData(
     maxCob: 0,
     maxBasalRate: 0,
     noInsulinActionTime: false,
+    cobMissingSettings: [],
     ...overrides,
   };
 }
@@ -117,6 +123,56 @@ describe("mergeChartData glucose axis", () => {
   });
 });
 
+describe("mergeChartData glucose runs", () => {
+  const minute = 60_000;
+  const reading = (minutes: number, startsRun = false) => ({
+    time: new Date(minutes * minute),
+    sgv: 100,
+    direction: undefined,
+    dataSource: undefined,
+    color: "",
+    startsRun,
+  });
+
+  it("starts a run where the two halves meet further apart than the gap limit", () => {
+    const merged = mergeChartData(
+      chartData({
+        glucoseData: [reading(100), reading(105)],
+        glucoseGapLimitMinutes: 15,
+      }),
+      chartData({
+        glucoseData: [reading(0), reading(5)],
+        glucoseGapLimitMinutes: 15,
+      })
+    );
+
+    expect(
+      merged.glucoseData
+        .filter((p) => p.startsRun)
+        .map((p) => p.time.getTime() / minute)
+    ).toEqual([100]);
+  });
+
+  it("joins the halves when the seam is within the gap limit, and keeps the server's own marks", () => {
+    const merged = mergeChartData(
+      chartData({
+        glucoseData: [reading(10), reading(15, true)],
+        glucoseGapLimitMinutes: 15,
+      }),
+      chartData({
+        glucoseData: [reading(0), reading(5)],
+        glucoseGapLimitMinutes: 15,
+      })
+    );
+
+    expect(
+      merged.glucoseData
+        .filter((p) => p.startsRun)
+        .map((p) => p.time.getTime() / minute)
+    ).toEqual([15]);
+  });
+});
+
 describe("mergeChartData", () => {
   it("returns the initial payload untouched when nothing streamed", () => {
     const initial = chartData({
@@ -139,6 +195,7 @@ describe("readings the sensor marked invalid", () => {
     sgv,
     direction: undefined,
     dataSource: undefined,
+    startsRun: false,
     color: "",
   });
 
@@ -225,6 +282,69 @@ describe("replaceWindow", () => {
       expect(replaceWindow(current, recent, start).noInsulinActionTime).toBe(
         true
       );
+    });
+  });
+
+  describe("the reason a COB is unknown", () => {
+    const point = (iso: string, value: number | null) => ({
+      time: T(iso),
+      value,
+    });
+
+    it("clears when the refreshed window has no unknown COB", () => {
+      const current = chartData({
+        cobSeries: [
+          point("2026-08-29T09:00:00Z", 10),
+          point("2026-08-29T10:30:00Z", null),
+        ],
+        cobMissingSettings: [MissingTherapySetting.CarbRatio],
+      });
+      const recent = chartData({
+        cobSeries: [point("2026-08-29T10:30:00Z", 12)],
+      });
+
+      expect(replaceWindow(current, recent, start).cobMissingSettings).toEqual(
+        []
+      );
+    });
+
+    it("holds while an older point outside the window is still unknown", () => {
+      const current = chartData({
+        cobSeries: [
+          point("2026-08-29T09:00:00Z", null),
+          point("2026-08-29T10:30:00Z", 10),
+        ],
+        cobMissingSettings: [MissingTherapySetting.AbsorptionRate],
+      });
+      const recent = chartData({
+        cobSeries: [point("2026-08-29T10:30:00Z", 12)],
+      });
+
+      expect(replaceWindow(current, recent, start).cobMissingSettings).toEqual([
+        MissingTherapySetting.AbsorptionRate,
+      ]);
+    });
+
+    it("lists what either window lacked, in the server's order", () => {
+      const current = chartData({
+        cobSeries: [
+          point("2026-08-29T09:00:00Z", null),
+          point("2026-08-29T10:30:00Z", 10),
+        ],
+        cobMissingSettings: [MissingTherapySetting.AbsorptionRate],
+      });
+      const recent = chartData({
+        cobSeries: [point("2026-08-29T10:30:00Z", null)],
+        cobMissingSettings: [
+          MissingTherapySetting.AbsorptionRate,
+          MissingTherapySetting.InsulinActionTime,
+        ],
+      });
+
+      expect(replaceWindow(current, recent, start).cobMissingSettings).toEqual([
+        MissingTherapySetting.InsulinActionTime,
+        MissingTherapySetting.AbsorptionRate,
+      ]);
     });
   });
 

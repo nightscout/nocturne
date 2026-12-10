@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.BackgroundServices;
@@ -11,6 +12,7 @@ using Nocturne.Core.Models.Services;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.BackgroundServices;
 
@@ -50,17 +52,7 @@ public class DemoServiceHealthMonitorTests
             return stub.Object;
         });
 
-        var monitor = new DemoServiceHealthMonitor(
-            services.BuildServiceProvider(),
-            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["DemoService:Enabled"] = "true",
-                ["DemoService:Url"] = "http://demo.invalid",
-                ["DemoService:FailureThreshold"] = "1",
-                ["DemoService:HealthCheckIntervalSeconds"] = "60",
-            }).Build(),
-            new StubHttpClientFactory(HttpStatusCode.ServiceUnavailable),
-            NullLogger<DemoServiceHealthMonitor>.Instance);
+        var monitor = NewMonitor(services, NullLogger<DemoServiceHealthMonitor>.Instance);
 
         await monitor.StartAsync(CancellationToken.None);
         // The body is thread-pool scheduled, so wait for the cleanup before stopping the host.
@@ -71,6 +63,54 @@ public class DemoServiceHealthMonitorTests
         contextIsSystem.Should().BeTrue("every context of the scope reads the scope's audit context");
         contextEndpoint.Should().Be(DemoServiceHealthMonitor.AuditEndpoint);
     }
+
+    /// <summary>
+    /// The host stopping while the cleanup runs is not a failed cleanup to log: it reaches the loop,
+    /// which stops.
+    /// </summary>
+    [Fact]
+    public async Task CleanupDemoData_TheHostStoppingDuringTheCleanup_IsNotLoggedAsAFailedCleanup()
+    {
+        var cleanupStarted = new TaskCompletionSource();
+        var services = new ServiceCollection();
+        services.AddScoped<IAuditContext, AuditContext>();
+        services.AddScoped(sp => new TenantReadContext(null, null, sp.GetRequiredService<IAuditContext>()));
+        services.AddScoped<IDataSourceService>(_ =>
+        {
+            var stub = new Mock<IDataSourceService>();
+            stub.Setup(x => x.DeleteDemoDataAsync(It.IsAny<CancellationToken>()))
+                .Returns<CancellationToken>(async ct =>
+                {
+                    cleanupStarted.TrySetResult();
+                    await Task.Delay(Timeout.Infinite, ct);
+                    return new DataSourceDeleteResult();
+                });
+            return stub.Object;
+        });
+        var logger = new ListLogger<DemoServiceHealthMonitor>();
+        var monitor = NewMonitor(services, logger);
+
+        await monitor.StartAsync(CancellationToken.None);
+        await cleanupStarted.Task.WaitAsync(Eventually.DefaultPatience);
+        await monitor.StopAsync(CancellationToken.None);
+
+        logger.Entries.Should().Contain(e => e.Message.Contains("health monitor is stopping"));
+        logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to cleanup demo data"));
+    }
+
+    private static DemoServiceHealthMonitor NewMonitor(
+        IServiceCollection services, ILogger<DemoServiceHealthMonitor> logger) =>
+        new(
+            services.BuildServiceProvider(),
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["DemoService:Enabled"] = "true",
+                ["DemoService:Url"] = "http://demo.invalid",
+                ["DemoService:FailureThreshold"] = "1",
+                ["DemoService:HealthCheckIntervalSeconds"] = "60",
+            }).Build(),
+            new StubHttpClientFactory(HttpStatusCode.ServiceUnavailable),
+            logger);
 
     private sealed class StubHttpClientFactory(HttpStatusCode status) : IHttpClientFactory
     {

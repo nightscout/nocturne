@@ -153,13 +153,34 @@ public sealed class NightscoutAddress
 
     /// <summary>
     ///     Whether <paramref name="url"/> reads as an address with nothing after its origin: no path,
-    ///     query, fragment or user info, so no part of it can be a credential.
+    ///     query, fragment or user info, so no part of it can be a credential. An explicit default port
+    ///     (<c>:443</c> on https, <c>:80</c> on http) names the same origin.
     /// </summary>
-    public static bool HoldsOnlyOrigin(string? url) =>
-        ConnectorUrl.TryResolveBase(url?.Trim(), out var resolved)
-        && Uri.TryCreate(resolved, UriKind.Absolute, out var uri)
-        && uri.UserInfo.Length == 0
-        && string.Equals(resolved, uri.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase);
+    public static bool HoldsOnlyOrigin(string? url) => OriginOnly(url, out _) is not null;
+
+    /// <summary>
+    ///     <paramref name="url"/> as it is stored: an address with nothing after its origin
+    ///     (<see cref="HoldsOnlyOrigin"/>) loses an explicit default port; anything else is as sent.
+    /// </summary>
+    public static string? StoredForm(string? url) =>
+        OriginOnly(url, out var explicitDefaultPort) is { } origin && explicitDefaultPort ? origin : url;
+
+    private static string? OriginOnly(string? url, out bool explicitDefaultPort)
+    {
+        explicitDefaultPort = false;
+        if (!ConnectorUrl.TryResolveBase(url?.Trim(), out var resolved)
+            || !Uri.TryCreate(resolved, UriKind.Absolute, out var uri)
+            || uri.UserInfo.Length > 0)
+            return null;
+
+        var origin = uri.GetLeftPart(UriPartial.Authority);
+        if (string.Equals(resolved, origin, StringComparison.OrdinalIgnoreCase))
+            return origin;
+
+        explicitDefaultPort = uri.IsDefaultPort
+            && string.Equals(resolved, $"{origin}:{uri.Port}", StringComparison.OrdinalIgnoreCase);
+        return explicitDefaultPort ? origin : null;
+    }
 
     /// <summary>
     ///     <see cref="Origin"/>, followed by <c>/…</c> when the address has a path: the span URL of a

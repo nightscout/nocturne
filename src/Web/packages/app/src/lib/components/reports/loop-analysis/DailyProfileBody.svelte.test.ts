@@ -222,6 +222,36 @@ describe("DailyProfileBody", () => {
     await expect.element(page.getByRole("switch", { name: "Manual temp" })).toBeDisabled();
   });
 
+  it("reads an unknown count of net loop correction days as no count, not as 0 days", async () => {
+    const response = profileResponse();
+    response.primary!.summary!.netLoopCorrectionDays = undefined;
+    render(DailyProfileBody, { props: { response } });
+
+    await expect
+      .element(page.getByText("32% of total insulin", { exact: true }))
+      .toBeVisible();
+    expect(page.getByText(/over 0 days/).elements()).toHaveLength(0);
+  });
+
+  it("names the days alone when the share of total insulin is unknown, and nothing when both are", async () => {
+    const response = profileResponse();
+    response.primary!.summary!.netLoopCorrectionTddPercent = undefined;
+    const { unmount } = render(DailyProfileBody, { props: { response } });
+
+    await expect
+      .element(page.getByText("Over 14 days", { exact: true }))
+      .toBeVisible();
+    unmount();
+
+    response.primary!.summary!.netLoopCorrectionDays = undefined;
+    render(DailyProfileBody, { props: { response } });
+
+    await expect
+      .element(page.getByText("Net loop correction", { exact: true }).first())
+      .toBeVisible();
+    expect(page.getByText(/Over \d+ days?/).elements()).toHaveLength(0);
+  });
+
   it("keeps treatment series but hides the schedule without therapy access", async () => {
     render(DailyProfileBody, {
       props: { response: profileResponse({ scopes: ["glucose.read", "treatments.read", "reports.read"] }) },

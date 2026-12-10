@@ -51,8 +51,8 @@ public sealed class ProfileSnapshotSegment
     /// <summary>Insulin sensitivity (mg/dL per U).</summary>
     [JsonPropertyName("sens")] public double Sens { get; set; }
 
-    /// <summary>Carb ratio (g/U).</summary>
-    [JsonPropertyName("carb_ratio")] public double CarbRatio { get; set; }
+    /// <summary>Carb ratio (g/U); null where none is set, and the device then forecasts without COB.</summary>
+    [JsonPropertyName("carb_ratio")] public double? CarbRatio { get; set; }
 
     /// <summary>Low BG target (mg/dL).</summary>
     [JsonPropertyName("min_bg")] public double MinBg { get; set; }

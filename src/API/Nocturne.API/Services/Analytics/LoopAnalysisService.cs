@@ -34,7 +34,6 @@ internal sealed partial class LoopAnalysisService(
     IPatientDeviceRepository patientDeviceRepository,
     ITargetRangeScheduleRepository targetRangeScheduleRepository,
     ITherapyTimelineResolver therapyTimelineResolver,
-    ITherapySettingsResolver therapySettingsResolver,
     IActiveProfileResolver activeProfileResolver,
     IBasalSeriesBuilder basalSeriesBuilder,
     IBasalSegmentService basalSegmentService,
@@ -51,10 +50,13 @@ internal sealed partial class LoopAnalysisService(
 {
     private const long TickMs = DailyProfileCalculator.SlotMinutes * LocalSlotBinning.MinuteMs;
 
-    public async Task<AppliedExerciseAdjustments> GetAppliedExerciseAsync(CancellationToken ct = default) =>
-        AppliedExerciseAdjustments.Of(await exerciseTime.MarksAsync(ct));
+    public async Task<AppliedExerciseAdjustments> GetAppliedExerciseAsync(CancellationToken ct = default)
+    {
+        var marks = await exerciseTime.MarksAsync(ct);
+        return AppliedExerciseAdjustments.Of(marks, marks.NotExercise.Count(ExerciseAdjustments.NamedLikeExercise));
+    }
 
-    private static readonly StateSpanCategory[] MaskCategories =
+    internal static readonly StateSpanCategory[] MaskCategories =
     [
         StateSpanCategory.Override,
         StateSpanCategory.TemporaryTarget,
@@ -148,7 +150,7 @@ internal sealed partial class LoopAnalysisService(
         IReadOnlyList<ProfileSpan> Profiles,
         List<ProfileInterval> ProfileIntervals,
         List<ScaleFactorInterval> Overrides,
-        IReadOnlySet<AdjustmentIdentity> ExerciseMarks);
+        ExerciseMarks ExerciseMarks);
 
     private async Task<Common> LoadCommonAsync(Window window, CancellationToken ct)
     {
@@ -196,8 +198,7 @@ internal sealed partial class LoopAnalysisService(
         BasalEvidence Evidence,
         IReadOnlyList<TempBasal> Temps,
         TherapyTimeline Timeline,
-        ScheduledBasal Scheduled,
-        bool HasTherapy);
+        ScheduledBasal Scheduled);
 
     /// <summary>
     /// Basal delivered against <see cref="ScheduledBasal"/> and every bolus in the window, as
@@ -210,7 +211,6 @@ internal sealed partial class LoopAnalysisService(
     {
         var from = window.From;
         var to = window.To;
-        var hasTherapy = await therapySettingsResolver.HasDataAsync(ct);
         var tickStart = window.Series.FirstTick;
         var actingFrom = window.Series.TherapyStart;
         // To the window's end, past the series' last tick: the settings evidence reads it over the whole window.
@@ -230,8 +230,7 @@ internal sealed partial class LoopAnalysisService(
             evidence,
             [.. clipped.OrderBy(t => t.StartMills)],
             timeline,
-            scheduled,
-            hasTherapy);
+            scheduled);
     }
 
     private static List<ProfileInterval> ProfileIntervals(IEnumerable<ProfileSpan> profiles, long to) =>
@@ -277,7 +276,7 @@ internal sealed partial class LoopAnalysisService(
         MaskSources(common.Spans, common.ExerciseMarks, common.Devices, common.DeviceDates, snapshots, common.ProfileIntervals, openEnd);
 
     /// <param name="spans">The state spans by category: the override, temporary target, exercise, illness, data exclusion and pump mode masks are read from them.</param>
-    /// <param name="exerciseMarks">The temporary targets and overrides counted as exercise (<see cref="ExerciseTimeReader.MarksAsync"/>).</param>
+    /// <param name="exerciseMarks">The tenant's marks, which with the exercise keywords decide the temporary targets and overrides counted as exercise (<see cref="ExerciseTimeReader.MarksAsync"/>).</param>
     /// <param name="devices">The registered devices; the pumps among them with a known algorithm are open-loop evidence.</param>
     /// <param name="deviceDates">Turns a pump's start and end dates into the interval it was in use.</param>
     /// <param name="snapshots">The APS snapshot evidence of the open-loop mask.</param>
@@ -285,25 +284,25 @@ internal sealed partial class LoopAnalysisService(
     /// <param name="openEnd">Where a span still open ends: the end of the time its readers look at.</param>
     internal static LoopAnalysisMaskSources MaskSources(
         Dictionary<StateSpanCategory, List<StateSpan>> spans,
-        IReadOnlySet<AdjustmentIdentity> exerciseMarks,
+        ExerciseMarks exerciseMarks,
         IEnumerable<PatientDevice> devices,
         DeviceDateClock deviceDates,
         IReadOnlyList<ApsLoopState> snapshots,
         IReadOnlyList<ProfileInterval> profiles,
         long openEnd) => new()
         {
-            Overrides = [.. ExerciseTimeReader.SpansOf(spans, StateSpanCategory.Override, openEnd).Select(s => s.Interval)],
+            Overrides = [.. StateSpanIntervals.Of(spans, StateSpanCategory.Override, openEnd).Select(s => s.Interval)],
             TemporaryTargets = [.. ActiveTemporaryTargets(spans, openEnd).Select(s => s.Interval)],
             Exercise = ExerciseTimeReader.Intervals(spans, exerciseMarks, openEnd),
-            Illness = [.. ExerciseTimeReader.SpansOf(spans, StateSpanCategory.Illness, openEnd).Select(s => s.Interval)],
-            DataExclusions = [.. ExerciseTimeReader.SpansOf(spans, StateSpanCategory.DataExclusion, openEnd).Select(s => s.Interval)],
+            Illness = [.. StateSpanIntervals.Of(spans, StateSpanCategory.Illness, openEnd).Select(s => s.Interval)],
+            DataExclusions = [.. StateSpanIntervals.Of(spans, StateSpanCategory.DataExclusion, openEnd).Select(s => s.Interval)],
             OpenLoop = OpenLoop(spans, devices, deviceDates, snapshots, openEnd).Intervals,
             Profiles = profiles,
         };
 
     private static List<(StateSpan Span, MillsInterval Interval)> ActiveTemporaryTargets(
         Dictionary<StateSpanCategory, List<StateSpan>> spans, long openEnd) =>
-        [.. ExerciseTimeReader.SpansOf(spans, StateSpanCategory.TemporaryTarget, openEnd)
+        [.. StateSpanIntervals.Of(spans, StateSpanCategory.TemporaryTarget, openEnd)
             .Where(s => !TemporaryTargetStates.IsCancelled(s.Span.State))];
 
     /// <summary>
@@ -324,7 +323,7 @@ internal sealed partial class LoopAnalysisService(
         MillsInterval Window(PatientDevice pump) => deviceDates.Window(pump.StartDate, pump.EndDate, to);
 
         return LoopAnalysisMask.OpenLoop(
-            ExerciseTimeReader.SpansOf(spans, StateSpanCategory.PumpMode, to)
+            StateSpanIntervals.Of(spans, StateSpanCategory.PumpMode, to)
                 .Where(s => PumpModeLines.ModeOf(s.Span.State) is PumpModeState.Manual or PumpModeState.Off)
                 .Select(s => s.Interval),
             pumps.Where(p => p.AidAlgorithm == AidAlgorithm.None).Select(Window),

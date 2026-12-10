@@ -105,15 +105,16 @@
   ]);
 
   const figures = $derived.by<Figure[]>(() => {
-    const list: Figure[] = [
-      {
+    const list: Figure[] = [];
+    if (primary?.predictions != null)
+      list.push({
         label: "Predictions analyzed",
-        value: (primary?.predictions ?? 0).toLocaleString(),
-        note: comparing
-          ? `${(comparison?.predictions ?? 0).toLocaleString()} in the compared range`
-          : "One per device per five minutes",
-      },
-    ];
+        value: primary.predictions.toLocaleString(),
+        note:
+          comparing && comparison?.predictions != null
+            ? `${comparison.predictions.toLocaleString()} in the compared range`
+            : "One per device per five minutes",
+      });
     if ((primary?.algorithms?.length ?? 0) > 0)
       list.push({ label: "From", value: formatList((primary?.algorithms ?? []).map((a) => aidAlgorithmLabels[a])) });
     return list;

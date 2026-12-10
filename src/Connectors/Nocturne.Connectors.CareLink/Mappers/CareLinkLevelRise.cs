@@ -67,8 +67,8 @@ public sealed class CareLinkLevelRise
     /// <summary>The largest battery level read as a level.</summary>
     public const double MaximumPercent = 100;
 
-    /// <summary>The longest time between two readings across which a rise is dated.</summary>
-    public static readonly TimeSpan MaxGap = TimeSpan.FromHours(1);
+    /// <inheritdoc cref="InferredDeviceChanges.LevelRiseMaxGap"/>
+    public static TimeSpan MaxGap => InferredDeviceChanges.LevelRiseMaxGap;
 
     /// <summary>
     /// How old the remembered reading may grow while the level holds, which bounds how far a
@@ -218,6 +218,8 @@ public sealed class CareLinkLevelRise
             SyncIdentifier = key,
             LegacyId = key,
             EventType = _eventType,
+            IsInferred = true,
+            LatestPossibleMills = current.ObservedAtMills,
         };
     }
 

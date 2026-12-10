@@ -40,16 +40,20 @@ internal static class DeviceStatusDecomposerDoubles
             time ?? TimeProvider.System,
             logger ?? NullLogger<DeviceStatusDecomposer>.Instance);
 
-    /// <summary>A decomposer over the real snapshot and extras repositories of <paramref name="contexts"/>.</summary>
+    /// <summary>
+    /// A decomposer over the real snapshot and extras repositories of <paramref name="contexts"/>, and
+    /// <paramref name="pump"/> in place of the real pump snapshot repository when given.
+    /// </summary>
     public static DeviceStatusDecomposer Stored(
         INocturneDbContextFactory contexts,
         IAuditContext audit,
         IStateSpanService? stateSpans = null,
         IRecordChangePublisher? uploaderBroadcaster = null,
-        TimeProvider? time = null) =>
+        TimeProvider? time = null,
+        IPumpSnapshotRepository? pump = null) =>
         Build(
             aps: new ApsSnapshotRepository(contexts, audit, NullLogger<ApsSnapshotRepository>.Instance),
-            pump: new PumpSnapshotRepository(contexts, audit, NullLogger<PumpSnapshotRepository>.Instance),
+            pump: pump ?? new PumpSnapshotRepository(contexts, audit, NullLogger<PumpSnapshotRepository>.Instance),
             uploader: new UploaderSnapshotRepository(contexts, audit, NullLogger<UploaderSnapshotRepository>.Instance, uploaderBroadcaster),
             extras: new DeviceStatusExtrasRepository(contexts, audit, NullLogger<DeviceStatusExtrasRepository>.Instance),
             sensorState: new SensorStateReportRepository(contexts, audit, NullLogger<SensorStateReportRepository>.Instance),

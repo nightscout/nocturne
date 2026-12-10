@@ -23,7 +23,7 @@ public class TreatmentDecomposerTempBasalDurationTests
     private static Treatment Upload(double duration) =>
         TempBasalToTreatmentMapper.ToTreatment(
             TreatmentDecomposer.MapToTempBasal(
-                new Treatment { EventType = "Temp Basal", Mills = Start, Duration = duration, Absolute = 0.5 },
+                new Treatment { EventType = "Temp Basal", Mills = Start, DurationOnWire = duration, Absolute = 0.5 },
                 correlationId: null));
 
     [Fact]
@@ -46,7 +46,7 @@ public class TreatmentDecomposerTempBasalDurationTests
     public void AnUploadedFractionalDurationSurvivesTheDatabase()
     {
         var stored = TreatmentDecomposer.MapToTempBasal(
-            new Treatment { EventType = "Temp Basal", Mills = Start, Duration = 4.962561716636022, Absolute = 0.5 },
+            new Treatment { EventType = "Temp Basal", Mills = Start, DurationOnWire = 4.962561716636022, Absolute = 0.5 },
             correlationId: null);
 
         ServedDuration(TempBasalToTreatmentMapper.ToTreatment(Persisted(stored))).Should().Be("4.962561716636022");
@@ -79,7 +79,7 @@ public class TreatmentDecomposerTempBasalDurationTests
     public void AnUploadedDurationTheRecordNoLongerMatchesIsServedRounded()
     {
         var stored = TreatmentDecomposer.MapToTempBasal(
-            new Treatment { EventType = "Temp Basal", Mills = Start, Duration = 4.962561716636022, Absolute = 0.5 },
+            new Treatment { EventType = "Temp Basal", Mills = Start, DurationOnWire = 4.962561716636022, Absolute = 0.5 },
             correlationId: null);
         stored.EndTimestamp = stored.StartTimestamp.AddMinutes(2.6);
 

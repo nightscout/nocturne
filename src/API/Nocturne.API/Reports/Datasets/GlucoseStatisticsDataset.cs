@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json.Serialization;
 using Nocturne.API.Extensions;
@@ -10,8 +11,23 @@ using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Reports.Datasets;
 
+/// <summary>
+/// The parameters of a dataset read from the run's glucose analysis (<see cref="ReportRunCache.AnalysisAsync"/>).
+/// </summary>
+internal abstract record GlucoseAnalysisParameters : ReportDatasetParameters
+{
+    /// <summary>
+    /// Whether the analysis measures against the standard's fixed consensus ranges, as an AGP does
+    /// (<see cref="TargetGroups.Default"/>), in place of the person's target group.
+    /// </summary>
+    [Description("Measure against the standard's fixed consensus ranges (70-180 mg/dL), as an AGP does, not the person's target group.")]
+    [DisplayName("Standard ranges")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StandardRanges { get; init; }
+}
+
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record GlucoseStatisticsParameters : ReportDatasetParameters
+internal sealed record GlucoseStatisticsParameters : GlucoseAnalysisParameters
 {
     public const string Name = "glucose_statistics";
 }
@@ -39,14 +55,16 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     private static readonly ReportFlagFact GlucoseFact = new(ReportFlagFactKind.Period, ReportRangeFamily.None, CoverageField);
 
     /// <summary>
-    /// The consensus range a run's analysis measures against: the target range of its population
-    /// (<see cref="ReportRunCache.Population"/>), and the very low and very high limits, which no population changes.
+    /// The very low and very high limits of the consensus bands, which no population changes. The edges of the target
+    /// range follow the person's target group (<see cref="ReportRunCache.PopulationAsync"/>), so a fact names none:
+    /// its judgement states them (<see cref="ReportFlagFact.RangeFields"/>).
     /// </summary>
-    private static readonly ClinicalTargets Targets = ClinicalTargets.ForPopulation(ReportRunCache.Population);
-
     private static readonly GlycemicThresholds Limits = new();
 
-    private static readonly ReportFlagFact ConsensusRangeFact = new(ReportFlagFactKind.Period, ReportRangeFamily.Consensus, CoverageField);
+    private static readonly ReportFlagFact ConsensusRangeFact = new(ReportFlagFactKind.Period, ReportRangeFamily.Consensus, CoverageField)
+    {
+        RangeFields = new("targetLow", "targetHigh"),
+    };
 
     private static readonly ReportFlagFact OwnRangeFact = new(ReportFlagFactKind.Period, ReportRangeFamily.Own, CoverageField)
     {
@@ -63,17 +81,17 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     [
         new("timeInRangePercent", "Time in consensus range", ReportFieldKind.Percent, "%",
             "Percent of the covered time with glucose in the consensus target range.", Color: ChartColor.GlucoseInRange)
-            { FlagFact = Consensus(FlagFactBandKind.InRange, Targets.TargetLow, Targets.TargetHigh) },
+            { FlagFact = Consensus(FlagFactBandKind.InRange, null, null) },
         new("timeBelow", "Time below consensus range", ReportFieldKind.Percent, "%",
             "Percent of the covered time with glucose below the consensus target range (low and very low).", Color: ChartColor.GlucoseLow)
-            { FlagFact = Consensus(FlagFactBandKind.Below, null, Targets.TargetLow) },
+            { FlagFact = Consensus(FlagFactBandKind.Below, null, null) },
         new("timeVeryLow", "Time very low", ReportFieldKind.Percent, "%",
             "Percent of the covered time with glucose below the consensus very low limit.",
             Color: ChartColor.GlucoseVeryLow)
             { FlagFact = Consensus(FlagFactBandKind.VeryLow, null, Limits.VeryLow) },
         new("timeAbove", "Time above consensus range", ReportFieldKind.Percent, "%",
             "Percent of the covered time with glucose above the consensus target range (high and very high).", Color: ChartColor.GlucoseHigh)
-            { FlagFact = Consensus(FlagFactBandKind.Above, Targets.TargetHigh, null) },
+            { FlagFact = Consensus(FlagFactBandKind.Above, null, null) },
         new("timeVeryHigh", "Time very high", ReportFieldKind.Percent, "%",
             "Percent of the covered time with glucose above the consensus very high limit.",
             Color: ChartColor.GlucoseVeryHigh)

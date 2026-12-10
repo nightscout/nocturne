@@ -228,7 +228,7 @@ internal sealed class DeviceStatusService(
     }
 
     /// <summary>Publishes the statuses a committed write created, updated or deleted, as reads serve them.</summary>
-    /// <remarks>Uncancellable: the write has committed, so its subscribers must still hear of it.</remarks>
+    /// <remarks>Uncancellable, as <see cref="RecordChangePublisherExtensions.PublishWrittenAsync"/>.</remarks>
     private Task PublishAsync(
         IReadOnlyList<DeviceStatus>? created = null,
         IReadOnlyList<DeviceStatus>? updated = null,

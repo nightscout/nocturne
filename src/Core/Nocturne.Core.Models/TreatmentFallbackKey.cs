@@ -18,29 +18,23 @@ namespace Nocturne.Core.Models;
 /// </remarks>
 public static class TreatmentFallbackKey
 {
-    private static readonly Func<Treatment, string?>[] ClientIds =
-    [
-        treatment => treatment.SyncIdentifier,
-        TreatmentClientId.Of,
-        TreatmentClientId.UuidOf,
-        TreatmentClientId.NsClientIdOf,
-    ];
+    private static IReadOnlyList<string?> ClientIds(Treatment treatment) =>
+        [TreatmentClientId.NonEmpty(treatment.SyncIdentifier), .. TreatmentClientId.AllOf(treatment)];
 
     public static bool Matches(Treatment write, Treatment stored, bool withAmounts)
     {
         if (stored.Mills != write.Mills || stored.EventType != write.EventType)
             return false;
 
-        var sent = ClientIds.Select(id => id(write)).ToList();
-        if (sent.Any(Present))
-            return ClientIds.Zip(sent).All(pair => !Present(pair.Second) || pair.First(stored) == pair.Second);
+        var sent = ClientIds(write);
+        var held = ClientIds(stored);
+        if (sent.Any(id => id is not null))
+            return sent.Zip(held).All(pair => pair.First is null || pair.First == pair.Second);
 
-        return ClientIds.All(id => !Present(id(stored)))
+        return held.All(id => id is null)
             && (!withAmounts
                 || (Amount(write.Carbs) == Amount(stored.Carbs) && Amount(write.Insulin) == Amount(stored.Insulin)));
     }
-
-    private static bool Present(string? value) => !string.IsNullOrEmpty(value);
 
     private static double? Amount(double? value) => value is 0 ? null : value;
 }

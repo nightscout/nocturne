@@ -41,6 +41,7 @@
     type PropertyMeta,
   } from "#lib/config/connectorPropertyMeta.js";
   import { plural } from "#lib/utils/plural.js";
+  import type { ConnectorConfigurationResponse } from "@nocturne/api-client";
 
   interface Props {
     schema: JsonSchema;
@@ -57,6 +58,12 @@
     saveLabel?: string;
     /** The keys the viewer may not change, as the API reports them (`lockedKeys`). */
     lockedKeys?: readonly string[];
+    /**
+     * The addresses the API cannot read, as it reports them. Each starts blank,
+     * and the save leaves it out until the viewer types an address or presses
+     * "Clear address".
+     */
+    unreadableAddresses?: ConnectorConfigurationResponse["unreadableAddresses"];
     /**
      * The stored configuration as the API returns it, each address masked. An address is shown from
      * here, and the save leaves it out until the viewer presses "Change address", so the API keeps
@@ -85,6 +92,7 @@
     showEnvVarHints = true,
     saveLabel,
     lockedKeys = [],
+    unreadableAddresses = [],
     storedConfiguration,
     fieldErrors = {},
     variant = "settings",
@@ -113,12 +121,38 @@
     return typeof shown === "string" ? shown : "";
   }
 
+  function isUnreadable(propName: string): boolean {
+    return unreadableAddresses.includes(propName);
+  }
+
   /** With no stored address there is nothing to keep, so the field is an input from the start. */
   function isChangingAddress(propName: string): boolean {
     return (
       changingAddresses.has(propName) ||
-      (shownAddress(propName) === "" && !lockedKeys.includes(propName))
+      (shownAddress(propName) === "" &&
+        !lockedKeys.includes(propName) &&
+        !isUnreadable(propName))
     );
+  }
+
+  function isAddressInput(propName: string): boolean {
+    return (
+      isChangingAddress(propName) ||
+      (isUnreadable(propName) && !lockedKeys.includes(propName))
+    );
+  }
+
+  /**
+   * An unreadable address emptied again is left out of the save: only "Clear
+   * address" clears it.
+   */
+  function typeAddress(propName: string, value: string) {
+    if (isUnreadable(propName) && value.trim() === "") {
+      changingAddresses.delete(propName);
+    } else {
+      changingAddresses.add(propName);
+    }
+    setPropertyValue(propName, value);
   }
 
   function changeAddress(propName: string) {
@@ -144,6 +178,9 @@
   let isSaving = $state(false);
 
   const hasAnyUnsavedChanges = $derived.by(() => {
+    for (const key of changingAddresses) {
+      if (isUnreadable(key)) return true;
+    }
     const allKeys = new Set([
       ...Object.keys(configuration),
       ...Object.keys(initialConfiguration),
@@ -275,6 +312,7 @@
 
   function hasUnsavedChanges(propName: string): boolean {
     // Check if the current value differs from the initial loaded value
+    if (isUnreadable(propName) && changingAddresses.has(propName)) return true;
     const currentValue = configuration[propName];
     const initialValue = initialConfiguration[propName];
 
@@ -465,13 +503,17 @@
   {@const meta = getPropertyMeta(propName)}
   {@const shown = shownAddress(propName)}
   {@const locked = lockedKeys.includes(propName)}
+  {@const unread =
+    isUnreadable(propName) && !changingAddresses.has(propName) && !locked}
   <div class="flex flex-wrap items-center gap-2">
-    <Label for={isChangingAddress(propName) ? `address-${propName}` : undefined}>{meta.label}</Label>
+    <Label for={isAddressInput(propName) ? `address-${propName}` : undefined}>
+      {meta.label}
+    </Label>
     {#if !setup && hasUnsavedChanges(propName)}
       <Badge variant="default">Unsaved</Badge>
     {/if}
   </div>
-  {#if isChangingAddress(propName)}
+  {#if isAddressInput(propName)}
     <div class="flex flex-wrap items-center gap-2">
       <Input
         id="address-{propName}"
@@ -479,19 +521,34 @@
         value={String(configuration[propName] ?? "")}
         placeholder="https://..."
         class="min-w-0 flex-1"
+        aria-describedby={unread ? `${propName}-unreadable` : undefined}
         oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-          setPropertyValue(propName, e.currentTarget.value)}
+          typeAddress(propName, e.currentTarget.value)}
       />
       {#if shown}
         <Button variant="ghost" size="sm" onclick={() => keepAddress(propName)}>
           Keep current address
+        </Button>
+      {:else if unread && !(schema.required ?? []).includes(propName)}
+        <Button
+          variant="ghost"
+          size="sm"
+          onclick={() => changeAddress(propName)}
+        >
+          Clear address
         </Button>
       {/if}
     </div>
   {:else}
     <div class="flex flex-wrap items-center justify-between gap-2">
       <span class="min-w-0 break-all text-sm" data-testid="address-{propName}">
-        {shown || "No address"}
+        {#if shown}
+          {shown}
+        {:else if isUnreadable(propName)}
+          Nocturne cannot read the stored address.
+        {:else}
+          No address
+        {/if}
       </span>
       {#if !locked}
         <Button variant="outline" size="sm" onclick={() => changeAddress(propName)}>
@@ -499,6 +556,15 @@
         </Button>
       {/if}
     </div>
+  {/if}
+  {#if unread}
+    <p
+      id="{propName}-unreadable"
+      class="text-sm text-destructive"
+      data-testid="unreadable-{propName}"
+    >
+      Nocturne cannot read the stored address. Enter it again or clear it.
+    </p>
   {/if}
   {#if locked}
     <p id="{propName}-locked" class="text-sm text-muted-foreground" data-testid="locked-{propName}">

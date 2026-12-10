@@ -64,6 +64,32 @@ describe("SidebarNotifications", () => {
     server.read = [];
   });
 
+  it("opens the notifications page from Manage when the bell lists notifications", async () => {
+    render(Harness, { notifications: [changeSite] });
+
+    await page.getByRole("button", { name: "Notifications" }).click();
+
+    await expect.element(page.getByText("Change site")).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Manage", exact: true }))
+      .toHaveAttribute("href", "/notifications");
+  });
+
+  it("opens the notifications page from the empty-state action", async () => {
+    render(Harness, { notifications: [] });
+
+    await page.getByRole("button", { name: "Notifications" }).click();
+
+    await expect
+      .element(page.getByText("No active notifications"))
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByRole("link", { name: "View notifications", exact: true })
+      )
+      .toHaveAttribute("href", "/notifications");
+  });
+
   it("marks an alert channel notice read when its link is followed, and runs no server action", async () => {
     render(Harness, {
       notifications: [

@@ -352,7 +352,7 @@ public class TreatmentsPostUpsertTests : IDisposable
     {
         await SendAsync(Route.Post, Fields("uuid", "u1", carbs: 20));
 
-        TreatmentClientId.UuidOf((await StoredAsync()).Single()).Should().Be("u1");
+        TreatmentClientId.AllOf((await StoredAsync()).Single()).Should().Equal(null, null, "u1");
     }
 
     [Theory]

@@ -43,6 +43,17 @@ public class SensorSessionInferenceTests
         return [.. before, .. Run(resumed, resumed.AddHours(4))];
     }
 
+    /// <summary>Ten minutes into the gap <see cref="WithGap"/> makes.</summary>
+    private static readonly DateTime ReportInGap = Origin.AddHours(4).AddMinutes(10);
+
+    private static DeviceEvent Session(string? dataSource, DateTime timestamp, bool inferred = false) => new()
+    {
+        EventType = DeviceEventType.SensorStart,
+        DataSource = dataSource,
+        Timestamp = timestamp,
+        IsInferred = inferred,
+    };
+
     private static DateTime LongAfter(IReadOnlyList<DateTime> readings) => readings[^1].AddDays(1);
 
     [Fact]
@@ -51,7 +62,7 @@ public class SensorSessionInferenceTests
         var readings = WithGap(TimeSpan.FromMinutes(135));
         var resumed = Origin.AddHours(4).AddMinutes(135);
 
-        var starts = SensorSessionInference.Detect(readings, G6, [], LongAfter(readings));
+        var starts = SensorSessionInference.Detect(readings, G6, [], [], LongAfter(readings));
 
         starts.Should().ContainSingle().Which.Should().Be(new InferredSensorStart(
             StartedAt: resumed.AddMinutes(-120),
@@ -64,7 +75,7 @@ public class SensorSessionInferenceTests
     {
         var readings = WithGap(TimeSpan.FromMinutes(90));
 
-        SensorSessionInference.Detect(readings, G6, [], LongAfter(readings)).Should().BeEmpty();
+        SensorSessionInference.Detect(readings, G6, [], [], LongAfter(readings)).Should().BeEmpty();
     }
 
     [Fact]
@@ -72,7 +83,7 @@ public class SensorSessionInferenceTests
     {
         var readings = WithGap(TimeSpan.FromMinutes(30));
 
-        var starts = SensorSessionInference.Detect(readings, G7, [], LongAfter(readings));
+        var starts = SensorSessionInference.Detect(readings, G7, [], [], LongAfter(readings));
 
         starts.Should().ContainSingle().Which.StartedAt.Should().Be(Origin.AddHours(4));
     }
@@ -82,7 +93,7 @@ public class SensorSessionInferenceTests
     {
         var readings = WithGap(TimeSpan.FromMinutes(120) + SensorSessionInference.MaxChangeTime + FiveMinutes);
 
-        SensorSessionInference.Detect(readings, G6, [], LongAfter(readings)).Should().BeEmpty();
+        SensorSessionInference.Detect(readings, G6, [], [], LongAfter(readings)).Should().BeEmpty();
     }
 
     [Fact]
@@ -90,7 +101,7 @@ public class SensorSessionInferenceTests
     {
         var readings = WithGap(TimeSpan.FromMinutes(120) + SensorSessionInference.MaxChangeTime);
 
-        SensorSessionInference.Detect(readings, G6, [], LongAfter(readings)).Should().ContainSingle();
+        SensorSessionInference.Detect(readings, G6, [], [ReportInGap], LongAfter(readings)).Should().ContainSingle();
     }
 
     /// <summary>
@@ -103,9 +114,9 @@ public class SensorSessionInferenceTests
         var readings = WithGap(TimeSpan.FromMinutes(45));
         var resumed = Origin.AddHours(4).AddMinutes(45);
 
-        SensorSessionInference.Detect(readings, G7, [], resumed + SensorSessionInference.SettleTime - TimeSpan.FromMinutes(1))
+        SensorSessionInference.Detect(readings, G7, [], [], resumed + SensorSessionInference.SettleTime - TimeSpan.FromMinutes(1))
             .Should().BeEmpty();
-        SensorSessionInference.Detect(readings, G7, [], resumed + SensorSessionInference.SettleTime)
+        SensorSessionInference.Detect(readings, G7, [], [], resumed + SensorSessionInference.SettleTime)
             .Should().ContainSingle();
     }
 
@@ -114,7 +125,7 @@ public class SensorSessionInferenceTests
     {
         var readings = Run(Origin, Origin.AddHours(8));
 
-        SensorSessionInference.Detect(readings, G7, [], LongAfter(readings)).Should().BeEmpty();
+        SensorSessionInference.Detect(readings, G7, [], [], LongAfter(readings)).Should().BeEmpty();
     }
 
     [Fact]
@@ -123,7 +134,7 @@ public class SensorSessionInferenceTests
         var readings = WithGap(TimeSpan.FromMinutes(40));
         var recorded = Origin.AddHours(4).AddMinutes(10);
 
-        SensorSessionInference.Detect(readings, G7, [recorded], LongAfter(readings)).Should().BeEmpty();
+        SensorSessionInference.Detect(readings, G7, [recorded], [], LongAfter(readings)).Should().BeEmpty();
     }
 
     /// <summary>A sensor change is often logged a little before the old sensor comes off, or after the new one is warm.</summary>
@@ -136,7 +147,7 @@ public class SensorSessionInferenceTests
         var edge = side < 0 ? Origin.AddHours(4) : Origin.AddHours(4).AddMinutes(40);
         var recorded = edge + side * (SensorSessionInference.RecordedEventSlack - TimeSpan.FromMinutes(1));
 
-        SensorSessionInference.Detect(readings, G7, [recorded], LongAfter(readings)).Should().BeEmpty();
+        SensorSessionInference.Detect(readings, G7, [recorded], [], LongAfter(readings)).Should().BeEmpty();
     }
 
     [Fact]
@@ -145,7 +156,7 @@ public class SensorSessionInferenceTests
         var readings = WithGap(TimeSpan.FromMinutes(40));
         var recorded = Origin.AddHours(4) - SensorSessionInference.RecordedEventSlack - TimeSpan.FromMinutes(1);
 
-        SensorSessionInference.Detect(readings, G7, [recorded], LongAfter(readings)).Should().ContainSingle();
+        SensorSessionInference.Detect(readings, G7, [recorded], [], LongAfter(readings)).Should().ContainSingle();
     }
 
     [Fact]
@@ -156,7 +167,7 @@ public class SensorSessionInferenceTests
         var third = Run(second[^1].AddMinutes(50), second[^1].AddDays(1));
         List<DateTime> readings = [.. first, .. second, .. third];
 
-        var starts = SensorSessionInference.Detect(readings, G7, [], LongAfter(readings));
+        var starts = SensorSessionInference.Detect(readings, G7, [], [], LongAfter(readings));
 
         starts.Select(s => s.FirstReadingAfter).Should().Equal(second[0], third[0]);
     }
@@ -167,7 +178,129 @@ public class SensorSessionInferenceTests
         var readings = WithGap(TimeSpan.FromMinutes(40));
         List<DateTime> shuffled = [.. readings.AsEnumerable().Reverse(), .. readings.Take(10)];
 
-        SensorSessionInference.Detect(shuffled, G7, [], LongAfter(readings))
-            .Should().Equal(SensorSessionInference.Detect(readings, G7, [], LongAfter(readings)));
+        SensorSessionInference.Detect(shuffled, G7, [], [], LongAfter(readings))
+            .Should().Equal(SensorSessionInference.Detect(readings, G7, [], [], LongAfter(readings)));
+    }
+
+    private static readonly DateTime Now = Origin.AddDays(60);
+
+    [Fact]
+    public void AnUploadersSessionEventInsideTheWindow_Defers()
+    {
+        var recorded = Session("xdrip", Now - SensorSessionInference.DeferralWindow + TimeSpan.FromMinutes(1));
+
+        SensorSessionInference.IsDeferred([recorded], Now).Should().BeTrue();
+    }
+
+    [Fact]
+    public void AnUploadersSessionEventJustOutsideTheWindow_DoesNotDefer()
+    {
+        var recorded = Session("xdrip", Now - SensorSessionInference.DeferralWindow - TimeSpan.FromMinutes(1));
+
+        SensorSessionInference.IsDeferred([recorded], Now).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("manual-entry")]
+    public void APersonsOrAnUnnamedUploadersSessionEvent_Defers(string? source)
+    {
+        SensorSessionInference.IsDeferred([Session(source, Now.AddDays(-1))], Now).Should().BeTrue();
+    }
+
+    [Fact]
+    public void AnInferredSessionEvent_DoesNotDefer()
+    {
+        SensorSessionInference.IsDeferred(
+            [Session(Nocturne.Core.Constants.DataSources.SensorSessionInference, Now.AddDays(-1))], Now).Should().BeFalse();
+        SensorSessionInference.IsDeferred([Session("connector", Now.AddDays(-1), inferred: true)], Now).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AnEventOfAnotherType_DoesNotDefer()
+    {
+        var change = new DeviceEvent { EventType = DeviceEventType.SiteChange, DataSource = "xdrip", Timestamp = Now.AddDays(-1) };
+
+        SensorSessionInference.IsDeferred([change], Now).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AGapBeyondTheWarmupTolerance_IsADropoutWithoutAWarmingUpReport()
+    {
+        var readings = WithGap(TimeSpan.FromMinutes(120) + SensorSessionInference.WarmupTolerance + FiveMinutes);
+
+        SensorSessionInference.Detect(readings, G6, [], [], LongAfter(readings)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AGapAtTheWarmupTolerance_IsAChangeWithoutAReport()
+    {
+        var readings = WithGap(TimeSpan.FromMinutes(120) + SensorSessionInference.WarmupTolerance);
+
+        SensorSessionInference.Detect(readings, G6, [], [], LongAfter(readings)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void AGapBeyondTheWarmupTolerance_IsAChangeWithAWarmingUpReportInIt()
+    {
+        var readings = WithGap(TimeSpan.FromMinutes(120) + SensorSessionInference.WarmupTolerance + TimeSpan.FromHours(1));
+
+        SensorSessionInference.Detect(readings, G6, [], [ReportInGap], LongAfter(readings)).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    public void AWarmingUpReportCountsFromTheLastReadingBeforeTheGap(long ticksFromTheLastReading, bool counts)
+    {
+        var readings = WithGap(TimeSpan.FromMinutes(120) + SensorSessionInference.WarmupTolerance + TimeSpan.FromHours(1));
+        var report = Origin.AddHours(4) + TimeSpan.FromTicks(ticksFromTheLastReading);
+
+        SensorSessionInference.Detect(readings, G6, [], [report], LongAfter(readings)).Any().Should().Be(counts);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void AWarmingUpReportCountsUpToTheFirstReadingAfterTheGap(long ticksFromTheFirstReading, bool counts)
+    {
+        var readings = WithGap(TimeSpan.FromMinutes(120) + SensorSessionInference.WarmupTolerance + TimeSpan.FromHours(1));
+        var resumed = readings.First(t => t > Origin.AddHours(4));
+        var report = resumed + TimeSpan.FromTicks(ticksFromTheFirstReading);
+
+        SensorSessionInference.Detect(readings, G6, [], [report], LongAfter(readings)).Any().Should().Be(counts);
+    }
+
+    [Fact]
+    public void AWarmingUpReport_DoesNotMakeAGapShorterThanTheWarmupAChange()
+    {
+        var readings = WithGap(TimeSpan.FromMinutes(90));
+
+        SensorSessionInference.Detect(readings, G6, [], [ReportInGap], LongAfter(readings)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TheEdgesOfTheDeferralWindow_Count()
+    {
+        SensorSessionInference.IsDeferred([Session("xdrip", Now - SensorSessionInference.DeferralWindow)], Now).Should().BeTrue();
+        SensorSessionInference.IsDeferred([Session("xdrip", Now)], Now).Should().BeTrue();
+        SensorSessionInference.IsDeferred([Session("xdrip", Now + TimeSpan.FromMinutes(1))], Now).Should().BeFalse();
+    }
+
+    [Fact]
+    public void OneSessionEventInTheWindowAmongOthersOutsideIt_Defers()
+    {
+        SensorSessionInference.IsDeferred(
+            [Session("xdrip", Now.AddDays(-90)), Session("xdrip", Now.AddDays(-2)), Session("aaps", Now.AddDays(-45))], Now)
+            .Should().BeTrue();
+    }
+
+    [Fact]
+    public void AWarmingUpReportAtTheStartOfTheGap_Counts()
+    {
+        var readings = WithGap(TimeSpan.FromMinutes(120) + SensorSessionInference.WarmupTolerance + TimeSpan.FromHours(1));
+
+        SensorSessionInference.Detect(readings, G6, [], [Origin.AddHours(4)], LongAfter(readings)).Should().ContainSingle();
     }
 }
+

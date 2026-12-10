@@ -53,10 +53,22 @@ public class DashboardChartData
     /// </summary>
     public bool NoInsulinActionTime { get; set; }
 
+    /// <summary>
+    /// Every setting whose absence made a <see cref="CobSeries"/> value null in the window, as
+    /// <see cref="Nocturne.Core.Models.Widget.V4SummaryResponse.CobMissingSettings"/>; null when none is.
+    /// </summary>
+    public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; set; }
+
     // === Glucose data ===
 
     /// <summary>Glucose readings from <see cref="Entry"/> records.</summary>
     public List<GlucosePointDto> GlucoseData { get; set; } = new();
+
+    /// <summary>
+    /// Three local cadences of the stream at the end of <see cref="GlucoseData"/>. A reading added
+    /// after this payload is marked against it.
+    /// </summary>
+    public double GlucoseGapLimitMinutes { get; set; }
 
     /// <summary>
     /// Readings the sensor marked invalid, drawn marked and left out of <see cref="GlucoseData"/> and
@@ -103,6 +115,12 @@ public class DashboardChartData
 
     /// <summary>Activity spans (exercise, illness, travel, sleep sessions) merged from state spans and sleep data.</summary>
     public List<ChartStateSpanDto> ActivitySpans { get; set; } = new();
+
+    /// <summary>
+    /// The <see cref="StateSpanCategory.DataExclusion"/> spans of the window, of every state: the time statistics leave
+    /// out. The chart shades them and still draws their readings.
+    /// </summary>
+    public List<ChartStateSpanDto> DataExclusionSpans { get; set; } = new();
 
     /// <summary>Temporary basal spans from legacy <see cref="Treatment"/> temp basal records.</summary>
     public List<ChartStateSpanDto> TempBasalSpans { get; set; } = new();
@@ -219,6 +237,13 @@ public class GlucosePointDto
     public double Sgv { get; set; }
     public string? Direction { get; set; }
     public string? DataSource { get; set; }
+
+    /// <summary>
+    /// Whether the reading before this one in its stream is more than three of the stream's local
+    /// cadences back, so the line starts here instead of joining it. False for a reading with no
+    /// earlier reading to judge it by.
+    /// </summary>
+    public bool StartsRun { get; set; }
 }
 
 /// <summary>

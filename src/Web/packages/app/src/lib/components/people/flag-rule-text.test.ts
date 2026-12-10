@@ -112,18 +112,49 @@ describe("rule reason phrases", () => {
 describe("short rule reasons", () => {
   it.each([
     ["timeInRangePercent", 43, "TIR 43% (14 days)"],
-    ["timeBelow", 6.2, "Below 70 6.2% (14 days)"],
+    ["timeBelow", 6.2, "Below range 6.2% (14 days)"],
     ["timeVeryLow", 1.5, "Below 54 1.5% (14 days)"],
-    ["timeAbove", 30, "Above 180 30% (14 days)"],
+    ["timeAbove", 30, "Above range 30% (14 days)"],
     ["timeVeryHigh", 12, "Above 250 12% (14 days)"],
     ["timeInOwnRange", 50, "In own range 50% (14 days)"],
     ["timeBelowOwnRange", 5, "Below own range 5% (14 days)"],
     ["timeAboveOwnRange", 40, "Above own range 40% (14 days)"],
-  ])("names the band of %s by its edge, with the period", (field, value, short) => {
-    const fact = BAND_FACTS[field];
+  ])(
+    "names the band of %s by its edge or its range, with the period",
+    (field, value, short) => {
+      const fact = BAND_FACTS[field];
 
-    expect(ruleReasonShort(makeRuleReason({ field, label: fact.field.label, value }), fact)).toBe(short);
-  });
+      expect(
+        ruleReasonShort(
+          makeRuleReason({
+            field,
+            label: fact.field.label,
+            value,
+            band: undefined,
+          }),
+          fact
+        )
+      ).toBe(short);
+    }
+  );
+
+  it.each([
+    ["timeBelow", { toMgdl: 63 }, "Below 63 5% (14 days)"],
+    ["timeAbove", { fromMgdl: 140 }, "Above 140 5% (14 days)"],
+    ["timeInRangePercent", { fromMgdl: 63, toMgdl: 140 }, "TIR 5% (14 days)"],
+  ])(
+    "names a consensus band of %s by the edges of the person's own target group that the reason carries",
+    (field, band, short) => {
+      const fact = BAND_FACTS[field];
+
+      expect(
+        ruleReasonShort(
+          makeRuleReason({ field, label: fact.field.label, value: 5, band }),
+          fact
+        )
+      ).toBe(short);
+    }
+  );
 
   it("names a fact with no band, or not in the catalogue, by its own label", () => {
     expect(ruleReasonShort(makeRuleReason({ field: "cv", label: "CV", value: 38 }), FLAG_FACTS[2])).toBe(
@@ -133,8 +164,12 @@ describe("short rule reasons", () => {
   });
 
   it("states one fact over two periods as two figures, each with its period", () => {
-    expect(ruleReasonShort(makeRuleReason({ value: 2, days: 1 }), FLAG_FACTS[0])).toBe("Below 70 2% (1 day)");
-    expect(ruleReasonShort(makeRuleReason({ value: 6.2, days: 14 }), FLAG_FACTS[0])).toBe("Below 70 6.2% (14 days)");
+    expect(
+      ruleReasonShort(makeRuleReason({ value: 2, days: 1 }), FLAG_FACTS[0])
+    ).toBe("Below 70 2% (1 day)");
+    expect(
+      ruleReasonShort(makeRuleReason({ value: 6.2, days: 14 }), FLAG_FACTS[0])
+    ).toBe("Below 70 6.2% (14 days)");
   });
 
   it("states a flag list line as the short phrase, then the rule, and whose only for the viewer's own", () => {
@@ -149,10 +184,8 @@ describe("short rule reasons", () => {
     expect(ruleReasonLine({ ...tir, source: FlagRuleSource.Team, team }, BAND_FACTS.timeInRangePercent)).toBe(
       "TIR 43.6% (14 days). Rule: below 50%"
     );
-    expect(ruleReasonLine(tir, BAND_FACTS.timeInRangePercent)).toBe("TIR 43.6% (14 days). Your rule: below 50%");
-    expect(ruleReasonLine(makeRuleReason(), FLAG_FACTS[0])).toBe("Below 70 6.5% (14 days). Your rule: above 4%");
-    expect(ruleReasonLine(makeRuleReason({ source: FlagRuleSource.Team, team }), undefined)).toBe(
-      "Time below consensus range 6.5% (14 days). Rule: above 4%"
+    expect(ruleReasonLine(makeRuleReason(), FLAG_FACTS[0])).toBe(
+      "Below 70 6.5% (14 days). Your rule: above 4%"
     );
   });
 
@@ -172,12 +205,41 @@ describe("short rule reasons", () => {
   it("names a glucose edge in the viewer's unit to one place, and a glucose figure in it", () => {
     glucoseUnits.current = "mmol";
 
-    expect(ruleReasonShort(makeRuleReason({ value: 6.2 }), FLAG_FACTS[0])).toBe("Below 3.9 6.2% (14 days)");
-    expect(ruleReasonShort(makeRuleReason({ field: "timeAbove", value: 30 }), BAND_FACTS.timeAbove)).toBe(
-      "Above 10.0 30% (14 days)"
+    expect(
+      ruleReasonShort(
+        makeRuleReason({
+          field: "timeVeryHigh",
+          value: 30,
+          band: { fromMgdl: 250 },
+        }),
+        BAND_FACTS.timeVeryHigh
+      )
+    ).toBe("Above 13.9 30% (14 days)");
+    expect(
+      ruleReasonShort(
+        makeRuleReason({
+          field: "timeVeryLow",
+          value: 1,
+          band: { toMgdl: 54 },
+        }),
+        BAND_FACTS.timeVeryLow
+      )
+    ).toBe("Below 3.0 1% (14 days)");
+    expect(ruleReasonShort(meanReason, FLAG_FACTS[2])).toBe(
+      "Mean glucose 10 mmol/L (14 days)"
     );
-    expect(ruleReasonShort(makeRuleReason({ field: "timeVeryLow", value: 1 }), BAND_FACTS.timeVeryLow)).toBe(
-      "Below 3.0 1% (14 days)"
+    expect(
+      ruleReasonShort(
+        makeRuleReason({
+          field: "timeVeryLow",
+          value: 1,
+          band: { toMgdl: 54 },
+        }),
+        BAND_FACTS.timeVeryLow
+      )
+    ).toBe("Below 3.0 1% (14 days)");
+    expect(ruleReasonShort(meanReason, FLAG_FACTS[2])).toBe(
+      "Mean glucose 10 mmol/L (14 days)"
     );
     expect(ruleReasonShort(meanReason, FLAG_FACTS[2])).toBe("Mean glucose 10 mmol/L (14 days)");
   });
@@ -188,10 +250,22 @@ describe("short rule reasons", () => {
     expect(factShortLabel(fact, "Time near range")).toBe("Time near range");
   });
 
-  it("names a consensus range with one edge missing as the own range", () => {
-    expect(factShortLabel({ band: { kind: FlagFactBandKind.InRange, fromMgdl: 70 } }, "Time in range")).toBe(
-      "In own range"
-    );
+  it("names a consensus band with no fixed edge by its band, since the edges follow each person's target group", () => {
+    const named = (kind: FlagFactBandKind) =>
+      factShortLabel({ range: "consensus", band: { kind } }, "label");
+
+    expect(named(FlagFactBandKind.InRange)).toBe("TIR");
+    expect(named(FlagFactBandKind.Below)).toBe("Below range");
+    expect(named(FlagFactBandKind.Above)).toBe("Above range");
+  });
+
+  it("names an own range band as the own range", () => {
+    const named = (kind: FlagFactBandKind) =>
+      factShortLabel({ range: "own", band: { kind } }, "label");
+
+    expect(named(FlagFactBandKind.InRange)).toBe("In own range");
+    expect(named(FlagFactBandKind.Below)).toBe("Below own range");
+    expect(named(FlagFactBandKind.Above)).toBe("Above own range");
   });
 });
 
@@ -204,7 +278,9 @@ describe("rule chips", () => {
         "Time in consensus range"
       )
     ).toBe("TIR < 50% · 14 days");
-    expect(ruleChipText(makeRule(), FLAG_FACTS[0], "Time below consensus range")).toBe("Below 70 > 4% · 14 days");
+    expect(
+      ruleChipText(makeRule(), FLAG_FACTS[0], "Time below consensus range")
+    ).toBe("Below range > 4% · 14 days");
   });
 
   it("states a live rule with no period", () => {

@@ -33,7 +33,7 @@ async function lineRightEdge(props: Parameters<typeof render<typeof DayGlucosePr
 describe("DayGlucoseProfile", () => {
 	it("scales readings across the day it is given", async () => {
 		const { right, plotWidth } = await lineRightEdge({
-			props: { entries: readings, day: longDay },
+			props: { entries: readings, day: longDay, date: "Tuesday, Jun 10" },
 		});
 
 		expect(right).toBeCloseTo(plotWidth * (2 / 25), 0);
@@ -47,6 +47,7 @@ describe("DayGlucoseProfile", () => {
 					{ mills: localMidnight, mgdl: 120 },
 					{ mills: localMidnight + 2 * hour, mgdl: 140 },
 				],
+				date: "Tuesday, Jun 10",
 			},
 		});
 
@@ -54,7 +55,7 @@ describe("DayGlucoseProfile", () => {
 	});
 
 	it("says there is no data when there are no readings", async () => {
-		render(DayGlucoseProfile, { props: { entries: [], day: longDay } });
+		render(DayGlucoseProfile, { props: { entries: [], day: longDay, date: "Tuesday, Jun 10" } });
 
 		await expect.element(page.getByText("No data")).toBeVisible();
 	});
@@ -62,11 +63,22 @@ describe("DayGlucoseProfile", () => {
 	it("calls onclick when the day is clicked", async () => {
 		let clicks = 0;
 		render(DayGlucoseProfile, {
-			props: { entries: readings, day: longDay, onclick: () => clicks++ },
+			props: { entries: readings, day: longDay, date: "Tuesday, Jun 10", onclick: () => clicks++ },
 		});
 
 		await page.getByRole("button").click();
 
 		expect(clicks).toBe(1);
+	});
+});
+
+describe("DayGlucoseProfile summary", () => {
+	it("names what the trace opens, and counts its readings", async () => {
+		const { container } = render(DayGlucoseProfile, { props: { entries: readings, day: longDay, date: "Tuesday, Jun 10" } });
+
+		await expect.poll(() => container.querySelectorAll("[data-testid='chart-summary']").length).toBe(2);
+		const texts = [...container.querySelectorAll("[data-testid='chart-summary']")].map((el) => el.textContent);
+		expect(texts).toContain("Open the report for Tuesday, Jun 10.");
+		expect(texts).toContain("Glucose trace of 2 readings.");
 	});
 });

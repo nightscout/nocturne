@@ -449,7 +449,9 @@ internal sealed class TandemRedate(
     /// <summary>
     /// The pump snapshots of the daily statuses: by legacy id, then by the id without the pump, else
     /// every snapshot stored without an id at the time the zone alone gives the status. A sync that
-    /// stored statuses without ids stored one such row per run, so a status can match thousands.
+    /// stored statuses without ids stored one such row per run, so a status can match thousands. The
+    /// last two are the bare-key pump's alone: a status with no id without the pump belongs to a pump
+    /// that never wrote either.
     /// </summary>
     private async Task<TablePlan> PlanPumpSnapshotsAsync(
         IReadOnlyList<TandemDailyStatus> statuses, PlanContext context, CancellationToken ct)
@@ -462,8 +464,8 @@ internal sealed class TandemRedate(
 
         var mapped = statuses.Select(daily => (Daily: daily, Snapshot: new PumpSnapshot
         {
-            LegacyId = daily.Status.Id is { } id && !keyed.Contains(id) && keyed.Contains(daily.IdWithoutPump)
-                ? daily.IdWithoutPump
+            LegacyId = daily.Status.Id is { } id && !keyed.Contains(id) && daily.IdWithoutPump is { } bare && keyed.Contains(bare)
+                ? bare
                 : daily.Status.Id,
             Timestamp = daily.Status.Mills.ToUtcDateTime(),
             UtcOffset = daily.Status.UtcOffset,
@@ -478,6 +480,9 @@ internal sealed class TandemRedate(
         var matchedUnkeyed = new HashSet<string>();
         foreach (var (daily, snapshot) in mapped)
         {
+            if (daily.IdWithoutPump is null)
+                continue;
+
             for (var skip = 0; ; skip += StoredRedate.LookupChunk)
             {
                 var page = (await pumpSnapshots.GetAsync(

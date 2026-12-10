@@ -348,6 +348,9 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
                 uiSettings
                     .Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
                     .ThrowsAsync(new InvalidOperationException(BoomMessage));
+                uiSettings
+                    .Setup(s => s.GetSectionAsync<object>(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                    .ThrowsAsync(new InvalidOperationException(BoomMessage));
                 services.AddSingleton(uiSettings.Object);
 
                 var deduplication = new Mock<IDeduplicationAdmin>();

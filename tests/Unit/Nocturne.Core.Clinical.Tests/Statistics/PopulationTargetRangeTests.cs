@@ -33,8 +33,20 @@ public class PopulationTargetRangeTests
     private ExtendedGlucoseAnalytics Analyze(DiabetesPopulation population) =>
         _sut.AnalyzeGlucoseDataExtended(HalfAbovePregnancyRange(), [], [], windowDays: 1, startDate: null, endDate: null, population);
 
+    [Fact]
+    public void AnalyzeGlucoseData_JudgesTimeInRangeByThePopulationItIsGiven()
+    {
+        var pregnancy = _sut.AnalyzeGlucoseData(
+            HalfAbovePregnancyRange(), [], [], windowDays: 1, DiabetesPopulation.PregnancyType1);
+        var general = _sut.AnalyzeGlucoseData(
+            HalfAbovePregnancyRange(), [], [], windowDays: 1, TargetGroups.Default);
+
+        pregnancy.TimeInRange.Percentages.Target.Should().BeApproximately(50, 0.5);
+        pregnancy.TimeInRange.Thresholds!.TargetTop.Should().Be(140);
+        general.TimeInRange.Percentages.Target.Should().BeApproximately(100, 0.5);
+    }
+
     [Theory]
-    [InlineData(DiabetesPopulation.Pregnancy)]
     [InlineData(DiabetesPopulation.PregnancyType1)]
     public void AnalyzeGlucoseDataExtended_Pregnancy_GradesTimeInRangeMeasuredOverThePregnancyRange(
         DiabetesPopulation population)
@@ -50,7 +62,6 @@ public class PopulationTargetRangeTests
     }
 
     [Theory]
-    [InlineData(DiabetesPopulation.Pregnancy)]
     [InlineData(DiabetesPopulation.PregnancyType1)]
     public void AnalyzeGlucoseDataExtended_Pregnancy_GradesTimeAboveRangeMeasuredOverThePregnancyRange(
         DiabetesPopulation population)
@@ -60,6 +71,20 @@ public class PopulationTargetRangeTests
         assessment.TARAssessment.CurrentValue.Should().BeApproximately(50, 0.5);
         assessment.TARAssessment.Status.Should().Be(TargetStatus.NotMet,
             "50% above range misses the pregnancy ceiling of 25%");
+    }
+
+    [Fact]
+    public void AnalyzeGlucoseDataExtended_GestationalPregnancy_MeasuresTheRangeButSetsNoPercentageGoal()
+    {
+        var analysis = Analyze(DiabetesPopulation.Pregnancy);
+        var assessment = analysis.ClinicalAssessment;
+
+        assessment.TIRAssessment.Status.Should().Be(TargetStatus.NotAssessed);
+        assessment.TIRAssessment.TargetValue.Should().BeNull();
+        assessment.TARAssessment.Status.Should().Be(TargetStatus.NotAssessed);
+        assessment.TARAssessment.TargetValue.Should().BeNull();
+        analysis.TimeInRange.Percentages.Target.Should().BeApproximately(50, 0.5,
+            "the 63-140 edges are still measured, only the goal is not set");
     }
 
     /// <summary>
@@ -106,7 +131,7 @@ public class PopulationTargetRangeTests
         var served = analysis.TimeInRange.Thresholds;
 
         served.Should().NotBeNull();
-        served!.TargetBottom.Should().Be(low);
+        served.TargetBottom.Should().Be(low);
         served.Low.Should().Be(low);
         served.TargetTop.Should().Be(high);
         served.High.Should().Be(high);
@@ -141,7 +166,7 @@ public class PopulationTargetRangeTests
             .Thresholds;
 
         served.Should().NotBeNull();
-        served!.TargetBottom.Should().Be(low);
+        served.TargetBottom.Should().Be(low);
         served.TargetTop.Should().Be(high);
     }
 }
