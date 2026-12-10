@@ -21,7 +21,7 @@ const note = (
   id: string,
   urgency: NotificationUrgency | undefined,
   createdAt: string
-): InAppNotificationDto => ({ id, urgency, createdAt });
+): InAppNotificationDto => ({ id, urgency, createdAt, shownInBell: true });
 
 const ids = (list: InAppNotificationDto[]) => list.map((n) => n.id);
 
