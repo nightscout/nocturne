@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models.Configuration;
@@ -21,6 +22,7 @@ public class MyFitnessPalMatchingSettings
     public const int MaxCarbTolerancePercent = 100;
 
     /// <summary>Time window (in minutes) within which a MyFitnessPal entry can match an existing treatment.</summary>
+    [Range(MinMatchTimeWindowMinutes, MaxMatchTimeWindowMinutes)]
     [JsonPropertyName("matchTimeWindowMinutes")]
     public int MatchTimeWindowMinutes { get; set; } = 30;
 
