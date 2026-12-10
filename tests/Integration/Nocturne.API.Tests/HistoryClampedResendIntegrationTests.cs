@@ -492,9 +492,26 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         [.. JsonNode.Parse(answer)!.AsArray().Select(t => (string?)t!["_id"])];
 
     [Fact]
-    public async Task A_bolus_resent_under_the_id_of_a_temp_basal_stored_before_the_window_writes_nothing()
+    public Task A_bolus_resent_under_the_id_of_a_temp_basal_stored_before_the_window_writes_nothing() =>
+        BolusResentUnderTheIdOfATempBasalWritesNothingAsync(ThreeDaysAgo());
+
+    [Fact]
+    public Task A_resent_bolus_echoing_a_time_that_spells_a_hidden_amount_leaks_nothing() =>
+        BolusResentUnderTheIdOfATempBasalWritesNothingAsync(AtSecondsAndMillis(ThreeDaysAgo(), 12, 375));
+
+    [Fact]
+    public void A_hidden_amount_in_any_field_of_an_answer_is_a_leak()
     {
-        var at = ThreeDaysAgo();
+        var broadcasts = new BroadcastLog();
+        var leak = () => NeitherHolds("""[{"insulin":1,"rate":2.375}]""", broadcasts, "2.375");
+        leak.Should().Throw<Exception>();
+        var bareLeak = () => NeitherHolds("""[{"notes":"2.375"}]""", broadcasts, "2.375");
+        bareLeak.Should().Throw<Exception>();
+        NeitherHolds("""[{"created_at":"2026-12-10T01:02:12.375Z","srvCreated":1760112375}]""", broadcasts, "2.375");
+    }
+
+    private async Task BolusResentUnderTheIdOfATempBasalWritesNothingAsync(DateTime at)
+    {
         var id = NewLegacyId();
         await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
         {
@@ -542,17 +559,29 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
             ("group", group), ("carbs", carbs), ("at", at));
 
     /// <summary>
-    /// Asserts that none of <paramref name="hidden"/>, values only rows the clamp hides hold, is in the answer or
-    /// a broadcast. Amounts are chosen so their text cannot occur in a time or an id.
+    /// Asserts that none of <paramref name="hidden"/>, values only rows the clamp hides hold, is a field value of
+    /// the answer or of a broadcast. An amount is compared as a whole value, so a time or an id whose text
+    /// contains its digits is not a leak; a key is also found inside a longer text.
     /// </summary>
     private static void NeitherHolds(string answer, BroadcastLog broadcasts, params string[] hidden)
     {
         foreach (var value in hidden)
         {
-            answer.Should().NotContain(value, "it is a hidden row's stored value");
-            broadcasts.Sent.Should().NotContain(s => s.Contains(value), "it is a hidden row's stored value");
+            var isAmount = double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+            bool Holds(string body) => FieldValues(JsonNode.Parse(body))
+                .Any(field => field == value || (!isAmount && field.Contains(value)));
+            Holds(answer).Should().BeFalse("it is a hidden row's stored value, and the answer is {0}", answer);
+            broadcasts.Sent.Where(Holds).Should().BeEmpty("it is a hidden row's stored value");
         }
     }
+
+    private static IEnumerable<string> FieldValues(JsonNode? node) => node switch
+    {
+        JsonObject o => o.SelectMany(p => FieldValues(p.Value)),
+        JsonArray a => a.SelectMany(FieldValues),
+        JsonValue v => [v.TryGetValue<string>(out var text) ? text : v.ToJsonString()],
+        _ => [],
+    };
 
     private const string AnnouncedType = "\"Type\":";
 
@@ -704,6 +733,9 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         var now = DateTime.UtcNow.AddDays(-3);
         return new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
     }
+
+    private static DateTime AtSecondsAndMillis(DateTime at, int seconds, int milliseconds) =>
+        new(at.Year, at.Month, at.Day, at.Hour, at.Minute, seconds, milliseconds, DateTimeKind.Utc);
 
     private static string Iso(DateTime at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
 
