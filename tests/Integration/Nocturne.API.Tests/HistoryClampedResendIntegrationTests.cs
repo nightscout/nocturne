@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -365,7 +366,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
         (await ColumnAsync<Guid>(LiveCarbs, carbsKey)).Should().BeEmpty();
         (await ColumnAsync<Guid>(LiveCarbs, bolusKey)).Should().BeEmpty();
-        NeitherHolds(answer, broadcasts, carbsKey, "63.17");
+        NeitherHolds(answer, broadcasts, Key(carbsKey), Amount("63.17"));
     }
 
     [Fact]
@@ -396,7 +397,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
         var answer = await PostAsync(clamped, "/api/v1/treatments", new[] { MealBolus(bolusKey, at, carbs: 30) });
 
-        NeitherHolds(answer, broadcasts, "67.25");
+        NeitherHolds(answer, broadcasts, Amount("67.25"));
         (await ColumnAsync<double>(LiveGroupCarbs, group)).Should().Equal([30.0], "the meal's carbs are counted once");
         (await ColumnAsync<Guid>(LiveCarbs, bolusKey)).Should().ContainSingle("unkeyed carbs take the meal's key, as an unclamped re-send gives them");
     }
@@ -429,7 +430,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
             new { _id = id, eventType = "Correction Bolus", insulin = 2.0, created_at = Iso(at), enteredBy = "loop" },
         });
 
-        NeitherHolds(answer, broadcasts, copy.ToString(), "61.5");
+        NeitherHolds(answer, broadcasts, Key(copy.ToString()), Amount("61.5"));
         (await ColumnAsync<Guid>(LiveCarbs, id)).Should().BeEmpty();
         (await ColumnAsync<Guid>("SELECT id FROM carb_intakes WHERE id = @key AND deleted_at IS NULL", copy))
             .Should().BeEmpty("a person's re-send drops every copy of what it no longer writes");
@@ -454,7 +455,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         });
 
         (await ColumnAsync<Guid>(LiveSpans, id)).Should().BeEmpty();
-        NeitherHolds(answer, broadcasts, "151.5", "113.5");
+        NeitherHolds(answer, broadcasts, Amount("151.5"), Amount("113.5"));
     }
 
     [Fact]
@@ -500,14 +501,25 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         BolusResentUnderTheIdOfATempBasalWritesNothingAsync(AtSecondsAndMillis(ThreeDaysAgo(), 12, 375));
 
     [Fact]
-    public void A_hidden_amount_in_any_field_of_an_answer_is_a_leak()
+    public void A_hidden_value_anywhere_in_an_answer_is_a_leak()
     {
         var broadcasts = new BroadcastLog();
-        var leak = () => NeitherHolds("""[{"insulin":1,"rate":2.375}]""", broadcasts, "2.375");
-        leak.Should().Throw<Exception>();
-        var bareLeak = () => NeitherHolds("""[{"notes":"2.375"}]""", broadcasts, "2.375");
-        bareLeak.Should().Throw<Exception>();
-        NeitherHolds("""[{"created_at":"2026-12-10T01:02:12.375Z","srvCreated":1760112375}]""", broadcasts, "2.375");
+        foreach (var leak in new[]
+                 {
+                     """[{"insulin":1,"rate":2.375}]""",
+                     """[{"notes":"2.375"}]""",
+                     """[{"notes":"Temp basal 2.375 U/h"}]""",
+                     """[{"profileJson":"{\"v\":2.375}"}]""",
+                     """[{"rate":2.3750}]""",
+                 })
+        {
+            var check = () => NeitherHolds(leak, broadcasts, Amount("2.375"));
+            check.Should().Throw<Xunit.Sdk.XunitException>(leak);
+        }
+
+        var key = () => NeitherHolds("""[{"notes":"copy of 0a1b2c3d"}]""", broadcasts, Key("0a1b2c3d"));
+        key.Should().Throw<Xunit.Sdk.XunitException>();
+        NeitherHolds("""[{"created_at":"2026-12-10T01:02:12.375Z","srvCreated":1760112375,"rate":12.375}]""", broadcasts, Amount("2.375"));
     }
 
     private async Task BolusResentUnderTheIdOfATempBasalWritesNothingAsync(DateTime at)
@@ -529,7 +541,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
             .Should().BeEmpty("an unclamped writer's re-send writes no bolus beside the temp basal");
         (await ColumnAsync<Guid>("SELECT id FROM temp_basals WHERE legacy_id = @key AND deleted_at IS NULL", id))
             .Should().ContainSingle();
-        NeitherHolds(answer, broadcasts, "2.375");
+        NeitherHolds(answer, broadcasts, Amount("2.375"));
     }
 
     private static object MealBolus(string id, DateTime at, double carbs) => new
@@ -559,29 +571,28 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
             ("group", group), ("carbs", carbs), ("at", at));
 
     /// <summary>
-    /// Asserts that none of <paramref name="hidden"/>, values only rows the clamp hides hold, is a field value of
-    /// the answer or of a broadcast. An amount is compared as a whole value, so a time or an id whose text
-    /// contains its digits is not a leak; a key is also found inside a longer text.
+    /// Asserts that none of <paramref name="hidden"/>, values only rows the clamp hides hold, is in the answer or
+    /// a broadcast, as raw text, so a value inside a string field or an encoded document still counts.
     /// </summary>
-    private static void NeitherHolds(string answer, BroadcastLog broadcasts, params string[] hidden)
+    private static void NeitherHolds(string answer, BroadcastLog broadcasts, params Hidden[] hidden)
     {
         foreach (var value in hidden)
         {
-            var isAmount = double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
-            bool Holds(string body) => FieldValues(JsonNode.Parse(body))
-                .Any(field => field == value || (!isAmount && field.Contains(value)));
-            Holds(answer).Should().BeFalse("it is a hidden row's stored value, and the answer is {0}", answer);
-            broadcasts.Sent.Where(Holds).Should().BeEmpty("it is a hidden row's stored value");
+            value.Pattern.IsMatch(answer).Should().BeFalse("{0} is a hidden row's stored value, and the answer is {1}", value.Text, answer);
+            broadcasts.Sent.Where(body => value.Pattern.IsMatch(body)).Should().BeEmpty("{0} is a hidden row's stored value", value.Text);
         }
     }
 
-    private static IEnumerable<string> FieldValues(JsonNode? node) => node switch
-    {
-        JsonObject o => o.SelectMany(p => FieldValues(p.Value)),
-        JsonArray a => a.SelectMany(FieldValues),
-        JsonValue v => [v.TryGetValue<string>(out var text) ? text : v.ToJsonString()],
-        _ => [],
-    };
+    private sealed record Hidden(string Text, Regex Pattern);
+
+    /// <summary>
+    /// An amount not bounded by other digits: a time's milliseconds always follow a seconds digit, and
+    /// times and ids hold no other dot, so neither can spell it.
+    /// </summary>
+    private static Hidden Amount(string value) =>
+        new(value, new Regex($@"(?<![0-9.]){Regex.Escape(value)}0*(?![0-9])", RegexOptions.CultureInvariant));
+
+    private static Hidden Key(string value) => new(value, new Regex(Regex.Escape(value), RegexOptions.CultureInvariant));
 
     private const string AnnouncedType = "\"Type\":";
 
