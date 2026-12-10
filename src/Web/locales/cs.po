@@ -59640,7 +59640,9 @@ msgstr ""
 msgid "Tell me about a possible match"
 msgstr ""
 
+#. 0: min; 1: max
 #. 0: minMinutes; 1: maxMinutes
+#: src/lib/components/alerts/ruleIssueText.svelte.ts
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Enter a whole number from {0} to {1}."
 msgstr ""
@@ -59672,4 +59674,40 @@ msgstr ""
 
 #: src/lib/components/settings/DataMaintenanceCard.svelte
 msgid "Deduplication is not available. It reads all of your history, and this access is limited to the last 24 hours."
+msgstr ""
+
+#: src/lib/components/alerts/lastLowCover.svelte.ts
+msgid "This is the only rule that alerts for low glucose. No alert for low glucose will remain."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "This rule is from before the alerts redesign, and Nocturne converted it. Nocturne could not carry over its confirmation readings and hysteresis, so it alerts on the first reading that meets its condition. Check its conditions and save it."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "This rule is from before the alerts redesign, and Nocturne converted it. Its glucose threshold is missing, is not a number, or is below 40 mg/dL. The value is possibly in mmol/L. Nocturne could not carry over its confirmation readings and hysteresis either. Check its threshold and save it."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "Nocturne does not know the condition type of this rule, so the rule does not run. Edit its conditions and save it."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "An update rounded the site age or sensor age of this rule to a whole minute. Check the age and save the rule."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "Nocturne does not know the severity of this rule, so the rule shows it as critical. Check its severity and save it."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "This rule was changed by an update. Check it and save it."
+msgstr ""
+
+#: src/lib/components/alerts/ruleIssueText.svelte.ts
+msgid "Enter a whole number of minutes."
+msgstr ""
+
+#: src/lib/components/alerts/ruleIssueText.svelte.ts
+msgid "The Device channel has no device kind selected. Choose a kind or remove the channel."
 msgstr ""
