@@ -60,13 +60,17 @@ describe("markerHover with no reading near the marker", () => {
     expect(c.tooltip.show).toHaveBeenCalledWith(e, markerHoverPoint(time));
   });
 
-  it("takes over where the host has no view of readings", () => {
+  it("leaves the host's tooltip alone where the host has no view of readings", () => {
     const c = chart();
-    const e = pointerEvent();
+    const enter = pointerEvent();
+    const move = pointerEvent();
+    const hover = markerHover(c, {} as Pick<GlucoseChartContext, "view">, time);
 
-    markerHover(c, {} as Pick<GlucoseChartContext, "view">, time).onpointerenter(e);
+    hover.onpointerenter(enter);
+    hover.onpointermove(move);
 
-    expect(c.tooltip.show).toHaveBeenCalled();
+    expect(c.tooltip.show).not.toHaveBeenCalled();
+    expect(move.stopPropagation).not.toHaveBeenCalled();
   });
 });
 

@@ -13,23 +13,23 @@ export function hasReading(point: GlucosePoint | null | undefined): point is Glu
 
 /**
  * Handlers that open the chart's tooltip for a marker's time where no reading in the plot's hover
- * data is within the proximity window of it. Where one is, the handlers do nothing, so the plot's
- * own search shows that reading with the marker's row. `pointermove` stops here when they take
- * over, so the plot's search does not replace the tooltip.
+ * data is within the proximity window of it. Where one is, or the host has no view of readings,
+ * the handlers do nothing, so the host's own search keeps the tooltip. `pointermove` stops here
+ * when they take over, so the plot's search does not replace the tooltip.
  */
 export function markerHover(
   chart: { tooltip: { show: (e: PointerEvent, data: GlucosePoint) => void } },
   ctx: Pick<GlucoseChartContext, "view">,
   time: Date
 ) {
-  const readingNear = () => ctx.view?.finders.findNearbyGlucose(time) != null;
+  const takesOver = () => ctx.view != null && ctx.view.finders.findNearbyGlucose(time) == null;
   const show = (e: PointerEvent) => chart.tooltip.show(e, markerHoverPoint(time));
   return {
     onpointerenter: (e: PointerEvent) => {
-      if (!readingNear()) show(e);
+      if (takesOver()) show(e);
     },
     onpointermove: (e: PointerEvent) => {
-      if (readingNear()) return;
+      if (!takesOver()) return;
       e.stopPropagation();
       show(e);
     },
