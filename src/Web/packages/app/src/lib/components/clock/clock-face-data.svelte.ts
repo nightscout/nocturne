@@ -140,14 +140,40 @@ export function dataShapeOf(config: ClockFaceConfig): ClockFaceConfig {
   };
 }
 
-/** Only what decides the chart window a layout draws, as {@link dataShapeOf} is for its values. */
+/**
+ * The chart flags the server's chart read branches on; the drawing settings and
+ * layout flags are not among them.
+ */
+const CHART_READ_FLAGS = [
+  "showBolus",
+  "showCarbs",
+  "showIob",
+  "showCob",
+  "showBasal",
+  "showDeviceEvents",
+  "showTrackers",
+  "showPredictions",
+] as const;
+
+/**
+ * Only what decides the chart read a layout makes, as {@link dataShapeOf} is for
+ * its values.
+ */
 export function chartShapeOf(config: ClockFaceConfig): ClockFaceConfig {
   return {
     rows: [
       {
         elements: elementsOf(config)
           .filter((e) => e.type === "chart")
-          .map((e) => ({ type: e.type, hours: e.hours ?? undefined, chartConfig: e.chartConfig })),
+          .map((e) => ({
+            type: e.type,
+            hours: e.hours ?? undefined,
+            chartConfig: Object.fromEntries(
+              CHART_READ_FLAGS.filter(
+                (flag) => e.chartConfig?.[flag] !== undefined
+              ).map((flag) => [flag, e.chartConfig?.[flag]])
+            ),
+          })),
       },
     ],
   };

@@ -233,6 +233,17 @@ public class ClockFaceConfigTests
     }
 
     [Fact]
+    public void The_first_chart_setting_outside_the_offered_values_is_the_one_named()
+    {
+        ChartFace(new ClockChartConfig { PredictionMinutes = 45, PredictionDisplayMode = "x", LineColorMode = "x", LineColor = "x" })
+            .Validate().Should().StartWith("predictionMinutes");
+        ChartFace(new ClockChartConfig { PredictionDisplayMode = "x", LineColorMode = "x", LineColor = "x" })
+            .Validate().Should().StartWith("predictionDisplayMode");
+        ChartFace(new ClockChartConfig { LineColorMode = "x", LineColor = "x" })
+            .Validate().Should().StartWith("lineColorMode");
+    }
+
+    [Fact]
     public void A_refused_prediction_range_names_the_offered_minutes()
     {
         ChartFace(new ClockChartConfig { PredictionMinutes = 45 }).Validate()

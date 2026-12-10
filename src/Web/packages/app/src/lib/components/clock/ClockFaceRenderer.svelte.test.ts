@@ -228,11 +228,28 @@ describe("ClockFaceRenderer", () => {
   });
 
   it.each([
-    ["a chart", { type: "chart", hours: 3, width: 400, height: 200 }],
-    ["a background chart", { type: "chart", hours: 3, chartConfig: { asBackground: true } }],
-  ] as const)("draws %s's glucose line in the viewer's line colour mode", async (_, element) => {
-    chartLineColorMode.current = "threshold";
-    try {
+    [
+      "a chart",
+      {
+        type: "chart",
+        hours: 3,
+        width: 400,
+        height: 200,
+        chartConfig: { lineColorMode: "threshold" },
+      },
+    ],
+    [
+      "a background chart",
+      {
+        type: "chart",
+        hours: 3,
+        chartConfig: { asBackground: true, lineColorMode: "threshold" },
+      },
+    ],
+  ] as const)(
+    "draws %s's glucose line in the face's line colour mode",
+    async (_, element) => {
+      chartLineColorMode.current = "continuous";
       const { container } = render(Harness, {
         config: { rows: [{ elements: [element, { type: "sg", size: 40 }] }] },
         glucose: reading,
@@ -241,15 +258,13 @@ describe("ClockFaceRenderer", () => {
       });
 
       await vi.waitFor(() => {
-        const stopColors = [...container.querySelectorAll("linearGradient stop")].map(
-          (stop) => stop.getAttribute("stop-color")
-        );
+        const stopColors = [
+          ...container.querySelectorAll("linearGradient stop"),
+        ].map((stop) => stop.getAttribute("stop-color"));
         expect(stopColors).toContain("var(--glucose-in-range)");
       });
-    } finally {
-      chartLineColorMode.current = "continuous";
     }
-  });
+  );
 
   it("paints a muted element in the theme's muted foreground", () => {
     const muted: ClockFaceConfig = {

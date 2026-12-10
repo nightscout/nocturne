@@ -347,13 +347,18 @@ public class ClockChartConfig
     /// value can fail.
     /// </summary>
     public string? Validate() =>
-        ClockElement.OfferedPredictionMinutes.Contains(PredictionMinutes)
-            ? UserDisplayPreferences.Check("predictionDisplayMode", PredictionDisplayMode ?? "null", UserDisplayPreferences.AllowedPredictionModes)
-                ?? UserDisplayPreferences.Check("lineColorMode", LineColorMode ?? "null", UserDisplayPreferences.AllowedColorModes)
-                ?? (LineColor is not null && YearOverviewColorPreferences.IsHexColor(LineColor)
-                    ? null
-                    : "lineColor: must be a hex color such as #22c55e")
-            : $"predictionMinutes: must be one of {string.Join(", ", ClockElement.OfferedPredictionMinutes)}";
+        (ClockElement.OfferedPredictionMinutes.Contains(PredictionMinutes)
+            ? null
+            : $"predictionMinutes: must be one of {string.Join(", ", ClockElement.OfferedPredictionMinutes)}")
+        ?? (PredictionDisplayMode is null
+            ? "predictionDisplayMode: must not be null"
+            : UserDisplayPreferences.Check("predictionDisplayMode", PredictionDisplayMode, UserDisplayPreferences.AllowedPredictionModes))
+        ?? (LineColorMode is null
+            ? "lineColorMode: must not be null"
+            : UserDisplayPreferences.Check("lineColorMode", LineColorMode, UserDisplayPreferences.AllowedColorModes))
+        ?? (LineColor is not null && YearOverviewColorPreferences.IsHexColor(LineColor)
+            ? null
+            : "lineColor: must be a hex color such as #22c55e");
 }
 
 /// <summary>
