@@ -98,6 +98,10 @@
       new Date(granularSyncFrom).getTime() >= new Date(granularSyncTo).getTime()
   );
   const rangeInvalid = $derived(rangeMissing || rangeBackwards);
+  const rangeBlocks = $derived(
+    rangeInvalid &&
+      selectedConnectorCapabilities?.supportsHistoricalSync !== false
+  );
   const syncBlocked = $derived(manualSyncRunning || syncing);
 
   const selectedRange = () => ({
@@ -414,19 +418,16 @@
                   />
                 </div>
               </div>
-              {#if rangeMissing}
+              {#if rangeInvalid}
                 <p
                   id="granular-sync-range-error"
                   class="text-xs text-destructive"
                 >
-                  Enter a start date and an end date.
-                </p>
-              {:else if rangeBackwards}
-                <p
-                  id="granular-sync-range-error"
-                  class="text-xs text-destructive"
-                >
-                  The start date must be before the end date.
+                  {#if rangeMissing}
+                    Enter a start date and an end date.
+                  {:else}
+                    The start date must be before the end date.
+                  {/if}
                 </p>
               {/if}
             {/if}
@@ -436,8 +437,8 @@
               variant="outline"
               class="w-full"
               onclick={syncRange}
-              disabled={syncBlocked || rangeInvalid}
-              aria-describedby={rangeInvalid
+              disabled={syncBlocked || rangeBlocks}
+              aria-describedby={rangeBlocks
                 ? "granular-sync-range-error"
                 : undefined}
             >

@@ -28,6 +28,7 @@ beforeAll(() => {
     "a/four.js",
     "a/five.md",
     "a/deep/six.ts",
+    "a/deep/generated/hidden.ts",
     "a/node_modules/skipped.ts",
     "a/.svelte-kit/skipped.ts",
     "a/generated/kept.ts",
@@ -49,6 +50,7 @@ describe("sourceFiles", () => {
       rel(sourceFiles(join(root, "a"), { extensions: [".svelte"] }))
     ).toEqual(["a/two.svelte"]);
     expect(rel(sourceFiles(join(root, "a"), { extensions: [".ts"] }))).toEqual([
+      "a/deep/generated/hidden.ts",
       "a/deep/six.ts",
       "a/dist/extra.ts",
       "a/generated/kept.ts",

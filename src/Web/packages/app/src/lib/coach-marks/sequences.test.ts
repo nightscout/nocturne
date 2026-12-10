@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { sourceFiles } from "../test-utils/source-files";
@@ -56,7 +56,7 @@ function scanApp(): Attachment[] {
     extensions: [".svelte", ".ts"],
     skip: ["generated"],
   })
-    .filter((path) => !/\.test\./.test(path))
+    .filter((path) => !/\.test\./.test(basename(path)))
     .flatMap((path) =>
       findAttachments(readFileSync(path, "utf8"), relative(SRC, path))
     );

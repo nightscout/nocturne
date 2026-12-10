@@ -5,13 +5,13 @@ export interface SourceFileOptions {
   /** File name endings to return, such as `.svelte` or `.svelte.ts`. */
   extensions: readonly string[];
   /**
-   * Directory names to skip, wherever they sit, in addition to
-   * `DEFAULT_SKIPPED`.
+   * Directory names to skip, wherever they sit, in addition to `node_modules`
+   * and `.svelte-kit`.
    */
   skip?: readonly string[];
 }
 
-export const DEFAULT_SKIPPED = ["node_modules", ".svelte-kit"] as const;
+const DEFAULT_SKIPPED = ["node_modules", ".svelte-kit"] as const;
 
 export function sourceFiles(
   dir: string,
