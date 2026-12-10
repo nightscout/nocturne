@@ -152,6 +152,26 @@ describe("alert rule editor", () => {
       .toBeVisible();
   });
 
+  it("does not show one rule's error on another rule", async () => {
+    openRule(RULE_ID);
+
+    render(RuleEditorPage, {});
+
+    const fire = page.getByRole("button", { name: "Send a test alert" });
+    await expect.element(fire).toBeEnabled();
+    await fire.click();
+    await expect
+      .element(page.getByText("Failed to send a test alert. Try again."))
+      .toBeVisible();
+
+    openRule(OTHER_RULE_ID);
+
+    await expect.element(page.getByLabelText("Name")).toHaveValue("Other rule");
+    await expect
+      .element(page.getByText("Failed to send a test alert. Try again."))
+      .not.toBeInTheDocument();
+  });
+
   it("says that the test alert was sent", async () => {
     refusal.testSends = true;
     openRule(RULE_ID);

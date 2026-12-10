@@ -160,6 +160,7 @@
       savedEnabled = editor.isEnabled;
       seededId = ruleId;
       refusedInterval = null;
+      error = null;
     });
   });
 
