@@ -878,12 +878,7 @@ public partial class TenantOverviewService : ITenantOverviewService
 
         if (activeAlertCount > 0)
         {
-            var level = highestSeverity switch
-            {
-                AlertRuleSeverity.Critical => NotificationUrgency.Urgent,
-                AlertRuleSeverity.Warning => NotificationUrgency.Warn,
-                _ => NotificationUrgency.Info,
-            };
+            var level = (highestSeverity ?? AlertRuleSeverity.Info).ToUrgency();
             reasons.Add(new(TenantOverviewAttentionKind.ActiveAlert, level) { AlertNames = activeAlertNames });
         }
 

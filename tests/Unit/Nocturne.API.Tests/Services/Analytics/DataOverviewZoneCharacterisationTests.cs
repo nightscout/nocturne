@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Cache.Abstractions;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -204,6 +205,51 @@ public class DataOverviewZoneCharacterisationTests : IDisposable
         var percentages = _griInputs.Should().ContainSingle().Subject.Percentages;
         percentages.Target.Should().BeApproximately(50, 1e-9);
         percentages.High.Should().BeApproximately(50, 1e-9);
+    }
+
+    /// <summary>
+    /// The GRI is defined on the consensus edges, so a month of 150 mg/dL reads the same under a
+    /// target group whose range tops out at 140.
+    /// </summary>
+    [Fact]
+    public void BuildGriPeriod_ZonesStayOnTheConsensusEdgesWhateverTheTargetGroup()
+    {
+        var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        var readings = Enumerable.Range(0, 72).Select(i => (Timestamp: start.AddMinutes(i * 5), Mgdl: 150d)).ToList();
+        var patientRecords = new Mock<IPatientRecordRepository>();
+        patientRecords.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DiabetesPopulation.PregnancyType1);
+        var statistics = new Mock<IStatisticsService>();
+        statistics
+            .Setup(s => s.HourlyBandThresholds(It.IsAny<DiabetesPopulation>()))
+            .Returns(new GlycemicThresholds { TargetTop = 140, High = 140 });
+        statistics.WithRealTimeInRange();
+        var factory = new Mock<INocturneDbContextFactory>();
+        var service = new DataOverviewService(
+            factory.Object,
+            new TenantClockResolver(
+                _therapySettings.Object,
+                new CategoryReadContext(),
+                new ShareClockDouble(_therapySettings.Object),
+                NullLogger<TenantClockResolver>.Instance),
+            statistics.Object,
+            patientRecords.Object,
+            InsulinDeliveryReaders.OverFactory(factory.Object),
+            Mock.Of<ITenantCache>(),
+            TimeProvider.System, NullLogger<DataOverviewService>.Instance
+        );
+
+        service.BuildGriPeriod(
+            3, 2026, 72,
+            new Dictionary<int, List<(DateTime Timestamp, double Mgdl)>> { [3] = readings },
+            [], [], [], []
+        ).Should().NotBeNull();
+
+        statistics.Verify(
+            s => s.CalculateTimeInRange(
+                It.IsAny<IEnumerable<SensorGlucose>>(),
+                It.Is<GlycemicThresholds?>(t => t == null)),
+            Times.Once);
     }
 
     /// <summary>
