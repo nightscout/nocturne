@@ -8,7 +8,12 @@
 // server-side write here would show one tenant's alarm to whoever else was
 // mid-render.
 import { browser } from "$app/env";
-import { playAlarmSound, stopAlarmSound } from "#lib/audio/alarm-sounds.js";
+import {
+  playAlarmSound,
+  stopAlarmSound,
+  stopAlarmSoundUpTo,
+} from "#lib/audio/alarm-sounds.js";
+import { URGENCY_RANK } from "#lib/audio/alarm-urgency.js";
 import type { AlarmEvent } from "#lib/websocket/types.js";
 import { getEffectiveAlarm } from "#lib/api/generated/uiSettings.generated.remote.js";
 import {
@@ -89,11 +94,6 @@ async function readAlarm(
 export function urgencyOf(event: AlarmEvent): AlarmUrgency {
   return event.level === "urgent" ? AlarmUrgency.Urgent : AlarmUrgency.Warning;
 }
-
-const URGENCY_RANK: Record<AlarmUrgency, number> = {
-  [AlarmUrgency.Warning]: 0,
-  [AlarmUrgency.Urgent]: 1,
-};
 
 /**
  * A snooze holds alarms of its own urgency and lower; a louder one breaks
@@ -180,17 +180,20 @@ export async function trigger(event: AlarmEvent) {
     activeAlarm = carried;
     const profile = carried.profile;
     if (!profile) {
-      void playSound(FAILED_READ_SOUND_ID, { volume: FAILED_READ_VOLUME });
+      void playSound(FAILED_READ_SOUND_ID, {
+        urgency,
+        volume: FAILED_READ_VOLUME,
+      });
       return;
     }
-    playProfileSound(profile);
+    playProfileSound(profile, urgency);
     startFlashing(profile);
     return;
   }
 
   alarmsOff = answer.fire === false;
   if (alarmsOff) {
-    stopAlarmSound();
+    stopAlarmSoundUpTo(urgency);
     stopFlashing();
     activeAlarm = null;
     return;
@@ -202,13 +205,17 @@ export async function trigger(event: AlarmEvent) {
     emergencyContacts: answer.emergencyContacts ?? [],
     triggeredAt,
   };
-  if (answer.playSound !== false) playProfileSound(answer.profile);
-  else stopAlarmSound();
+  if (answer.playSound !== false) playProfileSound(answer.profile, urgency);
+  else stopAlarmSoundUpTo(urgency);
   startFlashing(answer.profile);
 }
 
-function playProfileSound(profile: AlarmProfileConfiguration) {
+function playProfileSound(
+  profile: AlarmProfileConfiguration,
+  urgency: AlarmUrgency
+) {
   void playSound(profile.audio?.soundId ?? FAILED_READ_SOUND_ID, {
+    urgency,
     volume: profile.audio?.maxVolume,
     ascending: profile.audio?.ascendingVolume,
     startVolume: profile.audio?.startVolume,
@@ -287,10 +294,15 @@ export function closeEmergencyContacts() {
   emergencyView = null;
 }
 
+/**
+ * Clears the alarm on a server all-clear. That is not the person's own dismiss,
+ * so it stops sound only up to the urgency of the alarm it clears, and none
+ * when no alarm shows, as {@link stopAlarmSoundUpTo} says.
+ */
 export function clear() {
   if (!browser) return;
   triggerSequence++;
-  stopAlarmSound();
+  if (activeAlarm) stopAlarmSoundUpTo(urgencyOf(activeAlarm.event));
   stopFlashing();
   activeAlarm = null;
   alarmsOff = false;

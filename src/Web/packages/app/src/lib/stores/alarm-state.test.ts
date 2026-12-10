@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   play: vi.fn(),
   stop: vi.fn(),
+  stopUpTo: vi.fn(),
 }));
 
 vi.mock("$app/env", () => ({
@@ -20,6 +21,7 @@ vi.mock("$app/env", () => ({
 vi.mock("#lib/audio/alarm-sounds.js", () => ({
   playAlarmSound: mocks.play,
   stopAlarmSound: mocks.stop,
+  stopAlarmSoundUpTo: mocks.stopUpTo,
 }));
 // A test that answers with a bare profile gets an alarm that fires with sound.
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
@@ -89,6 +91,7 @@ describe("alarm-state", () => {
     mocks.read.mockReset();
     mocks.play.mockReset();
     mocks.stop.mockReset();
+    mocks.stopUpTo.mockReset();
   });
 
   afterEach(() => {
@@ -105,6 +108,7 @@ describe("alarm-state", () => {
 
     expect(mocks.read).toHaveBeenCalledWith({ urgency: AlarmUrgency.Urgent });
     expect(mocks.play).toHaveBeenCalledWith("my-sound", {
+      urgency: AlarmUrgency.Urgent,
       volume: 60,
       ascending: true,
       startVolume: 10,
@@ -120,6 +124,17 @@ describe("alarm-state", () => {
     await alarmState.trigger({ level: "warn", title: "Low" });
 
     expect(mocks.read).toHaveBeenCalledWith({ urgency: AlarmUrgency.Warning });
+  });
+
+  it("plays a warn alarm's sound as a warning", async () => {
+    mocks.read.mockResolvedValue(profile());
+
+    await alarmState.trigger({ level: "warn", title: "Low" });
+
+    expect(mocks.play).toHaveBeenCalledWith(
+      "my-sound",
+      expect.objectContaining({ urgency: AlarmUrgency.Warning })
+    );
   });
 
   it("shows the overlay before the profile arrives and plays nothing until it does", async () => {
@@ -143,7 +158,10 @@ describe("alarm-state", () => {
 
     await alarmState.trigger(urgentEvent);
 
-    expect(mocks.play).toHaveBeenCalledWith("alarm-default", { volume: 100 });
+    expect(mocks.play).toHaveBeenCalledWith("alarm-default", {
+      urgency: AlarmUrgency.Urgent,
+      volume: 100,
+    });
     expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
     expect(console.error).toHaveBeenCalled();
   });
@@ -158,7 +176,10 @@ describe("alarm-state", () => {
     await pending;
 
     expect(mocks.play).toHaveBeenCalledTimes(1);
-    expect(mocks.play).toHaveBeenCalledWith("alarm-default", { volume: 100 });
+    expect(mocks.play).toHaveBeenCalledWith("alarm-default", {
+      urgency: AlarmUrgency.Urgent,
+      volume: 100,
+    });
     expect(alarmState.getActiveAlarm()?.profile).toBeNull();
     alarmState.dismiss();
     vi.advanceTimersByTime(15 * 60_000 - 1);
@@ -178,6 +199,7 @@ describe("alarm-state", () => {
     expect(alarmState.getActiveAlarm()?.profile?.id).toBe("night-low");
     expect(mocks.play).toHaveBeenCalledTimes(1);
     expect(mocks.play).toHaveBeenCalledWith("my-sound", {
+      urgency: AlarmUrgency.Urgent,
       volume: 60,
       ascending: true,
       startVolume: 10,
@@ -197,6 +219,7 @@ describe("alarm-state", () => {
     expect(alarmState.getActiveAlarm()?.profile?.id).toBe("night-low");
     expect(mocks.play).toHaveBeenCalledTimes(1);
     expect(mocks.play).toHaveBeenCalledWith("my-sound", {
+      urgency: AlarmUrgency.Urgent,
       volume: 60,
       ascending: true,
       startVolume: 10,
@@ -528,14 +551,23 @@ describe("alarm-state", () => {
       );
       await alarmState.trigger(urgentEvent);
       vi.advanceTimersByTime(500);
-      mocks.stop.mockClear();
+      mocks.stopUpTo.mockClear();
       mocks.read.mockResolvedValueOnce(answer({ fire: false }));
 
       await alarmState.trigger(urgentEvent);
 
-      expect(mocks.stop).toHaveBeenCalled();
+      expect(mocks.stopUpTo).toHaveBeenCalledWith(AlarmUrgency.Urgent);
       expect(alarmState.getIsFlashing()).toBe(false);
       expect(alarmState.getActiveAlarm()).toBeNull();
+    });
+
+    it("stops sound only as far as the alarm's own urgency when alarms were switched off", async () => {
+      mocks.read.mockResolvedValueOnce(answer({ fire: false }));
+
+      await alarmState.trigger(warnEvent);
+
+      expect(mocks.stopUpTo).toHaveBeenCalledWith(AlarmUrgency.Warning);
+      expect(mocks.stop).not.toHaveBeenCalled();
     });
 
     it("does not show the next alarm before its answer once alarms were switched off", async () => {
@@ -564,7 +596,10 @@ describe("alarm-state", () => {
       await alarmState.trigger(urgentEvent);
 
       expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
-      expect(mocks.play).toHaveBeenCalledWith("alarm-default", { volume: 100 });
+      expect(mocks.play).toHaveBeenCalledWith("alarm-default", {
+        urgency: AlarmUrgency.Urgent,
+        volume: 100,
+      });
     });
 
     it("shows and flashes the alarm without its sound when the answer mutes it", async () => {
@@ -585,17 +620,30 @@ describe("alarm-state", () => {
       expect(mocks.play).not.toHaveBeenCalled();
     });
 
-    it("stops a sound already playing when the next answer mutes it", async () => {
+    it("asks to stop a playing urgent sound only up to the muted warning's urgency", async () => {
       mocks.read.mockResolvedValueOnce(answer());
       await alarmState.trigger(urgentEvent);
-      mocks.stop.mockClear();
+      mocks.stopUpTo.mockClear();
       mocks.read.mockResolvedValueOnce(answer({ playSound: false }));
 
       await alarmState.trigger(warnEvent);
 
-      expect(mocks.stop).toHaveBeenCalled();
+      expect(mocks.stopUpTo).toHaveBeenCalledWith(AlarmUrgency.Warning);
+      expect(mocks.stop).not.toHaveBeenCalled();
       expect(mocks.play).toHaveBeenCalledTimes(1);
       expect(alarmState.getActiveAlarm()?.event).toEqual(warnEvent);
+    });
+
+    it("asks to stop a playing warning sound when the next warning answer mutes it", async () => {
+      mocks.read.mockResolvedValueOnce(answer());
+      await alarmState.trigger(warnEvent);
+      mocks.stopUpTo.mockClear();
+      mocks.read.mockResolvedValueOnce(answer({ playSound: false }));
+
+      await alarmState.trigger(warnEvent);
+
+      expect(mocks.stopUpTo).toHaveBeenCalledWith(AlarmUrgency.Warning);
+      expect(mocks.stop).not.toHaveBeenCalled();
     });
 
     it("plays the sound when the answer says to, even for a profile whose own audio is off", async () => {
@@ -653,6 +701,7 @@ describe("alarm-state", () => {
       await alarmState.trigger(urgentEvent);
 
       expect(mocks.play).toHaveBeenCalledWith("alarm-default", {
+        urgency: AlarmUrgency.Urgent,
         volume: undefined,
         ascending: undefined,
         startVolume: undefined,
@@ -877,16 +926,49 @@ describe("alarm-state", () => {
     expect(alarmState.getActiveAlarm()).not.toBeNull();
   });
 
-  it("clears the alarm, its sound and any snooze, and drops a profile still being read", async () => {
+  it("asks to stop the sound only up to the urgency of the alarm it clears", async () => {
+    mocks.read.mockResolvedValue(profile());
+    await alarmState.trigger(warnEvent);
+    mocks.stopUpTo.mockClear();
+
+    alarmState.clear();
+
+    expect(mocks.stopUpTo).toHaveBeenCalledWith(AlarmUrgency.Warning);
+    expect(mocks.stop).not.toHaveBeenCalled();
+  });
+
+  it("asks to stop up to urgent when it clears an urgent alarm", async () => {
+    mocks.read.mockResolvedValue(profile());
+    await alarmState.trigger(urgentEvent);
+    mocks.stopUpTo.mockClear();
+
+    alarmState.clear();
+
+    expect(mocks.stopUpTo).toHaveBeenCalledWith(AlarmUrgency.Urgent);
+    expect(mocks.stop).not.toHaveBeenCalled();
+  });
+
+  it("stops no sound when it clears with no alarm showing", async () => {
+    mocks.read.mockResolvedValue(profile());
+    await alarmState.trigger(urgentEvent);
+    alarmState.dismiss();
+    mocks.stop.mockClear();
+    mocks.stopUpTo.mockClear();
+
+    alarmState.clear();
+
+    expect(mocks.stop).not.toHaveBeenCalled();
+    expect(mocks.stopUpTo).not.toHaveBeenCalled();
+  });
+
+  it("clears the alarm and any snooze, and drops a profile still being read", async () => {
     mocks.read.mockResolvedValue(profile());
     await alarmState.trigger(urgentEvent);
     alarmState.dismiss();
     expect(alarmState.getIsSnoozed()).toBe(true);
-    mocks.stop.mockClear();
 
     alarmState.clear();
 
-    expect(mocks.stop).toHaveBeenCalled();
     expect(alarmState.getIsSnoozed()).toBe(false);
     expect(alarmState.getActiveAlarm()).toBeNull();
 
