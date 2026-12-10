@@ -56,17 +56,20 @@ public class MyFitnessPalMatchingSettingsValidatorTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(int.MaxValue)]
-    public void AGramsToleranceOfZeroOrMorePasses(int grams)
+    [InlineData(1000)]
+    public void AGramsToleranceInsideTheBoundsPasses(int grams)
     {
         _validator.TestValidate(new MyFitnessPalMatchingSettings { MatchCarbToleranceGrams = grams })
             .ShouldNotHaveValidationErrorFor(x => x.MatchCarbToleranceGrams);
     }
 
-    [Fact]
-    public void ANegativeGramsToleranceFails()
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1001)]
+    [InlineData(int.MaxValue)]
+    public void AGramsToleranceOutsideTheBoundsFails(int grams)
     {
-        _validator.TestValidate(new MyFitnessPalMatchingSettings { MatchCarbToleranceGrams = -1 })
+        _validator.TestValidate(new MyFitnessPalMatchingSettings { MatchCarbToleranceGrams = grams })
             .ShouldHaveValidationErrorFor(x => x.MatchCarbToleranceGrams);
     }
 }
