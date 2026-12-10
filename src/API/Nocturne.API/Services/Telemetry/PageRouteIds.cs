@@ -98,6 +98,7 @@ public static class PageRouteIds
         "/(authenticated)/settings/members",
         "/(authenticated)/settings/members/history",
         "/(authenticated)/settings/migration",
+        "/(authenticated)/settings/notifications",
         "/(authenticated)/settings/patient",
         "/(authenticated)/settings/profile",
         "/(authenticated)/settings/site",
