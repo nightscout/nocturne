@@ -1,7 +1,16 @@
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Moq;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Identity;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts;
@@ -218,10 +227,63 @@ public class EngineAlarmRelayTests
     }
 
     [Fact]
+    public async Task A_rule_holding_a_severity_no_member_has_sounds_and_ranks_as_critical()
+    {
+        await _tenant.SeedAsync(AlertRuleSeverity.Critical, "Urgent low", triggeredAt: AlarmTestTenant.Now.AddMinutes(-40));
+        var unreadable = await _tenant.SeedAsync((AlertRuleSeverity)(-1), "Legacy low", triggeredAt: AlarmTestTenant.Now.AddMinutes(-10));
+        _tenant.LatestReading(mgdl: 50);
+
+        var alarm = await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None);
+
+        alarm!.EventName.Should().Be(EngineAlarmEvents.UrgentAlarm);
+        alarm.Notify.Group.Should().Be(unreadable.ExcursionId.ToString(), "both read as critical, so the newer one leads");
+    }
+
+    [Fact]
+    public async Task A_new_subscriber_costs_no_read_for_a_trend_the_alarm_does_not_show()
+    {
+        await _tenant.SeedAsync(AlertRuleSeverity.Critical);
+        _tenant.LatestReading(mgdl: 50);
+
+        await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None);
+
+        _tenant.Canonical.Verify(
+            c => c.GetStreamPredecessorAsync(It.IsAny<SensorGlucose>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task A_reading_dated_ahead_is_left_out_of_the_replayed_alarm()
+    {
+        await _tenant.SeedAsync(AlertRuleSeverity.Critical);
+        _tenant.Canonical
+            .Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SensorGlucose { Timestamp = AlarmTestTenant.Now.AddHours(1), Mgdl = 300 });
+        _tenant.Canonical
+            .Setup(c => c.GetLatestAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SensorGlucose { Timestamp = AlarmTestTenant.Now.AddMinutes(-2), Mgdl = 50 });
+
+        var alarm = await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None);
+
+        alarm!.Notify.Message.Should().Be("BG Now: 50 mg/dL");
+    }
+
+    [Fact]
     public async Task A_stale_reading_is_left_out_of_the_replayed_alarm()
     {
         await _tenant.SeedAsync(AlertRuleSeverity.Critical);
         _tenant.LatestReading(mgdl: 50, minutesAgo: 30);
+
+        var alarm = await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None);
+
+        alarm!.Notify.Message.Should().Be("Urgent low");
+    }
+
+    [Fact]
+    public async Task An_invalid_reading_is_left_out_of_the_replayed_alarm()
+    {
+        await _tenant.SeedAsync(AlertRuleSeverity.Critical);
+        _tenant.LatestReading(mgdl: 40, quality: SensorGlucoseQuality.Invalid);
 
         var alarm = await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None);
 
@@ -236,5 +298,121 @@ public class EngineAlarmRelayTests
         await _tenant.SeedAsync(AlertRuleSeverity.Info, "Note");
 
         (await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None)).Should().BeNull();
+    }
+
+    public static TheoryData<string> Excursions => new()
+    {
+        "critical", "warning", "info", "unreadable severity", "acknowledged", "resolved", "snoozed",
+        "lapsed snooze", "suppressed", "disabled rule", "test fire", "in hysteresis",
+    };
+
+    [Theory]
+    [MemberData(nameof(Excursions))]
+    public async Task One_excursion_in_memory_sounds_exactly_when_the_store_reads_it_as_alarming(string excursion)
+    {
+        var now = AlarmTestTenant.Now;
+        var seeded = await (excursion switch
+        {
+            "critical" => _tenant.SeedAsync(AlertRuleSeverity.Critical),
+            "warning" => _tenant.SeedAsync(AlertRuleSeverity.Warning),
+            "info" => _tenant.SeedAsync(AlertRuleSeverity.Info),
+            "unreadable severity" => _tenant.SeedAsync((AlertRuleSeverity)(-1)),
+            "acknowledged" => _tenant.SeedAsync(acknowledged: true),
+            "resolved" => _tenant.SeedAsync(resolved: true),
+            "snoozed" => _tenant.SeedAsync(snoozedUntil: now.AddMinutes(10)),
+            "lapsed snooze" => _tenant.SeedAsync(snoozedUntil: now.AddMinutes(-1)),
+            "suppressed" => _tenant.SeedAsync(suppressionReason: "quiet_hours"),
+            "disabled rule" => _tenant.SeedAsync(ruleEnabled: false),
+            "test fire" => _tenant.SeedAsync(isTest: true),
+            _ => _tenant.SeedAsync(inHysteresis: true),
+        });
+        await using var db = await _tenant.Contexts.CreateDbContextAsync();
+        var loaded = await db.AlertExcursions.AsNoTracking()
+            .Include(e => e.AlertRule)
+            .Include(e => e.Instances)
+            .SingleAsync(e => e.Id == seeded.ExcursionId);
+
+        var inStore = await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None) is not null;
+
+        EngineAlarmRelay.IsAlarming(loaded, now).Should().Be(inStore);
+    }
+
+    private sealed class FailingContexts(Exception failure) : IDbContextFactory<NocturneDbContext>
+    {
+        public NocturneDbContext CreateDbContext() => throw failure;
+    }
+
+    private EngineAlarmRelay RelayOverFailingStore(Exception failure, ListLogger<EngineAlarmRelay> logger) => new(
+        new FailingContexts(failure).AsNocturneFactory(),
+        _tenant.Accessor,
+        Mock.Of<ITenantGlucoseUnits>(),
+        _tenant.Canonical.Object,
+        _tenant.Broadcast.Object,
+        _tenant.Time,
+        logger);
+
+    public static TheoryData<Exception> Defects => new()
+    {
+        new InvalidOperationException("no tenant"),
+        new NullReferenceException(),
+        new TimeoutException(),
+    };
+
+    [Fact]
+    public async Task A_failed_read_of_the_units_is_logged_and_raises_no_alarm()
+    {
+        _tenant.Appearance
+            .Setup(a => a.GetTenantAppearanceAsync(AlarmTestTenant.Tenant, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NpgsqlException("connection refused"));
+        var logger = new ListLogger<EngineAlarmRelay>();
+        var relay = new EngineAlarmRelay(
+            _tenant.Contexts.AsNocturneFactory(), _tenant.Accessor,
+            new TenantGlucoseUnits(_tenant.Accessor, _tenant.Appearance.Object, _tenant.SetupDefaults.Object),
+            _tenant.Canonical.Object, _tenant.Broadcast.Object, _tenant.Time, logger);
+
+        await relay.RaiseAsync(Payload(AlertRuleSeverity.Critical), CancellationToken.None);
+
+        _tenant.Sent.Should().BeEmpty();
+        logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error && e.Exception is NpgsqlException);
+    }
+
+    [Theory]
+    [MemberData(nameof(Defects))]
+    public async Task A_defect_raising_the_alarm_reaches_the_caller(Exception defect)
+    {
+        _tenant.Appearance
+            .Setup(a => a.GetTenantAppearanceAsync(AlarmTestTenant.Tenant, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(defect);
+
+        var raise = () => _tenant.Relay().RaiseAsync(Payload(AlertRuleSeverity.Critical), CancellationToken.None);
+
+        (await raise.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
+    }
+
+    [Fact]
+    public async Task A_failed_read_of_the_alarms_is_logged_and_sends_no_all_clear()
+    {
+        var logger = new ListLogger<EngineAlarmRelay>();
+
+        await RelayOverFailingStore(new NpgsqlException("connection refused"), logger)
+            .ClearIfQuietAsync([Guid.NewGuid()], CancellationToken.None);
+
+        _tenant.Clears.Should().BeEmpty();
+        logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error && e.Exception is NpgsqlException);
+    }
+
+    [Theory]
+    [MemberData(nameof(Defects))]
+    public async Task A_defect_deciding_the_all_clear_reaches_the_caller(Exception defect)
+    {
+        var closing = await _tenant.SeedAsync(AlertRuleSeverity.Warning, "High");
+        await _tenant.ResolveAsync(closing.ExcursionId);
+        _tenant.Broadcast
+            .Setup(b => b.BroadcastEngineAlarmAsync(EngineAlarmEvents.ClearAlarm, It.IsAny<NotificationBase>()))
+            .ThrowsAsync(defect);
+
+        var clear = () => _tenant.Relay().ClearIfQuietAsync([closing.ExcursionId], CancellationToken.None);
+
+        (await clear.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
     }
 }

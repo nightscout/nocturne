@@ -27,22 +27,22 @@ public enum ExcursionCloseReason
     /// <summary>Closed because the owning rule was disabled or deleted.</summary>
     [EnumMember(Value = "rule-disabled"), JsonStringEnumMemberName("rule-disabled")]
     RuleDisabled,
+
+    /// <summary>
+    /// The rule's data had been missing for the engine's hold bound (24 hours), so the open
+    /// excursion was read as no longer met (docs/alerts/engine-semantics.md §6.4).
+    /// </summary>
+    [EnumMember(Value = "hold-bound"), JsonStringEnumMemberName("hold-bound")]
+    HoldBound,
 }
 
 /// <summary>
-/// Wire-string mapping for <see cref="ExcursionCloseReason"/>, mirroring the
+/// Wire-string mapping for <see cref="ExcursionCloseReason"/>, read from its
 /// <see cref="EnumMember"/> values. Used by call sites that need to persist
 /// the reason as text (e.g. the <c>alert_instances.resolution_reason</c>
 /// column) rather than rely on JSON serialisation.
 /// </summary>
 public static class ExcursionCloseReasonExtensions
 {
-    public static string ToWireString(this ExcursionCloseReason reason) => reason switch
-    {
-        ExcursionCloseReason.Hysteresis => "hysteresis",
-        ExcursionCloseReason.AutoResolve => "auto",
-        ExcursionCloseReason.Manual => "manual",
-        ExcursionCloseReason.RuleDisabled => "rule-disabled",
-        _ => reason.ToString().ToLowerInvariant(),
-    };
+    public static string ToWireString(this ExcursionCloseReason reason) => EnumWireNames<ExcursionCloseReason>.Of(reason);
 }

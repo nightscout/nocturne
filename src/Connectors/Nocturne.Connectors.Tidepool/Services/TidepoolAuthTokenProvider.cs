@@ -28,7 +28,11 @@ public class TidepoolAuthTokenProvider(
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     /// <summary>
-    ///     Tidepool sessions last ~24 hours. Refresh at 23 hours.
+    ///     A session is kept for 23 hours, an upper bound and not Tidepool's own lifetime: Tidepool
+    ///     drops sessions far sooner (within about 20 minutes in production) and does not say when.
+    ///     A refused session is replaced when a fetch meets it
+    ///     (<see cref="TidepoolConnectorService.RefusesSession"/>), which costs one sign-in when it is
+    ///     needed; a shorter guess would sign in on syncs whose session still works.
     /// </summary>
     protected override int TokenLifetimeBufferMinutes => 60;
 
@@ -62,7 +66,7 @@ public class TidepoolAuthTokenProvider(
         if (string.IsNullOrEmpty(sessionToken))
             return (null, DateTime.MinValue, null);
 
-        var resolvedUserId = !string.IsNullOrEmpty(config.UserId) ? config.UserId : authUserId;
+        var resolvedUserId = TidepoolUserId.Resolve(config.UserId, authUserId, _logger);
         var expiresAt = _timeProvider.GetUtcNow().UtcDateTime.AddHours(24);
         _logger.LogInformation(
             "Tidepool authentication successful for user {UserId}, session expires at {ExpiresAt}",

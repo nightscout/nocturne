@@ -1,15 +1,12 @@
 using System.Text.Json;
-using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Configuration;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
-using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
@@ -24,10 +21,8 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Profiles;
 
@@ -216,6 +211,15 @@ public class PropertiesDDataLoadingTests
             _time,
             NullLogger<Nocturne.API.Services.Legacy.DDataService>.Instance);
 
+    private static IBasalRateResolver ScheduledBasal()
+    {
+        var rates = new Mock<IBasalRateResolver>();
+        rates
+            .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1.0);
+        return rates.Object;
+    }
+
     private PropertiesService Properties(IDDataService ddata) =>
         new(
             ddata,
@@ -224,9 +228,11 @@ public class PropertiesDDataLoadingTests
             new Ar2Service(NullLogger<Ar2Service>.Instance),
             _deviceAge.Object,
             _therapySettings.Object,
+            Mock.Of<ICarbRatioResolver>(),
             _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            Mock.Of<ICobCalculator>(),
+            ScheduledBasal(),
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             _time,
             Options.Create(new DbSizeOptions()));
@@ -310,6 +316,6 @@ public class PropertiesDDataLoadingTests
         return new IobCobReading(
             new IobResult { Iob = 1.2, LastBolus = bolus },
             new CobResult { Cob = 10, IsDecaying = 1, LastCarbs = carbs },
-            new IobCobInputs([bolus], [], [carbs]));
+            new IobCobInputs([bolus], [], [carbs], PumpSuspensions.None));
     }
 }

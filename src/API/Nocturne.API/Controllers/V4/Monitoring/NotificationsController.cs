@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
+using Nocturne.API.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.Core.Contracts.Notifications;
@@ -11,7 +13,8 @@ using Nocturne.Core.Models.Authorization;
 namespace Nocturne.API.Controllers.V4.Monitoring;
 
 /// <summary>
-/// Controller for managing in-app notifications.
+/// In-app notifications for the signed-in user. Create, list and run actions on notifications.
+/// Mark them as read or dismiss them.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -103,7 +106,7 @@ public class NotificationsController : ControllerBase
         }
         catch (ArgumentException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
     }
 
@@ -152,12 +155,16 @@ public class NotificationsController : ControllerBase
     /// </para>
     /// <para>
     /// <see cref="IInAppNotificationService.ExecuteActionAsync"/> is a generic dispatcher, not an
-    /// acknowledgement endpoint: past the built-in <c>dismiss</c>/<c>navigate</c> cases it hands the
-    /// action to whichever <see cref="INotificationActionHandler"/> is registered for the
-    /// notification's type, and those handlers mutate their own domains — the tracker handler's
-    /// <c>accept</c> completes and restarts tracker instances, a write
-    /// <c>TrackersController</c> gates on <c>alerts.readwrite</c>. So the capability arm is confined
-    /// here to <see cref="InAppProvider.NotificationType"/>: a caller holding only
+    /// acknowledgement endpoint: it hands the action to whichever
+    /// <see cref="INotificationActionHandler"/> is registered for the notification's type (the
+    /// built-in <c>dismiss</c>/<c>navigate</c> archive applies only where that handler declines),
+    /// and those handlers mutate their own domains, each gated as its own controller gates it: the
+    /// meal-match <c>dismiss</c> moves a food entry out of Pending, a write
+    /// <c>MealMatchingController.DismissMatch</c> gates on <c>food.readwrite</c>, so that handler
+    /// declines the write for a caller without it. The meal-match <c>accept</c> is gated the same way, as
+    /// <see cref="Services.NotificationActionHandlers.MealMatchActionHandler"/> states, and a refused
+    /// accept answers 403 naming its scope, leaving the notification in place. So the
+    /// capability arm is confined here to <see cref="InAppNotificationType.AlertFiring"/>: a caller holding only
     /// <c>device.notify</c> is refused any other notification type, and only a holder of
     /// <c>alerts.readwrite</c> reaches the rest of the dispatch table.
     /// </para>
@@ -168,9 +175,10 @@ public class NotificationsController : ControllerBase
     /// </para>
     /// </remarks>
     [HttpPost("{id:guid}/actions/{actionId}")]
-    [RemoteCommand(Invalidates = ["GetNotifications"])]
+    [RemoteCommand(Invalidates = ["GetNotifications", "MealMatching_GetSuggestions", "Nutrition_GetMeals"])]
     [Authorize]
     [RequireScope(Scope.AlertsReadWrite, Scope.DeviceNotify)]
+    [ScopeDecidedBy(typeof(InAppNotificationType), nameof(InAppNotificationType.AlertFiring))]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -197,7 +205,7 @@ public class NotificationsController : ControllerBase
                 return NotFound();
             }
 
-            if (!string.Equals(type, InAppProvider.NotificationType, StringComparison.Ordinal))
+            if (!string.Equals(type, InAppNotificationType.AlertFiring.ToWireString(), StringComparison.Ordinal))
             {
                 _logger.LogWarning(
                     "User {UserId} holding only device.notify attempted action {ActionId} on {Type} notification {NotificationId}",
@@ -206,7 +214,7 @@ public class NotificationsController : ControllerBase
                     type,
                     id
                 );
-                return Forbid();
+                return this.ForbiddenForScope(Scope.AlertsReadWrite);
             }
         }
 
@@ -217,14 +225,19 @@ public class NotificationsController : ControllerBase
             id
         );
 
-        var success = await _notificationService.ExecuteActionAsync(
+        var result = await _notificationService.ExecuteActionAsync(
             id,
             actionId,
             userId,
             HttpContext.RequestAborted
         );
 
-        if (!success)
+        if (result.RefusedScope is { } refusedScope)
+        {
+            return this.ForbiddenForScope(refusedScope);
+        }
+
+        if (!result.Handled)
         {
             return NotFound();
         }

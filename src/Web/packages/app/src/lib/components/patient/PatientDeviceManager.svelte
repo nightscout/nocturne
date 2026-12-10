@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from "$app/paths";
   import { labelFor } from "#lib/components/ui/enum-value.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -40,6 +41,7 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import DeviceNameCombobox from "./DeviceNameCombobox.svelte";
   import { trackerNote } from "./device-catalog";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     /** "inline" = wizard-style card forms, "dialog" = settings-style dialog CRUD */
@@ -47,6 +49,8 @@
   }
 
   let { variant = "dialog" }: Props = $props();
+
+  const sensorChangeSettingsHref = resolve("/(authenticated)/settings/data-quality");
 
   const deviceList = new DeviceListState();
   const inlineSubmission = useSubmission();
@@ -425,6 +429,9 @@
               {#if device.serialNumber}
                 <span class="font-mono">SN: {device.serialNumber}</span>
               {/if}
+              {#if device.deviceCategory === DeviceCategory.CGM}
+                <a class="underline" href={sensorChangeSettingsHref}>Sensor change detection</a>
+              {/if}
             </div>
           </div>
           <div class="flex items-center gap-1 ml-2">
@@ -500,8 +507,15 @@
                   <Badge variant="outline" class="font-mono">{source.dataSource}</Badge>
                 {/if}
               </div>
-              <div class="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
-                <span>{source.readingCount} reading{source.readingCount === 1 ? "" : "s"}</span>
+              <div
+                class="flex items-center gap-3 text-xs text-muted-foreground flex-wrap"
+              >
+                <span>
+                  {plural(source.readingCount ?? 0, [
+                    "# reading",
+                    "# readings",
+                  ])}
+                </span>
                 <span>Last seen {formatLastSeen(source.lastSeen)}</span>
               </div>
             </div>

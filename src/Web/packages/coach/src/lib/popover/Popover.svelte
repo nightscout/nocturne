@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { prefersReducedMotion } from "svelte/motion";
   import { Key } from "@nocturne/ui/keys";
   import {
     computePosition,
@@ -97,7 +98,11 @@
   $effect(() => {
     if (!overlayVisible) return;
     sentinel.push();
-    return () => sentinel.release();
+    ctx.setTipShown(true);
+    return () => {
+      sentinel.release();
+      ctx.setTipShown(false);
+    };
   });
 
   function updateSpotlightRect(element: Element) {
@@ -202,8 +207,10 @@
   // until the target arrives.
   function bringOnScreen(el: HTMLElement | undefined) {
     if (!el || isOnScreen(el)) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ block: "center", behavior: reduced ? "instant" : "smooth" });
+    el.scrollIntoView({
+      block: "center",
+      behavior: prefersReducedMotion.current ? "instant" : "smooth",
+    });
     revealedTarget = el;
   }
 

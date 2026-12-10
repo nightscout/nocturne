@@ -25,7 +25,7 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="ApsSnapshot"/>
 /// <seealso cref="BasalSchedule"/>
 /// <seealso cref="Device"/>
-public class TempBasal : IV4Record, IDeviceAttributed
+public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder
 {
     /// <summary>
     /// Attribution timestamp for device matching — the span start.
@@ -41,6 +41,9 @@ public class TempBasal : IV4Record, IDeviceAttributed
 
     /// <summary>The span start in Unix milliseconds.</summary>
     long IV4Record.Mills => StartMills;
+
+    /// <summary>The longest temp basal a pump accepts, so the longest a record with no end can still be running.</summary>
+    public static readonly TimeSpan MaxDuration = TimeSpan.FromHours(24);
 
     /// <summary>
     /// UUID v7 primary key
@@ -153,9 +156,7 @@ public class TempBasal : IV4Record, IDeviceAttributed
     }
 
     /// <summary>
-    /// Origin of this temp basal: <see cref="TempBasalOrigin.Algorithm"/>,
-    /// <see cref="TempBasalOrigin.Scheduled"/>, <see cref="TempBasalOrigin.Manual"/>,
-    /// <see cref="TempBasalOrigin.Suspended"/>, or <see cref="TempBasalOrigin.Inferred"/>.
+    /// What initiated or determined this temp basal; see <see cref="TempBasalOrigin"/>.
     /// </summary>
     public TempBasalOrigin Origin { get; set; }
 

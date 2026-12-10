@@ -25,6 +25,9 @@ public static class StateSpanMetadataExtensions
     /// <summary>A "Temporary Override" treatment.</summary>
     public const string TreatmentsCollection = "treatments";
 
+    /// <summary>The JSON a span's metadata contains when <see cref="IsFromTreatment"/>, for a database containment test.</summary>
+    public const string TreatmentsCollectionJson = $$"""{"{{CollectionKey}}":"{{TreatmentsCollection}}"}""";
+
     /// <summary>A devicestatus <c>override</c>.</summary>
     public const string DeviceStatusCollection = "devicestatus";
 
@@ -44,6 +47,21 @@ public static class StateSpanMetadataExtensions
     /// as a finite override.
     /// </summary>
     public const string UploadedDurationKey = "duration";
+
+    /// <summary>
+    /// The duration a write sent for <paramref name="treatment"/>, now or when it was stored, or null when
+    /// it holds one a read computed or that derives from insulin and rate: only a duration a write sent is
+    /// kept as uploaded, since a computed one serves whole and must follow its span.
+    /// </summary>
+    public static double? UploadedDurationOf(Treatment treatment) =>
+        treatment.DurationIsSent || treatment.DurationIsUploaded ? treatment.Duration : null;
+
+    /// <summary>Writes <see cref="UploadedDurationOf"/> under <see cref="UploadedDurationKey"/>, when there is one.</summary>
+    public static void KeepUploadedDuration(this IDictionary<string, object> metadata, Treatment treatment)
+    {
+        if (UploadedDurationOf(treatment) is { } duration)
+            metadata[UploadedDurationKey] = duration;
+    }
 
     /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="decimal"/>; returns <see langword="null"/>
@@ -73,6 +91,14 @@ public static class StateSpanMetadataExtensions
             _ => null,
         };
     }
+
+    /// <summary>Whether <see cref="CollectionKey"/> says the span was decomposed from a devicestatus <c>override</c>.</summary>
+    public static bool IsFromDeviceStatus(this IDictionary<string, object>? metadata) =>
+        metadata.TryReadString(CollectionKey) == DeviceStatusCollection;
+
+    /// <summary>Whether <see cref="CollectionKey"/> says the span was decomposed from a "Temporary Override" treatment.</summary>
+    public static bool IsFromTreatment(this IDictionary<string, object>? metadata) =>
+        metadata.TryReadString(CollectionKey) == TreatmentsCollection;
 
     /// <summary>
     /// Whether two <see cref="StateSpanCategory.Override"/> spans are Loop's two records of one
@@ -115,8 +141,8 @@ public static class StateSpanMetadataExtensions
 
     private static bool AreTreatmentAndDeviceStatus(
         IDictionary<string, object> metadata, IDictionary<string, object> other) =>
-        (metadata.TryReadString(CollectionKey), other.TryReadString(CollectionKey)) is
-            (TreatmentsCollection, DeviceStatusCollection) or (DeviceStatusCollection, TreatmentsCollection);
+        (metadata.IsFromTreatment() && other.IsFromDeviceStatus())
+        || (metadata.IsFromDeviceStatus() && other.IsFromTreatment());
 
     private static HashSet<string> PresetNames(IDictionary<string, object> metadata)
     {

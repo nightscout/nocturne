@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Caching;
@@ -10,6 +11,7 @@ using Nocturne.API.Services.Devices;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.V4;
@@ -18,7 +20,9 @@ using Nocturne.Core.Contracts.V4;
 namespace Nocturne.API.Controllers.V4.Health;
 
 /// <summary>
-/// Controller for managing patient record data: clinical records, associated devices, and insulin configurations.
+/// The patient record: diabetes type, diagnosis date, date of birth, sex and name, with the time
+/// zone, the devices and the insulins of the person. This is identifying health data. Callers can
+/// read and change each part.
 /// </summary>
 /// <remarks>
 /// Three resource types are exposed under <c>/api/v4/patient-record</c>:
@@ -122,6 +126,79 @@ public class PatientRecordController : ControllerBase
         }
         return Ok(updated);
     }
+
+    /// <summary>
+    /// The carbs absorbed per hour the tenant set outside the therapy profile. COB uses it when the
+    /// active profile sets no rate; a synced profile never carries it.
+    /// </summary>
+    [HttpGet("carb-absorption-rate")]
+    [RequireScope(Scope.TherapyRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(CarbAbsorptionRateSetting), StatusCodes.Status200OK)]
+    public async Task<ActionResult<CarbAbsorptionRateSetting>> GetCarbAbsorptionRate(CancellationToken cancellationToken = default) =>
+        Ok(new CarbAbsorptionRateSetting { GramsPerHour = await _recordRepo.GetCarbAbsorptionRateAsync(cancellationToken) });
+
+    /// <summary>Sets the carbs absorbed per hour, or clears it with null.</summary>
+    [HttpPut("carb-absorption-rate")]
+    [RequireScope(Scope.TherapyReadWrite)]
+    [RemoteCommand(Invalidates = ["GetCarbAbsorptionRate", "SetupHub_GetSetupHub"])]
+    [ProducesResponseType(typeof(CarbAbsorptionRateSetting), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<CarbAbsorptionRateSetting>> SetCarbAbsorptionRate(
+        [FromBody] CarbAbsorptionRateSetting request,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _recordRepo.SetCarbAbsorptionRateAsync(request.GramsPerHour, cancellationToken);
+        }
+        catch (ArgumentException ex)
+        {
+            return this.BadRequestProblem(ex.Message);
+        }
+        return Ok(request);
+    }
+
+    /// <summary>
+    /// The population whose consensus targets the person's review, flags and band edges are judged against (the
+    /// default group when the person chose none, never inferred from age or diabetes type), with the groups they may
+    /// choose. Report data, so a report reader may read it as well as a therapy reader.
+    /// </summary>
+    [HttpGet("target-group")]
+    [RequireScope(Scope.TherapyRead, Scope.ReportsRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(TargetGroupState), StatusCodes.Status200OK)]
+    public async Task<ActionResult<TargetGroupState>> GetTargetGroup(CancellationToken cancellationToken = default) =>
+        Ok(await TargetGroupStateAsync(cancellationToken));
+
+    /// <summary>Sets the target group, or clears it with null so the person is judged as the default group.</summary>
+    [HttpPut("target-group")]
+    [RequireScope(Scope.TherapyReadWrite)]
+    [RemoteCommand(Invalidates = ["GetTargetGroup"])]
+    [ProducesResponseType(typeof(TargetGroupState), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<TargetGroupState>> SetTargetGroup(
+        [FromBody] TargetGroupSetting request,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _recordRepo.SetTargetGroupAsync(request.Group, cancellationToken);
+        }
+        catch (ArgumentException ex)
+        {
+            return this.BadRequestProblem(ex.Message);
+        }
+        await _tenantCache.RemoveFamilyAsync(TenantCacheFamily.Statistics, cancellationToken);
+        return Ok(await TargetGroupStateAsync(cancellationToken));
+    }
+
+    private async Task<TargetGroupState> TargetGroupStateAsync(CancellationToken cancellationToken) => new()
+    {
+        Group = await _recordRepo.GetTargetPopulationAsync(cancellationToken),
+        Default = TargetGroups.Default,
+        Choices = [.. TargetGroups.Choices.Select(group => new TargetGroupChoice(group, ClinicalTargets.ForPopulation(group)))],
+    };
 
     #endregion
 
@@ -301,7 +378,8 @@ public class PatientRecordController : ControllerBase
     }
 
     /// <summary>
-    /// Create a new patient insulin
+    /// Create a new patient insulin. It is primary when sent as primary, or when it is current, has an
+    /// action time and no current primary insulin shares its role.
     /// </summary>
     [HttpPost("insulins")]
     [RequireScope(Scope.TherapyReadWrite)]
@@ -311,6 +389,8 @@ public class PatientRecordController : ControllerBase
         [FromBody] PatientInsulin model,
         CancellationToken cancellationToken = default)
     {
+        model.IsPrimary = model.IsPrimary
+            || model.TakesPrimaryAmong(await _insulinRepo.GetCurrentAsync(cancellationToken));
         var created = await _insulinRepo.CreateAsync(model, WriteOrigin.Live, cancellationToken);
         if (created.IsPrimary)
             await _insulinRepo.SetPrimaryAsync(created.Id, cancellationToken);

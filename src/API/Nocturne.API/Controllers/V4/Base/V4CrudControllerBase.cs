@@ -79,8 +79,6 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// <param name="request">The data used to create the record.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// `Timestamp` must be set on the mapped model; requests that resolve to a default timestamp are rejected with `400 Bad Request`.
-    ///
     /// On success, responds with `201 Created` and a `Location` header containing the URL of the newly created record.
     ///
     /// A record whose `(dataSource, syncIdentifier)` is held by a record the owner deleted is
@@ -97,9 +95,6 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     public virtual async Task<ActionResult<TModel>> Create([FromBody] TCreateRequest request, CancellationToken ct = default)
     {
         var model = MapCreateToModel(request);
-
-        if (model.Timestamp == default)
-            return Problem(detail: "Timestamp must be set", statusCode: 400, title: "Bad Request");
 
         if (await OnBeforeCreateAsync(model, request, ct) is { } result)
             return result;
@@ -123,8 +118,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// <param name="requests">The records to write, at most 1000 of them.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// Array semantics are per-item, not all-or-nothing. Of the types reachable here, boluses, basal
-    /// injections, sensor glucose, notes, device events and BG checks upsert on the sync key: an item
+    /// Array semantics are per-item, not all-or-nothing. Of the types reachable here, boluses, carb
+    /// intakes, basal injections, sensor glucose, notes, device events, BG checks and temp basals upsert on the sync key: an item
     /// carrying both `dataSource` and `syncIdentifier` updates in place the row already matched by
     /// that pair, and an item whose pair is held by a record the owner deleted is skipped. Every other
     /// type — calibrations, meter readings and bolus calculations — inserts, as does any item not
@@ -145,7 +140,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         [FromBody] IReadOnlyList<TCreateRequest> requests, CancellationToken ct = default)
     {
         var naming = BulkNaming;
-        if (await this.ValidateBulkAsync(requests, naming.Subject, naming.Singular, naming.Plural, ct) is { } invalid)
+        if (await this.ValidateBulkAsync(requests, naming.Subject, naming.Plural, ct) is { } invalid)
             return invalid;
 
         var models = new List<TModel>(requests.Count);
@@ -157,9 +152,11 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
 
         var footprint = TenantCacheWriteFootprint.Of(HttpContext);
         await RecordUpsertTargetsAsync(footprint, models, ct);
-        var written = (await Repository.BulkCreateAsync(models, WriteOrigin.Live, ct)).ToArray();
+        var written = await WriteBulkAsync(requests, models, ct);
         footprint?.AddRange(written.Select(w => w.Timestamp));
-        return StatusCode(StatusCodes.Status201Created, await OnAfterBulkCreateAsync(written, ct));
+        var returned = await OnAfterBulkCreateAsync(written, ct);
+        await EnrichCommittedAsync(returned, ct);
+        return StatusCode(StatusCodes.Status201Created, returned);
     }
 
     /// <summary>
@@ -171,8 +168,6 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
     /// Returns `404 Not Found` if no record with the given <paramref name="id"/> exists.
-    ///
-    /// `Timestamp` must be set on the mapped model; requests that resolve to a default timestamp are rejected with `400 Bad Request`.
     /// </remarks>
     [HttpPut("{id:guid}")]
     [RemoteForm]
@@ -189,9 +184,6 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
 
         var model = MapUpdateToModel(id, request, existing);
 
-        if (model.Timestamp == default)
-            return Problem(detail: "Timestamp must be set", statusCode: 400, title: "Bad Request");
-
         if (await OnBeforeUpdateAsync(model, request, existing, ct) is { } result)
             return result;
 
@@ -199,6 +191,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         {
             var updated = await Repository.UpdateAsync(id, model, WriteOrigin.Live, ct);
             TenantCacheWriteFootprint.Of(HttpContext)?.AddRange([existing.Timestamp, updated.Timestamp]);
+            await EnrichCommittedAsync([updated], ct);
             return Ok(updated);
         }
         catch (KeyNotFoundException)
@@ -256,7 +249,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         limit = V4ReadLimits.ClampLimit(limit);
         offset = V4ReadLimits.ClampOffset(offset);
 
-        var data = await Repository.GetDeletedAsync(limit, offset, ct);
+        var data = (await Repository.GetDeletedAsync(limit, offset, ct)).ToList();
+        await OnBeforeReturnAsync(data, ct);
         var total = await Repository.CountDeletedAsync(ct);
         return Ok(new PaginatedResponse<TModel> { Data = data, Pagination = new PaginationInfo(limit, offset, total) });
     }
@@ -289,6 +283,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
             var restored = await Repository.RestoreAsync(id, WriteOrigin.Live, ct);
             TenantCacheWriteFootprint.Of(HttpContext)?.Add(restored.Timestamp);
             await OnAfterRestoreAsync(restored, ct);
+            await EnrichCommittedAsync([restored], ct);
             return Ok(restored);
         }
         catch (KeyNotFoundException)
@@ -324,8 +319,18 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     {
         var result = await Repository.BulkRestoreAsync(ids, WriteOrigin.Live, ct);
         TenantCacheWriteFootprint.Of(HttpContext)?.AddRange(result.Restored.Select(r => r.Timestamp));
+        await EnrichCommittedAsync([.. result.Restored], ct);
         return Ok(result);
     }
+
+    /// <summary>
+    /// Runs <see cref="V4ReadOnlyControllerBase{TModel, TRepository}.OnBeforeReturnAsync"/> for an action
+    /// that has already committed its write, and logs a failure of it instead of throwing.
+    /// </summary>
+    /// <param name="records">The records the action returns.</param>
+    /// <param name="ct">Cancellation token. A cancellation of the request is not swallowed.</param>
+    protected Task EnrichCommittedAsync(IReadOnlyCollection<TModel> records, CancellationToken ct)
+        => CommittedWriteEnrichment.RunAsync(this, records, () => OnBeforeReturnAsync(records, ct), ct);
 
     /// <summary>
     /// Records in <paramref name="footprint"/> the stored timestamps of the rows a create of
@@ -398,6 +403,27 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         => Task.FromResult<ObjectResult?>(null);
 
     /// <summary>
+    /// Persists a validated, mapped bulk payload. The default writes every model in one
+    /// <see cref="IBulkCreateRepository{TRecord}.BulkCreateAsync"/>. Override where the items must be
+    /// written in an order of their own, or where an item is not a create.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="CreateBulk"/> has already validated the payload and run <see cref="OnBeforeBulkCreateAsync"/>,
+    /// and goes on to record the write footprint, run <see cref="OnAfterBulkCreateAsync"/> and enrich the
+    /// result, so an override owns only the write.
+    /// </remarks>
+    /// <param name="requests">The inbound requests, positionally aligned with <paramref name="models"/>.</param>
+    /// <param name="models">The mapped records, one per request, whatever the request asks for.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>
+    /// Every record the write persisted or changed. Each one, created or changed, then runs
+    /// <see cref="OnAfterCreateAsync"/> through <see cref="OnAfterBulkCreateAsync"/>.
+    /// </returns>
+    protected virtual async Task<TModel[]> WriteBulkAsync(
+        IReadOnlyList<TCreateRequest> requests, IReadOnlyList<TModel> models, CancellationToken ct)
+        => (await Repository.BulkCreateAsync(models, WriteOrigin.Live, ct)).ToArray();
+
+    /// <summary>
     /// Hook called after a bulk create. Runs <see cref="OnAfterCreateAsync"/> once per written record,
     /// so a per-record side effect fires exactly as often as it would through <see cref="Create"/>.
     /// Override where the effect is batch-wide rather than per-record.
@@ -420,4 +446,15 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// <param name="restored">The restored record.</param>
     /// <param name="ct">Cancellation token.</param>
     protected virtual Task OnAfterRestoreAsync(TModel restored, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
+    /// The refusal a delete by sync identifier answers when either half of the pair is empty,
+    /// or null when both are present.
+    /// </summary>
+    /// <param name="dataSource">The uploader's data source.</param>
+    /// <param name="syncIdentifier">The record's id within that source.</param>
+    protected ActionResult? SyncIdentifierRefusal(string? dataSource, string? syncIdentifier) =>
+        string.IsNullOrEmpty(dataSource) || string.IsNullOrEmpty(syncIdentifier)
+            ? this.BadRequestProblem("dataSource and syncIdentifier are required")
+            : null;
 }

@@ -1,4 +1,4 @@
-import type { UploaderApp } from '#lib/api/generated/nocturne-api-client.js';
+import type { UploaderApp } from '@nocturne/api-client';
 
 interface UploaderLabel {
 	name: string;
@@ -41,6 +41,10 @@ const UPLOADER_LABELS: Record<string, UploaderLabel> = {
 	iaps: {
 		name: 'iAPS',
 		description: 'Automated insulin dosing for iOS',
+	},
+	rockit: {
+		name: 'Rockit',
+		description: 'Automated insulin dosing',
 	},
 	'nightscout-uploader': {
 		name: 'Nightscout Uploader',

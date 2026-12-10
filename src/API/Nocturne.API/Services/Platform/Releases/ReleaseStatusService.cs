@@ -89,7 +89,7 @@ public class ReleaseStatusService(
             _releasesReadAt = now;
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException
-                                       || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+                                       || CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             logger.LogWarning(ex, "Could not read releases from GitHub");
             _releasesReadAt = now - options.Value.CheckInterval + RetryAfterFailure;

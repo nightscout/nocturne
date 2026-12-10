@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Connectors.MyLife.Services;
+using Nocturne.Infrastructure.Outbound;
 using Xunit;
 
 namespace Nocturne.Connectors.MyLife.Tests.Services;
@@ -118,6 +119,39 @@ public class MyLifeConnectorServiceTests
         await service.SyncDataAsync(request, config, CancellationToken.None);
 
         tokenProvider.IsTokenExpired.Should().Be(expectTokenDropped);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenARequestIsFinallyRefused_NamesTheRefusalInsteadOfASyncError()
+    {
+        var tenantId = Guid.NewGuid();
+        using var http = new HttpClient(new RefusesSyncEventsHandler(new SoapStubHandler(loginSucceeds: true)));
+        var (service, _, _) = MyLifeSyncHarness.BuildService(http, tenantId);
+
+        var config = new MyLifeConnectorConfiguration
+        {
+            Username = "user@example.com",
+            Password = "secret",
+            PatientId = "patient-1"
+        };
+        var request = new SyncRequest { DataTypes = [SyncDataType.Glucose] };
+
+        var result = await service.SyncDataAsync(request, config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Be(RefusesSyncEventsHandler.Reason);
+        result.Message.Should().Be(RefusesSyncEventsHandler.Reason);
+    }
+
+    private sealed class RefusesSyncEventsHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public const string Reason = "Nocturne will not send requests to that address.";
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken) =>
+            request.Headers.TryGetValues("SOAPAction", out var values) && values.Any(v => v.Contains("SyncEvents"))
+                ? throw new OutboundRefusedException(Reason, isFinal: true)
+                : base.SendAsync(request, cancellationToken);
     }
 
     /// <summary>

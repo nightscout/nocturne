@@ -41,16 +41,6 @@ public class UpdateCarbIntakeRequestValidatorTests
     }
 
     [Fact]
-    public void SyncIdentifier_without_DataSource_fails()
-    {
-        var request = ValidRequest();
-        request.SyncIdentifier = "sync-1";
-        request.DataSource = null;
-        var result = _validator.TestValidate(request);
-        result.ShouldHaveValidationErrorFor(x => x.DataSource);
-    }
-
-    [Fact]
     public void Empty_CorrelationId_fails()
     {
         var request = ValidRequest();

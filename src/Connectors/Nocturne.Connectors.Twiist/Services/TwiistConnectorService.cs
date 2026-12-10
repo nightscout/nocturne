@@ -1,15 +1,16 @@
 using System.Net.Http.Headers;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Mappers;
 using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Connectors.Twiist.Utilities;
-using Nocturne.Core.Models.V4;
+using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Twiist.Services;
 
@@ -20,6 +21,7 @@ namespace Nocturne.Connectors.Twiist.Services;
 public class TwiistConnectorService
     : TokenConnectorService<TwiistConnectorConfiguration, TwiistAuthTokenProvider>
 {
+    private readonly IConnectorConfigurationService _configService;
     private readonly TwiistGlucoseMapper _glucoseMapper;
     private readonly TwiistInsulinMapper _insulinMapper;
     private readonly TwiistMealMapper _mealMapper;
@@ -31,10 +33,12 @@ public class TwiistConnectorService
         ILogger<TwiistConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         TwiistAuthTokenProvider tokenProvider,
+        [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
         IConnectorPublisher? publisher = null,
         TimeProvider? timeProvider = null)
         : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, publisher, timeProvider)
     {
+        _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _glucoseMapper = new TwiistGlucoseMapper(logger);
         _insulinMapper = new TwiistInsulinMapper(logger);
         _mealMapper = new TwiistMealMapper(logger);
@@ -43,21 +47,47 @@ public class TwiistConnectorService
 
     public override string ServiceName => "Twiist Insight";
 
+    /// <summary>
+    ///     Stores the refresh token the sign-in ended with beside the username it was issued for, or
+    ///     clears a stored one when the sign-in ended with none.
+    /// </summary>
+    protected override async Task<bool> CompleteSignInAsync(
+        TwiistConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
+    {
+        var signedInWith = (await TokenProvider.GetCachedSessionAsync())?.Metadata?.GetValueOrDefault("RefreshToken");
+        var stored = AccountBoundRefreshToken.For(config.Username, config.RefreshToken, config.RefreshTokenUsername);
+        var unchanged = string.IsNullOrEmpty(signedInWith)
+            ? string.IsNullOrEmpty(config.RefreshToken)
+            : signedInWith == stored;
+        if (unchanged)
+            return true;
 
-    protected override async Task<SyncResult> PerformSyncInternalAsync(
+        var saved = await _configService.TryPersistSecretsAsync(
+            ConnectorRegistrationAttribute.NameFor(typeof(TwiistConnectorConfiguration)),
+            AccountBoundRefreshToken.Updates(
+                TwiistConnectorConfiguration.RefreshTokenSecretKey, signedInWith, config.Username),
+            _logger,
+            cancellationToken);
+        if (saved && string.IsNullOrEmpty(signedInWith))
+            _logger.LogInformation("[{Source}] Cleared the stored Twiist refresh token", ConnectorSource);
+        else if (saved)
+            _logger.LogInformation("[{Source}] Stored the Twiist refresh token from this sign-in", ConnectorSource);
+
+        return true;
+    }
+
+    protected override async Task<SyncResult> SyncWithTokenAsync(
         SyncRequest request,
         TwiistConnectorConfiguration config,
+        TokenSession session,
         CancellationToken cancellationToken)
     {
         var result = new SyncResult { Success = true };
         var activeTypes = ResolveActiveTypes(request, config);
 
-        if (await ValidTokenAsync(config, cancellationToken) is null)
-            return AuthenticationFailedResult();
-
         try
         {
-            var (pwdId, resolveError) = await ResolvePatientIdAsync(config, cancellationToken);
+            var (pwdId, resolveError) = await ResolvePatientIdAsync(config, session, cancellationToken);
             if (pwdId == null)
             {
                 result.Success = false;
@@ -65,7 +95,7 @@ public class TwiistConnectorService
                 return result;
             }
 
-            var package = await FetchPackageAsync(pwdId, config, cancellationToken);
+            var package = await FetchPackageAsync(pwdId, config, session, cancellationToken);
             if (package?.Status == null)
             {
                 _logger.LogWarning("[{Source}] Twiist returned empty package for PWD {PwdId}",
@@ -101,7 +131,7 @@ public class TwiistConnectorService
                 await SyncTempBasalsAsync(package.Status, result, activeTypes, config, cancellationToken);
             }
         }
-        catch (OperationCanceledException ex) when (!ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             _logger.LogInformation("Twiist sync was canceled");
             throw;
@@ -126,7 +156,7 @@ public class TwiistConnectorService
         }
 
         var sensorGlucose = _glucoseMapper.MapGlucoseRecords(
-            glucoseRecords, Clock.GetUtcNow().UtcDateTime, status.Summary?.LastGlucoseTrend).ToList();
+            glucoseRecords, status.Summary?.LastGlucoseTrend).ToList();
 
         // Apply trend to the most recent reading if available
         if (sensorGlucose.Count > 0 && status.Summary?.LastGlucoseTrend != null)
@@ -144,7 +174,7 @@ public class TwiistConnectorService
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
         await PublishRecordTypeAsync(result, activeTypes,
-            _insulinMapper.MapBoluses(status.InsulinHistory, Clock.GetUtcNow().UtcDateTime).ToList(), config, cancellationToken);
+            _insulinMapper.MapBoluses(status.InsulinHistory).ToList(), config, cancellationToken);
     }
 
     private async Task SyncCarbIntakeAsync(
@@ -152,7 +182,7 @@ public class TwiistConnectorService
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
         await PublishRecordTypeAsync(result, activeTypes,
-            _mealMapper.MapMeals(status.MealHistory, Clock.GetUtcNow().UtcDateTime).ToList(), config, cancellationToken);
+            _mealMapper.MapMeals(status.MealHistory).ToList(), config, cancellationToken);
     }
 
     private async Task SyncTempBasalsAsync(
@@ -160,9 +190,8 @@ public class TwiistConnectorService
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
         var scheduledRate = _tempBasalMapper.ParseScheduledRate(status.Details?.BasalRateUnitsPerHour);
-        var now = Clock.GetUtcNow().UtcDateTime;
-        var tempBasals = _tempBasalMapper.MapTempBasals(status.InsulinDelivery?.Data, scheduledRate, now)
-            .Concat(_tempBasalMapper.MapSuspensions(status.InsulinHistory, now))
+        var tempBasals = _tempBasalMapper.MapTempBasals(status.InsulinDelivery?.Data, scheduledRate)
+            .Concat(_tempBasalMapper.MapSuspensions(status.InsulinHistory))
             .ToList();
 
         await PublishRecordTypeAsync(result, activeTypes,
@@ -175,12 +204,12 @@ public class TwiistConnectorService
     /// error message (for the connector health state) when no single patient can be determined.
     /// </summary>
     private async Task<(string? PwdId, string? Error)> ResolvePatientIdAsync(
-        TwiistConnectorConfiguration config, CancellationToken cancellationToken)
+        TwiistConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(config.PatientId))
             return (config.PatientId, null);
 
-        var overviews = await FetchOverviewsAsync(config, cancellationToken);
+        var overviews = await FetchOverviewsAsync(config, session, cancellationToken);
 
         if (overviews == null)
             return (null, "Could not reach Twiist. Nocturne will try again at the next sync.");
@@ -209,18 +238,11 @@ public class TwiistConnectorService
     }
 
     private async Task<List<TwiistOverview>?> FetchOverviewsAsync(
-        TwiistConnectorConfiguration config, CancellationToken cancellationToken)
+        TwiistConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
     {
-        var accessToken = await ValidTokenAsync(config, cancellationToken);
-        if (accessToken is null)
-        {
-            _logger.LogWarning("[{Source}] Failed to get valid token for overviews fetch", ConnectorSource);
-            return null;
-        }
-
         return await ExecuteWithRetryAsync(
-            async () => await FetchOverviewsCoreAsync(accessToken, cancellationToken),
-            ReauthenticateWith(config, t => accessToken = t, cancellationToken),
+            async () => await FetchOverviewsCoreAsync(session.Token, cancellationToken),
+            session.ReauthenticateAsync,
             maxRetries: config.MaxRetryAttempts,
             operationName: "FetchTwiistOverviews",
             cancellationToken: cancellationToken);
@@ -244,18 +266,11 @@ public class TwiistConnectorService
     }
 
     private async Task<TwiistPackage?> FetchPackageAsync(
-        string pwdId, TwiistConnectorConfiguration config, CancellationToken cancellationToken)
+        string pwdId, TwiistConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
     {
-        var accessToken = await ValidTokenAsync(config, cancellationToken);
-        if (accessToken is null)
-        {
-            _logger.LogWarning("[{Source}] Failed to get valid token for package fetch", ConnectorSource);
-            return null;
-        }
-
         var result = await ExecuteWithRetryAsync(
-            async () => await FetchPackageCoreAsync(accessToken, pwdId, cancellationToken),
-            ReauthenticateWith(config, t => accessToken = t, cancellationToken),
+            async () => await FetchPackageCoreAsync(session.Token, pwdId, cancellationToken),
+            session.ReauthenticateAsync,
             maxRetries: config.MaxRetryAttempts,
             operationName: "FetchTwiistPackage",
             cancellationToken: cancellationToken);

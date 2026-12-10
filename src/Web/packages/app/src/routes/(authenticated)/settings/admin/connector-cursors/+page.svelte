@@ -208,6 +208,19 @@
   // Stop polling when the page is torn down.
   $effect(() => stopPolling);
 
+  function jobErrorText(code: string): string {
+    switch (code) {
+      case "connector_reset_failed":
+        return "One or more connectors failed. Review the connector details and retry the failed range.";
+      case "connector_reset_job_failed":
+        return "The reset did not run. Try again.";
+      case "connector_reset_tenant_missing":
+        return "The tenant no longer exists.";
+      default:
+        return code;
+    }
+  }
+
   function formatTimestamp(value: string | Date | null | undefined): string {
     if (!value) return "Never";
     return formatMediumDateTime(value);
@@ -366,9 +379,7 @@
               </span>
               {#if jobStatus.errorMessage}
                 <span class="text-destructive">
-                  {jobStatus.errorMessage === "connector_reset_failed"
-                    ? "One or more connectors failed. Review the connector details and retry the failed range."
-                    : jobStatus.errorMessage}
+                  {jobErrorText(jobStatus.errorMessage)}
                 </span>
               {/if}
             </div>

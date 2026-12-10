@@ -10,10 +10,10 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Services;
 using Nocturne.Core.Constants;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.V4;
 using Xunit;
+using Nocturne.Tests.Shared.Connectors;
 
 namespace Nocturne.Connectors.Tidepool.Tests.Services;
 
@@ -93,6 +93,37 @@ public class TidepoolConnectorServiceTests
     /// differ, so reporting one type's batch under the other's key cannot pass, and the published
     /// payloads are checked as well so a swap beneath the counting cannot pass either.
     /// </summary>
+    /// <summary>
+    /// A scheduled run for a tenant who switched every data type off has nothing to fetch, so it
+    /// succeeds, calls nothing at Tidepool and reads no resume point.
+    /// </summary>
+    [Fact]
+    public async Task ScheduledSync_EveryDataTypeOff_SucceedsWithoutAVendorCallOrAResumePoint()
+    {
+        var handler = new TidepoolFakeHandler();
+        var glucose = new Mock<IGlucosePublisher>();
+        var fixture = new ServiceFixture(
+            handler,
+            withPublisher: true,
+            config: new TidepoolConnectorConfiguration
+            {
+                Username = "user@example.com",
+                Password = "secret",
+                SyncGlucose = false,
+                SyncBoluses = false,
+                SyncCarbIntake = false,
+            },
+            glucose: glucose.Object);
+
+        var result = await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        handler.DataCalls.Should().Be(0);
+        glucose.Verify(
+            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     [Fact]
     public async Task SyncDataAsync_RecordsEachTreatmentTypeUnderItsOwnKey()
     {
@@ -154,6 +185,42 @@ public class TidepoolConnectorServiceTests
     }
 
     /// <summary>
+    /// The store skips a record whose legacy id a stored row carries, so a second sync of the same
+    /// vendor data stores nothing new only while every record keeps its legacy id.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_SecondSyncOfTheSameData_PublishesUnderTheSameLegacyIds()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+        var handler = new TidepoolFakeHandler
+        {
+            BolusJson = """[{ "id": "b1", "time": "2026-03-01T08:00:00Z", "normal": 1.5 }]""",
+            FoodJson = """
+                [{ "id": "f1", "time": "2026-03-01T09:00:00Z", "nutrition": { "carbohydrate": { "net": 40 } } }]
+                """,
+        };
+        var fixture = new ServiceFixture(handler, withPublisher: true, clock: clock);
+        var request = new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake] };
+
+        await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
+        var stored = fixture.PublishedBoluses.Select(b => b.LegacyId)
+            .Concat(fixture.PublishedCarbIntakes.Select(c => c.LegacyId)).ToHashSet();
+        var firstIds = fixture.PublishedBoluses.Select(b => b.Id).ToList();
+        fixture.PublishedBoluses.Clear();
+        fixture.PublishedCarbIntakes.Clear();
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
+
+        stored.Should().BeEquivalentTo(["tidepool_b1", "tidepool_f1"]);
+        fixture.PublishedBoluses.Select(b => b.LegacyId)
+            .Concat(fixture.PublishedCarbIntakes.Select(c => c.LegacyId))
+            .Should().OnlyContain(id => stored.Contains(id!));
+        fixture.PublishedBoluses.Select(b => b.Id).Should().NotIntersectWith(firstIds);
+        fixture.PublishedBoluses.Should().OnlyContain(b => b.DataSource == DataSources.TidepoolConnector);
+    }
+
+    /// <summary>
     /// Every data request being rejected must not be reported as a window that held nothing. The
     /// fetch returns null rather than throwing, so without a guard the mapper yields empty lists
     /// and the sync card states — in green — that Tidepool was reached and had no insulin or carbs.
@@ -162,7 +229,7 @@ public class TidepoolConnectorServiceTests
     public async Task SyncDataAsync_WhenEveryDataFetchIsRejected_ReportsFailureAndRecordsNoCounts()
     {
         var fixture = new ServiceFixture(
-            new TidepoolFakeHandler { DataStatus = HttpStatusCode.Forbidden }, withPublisher: true);
+            new TidepoolFakeHandler { DataStatus = HttpStatusCode.NotFound }, withPublisher: true);
 
         var result = await fixture.Service.SyncDataAsync(
             new SyncRequest
@@ -190,7 +257,7 @@ public class TidepoolConnectorServiceTests
     {
         var handler = new TidepoolFakeHandler
         {
-            BolusStatus = HttpStatusCode.Forbidden,
+            BolusStatus = HttpStatusCode.NotFound,
             FoodJson = """
                 [
                   { "id": "f1", "time": "2026-01-01T12:00:00Z",
@@ -219,7 +286,7 @@ public class TidepoolConnectorServiceTests
     {
         var handler = new TidepoolFakeHandler
         {
-            FoodStatus = HttpStatusCode.Forbidden,
+            FoodStatus = HttpStatusCode.NotFound,
             BolusJson = """
                 [
                   { "id": "b1", "time": "2026-01-01T08:00:00Z", "normal": 1.5 },
@@ -254,7 +321,7 @@ public class TidepoolConnectorServiceTests
     {
         var handler = new TidepoolFakeHandler
         {
-            BolusStatus = HttpStatusCode.Forbidden,
+            BolusStatus = HttpStatusCode.NotFound,
             FoodJson = """
                 [
                   { "id": "f1", "time": "2026-01-01T12:00:00Z",
@@ -282,6 +349,119 @@ public class TidepoolConnectorServiceTests
         });
     }
 
+    /// <summary>
+    /// A bolus fetch Tidepool refuses on a new session as well is reported as no access, once, and
+    /// still does not cost the carbs the food fetch brought back.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheBolusFetchIsRefusedTwice_ReportsNoAccessAndKeepsTheCarbs()
+    {
+        var handler = new TidepoolFakeHandler
+        {
+            BolusStatus = HttpStatusCode.Forbidden,
+            FoodJson = """
+                [
+                  { "id": "f1", "time": "2026-01-01T12:00:00Z",
+                    "nutrition": { "carbohydrate": { "net": 40 } } }
+                ]
+                """,
+        };
+        var fixture = new ServiceFixture(handler, withPublisher: true);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake] },
+            fixture.Config,
+            CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should()
+            .StartWith("Tidepool accepted the sign-in but refused access to the data.");
+        result.ItemsSynced.Should().BeEquivalentTo(new Dictionary<SyncDataType, int>
+        {
+            [SyncDataType.CarbIntake] = 1,
+        });
+    }
+
+    /// <summary>A refusal of the bolus fetch made only for the carb correlation fails nothing.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenAnInactiveTypesFetchIsRefusedTwice_StillReportsSuccess()
+    {
+        var handler = new TidepoolFakeHandler { BolusStatus = HttpStatusCode.Forbidden };
+        var fixture = new ServiceFixture(handler, withPublisher: true, config: new TidepoolConnectorConfiguration
+        {
+            Username = "user@example.com",
+            Password = "secret",
+            SyncBoluses = false,
+        });
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake] },
+            fixture.Config,
+            CancellationToken.None);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+    }
+
+    /// <summary>
+    /// Tidepool reads every type in one window. A second scheduled run starts it where glucose
+    /// resumes after the first, the newest stored reading less the catch-up overlap.
+    /// </summary>
+    [Fact]
+    public async Task ScheduledSyncTwice_SecondRunAsksOnlyFromTheFirstRunsNewestReading()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+        var glucose = new Mock<IGlucosePublisher>();
+        glucose.SetupSequence(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime?)null)
+            .ReturnsAsync(new DateTime(2026, 3, 1, 11, 50, 0, DateTimeKind.Utc));
+        var handler = new TidepoolFakeHandler();
+        var fixture = new ServiceFixture(handler, withPublisher: true, clock: clock, glucose: glucose.Object);
+
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+        var firstRun = handler.DataQueries.Count;
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+
+        firstRun.Should().Be(3);
+        handler.DataQueries.Take(firstRun).Should().OnlyContain(q => q.Contains("startDate=2025-09-01T12:00:00.0000000Z"));
+        handler.DataQueries.Skip(firstRun).Should().HaveCount(3)
+            .And.OnlyContain(q => q.Contains("startDate=2026-03-01T11:45:00.0000000Z"));
+    }
+
+    /// <summary>
+    /// An open request is the scheduled catch-up: every type is read from where glucose resumes, not
+    /// from Tidepool's whole history.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_AnOpenRequest_AsksFromTheGlucoseResumePoint()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+        var glucose = new Mock<IGlucosePublisher>();
+        glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DateTime(2026, 3, 1, 11, 50, 0, DateTimeKind.Utc));
+        var handler = new TidepoolFakeHandler();
+        var fixture = new ServiceFixture(handler, withPublisher: true, clock: clock, glucose: glucose.Object);
+
+        await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Config, CancellationToken.None);
+
+        handler.DataQueries.Should().HaveCount(3)
+            .And.OnlyContain(q => q.Contains("startDate=2026-03-01T11:45:00.0000000Z"));
+    }
+
+    /// <summary>Tidepool serves its whole history to a query with no start date.</summary>
+    [Theory]
+    [MemberData(nameof(NoLowerBound.Shapes), MemberType = typeof(NoLowerBound))]
+    public async Task SyncDataAsync_AWindowWithNoLowerBound_AsksWithNoStartDate(string shape)
+    {
+        var handler = new TidepoolFakeHandler();
+        var fixture = new ServiceFixture(handler, withPublisher: true);
+
+        await fixture.Service.SyncDataAsync(
+            NoLowerBound.Request(shape, new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc)),
+            fixture.Config, CancellationToken.None);
+
+        handler.DataQueries.Should().NotBeEmpty().And.OnlyContain(q => !q.Contains("startDate="));
+    }
+
     /// <summary>Wires the connector service and a real token provider onto one fake handler.</summary>
     private sealed class ServiceFixture
     {
@@ -296,7 +476,8 @@ public class TidepoolConnectorServiceTests
             bool withPublisher = false,
             TidepoolConnectorConfiguration? config = null,
             TimeProvider? clock = null,
-            IRetryDelayStrategy? retryDelayStrategy = null)
+            IRetryDelayStrategy? retryDelayStrategy = null,
+            IGlucosePublisher? glucose = null)
         {
             Config = config ?? new TidepoolConnectorConfiguration
             {
@@ -304,9 +485,7 @@ public class TidepoolConnectorServiceTests
                 Password = "secret",
             };
 
-            var tenantAccessor = new Mock<ITenantAccessor>();
-            tenantAccessor.Setup(t => t.IsResolved).Returns(true);
-            tenantAccessor.Setup(t => t.TenantId).Returns(Guid.NewGuid());
+            var tenantAccessor = ResolvedTenant.Accessor();
 
             var serverResolver = new ConnectorServerResolver<TidepoolConnectorConfiguration>(
                 null, null, TidepoolFakeHandler.Host);
@@ -315,7 +494,7 @@ public class TidepoolConnectorServiceTests
                 new HttpClient(handler),
                 new ConnectorTokenCache(clock),
                 serverResolver,
-                tenantAccessor.Object,
+                tenantAccessor,
                 NullLogger<TidepoolAuthTokenProvider>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 clock);
@@ -342,7 +521,7 @@ public class TidepoolConnectorServiceTests
                 var mock = new Mock<IConnectorPublisher>();
                 mock.Setup(p => p.IsAvailable).Returns(true);
                 mock.Setup(p => p.Treatments).Returns(treatments.Object);
-                mock.Setup(p => p.Glucose).Returns(Mock.Of<IGlucosePublisher>());
+                mock.Setup(p => p.Glucose).Returns(glucose ?? Mock.Of<IGlucosePublisher>());
                 mock.Setup(p => p.Metadata).Returns(Mock.Of<IMetadataPublisher>());
                 publisher = mock.Object;
             }
@@ -369,7 +548,7 @@ public class TidepoolConnectorServiceTests
 
         internal bool LoginSucceeds { get; init; } = true;
 
-        /// <summary>Status for the data endpoint; anything but OK is how a 403 or 404 arrives.</summary>
+        /// <summary>Status for the data endpoint. A 403 is a refused session: the connector signs in again once.</summary>
         internal HttpStatusCode DataStatus { get; init; } = HttpStatusCode.OK;
 
         /// <summary>Per-type overrides, so one collection can be rejected while the other answers.</summary>
@@ -381,6 +560,8 @@ public class TidepoolConnectorServiceTests
         internal string FoodJson { get; init; } = "[]";
 
         internal int DataCalls { get; private set; }
+
+        internal List<string> DataQueries { get; } = [];
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
@@ -405,6 +586,7 @@ public class TidepoolConnectorServiceTests
             {
                 DataCalls++;
                 var query = Uri.UnescapeDataString(request.RequestUri.Query);
+                DataQueries.Add(query);
                 var isBolus = query.Contains($"type={TidepoolConstants.DataTypes.Bolus}", StringComparison.Ordinal);
                 var isFood = query.Contains($"type={TidepoolConstants.DataTypes.Food}", StringComparison.Ordinal);
 

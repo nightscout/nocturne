@@ -68,16 +68,30 @@ public class BasalCalculatorTests
     }
 
     [Fact]
-    public void Empty_entries_falls_back_to_default_rate_one_unit_per_hour()
+    public void Empty_entries_yield_no_segments()
     {
         var window = new BasalWindow(Jan15Midnight, Jan15Midnight + 6 * HourMs);
         var assignment = Assign(Jan15Midnight, Jan15Midnight + DayMs, []);
 
-        var segs = BasalCalculator.BuildSegments(window, [assignment]).ToList();
+        BasalCalculator.BuildSegments(window, [assignment]).Should().BeEmpty();
+    }
 
-        segs.Should().HaveCount(1);
-        segs[0].UnitsPerHour.Should().Be(1.0);
-        segs[0].Units.Should().BeApproximately(6.0, 1e-9);
+    [Fact]
+    public void Empty_entries_leave_a_gap_between_scheduled_assignments()
+    {
+        var window = new BasalWindow(Jan15Midnight, Jan15Midnight + 3 * HourMs);
+        var assignments = new[]
+        {
+            Assign(Jan15Midnight, Jan15Midnight + HourMs, [Entry("00:00", 0.6)]),
+            Assign(Jan15Midnight + HourMs, Jan15Midnight + 2 * HourMs, []),
+            Assign(Jan15Midnight + 2 * HourMs, Jan15Midnight + DayMs, [Entry("00:00", 0.9)]),
+        };
+
+        BasalCalculator.BuildSegments(window, assignments)
+            .Select(s => (s.StartMills, s.EndMills, s.UnitsPerHour))
+            .Should().Equal(
+                (Jan15Midnight, Jan15Midnight + HourMs, 0.6),
+                (Jan15Midnight + 2 * HourMs, Jan15Midnight + 3 * HourMs, 0.9));
     }
 
     // ─── multi-entry schedule, UTC, integration ────────────────────────────────
@@ -326,16 +340,12 @@ public class BasalCalculatorTests
     }
 
     [Fact]
-    public void Empty_entries_with_ccp_percentage_scales_default_rate()
+    public void Empty_entries_with_ccp_percentage_yield_no_segments()
     {
-        // Empty schedule + 80% CCP → default 1.0 U/hr × 0.8 = 0.8 U/hr.
         var window = new BasalWindow(Jan15Midnight, Jan15Midnight + 4 * HourMs);
         var assignment = Assign(Jan15Midnight, Jan15Midnight + DayMs, [],
             percentage: 80);
 
-        var seg = BasalCalculator.BuildSegments(window, [assignment]).Single();
-        seg.UnitsPerHour.Should().BeApproximately(0.8, 1e-9);
-        seg.ScheduledUnitsPerHour.Should().Be(1.0);
-        seg.Units.Should().BeApproximately(0.8 * 4, 1e-9);
+        BasalCalculator.BuildSegments(window, [assignment]).Should().BeEmpty();
     }
 }

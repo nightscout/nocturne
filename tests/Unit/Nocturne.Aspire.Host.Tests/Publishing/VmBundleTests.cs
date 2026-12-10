@@ -66,7 +66,7 @@ public class VmBundleTests
     private static IEnumerable<string> Profiles(string service) =>
         ((YamlSequenceNode)ShippedService(Compose, service)["profiles"]).Select(node => ((YamlScalarNode)node).Value!);
 
-    private static string Read(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));
+    private static string Read(string path) => File.ReadAllText(Path.Combine(RepoTree.Root, path));
 
     private static string[] Lines(string path) =>
         Read(path).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

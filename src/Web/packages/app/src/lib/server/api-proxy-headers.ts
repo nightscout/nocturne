@@ -4,6 +4,26 @@ import {
   CLIENT_IP_SIGNATURE_HEADER,
 } from "#lib/server/client-address.js";
 
+const HOP_BY_HOP_HEADERS = [
+  "Connection",
+  "Keep-Alive",
+  "Proxy-Connection",
+  "TE",
+  "Transfer-Encoding",
+  "Upgrade",
+];
+
+/** RFC 9110 section 7.6.1. */
+function stripHopByHop(headers: Headers): void {
+  const named = (headers.get("Connection") ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0);
+  for (const name of [...HOP_BY_HOP_HEADERS, ...named]) {
+    headers.delete(name);
+  }
+}
+
 /** The subset of SvelteKit's Cookies the proxy reads. */
 export interface ProxyCookieReader {
   get(name: string): string | undefined;
@@ -18,6 +38,8 @@ export interface ProxyHeaderInput {
   proto: string;
   /** Whether this request arrived on a public share host. */
   isShareHost: boolean;
+  /** Whether this request arrived on the public year-in-review host. */
+  isWrappedHost?: boolean;
   cookies: ProxyCookieReader;
 }
 
@@ -31,16 +53,23 @@ export interface ProxyHeaderInput {
  *
  * On a share host it forwards no credentials at all (see authHandle). Here the incoming Cookie
  * header has to be deleted rather than merely left unread, since it is passed through onward
- * as-is.
+ * as-is. The wrapped host also drops Authorization and the legacy api-secret header: the only API
+ * it reaches is anonymous.
  */
 export function buildProxyHeaders({
   requestHeaders,
   effectiveHost,
   proto,
   isShareHost,
+  isWrappedHost = false,
   cookies,
 }: ProxyHeaderInput): Headers {
   const headers = new Headers(requestHeaders);
+
+  stripHopByHop(headers);
+  // The body is buffered: fetch sets its own length, and an Expect has nothing left to wait for.
+  headers.delete("Content-Length");
+  headers.delete("Expect");
 
   if (effectiveHost) {
     headers.set("X-Forwarded-Host", effectiveHost);
@@ -55,6 +84,13 @@ export function buildProxyHeaders({
   // ignored, but it has no business travelling either.
   headers.delete(CLIENT_IP_HEADER);
   headers.delete(CLIENT_IP_SIGNATURE_HEADER);
+
+  if (isWrappedHost) {
+    headers.delete("Cookie");
+    headers.delete("Authorization");
+    headers.delete("api-secret");
+    return headers;
+  }
 
   if (isShareHost) {
     headers.delete("Cookie");
@@ -78,5 +114,17 @@ export function buildProxyHeaders({
     headers.set("Cookie", forwarded.join("; "));
   }
 
+  return headers;
+}
+
+/**
+ * Headers for the response the proxy hands back to the browser. fetch has already decoded the
+ * body, so the encoding and length the API sent no longer describe it.
+ */
+export function buildProxyResponseHeaders(upstream: Headers): Headers {
+  const headers = new Headers(upstream);
+  stripHopByHop(headers);
+  headers.delete("Content-Encoding");
+  headers.delete("Content-Length");
   return headers;
 }

@@ -822,7 +822,6 @@ public class FindQueryTests
     [InlineData("find[date][$in]=1|2")]
     [InlineData("find[created_at][$regex]=^2024")]
     [InlineData("""{"created_at":{"$gte":true}}""")]
-    [InlineData("""{"created_at":{"$gte":1e300}}""")]
     [InlineData("find[pump][$where]=1")]
     public void ATimeConditionThatIsNotAnInstantOrAnUnknownOperator_IsInexact(string find)
     {
@@ -1012,4 +1011,132 @@ public class FindQueryTests
     }
 
     #endregion
+
+    #region Time window
+
+    [Fact]
+    public void TryGetTimeWindow_WithNoBounds_IsOpen()
+    {
+        FindQuery.Empty.TryGetTimeWindow(out var from, out var to).Should().BeTrue();
+
+        from.Should().BeNull();
+        to.Should().BeNull();
+    }
+
+    [Fact]
+    public void TryGetTimeWindow_ReadsBothBoundsAsInstants()
+    {
+        var query = FindQuery.Parse("""{"date":{"$gte":1700000000000,"$lte":1700000060000}}""");
+
+        query.TryGetTimeWindow(out var from, out var to).Should().BeTrue();
+
+        from.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime);
+        to.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(1700000060000).UtcDateTime);
+    }
+
+    [Fact]
+    public void TryGetTimeWindow_PadsTheUpperBoundOnly()
+    {
+        var query = FindQuery.Parse("""{"date":{"$gte":1700000000000,"$lte":1700000060000}}""");
+        var padding = TimeSpan.FromTicks(9990);
+
+        query.TryGetTimeWindow(out var from, out var to, padding).Should().BeTrue();
+
+        from.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime);
+        to.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(1700000060000).UtcDateTime + padding);
+    }
+
+    [Fact]
+    public void TryGetTimeWindow_ABoundBelowYearOne_IsNoLowerBound()
+    {
+        var query = FindQuery.Parse("""{"date":{"$gte":-99999999999999}}""");
+
+        query.TryGetTimeWindow(out var from, out var to).Should().BeTrue();
+
+        from.Should().BeNull();
+        to.Should().BeNull();
+    }
+
+    [Fact]
+    public void TryGetTimeWindow_ABoundAboveYear9999_IsNoUpperBound()
+    {
+        var query = FindQuery.Parse("""{"date":{"$lte":99999999999999999}}""");
+
+        query.TryGetTimeWindow(out var from, out var to, TimeSpan.FromTicks(9990)).Should().BeTrue();
+
+        from.Should().BeNull();
+        to.Should().BeNull();
+    }
+
+    [Fact]
+    public void TryGetTimeWindow_BothBoundsOutOfRange_IsOpen()
+    {
+        var query = FindQuery.Parse("""{"date":{"$gte":-99999999999999,"$lte":99999999999999999}}""");
+
+        query.TryGetTimeWindow(out var from, out var to).Should().BeTrue();
+
+        from.Should().BeNull();
+        to.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("""{"date":{"$gte":1E+20}}""")]
+    [InlineData("""{"date":{"$lte":-1E+20}}""")]
+    public void TryGetTimeWindow_AWholeNumberBeyondLong_IsOutOfRangeLikeAnyOther(string find)
+    {
+        FindQuery.Parse(find).TryGetTimeWindow(out _, out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("""{"date":{"$lte":1E+20}}""")]
+    [InlineData("""{"date":{"$gte":-1E+20}}""")]
+    public void TryGetTimeWindow_AWholeNumberBeyondLongOnTheOpenSide_IsNoBound(string find)
+    {
+        FindQuery.Parse(find).TryGetTimeWindow(out var from, out var to).Should().BeTrue();
+
+        from.Should().BeNull();
+        to.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("""{"date":{"$gte":99999999999999999}}""")]
+    [InlineData("""{"date":{"$lte":-99999999999999}}""")]
+    [InlineData("""{"date":{"$gte":1700000060000,"$lte":1700000000000}}""")]
+    public void TryGetTimeWindow_AWindowNoInstantFallsIn_IsEmpty(string find)
+    {
+        FindQuery.Parse(find).TryGetTimeWindow(out _, out _).Should().BeFalse();
+    }
+
+    #endregion
+
+    private static readonly IReadOnlySet<string> DateFields = new HashSet<string> { "date", "created_at" };
+
+    [Theory]
+    [InlineData("find[date][$gte]=1&find[date][$lte]=2")]
+    [InlineData("find[date][$gt]=1&find[date][$lt]=2")]
+    [InlineData("find[date][$gte]=1&find[date][$lt]=2")]
+    [InlineData("find[date][$gt]=1&find[date][$lte]=2")]
+    [InlineData("find[created_at][$gte]=a&find[created_at][$lte]=b&find[type]=sgv")]
+    public void BoundsFromBothSides_IsTrueForALowerAndAnUpperBoundOnOneField(string find)
+    {
+        FindQuery.Parse(find).BoundsFromBothSides(DateFields).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("find[date][$gte]=1")]
+    [InlineData("find[date][$gt]=1")]
+    [InlineData("find[date][$lte]=2")]
+    [InlineData("find[date][$lt]=2")]
+    [InlineData("find[date][$gte]=1&find[date][$gt]=2")]
+    [InlineData("find[date][$lte]=1&find[date][$lt]=2")]
+    [InlineData("find[date][$gte]=1&find[created_at][$lte]=2")]
+    [InlineData("find[glucose][$gte]=1&find[glucose][$lte]=2")]
+    [InlineData("find[date][$eq]=1&find[date][$ne]=2")]
+    [InlineData("find[$or][0][date][$gte]=1&find[$or][0][date][$lte]=2")]
+    [InlineData("find[type]=sgv")]
+    [InlineData("")]
+    public void BoundsFromBothSides_IsFalseOtherwise(string find)
+    {
+        FindQuery.Parse(find).BoundsFromBothSides(DateFields).Should().BeFalse();
+    }
 }

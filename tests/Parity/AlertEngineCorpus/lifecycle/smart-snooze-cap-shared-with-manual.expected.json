@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "scenario": "smart-snooze-cap-shared-with-manual",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:05:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "snooze_extended",
+        "lapse": "conditions-met"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:15:00Z",
+        "snooze_count": 2
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "lapse": "max-count"
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 2
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 2
+      }
+    }
+  ]
+}

@@ -13,6 +13,7 @@
         <PackageReference Include="FluentAssertions"/>
         <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory"/>
         <PackageReference Include="Microsoft.NET.Test.Sdk"/>
+        <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing"/>
         <PackageReference Include="Moq"/>
         <PackageReference Include="xunit"/>
         <PackageReference Include="xunit.runner.visualstudio">
@@ -30,6 +31,8 @@
     <ItemGroup>
         <ProjectReference Include="../../../src/Infrastructure/Nocturne.Infrastructure.Data/Nocturne.Infrastructure.Data.csproj"/>
         <ProjectReference Include="../../../src/Core/Nocturne.Core.Models/Nocturne.Core.Models.csproj"/>
+        <ProjectReference Include="../../../src/Connectors/Nocturne.Connectors.Glooko/Nocturne.Connectors.Glooko.csproj"/>
+        <ProjectReference Include="../../../src/Connectors/Nocturne.Connectors.GoogleHealth/Nocturne.Connectors.GoogleHealth.csproj"/>
         <ProjectReference Include="../../Shared/Nocturne.Tests.Shared/Nocturne.Tests.Shared.csproj"/>
     </ItemGroup>
 </Project>

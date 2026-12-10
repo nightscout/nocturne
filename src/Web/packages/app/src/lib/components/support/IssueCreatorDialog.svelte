@@ -23,9 +23,10 @@
   import { readApiFailures, type ApiFailure } from "#lib/support/api-failure-log.js";
   import { buildDiagnosticInfo } from "#lib/support/diagnostic-info.js";
   import { page } from "$app/state";
-  import type { CreateIssueResponse, SupportDiagnosticsResponse as SupportDiagnostics } from "#lib/api/generated/nocturne-api-client.js";
+  import type { CreateIssueResponse, SupportDiagnosticsResponse as SupportDiagnostics } from "@nocturne/api-client";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     open: boolean;
@@ -626,7 +627,10 @@
                     <p class="text-xs text-muted-foreground">
                       {recentFailureCount === 0
                         ? "No failed requests recorded this session"
-                        : `${recentFailureCount} failed ${recentFailureCount === 1 ? "request" : "requests"}: time, status, page and message`}
+                        : plural(recentFailureCount, [
+                            "# failed request: time, status, page and message",
+                            "# failed requests: time, status, page and message",
+                          ])}
                     </p>
                   </div>
                   <Switch bind:checked={includeRecentLogs} disabled={recentFailureCount === 0} />

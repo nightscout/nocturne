@@ -1,8 +1,11 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Core.Contracts.Connectors;
@@ -13,13 +16,13 @@ namespace Nocturne.Connectors.GoogleHealth.Tests.Configurations;
 public class GoogleHealthConfigurationLoaderTests
 {
     [Theory]
-    [InlineData(true, TestPlatform.ClientId, "refresh", true)]
-    [InlineData(true, TestPlatform.ClientId, "", false)]
-    [InlineData(true, null, "refresh", false)]
-    [InlineData(true, "tenant.apps.googleusercontent.com", "refresh", false)]
-    [InlineData(false, TestPlatform.ClientId, "refresh", false)]
+    [InlineData(true, TestPlatform.ClientId, "refresh", true, null)]
+    [InlineData(true, TestPlatform.ClientId, "", false, GoogleHealthConfigurationLoader.NotConnectedMessage)]
+    [InlineData(true, null, "refresh", false, GoogleHealthConfigurationLoader.NotConnectedMessage)]
+    [InlineData(true, "tenant.apps.googleusercontent.com", "refresh", false, GoogleHealthConfigurationLoader.NotConnectedMessage)]
+    [InlineData(false, TestPlatform.ClientId, "refresh", false, GoogleHealthConfigurationLoader.NoClientMessage)]
     public async Task A_tenant_syncs_only_while_it_holds_a_token_its_instance_client_issued(
-        bool platformConfigured, string? sessionClientId, string refreshToken, bool enabled)
+        bool platformConfigured, string? sessionClientId, string refreshToken, bool enabled, string? reason)
     {
         var secrets = new Dictionary<string, string> { ["refreshToken"] = refreshToken };
         if (sessionClientId is not null) secrets["clientId"] = sessionClientId;
@@ -28,6 +31,34 @@ public class GoogleHealthConfigurationLoaderTests
         var configuration = await loader.LoadForTenantAsync(default);
 
         configuration.Enabled.Should().Be(enabled);
+        configuration.NotSyncingReason.Should().Be(reason);
+    }
+
+    [Fact]
+    public async Task A_manual_sync_runs_on_the_grant_whatever_enabled_flag_the_row_stored()
+    {
+        var loader = Loader(
+            JsonDocument.Parse("""{"enabled":false}"""),
+            new Dictionary<string, string> { ["refreshToken"] = "refresh", ["clientId"] = TestPlatform.ClientId },
+            platformConfigured: true);
+        var service = new Mock<IConnectorService<GoogleHealthConnectorConfiguration>>();
+        service
+            .Setup(s => s.SyncDataAsync(
+                It.IsAny<SyncRequest>(), It.IsAny<GoogleHealthConnectorConfiguration>(),
+                It.IsAny<CancellationToken>(), It.IsAny<ISyncProgressReporter?>()))
+            .ReturnsAsync(new SyncResult { Success = true });
+        using var provider = new ServiceCollection()
+            .AddSingleton<IConnectorConfigurationLoader<GoogleHealthConnectorConfiguration>>(loader)
+            .AddSingleton(service.Object)
+            .BuildServiceProvider();
+
+        var result = await new ConnectorSyncExecutor<IConnectorService<GoogleHealthConnectorConfiguration>, GoogleHealthConnectorConfiguration>()
+            .ExecuteSyncAsync(provider, new SyncRequest(), default);
+
+        result.Success.Should().BeTrue();
+        service.Verify(s => s.SyncDataAsync(
+            It.IsAny<SyncRequest>(), It.Is<GoogleHealthConnectorConfiguration>(c => c.Enabled),
+            It.IsAny<CancellationToken>(), It.IsAny<ISyncProgressReporter?>()), Times.Once);
     }
 
     [Fact]
@@ -59,7 +90,10 @@ public class GoogleHealthConfigurationLoaderTests
 
         var loader = Loader(configurations, platformConfigured: true);
 
-        (await loader.LoadForTenantAsync(default)).Enabled.Should().BeFalse();
+        var configuration = await loader.LoadForTenantAsync(default);
+
+        configuration.Enabled.Should().BeFalse();
+        configuration.NotSyncingReason.Should().Be(BaseConnectorConfiguration.NotConfiguredMessage);
     }
 
     private static GoogleHealthConfigurationLoader Loader(

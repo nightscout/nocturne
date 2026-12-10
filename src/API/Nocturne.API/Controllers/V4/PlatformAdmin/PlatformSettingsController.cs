@@ -1,12 +1,18 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services;
 using Nocturne.API.Services.Health.GoogleHealth;
 using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 
+/// <summary>
+/// Settings for each platform integration category. List the categories, and read, save or delete
+/// one. Secrets are never returned, except by the decrypted credentials route, which accepts
+/// instance-key calls only.
+/// </summary>
 [ApiController]
 [Tags("PlatformAdmin")]
 [Route("api/v4/admin/platform-settings")]
@@ -52,12 +58,13 @@ public class PlatformSettingsController : ControllerBase
     [HttpPut("{category}")]
     [RemoteCommand(Invalidates = ["GetAll", "Get"])]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Upsert(string category, [FromBody] UpsertPlatformSettingsRequest request)
     {
         var (success, errors) = await _service.UpsertAsync(category, request.Enabled, request.Fields);
         if (!success)
-            return UnprocessableEntity(new { errors });
+            return this.BadRequestValidationProblem(
+                (errors ?? []).ToDictionary(error => error.Key, error => new[] { error.Value }));
         return Ok(new { restartRequired = category != GoogleHealthPlatformSettings.Category });
     }
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { AlertWeekday, defaultPayload, GlucoseBucket, PumpModeState, StateSpanCategory, type ConditionNode } from "./types";
+import { AlertComparisonOperator } from "@nocturne/api-client";
+import { AlertLimitFact, AlertWeekday, AlertWindowExtreme, defaultPayload, ForecastCurve, GlucoseBucket, PumpModeState, SensorState, StateSpanCategory, TransmitterBatteryMetric, type ConditionNode, type PredictedCondition } from "./types";
 import { alertWeekdayLabel, summarizeCondition } from "./summarizeCondition.svelte";
 import { LEAF_FACTS } from "./factCatalog";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -16,6 +17,184 @@ describe("summarizeCondition", () => {
 		}
 	});
 
+
+	it("names the forecast curve a predicted condition reads, and none for the default", () => {
+		glucoseUnits.current = "mg/dl";
+		const forecast = (choice: Partial<PredictedCondition>): ConditionNode => ({
+			type: "predicted",
+			predicted: { operator: "<", value: 70, within_minutes: 30, ...choice },
+		});
+		expect(summarizeCondition(forecast({}))).toBe("Predicted glucose < 70 mg/dL in 30 minutes");
+		expect(summarizeCondition(forecast({ curve: ForecastCurve.Cob }))).toBe("COB forecast < 70 mg/dL in 30 minutes");
+		expect(summarizeCondition(forecast({ min_of: [ForecastCurve.Iob, ForecastCurve.Zt] }))).toBe(
+			"Lowest of IOB forecast and Zero temp forecast < 70 mg/dL in 30 minutes",
+		);
+		expect(summarizeCondition(forecast({ max_of: [ForecastCurve.Uam] }))).toBe("Highest of UAM forecast < 70 mg/dL in 30 minutes");
+	});
+
+	it("summarizes the loop's eventual glucose and the carbs it needs", () => {
+		glucoseUnits.current = "mg/dl";
+		expect(
+			summarizeCondition({ type: "eventual_glucose", eventual_glucose: { operator: "<", value: 80, clear_margin: 5 } }),
+		).toBe("Eventual glucose < 80 mg/dL, clear margin 5 mg/dL");
+		expect(summarizeCondition({ type: "carbs_required", carbs_required: { operator: ">=", value: 10 } })).toBe(
+			"Carbs needed ≥ 10 g",
+		);
+	});
+
+	it("summarizes the conditions on a time window of readings", () => {
+		glucoseUnits.current = "mg/dl";
+		expect(
+			summarizeCondition({
+				type: "glucose_change",
+				glucose_change: { operator: "<=", value: -30, window_minutes: 15, clear_margin: 5 },
+			}),
+		).toBe("Glucose change in 15 minutes ≤ -30 mg/dL, clear margin 5 mg/dL");
+		expect(
+			summarizeCondition({ type: "glucose_change", glucose_change: { operator: ">=", value: 40, window_minutes: 30 } }),
+		).toBe("Glucose change in 30 minutes ≥ +40 mg/dL");
+		expect(
+			summarizeCondition({
+				type: "glucose_extreme",
+				glucose_extreme: { of: AlertWindowExtreme.Min, operator: "<", value: 70, window_minutes: 60 },
+			}),
+		).toBe("Lowest glucose in 1 hour < 70 mg/dL");
+		expect(
+			summarizeCondition({
+				type: "glucose_extreme",
+				glucose_extreme: { of: AlertWindowExtreme.Max, operator: ">", value: 250, window_minutes: 120, clear_margin: 10 },
+			}),
+		).toBe("Highest glucose in 2 hours > 250 mg/dL, clear margin 10 mg/dL");
+		expect(
+			summarizeCondition({
+				type: "glucose_count",
+				glucose_count: { reading: { operator: "<", value: 70 }, window_minutes: 60, count: { operator: ">=", value: 3 } },
+			}),
+		).toBe("Number of readings < 70 mg/dL in 1 hour ≥ 3");
+		expect(
+			summarizeCondition({
+				type: "glucose_count",
+				glucose_count: { reading: { operator: ">", value: 180 }, window_minutes: 180, percent: { operator: ">", value: 50 } },
+			}),
+		).toBe("Percent of readings > 180 mg/dL in 3 hours > 50%");
+	});
+
+	it("says a glucose change in the display unit, with its sign", () => {
+		glucoseUnits.current = "mmol";
+		expect(
+			summarizeCondition({ type: "glucose_change", glucose_change: { operator: "<=", value: -36, window_minutes: 20 } }),
+		).toBe("Glucose change in 20 minutes ≤ -2.0 mmol/L");
+		glucoseUnits.current = "mg/dl";
+	});
+
+	it("says a limit from a fact in words, with its offset", () => {
+		glucoseUnits.current = "mg/dl";
+		expect(
+			summarizeCondition({
+				type: "threshold",
+				threshold: { operator: "<", value_from: { fact: AlertLimitFact.TargetLow, offset: -10 } },
+			}),
+		).toBe("Glucose below target low minus 10 mg/dL");
+		expect(
+			summarizeCondition({
+				type: "predicted",
+				predicted: { operator: "<", within_minutes: 30, value_from: { fact: AlertLimitFact.LatestGlucose, offset: -30 } },
+			}),
+		).toBe("Predicted glucose < latest glucose minus 30 mg/dL in 30 minutes");
+		expect(
+			summarizeCondition({
+				type: "eventual_glucose",
+				eventual_glucose: { operator: ">", value_from: { fact: AlertLimitFact.TargetHigh, offset: 20 } },
+			}),
+		).toBe("Eventual glucose > target high plus 20 mg/dL");
+		expect(
+			summarizeCondition({
+				type: "threshold",
+				threshold: { operator: ">", value_from: { fact: AlertLimitFact.TargetHigh }, clear_margin: 5 },
+			}),
+		).toBe("Glucose above target high, clear margin 5 mg/dL");
+	});
+
+	it("says a limit offset in mmol/L when that is the display unit", () => {
+		glucoseUnits.current = "mmol";
+		expect(
+			summarizeCondition({
+				type: "threshold",
+				threshold: { operator: "<", value_from: { fact: AlertLimitFact.TargetLow, offset: -18 } },
+			}),
+		).toBe("Glucose below target low minus 1 mmol/L");
+		glucoseUnits.current = "mg/dl";
+	});
+
+	it("names the transmitter reading a rule compares", () => {
+		const reading = (metric: TransmitterBatteryMetric, operator: string, value: number): ConditionNode => ({
+			type: "transmitter_battery",
+			transmitter_battery: { metric, operator, value },
+		});
+		expect(summarizeCondition(reading(TransmitterBatteryMetric.VoltageA, "<", 290))).toBe("Transmitter voltage A < 290");
+		expect(summarizeCondition(reading(TransmitterBatteryMetric.Resistance, ">=", 1400))).toBe("Transmitter resistance ≥ 1400");
+	});
+
+	it("says a clear margin above 0 and leaves out a margin of 0", () => {
+		glucoseUnits.current = "mg/dl";
+		const low = (clear_margin?: number): ConditionNode => ({
+			type: "threshold",
+			threshold: { operator: "<", value: 70, clear_margin },
+		});
+		expect(summarizeCondition(low(5))).toBe("Glucose below 70 mg/dL, clear margin 5 mg/dL");
+		expect(summarizeCondition(low(0))).toBe("Glucose below 70 mg/dL");
+		expect(summarizeCondition(low())).toBe("Glucose below 70 mg/dL");
+		expect(
+			summarizeCondition({ type: "iob", iob: { operator: ">", value: 2, clear_margin: 0.5 } }),
+		).toBe("Insulin on board > 2 U, clear margin 0.5 U");
+	});
+
+	it("says a rate margin with its fraction", () => {
+		glucoseUnits.current = "mg/dl";
+		expect(
+			summarizeCondition({
+				type: "rate_of_change",
+				rate_of_change: { operator: "<=", value: -2, clear_margin: 0.4 },
+			}),
+		).toBe("Glucose falling at least 2 mg/dL per minute, clear margin 0.4 mg/dL per minute");
+	});
+
+	it("says a rate with its fraction in mg/dL", () => {
+		glucoseUnits.current = "mg/dl";
+		expect(
+			summarizeCondition({
+				type: "rate_of_change",
+				rate_of_change: { operator: "<=", value: -1.5 },
+			}),
+		).toBe("Glucose falling at least 1.5 mg/dL per minute");
+	});
+
+	it("says a rate and its margin with their fraction in mmol/L", () => {
+		glucoseUnits.current = "mmol";
+		try {
+			expect(
+				summarizeCondition({
+					type: "rate_of_change",
+					rate_of_change: { operator: "<=", value: -1.5, clear_margin: 0.5 },
+				}),
+			).toBe("Glucose falling at least 0.08 mmol/L per minute, clear margin 0.03 mmol/L per minute");
+		} finally {
+			glucoseUnits.current = "mg/dl";
+		}
+	});
+
+	it("says a glucose margin in the display unit", () => {
+		glucoseUnits.current = "mmol";
+		try {
+			const summary = summarizeCondition({
+				type: "threshold",
+				threshold: { operator: "<", value: 72, clear_margin: 18 },
+			});
+			expect(summary).toBe("Glucose below 4 mmol/L, clear margin 1 mmol/L");
+		} finally {
+			glucoseUnits.current = "mg/dl";
+		}
+	});
 
 	it("renders day-of-week days by name", () => {
 		const node: ConditionNode = {
@@ -68,13 +247,17 @@ describe("summarizeCondition", () => {
 		expect(summarizeCondition(node)).toBe("Pump boosting for 90 minutes");
 	});
 
-	it("renders rate of change by direction", () => {
-		const chip = (direction: string): ConditionNode => ({
+	it("renders a rate of change by its operator and signed value", () => {
+		const chip = (operator: string, value: number): ConditionNode => ({
 			type: "rate_of_change",
-			rate_of_change: { direction, rate: 3 },
+			rate_of_change: { operator, value },
 		});
-		expect(summarizeCondition(chip("falling"))).toBe("Glucose falling at least 3 mg/dL per minute");
-		expect(summarizeCondition(chip("rising"))).toBe("Glucose rising at least 3 mg/dL per minute");
+		expect(summarizeCondition(chip("<=", -3))).toBe("Glucose falling at least 3 mg/dL per minute");
+		expect(summarizeCondition(chip("<", -3))).toBe("Glucose falling more than 3 mg/dL per minute");
+		expect(summarizeCondition(chip(">=", 3))).toBe("Glucose rising at least 3 mg/dL per minute");
+		expect(summarizeCondition(chip(">", 3))).toBe("Glucose rising more than 3 mg/dL per minute");
+		expect(summarizeCondition(chip(">=", -1))).toBe("Rate of change ≥ -1 mg/dL per minute");
+		expect(summarizeCondition(chip("<", 0.5))).toBe("Rate of change < 0.5 mg/dL per minute");
 	});
 
 	it("joins composite OR with the word or", () => {
@@ -100,9 +283,20 @@ describe("summarizeCondition", () => {
 	it("renders a threshold above", () => {
 		const node: ConditionNode = {
 			type: "threshold",
-			threshold: { direction: "above", value: 200 },
+			threshold: { operator: ">", value: 200 },
 		};
 		expect(summarizeCondition(node)).toBe("Glucose above 200 mg/dL");
+	});
+
+	it("renders a threshold with an inclusive operator by its symbol", () => {
+		const node: ConditionNode = {
+			type: "threshold",
+			threshold: { operator: "<=", value: 70 },
+		};
+		expect(summarizeCondition(node)).toBe("Glucose ≤ 70 mg/dL");
+		expect(summarizeCondition({ type: "threshold", threshold: { operator: ">=", value: 250 } })).toBe(
+			"Glucose ≥ 250 mg/dL",
+		);
 	});
 
 	it("uses mmol/L when configured", () => {
@@ -152,12 +346,22 @@ describe("summarizeCondition", () => {
 		expect(summarizeCondition(node)).toBe("Glucose below 70 mg/dL for 2 hours");
 	});
 
-	it("renders day-aligned site age in days", () => {
-		const node: ConditionNode = {
-			type: "site_age",
-			site_age: { operator: ">=", value: 72 },
-		};
-		expect(summarizeCondition(node)).toBe("Site age ≥ 3 days");
+	it("renders an age or a data age in the largest unit that holds its minutes exactly", () => {
+		expect(summarizeCondition({ type: "site_age", site_age: { operator: ">=", minutes: 4320 } })).toBe(
+			"Site age ≥ 3 days",
+		);
+		expect(summarizeCondition({ type: "site_age", site_age: { operator: ">=", minutes: 4380 } })).toBe(
+			"Site age ≥ 73 hours",
+		);
+		expect(summarizeCondition({ type: "sensor_age", sensor_age: { operator: ">", minutes: 14400 } })).toBe(
+			"Sensor age > 10 days",
+		);
+		expect(summarizeCondition({ type: "sensor_age", sensor_age: { operator: ">", minutes: 14430 } })).toBe(
+			"Sensor age > 14,430 minutes",
+		);
+		expect(summarizeCondition({ type: "staleness", staleness: { operator: ">=", minutes: 15 } })).toBe(
+			"Sensor data age ≥ 15 minutes",
+		);
 	});
 
 	it("joins composite AND with the word and", () => {
@@ -250,16 +454,61 @@ describe("summarizeCondition", () => {
 		expect(summarizeCondition(node)).toBe("Alert abcdef firing");
 	});
 
-	it("renders tracker age with hour-aligned minutes as hours", () => {
+	it("writes a count of one in the singular and a larger count in the plural", () => {
+		const sustained = (minutes: number): ConditionNode => ({
+			type: "sustained",
+			sustained: { minutes, child: defaultPayload("threshold") },
+		});
+		expect(summarizeCondition(sustained(1))).toBe("Glucose below 70 mg/dL for 1 minute");
+		expect(summarizeCondition(sustained(60))).toBe("Glucose below 70 mg/dL for 1 hour");
+		expect(summarizeCondition(sustained(90))).toBe("Glucose below 70 mg/dL for 90 minutes");
+		expect(summarizeCondition(sustained(1440))).toBe("Glucose below 70 mg/dL for 1 day");
+		expect(summarizeCondition({ type: "site_age", site_age: { operator: ">=", minutes: 1440 } })).toBe("Site age ≥ 1 day");
+		expect(summarizeCondition({ type: "site_age", site_age: { operator: ">=", minutes: 0 } })).toBe("Site age ≥ 0 minutes");
+		expect(summarizeCondition({ type: "loop_stale", loop_stale: { operator: ">", minutes: 1 } })).toBe("Loop stale > 1 minute");
+		expect(summarizeCondition({ type: "loop_enaction_stale", loop_enaction_stale: { operator: ">", minutes: 60 } })).toBe(
+			"Loop enaction stale > 1 hour",
+		);
+		expect(summarizeCondition({ type: "signal_loss", signal_loss: { timeout_minutes: 1 } })).toBe("No data for at least 1 minute");
+		expect(
+			summarizeCondition({
+				type: "time_since_last_carb",
+				time_since_last_carb: { operator: AlertComparisonOperator.Gt, minutes: 90 },
+			}),
+		).toBe("Time since last carb > 90 minutes");
+		expect(
+			summarizeCondition({
+				type: "time_since_last_bolus",
+				time_since_last_bolus: { operator: AlertComparisonOperator.Gt, minutes: 120 },
+			}),
+		).toBe("Time since last bolus > 2 hours");
+		const transmitterAge = (value: number, clear_margin?: number): ConditionNode => ({
+			type: "transmitter_battery",
+			transmitter_battery: { metric: TransmitterBatteryMetric.Days, operator: ">=", value, clear_margin },
+		});
+		expect(summarizeCondition(transmitterAge(1))).toBe("Transmitter age ≥ 1 day");
+		expect(summarizeCondition(transmitterAge(90))).toBe("Transmitter age ≥ 90 days");
+		expect(summarizeCondition(transmitterAge(90, 1))).toBe("Transmitter age ≥ 90 days, clear margin 1 day");
+		expect(
+			summarizeCondition({
+				type: "transmitter_battery",
+				transmitter_battery: { metric: TransmitterBatteryMetric.VoltageA, operator: "<", value: 290, clear_margin: 5 },
+			}),
+		).toBe("Transmitter voltage A < 290, clear margin 5");
+	});
+
+	it("renders tracker age with hour-aligned minutes as hours, and with day-aligned minutes as days", () => {
 		const node: ConditionNode = {
 			type: "tracker_age",
 			tracker_age: {
 				tracker_definition_id: "abc-123",
 				operator: ">=",
-				minutes: 2880,
+				minutes: 300,
 			},
 		};
-		expect(summarizeCondition(node)).toBe("Tracker age ≥ 48 hours");
+		expect(summarizeCondition(node)).toBe("Tracker age ≥ 5 hours");
+		node.tracker_age!.minutes = 2880;
+		expect(summarizeCondition(node)).toBe("Tracker age ≥ 2 days");
 	});
 
 	it("keeps the sign on a negative tracker age", () => {
@@ -272,6 +521,12 @@ describe("summarizeCondition", () => {
 			},
 		};
 		expect(summarizeCondition(node)).toBe("Tracker age ≤ -2 hours");
+		node.tracker_age!.minutes = -60;
+		expect(summarizeCondition(node)).toBe("Tracker age ≤ -1 hour");
+		node.tracker_age!.minutes = -1;
+		expect(summarizeCondition(node)).toBe("Tracker age ≤ -1 minute");
+		node.tracker_age!.minutes = 0;
+		expect(summarizeCondition(node)).toBe("Tracker age ≤ 0 minutes");
 	});
 
 	it("renders DND with sustained duration", () => {
@@ -325,6 +580,16 @@ describe("summarizeCondition", () => {
 		);
 	});
 
+	it("names every sensor state in a sensor state condition, with its minutes", () => {
+		const node: ConditionNode = {
+			type: "sensor_state",
+			sensor_state: { states: Object.values(SensorState), for_minutes: 30 },
+		};
+		expect(summarizeCondition(node)).toBe(
+			"Sensor state: Warm-up, OK, Calibration necessary, Error, Expired, or No value for 30 minutes",
+		);
+	});
+
 	it("gives wuchale a chip it can extract for every state of every leaf", () => {
 		const both = [true, false];
 		const stateSpans = Object.values(StateSpanCategory).flatMap((category) =>
@@ -345,8 +610,11 @@ describe("summarizeCondition", () => {
 		const buckets = Object.values(GlucoseBucket).map(
 			(bucket): ConditionNode => ({ type: "glucose_bucket", glucose_bucket: { buckets: [bucket] } }),
 		);
+		const sensorStates = Object.values(SensorState).map(
+			(state): ConditionNode => ({ type: "sensor_state", sensor_state: { states: [state] } }),
+		);
 		const defaults = LEAF_FACTS.map((fact) => defaultPayload(fact.kind));
-		const nodes = [...defaults, ...stateSpans, ...pumpModes, ...alertStates, ...trends, ...sleep, ...buckets];
+		const nodes = [...defaults, ...stateSpans, ...pumpModes, ...alertStates, ...trends, ...sleep, ...buckets, ...sensorStates];
 		for (const node of nodes) {
 			const chip = summarizeCondition(node);
 			expect(chip, JSON.stringify(node)).toMatch(/^\p{Lu}/u);

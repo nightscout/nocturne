@@ -21,16 +21,18 @@
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { resolve } from "$app/paths";
   import { bgDelta, bgLabel } from "#lib/utils/formatting.js";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import FigureStrip, { type Figure } from "#lib/components/reports/FigureStrip.svelte";
   import SleepCompositionChart from "#lib/components/reports/sleep/SleepCompositionChart.svelte";
   import SleepWeeklyBreakdown from "#lib/components/reports/sleep/SleepWeeklyBreakdown.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { SleepSource } from "#lib/api/index.js";
   import { laneForStage, laneTexture } from "#lib/utils/sleep-stages.js";
-  import { patternClass } from "#lib/components/charts/print/chart-print-patterns.js";
+  import { patternClass } from "@nocturne/charts/core";
   import { useSearchParams } from "runed/kit";
   import { z } from "zod";
   import { EmptyState } from "#lib/components/shared/index.js";
+  import { plural } from "#lib/utils/plural.js";
 
   const VISIBLE_DAYS = 14;
 
@@ -117,11 +119,6 @@
   const sleepNights = $derived(trendsResource.current?.nights ?? []);
   const sleepWeeks = $derived(trendsResource.current?.weeks ?? []);
 
-  function formatHoursMinutes(hours: number): string {
-    const totalMinutes = Math.round(hours * 60);
-    return `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m`;
-  }
-
   const hasActogramSleep = $derived(sleepPoints.length > 0);
   const hasTrendsNights = $derived((sleepSummary?.nightCount ?? 0) > 0);
   const fullyEmpty = $derived(!hasTrendsNights && !hasActogramSleep);
@@ -151,13 +148,18 @@
 
   const scoredNightsCount = $derived(sleepSummary?.scoredNightCount ?? 0);
   const scoreCaption = $derived.by(() => {
-    const base = `avg of ${scoredNightsCount} scored night${scoredNightsCount === 1 ? "" : "s"}`;
-    return sleepSummary?.includesEstimatedScore ? `${base} · includes estimated` : base;
+    const base = plural(scoredNightsCount, [
+      "avg of # scored night",
+      "avg of # scored nights",
+    ]);
+    return sleepSummary?.includesEstimatedScore
+      ? `${base} · includes estimated`
+      : base;
   });
 
   const tirNightsCount = $derived(sleepSummary?.tirNightCount ?? 0);
   const tirCaption = $derived(
-    `${tirNightsCount} night${tirNightsCount === 1 ? "" : "s"} with CGM`
+    plural(tirNightsCount, ["# night with CGM", "# nights with CGM"])
   );
 
   const nightsTrackedCaption = $derived(
@@ -173,7 +175,8 @@
     if (hasTrendsNights) {
       figures.push({
         label: "Average sleep",
-        value: formatHoursMinutes((s?.meanAsleepMinutes ?? 0) / 60),
+        value: formatMinutesDuration(s?.meanAsleepMinutes ?? 0),
+        // @wc-include
         note: "per night",
       });
     }
@@ -195,6 +198,7 @@
         label: "HRV",
         value: Math.round(s.meanHrvMs).toString(),
         unit: "ms",
+        // @wc-include
         note: "overnight average",
       });
     }

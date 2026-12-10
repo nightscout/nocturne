@@ -8,6 +8,7 @@ using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Connectors;
 using Xunit;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Controllers.V4.Connectors;
 
@@ -32,19 +33,22 @@ public class GoogleHealthGenericWriteTests
         problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Contain(detail);
         service.Verify(s => s.SaveConfigurationAsync(
-            It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task The_generic_write_still_accepts_an_enabled_flag_for_other_connectors()
     {
         var service = new Mock<IConnectorConfigurationService>();
+        service
+            .Setup(s => s.GetBoundKeysAsync("Dexcom", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, Type> { ["enabled"] = typeof(bool) });
 
         var result = await SaveAsync(service, "Dexcom", """{"enabled":false}""");
 
         result.Result.Should().BeOfType<OkObjectResult>();
         service.Verify(s => s.SaveConfigurationAsync(
-            "Dexcom", It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+            "Dexcom", It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -59,7 +63,7 @@ public class GoogleHealthGenericWriteTests
 
         AssertGrantRefusal(result);
         service.Verify(s => s.SaveSecretsAsync(
-            It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(), It.IsAny<Nocturne.Core.Contracts.Connectors.ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -70,9 +74,9 @@ public class GoogleHealthGenericWriteTests
         var result = await NewController(service).SaveSecrets(
             "Dexcom", new Dictionary<string, string> { ["password"] = "p" }, CancellationToken.None);
 
-        result.Should().BeOfType<NoContentResult>();
+        result.Should().BeOfType<OkObjectResult>();
         service.Verify(s => s.SaveSecretsAsync(
-            "Dexcom", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+            "Dexcom", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(), It.IsAny<Nocturne.Core.Contracts.Connectors.ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -143,7 +147,7 @@ public class GoogleHealthGenericWriteTests
             .ReturnsAsync(JsonDocument.Parse("{}"));
         service
             .Setup(s => s.SaveConfigurationAsync(
-                connectorName, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                connectorName, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectorConfigurationResponse { ConnectorName = connectorName });
         var controller = NewController(service);
 
@@ -152,7 +156,7 @@ public class GoogleHealthGenericWriteTests
     }
 
     private static ConfigurationController NewController(Mock<IConnectorConfigurationService> service) =>
-        new(service.Object, NullLogger<ConfigurationController>.Instance)
+        new(service.Object, Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),

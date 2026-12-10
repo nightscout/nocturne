@@ -42,11 +42,6 @@ public sealed record ProfileSpanMetadata
     public const string OriginalDurationKey = "originalDuration";
     public const string OriginalEndKey = "originalEnd";
 
-    public const string PumpIdKey = "pumpId";
-    public const string PumpTypeKey = "pumpType";
-    public const string PumpSerialKey = "pumpSerial";
-    public const string AppKey = "app";
-
     private const double MillisPerHour = 3_600_000;
 
     /// <summary>The name the switch was uploaded under; AAPS names it after its customization (<c>"Rhys (110%)"</c>).</summary>
@@ -88,12 +83,6 @@ public sealed record ProfileSpanMetadata
 
     public long? DurationInMilliseconds { get; init; }
 
-    public long? PumpId { get; init; }
-
-    public string? PumpType { get; init; }
-
-    public string? PumpSerial { get; init; }
-
     public string? App { get; init; }
 
     /// <summary>The shift as the profile resolvers apply it: within a day, in milliseconds.</summary>
@@ -118,7 +107,7 @@ public sealed record ProfileSpanMetadata
         {
             uploaded = timeshift;
             unit = timeshift is { } raw
-                ? UnitOfUploadedTimeshift(raw, metadata.TryReadString("enteredBy"), metadata.TryReadString(AppKey), originalProfileName)
+                ? UnitOfUploadedTimeshift(raw, metadata.TryReadString(UploadedAppFields.EnteredByKey), metadata.TryReadString(UploadedAppFields.AppKey), originalProfileName)
                 : null;
             hours = timeshift is { } value ? ToHours(value, unit!.Value) : 0;
         }
@@ -141,10 +130,7 @@ public sealed record ProfileSpanMetadata
             OriginalDuration = (long?)metadata.TryReadDecimal(OriginalDurationKey),
             OriginalEnd = (long?)metadata.TryReadDecimal(OriginalEndKey),
             DurationInMilliseconds = (long?)metadata.TryReadDecimal(DurationInMillisecondsKey),
-            PumpId = (long?)metadata.TryReadDecimal(PumpIdKey),
-            PumpType = metadata.TryReadString(PumpTypeKey),
-            PumpSerial = metadata.TryReadString(PumpSerialKey),
-            App = metadata.TryReadString(AppKey),
+            App = metadata.TryReadString(UploadedAppFields.AppKey),
         };
     }
 

@@ -13,10 +13,12 @@ using Nocturne.Core.Contracts.V4;
 namespace Nocturne.API.Controllers.V4.Treatments;
 
 /// <summary>
-/// Controller for managing insulin bolus records.
-/// Exposes standard V4 CRUD operations via <see cref="V4CrudControllerBase{TModel,TCreateRequest,TUpdateRequest,TRepository}"/>.
+/// Insulin bolus doses. List, read, create (one or in bulk), update and delete boluses. List
+/// deleted boluses and restore them. Delete a bolus by its data source and sync identifier.
 /// </summary>
 /// <remarks>
+/// Standard V4 CRUD operations via <see cref="V4CrudControllerBase{TModel,TCreateRequest,TUpdateRequest,TRepository}"/>.
+///
 /// On update, immutable fields (<see cref="Bolus.BolusType"/>, <see cref="Bolus.Kind"/>,
 /// <see cref="V4RecordBase.LegacyId"/>, <see cref="V4RecordBase.CreatedAt"/>, <see cref="Bolus.PumpRecordId"/>,
 /// <see cref="Bolus.DeviceId"/>, and <see cref="V4RecordBase.AdditionalProperties"/>) are preserved from the
@@ -29,6 +31,7 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 /// <seealso cref="UpdateBolusRequest"/>
 /// <seealso cref="PatientDeviceAttribution"/>
 [ApiController]
+[System.ComponentModel.DisplayName("Boluses")]
 [Tags("Treatments")]
 [Route("api/v4/insulin/boluses")]
 [RequireScope(Scope.TreatmentsRead)]
@@ -46,7 +49,7 @@ public class BolusController(
     public override string WriteScope => Scope.TreatmentsReadWrite;
 
     /// <inheritdoc/>
-    protected override V4BulkNaming BulkNaming => new("Bolus", "bolus", "boluses");
+    protected override V4BulkNaming BulkNaming => new("Bolus", "boluses");
 
     /// <inheritdoc/>
     /// <remarks>
@@ -85,18 +88,13 @@ public class BolusController(
     /// <summary>Maps a <see cref="CreateBolusRequest"/> to a new <see cref="Bolus"/> domain model.</summary>
     /// <param name="request">The inbound create request.</param>
     /// <returns>A new <see cref="Bolus"/> with all fields populated from the request. <see cref="V4RecordBase.CorrelationId"/> defaults to a new UUID v7 when not supplied.</returns>
-    protected override Bolus MapCreateToModel(CreateBolusRequest request) => new()
+    protected override Bolus MapCreateToModel(CreateBolusRequest request) => new Bolus
     {
-        Timestamp = request.Timestamp.UtcDateTime,
-        UtcOffset = request.UtcOffset,
-        Device = request.Device,
-        App = request.App,
-        DataSource = request.DataSource,
         Insulin = request.Insulin,
         Programmed = request.Programmed,
         Delivered = request.Delivered,
         BolusType = request.BolusType,
-        Kind = request.Automatic ? BolusKind.Algorithm : request.Kind,
+        Kind = request.Kind,
         Automatic = request.Automatic,
         Duration = request.Duration,
         SyncIdentifier = request.SyncIdentifier,
@@ -105,21 +103,16 @@ public class BolusController(
         BolusCalculationId = request.BolusCalculationId,
         ApsSnapshotId = request.ApsSnapshotId,
         CorrelationId = request.CorrelationId ?? Guid.CreateVersion7(),
-    };
+    }.WithHeaderFrom(request);
 
     /// <summary>Maps an <see cref="UpdateBolusRequest"/> onto a <see cref="Bolus"/> domain model, preserving immutable fields from the existing record.</summary>
     /// <param name="id">The bolus ID to carry forward.</param>
     /// <param name="request">The inbound update request.</param>
     /// <param name="existing">The existing <see cref="Bolus"/> record; immutable fields (<c>BolusType</c>, <c>Kind</c>, <c>LegacyId</c>, <c>CreatedAt</c>, <c>PumpRecordId</c>, <c>DeviceId</c>, <c>AdditionalProperties</c>) are copied from here.</param>
     /// <returns>A fully-populated <see cref="Bolus"/> ready for persistence.</returns>
-    protected override Bolus MapUpdateToModel(Guid id, UpdateBolusRequest request, Bolus existing) => new()
+    protected override Bolus MapUpdateToModel(Guid id, UpdateBolusRequest request, Bolus existing) => new Bolus
     {
         Id = id,
-        Timestamp = request.Timestamp.UtcDateTime,
-        UtcOffset = request.UtcOffset,
-        Device = request.Device,
-        App = request.App,
-        DataSource = request.DataSource,
         Insulin = request.Insulin,
         Programmed = request.Programmed,
         Delivered = request.Delivered,
@@ -127,7 +120,6 @@ public class BolusController(
         Kind = existing.Kind,
         Automatic = request.Automatic,
         Duration = request.Duration,
-        SyncIdentifier = request.SyncIdentifier,
         InsulinType = request.InsulinType,
         Unabsorbed = request.Unabsorbed,
         BolusCalculationId = request.BolusCalculationId,
@@ -138,7 +130,7 @@ public class BolusController(
         PumpRecordId = existing.PumpRecordId,
         DeviceId = existing.DeviceId,
         AdditionalProperties = existing.AdditionalProperties,
-    };
+    }.WithHeaderFrom(request);
 
     /// <inheritdoc/>
     protected override async Task<ObjectResult?> OnBeforeBulkCreateAsync(
@@ -151,7 +143,7 @@ public class BolusController(
             [.. models.Select((m, i) => ((IDeviceAttributed)m, requests[i].PatientDeviceId))],
             patientDevices, deviceStamper, DeviceAttributionCategories.Bolus, batchSource: null, ct);
 
-        return error is null ? null : Problem(detail: error, statusCode: 400, title: "Bad Request");
+        return error is null ? null : this.BadRequestProblem(error);
     }
 
     /// <summary>
@@ -168,8 +160,8 @@ public class BolusController(
         [FromQuery] string syncIdentifier,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrEmpty(dataSource) || string.IsNullOrEmpty(syncIdentifier))
-            return BadRequest("dataSource and syncIdentifier are required");
+        if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
+            return refusal;
 
         var deleted = await ((IBolusRepository)Repository).DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
         return deleted > 0 ? NoContent() : NotFound();
@@ -186,7 +178,7 @@ public class BolusController(
             model, requested, existing, patientDevices, deviceStamper,
             DeviceAttributionCategories.Bolus, ct);
 
-        return error is null ? null : Problem(detail: error, statusCode: 400, title: "Bad Request");
+        return error is null ? null : this.BadRequestProblem(error);
     }
 
     private async Task EnrichInsulinContextAsync(Bolus model, Guid? patientInsulinId, CancellationToken ct)
@@ -198,15 +190,7 @@ public class BolusController(
         if (insulin is null)
             return;
 
-        model.InsulinContext = new TreatmentInsulinContext
-        {
-            PatientInsulinId = insulin.Id,
-            InsulinName = insulin.Name,
-            Dia = insulin.Dia,
-            Peak = insulin.Peak,
-            Curve = insulin.Curve,
-            Concentration = insulin.Concentration,
-        };
+        model.InsulinContext = TreatmentInsulinContext.From(insulin);
         model.InsulinType = insulin.Name;
     }
 }

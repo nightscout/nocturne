@@ -1,6 +1,4 @@
-using FluentAssertions;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.Statistics.WindowEnd;
 
@@ -149,6 +147,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -199,6 +198,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -232,6 +232,7 @@ public class TddCalculationTests
             boluses,
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -263,6 +264,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -286,6 +288,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -308,6 +311,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -335,6 +339,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -361,6 +366,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -402,6 +408,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -437,6 +444,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -472,6 +480,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -546,6 +555,7 @@ public class TddCalculationTests
             boluses,
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -594,6 +604,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -624,6 +635,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -655,6 +667,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -666,6 +679,53 @@ public class TddCalculationTests
         result.AdditionalBasal.Should().Be(1.0);
         (result.ScheduledBasal + result.AdditionalBasal).Should().Be(result.TotalBasal);
     }
+
+    [Fact]
+    public void TDD_ATempWithNoScheduleInForce_LeavesTheSplitUnknownAndTheTotalKnown()
+    {
+        var result = DeliveryOf(MakeAlgorithmTempBasal(hourOffset: 10, rateUPerHr: 2.0, durationMinutes: 60));
+
+        result.TotalBasal.Should().Be(2.0);
+        result.ScheduledBasal.Should().BeNull();
+        result.AdditionalBasal.Should().BeNull();
+        result.ScheduledBasalPerDay.Should().BeNull();
+    }
+
+    [Fact]
+    public void TDD_ScheduleInForceForPartOfTheDeliveredBasal_LeavesTheSplitUnknown()
+    {
+        var result = DeliveryOf(
+            MakeAlgorithmTempBasal(hourOffset: 2, rateUPerHr: 2.0, durationMinutes: 60, scheduledRate: 1.0),
+            MakeScheduledBasal(hourOffset: 4, rateUPerHr: 1.0, durationMinutes: 60),
+            MakeAlgorithmTempBasal(hourOffset: 10, rateUPerHr: 2.0, durationMinutes: 60));
+
+        result.TotalBasal.Should().Be(5.0);
+        result.ScheduledBasal.Should().BeNull();
+        result.AdditionalBasal.Should().BeNull();
+    }
+
+    [Fact]
+    public void TDD_AZeroTempWithNoSchedule_DeliversNothingToSplit()
+    {
+        var result = DeliveryOf(
+            MakeAlgorithmTempBasal(hourOffset: 2, rateUPerHr: 2.0, durationMinutes: 60, scheduledRate: 1.0),
+            MakeTempBasal(hourOffset: 10, rateUPerHr: 0, durationMinutes: 60, origin: TempBasalOrigin.Algorithm));
+
+        result.ScheduledBasal.Should().Be(1.0);
+        result.AdditionalBasal.Should().Be(1.0);
+        result.ScheduledBasalPerDay.Should().Be(1.0);
+    }
+
+    private InsulinDeliveryStatistics DeliveryOf(params TempBasal[] tempBasals) =>
+        _statisticsService.CalculateInsulinDeliveryStatistics(
+            Array.Empty<Bolus>(),
+            Array.Empty<Bolus>(),
+            tempBasals,
+            PumpSuspensions.None,
+            Array.Empty<CarbIntake>(),
+            StartDate,
+            EndDate,
+            Mills(EndDate));
 
     [Fact]
     public void TDD_MixedTemps_ShouldNeverNetAdditionalBelowZero()
@@ -682,6 +742,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -713,6 +774,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -738,6 +800,7 @@ public class TddCalculationTests
             boluses,
             algorithmBoluses,
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -770,6 +833,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             algorithmBoluses,
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -796,6 +860,7 @@ public class TddCalculationTests
             boluses,
             algorithmBoluses,
             Array.Empty<TempBasal>(),
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -825,6 +890,7 @@ public class TddCalculationTests
             boluses,
             algorithmBoluses,
             Array.Empty<TempBasal>(),
+            PumpSuspensions.None,
             carbs,
             StartDate,
             EndDate,
@@ -857,6 +923,7 @@ public class TddCalculationTests
             boluses,
             algorithmBoluses,
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -886,6 +953,7 @@ public class TddCalculationTests
             boluses,
             Array.Empty<Bolus>(),
             Array.Empty<TempBasal>(),
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -914,6 +982,7 @@ public class TddCalculationTests
             boluses,
             algorithmBoluses,
             tempBasals,
+            PumpSuspensions.None,
             StartDate,
             Mills(EndDate),
             TimeZoneInfo.Utc
@@ -953,6 +1022,7 @@ public class TddCalculationTests
             boluses,
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             StartDate,
             Mills(EndDate),
             TimeZoneInfo.Utc);
@@ -991,6 +1061,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             StartDate,
             Mills(EndDate),
             TimeZoneInfo.Utc);
@@ -1043,6 +1114,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             StartDate,
             Mills(StartDate.AddDays(2)),
             TimeZoneInfo.Utc);
@@ -1080,6 +1152,7 @@ public class TddCalculationTests
 
         var result = _statisticsService.CalculateBasalAnalysis(
             tempBasals,
+            PumpSuspensions.None,
             StartDate,
             EndDate,
             Mills(EndDate)
@@ -1105,6 +1178,7 @@ public class TddCalculationTests
 
         var result = _statisticsService.CalculateBasalAnalysis(
             tempBasals,
+            PumpSuspensions.None,
             StartDate,
             EndDate,
             Mills(EndDate)
@@ -1130,6 +1204,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             Array.Empty<TempBasal>(),
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -1155,6 +1230,7 @@ public class TddCalculationTests
             boluses,
             Array.Empty<Bolus>(),
             Array.Empty<TempBasal>(),
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -1189,6 +1265,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             start,
             end,
@@ -1217,6 +1294,7 @@ public class TddCalculationTests
             boluses,
             algorithmBoluses,
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             StartDate.AddDays(3),
@@ -1238,6 +1316,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             Array.Empty<TempBasal>(),
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             StartDate.AddDays(90),
@@ -1262,6 +1341,7 @@ public class TddCalculationTests
             Array.Empty<Bolus>(),
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -1285,6 +1365,7 @@ public class TddCalculationTests
             boluses,
             Array.Empty<Bolus>(),
             Array.Empty<TempBasal>(),
+            PumpSuspensions.None,
             Array.Empty<CarbIntake>(),
             StartDate,
             EndDate,
@@ -1324,6 +1405,7 @@ public class TddCalculationTests
             boluses,
             Array.Empty<Bolus>(),
             tempBasals,
+            PumpSuspensions.None,
             carbs,
             StartDate,
             windowEnd,

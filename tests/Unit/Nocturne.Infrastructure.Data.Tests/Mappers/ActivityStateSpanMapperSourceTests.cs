@@ -100,4 +100,19 @@ public class ActivityStateSpanMapperSourceTests
 
         ActivityStateSpanMapper.ToActivity(span)!.EnteredBy.Should().Be("xdrip");
     }
+
+    [Fact]
+    public void ToActivity_carries_the_connector_a_span_was_written_by_as_the_data_source()
+    {
+        var span = ActivityStateSpanMapper.ToStateSpan(new Activity
+        {
+            Id = "activity-1",
+            Type = "exercise",
+            Mills = new DateTimeOffset(MidJune).ToUnixTimeMilliseconds(),
+            EnteredBy = "xdrip",
+            DataSource = "nightscout-connector",
+        });
+
+        ActivityStateSpanMapper.ToActivity(span)!.DataSource.Should().Be("nightscout-connector");
+    }
 }

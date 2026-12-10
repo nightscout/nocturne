@@ -15,7 +15,6 @@ namespace Nocturne.Connectors.MyFitnessPal.Configurations;
     "Sync food diary entries from MyFitnessPal for meal matching",
     "MyFitnessPal",
     SupportsHistoricalSync = true,
-    MaxHistoricalDays = 365,
     SupportsManualSync = true,
     DefaultActiveThresholdMinutes = 180,
     DefaultStaleThresholdMinutes = 360,
@@ -46,18 +45,9 @@ public class MyFitnessPalConnectorConfiguration : BaseConnectorConfiguration
     ///     MyFitnessPal numeric user id returned by the token endpoint, sent as the
     ///     <c>mfp-user-id</c> header. Derived automatically, so it is not a form field.
     /// </summary>
-    [ConnectorProperty(ConnectorPropertyKey.UserId, Hidden = true)]
+    [ConnectorProperty(ConnectorPropertyKey.UserId, Hidden = true, TrimmedWhenBound = true)]
     public string? UserId { get; set; }
 
     [ConnectorProperty(ConnectorPropertyKey.LookbackDays, DefaultValue = "7", MinValue = 1, MaxValue = 365)]
     public int LookbackDays { get; set; } = 7;
-
-    /// <summary>
-    ///     When the diary was last read all the way back to its first entry. Only such a read
-    ///     establishes that an entry it never mentioned has been deleted; it runs on the schedule in
-    ///     <see cref="MyFitnessPalConstants.FullWalkInterval"/>. Maintained by the connector, not a
-    ///     form field.
-    /// </summary>
-    [ConnectorProperty(ConnectorPropertyKey.LastFullWalkAt, Hidden = true)]
-    public string? LastFullWalkAt { get; set; }
 }

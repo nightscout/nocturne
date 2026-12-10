@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   /**
    * Stacked bar chart for calendar day cells showing Time in Range distribution.
    * Uses layerchart BarChart with vertical stacking.
@@ -12,6 +13,8 @@
     inRangePercent: number;
     highPercent: number;
     veryHighPercent: number;
+    /** The day as text, which names the report the button opens. */
+    date: string;
     /** Click handler */
     onclick?: () => void;
   }
@@ -22,6 +25,7 @@
     inRangePercent,
     highPercent,
     veryHighPercent,
+    date,
     onclick,
   }: Props = $props();
 
@@ -53,6 +57,8 @@
   class="w-full h-full cursor-pointer hover:scale-105 transition-transform focus:outline-none focus:ring-2 focus:ring-primary rounded"
   {onclick}
 >
+  <!-- The day cell states the percentages, so the bar only names the report it opens. -->
+  <ChartSummary text={`Open the report for ${date}.`} />
   <BarChart
     data={chartData}
     x="category"

@@ -42,7 +42,7 @@ describe("appearance-store SSR resolution", () => {
     // which formats to one decimal place as 5.5.
     expect(body).toContain("5.5");
     expect(body).toContain("mmol/L");
-    expect(body).toContain("3.9-10 mmol/L");
+    expect(body).toContain("3.9–10.0 mmol/L");
     expect(body).not.toContain("mg/dL");
   });
 
@@ -51,7 +51,7 @@ describe("appearance-store SSR resolution", () => {
 
     expect(body).toContain("100");
     expect(body).toContain("mg/dL");
-    expect(body).toContain("70-180 mg/dL");
+    expect(body).toContain("70–180 mg/dL");
     expect(body).not.toContain("mmol");
   });
 

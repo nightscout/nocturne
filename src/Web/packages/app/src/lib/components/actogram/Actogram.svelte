@@ -7,7 +7,7 @@
     ActogramRowContext,
     GlucosePoint,
   } from './actogram';
-  import type { ChartThresholds } from '#lib/constants/glucose-thresholds.js';
+  import type { ChartThresholds } from '@nocturne/charts/core';
   import {
     sliceIntoRows,
     sliceBgIntoRows,
@@ -26,6 +26,7 @@
   import { bgRange } from '#lib/utils/formatting.js';
   import { PrintMode } from '#lib/components/charts/print/print-mode.svelte.js';
   import ChartKey, { type ChartKeyItem } from '#lib/components/charts/print/ChartKey.svelte';
+  import ChartSummary from '#lib/components/charts/ChartSummary.svelte';
 
   interface Props {
     data: T[];
@@ -123,6 +124,9 @@
   role={visibleCount !== undefined ? 'toolbar' : undefined}
   aria-label={visibleCount !== undefined ? 'Actogram with keyboard navigation' : undefined}
 >
+  <ChartSummary
+    text={`Actogram with one row for each of ${days.length} days. Each row covers 48 hours, so a day shows twice.`}
+  />
   <!-- X-axis labels (top) -->
   <div class="flex">
     <div class="w-14 @md/actogram:w-20 shrink-0 flex items-center justify-center">
@@ -197,7 +201,16 @@
     <ChartKey
       items={[
         { texture: 'glucose-trace', label: 'Glucose', shape: 'line' },
-        { texture: 'target-range-limit', label: `Glucose target range ${bgRange(target.low, target.high)}`, color: 'var(--muted-foreground)', shape: 'line' },
+        ...(target
+          ? [
+              {
+                texture: "target-range-limit" as const,
+                label: `Glucose target range ${bgRange(target.low, target.high)}`,
+                color: "var(--muted-foreground)",
+                shape: "line" as const,
+              },
+            ]
+          : []),
       ]}
       class="mt-1 hidden justify-start pl-14 @md/actogram:pl-20 [.chart-patterns-on_&]:flex"
     />

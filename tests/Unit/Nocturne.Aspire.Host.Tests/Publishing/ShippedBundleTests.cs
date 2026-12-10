@@ -1,4 +1,6 @@
 using FluentAssertions;
+using Nocturne.Core.Constants;
+using Nocturne.Tests.Shared.Infrastructure;
 using YamlDotNet.RepresentationModel;
 using Xunit;
 using static Nocturne.Aspire.Host.Tests.Publishing.ComposeYaml;
@@ -38,9 +40,18 @@ public class ShippedBundleTests
 
     [Theory]
     [MemberData(nameof(Bundles))]
+    public void TheApiContainerOutwaitsTheHostShutdownTimeout(string bundle)
+    {
+        var grace = Text(ShippedService(bundle, "nocturne-api")["stop_grace_period"]);
+
+        grace.Should().Be(ApplicationConstants.Shutdown.ContainerStopGracePeriod);
+    }
+
+    [Theory]
+    [MemberData(nameof(Bundles))]
     public void TheEdgeSendsHstsForItsOwnHostsOnly(string bundle)
     {
-        var hsts = File.ReadLines(Path.Combine(RepositoryRoot(), bundle))
+        var hsts = File.ReadLines(Path.Combine(RepoTree.Root, bundle))
             .Select(line => line.Trim())
             .Where(line => line.StartsWith("Strict-Transport-Security", StringComparison.Ordinal));
 
@@ -48,18 +59,5 @@ public class ShippedBundleTests
     }
 
     internal static YamlMappingNode ShippedService(string bundle, string name)
-        => Service(File.ReadAllText(Path.Combine(RepositoryRoot(), bundle)), name);
-
-    internal static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "deploy", "docker-compose")))
-                return directory.FullName;
-            directory = directory.Parent;
-        }
-
-        throw new InvalidOperationException("Repository root not found above " + AppContext.BaseDirectory);
-    }
+        => Service(File.ReadAllText(Path.Combine(RepoTree.Root, bundle)), name);
 }

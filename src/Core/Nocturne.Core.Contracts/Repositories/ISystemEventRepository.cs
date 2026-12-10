@@ -20,6 +20,12 @@ public interface ISystemEventRepository
         int skip = 0,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The first <paramref name="limit"/> events in [<paramref name="from"/>, <paramref name="to"/>) Unix milliseconds,
+    /// oldest first: a range read from its start, where <see cref="GetSystemEventsAsync"/> pages from the newest.
+    /// </summary>
+    Task<IReadOnlyList<SystemEvent>> GetInRangeAsync(long from, long to, int limit, CancellationToken cancellationToken = default);
+
     Task<SystemEvent?> GetSystemEventByIdAsync(
         string id,
         CancellationToken cancellationToken = default);
@@ -35,6 +41,15 @@ public interface ISystemEventRepository
     /// Bulk upsert system events (for connector imports).
     /// </summary>
     Task<int> BulkUpsertAsync(
+        IEnumerable<SystemEvent> events,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes each of <paramref name="events"/> onto the stored row carrying its original id. An event
+    /// no row carries is not written, so this never inserts.
+    /// </summary>
+    /// <returns>How many rows were written.</returns>
+    Task<int> UpdateStoredAsync(
         IEnumerable<SystemEvent> events,
         CancellationToken cancellationToken = default);
 

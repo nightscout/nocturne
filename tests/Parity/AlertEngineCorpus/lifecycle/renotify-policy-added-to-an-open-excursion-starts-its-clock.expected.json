@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "scenario": "renotify-policy-added-to-an-open-excursion-starts-its-clock",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_from": "2026-01-05T15:00:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "none"
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_from": "2026-01-05T15:00:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "interval": true,
+        "count": 1
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_count": 1,
+        "renotify_from": "2026-01-05T15:10:00Z"
+      }
+    }
+  ]
+}

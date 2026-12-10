@@ -3,14 +3,12 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Mappers;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
-using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.MyLife.Services;
 
@@ -71,13 +69,21 @@ public class MyLifeConnectorService(
     }
 
     /// <summary>
+    ///     The run starts at the earlier of the glucose and treatment points, which only an
+    ///     open-ended request reads.
+    /// </summary>
+    protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, MyLifeConnectorConfiguration config) =>
+        request.To is null ? [ResumeFamily.Glucose, ResumeFamily.Treatments] : [];
+
+    /// <summary>
     /// Performs sync by streaming one calendar month at a time, mapping and publishing
     /// each batch before moving on. A configurable overlap tail preserves cross-month
     /// carb-bolus and temp-basal consolidation context.
     /// </summary>
-    protected override async Task<SyncResult> PerformSyncInternalAsync(
+    protected override async Task<SyncResult> SyncWithTokenAsync(
         SyncRequest request,
         MyLifeConnectorConfiguration config,
+        TokenSession tokenSession,
         CancellationToken cancellationToken)
     {
         var result = new SyncResult { Success = true };
@@ -86,18 +92,8 @@ public class MyLifeConnectorService(
 
         try
         {
-            // Establish the MyLife session up front. AcquireTokenAsync (reached via the token
-            // provider) performs the SOAP login and populates the session cache as a side effect;
-            // the token is cached so subsequent cycles reuse it. Without this call the session cache
-            // is never populated and every sync fails with "session not established".
-            if (await ValidTokenAsync(config, cancellationToken) is null)
-            {
-                _logger.LogWarning(
-                    "[{ConnectorSource}] Sync failed: MyLife authentication unsuccessful",
-                    ConnectorSource);
-                return AuthenticationFailedResult();
-            }
-
+            // The sign-in that preceded this sync performed the SOAP login and populated the
+            // session cache as a side effect; without it every sync fails with "session not established".
             var session = sessionCache.Get(tenantAccessor.TenantId);
             if (session == null
                 || string.IsNullOrWhiteSpace(session.ServiceUrl)
@@ -126,16 +122,16 @@ public class MyLifeConnectorService(
             var needRecords = treatmentSubTypes.Any(t => activeTypes.Contains(t));
             var needStateSpans = activeTypes.Contains(SyncDataType.StateSpans);
 
-            // MyLife streams the source month by month, so every bound below has to be concrete.
-            // The initial-sync floor is the fallback, and as far back as this connector reaches for
-            // a range naming no lower bound; whether the source itself holds more is unverified.
-            var floor = InitialSyncFloor ?? DefaultInitialSyncFloor();
+            // MyLife streams the source month by month, so every bound below has to be concrete: a
+            // range starts at its From, never null since HistoryStart is set, and a family with
+            // nothing stored at its first-sync start.
+            var floor = ConcreteFirstSyncStart(config);
             var glucoseSince = ResumeFrom(
-                request, await CalculateSinceTimestampAsync(config) ?? floor, floor);
+                request, () => request.Resume.Point(ResumeFamily.Glucose) ?? floor) ?? floor;
             var treatmentSince = ResumeFrom(
-                request, await CalculateTreatmentSinceTimestampAsync(config) ?? floor, floor);
+                request, () => request.Resume.Point(ResumeFamily.Treatments) ?? floor) ?? floor;
 
-            var overallSince = glucoseSince < treatmentSince ? glucoseSince : treatmentSince;
+            var overallSince = TimeBounds.Earlier(glucoseSince, treatmentSince);
             var now = Clock.GetUtcNow().UtcDateTime;
             var until = request.To ?? now;
 
@@ -166,7 +162,7 @@ public class MyLifeConnectorService(
                 if (needGlucose)
                 {
                     var sgList = eventProcessor
-                        .MapSensorGlucose(batch.Events.Where(e => e.EventDateTime >= glucoseSinceTicks), now)
+                        .MapSensorGlucose(batch.Events.Where(e => e.EventDateTime >= glucoseSinceTicks))
                         .ToList();
 
                     await PublishRecordTypeAsync(result, activeTypes,
@@ -184,8 +180,7 @@ public class MyLifeConnectorService(
                         contextEvents,
                         config.EnableMealCarbConsolidation,
                         config.EnableTempBasalConsolidation,
-                        config.TempBasalConsolidationWindowMinutes,
-                        now);
+                        config.TempBasalConsolidationWindowMinutes);
 
                     // Treatment records
                     if (needRecords)
@@ -231,12 +226,12 @@ public class MyLifeConnectorService(
                 await PublishRecordTypeAsync(result, activeTypes,
                     profiles, config, cancellationToken);
 
-                var activations = MyLifePumpSettingsMapper.MapToProfileActivations(readouts, ConnectorSource);
+                var activations = MyLifePumpSettingsMapper.MapToProfileActivations(readouts);
                 await PublishRecordTypeAsync(result, activeTypes,
                     activations, config, cancellationToken, "from pump settings");
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             // A token MyLife has already rejected would otherwise stay cached until its nominal
             // 24-hour expiry, failing every sync in between.

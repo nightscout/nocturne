@@ -1,0 +1,89 @@
+using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Services;
+
+namespace Nocturne.API.Services.Alerts;
+
+/// <summary>An entry of an alarm's timeline as an alert read returns it.</summary>
+/// <param name="ActorId">
+/// The actor as <see cref="AlertActor.Id"/> names it, for merging entries; never returned to a
+/// caller, since a clock face's id is its public link.
+/// </param>
+/// <param name="ActorName">Who did it, as <see cref="AlertExcursionEvent"/> or <see cref="AlertReceipt"/> names them.</param>
+/// <param name="SnoozedUntil">When a snooze or its extension ends; null for any other entry.</param>
+public sealed record AlertTimelineEntry(
+    AlertTimelineEntryKind Kind,
+    DateTime At,
+    AlertActorKind ActorKind,
+    Guid? ActorId,
+    string? ActorName,
+    DateTime? SnoozedUntil);
+
+/// <summary>
+/// Reads an alarm's timeline: its events (<see cref="AlertExcursionEventLog"/>) and its receipts, in
+/// the order they happened.
+/// </summary>
+public static class AlertTimeline
+{
+    /// <summary>
+    /// How near a receipt is to an acknowledgement or a mute by the same actor for the receipt to be
+    /// part of it: acknowledging records that the caller saw the alarm too.
+    /// </summary>
+    internal static readonly TimeSpan SeenWithAction = TimeSpan.FromMinutes(1);
+
+    /// <summary>The timelines of <paramref name="excursionIds"/>, oldest entry first.</summary>
+    /// <param name="db">The context to read through.</param>
+    /// <param name="excursionIds">The excursions to read.</param>
+    /// <param name="receipts">The receipts of the same excursions (<see cref="AlertReceiptService.ReadAsync"/>).</param>
+    /// <param name="ct">The cancellation token.</param>
+    public static async Task<ILookup<Guid, AlertTimelineEntry>> ReadAsync(
+        NocturneDbContext db,
+        IReadOnlyCollection<Guid> excursionIds,
+        ILookup<Guid, AlertReceipt> receipts,
+        CancellationToken ct)
+    {
+        var events = (await AlertExcursionEventLog.ReadAsync(db, excursionIds, ct)).ToLookup(e => e.ExcursionId);
+
+        return excursionIds
+            .SelectMany(id => Merge(
+                    events[id].Select(e => new AlertTimelineEntry(
+                        KindOf(e.Kind), e.OccurredAt, e.ActorKind, e.ActorId, e.ActorName, e.SnoozedUntil)),
+                    receipts[id])
+                .Select(entry => (Id: id, Entry: entry)))
+            .ToLookup(x => x.Id, x => x.Entry);
+    }
+
+    /// <summary>
+    /// One excursion's timeline, oldest first. Identical events (one acknowledgement snoozes every
+    /// instance of the excursion at the same instant) read as one, and a receipt that came with an
+    /// acknowledgement or a mute by the same actor is left out.
+    /// </summary>
+    internal static IEnumerable<AlertTimelineEntry> Merge(
+        IEnumerable<AlertTimelineEntry> events, IEnumerable<AlertReceipt> receipts)
+    {
+        var distinct = events.Distinct().ToList();
+        var actions = distinct
+            .Where(e => e.Kind is AlertTimelineEntryKind.Acknowledged or AlertTimelineEntryKind.Muted)
+            .ToList();
+
+        var seen = receipts
+            .Where(r => !actions.Any(a =>
+                a.ActorKind == r.ActorKind
+                && a.ActorId == r.ActorId
+                && (a.At - r.SeenAt).Duration() <= SeenWithAction))
+            .Select(r => new AlertTimelineEntry(
+                AlertTimelineEntryKind.Seen, r.SeenAt, r.ActorKind, r.ActorId, r.ActorLabel, null));
+
+        return distinct.Concat(seen).OrderBy(e => e.At);
+    }
+
+    private static AlertTimelineEntryKind KindOf(AlertExcursionEventKind kind) => kind switch
+    {
+        AlertExcursionEventKind.Snoozed => AlertTimelineEntryKind.Snoozed,
+        AlertExcursionEventKind.SnoozeExtended => AlertTimelineEntryKind.SnoozeExtended,
+        AlertExcursionEventKind.SnoozeEnded => AlertTimelineEntryKind.SnoozeEnded,
+        AlertExcursionEventKind.Acknowledged => AlertTimelineEntryKind.Acknowledged,
+        AlertExcursionEventKind.Muted => AlertTimelineEntryKind.Muted,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+    };
+}

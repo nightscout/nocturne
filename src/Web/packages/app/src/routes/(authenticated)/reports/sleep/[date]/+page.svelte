@@ -13,7 +13,7 @@
   import DawnPhenomenonCard from "#lib/components/reports/sleep/single-night/DawnPhenomenonCard.svelte";
   import BiometricsCard from "#lib/components/reports/sleep/single-night/BiometricsCard.svelte";
   import OvernightLowsCard from "#lib/components/reports/sleep/single-night/OvernightLowsCard.svelte";
-  import { formatMinutesDuration } from "#lib/utils/duration.js";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import { bg, bgLabel, formatLocale, time, toDate } from "#lib/utils/formatting.js";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
 

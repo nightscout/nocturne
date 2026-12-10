@@ -1,7 +1,8 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { TimeZoneUnavailableReason, type AidSystemMetrics } from "#lib/api/index.js";
+import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import AidSystemUseCard from "./AidSystemUseCard.svelte";
 
 const metrics = {
@@ -13,6 +14,27 @@ const metrics = {
 } as AidSystemMetrics;
 
 describe("AidSystemUseCard", () => {
+  afterEach(() => {
+    glucoseUnits.current = "mg/dl";
+  });
+
+  it("writes the target as one range in the viewer's unit", async () => {
+    glucoseUnits.current = "mmol";
+    render(AidSystemUseCard, {
+      props: {
+        metrics: {
+          ...metrics,
+          targetLow: 70,
+          targetHigh: 180,
+        } as AidSystemMetrics,
+      },
+    });
+
+    await expect
+      .element(page.getByText("3.9–10.0 mmol/L", { exact: true }))
+      .toBeVisible();
+  });
+
   it("shows the metrics and no note when the time zone resolved", async () => {
     render(AidSystemUseCard, { props: { metrics } });
 
@@ -33,5 +55,13 @@ describe("AidSystemUseCard", () => {
     await expect.element(page.getByText("5", { exact: true })).toBeVisible();
     await expect.element(page.getByText(cause)).toBeVisible();
     await expect.element(page.getByText(/counts device use on UTC days/)).toBeVisible();
+  });
+
+  it("says a range that ends before the visible hours has no data", async () => {
+    render(AidSystemUseCard, {
+      props: { metrics: { rangeOutsideHistory: true, historyWindowHours: 24 } as AidSystemMetrics },
+    });
+
+    await expect.element(page.getByText(/The range that you selected ends before the last 24 hours/)).toBeVisible();
   });
 });

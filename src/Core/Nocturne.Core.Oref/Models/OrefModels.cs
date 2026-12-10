@@ -9,7 +9,7 @@ public class OrefProfile
 {
     /// <summary>Duration of insulin action in hours</summary>
     [JsonPropertyName("dia")]
-    public double Dia { get; set; } = 3.0;
+    public required double Dia { get; set; }
 
     /// <summary>Current basal rate (U/hr)</summary>
     [JsonPropertyName("currentBasal")]
@@ -43,9 +43,9 @@ public class OrefProfile
     [JsonPropertyName("sens")]
     public double Sens { get; set; } = 50.0;
 
-    /// <summary>Carb ratio (g per unit)</summary>
+    /// <summary>Carb ratio (g per unit). Null when none is set, and then left out of what oref is sent.</summary>
     [JsonPropertyName("carbRatio")]
-    public double CarbRatio { get; set; } = 10.0;
+    public double? CarbRatio { get; set; }
 
     /// <summary>Insulin curve type (bilinear, rapid-acting, ultra-rapid)</summary>
     [JsonPropertyName("curve")]
@@ -185,7 +185,7 @@ public class DetermineBasalInputs
     public IobData IobData { get; set; } = new();
 
     [JsonPropertyName("profile")]
-    public OrefProfile Profile { get; set; } = new();
+    public required OrefProfile Profile { get; set; }
 
     [JsonPropertyName("autosensData")]
     public AutosensData AutosensData { get; set; } = new();

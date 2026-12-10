@@ -63,53 +63,56 @@ public static class LinkedRecordTypes
     internal static string WriteLockKey(Guid tenantId) => $"dedup:{tenantId}";
 
     /// <summary>
-    /// Loads the full set of data sources behind each of the given canonical groups. The whole
-    /// group is read rather than just the links inside a matching window, so a same-source record
-    /// sitting outside the window still blocks a wide match. A group in <paramref name="unlinked"/> is
-    /// not stored and its one record is its source.
+    /// Every member of each of the given canonical groups. The whole group is read rather than just
+    /// the links inside a matching window, so a same-source record sitting outside the window still
+    /// blocks a wide match. A group in <paramref name="unlinked"/> is not stored and its one record is
+    /// its only member.
     /// </summary>
-    internal static async Task<Dictionary<Guid, HashSet<string>>> LoadGroupSourcesAsync(
+    internal static async Task<Dictionary<Guid, List<GroupMember>>> LoadGroupMembersAsync(
         NocturneDbContext db,
         string recordTypeStr,
         List<Guid> canonicalIds,
         IReadOnlyDictionary<Guid, LinkedRecordEntity> unlinked,
         CancellationToken ct)
     {
-        var sourcesByCanonical = new Dictionary<Guid, HashSet<string>>();
-        void Add(Guid canonicalId, string dataSource)
+        var membersByCanonical = new Dictionary<Guid, List<GroupMember>>();
+        void Add(Guid canonicalId, Guid recordId, string dataSource)
         {
-            if (!sourcesByCanonical.TryGetValue(canonicalId, out var sources))
+            if (!membersByCanonical.TryGetValue(canonicalId, out var members))
             {
-                sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                sourcesByCanonical[canonicalId] = sources;
+                members = [];
+                membersByCanonical[canonicalId] = members;
             }
 
-            sources.Add(dataSource);
+            members.Add(new GroupMember(recordId, dataSource));
         }
 
         var stored = new List<Guid>();
         foreach (var canonicalId in canonicalIds)
         {
             if (unlinked.TryGetValue(canonicalId, out var link))
-                Add(canonicalId, link.DataSource);
+                Add(canonicalId, link.RecordId, link.DataSource);
             else
                 stored.Add(canonicalId);
         }
 
         if (stored.Count == 0)
-            return sourcesByCanonical;
+            return membersByCanonical;
 
         var rows = await db.LinkedRecords
             .AsNoTracking()
             .Where(lr => lr.RecordType == recordTypeStr && stored.Contains(lr.CanonicalId))
-            .Select(lr => new { lr.CanonicalId, lr.DataSource })
+            .Select(lr => new { lr.CanonicalId, lr.RecordId, lr.DataSource })
             .ToListAsync(ct);
 
         foreach (var row in rows)
-            Add(row.CanonicalId, row.DataSource);
+            Add(row.CanonicalId, row.RecordId, row.DataSource);
 
-        return sourcesByCanonical;
+        return membersByCanonical;
     }
+
+    /// <summary>A record linked into a canonical group, and the source that wrote it.</summary>
+    internal sealed record GroupMember(Guid RecordId, string DataSource);
 
     /// <summary>
     /// The <see cref="RecordType"/> a <c>linked_records.record_type</c> string names, or null when
@@ -158,7 +161,8 @@ public static class LinkedRecordTypes
         Func<TEntity, RecordInfo> info, HashSet<Guid> ids, CancellationToken ct)
         where TEntity : class, ITenantScoped, ISoftDeletable, IIdentified
     {
-        var records = await db.Set<TEntity>().AsNoTracking().IncludingDeleted()
+        var records = await db.Set<TEntity>().AsNoTracking()
+            .IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey, NocturneDbContext.InferredSensorSessionFilterKey])
             .Where(e => ids.Contains(e.Id)).ToListAsync(ct);
         return records.ToDictionary(e => e.Id, info);
     }
@@ -223,6 +227,10 @@ public static class LinkedRecordTypes
         var timestampName = V4RecordTables.MemberName(timestamp);
         var idName = V4RecordTables.MemberName(id);
         var createdAtName = V4RecordTables.MemberName(createdAt);
+        IQueryable<TEntity> live(NocturneDbContext context) =>
+            set(context).IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey]);
+        IQueryable<TEntity> everything(NocturneDbContext context) =>
+            set(context).IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey, NocturneDbContext.InferredSensorSessionFilterKey]);
 
         DeduplicationInput ToInput(TEntity e) => new(
             recordId(e),
@@ -233,12 +241,10 @@ public static class LinkedRecordTypes
         return new TypePhase(
             recordType,
             name,
-            (context, ct) => set(context).CountAsync(ct),
+            (context, ct) => live(context).CountAsync(ct),
             context =>
             {
-                var recordIds = set(context)
-                    .IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey])
-                    .Select(id);
+                var recordIds = everything(context).Select(id);
                 return context.LinkedRecords
                     .Where(lr => lr.RecordType == key && !recordIds.Any(recordId => recordId == lr.RecordId));
             },
@@ -246,21 +252,14 @@ public static class LinkedRecordTypes
             {
                 // Soft-deleted rows included: a pruned link was a link whatever its record's state,
                 // and the merge pass reads deleted primaries as evidence.
-                var query = set(context).AsNoTracking()
-                    .IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey])
+                var query = everything(context).AsNoTracking()
                     .Where(e => EF.Property<DateTime>(e, createdAtName) < createdBefore
                         && !context.LinkedRecords.Any(lr =>
-                            lr.RecordType == key && lr.RecordId == EF.Property<Guid>(e, idName)));
-                if (fromMills is { } from)
-                {
-                    var fromTime = from.ToUtcDateTime();
-                    query = query.Where(e => EF.Property<DateTime>(e, timestampName) >= fromTime);
-                }
-                if (toMills is { } to)
-                {
-                    var toTime = to.ToUtcDateTime();
-                    query = query.Where(e => EF.Property<DateTime>(e, timestampName) <= toTime);
-                }
+                            lr.RecordType == key && lr.RecordId == EF.Property<Guid>(e, idName)))
+                    .InWindow(
+                        e => EF.Property<DateTime>(e, timestampName),
+                        fromMills?.ToUtcDateTime(),
+                        toMills?.ToUtcDateTime());
 
                 return (await query.ToListAsync(ct)).Select(e => new LinkedRecordEntity
                 {
@@ -275,7 +274,7 @@ public static class LinkedRecordTypes
                 }).ToList();
             },
             row => ToInput((TEntity)row),
-            (context, after, ct) => PagesAsync(set(context), timestamp, ToInput, after, ct));
+            (context, after, ct) => PagesAsync(live(context), timestamp, ToInput, after, ct));
     }
 
     /// <summary>
@@ -352,7 +351,7 @@ public static class LinkedRecordTypes
     /// The <see cref="RecordTypeKeys"/> key the rows of <paramref name="entityType"/> are linked
     /// under, or null for a type deduplication does not cover. A hard delete of such rows deletes
     /// their links with them (<see cref="RetentionPurgeExtensions.PurgeOlderThanAsync"/>,
-    /// <see cref="PurgeExtensions.PurgeAsync{TEntity}"/>).
+    /// <see cref="PurgeExtensions.PurgeAsync{TEntity}(DbSet{TEntity}, Expression{Func{TEntity, bool}}, CancellationToken)"/>).
     /// </summary>
     public static string? LinkedRecordTypeKeyOf(Type entityType) =>
         DuplicateGroupPrimaries.RecordTypeOf(entityType) is { } recordType ? RecordTypeKeys.Key(recordType) : null;

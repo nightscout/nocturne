@@ -15,10 +15,10 @@ public class TrackerBindingTests
         State = "active",
         ActiveExcursionOrdinal = 1,
         UpdatedAt = Now.AddMinutes(-5),
-        NextExcursionOrdinal = 2,
+        LastExcursionOrdinal = 1,
     };
 
-    private const string PostTracker = """{"state":"idle","confirmation_count":0,"updated_at":"2026-01-05T12:00:00Z","next_excursion_ordinal":2}""";
+    private const string PostTracker = """{"state":"idle","updated_at":"2026-01-05T12:00:00Z","last_excursion_ordinal":1}""";
 
     private static string Response(string transition, string tracker = PostTracker, int schemaVersion = 1) =>
         $$"""{"schema_version":{{schemaVersion}},"ok":true,"transition":{{transition}},"tracker":{{tracker}}}""";
@@ -83,7 +83,6 @@ public class TrackerBindingTests
         var response = RustAlertEngine.TrackerProcess(new RustTrackerProcessRequest
         {
             Now = Now,
-            Config = new RustTrackerConfig(),
             ConditionMet = true,
         });
 
@@ -100,7 +99,6 @@ public class TrackerBindingTests
         {
             Tracker = Active,
             Now = Now,
-            Config = new RustTrackerConfig { HysteresisMinutes = 10 },
             ConditionMet = false,
         });
 
@@ -126,21 +124,19 @@ public class TrackerBindingTests
     }
 
     [NativeFact]
-    public void Close_elapsed_hysteresis_waits_for_the_window()
+    public void Close_elapsed_hysteresis_waits_while_its_start_is_beyond_the_clock_tolerance_ahead()
     {
-        var inHysteresis = Active with { State = "hysteresis", HysteresisStartedAt = Now.AddMinutes(-5) };
+        var inHysteresis = Active with { State = "hysteresis", HysteresisStartedAt = Now.AddMinutes(10) };
 
         var early = RustAlertEngine.TrackerCloseElapsedHysteresis(new RustTrackerCloseElapsedHysteresisRequest
         {
             Tracker = inHysteresis,
             Now = Now,
-            Config = new RustTrackerConfig { HysteresisMinutes = 10 },
         });
         var elapsed = RustAlertEngine.TrackerCloseElapsedHysteresis(new RustTrackerCloseElapsedHysteresisRequest
         {
             Tracker = inHysteresis,
             Now = Now.AddMinutes(5),
-            Config = new RustTrackerConfig { HysteresisMinutes = 10 },
         });
 
         early.Transition!.Type.Should().Be(RustTransition.None);
@@ -152,15 +148,16 @@ public class TrackerBindingTests
     [NativeFact]
     public void Close_elapsed_hysteresis_adopts_updated_at_as_a_missing_start()
     {
+        var ahead = Active with { State = "hysteresis", UpdatedAt = Now.AddMinutes(10) };
+
         var response = RustAlertEngine.TrackerCloseElapsedHysteresis(new RustTrackerCloseElapsedHysteresisRequest
         {
-            Tracker = Active with { State = "hysteresis" },
+            Tracker = ahead,
             Now = Now,
-            Config = new RustTrackerConfig { HysteresisMinutes = 10 },
         });
 
         response.Transition!.Type.Should().Be(RustTransition.None);
-        response.Tracker!.HysteresisStartedAt.Should().Be(Active.UpdatedAt);
+        response.Tracker!.HysteresisStartedAt.Should().Be(ahead.UpdatedAt);
     }
 
     [NativeFact]
@@ -188,14 +185,13 @@ public class TrackerBindingTests
             State = "idle",
             UpdatedAt = Now.AddMinutes(-1),
             AwaitingRearm = true,
-            NextExcursionOrdinal = 2,
+            LastExcursionOrdinal = 1,
         };
 
         var response = RustAlertEngine.TrackerProcess(new RustTrackerProcessRequest
         {
             Tracker = awaiting,
             Now = Now,
-            Config = new RustTrackerConfig(),
             ConditionMet = true,
             AutoResolveMet = autoResolveMet,
         });

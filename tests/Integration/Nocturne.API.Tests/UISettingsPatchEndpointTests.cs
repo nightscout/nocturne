@@ -14,7 +14,7 @@ namespace Nocturne.API.Tests.Integration;
 /// <c>PATCH /api/v4/ui-settings/{section}</c> through the whole pipeline: the section type binds
 /// the body, and the merge is taken from the buffered raw JSON.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class UISettingsPatchEndpointTests : ApiIntegrationTestBase
 {
@@ -25,7 +25,7 @@ public class UISettingsPatchEndpointTests : ApiIntegrationTestBase
     {
         await base.InitializeAsync();
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        await db.Settings.ExecuteDeleteAsync();
+        await db.UISettings.ExecuteDeleteAsync();
     }
 
     [Fact]
@@ -79,6 +79,24 @@ public class UISettingsPatchEndpointTests : ApiIntegrationTestBase
 
         var stored = await AuthenticatedClient.GetFromJsonAsync<FeatureSettings>("/api/v4/ui-settings/features");
         stored!.Display.FocusHours.Should().Be(6);
+    }
+
+    [Fact]
+    public async Task TheEffectiveAlarm_PlaysTheStoredProfileOfTheUrgency_AndAnAbsentUrgencyIsRefused()
+    {
+        await AuthenticatedClient.PostAsJsonAsync(
+            "/api/v4/ui-settings/notifications/alarms/profiles",
+            new AlarmProfileConfiguration { Id = "night-low", AlarmType = AlarmTriggerType.UrgentLow, Snooze = new AlarmSnoozeSettings { DefaultMinutes = 7 } });
+
+        var answered = await AuthenticatedClient.GetFromJsonAsync<EffectiveAlarm>(
+            "/api/v4/ui-settings/notifications/alarms/effective?urgency=Urgent");
+        var missing = await AuthenticatedClient.GetAsync("/api/v4/ui-settings/notifications/alarms/effective");
+
+        answered!.Profile.Id.Should().Be("night-low");
+        answered.Profile.Snooze.DefaultMinutes.Should().Be(7);
+        answered.Fire.Should().BeTrue();
+        answered.PlaySound.Should().BeTrue();
+        missing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     private Task<HttpResponseMessage> Patch(string section, string body) =>

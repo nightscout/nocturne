@@ -24,6 +24,10 @@ public interface IInAppNotificationService
     /// <param name="actions">Optional list of available actions</param>
     /// <param name="resolutionConditions">Optional automatic resolution conditions</param>
     /// <param name="metadata">Optional notification-specific metadata</param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="type"/> names a person (<see cref="NotificationSubjectNaming"/>), which
+    /// <see cref="CreateNotificationUnlessActiveAsync"/> files.
+    /// </exception>
     Task<InAppNotificationDto> CreateNotificationAsync(
         string userId,
         string type,
@@ -37,6 +41,36 @@ public interface IInAppNotificationService
         List<NotificationActionDto>? actions = null,
         ResolutionConditions? resolutionConditions = null,
         Dictionary<string, object>? metadata = null,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Creates a notification unless the user already has an active one of
+    /// <paramref name="type"/> and <paramref name="sourceId"/>; concurrent callers create one.
+    /// </summary>
+    /// <returns>Whether a notification was created: not when one stood, nor when a person it names is gone.</returns>
+    Task<bool> CreateNotificationUnlessActiveAsync(
+        string userId,
+        string type,
+        string title,
+        string sourceId,
+        NotificationCategory? category = null,
+        string? source = null,
+        string? subtitle = null,
+        Dictionary<string, object>? metadata = null,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Replaces the metadata of the user's active notification of <paramref name="type"/> and
+    /// <paramref name="sourceId"/>, without announcing it again.
+    /// </summary>
+    /// <returns>Whether an active notification was found.</returns>
+    Task<bool> ReplaceMetadataBySourceAsync(
+        string userId,
+        string type,
+        string sourceId,
+        Dictionary<string, object> metadata,
         CancellationToken cancellationToken = default
     );
 
@@ -65,9 +99,19 @@ public interface IInAppNotificationService
         CancellationToken cancellationToken = default
     );
 
+    /// <summary>
+    /// Runs an action on a notification the user owns. The handler registered for the notification's
+    /// type gets every action first, including <c>dismiss</c> and <c>navigate</c>. Those two archive
+    /// the notification themselves when the type has no handler or its handler does not handle them.
+    /// </summary>
     /// <param name="userId">The user ID executing the action</param>
-    /// <returns>True if action executed successfully, false otherwise</returns>
-    Task<bool> ExecuteActionAsync(
+    /// <returns>
+    /// <see cref="NotificationActionResult.Handled"/> when the action ran,
+    /// <see cref="NotificationActionResult.RefusedScope"/> when the handler refused it for a scope
+    /// the caller lacks, and <see cref="NotificationActionResult.NotHandled"/> when the notification
+    /// is missing or not the user's, or no handler took the action.
+    /// </returns>
+    Task<NotificationActionResult> ExecuteActionAsync(
         Guid notificationId,
         string actionId,
         string userId,

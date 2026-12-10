@@ -5,6 +5,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
@@ -21,7 +22,7 @@ namespace Nocturne.API.Tests.Integration.Monitoring;
 /// The legacy-age fallbacks at <c>/api/v4/trackers/legacy-fallbacks</c> and their conversion at
 /// <c>/api/v4/trackers/from-legacy</c>, against the real database and alert engine.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class TrackerLegacyFallbackIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
@@ -35,8 +36,7 @@ public class TrackerLegacyFallbackIntegrationTests(ApiIntegrationTestFixture fix
         using var client = CreateAuthenticatedClient();
         (await client.GetAsync("/api/v1/status")).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        await using var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync());
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
         var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
         (_, _accessToken) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, tenantId, "Fallback Test User");
     }
@@ -66,7 +66,7 @@ public class TrackerLegacyFallbackIntegrationTests(ApiIntegrationTestFixture fix
     private async Task SweepAsync()
     {
         var tenant = new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false);
-        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{AlertSweepJob.JobName}");
+        await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(AlertSweepJob.JobName));
         await Fixture.Services.GetServices<IScheduledJob>().OfType<AlertSweepJob>().Single()
             .RunAsync(new JobRun(tenant, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), CancellationToken.None);
     }

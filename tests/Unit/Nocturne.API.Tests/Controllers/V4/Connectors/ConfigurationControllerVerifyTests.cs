@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -33,7 +34,7 @@ public class ConfigurationControllerVerifyTests
             .ReturnsAsync(JsonDocument.Parse("""{"properties":{"email":{"type":"string"}}}"""));
 
         return new ConfigurationController(
-            _configService.Object, NullLogger<ConfigurationController>.Instance);
+            _configService.Object, Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance);
     }
 
     private void SetUpBoundKeys(params string[] keys) =>
@@ -129,7 +130,7 @@ public class ConfigurationControllerVerifyTests
                 """{"properties":{"maxRetryAttempts":{"type":"integer","minimum":0,"maximum":10}}}"""));
 
         var controller = new ConfigurationController(
-            _configService.Object, NullLogger<ConfigurationController>.Instance);
+            _configService.Object, Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance);
 
         var request = new VerifyConnectorCredentialsRequest
         {
@@ -209,7 +210,7 @@ public class ConfigurationControllerVerifyTests
             "glooko", new VerifyConnectorCredentialsRequest { StoredSecrets = ["password"] },
             [verifier.Object], CancellationToken.None);
 
-        Assert.IsType<BadRequestObjectResult>(result.Result);
+        Assert.Equal("refused", result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest).Detail);
     }
 
     [Fact]
@@ -224,7 +225,7 @@ public class ConfigurationControllerVerifyTests
     }
 
     [Fact]
-    public void VerifyCredentials_RequiresTenantSettingsScopeAndIsRateLimited()
+    public void VerifyCredentials_RequiresConnectorsReadWriteAndIsRateLimited()
     {
         var method = typeof(ConfigurationController)
             .GetMethod(nameof(ConfigurationController.VerifyCredentials));
@@ -233,7 +234,7 @@ public class ConfigurationControllerVerifyTests
         var scope = method!.GetCustomAttribute<Nocturne.API.Attributes.RequireScopeAttribute>();
         Assert.NotNull(scope);
         Assert.Contains(
-            Nocturne.Core.Models.Authorization.Scope.TenantSettings,
+            Nocturne.Core.Models.Authorization.Scope.ConnectorsReadWrite,
             scope!.RequiredScopes);
         var rateLimit = method.GetCustomAttribute<
             Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>();

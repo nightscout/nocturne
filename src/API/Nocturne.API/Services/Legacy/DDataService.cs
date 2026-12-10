@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
@@ -266,7 +268,7 @@ public class DDataService : IDDataService
         // filter temp target
         var tempTargetTreatments = treatments
             .Where(t =>
-                !string.IsNullOrEmpty(t.EventType) && t.EventType.Contains("Temporary Target")
+                !string.IsNullOrEmpty(t.EventType) && t.EventType.Contains(TreatmentTypes.TemporaryTarget)
             )
             .ToList();
         if (preserveOriginalTreatments)
@@ -415,8 +417,8 @@ public class DDataService : IDDataService
             if (!TemporaryTargetUnits.IsMmol(treatment.TargetTop, treatment.TargetBottom, treatment.Units))
                 continue;
 
-            (treatment.TargetTop, treatment.TargetBottom) =
-                TemporaryTargetUnits.ToMgdl(treatment.TargetTop, treatment.TargetBottom, treatment.Units);
+            treatment.TargetTop *= LegacyMmol.MgdlPerMmol;
+            treatment.TargetBottom *= LegacyMmol.MgdlPerMmol;
             treatment.Units = "mg/dl";
         }
 
@@ -656,8 +658,8 @@ public class DDataService : IDDataService
         {
             ["created_at"] = new Dictionary<string, string>
             {
-                ["$gte"] = fromMills.ToUtcDateTime().ToString("o"),
-                ["$lte"] = toMills.ToUtcDateTime().ToString("o"),
+                ["$gte"] = fromMills.ToUtcDateTime().ToString("o", CultureInfo.InvariantCulture),
+                ["$lte"] = toMills.ToUtcDateTime().ToString("o", CultureInfo.InvariantCulture),
             },
         });
 
@@ -812,8 +814,8 @@ public class DDataService : IDDataService
             {
                 ["created_at"] = new Dictionary<string, string>
                 {
-                    ["$gte"] = (timestamp - DeviceStatusWindowMills).ToUtcDateTime().ToString("o"),
-                    ["$lte"] = timestamp.ToUtcDateTime().ToString("o"),
+                    ["$gte"] = (timestamp - DeviceStatusWindowMills).ToUtcDateTime().ToString("o", CultureInfo.InvariantCulture),
+                    ["$lte"] = timestamp.ToUtcDateTime().ToString("o", CultureInfo.InvariantCulture),
                 },
             };
             var deviceStatuses = await _deviceStatuses.GetDeviceStatusesAsync(

@@ -9,7 +9,7 @@ namespace Nocturne.API.Validators.V4;
 /// <remarks>
 /// <list type="bullet">
 /// <item><description>Timestamp must be a valid non-default <see cref="DateTimeOffset"/>.</description></item>
-/// <item><description>Device, App, DataSource capped at 500 characters.</description></item>
+/// <item><description>The header caps of <see cref="RecordColumnRules"/>.</description></item>
 /// </list>
 /// </remarks>
 /// <seealso cref="UpsertCalibrationRequest"/>
@@ -22,9 +22,9 @@ public class UpsertCalibrationRequestValidator : AbstractValidator<UpsertCalibra
     /// </summary>
     public UpsertCalibrationRequestValidator()
     {
-        RuleFor(x => x.Timestamp).NotEqual(default(DateTimeOffset)).WithMessage("Timestamp is required");
-        RuleFor(x => x.Device).MaximumLength(500).When(x => x.Device is not null);
-        RuleFor(x => x.App).MaximumLength(500).When(x => x.App is not null);
-        RuleFor(x => x.DataSource).MaximumLength(500).When(x => x.DataSource is not null);
+        RuleFor(x => x.Timestamp).TimestampRequired();
+        RuleFor(x => x.Device).WithinProvenance();
+        RuleFor(x => x.App).WithinProvenance();
+        RuleFor(x => x.DataSource).WithinProvenance();
     }
 }

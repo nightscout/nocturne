@@ -3,6 +3,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using Nocturne.API.Services.Entries;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -71,24 +72,19 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
 
     /// <inheritdoc />
     public async Task<IEnumerable<Treatment>> GetProjectedTreatmentsAsync(
-        long? fromMills,
-        long? toMills,
-        int limit,
-        bool descending = true,
+        LegacyTreatmentRange range,
         CancellationToken ct = default
     )
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var range = new LegacyTreatmentRange(
-            fromMills?.ToUtcDateTime(), toMills?.ToUtcDateTime(), limit, descending);
 
         var rows = await FetchAsync(table => table.InRangeAsync(_repositories, db, range, ct));
         var treatments = await AssembleAsync(db, rows, ct);
 
-        return (descending
+        return (range.Descending
                 ? treatments.OrderByDescending(t => t.Mills)
                 : treatments.OrderBy(t => t.Mills))
-            .Take(limit);
+            .Take(range.Limit);
     }
 
     /// <summary>The records of one table <see cref="GetProjectedTreatmentsAtAsync"/> reads at each instant.</summary>
@@ -400,24 +396,27 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
 
     /// <inheritdoc />
     /// <remarks>Resolves an id as <see cref="GetProjectedStateSpanTreatmentAsync"/> does.</remarks>
-    public async Task<bool> IsStateSpanDeletedByUserAsync(string id, CancellationToken ct = default)
+    public async Task<IReadOnlyList<StoredTombstone>> GetStateSpanTombstonesAsync(string id, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        foreach (var table in LegacyTreatmentTables.StateSpanTables)
+        var table = db.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!;
+        var found = new List<StoredTombstone>();
+        foreach (var spans in LegacyTreatmentTables.StateSpanTables)
         {
-            if (await MatchingId(table.UserTombstones(db), id).AnyAsync(ct))
-                return true;
+            found.AddRange(await MatchingId(spans.Tombstones(db), id)
+                .Select(s => new StoredTombstone(
+                    table, s.Id, null, EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)))
+                .ToListAsync(ct));
         }
 
-        return false;
+        return found;
     }
 
     /// <inheritdoc />
     public async Task<long> CountProjectedTreatmentsAsync(
-        long? fromMills, long? toMills, CancellationToken ct = default)
+        DateTime? from, DateTime? to, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var (from, to) = (fromMills?.ToUtcDateTime(), toMills?.ToUtcDateTime());
         long count = 0;
         foreach (var table in LegacyTreatmentTables.All)
             count += await table.CountAsync(_repositories, db, from, to, _logger, ct);
@@ -555,6 +554,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             .Distinct()
             .ToList();
         Dictionary<string, string>? notes = null;
+        Dictionary<string, string>? deletedNotes = null;
         Dictionary<string, DateTime> noteStamps = [];
         if (keys.Count > 0)
         {
@@ -567,6 +567,11 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 .Where(n => n.Live)
                 .GroupBy(n => n.Key, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.First().Text, StringComparer.Ordinal);
+            if (historyCursor is null)
+                deletedNotes = written
+                    .Where(n => !n.Live)
+                    .GroupBy(n => n.Key, StringComparer.Ordinal)
+                    .ToDictionary(g => g.Key, g => g.First().Text, StringComparer.Ordinal);
             noteStamps = written
                 .GroupBy(n => n.Key, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.Max(n => n.SysUpdatedAt), StringComparer.Ordinal);
@@ -582,13 +587,13 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 && noteStamps.TryGetValue(key, out var noteStamp)
                 && noteStamp > stamp)
                 stamp = noteStamp;
-            return historyCursor is { } cursor && stamp > cursor ? cursor : stamp;
+            return TimeBounds.Earlier(stamp, historyCursor);
         }
 
         var foods = await LoadCarbFoodsAsync(rows, ct);
         var treatments = pairedWithin is null
-            ? LegacyTreatmentTables.Assemble(rows, foods, notes)
-            : [.. rows.GroupBy(pairedWithin).SelectMany(group => LegacyTreatmentTables.Assemble([.. group], foods, notes))];
+            ? LegacyTreatmentTables.Assemble(rows, foods, notes, deletedNotes)
+            : [.. rows.GroupBy(pairedWithin).SelectMany(group => LegacyTreatmentTables.Assemble([.. group], foods, notes, deletedNotes))];
         return foldedNotes.Count == 0
             ? treatments
             : treatments.Select(t => t.Id is { } id && foldedNotes.Contains(id) ? FoldedNoteTombstone(t) : t).ToList();
@@ -602,7 +607,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     private static Treatment FoldedNoteTombstone(Treatment note) => new()
     {
         Id = note.Id,
-        EventType = "Note",
+        EventType = TreatmentTypes.Note,
         Mills = note.Mills,
         SrvCreated = note.SrvCreated,
         SrvModified = note.SrvModified,

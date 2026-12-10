@@ -4,4 +4,9 @@
 export * from './meal-times';
 
 // Re-export the single glucose threshold set
-export * from './glucose-thresholds';
+export {
+  FALLBACK_GLUCOSE_THRESHOLDS,
+  resolveChartThresholds,
+  type ChartThresholds,
+  type GlucoseThresholds,
+} from '@nocturne/charts/core';

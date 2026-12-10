@@ -1,4 +1,3 @@
-using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -105,22 +104,6 @@ internal sealed partial class LoopAnalysisService
         IReadOnlyList<ProfileSpan> profiles, long to, CancellationToken ct)
     {
         var versions = await VersionsByProfileAsync(profiles, therapySettingsRepository, ct);
-        return MaximumBasalRateSteps(profiles, versions, to);
-    }
-
-    internal static StepTimeline<double> MaximumBasalRateSteps(
-        IReadOnlyList<ProfileSpan> profiles, IReadOnlyDictionary<string, TherapySettings[]> versions, long to)
-    {
-        var steps = new List<Step<double>>();
-        foreach (var profile in profiles)
-        {
-            foreach (var slice in ProfileVersionCache.Slice(
-                versions[profile.ProfileName], profile.StartMills, profile.EndMills ?? to))
-            {
-                if (slice.Version.LoopSettings?.MaximumBasalRatePerHour is { } maximum)
-                    steps.Add(new Step<double>(slice.StartMills, slice.EndMills, maximum));
-            }
-        }
-        return StepTimeline<double>.LatestStartedWins(steps);
+        return LoopMaximumBasalRate.Steps(profiles, versions, to);
     }
 }

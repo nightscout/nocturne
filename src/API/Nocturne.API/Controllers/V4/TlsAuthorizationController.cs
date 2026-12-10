@@ -8,13 +8,14 @@ using Nocturne.Core.Contracts.Multitenancy;
 namespace Nocturne.API.Controllers.V4;
 
 /// <summary>
-/// On-demand TLS authorization for the bundled Caddy reverse proxy.
-/// Caddy calls this before requesting a certificate for a hostname (its
-/// <c>on_demand_tls.ask</c> endpoint) so that certificates are only issued for
-/// the apex domain, real tenant subdomains, and live public share hosts —
-/// preventing unbounded issuance for arbitrary hostnames pointed at the server.
+/// Checks whether a hostname may get a TLS certificate from the bundled reverse proxy. Certificates
+/// are issued only for the apex domain, tenant subdomains, live public share hosts and the public year-in-review
+/// host.
 /// </summary>
 /// <remarks>
+/// Caddy calls this before requesting a certificate for a hostname, through its
+/// <c>on_demand_tls.ask</c> endpoint. The allowlist prevents unbounded issuance for arbitrary
+/// hostnames pointed at the server.
 /// Anonymous and tenantless by design: it lives under the <c>/api/v4/platform/</c>
 /// prefix, which <see cref="TenantResolutionMiddleware"/> allows through without a
 /// resolved tenant.
@@ -29,6 +30,8 @@ namespace Nocturne.API.Controllers.V4;
 /// </para>
 /// </remarks>
 [ApiController]
+[System.ComponentModel.DisplayName("TLS Authorization")]
+[Tags("Platform")]
 [AllowAnonymous]
 [Route("api/v4/platform/tls-authorize")]
 [Produces("application/json")]
@@ -50,7 +53,8 @@ public class TlsAuthorizationController : ControllerBase
 
     /// <summary>
     /// Returns 200 when a certificate should be issued for <paramref name="domain"/>
-    /// (the apex domain, an active tenant subdomain, or a share host whose token is live),
+    /// (the apex domain, an active tenant subdomain, a share host whose token is live, or the public
+    /// year-in-review host),
     /// 404 otherwise.
     /// </summary>
     [HttpGet]
@@ -73,6 +77,10 @@ public class TlsAuthorizationController : ControllerBase
         var slug = SubdomainParser.Extract(host, baseDomain);
         if (slug is null)
             return NotFound();
+
+        // The public year-in-review host is one name for every link, so one certificate serves them all.
+        if (SubdomainParser.IsWrappedHost(slug))
+            return Ok();
 
         // Public share host — {token}.share.{baseDomain}, one label deeper than a tenant.
         // Resolving the token rather than accepting any well-formed share host is what stops a

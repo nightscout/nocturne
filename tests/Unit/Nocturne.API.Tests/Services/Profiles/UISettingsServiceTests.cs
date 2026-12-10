@@ -1,32 +1,29 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Profiles;
 
 /// <summary>
-/// Coverage for the storage layout of <see cref="UISettingsService"/>: one owning row per value, the
-/// aggregate assembled on read, and alarm configuration copies an earlier layout left in the
-/// notifications row.
+/// Coverage for the storage layout of <see cref="UISettingsService"/>: one owning column per value,
+/// and the aggregate assembled on read, which never takes an alarm configuration from the
+/// notifications column.
 /// </summary>
 [Trait("Category", "Unit")]
 public class UISettingsServiceTests
 {
-    private const string NotificationsKey = "ui:settings:notifications";
-    private const string AlarmsKey = "ui:settings:notifications:alarms";
-    private const string ServicesKey = "ui:settings:services";
-    private const string FeaturesKey = "ui:settings:features";
-    private const string DevicesKey = "ui:settings:devices";
+    private const string NotificationsKey = nameof(UISettingsEntity.Notifications);
+    private const string AlarmsKey = nameof(UISettingsEntity.AlarmConfiguration);
+    private const string ServicesKey = nameof(UISettingsEntity.Services);
+    private const string FeaturesKey = nameof(UISettingsEntity.Features);
+    private const string DevicesKey = nameof(UISettingsEntity.Devices);
 
     private static readonly Guid TenantId = Guid.Parse("33333333-3333-3333-3333-333333333333");
 
@@ -308,7 +305,7 @@ public class UISettingsServiceTests
 
         patched.SleepSchedule.BedtimeHour.Should().Be(1);
         patched.SleepSchedule.WakeTimeHour.Should().Be(new DataQualitySettings().SleepSchedule.WakeTimeHour);
-        StoredRows(context).Select(r => r.Key).Should().BeEquivalentTo(["ui:settings:dataquality"]);
+        StoredRows(context).Select(r => r.Key).Should().BeEquivalentTo([nameof(UISettingsEntity.DataQuality)]);
     }
 
     [Fact]
@@ -385,14 +382,8 @@ public class UISettingsServiceTests
     {
         var context = NewContext();
         var service = NewService(context);
-        context.Settings.Add(
-            new SettingsEntity
-            {
-                Id = Guid.CreateVersion7(),
-                Key = FeaturesKey,
-                Value = """{"display":{"focusHours":"soon"}}""",
-                IsActive = true,
-            });
+        context.UISettings.Add(
+            new UISettingsEntity { TenantId = TenantId, Features = """{"display":{"focusHours":"soon"}}""" });
         await context.SaveChangesAsync();
 
         var patch = () => service.PatchSectionAsync<FeatureSettings>(
@@ -472,23 +463,6 @@ public class UISettingsServiceTests
         (await service.GetSectionAsync<UserAlarmConfiguration>(alias))!
             .Profiles.Should().ContainSingle().Which.Threshold.Should().Be(123);
         StoredRows(context).Select(r => r.Key).Should().Equal([AlarmsKey]);
-    }
-
-    [Fact]
-    public async Task SaveAlarmConfigurationAsync_revivesADeactivatedRow()
-    {
-        var context = NewContext();
-        var row = Seed(context, AlarmsKey, AlarmConfiguration("stale", 55));
-        row.IsActive = false;
-        await context.SaveChangesAsync();
-
-        var service = NewService(context);
-        await service.SaveAlarmConfigurationAsync(AlarmConfiguration("fresh", 123));
-
-        foreach (var config in await EveryAlarmReadPath(service))
-        {
-            config.Profiles.Should().ContainSingle().Which.Threshold.Should().Be(123);
-        }
     }
 
     [Fact]
@@ -632,6 +606,27 @@ public class UISettingsServiceTests
     }
 
     [Fact]
+    public async Task GetSettingsAsync_ignoresAKeyTheDevicesSectionDoesNotDeclare()
+    {
+        var context = NewContext();
+        Seed(
+            context,
+            DevicesKey,
+            new
+            {
+                autoConnect = false,
+                cgmConfiguration = new { dataSourcePriority = "meter", sensorWarmupHours = 2 },
+            }
+        );
+        await context.SaveChangesAsync();
+
+        var stored = (await NewService(context).GetSettingsAsync())!;
+
+        stored.Devices!.AutoConnect.Should().BeFalse();
+        stored.Devices.CgmConfiguration.DataSourcePriority.Should().Be("meter");
+    }
+
+    [Fact]
     public void OmittedProperties_nameJsonPropertiesTheirSectionDeclares()
     {
         foreach (var section in UISettingsSections.All)
@@ -648,19 +643,83 @@ public class UISettingsServiceTests
         }
     }
 
+    public static TheoryData<string> Reads => new()
+    {
+        nameof(IUISettingsService.GetSettingsAsync),
+        nameof(IUISettingsService.GetSectionAsync),
+        "alarms",
+        nameof(IUISettingsService.GetAlarmConfigurationAsync),
+    };
+
     /// <summary>
-    /// A failed read and a tenant that has saved nothing are different answers, as
-    /// <see cref="IUISettingsService.GetAlarmConfigurationAsync"/> already has them: a caller that
-    /// cannot run on defaults has to be able to tell the two apart.
+    /// A failed read and a tenant that has saved nothing are different answers: a caller that cannot
+    /// run on defaults has to be able to tell the two apart, so the failure reaches it.
     /// </summary>
-    [Fact]
-    public async Task GetSettingsAsync_returnsNullWhenTheReadFails()
+    [Theory]
+    [MemberData(nameof(Reads))]
+    public async Task EveryReadLetsAFailureReachTheCaller(string read)
     {
         var context = NewContext();
         var service = NewService(context);
         await context.DisposeAsync();
 
-        (await service.GetSettingsAsync()).Should().BeNull();
+        Func<Task> act = read switch
+        {
+            nameof(IUISettingsService.GetSettingsAsync) => () => service.GetSettingsAsync(),
+            nameof(IUISettingsService.GetSectionAsync) => () => service.GetSectionAsync<FeatureSettings>(UISettingsSections.Features),
+            "alarms" => () => service.GetSectionAsync<UserAlarmConfiguration>("alarms"),
+            _ => () => service.GetAlarmConfigurationAsync(),
+        };
+
+        await act.Should().ThrowAsync<ObjectDisposedException>();
+    }
+
+    [Fact]
+    public async Task GetSectionAsync_returnsItsSectionWhenAnotherColumnIsUnreadable()
+    {
+        var context = NewContext();
+        Seed(context, FeaturesKey, new FeatureSettings { Display = new DisplaySettings { FocusHours = 7 } });
+        Seed(context, DevicesKey, "not a devices section");
+        Seed(context, AlarmsKey, "not an alarm configuration");
+        await context.SaveChangesAsync();
+        var service = NewService(context);
+
+        (await service.GetSectionAsync<FeatureSettings>(UISettingsSections.Features))!
+            .Display.FocusHours.Should().Be(7);
+        await service.Invoking(s => s.GetSectionAsync<DeviceSettings>("devices")).Should().ThrowAsync<JsonException>();
+        await service.Invoking(s => s.GetSettingsAsync()).Should().ThrowAsync<JsonException>();
+    }
+
+    [Fact]
+    public async Task GetSectionAsync_dropsTheTopGridRowsAnEarlierVersionStoredAsGetSettingsDoes()
+    {
+        var context = NewContext();
+        Seed(
+            context,
+            FeaturesKey,
+            new FeatureSettings
+            {
+                Widgets =
+                [
+                    new() { Id = WidgetId.BgDelta, Enabled = true, Placement = WidgetPlacement.Top },
+                    new() { Id = WidgetId.Statistics, Enabled = false, Placement = WidgetPlacement.Main },
+                ],
+            }
+        );
+        await context.SaveChangesAsync();
+
+        var section = await NewService(context).GetSectionAsync<FeatureSettings>(UISettingsSections.Features);
+
+        section!.Widgets.Should().ContainSingle().Which.Id.Should().Be(WidgetId.Statistics);
+    }
+
+    [Fact]
+    public async Task GetSectionAsync_returnsNullForASectionItDoesNotKnowOrOfAnotherType()
+    {
+        var service = NewService(NewContext());
+
+        (await service.GetSectionAsync<FeatureSettings>("nothing")).Should().BeNull();
+        (await service.GetSectionAsync<DeviceSettings>(UISettingsSections.Features)).Should().BeNull();
     }
 
     // ----- helpers -----
@@ -688,7 +747,6 @@ public class UISettingsServiceTests
         [
             (await service.GetAlarmConfigurationAsync())!,
             (await service.GetSettingsAsync())!.Notifications!.AlarmConfiguration,
-            (await service.GetNotificationSettingsAsync()).AlarmConfiguration,
             (await service.GetSectionAsync<NotificationSettings>("notifications"))!
                 .AlarmConfiguration,
             (await service.GetSectionAsync<UserAlarmConfiguration>("alarms"))!,
@@ -712,23 +770,30 @@ public class UISettingsServiceTests
         };
     }
 
-    private static SettingsEntity Seed(NocturneDbContext context, string key, object value)
+    /// <summary>Sets <paramref name="column"/> of the tenant's row, adding the row when it has none.</summary>
+    private static void Seed(NocturneDbContext context, string column, object value)
     {
-        var entity = new SettingsEntity
+        var row = context.UISettings.Local.SingleOrDefault() ?? context.UISettings.SingleOrDefault();
+        if (row == null)
         {
-            Id = Guid.CreateVersion7(),
-            Key = key,
-            Value = JsonSerializer.Serialize(value, JsonOptions),
-            IsActive = true,
-        };
+            row = new UISettingsEntity { TenantId = TenantId };
+            context.UISettings.Add(row);
+        }
 
-        context.Settings.Add(entity);
-        return entity;
+        typeof(UISettingsEntity).GetProperty(column)!.SetValue(row, JsonSerializer.Serialize(value, JsonOptions));
     }
 
-    private static List<SettingsEntity> StoredRows(NocturneDbContext context)
+    /// <summary>The non-null JSON columns of the tenant's stored row, by property name.</summary>
+    private static List<(string Key, string? Value)> StoredRows(NocturneDbContext context)
     {
-        return context.Settings.AsNoTracking().Where(s => s.Value != null).ToList();
+        var row = context.UISettings.AsNoTracking().SingleOrDefault();
+        return row == null
+            ? []
+            : typeof(UISettingsEntity).GetProperties()
+                .Where(p => p.PropertyType == typeof(string))
+                .Select(p => (p.Name, (string?)p.GetValue(row)))
+                .Where(c => c.Item2 != null)
+                .ToList();
     }
 
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
@@ -744,6 +809,6 @@ public class UISettingsServiceTests
 
     private static UISettingsService NewService(NocturneDbContext context)
     {
-        return new UISettingsService(context.AsFactory(), TimeProvider.System, NullLogger<UISettingsService>.Instance);
+        return UISettingsServices.New(context.AsFactory());
     }
 }

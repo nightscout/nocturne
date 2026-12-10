@@ -1,37 +1,31 @@
 using System.Globalization;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Abstractions;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Treatments;
 
 /// <summary>
 /// Matches connector food entries (primarily from MyFitnessPal) to existing carb intake records
-/// within a configurable time window, linking them via <see cref="ITreatmentFoodService"/>. Raises
+/// within a configurable time window, linking them through <see cref="IConnectorFoodEntryRepository"/>. Raises
 /// an in-app notification for new matches so users can review auto-linked meals.
 /// </summary>
 /// <seealso cref="IMealMatchingService"/>
 public class MealMatchingService : IMealMatchingService
 {
-    /// <summary>
-    /// Notification type for a suggested match. Registered in <c>BuiltInNotificationTemplates</c>,
-    /// which supplies its category, icon and source.
-    /// </summary>
-    public const string SuggestedMatchNotificationType = "meal_matching.suggested_match";
-
     /// <summary>Cap on carb intake records pulled per matching window.</summary>
     private const int CandidateLimit = 1000;
 
     private readonly IConnectorFoodEntryRepository _foodEntryRepository;
     private readonly ICarbIntakeRepository _carbIntakeRepository;
-    private readonly ITreatmentFoodService _treatmentFoodService;
     private readonly IInAppNotificationService _notificationService;
     private readonly IInAppNotificationRepository _notificationRepository;
     private readonly IMyFitnessPalMatchingSettingsService _settingsService;
@@ -42,7 +36,6 @@ public class MealMatchingService : IMealMatchingService
     public MealMatchingService(
         IConnectorFoodEntryRepository foodEntryRepository,
         ICarbIntakeRepository carbIntakeRepository,
-        ITreatmentFoodService treatmentFoodService,
         IInAppNotificationService notificationService,
         IInAppNotificationRepository notificationRepository,
         IMyFitnessPalMatchingSettingsService settingsService,
@@ -52,7 +45,6 @@ public class MealMatchingService : IMealMatchingService
     {
         _foodEntryRepository = foodEntryRepository;
         _carbIntakeRepository = carbIntakeRepository;
-        _treatmentFoodService = treatmentFoodService;
         _notificationService = notificationService;
         _notificationRepository = notificationRepository;
         _settingsService = settingsService;
@@ -64,11 +56,17 @@ public class MealMatchingService : IMealMatchingService
     public async Task ProcessNewFoodEntriesAsync(string userId, IEnumerable<Guid> foodEntryIds, CancellationToken ct = default)
     {
         // The defaults have notifications on and a 30-minute window, neither of which is this
-        // tenant's answer when the read failed. <see cref="SettingsUnavailableException"/>.
-        var settings = await GetSettingsAsync(ct);
-        if (settings == null)
+        // tenant's answer when the read failed, so the batch raises no notifications; its entries
+        // stay pending and still appear in suggestions. <see cref="SettingsReadFailure"/>.
+        MyFitnessPalMatchingSettings settings;
+        try
+        {
+            settings = await _settingsService.GetSettingsAsync(ct);
+        }
+        catch (Exception ex) when (SettingsReadFailure.Is(ex))
         {
             _logger.LogWarning(
+                ex,
                 "Could not read MyFitnessPal matching settings; leaving this batch of food entries unprocessed");
             return;
         }
@@ -94,80 +92,36 @@ public class MealMatchingService : IMealMatchingService
             {
                 await ProcessFoodEntryAsync(userId, entry, settings, ct);
             }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
+            catch (Exception ex) when (StoreFailure.Is(ex))
             {
                 _logger.LogError(ex, "Failed to process food entry {FoodEntryId} for matching", entry.Id);
             }
         }
     }
 
-    public async Task AcceptMatchAsync(Guid foodEntryId, Guid carbIntakeId, decimal carbs, int timeOffsetMinutes, CancellationToken ct = default)
+    public async Task<DismissMatchOutcome> DismissMatchAsync(Guid foodEntryId, CancellationToken ct = default)
     {
-        var foodEntry = await _foodEntryRepository.GetByIdAsync(foodEntryId, ct);
-        if (foodEntry == null)
-        {
-            _logger.LogWarning("Food entry {FoodEntryId} not found", foodEntryId);
-            return;
-        }
-
-        // treatment_foods.carb_intake_id carries no foreign key, so an unknown id here would
-        // persist a row no breakdown can ever resolve — and flip the food entry to Matched,
-        // so it never resurfaces as a suggestion.
-        var carbIntake = await _carbIntakeRepository.GetByIdAsync(carbIntakeId, ct);
-        if (carbIntake == null)
-        {
-            _logger.LogWarning("Carb intake {CarbIntakeId} not found", carbIntakeId);
-            return;
-        }
-
-        var treatmentFood = new TreatmentFood
-        {
-            Id = Guid.CreateVersion7(),
-            CarbIntakeId = carbIntakeId,
-            FoodId = foodEntry.FoodId,
-            Portions = foodEntry.Servings,
-            Carbs = carbs,
-            TimeOffsetMinutes = timeOffsetMinutes,
-            FoodName = foodEntry.Food?.Name ?? foodEntry.MealName,
-            CarbsPerPortion = foodEntry.Servings > 0 ? carbs / foodEntry.Servings : null,
-        };
-
-        await _treatmentFoodService.AddAsync(treatmentFood, ct);
-
-        // Update food entry status
-        await _foodEntryRepository.UpdateStatusAsync(
-            foodEntryId,
-            ConnectorFoodEntryStatus.Matched,
-            ct);
+        var outcome = await _foodEntryRepository.DismissAsync(foodEntryId, ct);
 
         _logger.LogInformation(
-            "Accepted meal match: food entry {FoodEntryId} linked to carb intake {CarbIntakeId}",
+            "Dismiss of food entry {FoodEntryId}: {Outcome}",
             foodEntryId,
-            carbIntakeId);
-    }
-
-    public async Task DismissMatchAsync(Guid foodEntryId, CancellationToken ct = default)
-    {
-        await _foodEntryRepository.UpdateStatusAsync(
-            foodEntryId,
-            ConnectorFoodEntryStatus.Standalone,
-            ct);
-
-        _logger.LogInformation("Dismissed meal match for food entry {FoodEntryId}", foodEntryId);
+            outcome);
+        return outcome;
     }
 
     public async Task WithdrawSuggestionAsync(string userId, Guid foodEntryId, CancellationToken ct = default)
     {
         await _notificationService.ArchiveBySourceAsync(
             userId,
-            SuggestedMatchNotificationType,
+            InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(),
             foodEntryId.ToString(),
             NotificationArchiveReason.ConditionMet,
             ct);
     }
 
     public async Task<IReadOnlyList<SuggestedMealMatchResult>> GetSuggestionsAsync(
+        MyFitnessPalMatchingSettings settings,
         DateTimeOffset from,
         DateTimeOffset to,
         CancellationToken ct = default)
@@ -181,9 +135,6 @@ public class MealMatchingService : IMealMatchingService
 
         // Which entries pair at all is decided by the tenant's own window and tolerances, and
         // every suggestion returned is one the reader can accept into a carb breakdown.
-        // <see cref="SettingsUnavailableException"/>.
-        var settings = await GetSettingsAsync(ct)
-            ?? throw new SettingsUnavailableException("MyFitnessPal matching settings");
         var timeWindow = TimeSpan.FromMinutes(settings.MatchTimeWindowMinutes);
 
         // Get pending food entries in the date range
@@ -341,7 +292,7 @@ public class MealMatchingService : IMealMatchingService
         // and starts throwing.
         var existing = await _notificationRepository.FindBySourceAsync(
             userId,
-            SuggestedMatchNotificationType,
+            InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(),
             entry.Id.ToString(),
             ct);
 
@@ -378,7 +329,7 @@ public class MealMatchingService : IMealMatchingService
 
         await _notificationService.CreateNotificationAsync(
             userId,
-            SuggestedMatchNotificationType,
+            InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(),
             title,
             subtitle: subtitle,
             sourceId: entry.Id.ToString(),
@@ -409,10 +360,5 @@ public class MealMatchingService : IMealMatchingService
         {
             return string.Create(CultureInfo.InvariantCulture, $"on {localTime:MMM d} at {localTime:h:mmtt}").ToLowerInvariant();
         }
-    }
-
-    private async Task<MyFitnessPalMatchingSettings?> GetSettingsAsync(CancellationToken ct)
-    {
-        return await _settingsService.GetSettingsAsync(ct);
     }
 }

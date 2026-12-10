@@ -41,16 +41,6 @@ public static class Extensions
             http.AddServiceDiscovery();
         });
 
-        // Configure Kestrel to use dynamic ports from Aspire
-        // This prevents port conflicts when running multiple connectors
-        // If Aspire hasn't set ASPNETCORE_URLS, we'll use a random port
-        if (string.IsNullOrEmpty(builder.Configuration["ASPNETCORE_URLS"]))
-        {
-            // Set ASPNETCORE_URLS to bind to a random port on localhost
-            // Port 0 tells Kestrel to pick any available port
-            Environment.SetEnvironmentVariable("ASPNETCORE_URLS", "http://127.0.0.1:0");
-        }
-
         // Uncomment the following to restrict the allowed schemes for service discovery.
         // builder.Services.Configure<ServiceDiscoveryOptions>(options =>
         // {
@@ -127,7 +117,9 @@ public static class Extensions
                     )
                     // Uncomment the following line to enable gRPC instrumentation (requires the OpenTelemetry.Instrumentation.GrpcNetClient package)
                     //.AddGrpcClientInstrumentation()
-                    .AddHttpClientInstrumentation();
+                    .AddHttpClientInstrumentation(http =>
+                        http.EnrichWithHttpRequestMessage = OutboundDisplayUrl.Apply
+                    );
             });
 
         builder.AddOpenTelemetryExporters();

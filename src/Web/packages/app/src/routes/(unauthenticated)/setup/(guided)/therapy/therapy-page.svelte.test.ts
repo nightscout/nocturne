@@ -76,7 +76,10 @@ beforeEach(() => {
   therapy.enter.mockReset().mockResolvedValue({});
   hubRefresh.mockReset().mockResolvedValue(undefined);
   actionTime.refresh.mockReset().mockResolvedValue(undefined);
-  actionTime.value = { source: InsulinActionTimeSource.Default, hours: 3, primaryInsulinName: "Fiasp" };
+  actionTime.value = {
+    source: InsulinActionTimeSource.Unset,
+    primaryInsulinName: "Fiasp",
+  };
 });
 
 // The units persist to localStorage, which later test files in the browser run share.
@@ -121,7 +124,7 @@ describe("therapy settings, nothing yet", () => {
     const values = Array.from(
       page.getByTestId("therapy-entry").element().querySelectorAll<HTMLInputElement>("input[type=number]")
     ).map((input) => input.value);
-    expect(values).toHaveLength(6);
+    expect(values).toHaveLength(7);
     expect(values.every((v) => v === "")).toBe(true);
   });
 
@@ -161,19 +164,44 @@ describe("therapy settings, nothing yet", () => {
     await expect.element(page.getByText(/This looks like a value in/).nth(1)).toBeVisible();
   });
 
-  it("says what a schedule left out falls back to, and the action time the server resolves", async () => {
+  it("sends the carbs absorbed per hour that was typed", async () => {
+    render(TherapyPage);
+
+    await userEvent.fill(
+      page.getByRole("spinbutton", { name: "Carbs absorbed per hour" }),
+      "30"
+    );
+    await userEvent.tab();
+    await page.getByRole("button", { name: "Save these settings" }).click();
+
+    await expect.poll(() => therapy.enter.mock.calls.length).toBe(1);
+    expect(therapy.enter.mock.calls[0][0].carbsHr).toBe(30);
+  });
+
+  it("offers the carbs per hour field blank, in g/hr", async () => {
+    render(TherapyPage);
+
+    await expect
+      .element(page.getByLabelText("Carbs absorbed per hour"))
+      .toHaveValue(null);
+    await expect.element(page.getByText("g/hr", { exact: true })).toBeVisible();
+  });
+
+  it("says that anything left out stays unset, and the action time the server resolves", async () => {
     render(TherapyPage);
 
     await expect
       .element(page.getByTestId("therapy-defaults"))
       .toHaveTextContent(
-        "Any schedule left out uses Nocturne's built-in default instead. If you use any of these settings, enter your insulin sensitivity and target range as well."
+        "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne does not look for compression lows at times with insulin on board."
       );
-    await expect.element(page.getByTestId("action-time")).toHaveAttribute("data-source", "Default");
+    await expect
+      .element(page.getByTestId("action-time"))
+      .toHaveAttribute("data-source", "Unset");
     await expect
       .element(page.getByTestId("action-time"))
       .toHaveTextContent(
-        "Until your therapy settings are set up, Nocturne uses the default of 3 hours for insulin on board and predictions, not the action time of Fiasp."
+        "Fiasp has no action time, so Nocturne cannot calculate insulin on board or predictions. Set its action time in Devices."
       );
   });
 
@@ -237,6 +265,7 @@ describe("therapy settings, nothing yet", () => {
       carbRatio: [{ time: "00:00", value: undefined }],
       sensitivity: [{ time: "00:00", value: 3 }],
       targetRange: [{ time: "00:00", low: undefined, high: undefined }],
+      carbsHr: undefined,
     });
     await expect.poll(() => hubRefresh.mock.calls.length).toBe(1);
     expect(actionTime.refresh).toHaveBeenCalledOnce();
@@ -334,7 +363,7 @@ describe("therapy settings, imported from Nightscout", () => {
 });
 
 describe("therapy settings, entered here", () => {
-  it("calls the profile's model-default action time the default, since nobody entered one", async () => {
+  it("names an entered profile's action time as the profile's, never as a default", async () => {
     tenant.relationship = { relationship: "Caregiver", patientName: "Sam" };
     reviewState = reviewOf(TherapySource.Entered);
     actionTime.value = { source: InsulinActionTimeSource.Profile, hours: 3 };
@@ -343,7 +372,7 @@ describe("therapy settings, entered here", () => {
     await expect
       .element(page.getByTestId("action-time"))
       .toHaveTextContent(
-        "No action time is set in Sam's profile, so Nocturne uses the default of 3 hours for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
+        "Nocturne uses the action time in Sam's profile, 3 hours, for insulin on board and predictions. Once a rapid-acting insulin is set in Devices, its action time is used instead."
       );
   });
 

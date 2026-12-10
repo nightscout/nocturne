@@ -13,10 +13,9 @@ namespace Nocturne.API.Authorization;
 /// </summary>
 /// <remarks>
 /// The category that matters most here is <see cref="StateSpanCategory.DataExclusion"/>, which
-/// marks a window of glucose readings as not to be counted. No statistic or report filters on it
-/// yet, so every reading still counts; it is still a glucose-integrity record rather than a
-/// treatment annotation, and gating it on the treatments scope would let a treatments-only
-/// credential mark a hypo for exclusion.
+/// marks a window of glucose readings that statistics leave out. It is a glucose-integrity record
+/// rather than a treatment annotation, and gating it on the treatments scope would let a
+/// treatments-only credential take a hypo out of the statistics.
 /// <para>
 /// Connector publishing writes state spans through <c>IStateSpanService</c> directly rather than
 /// through this controller, so it is not gated here — the same carve-out

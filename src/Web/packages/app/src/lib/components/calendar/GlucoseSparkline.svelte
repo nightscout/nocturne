@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
+  import { appChartContext } from "#lib/components/dashboard/glucose-chart/app-chart-context.svelte.js";
   /**
    * Tiny glucose curve for embedding in calendar day cells. Uses the shared
    * GlucoseTrack component with threshold-coloured line and deviation-fill
@@ -8,32 +10,53 @@
    * Pure visual — no button, no click handling — so callers can wrap it in
    * whatever interactive element they need without nested-button HTML.
    */
-  import { Chart, Svg } from "layerchart";
+  import { Axis, Chart, Rect, Svg } from "layerchart";
   import { scaleTime } from "d3-scale";
   import {
-    partialEngine,
+    partialView,
     setGlucoseChartContext,
-  } from "#lib/components/dashboard/glucose-chart/chart-context.svelte.js";
-  import { computeTrackLayout } from "#lib/components/dashboard/glucose-chart/engine/track-layout.js";
-  import GlucoseTrack from "#lib/components/dashboard/glucose-chart/tracks/GlucoseTrack.svelte";
-  import type { ChartThresholdsDto } from "#lib/api/generated/nocturne-api-client.js";
-  import { resolveChartThresholds } from "#lib/constants/glucose-thresholds.js";
+  } from "@nocturne/charts";
+  import { computeTrackLayout } from "@nocturne/charts/core";
+  import { GlucoseTrack, ThresholdRules } from "@nocturne/charts";
+  import type { ChartThresholdsDto } from "@nocturne/api-client";
+  import { resolveChartThresholds } from "@nocturne/charts/core";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
+  import { hourLabel } from "#lib/utils/formatting.js";
 
   interface Props {
     /** Glucose entries for the day: { mills, mgdl } */
     entries: Array<{ mills: number; mgdl: number }>;
     /** The calendar day in Unix milliseconds: its start and its exclusive end, the next local midnight */
     day?: { startMills: number; endMills: number };
-    /** Overrides the realtime store's tenant thresholds; the shared fallbacks apply when neither is present. */
+    /**
+     * Overrides the realtime store's tenant thresholds; the glucose cut-points
+     * fall back to the shared set when neither is present. A ceiling it lacks
+     * is the tenant's, and no curve is drawn until there is one.
+     */
     thresholds?: ChartThresholdsDto | null;
+    /** Adds the glucose axis, the time axis and the threshold lines, for a trace read on its own rather than as a thumbnail. */
+    detailed?: boolean;
+    /** Shades the range from the low to the high threshold behind the trace. */
+    rangeBand?: boolean;
   }
 
-  let { entries, day, thresholds: supplied }: Props = $props();
+  let {
+    entries,
+    day,
+    thresholds: supplied,
+    detailed = false,
+    rangeBand = false,
+  }: Props = $props();
 
   const tenantThresholds = tenantChartThresholds();
   const thresholds = $derived(
-    supplied ? resolveChartThresholds(supplied) : tenantThresholds.current
+    supplied
+      ? {
+          ...resolveChartThresholds(supplied),
+          glucoseYMax:
+            supplied.glucoseYMax || tenantThresholds.current.glucoseYMax,
+        }
+      : tenantThresholds.current
   );
 
   const glucoseData = $derived(
@@ -61,57 +84,96 @@
 
   let chartHeight = $state(0);
 
-  // GlucoseTrack reads only `glucoseData` and `thresholds`.
-  const engineStub = partialEngine({
+  // GlucoseTrack reads only the glucose series and `thresholds`. The entries carry no quality,
+  // so none is drawn as invalid.
+  const engineStub = partialView({
     get glucoseData() {
       return glucoseData;
     },
+    invalidGlucoseData: [],
     get thresholds() {
       return thresholds;
     },
   });
 
+  const glucoseYMax = $derived(thresholds.glucoseYMax);
+
   const layout = $derived(
-    computeTrackLayout(
+    glucoseYMax === null
+      ? null
+      : computeTrackLayout(
       chartHeight,
-      thresholds.glucoseYMax,
-      0,
-      0,
+          glucoseYMax,
+      undefined,
+      undefined,
       { basal: false, iob: false, cob: false },
-      { pumpMode: false, override: false, profile: false, activity: false }
+      { pumpMode: false, override: false, profile: false, activity: false },
+      undefined
     )
   );
 
-  setGlucoseChartContext({
-    get engine() {
+  setGlucoseChartContext(appChartContext({
+    get view() {
       return engineStub;
     },
     get layout() {
+      if (layout === null) {
+        throw new Error("The sparkline has no layout until the glucose ceiling arrives");
+      }
       return layout;
     },
-  });
+  }));
 </script>
 
-{#if entries.length > 0 && xDomain}
+{#if entries.length > 0 && xDomain && glucoseYMax !== null && layout}
   <div class="h-full w-full">
+    <ChartSummary text={`Glucose trace of ${entries.length} readings.`} />
     <Chart
       data={glucoseData}
       x={(d) => d.time}
       y={(d) => d.sgv}
       xScale={scaleTime()}
       {xDomain}
-      yDomain={[0, thresholds.glucoseYMax]}
-      padding={{ top: 1, bottom: 1, left: 1, right: 1 }}
+      yDomain={[0, glucoseYMax]}
+      padding={detailed
+        ? { top: 8, bottom: 20, left: 32, right: 8 }
+        : { top: 1, bottom: 1, left: 1, right: 1 }}
     >
       {#snippet children({ context })}
         {((chartHeight = context.height), "")}
         <Svg>
           {#if chartHeight > 0}
+            {#if rangeBand}
+              {@const top = context.yScale(
+                layout.glucose.scale(thresholds.high)
+              )}
+              <Rect
+                x={0}
+                y={top}
+                width={context.width}
+                height={context.yScale(layout.glucose.scale(thresholds.low)) -
+                  top}
+                class="fill-glucose-in-range/15"
+                data-testid="sparkline-range-band"
+              />
+            {/if}
+            {#if detailed}
+              <ThresholdRules />
+            {/if}
             <GlucoseTrack
               lineColorMode="threshold"
               areaMode="deviation"
-              showAxis={false}
+              showAxis={detailed}
               showPoints={false}
+            />
+          {/if}
+          {#if detailed}
+            <Axis
+              placement="bottom"
+              ticks={4}
+              format={(v) => (v instanceof Date ? hourLabel(v) : String(v))}
+              tickOcclusion
+              tickLabelProps={{ class: "text-xs fill-muted-foreground" }}
             />
           {/if}
         </Svg>

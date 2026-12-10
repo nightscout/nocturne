@@ -6,6 +6,7 @@
   import {
     DayOfWeek,
     LoopAnalysisComparison,
+    type AppliedExerciseAdjustments,
     type LoopAnalysisMasks,
     type LoopAnalysisUnavailableFilter,
   } from "#lib/api/index.js";
@@ -25,6 +26,8 @@
   } from "./loop-analysis-filter";
   import { weekdayLabel } from "#lib/utils/formatting.js";
   import { maskLabels, missingScopeReason } from "./filter-labels.svelte";
+  import ExerciseAdjustmentPicker from "./ExerciseAdjustmentPicker.svelte";
+  import ExerciseDefinition from "./ExerciseDefinition.svelte";
 
   interface Props {
     value: LoopAnalysisFilterState;
@@ -34,6 +37,8 @@
      * mask the draft leaves unset shows this default, and cannot be changed until it is known.
      */
     applied?: LoopAnalysisMasks | null;
+    /** What the last response counted as exercise, or null while it has not answered. */
+    appliedExercise?: AppliedExerciseAdjustments | null;
     /** The filters the caller's scopes do not let it use, as the last response reported them. */
     unavailable?: LoopAnalysisUnavailableFilter[] | null;
     profileNames: string[];
@@ -41,7 +46,8 @@
     clamped: boolean;
   }
 
-  let { value, onchange, applied = null, unavailable = null, profileNames, clamped }: Props = $props();
+  let { value, onchange, applied = null, appliedExercise = null, unavailable = null, profileNames, clamped }: Props =
+    $props();
 
   const update = (patch: Partial<LoopAnalysisFilterState>) => onchange({ ...value, ...patch });
 
@@ -209,6 +215,9 @@
           <Label for="loop-analysis-{key}" variant="option">{masks[key]}</Label>
           {#if !enabled}
             <span id="loop-analysis-{key}-reason" class="text-xs text-muted-foreground">{reason(key)}</span>
+          {:else if key === "excludeExercise"}
+            <ExerciseDefinition applied={appliedExercise} class="text-xs text-muted-foreground" />
+            <ExerciseAdjustmentPicker />
           {/if}
         </div>
       </div>

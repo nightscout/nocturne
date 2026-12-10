@@ -3,6 +3,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Contracts.Health;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
@@ -10,7 +11,8 @@ using OpenApi.Remote.Attributes;
 namespace Nocturne.API.Controllers.V4.Health;
 
 /// <summary>
-/// Controller for heart rate data from diabetes apps and wearables.
+/// Heart rate readings from diabetes apps and wearables, stored as a time series. Callers can list,
+/// read, add, update and delete readings.
 /// </summary>
 /// <remarks>
 /// Heart rate readings are stored as time-series observations. All operations delegate to
@@ -38,7 +40,7 @@ public class HeartRateController(IHeartRateService heartRateService)
         heartRateService.GetHeartRateByIdAsync(id, ct);
 
     protected override Task<IEnumerable<HeartRate>> WriteManyAsync(IReadOnlyList<HeartRate> models, CancellationToken ct) =>
-        heartRateService.CreateHeartRatesAsync(models, ct);
+        heartRateService.CreateHeartRatesAsync(models, WriteOrigin.Live, ct);
 
     protected override Task<HeartRate?> WriteAsync(string id, HeartRate model, CancellationToken ct) =>
         heartRateService.UpdateHeartRateAsync(id, model, ct);

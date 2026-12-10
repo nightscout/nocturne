@@ -40,6 +40,146 @@ public class SoftDeleteDedupExtensionsTests : IDisposable
         return entity;
     }
 
+    private string TableOf<TEntity>() => _ctx.Model.FindEntityType(typeof(TEntity))!.GetTableName()!;
+
+    private void SeedBlock(string table, string kind, string key)
+    {
+        _ctx.RecreationBlocks.Add(new RecreationBlockEntity
+        {
+            TenantId = TenantA,
+            RecordTable = table,
+            KeyKind = kind,
+            Key = key,
+            DeletedAt = DateTime.UtcNow,
+        });
+        _ctx.SaveChanges();
+    }
+
+    private CarbIntakeEntity Carbs(string legacyId, string? clientIdsJson) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = TenantA,
+        LegacyId = legacyId,
+        Timestamp = DateTime.UtcNow,
+        Carbs = 30,
+        AdditionalPropertiesJson = clientIdsJson,
+    };
+
+    [Theory]
+    [InlineData("""{"NSCLIENT_ID":"a"}""", true)]
+    [InlineData("""{"uuid":"u","NSCLIENT_ID":"a"}""", true)]
+    [InlineData("""{"NSCLIENT_ID":"b"}""", false)]
+    [InlineData("""{"id":"x","NSCLIENT_ID":"b","uuid":"y"}""", false)]
+    [InlineData(null, true)]
+    public async Task AUserTombstoneUnderASyntheticId_BlocksOnlyTheSameClientRecord(string? incoming, bool blocked)
+    {
+        SeedUserTombstone("syn-shared", """{"NSCLIENT_ID":"a"}""");
+
+        var blocks = await _ctx.GetBlockingLegacyIdsAsync([Carbs("syn-shared", incoming)]);
+
+        blocks.Held.Contains("syn-shared").Should().Be(blocked);
+    }
+
+    [Fact]
+    public async Task ABatchWithAnUploadWithoutClientIds_StillLetsAnotherClientRecordPassATombstone()
+    {
+        SeedUserTombstone("syn-shared", """{"NSCLIENT_ID":"a"}""");
+
+        var blocks = await _ctx.GetBlockingLegacyIdsAsync(
+            [Carbs("syn-shared", """{"NSCLIENT_ID":"b"}"""), Carbs("syn-other", null)]);
+
+        blocks.Held.Should().BeEmpty("the other client record passes the tombstone, and nothing holds the other id");
+    }
+
+    [Fact]
+    public async Task ALiveRowOfAnotherClientRecord_DoesNotHoldTheIdAgainstAUserTombstoneOfThisOne()
+    {
+        SeedUserTombstone("syn-shared", """{"id":"a"}""");
+        _ctx.CarbIntakes.Add(Carbs("syn-shared", """{"id":"b"}"""));
+        _ctx.SaveChanges();
+
+        var blocks = await _ctx.GetBlockingLegacyIdsAsync([Carbs("syn-shared", """{"id":"a"}""")]);
+
+        blocks.DeletedByUser.Should().Equal("syn-shared");
+    }
+
+    [Fact]
+    public async Task AnErasedRecordsBlock_HoldsItsIdAsAUserDelete_BesideALiveRowOfAnotherClientRecord()
+    {
+        SeedBlock(TableOf<CarbIntakeEntity>(), RecreationBlockKind.LegacyId, "syn-shared");
+        _ctx.CarbIntakes.Add(Carbs("syn-shared", """{"id":"b"}"""));
+        _ctx.SaveChanges();
+
+        var blocks = await _ctx.GetBlockingLegacyIdsAsync([Carbs("syn-shared", """{"id":"a"}""")]);
+
+        blocks.DeletedByUser.Should().Equal("syn-shared");
+    }
+
+    [Theory]
+    [InlineData("""{"id":"b"}""")]
+    [InlineData("""{"id":"c"}""")]
+    public async Task ALiveRow_HoldsTheIdWhenNoTombstoneOfThisRecordIsThere(string incoming)
+    {
+        SeedUserTombstone("syn-shared", """{"id":"a"}""");
+        _ctx.CarbIntakes.Add(Carbs("syn-shared", """{"id":"b"}"""));
+        _ctx.SaveChanges();
+
+        var blocks = await _ctx.GetBlockingLegacyIdsAsync([Carbs("syn-shared", incoming)]);
+
+        (blocks.Held.Contains("syn-shared"), blocks.DeletedByUser.Count).Should().Be((true, 0));
+    }
+
+    private void SeedUserTombstone(string legacyId, string clientIdsJson)
+    {
+        var tombstone = Carbs(legacyId, clientIdsJson);
+        tombstone.DeletedAt = DateTime.UtcNow.AddHours(-1);
+        _ctx.CarbIntakes.Add(tombstone);
+        _ctx.Entry(tombstone).Property("DeletedByUser").CurrentValue = true;
+        _ctx.SaveChanges();
+    }
+
+    [Fact]
+    public async Task StoredBlock_BlocksAsAUserDeleteDoes()
+    {
+        SeedBlock(TableOf<TempBasalEntity>(), RecreationBlockKind.LegacyId, "erased-1");
+
+        var blocked = await _ctx.GetBlockingLegacyIdsAsync<TempBasalEntity>(new HashSet<string> { "erased-1", "other" });
+
+        blocked.Held.Should().Equal("erased-1");
+        blocked.DeletedByUser.Should().Equal("erased-1");
+    }
+
+    [Fact]
+    public async Task StoredBlock_OfAnotherTableOrKind_DoesNotBlock()
+    {
+        SeedBlock(TableOf<BolusEntity>(), RecreationBlockKind.LegacyId, "erased-1");
+        SeedBlock(TableOf<TempBasalEntity>(), RecreationBlockKind.OriginalId, "erased-1");
+
+        var blocked = await _ctx.GetBlockingLegacyIdsAsync<TempBasalEntity>(new HashSet<string> { "erased-1" });
+
+        blocked.Held.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task StoredBlock_OnACorrelation_Blocks()
+    {
+        var correlation = Guid.CreateVersion7();
+        SeedBlock(TableOf<TempBasalEntity>(), RecreationBlockKind.CorrelationId, correlation.ToString());
+
+        var blocked = await _ctx.GetBlockingCorrelationIdsAsync<TempBasalEntity>(new HashSet<Guid> { correlation });
+
+        blocked.DeletedByUser.Should().Equal(correlation);
+    }
+
+    [Theory]
+    [InlineData("loop", "abc", "loop|abc")]
+    [InlineData(null, "abc", null)]
+    [InlineData("", "abc", null)]
+    [InlineData("loop", null, null)]
+    [InlineData("loop", "", null)]
+    public void SyncKey_JoinsBothHalvesOrIsNone(string? dataSource, string? syncIdentifier, string? key) =>
+        SoftDeleteDedupExtensions.SyncKey(dataSource, syncIdentifier).Should().Be(key);
+
     [Fact]
     public async Task ActiveRow_AlwaysBlocks()
     {

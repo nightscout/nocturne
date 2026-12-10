@@ -14,7 +14,7 @@ namespace Nocturne.API.Tests.Integration;
 /// The span read a treatment create keys served-shaped ids by, against PostgreSQL: it reads fifty ids
 /// per statement in each span table, however many ids the batch carries.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class StateSpanTreatmentIdReadsTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
@@ -25,8 +25,8 @@ public class StateSpanTreatmentIdReadsTests(ApiIntegrationTestFixture fixture, I
         var few = await SpanReadsCreatingAsync(10, offset: 0);
         var many = await SpanReadsCreatingAsync(110, offset: 1_000);
 
-        many.Should().Be(few + 4,
-            "110 ids naming no record are three statements of fifty in each of the two span tables, where 10 are one in each");
+        many.Should().Be(few + 6,
+            "110 ids naming no record are three statements of fifty in each of the three span tables (Override, Temporary Target, Exercise), where 10 are one in each");
     }
 
     /// <returns>The SELECTs on <c>state_spans</c> a create of <paramref name="count"/> notes made.</returns>

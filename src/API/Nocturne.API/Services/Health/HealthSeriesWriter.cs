@@ -1,13 +1,15 @@
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.Health;
 
 /// <summary>
 /// The writes of a health series: each goes to <see cref="IHealthSeriesRepository{T}"/> and, once
-/// committed, is broadcast as a storage event on <paramref name="collection"/>.
+/// committed, is broadcast as a storage event on <paramref name="collection"/>, except a create with
+/// <see cref="WriteOrigin.Backfill"/>.
 /// </summary>
 /// <typeparam name="T">The domain record type.</typeparam>
 internal sealed class HealthSeriesWriter<T>(
@@ -17,14 +19,18 @@ internal sealed class HealthSeriesWriter<T>(
     string collection)
     where T : class, IProcessableDocument
 {
-    public async Task<IEnumerable<T>> CreateAsync(IEnumerable<T> records, CancellationToken ct)
+    public async Task<IEnumerable<T>> CreateAsync(IEnumerable<T> records, WriteOrigin origin, CancellationToken ct)
     {
         var processed = documentProcessingService.ProcessDocuments(records.ToList()).ToList();
         var result = (await repository.UpsertAsync(processed, ct)).ToList();
 
-        await signalRBroadcastService.BroadcastStorageCreateAsync(
-            collection,
-            new { collection, data = result, count = result.Count });
+        if (origin == WriteOrigin.Live)
+        {
+            await signalRBroadcastService.BroadcastStorageCreateAsync(
+                collection,
+                new { collection, data = result, count = result.Count });
+        }
+
         return result;
     }
 

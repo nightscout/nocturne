@@ -22,6 +22,7 @@
         <!-- build/ holds MSBuild task source, compiled by RoslynCodeTaskFactory, not this assembly. -->
         <Compile Remove="build\**" />
         <InternalsVisibleTo Include="Nocturne.Alerts.Native.Tests" />
+        <ProjectReference Include="..\Nocturne.Core.Models\Nocturne.Core.Models.csproj" />
         <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
             <_Parameter1>NocturneAlertsExpectedVersion</_Parameter1>
             <_Parameter2>$(NocturneAlertsExpectedVersion)</_Parameter2>
@@ -112,7 +113,7 @@
             <Caution ParameterType="System.String" Output="true" />
         </ParameterGroup>
         <Task>
-            <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)build\NocturneAlertsResolveLibrary.cs" />
+            <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)build/NocturneAlertsResolveLibrary.cs" />
         </Task>
     </UsingTask>
 
@@ -123,7 +124,7 @@
             LocalLibrary="$(NocturneAlertsNativeDir)$(_NocturneAlertsHostFile)"
             FileName="$(_NocturneAlertsHostFile)"
             PublishedRid="$(_NocturneAlertsPublishedRid)"
-            CacheRoot="$(MSBuildProjectDirectory)\$(BaseIntermediateOutputPath)alerts-native"
+            CacheRoot="$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)alerts-native"
             Repository="$(NocturneAlertsRepository)"
             Download="$([MSBuild]::ValueOrDefault('$(NocturneAlertsDownload)', 'true'))"
             VerifyAttestation="$([MSBuild]::ValueOrDefault('$(NocturneAlertsVerifyAttestation)', 'true'))">

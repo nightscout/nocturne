@@ -14,6 +14,7 @@ using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -28,6 +29,7 @@ using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
 
 namespace Nocturne.API.Tests.Services.Jobs;
@@ -41,19 +43,11 @@ namespace Nocturne.API.Tests.Services.Jobs;
 public sealed class RestartSensitiveJobsPostgresTests(RestartSensitiveJobsPostgresTests.Database database)
     : IClassFixture<RestartSensitiveJobsPostgresTests.Database>, IAsyncLifetime
 {
-    public sealed class Database : IAsyncLifetime
-    {
-        public TestDatabase Created { get; private set; } = null!;
-
-        public async Task InitializeAsync() =>
-            Created = await SharedPostgres.CreateMigratedDatabaseAsync("restart_sensitive_jobs");
-
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("restart_sensitive_jobs");
 
     private readonly List<ServiceProvider> _providers = [];
-    private readonly string _app = database.Created.AppConnectionString;
-    private readonly string _migrator = database.Created.MigratorConnectionString;
+    private readonly string _app = database.AppConnectionString;
+    private readonly string _migrator = database.MigratorConnectionString;
 
     public async Task InitializeAsync()
     {
@@ -104,7 +98,7 @@ public sealed class RestartSensitiveJobsPostgresTests(RestartSensitiveJobsPostgr
 
         first.Outcomes.Should().ContainSingle().Which.Cursor.Should().Be(new JobCursor(At: watermark));
         (await EvidenceAsync(tenant, a)).Should().NotBe("Uncorroborated", "the first run reads the week");
-        firstCaches.VerifyCleared(Times.Once());
+        firstCaches.VerifyCleared(cleared: true);
         await ExecuteAsync(tenant, $"UPDATE temp_basals SET origin_evidence = 'Uncorroborated' WHERE id = '{a}';");
 
         clock.Advance(TimeSpan.FromMinutes(2));
@@ -120,7 +114,7 @@ public sealed class RestartSensitiveJobsPostgresTests(RestartSensitiveJobsPostgr
         restartedRuns.Cursors.Should().Equal(new JobCursor(At: watermark));
         (await EvidenceAsync(tenant, a)).Should().Be("Uncorroborated", "a run with a watermark reads only the snapshots written since");
         restartedRuns.Outcomes.Should().ContainSingle().Which.Cursor.Should().Be(new JobCursor(At: watermark));
-        restartedCaches.VerifyCleared(Times.Never(), "a run that judged nothing leaves the caches");
+        restartedCaches.VerifyCleared(cleared: false, "a run that judged nothing announces nothing and leaves the caches");
     }
 
     /// <summary>
@@ -182,40 +176,40 @@ public sealed class RestartSensitiveJobsPostgresTests(RestartSensitiveJobsPostgr
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddDbContextFactory<NocturneDbContext>(o => o
-            .UseNpgsql(_app)
-            .AddInterceptors(new TenantConnectionInterceptor()));
+            .UseTenantInterceptor(_app));
         services.AddScoped<IAuditContext, AuditContext>();
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
         services.AddDataServices();
+        services.AddSingleton(AccountLinkRoutes.Off);
         caches.Register(services);
         var provider = services.BuildServiceProvider();
         _providers.Add(provider);
 
         var context = new TenantContext(tenant, tenant.ToString("N"), "T", true, IsDemo: false);
-        await using var scope = TenantJobScope.Open(provider, context, $"job:{TempBasalOriginCorroborationJob.JobName}");
+        await using var scope = TenantJobScope.Open(provider, context, JobScheduler.AuditEndpointOf(TempBasalOriginCorroborationJob.JobName));
         return await new TempBasalOriginCorroborationJob(NullLogger<TempBasalOriginCorroborationJob>.Instance)
             .RunAsync(new JobRun(context, cursor, 0, scope.ServiceProvider, startedAt), CancellationToken.None);
     }
 
-    /// <summary>The caches a temp-basal run clears after it judges something.</summary>
+    /// <summary>What a temp-basal run announces and the cache it clears after it judges something.</summary>
     private sealed class CacheMocks
     {
-        private readonly Mock<ILegacyReadCacheInvalidation> _legacy = new();
+        private readonly RecordingRecordChanges _changes = new();
         private readonly Mock<ITenantCache> _tenant = new();
 
         public void Register(IServiceCollection services)
         {
-            services.AddScoped(_ => _legacy.Object);
+            services.AddScoped<IRecordChangePublisher>(_ => _changes);
             services.AddScoped(_ => _tenant.Object);
         }
 
-        public void VerifyCleared(Times times, string because = "")
+        public void VerifyCleared(bool cleared, string because = "")
         {
-            _legacy.Verify(
-                l => l.WrittenAsync(It.Is<IReadOnlyCollection<Type>>(models => models.SequenceEqual(new[] { typeof(TempBasal) }))),
-                times,
+            _changes.Changes.Select(c => c.RecordType).Should().Equal(cleared ? [typeof(TempBasal)] : [], because);
+            _tenant.Verify(
+                c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()),
+                cleared ? Times.Once() : Times.Never(),
                 because);
-            _tenant.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.Statistics, It.IsAny<CancellationToken>()), times, because);
         }
     }
 
@@ -297,11 +291,11 @@ public sealed class RestartSensitiveJobsPostgresTests(RestartSensitiveJobsPostgr
         services.AddMetrics();
         services.AddLogging();
         services.AddDbContextFactory<NocturneDbContext>(o => o
-            .UseNpgsql(_app)
-            .AddInterceptors(new TenantConnectionInterceptor()));
+            .UseTenantInterceptor(_app));
         services.AddScoped<IAuditContext, AuditContext>();
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
         services.AddDataServices();
+        services.AddSingleton(AccountLinkRoutes.Off);
         services.AddSingleton<TimeProvider>(clock);
         services.AddTransient<IJobLedger, JobLedgerRepository>();
         configure(services);
@@ -323,11 +317,7 @@ public sealed class RestartSensitiveJobsPostgresTests(RestartSensitiveJobsPostgr
         var tenant = Guid.CreateVersion7();
         await using var conn = new NpgsqlConnection(_migrator);
         await conn.OpenAsync();
-        await using var insert = new NpgsqlCommand(
-            "INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at) VALUES (@id, @slug, 'T', true, now(), now())", conn);
-        insert.Parameters.AddWithValue("id", tenant);
-        insert.Parameters.AddWithValue("slug", tenant.ToString("N"));
-        await insert.ExecuteNonQueryAsync();
+        await conn.SeedTenantAsync(tenant, tenant.ToString("N"), "T");
         return tenant;
     }
 
@@ -335,16 +325,15 @@ public sealed class RestartSensitiveJobsPostgresTests(RestartSensitiveJobsPostgr
     {
         await using var conn = new NpgsqlConnection(_migrator);
         await conn.OpenAsync();
-        await using var cmd = new NpgsqlCommand($"SELECT set_config('app.current_tenant_id', '{tenant}', false); {sql}", conn);
-        await cmd.ExecuteNonQueryAsync();
+        await conn.PinTenantAsync(tenant);
+        await conn.ExecuteAsync(sql);
     }
 
     private async Task<string?> EvidenceAsync(Guid tenant, Guid tempBasal)
     {
         await using var conn = new NpgsqlConnection(_migrator);
         await conn.OpenAsync();
-        await using (var pin = new NpgsqlCommand($"SELECT set_config('app.current_tenant_id', '{tenant}', false);", conn))
-            await pin.ExecuteNonQueryAsync();
+        await conn.PinTenantAsync(tenant);
         await using var cmd = new NpgsqlCommand($"SELECT origin_evidence FROM temp_basals WHERE id = '{tempBasal}';", conn);
         return await cmd.ExecuteScalarAsync() as string;
     }

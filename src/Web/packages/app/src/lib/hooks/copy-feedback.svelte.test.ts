@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { copyToClipboard } from "#lib/utils/index.js";
+import { copyDeferredToClipboard, copyToClipboard } from "#lib/utils/index.js";
 import { toast } from "svelte-sonner";
 import { createCopyFeedback, type CopyFeedback } from "./copy-feedback.svelte";
 
-vi.mock("#lib/utils/index.js", () => ({ copyToClipboard: vi.fn() }));
+vi.mock("#lib/utils/index.js", () => ({ copyToClipboard: vi.fn(), copyDeferredToClipboard: vi.fn() }));
 vi.mock("svelte-sonner", () => ({ toast: { error: vi.fn() } }));
 
 const FAILURE_MESSAGE =
@@ -90,6 +90,21 @@ describe("createCopyFeedback", () => {
 
     await feedback.copy("secret");
 
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("marks a deferred copy copied once it lands, and leaves the failure to the caller", async () => {
+    const feedback = createHarness();
+    const text = Promise.resolve("later");
+    vi.mocked(copyDeferredToClipboard).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    expect(await feedback.copyDeferred(text, "link")).toBe(true);
+    expect(copyDeferredToClipboard).toHaveBeenCalledWith(text);
+    expect(feedback.isCopied("link")).toBe(true);
+
+    vi.advanceTimersByTime(2000);
+    expect(await feedback.copyDeferred(text, "link")).toBe(false);
+    expect(feedback.isCopied("link")).toBe(false);
     expect(toast.error).not.toHaveBeenCalled();
   });
 });

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -20,7 +21,7 @@ public class ProfileDeletionService : IProfileDeletionService
     private readonly IAuditContext _auditContext;
     private readonly ILoopClosedLoopStamper _closedLoop;
     private readonly ILogger<ProfileDeletionService> _logger;
-    private readonly ILegacyReadCacheInvalidation? _legacyReads;
+    private readonly IRecordChangePublisher? _changes;
 
     /// <summary>Rows read to evaluate the guard, matching the ceiling the summary endpoint reads at.</summary>
     private const int GuardReadLimit = 1000;
@@ -36,14 +37,14 @@ public class ProfileDeletionService : IProfileDeletionService
     /// </param>
     /// <param name="closedLoop">Restamps the Loop snapshots the deleted settings governed.</param>
     /// <param name="logger">Logger.</param>
-    /// <param name="legacyReads">Told which profile models the delete wrote, so the cached versions go.</param>
+    /// <param name="changes">Told which profile models the committed delete wrote.</param>
     public ProfileDeletionService(
         INocturneDbContextFactory contextFactory,
         ITherapySettingsRepository therapyRepo,
         IAuditContext auditContext,
         ILoopClosedLoopStamper closedLoop,
         ILogger<ProfileDeletionService> logger,
-        ILegacyReadCacheInvalidation? legacyReads = null
+        IRecordChangePublisher? changes = null
     )
     {
         _contextFactory = contextFactory;
@@ -51,7 +52,7 @@ public class ProfileDeletionService : IProfileDeletionService
         _auditContext = auditContext;
         _closedLoop = closedLoop;
         _logger = logger;
-        _legacyReads = legacyReads;
+        _changes = changes;
     }
 
     /// <inheritdoc />
@@ -78,32 +79,31 @@ public class ProfileDeletionService : IProfileDeletionService
         await using var ctx = await _contextFactory.CreateAsync(ct);
         var scope = $"profile_name={profileName}";
 
+        // The therapy settings go last: the projection keys on them, so while a therapy-settings row
+        // survives the profile still resolves. A roll-back therefore cannot leave a name whose schedules
+        // are gone but which every legacy consumer still reads as present.
         var deleted = await ctx.ExecuteInTransactionAsync(
             async token =>
                 await ctx.AuditedSoftDeleteAsync(
                     ctx.BasalSchedules.Where(e => e.ProfileName == profileName),
-                    _auditContext, scope, token)
+                    _auditContext, scope, ct: token)
                 + await ctx.AuditedSoftDeleteAsync(
                     ctx.CarbRatioSchedules.Where(e => e.ProfileName == profileName),
-                    _auditContext, scope, token)
+                    _auditContext, scope, ct: token)
                 + await ctx.AuditedSoftDeleteAsync(
                     ctx.SensitivitySchedules.Where(e => e.ProfileName == profileName),
-                    _auditContext, scope, token)
+                    _auditContext, scope, ct: token)
                 + await ctx.AuditedSoftDeleteAsync(
                     ctx.TargetRangeSchedules.Where(e => e.ProfileName == profileName),
-                    _auditContext, scope, token)
-                // Last: the projection keys on therapy settings, so while this row survives the
-                // profile still resolves. A roll-back therefore cannot leave a name whose schedules
-                // are gone but which every legacy consumer still reads as present.
+                    _auditContext, scope, ct: token)
                 + await ctx.AuditedSoftDeleteAsync(
                     ctx.TherapySettings.Where(e => e.ProfileName == profileName),
-                    _auditContext, scope, token),
+                    _auditContext, scope, ct: token),
             ct: ct);
 
-        if (_legacyReads is not null)
-            await _legacyReads.WrittenAsync(
-                [typeof(TherapySettings), typeof(BasalSchedule), typeof(CarbRatioSchedule),
-                 typeof(SensitivitySchedule), typeof(TargetRangeSchedule)]);
+        await _changes.PublishWrittenAsync(
+            [typeof(TherapySettings), typeof(BasalSchedule), typeof(CarbRatioSchedule),
+             typeof(SensitivitySchedule), typeof(TargetRangeSchedule)]);
 
         await _closedLoop.AfterLoopSettingsWrittenAsync(
             settings.Where(s => s.ProfileName == profileName).Select(s => s.Timestamp).ToList(), ct);

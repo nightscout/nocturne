@@ -1,32 +1,34 @@
-/** Prediction point with timestamp for charting */
-export interface PredictionPoint {
-  timestamp: number;
-  value: number;
-}
+import type { GlucosePredictionResponse } from "@nocturne/api-client";
+import type { PredictionData, PredictionPoint } from "@nocturne/charts/core";
 
-/** Prediction curves with timestamps for visualization */
-export interface PredictionCurves {
-  /** Main prediction curve */
-  main: PredictionPoint[];
-  /** IOB-only prediction */
-  iobOnly: PredictionPoint[];
-  /** UAM prediction */
-  uam: PredictionPoint[];
-  /** COB prediction */
-  cob: PredictionPoint[];
-  /** Zero-temp prediction */
-  zeroTemp: PredictionPoint[];
-}
+/** A prediction response as the chart draws it: each curve's values placed at their own times. */
+export function toPredictionData(response: GlucosePredictionResponse): PredictionData {
+  const baseTimestamp = response.timestamp
+    ? new Date(response.timestamp).getTime()
+    : Date.now();
+  const intervalMs = (response.intervalMinutes || 5) * 60 * 1000;
 
-/** Transformed prediction response for the frontend */
-export interface PredictionData {
-  timestamp: Date;
-  currentBg: number;
-  delta: number;
-  eventualBg: number;
-  iob: number;
-  cob: number;
-  sensitivityRatio: number | null;
-  intervalMinutes: number;
-  curves: PredictionCurves;
+  const toPoints = (predictions: number[] | undefined | null): PredictionPoint[] =>
+    (predictions ?? []).map((value, index) => ({
+      timestamp: baseTimestamp + index * intervalMs,
+      value,
+    }));
+
+  return {
+    timestamp: response.timestamp ? new Date(response.timestamp) : new Date(),
+    currentBg: response.currentBg ?? null,
+    delta: response.delta ?? null,
+    eventualBg: response.eventualBg ?? null,
+    iob: response.iob ?? null,
+    cob: response.cob ?? null,
+    sensitivityRatio: response.sensitivityRatio ?? null,
+    intervalMinutes: response.intervalMinutes || 5,
+    curves: {
+      main: toPoints(response.predictions?.default),
+      iobOnly: toPoints(response.predictions?.iobOnly),
+      uam: toPoints(response.predictions?.uam),
+      cob: toPoints(response.predictions?.cob),
+      zeroTemp: toPoints(response.predictions?.zeroTemp),
+    },
+  };
 }

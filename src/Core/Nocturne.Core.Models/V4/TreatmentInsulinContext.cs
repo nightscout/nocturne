@@ -33,12 +33,43 @@ public record TreatmentInsulinContext
     public int Peak { get; init; }
 
     /// <summary>
-    /// Activity curve model name at delivery time (e.g., "rapid-acting", "ultra-rapid", "bilinear").
+    /// Activity curve model name at delivery time (e.g., "rapid-acting", "ultra-rapid", "bilinear"),
+    /// or null when the source named none.
     /// </summary>
-    public string Curve { get; init; } = "rapid-acting";
+    public string? Curve { get; init; }
 
     /// <summary>
     /// Insulin concentration in units per mL at delivery time (e.g., 100, 200).
     /// </summary>
     public int Concentration { get; init; } = 100;
+
+    /// <summary>
+    /// Whether the action time is not one a source reported: it is not set, or it is the default of the
+    /// <see cref="InsulinCatalog"/> formulation <see cref="InsulinName"/> holds, as a connector that
+    /// names an insulin by the catalogue sends it. The action time the person set on their own insulin
+    /// replaces such a curve.
+    /// </summary>
+    public bool HoldsNoCurveOfItsOwn() =>
+        Dia == 0 ||
+        InsulinCatalog.MatchName(InsulinName) is { } formulation &&
+        Dia == formulation.DefaultDia && Peak == formulation.DefaultPeak && Curve == formulation.Curve;
+
+    /// <summary>
+    /// Whether <see cref="InsulinName"/> names an insulin: it is neither blank nor the "Unknown" a connector
+    /// sends when it has none.
+    /// </summary>
+    public bool NamesAnInsulin() => !string.IsNullOrWhiteSpace(InsulinName) && InsulinName != "Unknown";
+
+    /// <summary>
+    /// The snapshot of <paramref name="insulin"/> a record takes when it is written.
+    /// </summary>
+    public static TreatmentInsulinContext From(PatientInsulin insulin) => new()
+    {
+        PatientInsulinId = insulin.Id,
+        InsulinName = insulin.Name,
+        Dia = insulin.Dia,
+        Peak = insulin.Peak,
+        Curve = insulin.Curve,
+        Concentration = insulin.Concentration,
+    };
 }

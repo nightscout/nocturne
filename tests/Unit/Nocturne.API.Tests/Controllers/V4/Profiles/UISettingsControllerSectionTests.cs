@@ -1,9 +1,10 @@
-using FluentAssertions;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.Profiles;
+using Nocturne.API.Tests.Services.Profiles;
+using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.Configuration;
-using Xunit;
 using static Nocturne.API.Tests.Controllers.V4.Profiles.UISettingsControllerHarness;
 
 namespace Nocturne.API.Tests.Controllers.V4.Profiles;
@@ -21,32 +22,80 @@ public class UISettingsControllerSectionTests
     /// failed straight back over every section the tenant owns.
     /// The read refuses instead, and 503 is the retryable way to say so.
     /// </summary>
-    [Fact]
-    public async Task GetUISettings_refusesToServeDefaultsWhenTheReadFails()
+    [Theory]
+    [MemberData(nameof(UnreadableStore))]
+    public async Task GetUISettings_refusesToServeDefaultsWhenTheReadFails(Exception failure)
     {
-        var database = NewDatabase();
-        var controller = NewController(database);
-        await database.DisposeAsync();
+        var controller = NewController(Failing(failure));
 
-        (await controller.GetUISettings())
-            .Result.Should()
-            .BeOfType<ObjectResult>()
-            .Which.StatusCode.Should()
-            .Be(StatusCodes.Status503ServiceUnavailable);
+        AssertUnavailable((await controller.GetUISettings()).Result);
+    }
+
+    [Theory]
+    [MemberData(nameof(UnreadableStore))]
+    public async Task GetSectionSettings_refusesTheSectionWhenTheReadFails(Exception failure)
+    {
+        var controller = NewController(Failing(failure));
+
+        AssertUnavailable((await controller.GetSectionSettings("dataQuality")).Result);
     }
 
     [Fact]
-    public async Task GetSectionSettings_refusesTheSectionWhenTheReadFails()
+    public async Task GetSectionSettings_readsOnlyItsSection()
     {
-        var database = NewDatabase();
-        var controller = NewController(database);
-        await database.DisposeAsync();
+        var service = new Mock<IUISettingsService>();
+        service
+            .Setup(s => s.GetSectionAsync<object>("dataQuality", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DataQualitySettings());
 
-        (await controller.GetSectionSettings("dataQuality"))
-            .Result.Should()
-            .BeOfType<ObjectResult>()
-            .Which.StatusCode.Should()
-            .Be(StatusCodes.Status503ServiceUnavailable);
+        var result = await NewController(service.Object).GetSectionSettings("dataQuality");
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<DataQualitySettings>();
+        service.Verify(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetSectionSettings_fillsTheConnectorCatalogIntoTheServicesSection()
+    {
+        var service = new Mock<IUISettingsService>();
+        service
+            .Setup(s => s.GetSectionAsync<object>("services", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ServicesSettings());
+
+        var result = await NewController(service.Object).GetSectionSettings("services");
+
+        var services = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<ServicesSettings>().Subject;
+        services.AvailableServices.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task AReadThatFailsForAnotherReasonIsNotAnsweredAsUnavailable()
+    {
+        var controller = NewController(Failing(new InvalidOperationException("defect")));
+
+        await controller.Invoking(c => c.GetUISettings()).Should().ThrowAsync<InvalidOperationException>();
+        await controller.Invoking(c => c.GetSectionSettings("dataQuality")).Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    public static TheoryData<Exception> UnreadableStore => new()
+    {
+        new StoreOutage(),
+        new JsonException("a stored column does not read"),
+    };
+
+    private static void AssertUnavailable(IActionResult? result)
+    {
+        var answer = result.Should().BeOfType<ObjectResult>().Subject;
+        answer.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+        answer.Value.Should().BeOfType<ProblemDetails>().Which.Title.Should().Be("Settings Unavailable");
+    }
+
+    private static IUISettingsService Failing(Exception failure)
+    {
+        var service = new Mock<IUISettingsService>();
+        service.Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>())).ThrowsAsync(failure);
+        service.Setup(s => s.GetSectionAsync<object>(It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
+        return service.Object;
     }
 
     [Fact]

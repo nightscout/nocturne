@@ -1,17 +1,16 @@
 {
   "schema_version": 1,
   "name": "signal-loss-cold-start-and-infinity",
-  "description": "no reading history is false; LastReadingAt null with LatestTimestamp set is infinitely stale (true)",
+  "description": "no reading history is unknown; LastReadingAt null with LatestTimestamp set is infinitely stale (true)",
   "rules": [
     {
       "id": "00000000-0000-0000-0000-000000000001",
       "name": "rule-1",
       "condition_type": "signal_loss",
       "condition_params": {
+        "schema_version": 2,
         "timeout_minutes": 15
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

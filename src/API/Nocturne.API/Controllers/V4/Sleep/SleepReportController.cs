@@ -13,13 +13,12 @@ using OpenApi.Remote.Attributes;
 namespace Nocturne.API.Controllers.V4.Sleep;
 
 /// <summary>
-/// On-demand sleep report endpoints: single-night detail and multi-night trends.
-/// Both endpoints join CGM data with the session window at request time, so callers
-/// need glucose.read in addition to sleep.read.
+/// Sleep reports for a single night or as a trend across nights. Each report joins glucose readings
+/// with the sleep session window, so callers need both <c>glucose.read</c> and <c>sleep.read</c>.
 /// </summary>
 /// <seealso cref="ISleepReportService"/>
 [ApiController]
-[Tags("Sleep")]
+[Tags("Health")]
 [Route("api/v4/sleep/report")]
 [Authorize]
 [RequireScope(requireAll: true, Scope.SleepRead, Scope.GlucoseRead)]
@@ -73,10 +72,7 @@ public class SleepReportController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var displayDate))
-            return Problem(
-                detail: "Date must be in YYYY-MM-DD format.",
-                statusCode: StatusCodes.Status400BadRequest,
-                title: "Bad Request");
+            return this.BadRequestProblem("Date must be in YYYY-MM-DD format.");
 
         var report = await _service.GetSingleNightReportByDateAsync(displayDate, cancellationToken);
         if (report is null) return NotFound();

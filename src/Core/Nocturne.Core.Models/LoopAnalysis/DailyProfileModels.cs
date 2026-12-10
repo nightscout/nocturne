@@ -41,6 +41,10 @@ public class DailyProfileRange
 
     public List<DailyProfileSlot> Slots { get; set; } = [];
 
+    /// <summary>How the range's days fell under a day condition, where one kept only some of them. Not served.</summary>
+    [JsonIgnore]
+    public DaySelection? DaySelection { get; set; }
+
     /// <summary>Net loop correction delivered in each local hour of the day, in U, mean across days.</summary>
     public List<LoopAnalysisHourlyValue> HourlyNetLoopCorrection { get; set; } = [];
 
@@ -240,8 +244,11 @@ public class DailyProfileSummary
     /// <summary>Net loop correction as a percentage of total insulin, over the same days.</summary>
     public double? NetLoopCorrectionTddPercent { get; set; }
 
-    /// <summary>Days that counted toward the two net loop correction figures.</summary>
-    public int NetLoopCorrectionDays { get; set; }
+    /// <summary>
+    /// Days that counted toward the two net loop correction figures; null when the caller cannot
+    /// read treatments.
+    /// </summary>
+    public int? NetLoopCorrectionDays { get; set; }
 
     /// <summary>Total insulin per day and its split; null when no day's basal was covered.</summary>
     public DailyInsulinSummary? Insulin { get; set; }

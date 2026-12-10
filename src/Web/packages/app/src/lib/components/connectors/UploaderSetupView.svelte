@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
+  import { untrack } from "svelte";
   import type {
     UploaderApp,
     UploaderSetupResponse,
     DataSourceInfo,
-  } from "#lib/api/generated/nocturne-api-client.js";
+  } from "@nocturne/api-client";
   import { getUploaderName, getUploaderDescription } from "#lib/utils/uploader-labels.js";
   import { getActiveDataSources } from "#lib/api/generated/services.generated.remote.js";
   import { create as createGrant } from "#lib/api/generated/directGrants.generated.remote.js";
@@ -24,6 +24,8 @@
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
 
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
+  import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   interface Props {
     app: UploaderApp | null;
     setupResponse: UploaderSetupResponse | null;
@@ -59,8 +61,8 @@
         scopes: ["health.readwrite"],
       });
       apiToken = result.token ?? null;
-      if (apiToken) startPolling();
     } catch (err) {
+      confirmIdentity.askAfterRefusal(err);
       apiTokenError = describeSubmitError(
         err,
         "Failed to generate API key. You can create one manually in Settings."
@@ -72,16 +74,8 @@
 
   // ── Connection polling ────────────────────────────────────────
 
-  let pollInterval: ReturnType<typeof setInterval> | null = null;
-  let destroyed = false;
-
   const dataSourcesQuery = getActiveDataSources();
   const dataSources = $derived<DataSourceInfo[]>(dataSourcesQuery.current ?? []);
-
-  onDestroy(() => {
-    destroyed = true;
-    stopPolling();
-  });
 
   async function generateQrCode(url: string) {
     try {
@@ -110,29 +104,23 @@
     );
   }
 
-  function startPolling() {
-    if (destroyed) return;
-    stopPolling();
-    pollInterval = setInterval(async () => {
-      try {
-        await dataSourcesQuery.refresh();
-
-        // Stop polling if we detect data from the selected app
-        if (app && isDetected(app.id)) {
-          stopPolling();
-        }
-      } catch {
-        // Silently continue polling
-      }
-    }, 15_000);
-  }
-
-  function stopPolling() {
-    if (pollInterval) {
-      clearInterval(pollInterval);
-      pollInterval = null;
+  async function refreshDataSources() {
+    try {
+      await dataSourcesQuery.refresh();
+    } catch {
+      // The next tick asks again.
     }
   }
+
+  const waitingForData = $derived(
+    (apiToken !== null || deviceApproved) && !isDetected(app?.id)
+  );
+
+  refreshOnVisible(
+    () => void refreshDataSources(),
+    15_000,
+    () => waitingForData
+  );
 
   $effect(() => {
     const response = setupResponse;
@@ -203,7 +191,6 @@
           <DeviceCodeApproval
             onApproved={() => {
               deviceApproved = true;
-              startPolling();
             }}
           />
         </Card.Content>

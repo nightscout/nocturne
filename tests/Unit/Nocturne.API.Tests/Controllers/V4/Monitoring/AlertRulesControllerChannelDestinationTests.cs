@@ -1,11 +1,13 @@
-using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Models.Responses;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
@@ -17,15 +19,15 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
 
 /// <summary>
-/// Covers destination validation on <see cref="AlertRulesController"/>. Nothing downstream
-/// inspects a channel destination — the bot service hands it straight to the platform adapter —
-/// so a destination in the wrong shape saves cleanly and then never delivers.
+/// Covers destination validation on <see cref="AlertRulesController"/>, and who a channel is
+/// stamped with and whether it delivers. Delivery never checks a destination's shape, since the
+/// bot service hands it straight to the platform adapter, so a destination in the wrong shape
+/// saves cleanly and then never delivers.
 /// </summary>
 [Trait("Category", "Unit")]
 public class AlertRulesControllerChannelDestinationTests
@@ -36,6 +38,8 @@ public class AlertRulesControllerChannelDestinationTests
     private const string DiscordUserSnowflake = "9876543210987654321";
     private const string SlackMemberId = "U00FAKEUSER1";
     private const string TelegramUserId = "864203571";
+    private const string WhatsAppWaId = "61412345678";
+    private const string WhatsAppBusinessScopedId = "US.13491208655302741918";
 
     private static (AlertRulesController Controller, NocturneDbContext Db) CreateController(
         IAlertDeliveryService? deliveryService = null, string grantedScope = Scope.AlertsReadWrite)
@@ -47,18 +51,19 @@ public class AlertRulesControllerChannelDestinationTests
 
         var controller = new AlertRulesController(
             new TestNocturneDbContextFactory(ctx),
-            new TenantMembershipRepository(new TestNocturneDbContextFactory(ctx)),
+            new TenantMembershipRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off),
+            new SubjectRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off),
             new AlertRepository(new TestNocturneDbContextFactory(ctx)),
-            new AlertRuleRepository(new TestNocturneDbContextFactory(ctx)),
-            MockTenantAccessor.Create(ctx.TenantId).Object,
+            new AlertRuleRepository(new TestNocturneDbContextFactory(ctx), TimeProvider.System),
+            SettableTenantAccessor.Resolved(ctx.TenantId),
             Mock.Of<IAlertReferenceService>(),
             deliveryService ?? Mock.Of<IAlertDeliveryService>(),
             Mock.Of<IRuleScopeClassifier>(),
             new NoConditionIssues(),
             Mock.Of<ISecretEncryptionService>(),
-            new AlertRuleRearm(new AlertRuleEvaluationGate()),
-            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>()),
-            Mock.Of<ILogger<AlertRulesController>>());
+            Rearms.Unannounced(),
+            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
+            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
 
         var http = new DefaultHttpContext();
         http.Items["AuthContext"] = new AuthContext
@@ -89,8 +94,8 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(ChannelType.DiscordChannel, "https://discord.com/api/webhooks/123/abc"),
             CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain("\"message\"").And.Contain("discord_channel");
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain("discord_channel");
     }
 
     [Fact]
@@ -119,7 +124,7 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(ChannelType.DiscordChannel, destination),
             CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -131,8 +136,8 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(ChannelType.Webhook, "   "),
             CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain("\"message\"").And.Contain("webhook");
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain("webhook");
     }
 
     [Fact]
@@ -144,13 +149,16 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(ChannelType.DiscordDm, null),
             CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain("\"message\"").And.Contain("Discord");
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain("Discord");
     }
 
     private static async Task LinkIdentityAsync(
         NocturneDbContext db, string platform, string platformUserId)
     {
+        if (!await db.Subjects.AnyAsync(s => s.Id == Subject))
+            db.Subjects.Add(new SubjectEntity { Id = Subject, Name = "Subject" });
+
         db.ChatIdentityDirectory.Add(new ChatIdentityDirectoryEntry
         {
             Id = Guid.CreateVersion7(),
@@ -167,6 +175,8 @@ public class AlertRulesControllerChannelDestinationTests
     [InlineData(ChannelType.DiscordDm, "discord", DiscordUserSnowflake)]
     [InlineData(ChannelType.SlackDm, "slack", SlackMemberId)]
     [InlineData(ChannelType.TelegramDm, "telegram", TelegramUserId)]
+    [InlineData(ChannelType.WhatsAppDm, "whatsapp", WhatsAppWaId)]
+    [InlineData(ChannelType.WhatsAppDm, "whatsapp", WhatsAppBusinessScopedId)]
     public async Task CreateRule_resolves_a_dm_destination_from_the_linked_identity(
         ChannelType channelType, string platform, string platformUserId)
     {
@@ -186,6 +196,7 @@ public class AlertRulesControllerChannelDestinationTests
     [Theory]
     [InlineData(ChannelType.SlackDm, "Slack")]
     [InlineData(ChannelType.TelegramDm, "Telegram")]
+    [InlineData(ChannelType.WhatsAppDm, "WhatsApp")]
     public async Task CreateRule_rejects_a_dm_channel_when_the_caller_has_no_link_on_that_platform(
         ChannelType channelType, string platform)
     {
@@ -196,8 +207,8 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(channelType, null),
             CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain(platform);
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain(platform);
     }
 
     [Theory]
@@ -240,7 +251,7 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(channelType, destination),
             CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Theory]
@@ -249,7 +260,10 @@ public class AlertRulesControllerChannelDestinationTests
     [InlineData("+441632960001")]
     [InlineData("+1234567")]         // 7 digits — the E.164 minimum
     [InlineData("+123456789012345")] // 15 digits — the E.164 maximum
-    public async Task CreateRule_accepts_a_whatsapp_destination_in_e164(string destination)
+    [InlineData("15551234567")]      // a wa_id: the bot sends it with a +
+    [InlineData("US.13491208655302741918")]     // a business-scoped user ID
+    [InlineData("US.ENT.13491208655302741918")] // an enterprise one
+    public async Task CreateRule_accepts_a_whatsapp_destination_the_adapter_can_address(string destination)
     {
         var (controller, _) = CreateController();
 
@@ -266,13 +280,13 @@ public class AlertRulesControllerChannelDestinationTests
     [Theory]
     [InlineData(null)]
     [InlineData("  ")]
-    [InlineData("15551234567")]        // a webhook wa_id — no leading +
     [InlineData("+1 (555) 123-4567")]  // separators the Cloud API tolerates, we do not store
     [InlineData("+0155512345")]        // no country calling code starts with 0
     [InlineData("+123456")]            // 6 digits — one short
     [InlineData("+1234567890123456")]  // 16 digits — one past the E.164 maximum
     [InlineData("whatsapp:+15551234567")]
-    public async Task CreateRule_rejects_a_whatsapp_destination_outside_e164(string? destination)
+    [InlineData("us.13491208655302741918")]  // a business-scoped ID's country is upper case
+    public async Task CreateRule_rejects_a_whatsapp_destination_the_adapter_cannot_address(string? destination)
     {
         var (controller, _) = CreateController();
 
@@ -280,7 +294,7 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(ChannelType.WhatsAppDm, destination),
             CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Theory]
@@ -296,8 +310,8 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(channelType, "anything"),
             CancellationToken.None);
 
-        var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain(replacement);
+        var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+        bad.Detail.Should().Contain(replacement);
     }
 
     [Fact]
@@ -316,7 +330,7 @@ public class AlertRulesControllerChannelDestinationTests
             ]),
             CancellationToken.None);
 
-        result.Should().BeOfType<BadRequestObjectResult>();
+        result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -354,7 +368,7 @@ public class AlertRulesControllerChannelDestinationTests
             RuleWith(ChannelType.DiscordDm, null),
             CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     private static async Task AddMemberAsync(
@@ -440,7 +454,7 @@ public class AlertRulesControllerChannelDestinationTests
         var result = await controller.CreateRule(
             RuleWith(ChannelType.InApp, outsider.ToString()), CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Theory]
@@ -453,7 +467,7 @@ public class AlertRulesControllerChannelDestinationTests
 
         var result = await controller.CreateRule(RuleWith(ChannelType.InApp, destination), CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -467,7 +481,7 @@ public class AlertRulesControllerChannelDestinationTests
         var result = await controller.CreateRule(
             RuleWith(ChannelType.InApp, devices.ToString()), CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -477,7 +491,7 @@ public class AlertRulesControllerChannelDestinationTests
 
         var result = await controller.CreateRule(RuleWith(ChannelType.InApp, null), CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -492,7 +506,7 @@ public class AlertRulesControllerChannelDestinationTests
                 It.IsAny<CancellationToken>()))
             .Callback<IReadOnlyList<AlertRuleChannelSnapshot>, AlertPayload, CancellationToken>(
                 (channels, _, _) => fired = channels)
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync([]);
         var (controller, db) = CreateController(delivery.Object);
         await AddMemberAsync(db, Subject);
 
@@ -566,7 +580,7 @@ public class AlertRulesControllerChannelDestinationTests
         var result = await controller.UpdateRule(
             rule.Id, RenameWithInApp("Low", Guid.CreateVersion7().ToString()), CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -616,7 +630,7 @@ public class AlertRulesControllerChannelDestinationTests
         var result = await controller.CreateRule(
             RuleWith(ChannelType.InApp, denied.ToString()), CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
     }
 
     [Fact]
@@ -631,7 +645,7 @@ public class AlertRulesControllerChannelDestinationTests
                 It.IsAny<CancellationToken>()))
             .Callback<IReadOnlyList<AlertRuleChannelSnapshot>, AlertPayload, CancellationToken>(
                 (channels, _, _) => fired = channels)
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync([]);
         var (controller, db) = CreateController(delivery.Object);
         await AddMemberAsync(db, Subject);
         var departed = Guid.CreateVersion7();
@@ -754,6 +768,428 @@ public class AlertRulesControllerChannelDestinationTests
             ],
         }, CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
+    }
+
+    private const string SlackChannelId = "C00FAKECHAN1";
+
+    /// <summary>Makes <paramref name="subjectId"/> the caller, whose access ends at <paramref name="accessEndsAt"/>.</summary>
+    private static void ActAs(AlertRulesController controller, Guid? subjectId, DateTime? accessEndsAt = null)
+    {
+        var http = controller.ControllerContext.HttpContext;
+        http.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = subjectId, TenantId = Tenant };
+        if (subjectId is { } subject)
+            new Nocturne.API.Middleware.RequestMembership(
+                    subject, Tenant,
+                    new Nocturne.API.Middleware.MembershipFacts(
+                        Guid.CreateVersion7(),
+                        new Nocturne.Core.Contracts.Multitenancy.TenantMemberAccess(new HashSet<string> { "*" }, false, accessEndsAt),
+                        new Nocturne.Core.Contracts.Multitenancy.TenantMemberAccess(new HashSet<string> { "*" }, false, accessEndsAt),
+                        null))
+                .StoreOn(http);
+    }
+
+    private static async Task<List<AlertRuleChannelEntity>> StoredChannelsAsync(NocturneDbContext db) =>
+        await db.AlertRuleChannels.AsNoTracking().OrderBy(c => c.SortOrder).ToListAsync();
+
+    private static CreateAlertRuleChannelRequest Typed(ChannelType type, string destination) =>
+        new() { ChannelType = type, Destination = destination };
+
+    [Fact]
+    public async Task A_typed_in_channel_is_stamped_with_the_member_who_saves_it_and_stops_when_their_access_ends()
+    {
+        var (controller, db) = CreateController();
+        var ends = DateTime.UtcNow.AddDays(3);
+        ActAs(controller, Subject, ends);
+
+        await controller.CreateRule(RuleWith(ChannelType.DiscordChannel, ChannelSnowflake), CancellationToken.None);
+
+        (await StoredChannelsAsync(db)).Should().ContainSingle().Which.Should().Match<AlertRuleChannelEntity>(
+            c => c.AddedBySubjectId == Subject && c.StopsAt == ends);
+    }
+
+    [Fact]
+    public async Task A_whatsapp_number_no_link_names_is_stamped_like_a_typed_in_channel_and_a_linked_one_is_not()
+    {
+        var (controller, db) = CreateController();
+        await LinkIdentityAsync(db, "whatsapp", WhatsAppWaId);
+        var ends = DateTime.UtcNow.AddDays(3);
+        ActAs(controller, Subject, ends);
+
+        await controller.CreateRule(new CreateAlertRuleRequest
+        {
+            Name = "Low",
+            ConditionType = AlertConditionType.Threshold,
+            Channels = [Typed(ChannelType.WhatsAppDm, "+15551234567"), Typed(ChannelType.WhatsAppDm, "+" + WhatsAppWaId)],
+        }, CancellationToken.None);
+
+        var stored = await StoredChannelsAsync(db);
+        stored[0].Should().Match<AlertRuleChannelEntity>(
+            c => c.AddedBySubjectId == Subject && c.StopsAt == ends && c.RecipientSubjectId == null);
+        stored[1].Should().Match<AlertRuleChannelEntity>(
+            c => c.AddedBySubjectId == null && c.StopsAt == null && c.RecipientSubjectId == Subject);
+    }
+
+    [Fact]
+    public async Task A_typed_whatsapp_number_stays_typed_when_the_rule_is_saved_after_a_member_links_it()
+    {
+        var (controller, db) = CreateController();
+        await AddMemberAsync(db, Subject);
+        var ends = DateTime.UtcNow.AddDays(3);
+        ActAs(controller, Subject, ends);
+        var number = Typed(ChannelType.WhatsAppDm, "+" + WhatsAppWaId);
+        var ruleId = await CreateWithAsync(controller, number);
+        await LinkIdentityAsync(db, "whatsapp", WhatsAppWaId);
+
+        var saved = OkRule(await controller.UpdateRule(ruleId, new UpdateAlertRuleRequest
+        {
+            Name = "Renamed",
+            ConditionType = AlertConditionType.Threshold,
+            Channels = [number],
+        }, CancellationToken.None));
+
+        (await StoredChannelsAsync(db)).Should().ContainSingle().Which.Should().Match<AlertRuleChannelEntity>(
+            c => c.RecipientSubjectId == null && c.AddedBySubjectId == Subject && c.StopsAt == ends,
+            "a later unlink must leave the number delivering as it was typed in, not stop it for good");
+        saved.Channels.Should().ContainSingle().Which.Should().Match<AlertRuleChannelResponse>(
+            c => c.State == AlertChannelState.Active && c.TypedIn == false && c.StopsAt == null && c.AddedByName == null,
+            "the link decides it while it lasts, so the typed-in stop date does not apply");
+    }
+
+    [Fact]
+    public async Task A_typed_whatsapp_number_a_member_has_linked_cannot_be_kept()
+    {
+        var (controller, db) = CreateController();
+        var rule = await SeedStoppedRuleAsync(db, Guid.CreateVersion7());
+        var channel = await db.AlertRuleChannels.SingleAsync(c => c.ChannelType == ChannelType.DiscordChannel);
+        channel.ChannelType = ChannelType.WhatsAppDm;
+        channel.Destination = "+" + WhatsAppWaId;
+        await db.SaveChangesAsync();
+        await LinkIdentityAsync(db, "whatsapp", WhatsAppWaId);
+        db.ChangeTracker.Clear();
+        ActAs(controller, Subject);
+
+        var result = await controller.KeepChannel(rule.Id, channel.Id, CancellationToken.None);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        (await db.AlertRuleChannels.AsNoTracking().SingleAsync(c => c.Id == channel.Id)).AddedBySubjectId
+            .Should().NotBe(Subject, "the link decides the channel, so its typed-in stamps are not written again");
+    }
+
+    [Fact]
+    public async Task A_stopped_whatsapp_number_no_link_names_can_be_kept()
+    {
+        var (controller, db) = CreateController();
+        await AddMemberAsync(db, Subject);
+        var rule = await SeedStoppedRuleAsync(db, Guid.CreateVersion7());
+        var channel = await db.AlertRuleChannels.SingleAsync(c => c.ChannelType == ChannelType.DiscordChannel);
+        channel.ChannelType = ChannelType.WhatsAppDm;
+        channel.Destination = "+15551234567";
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        ActAs(controller, Subject);
+
+        var kept = OkRule(await controller.KeepChannel(rule.Id, channel.Id, CancellationToken.None));
+
+        kept.Channels.Single(c => c.Id == channel.Id).State.Should().Be(AlertChannelState.Active);
+    }
+
+    [Fact]
+    public async Task A_typed_in_channel_saved_by_no_member_is_not_stamped()
+    {
+        var (controller, db) = CreateController();
+        ActAs(controller, subjectId: null);
+
+        await controller.CreateRule(RuleWith(ChannelType.DiscordChannel, ChannelSnowflake), CancellationToken.None);
+
+        (await StoredChannelsAsync(db)).Should().ContainSingle().Which.Should().Match<AlertRuleChannelEntity>(
+            c => c.AddedBySubjectId == null && c.StopsAt == null);
+    }
+
+    [Fact]
+    public async Task An_unchanged_channel_keeps_its_stamps_when_another_member_saves_the_rule_and_a_changed_one_is_stamped_again()
+    {
+        var (controller, db) = CreateController();
+        var sitterEnds = DateTime.UtcNow.AddDays(3);
+        var other = Guid.CreateVersion7();
+        ActAs(controller, Subject, sitterEnds);
+        var created = await controller.CreateRule(new CreateAlertRuleRequest
+        {
+            Name = "Low",
+            ConditionType = AlertConditionType.Threshold,
+            Channels = [Typed(ChannelType.DiscordChannel, ChannelSnowflake), Typed(ChannelType.SlackChannel, SlackChannelId)],
+        }, CancellationToken.None);
+        var ruleId = ((AlertRuleResponse)((CreatedAtActionResult)created.Result!).Value!).Id;
+
+        ActAs(controller, other);
+        await controller.UpdateRule(ruleId, new UpdateAlertRuleRequest
+        {
+            Name = "Low",
+            ConditionType = AlertConditionType.Threshold,
+            Channels = [Typed(ChannelType.DiscordChannel, ChannelSnowflake), Typed(ChannelType.SlackChannel, "C00FAKECHAN2")],
+        }, CancellationToken.None);
+
+        var stored = await StoredChannelsAsync(db);
+        stored.Should().HaveCount(2);
+        stored[0].Should().Match<AlertRuleChannelEntity>(c => c.AddedBySubjectId == Subject && c.StopsAt == sitterEnds,
+            "the channel came back as it was stored");
+        stored[1].Should().Match<AlertRuleChannelEntity>(c => c.AddedBySubjectId == other && c.StopsAt == null,
+            "its destination changed, so the member who saved it added it");
+    }
+
+    /// <summary>A rule with a Discord channel added by <paramref name="adder"/> that stopped yesterday, and an in-app channel.</summary>
+    private static async Task<AlertRuleEntity> SeedStoppedRuleAsync(NocturneDbContext db, Guid adder)
+    {
+        var rule = new AlertRuleEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = Tenant,
+            Name = "Low",
+            ConditionType = AlertConditionType.Threshold,
+        };
+        rule.Channels.Add(new AlertRuleChannelEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = Tenant,
+            AlertRuleId = rule.Id,
+            ChannelType = ChannelType.DiscordChannel,
+            Destination = ChannelSnowflake,
+            AddedBySubjectId = adder,
+            StopsAt = DateTime.UtcNow.AddDays(-1),
+        });
+        rule.Channels.Add(new AlertRuleChannelEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = Tenant,
+            AlertRuleId = rule.Id,
+            ChannelType = ChannelType.InApp,
+            Destination = Subject.ToString(),
+            SortOrder = 1,
+        });
+        db.AlertRules.Add(rule);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        return rule;
+    }
+
+    private static AlertRuleResponse OkRule(ActionResult<AlertRuleResponse> result) =>
+        result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<AlertRuleResponse>().Subject;
+
+    [Fact]
+    public async Task Keeping_a_stopped_channel_as_a_member_with_no_end_date_makes_it_last()
+    {
+        var (controller, db) = CreateController();
+        await AddMemberAsync(db, Subject);
+        var rule = await SeedStoppedRuleAsync(db, Guid.CreateVersion7());
+        var channel = rule.Channels.Single(c => c.ChannelType == ChannelType.DiscordChannel);
+        ActAs(controller, Subject);
+
+        var kept = OkRule(await controller.KeepChannel(rule.Id, channel.Id, CancellationToken.None));
+
+        (await StoredChannelsAsync(db))[0].Should().Match<AlertRuleChannelEntity>(
+            c => c.AddedBySubjectId == Subject && c.StopsAt == null);
+        kept.Channels.Single(c => c.Id == channel.Id).State.Should().Be(AlertChannelState.Active);
+    }
+
+    [Fact]
+    public async Task Keeping_a_stopped_channel_as_a_member_whose_access_ends_keeps_it_only_until_then()
+    {
+        var (controller, db) = CreateController();
+        await AddMemberAsync(db, Subject);
+        var rule = await SeedStoppedRuleAsync(db, Guid.CreateVersion7());
+        var channel = rule.Channels.Single(c => c.ChannelType == ChannelType.DiscordChannel);
+        var ends = DateTime.UtcNow.AddDays(2);
+        ActAs(controller, Subject, ends);
+
+        await controller.KeepChannel(rule.Id, channel.Id, CancellationToken.None);
+
+        (await StoredChannelsAsync(db))[0].Should().Match<AlertRuleChannelEntity>(
+            c => c.AddedBySubjectId == Subject && c.StopsAt == ends);
+    }
+
+    [Fact]
+    public async Task A_channel_to_a_member_cannot_be_kept()
+    {
+        var (controller, db) = CreateController();
+        var rule = await SeedStoppedRuleAsync(db, Guid.CreateVersion7());
+        var inApp = rule.Channels.Single(c => c.ChannelType == ChannelType.InApp);
+
+        var result = await controller.KeepChannel(rule.Id, inApp.Id, CancellationToken.None);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        (await StoredChannelsAsync(db))[1].AddedBySubjectId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_caller_who_may_edit_sees_each_channels_state_and_the_members_it_names()
+    {
+        var (controller, db) = CreateController();
+        var sitter = Guid.CreateVersion7();
+        var departed = Guid.CreateVersion7();
+        db.Subjects.Add(new SubjectEntity { Id = sitter, Name = "Sitter" });
+        db.Subjects.Add(new SubjectEntity { Id = departed, Name = "Departed" });
+        await db.SaveChangesAsync();
+        var rule = await SeedStoppedRuleAsync(db, sitter);
+        db.AlertRuleChannels.Add(new AlertRuleChannelEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = Tenant,
+            AlertRuleId = rule.Id,
+            ChannelType = ChannelType.DiscordDm,
+            Destination = DiscordUserSnowflake,
+            RecipientSubjectId = departed,
+            SortOrder = 2,
+        });
+        await db.SaveChangesAsync();
+
+        var channels = OkRule(await controller.GetRule(rule.Id, CancellationToken.None)).Channels;
+
+        var stopped = channels.Single(c => c.ChannelType == ChannelType.DiscordChannel);
+        stopped.State.Should().Be(AlertChannelState.Stopped);
+        stopped.AddedByName.Should().Be("Sitter");
+        stopped.StopsAt.Should().NotBeNull().And.BeBefore(DateTime.UtcNow);
+        var dm = channels.Single(c => c.ChannelType == ChannelType.DiscordDm);
+        dm.State.Should().Be(AlertChannelState.NoRecipient);
+        dm.MemberName.Should().Be("Departed", "the link is gone, and the channel stored who it belonged to");
+        channels.Single(c => c.ChannelType == ChannelType.InApp).State.Should().Be(AlertChannelState.NoRecipient,
+            "the in-app channel names a subject who is not a member");
+    }
+
+    [Fact]
+    public async Task A_read_only_caller_sees_no_channel_state()
+    {
+        var (controller, db) = CreateController(grantedScope: Scope.AlertsRead);
+        var rule = await SeedStoppedRuleAsync(db, Guid.CreateVersion7());
+
+        OkRule(await controller.GetRule(rule.Id, CancellationToken.None)).Channels.Should().AllSatisfy(c =>
+        {
+            c.State.Should().BeNull();
+            c.MemberName.Should().BeNull();
+            c.AddedByName.Should().BeNull();
+            c.StopsAt.Should().BeNull();
+        });
+    }
+
+    private async Task<Guid> CreateWithAsync(AlertRulesController controller, params CreateAlertRuleChannelRequest[] channels)
+    {
+        var created = await controller.CreateRule(new CreateAlertRuleRequest
+        {
+            Name = "Low",
+            ConditionType = AlertConditionType.Threshold,
+            Channels = [.. channels],
+        }, CancellationToken.None);
+        return ((AlertRuleResponse)((CreatedAtActionResult)created.Result!).Value!).Id;
+    }
+
+    private static Task UpdateWithAsync(AlertRulesController controller, Guid ruleId, params CreateAlertRuleChannelRequest[] channels) =>
+        controller.UpdateRule(ruleId, new UpdateAlertRuleRequest
+        {
+            Name = "Low",
+            ConditionType = AlertConditionType.Threshold,
+            Channels = [.. channels],
+        }, CancellationToken.None);
+
+    [Fact]
+    public async Task A_channel_added_again_beside_its_copy_takes_the_stamps_of_the_member_who_saves_it()
+    {
+        var (controller, db) = CreateController();
+        var sitterEnds = DateTime.UtcNow.AddDays(3);
+        var lasting = Guid.CreateVersion7();
+        ActAs(controller, Subject, sitterEnds);
+        var ruleId = await CreateWithAsync(controller, Typed(ChannelType.DiscordChannel, ChannelSnowflake));
+
+        ActAs(controller, lasting);
+        await UpdateWithAsync(controller, ruleId,
+            Typed(ChannelType.DiscordChannel, ChannelSnowflake), Typed(ChannelType.DiscordChannel, ChannelSnowflake));
+
+        (await StoredChannelsAsync(db)).Should().HaveCount(2).And.AllSatisfy(c =>
+            c.Should().Match<AlertRuleChannelEntity>(r => r.AddedBySubjectId == lasting && r.StopsAt == null,
+                "with two copies the key cannot tell which is which, so each is stamped by its writer"));
+    }
+
+    [Fact]
+    public async Task Copies_stored_with_different_stamps_are_each_stamped_by_the_member_who_saves_them_back()
+    {
+        var (controller, db) = CreateController();
+        var sitterEnds = DateTime.UtcNow.AddDays(3);
+        var lasting = Guid.CreateVersion7();
+        ActAs(controller, Subject, sitterEnds);
+        var ruleId = await CreateWithAsync(controller,
+            Typed(ChannelType.DiscordChannel, ChannelSnowflake), Typed(ChannelType.DiscordChannel, ChannelSnowflake));
+        var lastingCopy = await db.AlertRuleChannels.OrderBy(c => c.SortOrder).LastAsync();
+        lastingCopy.AddedBySubjectId = lasting;
+        lastingCopy.StopsAt = null;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var editor = Guid.CreateVersion7();
+        var editorEnds = DateTime.UtcNow.AddDays(5);
+        ActAs(controller, editor, editorEnds);
+        await UpdateWithAsync(controller, ruleId,
+            Typed(ChannelType.DiscordChannel, ChannelSnowflake), Typed(ChannelType.DiscordChannel, ChannelSnowflake));
+
+        (await StoredChannelsAsync(db)).Should().HaveCount(2).And.AllSatisfy(c =>
+            c.Should().Match<AlertRuleChannelEntity>(r => r.AddedBySubjectId == editor && r.StopsAt == editorEnds,
+                "neither copy takes the other's stop"));
+    }
+
+    [Fact]
+    public async Task A_dry_run_answers_with_the_channels_it_did_not_send()
+    {
+        var notSent = new AlertChannelNotSent(0, ChannelType.DiscordDm, AlertChannelState.NoRecipient);
+        var delivery = new Mock<IAlertDeliveryService>();
+        delivery.Setup(d => d.TestFireDryRunAsync(
+                It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(), It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([notSent]);
+        var (controller, _) = CreateController(delivery.Object);
+
+        var result = await controller.TestFireDryRun(
+            new TestFireDryRunRequest("Low", AlertRuleSeverity.Warning,
+                [new CreateAlertRuleChannelRequest { ChannelType = ChannelType.DiscordDm, Destination = DiscordUserSnowflake }]),
+            CancellationToken.None);
+
+        result.Should().BeOfType<AcceptedResult>()
+            .Which.Value.Should().BeOfType<TestFireResponse>()
+            .Which.NotSent.Should().Equal(notSent);
+    }
+
+    [Fact]
+    public async Task A_test_fire_of_a_saved_rule_answers_with_the_channels_it_did_not_send()
+    {
+        var notSent = new AlertChannelNotSent(1, ChannelType.DiscordChannel, AlertChannelState.Stopped);
+        var delivery = new Mock<IAlertDeliveryService>();
+        IReadOnlyList<AlertRuleChannelSnapshot>? fired = null;
+        delivery.Setup(d => d.TestFireAsync(
+                It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(), It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()))
+            .Callback((Guid _, IReadOnlyList<AlertRuleChannelSnapshot> channels, AlertPayload _, CancellationToken _) => fired = channels)
+            .ReturnsAsync(new AlertTestFire(Guid.NewGuid(), [notSent]));
+        var (controller, _) = CreateController(delivery.Object);
+        var ruleId = await CreateWithAsync(controller,
+            Typed(ChannelType.Webhook, "https://example.test/hook"), Typed(ChannelType.DiscordChannel, ChannelSnowflake));
+
+        var result = await controller.TestFire(ruleId, CancellationToken.None);
+
+        result.Should().BeOfType<AcceptedResult>()
+            .Which.Value.Should().BeOfType<TestFireResponse>()
+            .Which.NotSent.Should().Equal(notSent);
+        fired!.Select(c => c.ChannelType).Should().Equal(
+            [ChannelType.Webhook, ChannelType.DiscordChannel], "the index counts the channels in the order the editor shows");
+    }
+
+    [Fact]
+    public async Task A_test_fire_of_a_saved_rule_that_reached_every_channel_answers_with_an_empty_list()
+    {
+        var delivery = new Mock<IAlertDeliveryService>();
+        delivery.Setup(d => d.TestFireAsync(
+                It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(), It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AlertTestFire(Guid.NewGuid(), []));
+        var (controller, _) = CreateController(delivery.Object);
+        var ruleId = await CreateWithAsync(controller, Typed(ChannelType.DiscordChannel, ChannelSnowflake));
+
+        var result = await controller.TestFire(ruleId, CancellationToken.None);
+
+        result.Should().BeOfType<AcceptedResult>()
+            .Which.Value.Should().BeOfType<TestFireResponse>()
+            .Which.NotSent.Should().BeEmpty();
     }
 }

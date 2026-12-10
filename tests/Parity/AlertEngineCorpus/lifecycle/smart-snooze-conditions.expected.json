@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "scenario": "smart-snooze-conditions",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:05:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "conditions_needed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:05:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "snooze_extended",
+        "lapse": "conditions-met"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:15:00Z",
+        "snooze_count": 2
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "lapse": "conditions-not-met"
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 2
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:21:00Z",
+        "snooze_count": 3
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "lapse": "conditions-unknown"
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 3
+      }
+    }
+  ]
+}

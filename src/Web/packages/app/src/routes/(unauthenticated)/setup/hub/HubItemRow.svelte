@@ -7,6 +7,7 @@
   import { SetupHubItemState, type SetupHubItem } from "#lib/api/index.js";
   import { setupHubItems } from "#lib/setup-hub/items.svelte.js";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
+  import TherapySettingGapList from "#lib/setup-hub/TherapySettingGapList.svelte";
 
   let { item, voice }: { item: SetupHubItem; voice: PatientVoice } = $props();
 
@@ -37,6 +38,13 @@
     <span data-drop-obstacle class="text-sm text-muted-foreground">
       {view.description(voice)}
     </span>
+    {#if item.gaps?.length}
+      <TherapySettingGapList
+        gaps={item.gaps}
+        data-drop-obstacle
+        class="text-sm text-muted-foreground"
+      />
+    {/if}
   </span>
   <span class="flex items-center gap-2">
     {#if done}

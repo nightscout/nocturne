@@ -28,14 +28,17 @@ public class BGCheckRepository : SyncUpsertRepositoryBase<BGCheck, BGCheckEntity
         IDuplicateLinker linker,
         IAuditContext auditContext,
         ILogger<BGCheckRepository> logger,
-        IV4RecordBroadcaster<BGCheck>? broadcaster = null,
-        ILegacyReadCacheInvalidation? legacyReads = null)
-        : base(contextFactory, auditContext, logger, broadcaster, legacyReads: legacyReads, linker: linker)
+        IRecordChangePublisher? changes = null)
+        : base(contextFactory, auditContext, logger, changes, linker: linker)
     {
     }
 
     /// <inheritdoc />
     protected override BGCheckEntity ToEntity(BGCheck model) => BGCheckMapper.ToEntity(model);
+
+    /// <inheritdoc cref="DecomposedTreatmentTables.IsStoredRecord"/>
+    protected override bool UpdatesStored(BGCheckEntity stored, BGCheck record) =>
+        DecomposedTreatmentTables.IsStoredRecord(stored, () => ToEntity(record));
 
     /// <inheritdoc />
     protected override BGCheck ToDomain(BGCheckEntity entity) => BGCheckMapper.ToDomainModel(entity);

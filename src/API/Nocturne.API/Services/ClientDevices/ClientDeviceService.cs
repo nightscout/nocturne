@@ -6,6 +6,8 @@ using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 
 namespace Nocturne.API.Services.ClientDevices;
 
@@ -243,8 +245,9 @@ public class ClientDeviceService : IClientDeviceService
             .Include(e => e.AlertRule)
                 .ThenInclude(r => r!.Channels)
             .Include(e => e.Instances)
-            .Where(e => (e.EndedAt == null || e.EndedAt > now)
-                && e.AlertRule!.IsEnabled
+            .OfCondition(includeTest: true)
+            .NotEndedBy(e => e.EndedAt, now)
+            .Where(e => e.AlertRule!.IsEnabled
                 && e.AlertRule.Channels.Any(c =>
                     c.ChannelType == ChannelType.DeviceAction && c.Destination == device.Kind))
             .OrderByDescending(e => e.StartedAt)
@@ -273,13 +276,14 @@ public class ClientDeviceService : IClientDeviceService
             // A mute is the owner's own acknowledgement, so their devices read it as one.
             var acknowledged = e.AcknowledgedAt is not null || mutedByOwner.Contains(e.Id);
             var snoozed = e.Instances.Any(i => i.ResolvedAt == null && AlertSnooze.IsSnoozed(i.SnoozedUntil, now));
+            var silenced = e.SilencedAt is not null;
 
             intents.Add(new DeviceActionIntent
             {
-                Intent = acknowledged ? "acknowledged" : snoozed ? "snoozed" : "opened",
+                Intent = acknowledged ? "acknowledged" : snoozed ? "snoozed" : silenced ? "silenced" : "opened",
                 ExcursionId = e.Id,
                 RuleName = e.AlertRule.Name,
-                Severity = e.AlertRule.Severity,
+                Severity = AlertRuleMapper.Readable(e.AlertRule.Severity),
                 TargetKind = device.Kind,
                 Capabilities = effective,
                 Acknowledged = acknowledged,

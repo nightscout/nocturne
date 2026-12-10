@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Demo;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Services.Demo.Services;
@@ -17,6 +18,7 @@ namespace Nocturne.Services.Demo.Services;
 public sealed class DemoApiClient
 {
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly TimeProvider _time;
     private readonly ILogger<DemoApiClient> _logger;
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
@@ -25,9 +27,25 @@ public sealed class DemoApiClient
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public DemoApiClient(IHttpClientFactory httpClientFactory, ILogger<DemoApiClient> logger)
+    /// <summary>The named client <see cref="ResetAsync"/> goes through, with a timeout of its own.</summary>
+    internal const string ResetClient = "DemoReset";
+
+    /// <summary>
+    /// How long a reset may take. It deletes the host's whole history in one transaction: 3.8 s locally for a 365-day
+    /// host, about a minute at the fifteen times slower production runs, so ten minutes leaves room for a larger one.
+    /// </summary>
+    internal static readonly TimeSpan ResetTimeout = TimeSpan.FromMinutes(10);
+
+    /// <summary>How often a seed is polled while it runs.</summary>
+    internal static readonly TimeSpan SeedPollInterval = TimeSpan.FromSeconds(5);
+
+    /// <summary>The failed status reads in a row after which a seed being followed is given up.</summary>
+    internal const int SeedPollFailures = 12;
+
+    public DemoApiClient(IHttpClientFactory httpClientFactory, TimeProvider time, ILogger<DemoApiClient> logger)
     {
         _httpClientFactory = httpClientFactory;
+        _time = time;
         _logger = logger;
     }
 
@@ -113,7 +131,6 @@ public sealed class DemoApiClient
 
             if (treatment.EventType == TreatmentTypes.TempBasal && treatment.Rate is { } rate)
             {
-                // The temp-basal endpoint is array-only (uploaders batch).
                 var payload = new[]
                 {
                     new
@@ -126,7 +143,7 @@ public sealed class DemoApiClient
                         dataSource = treatment.DataSource,
                     },
                 };
-                var response = await client.PostAsJsonAsync("api/v4/insulin/temp-basals", payload, SerializerOptions, ct);
+                var response = await client.PostAsJsonAsync("api/v4/insulin/temp-basals/bulk", payload, SerializerOptions, ct);
                 response.EnsureSuccessStatusCode();
             }
             else if (treatment.Insulin is > 0)
@@ -247,26 +264,27 @@ public sealed class DemoApiClient
     }
 
     /// <summary>
-    /// The most recent sensor-glucose value, used to continue the realtime
-    /// stream from where the seeded history ended.
+    /// The demo tenant's oldest and newest sensor-glucose readings. Throws when the API cannot
+    /// answer, so a failed read is never taken for an empty tenant.
     /// </summary>
-    public async Task<double?> GetLatestGlucoseAsync(CancellationToken ct)
+    public async Task<GlucoseHistory> GetGlucoseHistoryAsync(CancellationToken ct)
+    {
+        var newest = await GetEdgeReadingAsync("timestamp_desc", ct);
+        return newest is null
+            ? GlucoseHistory.Empty
+            : new GlucoseHistory(await GetEdgeReadingAsync("timestamp_asc", ct), newest);
+    }
+
+    private async Task<GlucoseReading?> GetEdgeReadingAsync(string sort, CancellationToken ct)
     {
         var client = _httpClientFactory.CreateClient("DemoTenant");
-        try
-        {
-            var response = await client.GetAsync("api/v4/glucose/sensor?limit=1", ct);
-            if (!response.IsSuccessStatusCode)
-                return null;
+        var response = await client.GetAsync($"api/v4/glucose/sensor?limit=1&sort={sort}", ct);
+        response.EnsureSuccessStatusCode();
 
-            var page = await response.Content.ReadFromJsonAsync<SensorGlucosePage>(SerializerOptions, ct);
-            return page?.Data is [{ Mgdl: > 0 } latest, ..] ? latest.Mgdl : null;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to read latest glucose for realtime continuity");
-            return null;
-        }
+        var page = await response.Content.ReadFromJsonAsync<SensorGlucosePage>(SerializerOptions, ct);
+        return page?.Data is [{ Mgdl: > 0 } reading, ..]
+            ? new GlucoseReading(reading.Mgdl, reading.Timestamp.UtcDateTime)
+            : null;
     }
 
     /// <summary>
@@ -276,35 +294,138 @@ public sealed class DemoApiClient
     /// </summary>
     public async Task ResetAsync(CancellationToken ct)
     {
-        var client = _httpClientFactory.CreateClient("DemoAdmin");
+        var client = _httpClientFactory.CreateClient(ResetClient);
         var response = await client.PostAsync("api/v4/admin/demo/reset", null, ct);
         response.EnsureSuccessStatusCode();
         _logger.LogInformation("Reset demo tenant (data + configuration) via API");
     }
 
     /// <summary>
-    /// Updates the demo tenant status (next reset time, last reset time, active state).
+    /// Returns the clinic persona's saved views and flag rules to their seeds via the admin endpoint. The persona's
+    /// sessions keep working.
     /// </summary>
-    public async Task UpdateStatusAsync(DateTime? nextResetAt = null, DateTime? lastResetAt = null, bool? isActive = null, CancellationToken ct = default)
+    public async Task ResetVisitorStateAsync(CancellationToken ct)
     {
         var client = _httpClientFactory.CreateClient("DemoAdmin");
-        var payload = new { nextResetAt, lastResetAt, isActive };
+        var response = await client.PostAsync("api/v4/admin/demo/visitor-reset", null, ct);
+        response.EnsureSuccessStatusCode();
+        _logger.LogInformation("Reset the clinic persona's views and rules via API");
+    }
+
+    /// <summary>
+    /// Updates the demo tenant status (next reset time, last reset time, active state, next visitor reset time).
+    /// </summary>
+    public async Task UpdateStatusAsync(
+        DateTime? nextResetAt = null,
+        DateTime? lastResetAt = null,
+        bool? isActive = null,
+        DateTime? nextVisitorResetAt = null,
+        CancellationToken ct = default)
+    {
+        var client = _httpClientFactory.CreateClient("DemoAdmin");
+        var payload = new DemoStatusPatchDto(nextResetAt, lastResetAt, isActive, nextVisitorResetAt);
         var response = await client.PatchAsJsonAsync("api/v4/admin/demo/status", payload, ct);
         response.EnsureSuccessStatusCode();
     }
 
     /// <summary>
-    /// Seeds the full sample set server-side via the admin endpoint: glucose,
-    /// treatments, device status, therapy profile, and every lifestyle type.
-    /// One call replaces the old streamed v1 backfill.
+    /// Requests the seed of the host's full sample set server-side through the admin endpoint (glucose, treatments,
+    /// device status, therapy profile, and every lifestyle type). The API's seed job runs it, newest day first;
+    /// <see cref="WaitForNewestDayAsync"/> and <see cref="WaitForSeedAsync"/> follow it.
     /// </summary>
-    public async Task SeedAsync(int days, CancellationToken ct)
+    /// <returns>Where the seed stands once requested.</returns>
+    public Task<DemoSeedStatus> RequestSeedAsync(int days, CancellationToken ct) => RequestAsync(new { days }, ct);
+
+    /// <summary>
+    /// Seeds one person of the demo clinic from their archetype, returning once the API's seed job has finished. The
+    /// API leaves a person who is already seeded as they are.
+    /// </summary>
+    /// <param name="person">The <see cref="DemoClinicPerson.Key"/> of the person.</param>
+    /// <param name="days">The days of history to seed.</param>
+    /// <param name="ct">Cancels the request and the wait, not the seed.</param>
+    /// <exception cref="DemoSeedFailedException">The job gave the seed up (<see cref="DemoSeedStatus.GaveUp"/>).</exception>
+    public async Task SeedPersonAsync(string person, int days, CancellationToken ct)
+    {
+        await WaitForSeedAsync(person, await RequestAsync(new { days, person }, ct), ct);
+        _logger.LogInformation("Seeded demo clinic person {Person} via API", person);
+    }
+
+    /// <summary>Where the seed of the host, or of the clinic person <paramref name="person"/> names, stands.</summary>
+    public async Task<DemoSeedStatus> GetSeedStatusAsync(string? person, CancellationToken ct)
     {
         var client = _httpClientFactory.CreateClient("DemoAdmin");
-        var response = await client.PostAsJsonAsync(
-            "api/v4/admin/demo/seed-extras", new { days, includeGlucose = true }, SerializerOptions, ct);
+        var query = person is null ? "" : $"?person={Uri.EscapeDataString(person)}";
+        return await client.GetFromJsonAsync<DemoSeedStatus>($"api/v4/admin/demo/seed-status{query}", SerializerOptions, ct)
+            ?? throw new HttpRequestException("The seed status came back empty.");
+    }
+
+    /// <summary>
+    /// Returns once the seed <paramref name="status"/> describes has finished (<see cref="DemoSeedStatus.Finished"/>).
+    /// A status with no row behind it, as when a reset deleted the row, has not: it is read again until a row
+    /// finishes, or until <paramref name="ct"/> stops the wait.
+    /// </summary>
+    /// <inheritdoc cref="SeedPersonAsync" path="/exception"/>
+    public Task WaitForSeedAsync(string? person, DemoSeedStatus status, CancellationToken ct) =>
+        WaitAsync(person, status, s => Task.FromResult(s.Finished), ct);
+
+    /// <summary>
+    /// Returns once the host holds a reading, which its seed writes in its first, newest day, or once the seed
+    /// <paramref name="status"/> describes is no longer running, so a reset that deleted its row never holds the
+    /// caller.
+    /// </summary>
+    /// <inheritdoc cref="SeedPersonAsync" path="/exception"/>
+    public Task WaitForNewestDayAsync(DemoSeedStatus status, CancellationToken ct) =>
+        WaitAsync(person: null, status, async s => !s.Pending || await HoldsReadingsAsync(ct), ct);
+
+    /// <summary>
+    /// Reads the seed's status again every <see cref="SeedPollInterval"/> until <paramref name="done"/>, or until the
+    /// job gives the seed up. A read that fails is tried again at the next poll, up to <see cref="SeedPollFailures"/>
+    /// in a row.
+    /// </summary>
+    private async Task WaitAsync(
+        string? person, DemoSeedStatus status, Func<DemoSeedStatus, Task<bool>> done, CancellationToken ct)
+    {
+        var failedPolls = 0;
+        while (true)
+        {
+            if (status.GaveUp)
+                throw new DemoSeedFailedException(person, status);
+            if (await done(status))
+                return;
+
+            await Task.Delay(SeedPollInterval, _time, ct);
+            try
+            {
+                status = await GetSeedStatusAsync(person, ct);
+                failedPolls = 0;
+            }
+            catch (HttpRequestException ex) when (++failedPolls < SeedPollFailures)
+            {
+                _logger.LogWarning(ex, "Failed to read the demo seed status, reading it again");
+            }
+        }
+    }
+
+    private async Task<bool> HoldsReadingsAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await GetEdgeReadingAsync("timestamp_desc", ct) is not null;
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogWarning(ex, "Failed to read the demo glucose history while waiting on its seed");
+            return false;
+        }
+    }
+
+    private async Task<DemoSeedStatus> RequestAsync(object request, CancellationToken ct)
+    {
+        var client = _httpClientFactory.CreateClient("DemoAdmin");
+        var response = await client.PostAsJsonAsync("api/v4/admin/demo/seed-extras", request, SerializerOptions, ct);
         response.EnsureSuccessStatusCode();
-        _logger.LogInformation("Seeded full demo sample set via API");
+        return await response.Content.ReadFromJsonAsync<DemoSeedStatus>(SerializerOptions, ct)
+            ?? throw new HttpRequestException("The seed request came back without its status.");
     }
 
     private static string? Serialize<T>(T? value) =>
@@ -320,6 +441,39 @@ internal sealed class SensorGlucosePage
 internal sealed class SensorGlucoseItem
 {
     public double Mgdl { get; set; }
+    public DateTimeOffset Timestamp { get; set; }
+}
+
+/// <summary>Where a demo tenant's seed stands, as the API's seed job's ledger row holds it.</summary>
+/// <param name="Pending">Whether the seed is still to run or running.</param>
+/// <param name="GaveUp">Whether the job gave the seed up after <see cref="DemoClinic.SeedAttempts"/> failed runs.</param>
+/// <param name="Attempts">How many runs in a row have failed.</param>
+/// <param name="LastError">The last failed run's error.</param>
+/// <param name="LastCompletedAt">
+/// When a seed last finished; null while the tenant has no seed row. A given-up seed keeps the time of an earlier one.
+/// </param>
+public sealed record DemoSeedStatus(bool Pending, bool GaveUp, int Attempts, string? LastError, DateTimeOffset? LastCompletedAt)
+{
+    /// <summary>
+    /// Whether a seed finished. A given-up seed failed rather than finished, and a tenant with no seed row is neither
+    /// running one nor finished.
+    /// </summary>
+    public bool Finished => !Pending && !GaveUp && LastCompletedAt is not null;
+}
+
+/// <summary>The API's seed job gave the seed up after <see cref="DemoClinic.SeedAttempts"/> failed runs in a row.</summary>
+public sealed class DemoSeedFailedException(string? person, DemoSeedStatus status)
+    : Exception($"The demo seed of {person ?? "the host"} failed {status.Attempts} times: {status.LastError}");
+
+/// <summary>A stored sensor-glucose reading of the demo tenant.</summary>
+public sealed record GlucoseReading(double Mgdl, DateTime TimestampUtc);
+
+/// <summary>
+/// The two ends of the demo tenant's stored sensor-glucose history. Both are null when it has none.
+/// </summary>
+public sealed record GlucoseHistory(GlucoseReading? Oldest, GlucoseReading? Newest)
+{
+    public static GlucoseHistory Empty { get; } = new(null, null);
 }
 
 /// <summary>
@@ -332,4 +486,5 @@ public sealed class DemoTenantState
     public bool IsActive { get; set; }
     public DateTime? NextResetAt { get; set; }
     public DateTime? LastResetAt { get; set; }
+    public DateTime? NextVisitorResetAt { get; set; }
 }

@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Services.Demo.Configuration;
 using Nocturne.Services.Demo.Services;
 using Xunit;
@@ -17,5 +18,14 @@ public class DemoSettingsGeneratorTests
         var devices = generator.GenerateSettings().Devices!.ConnectedDevices!;
 
         devices.Select(d => d.LastSync).Should().Equal(now.AddMinutes(-5), now.AddMinutes(-2));
+    }
+
+    [Fact]
+    public void The_alarm_configuration_is_the_one_the_api_serves_in_demo_mode()
+    {
+        var generator = new DemoSettingsGenerator(new DemoModeConfiguration(), TimeProvider.System);
+
+        generator.GenerateSettings().Notifications!.AlarmConfiguration
+            .Should().BeEquivalentTo(DemoAlarmConfiguration.Create());
     }
 }

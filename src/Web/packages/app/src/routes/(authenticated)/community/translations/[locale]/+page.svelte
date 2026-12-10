@@ -21,11 +21,13 @@
     type TranslationMessage,
   } from "@nocturne/cms/translations";
   import * as translationsApi from "#lib/api/generated/translations.generated.remote.js";
+  import { describeSubmitError } from "#lib/forms/submit-error.js";
   import {
     getLanguageLabel,
     isSupportedLocale,
   } from "#lib/stores/appearance-store.svelte.js";
   import { SvelteMap } from "svelte/reactivity";
+  import { plural } from "#lib/utils/plural.js";
 
   // The repository coordinates are configurable per instance, so the base the
   // drafts are edited against comes from the same options the contribution is
@@ -41,12 +43,6 @@
   const nativeLanguageLabel = $derived(
     supportedLocale ? getLanguageLabel(supportedLocale, supportedLocale) : ""
   );
-
-  function messageOf(e: unknown): string | undefined {
-    return e && typeof e === "object" && "message" in e && typeof e.message === "string"
-      ? e.message
-      : undefined;
-  }
 
   let messages = $state<TranslationMessage[]>([]);
   let catalogError = $state<string | null>(null);
@@ -291,7 +287,7 @@
       await draftsQuery?.refresh();
     } catch (e) {
       submitError =
-        messageOf(e) ?? "Failed to submit the contribution.";
+        describeSubmitError(e, "Failed to submit the contribution.");
     } finally {
       submitting = false;
     }
@@ -314,7 +310,7 @@
       clearOpen = false;
     } catch (e) {
       clearError =
-        messageOf(e) ?? "Failed to clear drafts.";
+        describeSubmitError(e, "Failed to clear drafts.");
     }
   }
 </script>
@@ -369,7 +365,7 @@
             }}
           >
             <GitPullRequest class="mr-1 h-4 w-4" />
-            Submit {drafts.size || ""} draft{drafts.size === 1 ? "" : "s"}
+            {plural(drafts.size, ["Submit # draft", "Submit # drafts"])}
           </Button>
         </div>
       </div>
@@ -397,9 +393,15 @@
         <Dialog.Header>
           <Dialog.Title>Contribution submitted</Dialog.Title>
           <Dialog.Description>
-            {submitResult.applied} translation{submitResult.applied === 1 ? "" : "s"} proposed
+            {plural(submitResult.applied, [
+              "# translation proposed",
+              "# translations proposed",
+            ])}
             {#if submitResult.remaining > 0}
-              · {submitResult.remaining} draft{submitResult.remaining === 1 ? "" : "s"} kept
+              · {plural(submitResult.remaining, [
+                "# draft kept",
+                "# drafts kept",
+              ])}
             {/if}
           </Dialog.Description>
         </Dialog.Header>
@@ -473,7 +475,7 @@
       <AlertDialog.Header>
         <AlertDialog.Title>Clear all drafts?</AlertDialog.Title>
         <AlertDialog.Description>
-          All {drafts.size} draft{drafts.size === 1 ? "" : "s"} for
+          {plural(drafts.size, ["All # draft for", "All # drafts for"])}
           {languageLabel} will be deleted. This cannot be undone.
         </AlertDialog.Description>
       </AlertDialog.Header>

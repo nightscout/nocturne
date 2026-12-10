@@ -26,6 +26,11 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
         ],
     },
     {
+        id: "managed-service",
+        title: "Managed service",
+        items: [{ href: "/docs/managed-service", label: "Providers" }],
+    },
+    {
         id: "installation",
         title: "Installation",
         items: [
@@ -107,11 +112,13 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
             { href: "/docs/reports/loop-analysis/prediction-accuracy", label: "Prediction accuracy" },
             { href: "/docs/reports/loop-analysis/loop-health", label: "Loop health" },
             { href: "/docs/reports/loop-analysis/settings-evidence", label: "Settings evidence" },
+            { href: "/docs/reports/loop-analysis/recurring-events", label: "Recurring events" },
             { href: "/docs/reports/data-quality", label: "Data quality" },
             { href: "/docs/reports/battery", label: "Battery" },
             { href: "/docs/reports/steps", label: "Step count" },
             { href: "/docs/reports/heart-rate", label: "Heart rate" },
             { href: "/docs/reports/sleep", label: "Sleep & overnight" },
+            { href: "/docs/reports/custom", label: "Custom reports" },
         ],
     },
     {
@@ -144,6 +151,7 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
         id: "data-sources",
         title: "Data sources",
         items: [
+            { href: "/docs/data-sources/labels", label: "Labels and status" },
             { href: "/docs/data-sources/google-health", label: "Google Health" },
             { href: "/docs/data-sources/oura", label: "Oura" },
         ],
@@ -151,7 +159,10 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
     {
         id: "configuration",
         title: "Configuration",
-        items: [{ href: "/docs/configuration", label: "Configuration guide" }],
+        items: [
+            { href: "/docs/configuration", label: "Configuration guide" },
+            { href: "/docs/page-counts", label: "Page counts" },
+        ],
     },
     {
         id: "observability",

@@ -35,17 +35,35 @@ public interface IAlertTrackerRepository
         CancellationToken ct = default);
 
     /// <param name="alertRuleId">The unique identifier of the <see cref="AlertRule"/>.</param>
-    /// <returns>The <see cref="AlertRule"/>, or <c>null</c> if not found.</returns>
+    /// <returns>
+    /// The <see cref="AlertRule"/>, or <c>null</c> if not found or its condition type, severity or
+    /// scope class names no member, which is not evaluated.
+    /// </returns>
     Task<AlertRule?> GetRuleAsync(
         Guid alertRuleId,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Opens an excursion, recording on it that the host owes the work its opening calls for until
+    /// <see cref="Nocturne.Core.Contracts.Alerts.IAlertRepository.SettleTransitionAsync"/> clears it
+    /// (docs/alerts/engine-semantics.md §7).
+    /// </summary>
     /// <param name="alertRuleId">The <see cref="AlertRule"/> that triggered the excursion.</param>
     /// <param name="startedAt">UTC time when the excursion began.</param>
+    /// <param name="silencedAt">
+    /// When the excursion opened silent (docs/alerts/engine-semantics.md §6.5.6), so its opening sends
+    /// nothing; null for an opening that is not.
+    /// </param>
+    /// <param name="renotifyFrom">
+    /// The repeat clock the engine started at the opening, as it returned it; null for a rule
+    /// without repeats or a silent opening.
+    /// </param>
     /// <returns>The newly created <see cref="AlertExcursion"/>.</returns>
     Task<AlertExcursion> CreateExcursionAsync(
         Guid alertRuleId,
         DateTime startedAt,
+        DateTime? silencedAt,
+        DateTime? renotifyFrom,
         CancellationToken ct = default);
 
     /// <summary>The excursion with <paramref name="excursionId"/>, or <c>null</c> if there is none.</summary>
@@ -55,7 +73,8 @@ public interface IAlertTrackerRepository
         CancellationToken ct = default);
 
     /// <summary>
-    /// Close an excursion by setting its <c>EndedAt</c> timestamp.
+    /// Close an excursion by setting its <c>EndedAt</c> timestamp, recording that the host owes the
+    /// work its close calls for, as <see cref="CreateExcursionAsync"/> does for its opening.
     /// </summary>
     /// <param name="excursionId">The unique identifier of the <see cref="AlertExcursion"/> to close.</param>
     /// <param name="endedAt">UTC time when the excursion ended.</param>
@@ -75,11 +94,14 @@ public interface IAlertTrackerRepository
         CancellationToken ct = default);
 
     /// <summary>
-    /// Clear the hysteresis timestamp on an excursion (when resuming from hysteresis).
+    /// Clears the hysteresis timestamp on an excursion that resumed from hysteresis, and stores the
+    /// repeat clock the engine returned for the resume (docs/alerts/engine-semantics.md §6.5.7).
     /// </summary>
     /// <param name="excursionId">The unique identifier of the <see cref="AlertExcursion"/>.</param>
+    /// <param name="renotifyFrom">The engine's repeat clock after the resume; null without one.</param>
     Task ClearHysteresisAsync(
         Guid excursionId,
+        DateTime? renotifyFrom,
         CancellationToken ct = default);
 
     /// <summary>

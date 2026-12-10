@@ -54,6 +54,17 @@ internal sealed class UploaderSnapshotEntityConfiguration : IEntityTypeConfigura
 {
     public void Configure(EntityTypeBuilder<UploaderSnapshotEntity> entity)
     {
+        // The newest snapshot of one uploader type is read on every alert pass of a tenant with
+        // a transmitter rule; see UploaderSnapshotRepository.GetLatestOfTypeAsync. Without type
+        // in an index, a tenant with no such snapshot has every one it holds read to find none.
+        entity
+            .HasIndex(e => new { e.TenantId, e.Type, e.Timestamp })
+            .HasDatabaseName("ix_uploader_snapshots_tenant_type_timestamp")
+            .IsDescending(false, false, true)
+            .HasFilter("deleted_at IS NULL");
+
+        entity.Property(e => e.HasUploaderBlock).HasDefaultValue(true);
+
         entity
             .HasOne<DeviceEntity>()
             .WithMany()
@@ -62,16 +73,16 @@ internal sealed class UploaderSnapshotEntityConfiguration : IEntityTypeConfigura
     }
 }
 
-internal sealed class DeviceStatusExtrasEntityConfiguration : IEntityTypeConfiguration<DeviceStatusExtrasEntity>
+internal sealed class SensorStateReportEntityConfiguration : IEntityTypeConfiguration<SensorStateReportEntity>
 {
-    public void Configure(EntityTypeBuilder<DeviceStatusExtrasEntity> entity)
+    public void Configure(EntityTypeBuilder<SensorStateReportEntity> entity)
     {
-        // The device status list walks extras newest-first beside the snapshots; see
-        // DeviceStatusGroupRepository.GetAsync.
+        // An alert pass that reads the sensor's state reads the newest recent report of the newest
+        // reading's device and source; see SensorStateReportRepository.GetNewestAsync.
         entity
-            .HasIndex(e => new { e.TenantId, e.Timestamp })
-            .HasDatabaseName("ix_device_status_extras_tenant_timestamp")
-            .IsDescending(false, true)
+            .HasIndex(e => new { e.TenantId, e.DataSource, e.Device, e.Timestamp })
+            .HasDatabaseName("ix_sensor_state_reports_tenant_source_device_timestamp")
+            .IsDescending(false, false, false, true)
             .HasFilter("deleted_at IS NULL");
     }
 }

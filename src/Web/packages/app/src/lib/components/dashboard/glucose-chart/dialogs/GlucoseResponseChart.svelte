@@ -12,12 +12,14 @@
   import { curveMonotoneX } from "d3";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
   import { bg, time } from "#lib/utils/formatting.js";
+  import { isDrawn, withRunBreaks } from "@nocturne/charts/core";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 
   interface GlucoseDataPoint {
     time: Date;
     sgv: number;
     color: string;
+    startsRun?: boolean;
   }
 
   interface Props {
@@ -140,8 +142,9 @@
         <ChartClipPath>
           <!-- Glucose line -->
           <Spline
-            data={glucoseData}
+            data={withRunBreaks(glucoseData)}
             x={(d: GlucoseDataPoint) => d.time}
+            defined={isDrawn}
             y="sgv"
             class="stroke-glucose-in-range stroke-2 fill-none"
             curve={curveMonotoneX}

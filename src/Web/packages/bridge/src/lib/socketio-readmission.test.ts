@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createServer } from 'http';
 import type { AddressInfo } from 'node:net';
-import { io as connectClient, type Socket as ClientSocket } from 'socket.io-client';
+import type { Socket as ClientSocket } from 'socket.io-client';
 import SocketIOServer, {
   ADMISSION_RECHECK_INTERVAL_MS,
   UNANSWERED_COLLECTION_RETRY_MS,
 } from './socketio-server.js';
 import { signHandshakeTicket, type RealtimeGrant } from './handshake-ticket.js';
+import { connectClient, socketDisconnected, socketEvent } from '../test-stubs/socket-events.js';
 
 const SECRET = 'test-instance-key-0123456789';
 const TENANT_ID = '0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b';
@@ -40,6 +41,7 @@ function admittedSocket() {
     id: 'sock1',
     connected: true,
     data: { pendingTenantSlug: 'rhys' } as Record<string, unknown>,
+    emit: vi.fn(),
     join: vi.fn(),
     leave: vi.fn(),
     disconnect: vi.fn(),
@@ -63,8 +65,9 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     fetchMock.mockResolvedValue(refused);
     await vi.advanceTimersByTimeAsync(ADMISSION_RECHECK_INTERVAL_MS);
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1][1].headers['api-secret']).toBe('sha1hash');
+    const probes = fetchMock.mock.calls.filter(([url]) => String(url).includes('/realtime-admission'));
+    expect(probes).toHaveLength(2);
+    expect(probes[1][1].headers['api-secret']).toBe('sha1hash');
     expect(socket.disconnect).toHaveBeenCalledWith(true);
   });
 
@@ -88,6 +91,21 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
       'tenant:rhys:legacy:treatments',
     ]);
     expect(socket.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('acks a later authorize with the permissions of the latest re-check', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(admission({ tenantRelay: true, read: true, write: true, writeTreatment: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeServer();
+    const socket = admittedSocket();
+    await server.handleAuthorize(socket as never, { secret: 'sha1hash' });
+
+    fetchMock.mockResolvedValue(admission({ tenantRelay: true, read: true }));
+    await server.readmit(socket as never);
+    const callback = vi.fn();
+    await server.handleAuthorize(socket as never, { secret: 'sha1hash' }, callback);
+
+    expect(callback).toHaveBeenCalledWith({ read: true, write: false, write_treatment: false });
   });
 
   it('narrows a restricted socket to the category rooms a fresh admission still grants', async () => {
@@ -297,7 +315,10 @@ describe('SocketIOServer re-admission of a socket admitted on its own credential
     await server.readmit(socket as never);
     server.handleAlarmAck(socket as never, 2, 'revoked', 60000);
 
-    expect(onAlarmAck).toHaveBeenCalledExactlyOnceWith('rhys', 2, 'granted', 60000);
+    expect(onAlarmAck).toHaveBeenCalledExactlyOnceWith('rhys', 2, 'granted', 60000, {
+      subjectId: undefined,
+      grantId: undefined,
+    });
   });
 });
 
@@ -328,7 +349,7 @@ describe('SocketIOServer re-admission of a browser socket admitted on a ticket',
     });
     clients.push(client);
     client.on('realtime_ticket', (ack: (reply: TicketReply) => void) => ack(answer()));
-    await new Promise<void>((resolve) => client.once('connect_ack', () => resolve()));
+    await socketEvent(client, 'connect_ack');
     return client;
   }
 
@@ -396,7 +417,7 @@ describe('SocketIOServer re-admission of a browser socket admitted on a ticket',
     const { server, port } = await listening();
     const client = await browser(port, grant({ categories: ['entries'] }), answer);
     const socket = serverSocket(server, client);
-    const disconnected = new Promise<string>((resolve) => client.once('disconnect', resolve));
+    const disconnected = socketDisconnected(client);
 
     await server.readmit(socket);
 
@@ -412,7 +433,7 @@ describe('SocketIOServer re-admission of a browser socket admitted on a ticket',
       denied: false,
     }));
     const socket = serverSocket(server, client);
-    const disconnected = new Promise<string>((resolve) => client.once('disconnect', resolve));
+    const disconnected = socketDisconnected(client);
     let current = TENANT_ID;
     server.holdsTenantNow = (_slug, id) => id === current;
     server.isCurrentTenant = async (_slug, id) => {
@@ -439,7 +460,7 @@ describe('SocketIOServer re-admission of a browser socket admitted on a ticket',
     expect(socket.connected).toBe(true);
     expect([...socket.rooms].sort()).toEqual(rooms);
 
-    const disconnected = new Promise<string>((resolve) => client.once('disconnect', resolve));
+    const disconnected = socketDisconnected(client);
     socket.data.ticketGraceUntil = Date.now() - 1;
     await server.readmit(socket);
 

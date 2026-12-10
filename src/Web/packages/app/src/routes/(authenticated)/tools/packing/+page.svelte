@@ -17,6 +17,7 @@
   import { categories } from "#lib/components/tools/packing/packing-config.js";
   import { getPackingHints } from "./packing.remote";
   import { encodeBase64Utf8 } from "#lib/utils/index.js";
+  import { plural } from "#lib/utils/plural.js";
 
   const hintsQuery = getPackingHints();
   const hints = $derived(hintsQuery.current);
@@ -119,7 +120,10 @@
     <CardContent class="pt-6 flex flex-col items-center gap-3 text-center">
       <p class="text-sm text-muted-foreground">
         {#if totalItems > 0}
-          {totalItems} items across your selected supplies
+          {plural(totalItems, [
+            "# item across your selected supplies",
+            "# items across your selected supplies",
+          ])}
         {:else}
           Enable some supplies above to generate your list
         {/if}

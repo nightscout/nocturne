@@ -76,11 +76,12 @@ public class ConnectorCursorResetServiceTests
             .Callback<string, SyncRequest, CancellationToken>((id, r, _) => captured.Add((id, r)))
             .ReturnsAsync(new SyncResult { Success = true });
 
-        var tenantAccessor = ScopeOn(_targetTenantId);
+        var pinned = new List<TenantContext>();
+        var tenantAccessor = ScopeOn(_targetTenantId, pinned.Add);
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 10, 29, 12, 0, 0, TimeSpan.Zero));
 
         var service = new ConnectorCursorResetService(
-            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, tenantAccessor.Object,
+            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, tenantAccessor,
             time,
             Mock.Of<ILogger<ConnectorCursorResetService>>());
 
@@ -98,9 +99,10 @@ public class ConnectorCursorResetServiceTests
         captured.Should().OnlyContain(c => c.Request.To == time.GetUtcNow().UtcDateTime);
         captured.Should().OnlyContain(c => c.Request.From == from);
         captured.Should().OnlyContain(c => c.Request.DataTypes.Contains(SyncDataType.Boluses));
+        captured.Should().OnlyContain(c => c.Request.IsReset, "each sync clears the connector's state before it reads");
 
         // The scope was opened on the target tenant by the caller; the engine leaves it there.
-        tenantAccessor.Verify(a => a.SetTenant(It.IsAny<TenantContext>()), Times.Never);
+        pinned.Should().BeEmpty();
     }
 
     [Fact]
@@ -109,7 +111,7 @@ public class ConnectorCursorResetServiceTests
         var db = CreateDb();
         var syncService = new Mock<IConnectorSyncService>();
         var service = new ConnectorCursorResetService(
-            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, ScopeOn(Guid.CreateVersion7()).Object,
+            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, ScopeOn(Guid.CreateVersion7()),
             TimeProvider.System,
             Mock.Of<ILogger<ConnectorCursorResetService>>());
 
@@ -122,14 +124,8 @@ public class ConnectorCursorResetServiceTests
             Times.Never);
     }
 
-    private static Mock<ITenantAccessor> ScopeOn(Guid tenantId)
-    {
-        var accessor = new Mock<ITenantAccessor>();
-        accessor.SetupGet(a => a.Context).Returns(new TenantContext(tenantId, "erik", "Erik", true, false));
-        accessor.SetupGet(a => a.TenantId).Returns(tenantId);
-        accessor.SetupGet(a => a.IsResolved).Returns(true);
-        return accessor;
-    }
+    private static SettableTenantAccessor ScopeOn(Guid tenantId, Action<TenantContext>? onSet = null) =>
+        new(new TenantContext(tenantId, "erik", "Erik", true, false), onSet);
 
     [Fact]
     public async Task ResetTenantCursors_UnknownTenant_ReturnsNull_AndDoesNotSync()
@@ -137,7 +133,7 @@ public class ConnectorCursorResetServiceTests
         var db = CreateDb();
         var syncService = new Mock<IConnectorSyncService>();
         var service = new ConnectorCursorResetService(
-            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, Mock.Of<ITenantAccessor>(),
+            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, new SettableTenantAccessor(),
             TimeProvider.System,
             Mock.Of<ILogger<ConnectorCursorResetService>>());
 
@@ -149,6 +145,74 @@ public class ConnectorCursorResetServiceTests
             s => s.TriggerSyncAsync(It.IsAny<string>(), It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
+
+    [Fact]
+    public async Task ResetTenantCursors_AConnectorThatThrows_IsRecordedWithFixedTextAndTheRestStillRun()
+    {
+        var db = CreateDb();
+        var syncService = new Mock<IConnectorSyncService>();
+        syncService
+            .Setup(s => s.TriggerSyncAsync("nightscout", It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NullReferenceException("secret-token-123"));
+        syncService
+            .Setup(s => s.TriggerSyncAsync("dexcom", It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SyncResult { Success = true });
+
+        var result = await NewService(db, syncService.Object).ResetTenantCursorsAsync(
+            _targetTenantId, from: null, dataTypes: null, progress: null, CancellationToken.None);
+
+        var failed = result!.Connectors.Single(c => c.ConnectorName == "nightscout").Result;
+        failed.Success.Should().BeFalse();
+        failed.Message.Should().BeEmpty().And.NotContain("secret-token-123");
+        result.Connectors.Single(c => c.ConnectorName == "dexcom").Result.Success.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ResetTenantCursors_ACallerCancellation_StopsTheFanOutInsteadOfBeingRecorded()
+    {
+        var db = CreateDb();
+        using var cts = new CancellationTokenSource();
+        var syncService = new Mock<IConnectorSyncService>();
+        syncService
+            .Setup(s => s.TriggerSyncAsync(It.IsAny<string>(), It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()))
+            .Returns<string, SyncRequest, CancellationToken>((_, _, ct) =>
+            {
+                cts.Cancel();
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(new SyncResult());
+            });
+
+        var act = () => NewService(db, syncService.Object).ResetTenantCursorsAsync(
+            _targetTenantId, from: null, dataTypes: null, progress: null, cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        syncService.Verify(
+            s => s.TriggerSyncAsync(It.IsAny<string>(), It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ResetTenantCursors_ATimeoutOfOneConnector_IsRecordedAsItsFailure()
+    {
+        var db = CreateDb();
+        var syncService = new Mock<IConnectorSyncService>();
+        syncService
+            .Setup(s => s.TriggerSyncAsync(It.IsAny<string>(), It.IsAny<SyncRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException("timed out"));
+
+        var result = await NewService(db, syncService.Object).ResetTenantCursorsAsync(
+            _targetTenantId, from: null, dataTypes: null, progress: null, CancellationToken.None);
+
+        result!.Connectors.Should().HaveCount(2).And.OnlyContain(c => !c.Result.Success);
+    }
+
+    private ConnectorCursorResetService NewService(NocturneDbContext db, IConnectorSyncService syncService) => new(
+        new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)),
+        new TenantRepository(new TestNocturneDbContextFactory(db)),
+        syncService,
+        ScopeOn(_targetTenantId),
+        TimeProvider.System,
+        Mock.Of<ILogger<ConnectorCursorResetService>>());
 
     [Fact]
     public async Task ResetTenantCursors_ReportsStartedAndCompletedForEachConnector()
@@ -163,7 +227,7 @@ public class ConnectorCursorResetServiceTests
             .ThrowsAsync(new InvalidOperationException("nope"));
 
         var service = new ConnectorCursorResetService(
-            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, ScopeOn(_targetTenantId).Object,
+            new ConnectorConfigurationRepository(new TestNocturneDbContextFactory(db)), new TenantRepository(new TestNocturneDbContextFactory(db)), syncService.Object, ScopeOn(_targetTenantId),
             TimeProvider.System,
             Mock.Of<ILogger<ConnectorCursorResetService>>());
 

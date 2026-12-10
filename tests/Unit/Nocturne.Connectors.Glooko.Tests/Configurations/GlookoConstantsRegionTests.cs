@@ -21,6 +21,38 @@ public class GlookoConstantsRegionTests
         GlookoConstants.ResolveWebOrigin(region).Should().Be(webOrigin);
     }
 
+    [Theory]
+    [InlineData("https://ca.patient-api.glooko.com", "CA")]
+    [InlineData("https://de-fr.patient-api.glooko.com", "DE-FR")]
+    [InlineData("https://eu.patient-api.glooko.com", "EU")]
+    [InlineData("https://us.patient-api.glooko.com", "US")]
+    [InlineData("https://EU.Patient-Api.Glooko.com/", "EU")]
+    [InlineData("https://eu.api.glooko.com", "EU")]
+    [InlineData("https://api.glooko.com", "US")]
+    [InlineData("https://patient-api.glooko.com", "US")]
+    [InlineData("https://eu.patient-api.glooko.com.", "EU")]
+    [InlineData("http://eu.patient-api.glooko.com", null)]
+    [InlineData("https://jp.patient-api.glooko.com", null)]
+    [InlineData("https://eu.my.glooko.com", null)]
+    [InlineData("https://eu.patient-api.glooko.com.evil.example", null)]
+    [InlineData("eu.patient-api.glooko.com", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Lookup_api_base_maps_to_its_region(string? apiBase, string? region)
+    {
+        GlookoConstants.RegionForApiBase(apiBase).Should().Be(region);
+    }
+
+    [Theory]
+    [InlineData("Auto", true)]
+    [InlineData(" auto ", true)]
+    [InlineData("US", false)]
+    [InlineData(null, false)]
+    public void Auto_is_recognised_whatever_its_case(string? server, bool isAuto)
+    {
+        GlookoConstants.IsAutoRegion(server).Should().Be(isAuto);
+    }
+
     [Fact]
     public void Every_allowed_region_has_both_mappings()
     {

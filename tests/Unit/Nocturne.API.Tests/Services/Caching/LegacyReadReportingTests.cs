@@ -48,24 +48,24 @@ public class LegacyReadReportingTests : IDisposable
     }
 
     private TempBasalRepository TempBasals() =>
-        new(_factory, _dedup, _audit, NullLogger<TempBasalRepository>.Instance, legacyReads: _written);
+        new(_factory, _dedup, _audit, NullLogger<TempBasalRepository>.Instance, changes: _written.AsRecordChanges());
 
     private BolusRepository Boluses() =>
-        new(_factory, _dedup, _audit, NullLogger<BolusRepository>.Instance, legacyReads: _written);
+        new(_factory, _dedup, _audit, NullLogger<BolusRepository>.Instance, changes: _written.AsRecordChanges());
 
     private BolusCalculationRepository Calculations() =>
-        new(_factory, _dedup, _audit, NullLogger<BolusCalculationRepository>.Instance, legacyReads: _written);
+        new(_factory, _dedup, _audit, NullLogger<BolusCalculationRepository>.Instance, changes: _written.AsRecordChanges());
 
     private MeterGlucoseRepository MeterGlucose() =>
-        new(_factory, _audit, NullLogger<MeterGlucoseRepository>.Instance, legacyReads: _written);
+        new(_factory, _audit, NullLogger<MeterGlucoseRepository>.Instance, changes: _written.AsRecordChanges());
 
     private StateSpanRepository StateSpans() =>
-        new(_factory, _dedup, _audit, NullLogger<StateSpanRepository>.Instance, _written);
+        new(_factory, _dedup, _audit, NullLogger<StateSpanRepository>.Instance, _written.AsRecordChanges());
 
     private ProfileActivationRepository ProfileActivations() =>
-        new(_factory, _audit, NullLogger<ProfileActivationRepository>.Instance, legacyReads: _written);
+        new(_factory, _audit, NullLogger<ProfileActivationRepository>.Instance, changes: _written.AsRecordChanges());
 
-    private TreatmentFoodRepository TreatmentFoods() => new(_factory, _written);
+    private TreatmentFoodRepository TreatmentFoods() => new(_factory, _written.AsRecordChanges());
 
     private static Bolus Bolus(string? legacyId = null, double insulin = 1) =>
         new() { Timestamp = At, Insulin = insulin, LegacyId = legacyId };

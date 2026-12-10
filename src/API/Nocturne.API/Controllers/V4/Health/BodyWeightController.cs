@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.Core.Contracts.V4;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
@@ -10,7 +11,9 @@ using Nocturne.Core.Models.Authorization;
 namespace Nocturne.API.Controllers.V4.Health;
 
 /// <summary>
-/// Controller for body weight tracking data.
+/// Body weight readings, as a time series, from connected health apps or entered by hand. Callers
+/// can list, read, add singly or in batches, update and delete readings. Reads need
+/// <c>therapy.read</c> and writes need <c>therapy.readwrite</c>.
 /// </summary>
 /// <remarks>
 /// Provides time-series weight readings sourced from connected health apps.
@@ -43,7 +46,7 @@ public class BodyWeightController(IBodyWeightService bodyWeightService)
         bodyWeightService.GetBodyWeightByIdAsync(id, ct);
 
     protected override Task<IEnumerable<BodyWeight>> WriteManyAsync(IReadOnlyList<BodyWeight> models, CancellationToken ct) =>
-        bodyWeightService.CreateBodyWeightsAsync(models, ct);
+        bodyWeightService.CreateBodyWeightsAsync(models, WriteOrigin.Live, ct);
 
     protected override Task<BodyWeight?> WriteAsync(string id, BodyWeight model, CancellationToken ct) =>
         bodyWeightService.UpdateBodyWeightAsync(id, model, ct);
@@ -103,7 +106,7 @@ public class BodyWeightController(IBodyWeightService bodyWeightService)
     )
     {
         if (bodyWeight == null)
-            return Problem(detail: "Body weight data is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Body weight data is required");
 
         var result = await WriteManyAsync([bodyWeight], cancellationToken);
         return StatusCode(StatusCodes.Status201Created, result.First());

@@ -1,4 +1,4 @@
-using System.Globalization;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Queries;
 
 namespace Nocturne.API.Helpers;
@@ -50,8 +50,7 @@ public static class LegacyFindDateWindow
             || parsed.HasTopLevelCondition("dateString"))
             return find;
 
-        var minDate = (now - DefaultWindow).UtcDateTime
-            .ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        var minDate = IsoTimestamp.Format((now - DefaultWindow).UtcDateTime);
 
         // A find that parses empty may still hold unreadable keys or operands, which match nothing;
         // it takes the window appended, so those survive.

@@ -19,7 +19,7 @@ publishing.publications.configureEach {
 
         licenses {
             license {
-                name = 'AGPL-3.0-only'
+                name = 'GNU Affero General Public License v3.0 or later'
                 url = 'https://www.gnu.org/licenses/agpl-3.0.html'
             }
         }
@@ -38,6 +38,20 @@ publishing.publications.configureEach {
             developerConnection = 'scm:git:ssh://github.com/nightscout/nocturne.git'
             url = 'https://github.com/nightscout/nocturne'
         }
+    }
+}
+
+// sdk/LICENSE, in the classes, sources and javadoc jars alike.
+tasks.withType(Jar).configureEach {
+    from(rootProject.file('../../LICENSE')) {
+        into 'META-INF'
+    }
+}
+
+// R8 and ProGuard read consumer rules from META-INF/proguard/ in a jar dependency.
+tasks.named('jar') {
+    from(rootProject.file('../nocturne-java.pro')) {
+        into 'META-INF/proguard'
     }
 }
 

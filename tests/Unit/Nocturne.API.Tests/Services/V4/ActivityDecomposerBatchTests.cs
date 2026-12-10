@@ -1,4 +1,6 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
@@ -9,6 +11,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Infrastructure.Data.Repositories;
 
@@ -16,6 +19,8 @@ namespace Nocturne.API.Tests.Services.V4;
 
 public class ActivityDecomposerBatchTests : IDisposable
 {
+    private static readonly DateTimeOffset ReceivedAt = new(2026, 10, 29, 3, 4, 5, 678, TimeSpan.Zero);
+
     private readonly NocturneDbContext _context;
     private readonly Mock<IStateSpanRepository> _stateSpanRepoMock;
     private readonly Mock<ISleepService> _sleepServiceMock;
@@ -44,7 +49,7 @@ public class ActivityDecomposerBatchTests : IDisposable
         _decomposer = new ActivityDecomposer(
             new ActivityRecordRepository(_context.AsFactory(), TimeProvider.System),
             _stateSpanRepoMock.Object,
-            _sleepServiceMock.Object, NullLogger<ActivityDecomposer>.Instance);
+            _sleepServiceMock.Object, new FakeTimeProvider(ReceivedAt), NullLogger<ActivityDecomposer>.Instance);
     }
 
     public void Dispose()
@@ -75,6 +80,50 @@ public class ActivityDecomposerBatchTests : IDisposable
             x => x.CreateActivitiesAsStateSpansAsync(
                 It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_HealthRowsCarryTheConnectorsFingerprintUntilAWriteRestatesThem()
+    {
+        const string connector = "nightscout-connector";
+        const string heartId = "65f1a2b3c4d5e6f7a8b9c0e1";
+        const string stepsId = "65f1a2b3c4d5e6f7a8b9c0e2";
+        Activity Heart() => WithSource(CreateHeartRateActivity(heartId, 72), connector);
+        Activity Steps() => WithSource(CreateStepCountActivity(stepsId, 1500), connector);
+
+        var first = new Dictionary<(string? Source, string LegacyId), string?>
+        {
+            [(connector, heartId)] = "fp-1",
+            [(connector, stepsId)] = "fp-1",
+        };
+        using (UpstreamFingerprintScope.Open(first))
+            await _decomposer.DecomposeBatchAsync([Heart(), Steps()], WriteOrigin.Live);
+
+        (await Fingerprints()).Should().Equal("fp-1", "fp-1");
+
+        var second = new Dictionary<(string? Source, string LegacyId), string?> { [(connector, heartId)] = "fp-2" };
+        using (UpstreamFingerprintScope.Open(second))
+            await _decomposer.DecomposeBatchAsync([Heart()], WriteOrigin.Live);
+
+        (await Fingerprints()).Should().Equal(["fp-2", "fp-1"], "a write that changes only the fingerprint is still saved");
+
+        await _decomposer.DecomposeBatchAsync([Heart(), Steps()], WriteOrigin.Live);
+
+        (await Fingerprints()).Should().Equal([null, null], "a write with no connector publish under way restates the rows");
+        _context.HeartRates.Should().ContainSingle();
+        _context.StepCounts.Should().ContainSingle();
+    }
+
+    private async Task<List<string?>> Fingerprints() =>
+    [
+        .. await _context.HeartRates.AsNoTracking().Select(h => h.UpstreamFingerprint).ToListAsync(),
+        .. await _context.StepCounts.AsNoTracking().Select(s => s.UpstreamFingerprint).ToListAsync(),
+    ];
+
+    private static Activity WithSource(Activity activity, string source)
+    {
+        activity.DataSource = source;
+        return activity;
     }
 
     [Fact]
@@ -237,7 +286,7 @@ public class ActivityDecomposerBatchTests : IDisposable
         _sleepServiceMock.Verify(
             x => x.UpsertSessionAsync(
                 It.Is<SleepSession>(s => s.OriginalId == "sl1" && s.Type == expected
-                    && s.Source == ActivityStateSpanMapper.SleepSessionSource),
+                    && s.Source == ActivityRouting.SleepSessionSource),
                 It.IsAny<CancellationToken>()),
             Times.Once);
         _stateSpanRepoMock.Verify(
@@ -306,17 +355,40 @@ public class ActivityDecomposerBatchTests : IDisposable
     [InlineData(
         """{"timestamp":-1,"timeStamp":"soon","created_at":"2026-05-28T20:26:44Z"}""",
         1_780_000_004_000, null)]
-    [InlineData(
-        """{"timeStamp":null,"created_at":null}""",
-        0, null)]
     public void NormalizeMills_TakesTheFirstUsableRung(string json, long expectedMills, int? expectedUtcOffset)
     {
         var activity = System.Text.Json.JsonSerializer.Deserialize<Activity>(json)!;
 
-        ActivityDecomposer.NormalizeMills(activity);
+        ActivityDecomposer.NormalizeMills(activity, ReceivedAt);
 
         activity.Mills.Should().Be(expectedMills);
         activity.UtcOffset.Should().Be(expectedUtcOffset);
+    }
+
+    [Theory]
+    [InlineData("""{}""")]
+    [InlineData("""{"timeStamp":null,"created_at":null}""")]
+    [InlineData("""{"created_at":"soon"}""")]
+    public void NormalizeMills_NoUsableTime_DatesTheActivityByReceipt(string json)
+    {
+        var activity = System.Text.Json.JsonSerializer.Deserialize<Activity>(json)!;
+
+        ActivityDecomposer.NormalizeMills(activity, ReceivedAt);
+
+        activity.Mills.Should().Be(ReceivedAt.ToUnixTimeMilliseconds());
+        activity.UtcOffset.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DecomposeBatchAsync_HeartRateWithoutAnyTime_IsStoredAtReceipt()
+    {
+        var activity = System.Text.Json.JsonSerializer.Deserialize<Activity>(
+            """{"_id":"hr-no-time","type":"hr-bpm","bpm":64}""")!;
+
+        await _decomposer.DecomposeBatchAsync([activity], WriteOrigin.Backfill);
+
+        _context.HeartRates.Should().ContainSingle().Which.Timestamp
+            .Should().Be(ReceivedAt.UtcDateTime);
     }
 
     #endregion
@@ -469,7 +541,7 @@ public class ActivityDecomposerBatchTests : IDisposable
     public void MapToHeartRate_XDripHeartRateWithoutId_KeysItByTimeAndKeepsItsType()
     {
         var activity = CreateXDripHeartRateUpload(1_780_000_000_123, 72);
-        ActivityDecomposer.NormalizeMills(activity);
+        ActivityDecomposer.NormalizeMills(activity, ReceivedAt);
 
         var heartRate = ActivityDecomposer.MapToHeartRate(activity);
 
@@ -498,7 +570,7 @@ public class ActivityDecomposerBatchTests : IDisposable
     {
         var activity = CreateXDripHeartRateUpload(1_780_000_000_123, 72);
         activity.DataSource = "nightscout-connector";
-        ActivityDecomposer.NormalizeMills(activity);
+        ActivityDecomposer.NormalizeMills(activity, ReceivedAt);
 
         var heartRate = ActivityDecomposer.MapToHeartRate(activity);
 

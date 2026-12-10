@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Caching.Memory;
 using Nocturne.API.Services.ClientDevices;
+using Nocturne.API.Services.Wrapped;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -16,25 +19,46 @@ namespace Nocturne.API.Services.Auth;
 /// a token cannot outlive its grant or die before it, and whatever else the owner staged lands
 /// with them. The guest session cache is evicted by the owner after the commit, through
 /// <see cref="EvictSessions"/>, so a session is never dropped for a revoke that did not land.
+/// <para>
+/// Every path that removes a member's access hands it to <see cref="Identity.MadeByStop"/> and evicts
+/// through it after the commit, so the public year-in-review routes that stop revokes with the member's
+/// links are evicted the same way: staged with <see cref="StageRouteEviction"/>, dropped by
+/// <see cref="EvictSessions"/>. A staged route whose revoke did not land is dropped by the next eviction
+/// of the scope, which costs the public read one lookup and serves nothing it would not.
+/// </para>
 /// </remarks>
 public sealed class GrantRevocationService
 {
     private readonly GuestSessionCacheService _guestSessionCache;
+    private readonly IMemoryCache _cache;
+    private readonly ConcurrentQueue<string> _revokedRoutes = new();
 
-    public GrantRevocationService(GuestSessionCacheService guestSessionCache)
+    public GrantRevocationService(GuestSessionCacheService guestSessionCache, IMemoryCache cache)
     {
         _guestSessionCache = guestSessionCache;
+        _cache = cache;
+    }
+
+    /// <summary>
+    /// Holds the hashes of public year-in-review routes a staged revoke removed, for <see cref="EvictSessions"/>
+    /// to evict once the owner commits.
+    /// </summary>
+    public void StageRouteEviction(IEnumerable<string> tokenHashes)
+    {
+        foreach (var hash in tokenHashes)
+            _revokedRoutes.Enqueue(hash);
     }
 
     /// <summary>
     /// Stages the revocation of <paramref name="grant"/> with every consequence, as
-    /// <see cref="StageAsync(DbUnitOfWork, IReadOnlyCollection{OAuthGrantRecord}, CancellationToken)"/> does.
+    /// <see cref="StageAsync(DbUnitOfWork, IReadOnlyCollection{OAuthGrantRecord}, DateTime, CancellationToken)"/> does.
     /// </summary>
     public Task<GrantRevocationOutcome> StageAsync(
         DbUnitOfWork unit,
         OAuthGrantRecord grant,
+        DateTime now,
         CancellationToken ct = default) =>
-        StageAsync(unit, [grant], ct);
+        StageAsync(unit, [grant], now, ct);
 
     /// <summary>
     /// Stages on <paramref name="unit"/> the revocation of every one of <paramref name="grants"/>
@@ -43,13 +67,14 @@ public sealed class GrantRevocationService
     /// </summary>
     /// <param name="unit">The caller's unit of work, on the grants' tenant.</param>
     /// <param name="grants">The grants to revoke.</param>
+    /// <param name="now">The moment stamped as the revocation time, from the caller's clock.</param>
     /// <param name="ct">The cancellation token.</param>
     public async Task<GrantRevocationOutcome> StageAsync(
         DbUnitOfWork unit,
         IReadOnlyCollection<OAuthGrantRecord> grants,
+        DateTime now,
         CancellationToken ct = default)
     {
-        var now = DateTime.UtcNow;
         var grantIds = grants.Select(g => g.Id).ToList();
 
         await new OAuthGrantRepository(unit).RevokeAsync(grantIds, now, ct);
@@ -72,12 +97,16 @@ public sealed class GrantRevocationService
     /// 30-second TTL, so it is evicted on every revoke path, not only the ones that enter
     /// <see cref="GuestLinkService"/>.
     /// </summary>
+    /// <remarks>Also evicts the routes staged with <see cref="StageRouteEviction"/>.</remarks>
     public void EvictSessions(IEnumerable<OAuthGrantRecord> grants)
     {
         foreach (var grant in grants)
         {
             _guestSessionCache.Evict(grant.TenantId, grant.Id);
         }
+
+        while (_revokedRoutes.TryDequeue(out var hash))
+            WrappedPublicReader.Evict(_cache, hash);
     }
 }
 

@@ -1,6 +1,9 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
+using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -12,12 +15,14 @@ namespace Nocturne.Connectors.Tandem.Mappers;
 /// <c>process_cartridge.py</c>, <c>process_cgm_start_join_stop.py</c>,
 /// <c>process_basal_suspension.py</c> and <c>process_basal_resume.py</c>.
 /// </summary>
-public sealed class TandemDeviceEventMapper(ILogger logger, TandemTimeResolver time)
+public sealed class TandemDeviceEventMapper(ILogger logger, TandemPumpClock clock, TandemPumpKey pump)
 {
-    private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-    private readonly TandemTimeResolver _time = time ?? throw new ArgumentNullException(nameof(time));
+    private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
 
-    public List<DeviceEvent> Map(IEnumerable<TandemPumpEvent> events, DateTime now)
+    private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    private readonly TandemPumpClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+
+    public List<DeviceEvent> Map(IEnumerable<TandemPumpEvent> events)
     {
         var records = new List<DeviceEvent>();
 
@@ -48,19 +53,17 @@ public sealed class TandemDeviceEventMapper(ILogger logger, TandemTimeResolver t
             if (mapped == null)
                 continue;
 
+            var (timestamp, utcOffset) = _clock.Resolve(ev);
+
             records.Add(new DeviceEvent
             {
-                Id = Guid.CreateVersion7(),
-                Timestamp = _time.ToUtc(ev.RawTimestampSeconds),
-                UtcOffset = _time.OffsetMinutes,
+                Timestamp = timestamp,
+                UtcOffset = utcOffset,
                 Device = TandemMapHelpers.Source,
-                DataSource = TandemMapHelpers.Source,
-                SyncIdentifier = $"tandem_devent_{ev.SeqNum}",
-                LegacyId = $"tandem_devent_{ev.SeqNum}",
+                SyncIdentifier = LegacyIds.Of("devent", TandemMapHelpers.EventKey(pump, ev)),
+                LegacyId = LegacyIds.Of("devent", TandemMapHelpers.EventKey(pump, ev)),
                 EventType = mapped.Value.Item1,
                 Notes = mapped.Value.Item2,
-                CreatedAt = now,
-                ModifiedAt = now,
             });
         }
 

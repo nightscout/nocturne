@@ -1,3 +1,5 @@
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
@@ -51,8 +53,49 @@ public interface ISensorGlucoseRepository
     );
 
     /// <summary>
+    /// Count the readings <see cref="GetAsync"/> pages through for the same filters.
+    /// </summary>
+    Task<int> CountAsync(
+        DateTime? from,
+        DateTime? to,
+        string? device,
+        string? source,
+        Guid? patientDeviceId,
+        GlucoseStreams streams = GlucoseStreams.All,
+        CancellationToken ct = default
+    );
+
+    /// <summary>
+    /// <see cref="GetAsync"/> over the canonical stream (by default), with the untrusted readings
+    /// (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) left out before the limit: the readings a
+    /// current value, a delta or a recent-readings list may show, as the live feed delivers them.
+    /// </summary>
+    Task<IEnumerable<SensorGlucose>> GetTrustedAsync(
+        DateTime? from, DateTime? to, int limit, int offset, bool descending, CancellationToken ct = default,
+        string? source = null, GlucoseStreams streams = GlucoseStreams.Canonical);
+
+    /// <summary>
+    /// Counts the readings <see cref="GetTrustedAsync"/> pages through with its default source and
+    /// streams: every source, the canonical stream.
+    /// </summary>
+    Task<int> CountTrustedAsync(DateTime? from, DateTime? to, CancellationToken ct = default);
+
+    Task<int> IV4Repository<SensorGlucose>.CountAsync(
+        DateTime? from, DateTime? to, string? device, string? source, CancellationToken ct)
+        => CountAsync(from, to, device, source, patientDeviceId: null, ct: ct);
+
+    /// <summary>
+    /// The readings of every stream in [<paramref name="from"/>, <paramref name="to"/>] that the
+    /// legacy entries count, which leaves out the untrusted ones as <see cref="GetForEntriesAsync"/> does.
+    /// </summary>
+    Task<int> CountForEntriesAsync(DateTime? from, DateTime? to, CancellationToken ct = default);
+
+    /// <summary>
     /// Partial readings for statistics only; these must not be returned as raw records or projected
-    /// into legacy entries. Includes the per-reading UTC offset.
+    /// into legacy entries. Includes the per-reading UTC offset. Leaves out, before the limit, the readings
+    /// statistics do not use (<see cref="SensorGlucoseQualityRules.CountsInStatistics"/>) and those under a
+    /// <see cref="StateSpanCategory.DataExclusion"/> span, for every <see cref="GlucoseStreams"/>, one
+    /// device's own series included.
     /// </summary>
     Task<IEnumerable<SensorGlucose>> GetForAnalyticsAsync(
         DateTime? from, DateTime? to, string? device, string? source,
@@ -62,8 +105,10 @@ public interface ISensorGlucoseRepository
         GlucoseStreams streams = GlucoseStreams.All);
 
     /// <summary>
-    /// Partial readings for <see cref="EntryProjection.FromSensorGlucose"/> only; omitted V4 fields
-    /// must not leak into raw record responses.
+    /// Partial readings for <see cref="EntryProjection.FromSensorGlucose"/> and the other readers that
+    /// cannot show <see cref="SensorGlucose.Quality"/>; omitted V4 fields must not leak into raw record
+    /// responses. Untrusted readings (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) are left out
+    /// before the limit.
     /// </summary>
     Task<IEnumerable<SensorGlucose>> GetForEntriesAsync(
         DateTime? from, DateTime? to, string? device, string? source,
@@ -81,15 +126,31 @@ public interface ISensorGlucoseRepository
         CancellationToken ct = default, GlucoseStreams streams = GlucoseStreams.All);
 
     /// <summary>
-    /// The visible readings in [<paramref name="from"/>, <paramref name="to"/>] of every stream, counted
-    /// per registered device, a null device counting the unattributed ones.
+    /// <see cref="GetForEntriesAsync"/>, or with <paramref name="orderByValue"/>
+    /// <see cref="GetForEntriesByValueAsync"/>, over the rows stored deleted as well as the live ones, a
+    /// deleted one flagged. A deleted reading is listed whichever stream it was, as
+    /// <see cref="GetCanonicalModifiedSinceAsync"/> lists it; a deleted copy another copy stands in for
+    /// is not. An untrusted reading is listed as deleted.
+    /// </summary>
+    Task<IReadOnlyList<HistoryRecord<SensorGlucose>>> GetForEntriesIncludingDeletedAsync(
+        DateTime? from, DateTime? to, string? source, int limit, int offset, bool descending, bool orderByValue,
+        GlucoseStreams streams, CancellationToken ct = default);
+
+    /// <summary>
+    /// The visible readings in [<paramref name="from"/>, <paramref name="to"/>] of every stream that
+    /// statistics use (<see cref="GetForAnalyticsAsync"/>), counted per registered
+    /// device, a null device counting the unattributed ones.
     /// </summary>
     Task<IReadOnlyList<(Guid? PatientDeviceId, int Count)>> CountByPatientDeviceAsync(
         DateTime from, DateTime to, Guid? patientDeviceId = null, CancellationToken ct = default);
 
     /// <summary>
     /// <see cref="ILegacyKeyedRepository{TRecord}.GetModifiedSinceAsync"/> over the canonical stream: a
-    /// live reading another stream's reading outranks in its bucket is left out, a deleted one is not.
+    /// live reading another stream's reading outranks in its bucket is left out unless it is untrusted,
+    /// and a deleted one is not.
+    /// An untrusted reading (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) is
+    /// delivered as deleted: a sync client can't see the quality field, and it may hold the reading
+    /// from before backfill marked it.
     /// </summary>
     Task<IReadOnlyList<HistoryRecord<SensorGlucose>>> GetCanonicalModifiedSinceAsync(
         long cursorMills, int limit, CancellationToken ct = default);
@@ -155,8 +216,10 @@ public interface ISensorGlucoseRepository
     /// </summary>
     /// <remarks>Used by connectors to determine the last sync time and avoid re-fetching already-stored data.</remarks>
     /// <param name="source">Optional data source filter. Pass <c>null</c> to search across all sources.</param>
-    /// <returns>The latest reading timestamp, or <c>null</c> if no records exist.</returns>
-    Task<DateTime?> GetLatestTimestampAsync(string? source = null, CancellationToken ct = default);
+    /// <returns>The latest reading timestamp, or <c>null</c> if none is at or before <paramref name="notAfter"/>.</returns>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>
     /// Retrieve the timestamp of the oldest stored <see cref="SensorGlucose"/> reading, optionally scoped to a data source.
@@ -166,11 +229,11 @@ public interface ISensorGlucoseRepository
     Task<DateTime?> GetOldestTimestampAsync(string? source = null, CancellationToken ct = default);
 
     /// <summary>
-    /// Delete all <see cref="SensorGlucose"/> records matching the given data source.
+    /// Soft-deletes every <see cref="SensorGlucose"/> record <paramref name="selector"/> names, under its
+    /// <see cref="RecordSelector.Scope"/>.
     /// </summary>
-    /// <param name="source">Data source identifier (e.g., connector name).</param>
     /// <returns>Number of records deleted.</returns>
-    Task<int> DeleteBySourceAsync(string source, WriteOrigin origin, CancellationToken ct = default);
+    Task<int> DeleteAsync(RecordSelector selector, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
     /// Lists distinct <c>(DataSource, Device)</c> combinations among unattributed readings
@@ -186,11 +249,60 @@ public interface ISensorGlucoseRepository
 
     /// <summary>
     /// Every live reading attributed to <paramref name="patientDeviceId"/> in [<paramref name="from"/>,
-    /// <paramref name="to"/>], oldest first, carrying only <see cref="V4RecordBase.Timestamp"/> and
-    /// <see cref="V4RecordBase.UtcOffset"/>. Unlike the other reads it includes the copies
+    /// <paramref name="to"/>], oldest first, carrying only <see cref="V4RecordBase.Timestamp"/>,
+    /// <see cref="V4RecordBase.UtcOffset"/> and <see cref="V4RecordBase.DataSource"/>. Unlike the other reads it includes the copies
     /// deduplication hides behind another source's primary: the attributed copy of a reading need not
     /// be the one that is shown, and the device's own series must not lose it.
     /// </summary>
     Task<IReadOnlyList<SensorGlucose>> GetAttributedReadingTimesAsync(
         Guid patientDeviceId, DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <summary>
+    /// The newest live reading of <paramref name="reading"/>'s stream
+    /// (<see cref="CanonicalGlucoseStream.StreamKey"/>) and data source (a null and an empty one
+    /// being the same) with a glucose value, timestamped in
+    /// [<paramref name="since"/>, the reading's timestamp]. Unlike the canonical reads it includes
+    /// non-primary duplicate copies and readings of a stream that lost its bucket, but never a copy
+    /// in the reading's own duplicate group, which is the same reading and not an earlier one.
+    /// </summary>
+    Task<SensorGlucose?> GetStreamPredecessorAsync(
+        SensorGlucose reading, DateTime since, CancellationToken ct = default);
+
+    /// <summary>
+    /// Every live reading of <paramref name="newest"/>'s stream and data source with a glucose value,
+    /// timestamped in [<paramref name="since"/>, the newest reading's timestamp], oldest first, chosen
+    /// as <see cref="GetStreamPredecessorAsync"/> chooses: non-primary duplicate copies and readings of
+    /// a stream that lost its bucket are in it, a copy in the newest reading's own duplicate group is
+    /// not, and the newest reading itself is. Each comes with the primary of its duplicate group when
+    /// it is a non-primary copy, so copies of one reading can be told apart from readings.
+    /// </summary>
+    Task<IReadOnlyList<(SensorGlucose Reading, Guid? DuplicateOf)>> GetStreamSeriesAsync(
+        SensorGlucose newest, DateTime since, CancellationToken ct = default);
+
+    /// <summary>
+    /// The first arrival of every stream the tenant ever stored a reading from: the earliest
+    /// <c>sys_created_at</c> per writer, data source and device, in one grouped read. It is read with
+    /// the member history clamp lifted, since it feeds only replay's internal classification of
+    /// readings as live arrivals or imported history (docs/alerts/engine-semantics.md §8) and no row
+    /// of it reaches the caller.
+    /// </summary>
+    Task<IEnumerable<GlucoseStreamArrival>> GetStreamFirstArrivalsAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// The readings dated in [<paramref name="from"/>, <paramref name="to"/>], each with the writer,
+    /// data source and device it came with.
+    /// </summary>
+    Task<IEnumerable<GlucoseStreamReading>> GetStreamReadingsAsync(
+        DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live readings in [<paramref name="from"/>, <paramref name="to"/>] a
+    /// <see cref="GlucoseStreams.Canonical"/> read leaves out (non-primary duplicate copies and
+    /// readings of a stream that lost its bucket), oldest first, keyset-paged on (timestamp, id).
+    /// <c>DuplicateOf</c> is the primary of the row's duplicate group when the row is a
+    /// non-primary copy, else null.
+    /// </summary>
+    Task<IReadOnlyList<(SensorGlucose Reading, Guid? DuplicateOf)>> GetHiddenAsync(
+        DateTime from, DateTime to, int limit, DateTime? afterTimestamp, Guid? afterId,
+        CancellationToken ct = default);
 }

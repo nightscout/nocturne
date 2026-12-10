@@ -1,23 +1,23 @@
 using Nocturne.API.Tests.Infrastructure;
 using System.Text.Json;
-using FluentAssertions;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Configuration;
-using Nocturne.API.Services.Devices;
-using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.BolusWizard;
+using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.Profiles;
+using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Legacy;
-using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
-using Xunit;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Services.Profiles;
 
@@ -32,7 +32,10 @@ public class PropertiesServiceTests
     private readonly Mock<IDeviceAgeService> _mockDeviceAgeService;
     private readonly Mock<ITherapySettingsResolver> _therapySettings = new();
     private readonly Mock<ISensitivityResolver> _sensitivity = new();
+    private readonly Mock<ICobCalculator> _cobCalculator = new();
     private readonly Mock<ITargetRangeResolver> _targetRange = new();
+    private readonly Mock<IBasalRateResolver> _basalRates = new();
+    private readonly Mock<ICarbRatioResolver> _carbRatio = new();
     private readonly PropertiesService _service;
 
     public PropertiesServiceTests()
@@ -55,6 +58,16 @@ public class PropertiesServiceTests
             .Setup(x => x.GetBatteryAgeAsync(It.IsAny<DeviceAgePreferences>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceAgeInfo());
 
+        _basalRates
+            .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1.0);
+        _carbRatio
+            .Setup(r => r.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(10.0);
+        _sensitivity
+            .Setup(r => r.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(50.0);
+
         _service = new PropertiesService(
             _mockDDataService.Object,
             _mockLogger.Object,
@@ -62,9 +75,11 @@ public class PropertiesServiceTests
             mockAr2Service.Object,
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
+            _carbRatio.Object,
             _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            _cobCalculator.Object,
+            _basalRates.Object,
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
@@ -94,7 +109,7 @@ public class PropertiesServiceTests
     }
 
     [Theory]
-    [InlineData(59, "ok")]
+    [InlineData(59, "current")]
     [InlineData(60, "warn")]
     [InlineData(74, "warn")]
     [InlineData(75, "urgent")]
@@ -112,6 +127,77 @@ public class PropertiesServiceTests
         dbsize["size"].Should().Be(percent * mib, "the size is the data and the indexes together");
         dbsize["percentage"].Should().Be(percent);
         dbsize["status"].Should().Be(status);
+    }
+
+    [Theory]
+    [InlineData(59, 0)]
+    [InlineData(60, 1)]
+    [InlineData(75, 2)]
+    public async Task DbSize_CarriesNightscoutsFieldsInMiB(int percent, int level)
+    {
+        const long mib = 1024 * 1024;
+        var service = ServiceWithBudget(maxMiB: 100);
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DData { DbStats = new DbStats { DataSize = percent * mib / 2, IndexSize = percent * mib / 2 } });
+
+        var result = await service.GetPropertiesAsync(new[] { "dbsize" }, CancellationToken.None);
+
+        var json = JsonSerializer.SerializeToElement(result["dbsize"]);
+        json.GetProperty("dataPercentage").GetInt32().Should().Be(percent);
+        json.GetProperty("totalDataSize").GetDouble().Should().Be(percent);
+        json.GetProperty("notificationLevel").GetInt32().Should().Be(level);
+        json.GetProperty("details").GetProperty("dataSize").GetDouble().Should().Be(percent);
+        json.GetProperty("details").GetProperty("maxSize").GetDouble().Should().Be(100);
+        json.GetProperty("display").GetString().Should().Be($"{percent}%");
+    }
+
+    [Theory]
+    [InlineData(2048, 1228.5, 1, "warn")]
+    [InlineData(2048, 1227.5, 0, "current")]
+    [InlineData(2047, 1534.5, 1, "warn")]
+    [InlineData(2047, 1535.0, 2, "urgent")]
+    public async Task DbSize_ComparesMiBAgainstTheFlooredThreshold(int maxMiB, double usedMiB, int level, string status)
+    {
+        var service = ServiceWithBudget(maxMiB);
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DData { DbStats = new DbStats { DataSize = (long)(usedMiB * 1024 * 1024) } });
+
+        var result = await service.GetPropertiesAsync(new[] { "dbsize" }, CancellationToken.None);
+
+        var json = JsonSerializer.SerializeToElement(result["dbsize"]);
+        json.GetProperty("notificationLevel").GetInt32().Should().Be(level);
+        json.GetProperty("status").GetString().Should().Be(status);
+    }
+
+    [Fact]
+    public async Task DbSize_RoundsDetailsDataSizeTiesUpLikeToFixed()
+    {
+        var service = ServiceWithBudget(maxMiB: 100);
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DData { DbStats = new DbStats { DataSize = 131_072 } });
+
+        var result = await service.GetPropertiesAsync(new[] { "dbsize" }, CancellationToken.None);
+
+        var json = JsonSerializer.SerializeToElement(result["dbsize"]);
+        json.GetProperty("details").GetProperty("dataSize").GetDouble().Should().Be(0.13);
+    }
+
+    [Fact]
+    public async Task DbSize_RoundsDetailsToTwoDecimalsAndLeavesTotalDataSizeExact()
+    {
+        var service = ServiceWithBudget(maxMiB: 100);
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DData { DbStats = new DbStats { DataSize = 1_000_000 } });
+
+        var result = await service.GetPropertiesAsync(new[] { "dbsize" }, CancellationToken.None);
+
+        var json = JsonSerializer.SerializeToElement(result["dbsize"]);
+        json.GetProperty("totalDataSize").GetDouble().Should().BeApproximately(1_000_000 / 1048576.0, 1e-12);
+        json.GetProperty("details").GetProperty("dataSize").GetDouble().Should().Be(0.95);
     }
 
     [Fact]
@@ -138,9 +224,11 @@ public class PropertiesServiceTests
             Mock.Of<IAr2Service>(),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
+            _carbRatio.Object,
             _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            _cobCalculator.Object,
+            _basalRates.Object,
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             TimeProvider.System,
             Options.Create(budget)
@@ -388,17 +476,18 @@ public class PropertiesServiceTests
             new() { Type = "sgv", Mills = now - 5 * 60 * 1000, Mgdl = 60 },
             new() { Type = "sgv", Mills = now - 10 * 60 * 1000, Mgdl = 80 },
         };
-        var ar2Service = new Mock<IAr2Service>();
         var service = new PropertiesService(
             _mockDDataService.Object,
             _mockLogger.Object,
             TestIobCobReader.Empty(),
-            ar2Service.Object,
+            new Ar2Service(NullLogger<Ar2Service>.Instance),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
+            _carbRatio.Object,
             _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            _cobCalculator.Object,
+            _basalRates.Object,
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
@@ -416,8 +505,9 @@ public class PropertiesServiceTests
         Assert.False(bgnow.TryGetProperty("mean", out _));
         Assert.False(bgnow.TryGetProperty("mills", out _));
         Assert.False(doc.RootElement.TryGetProperty("delta", out _));
-        Assert.False(doc.RootElement.TryGetProperty("ar2", out _));
-        ar2Service.VerifyNoOtherCalls();
+        var forecast = doc.RootElement.GetProperty("ar2").GetProperty("forecast");
+        Assert.Equal(0, forecast.GetProperty("predicted").GetArrayLength());
+        Assert.Equal(0, forecast.GetProperty("avgLoss").GetDouble());
     }
 
     [Fact]
@@ -512,15 +602,11 @@ public class PropertiesServiceTests
     }
 
     [Fact]
-    public async Task GetAllPropertiesAsync_Cob_CarriesTheDecayFieldsAndTheTreatmentCob()
+    public async Task GetAllPropertiesAsync_Cob_CarriesTheDecayFields_AndNoTreatmentCob()
     {
-        var decay = new CobResult { Cob = 12.34, DecayedBy = 0, IsDecaying = 0, CarbsHr = 20, RawCarbImpact = 0 };
-        var cobResult = new CobResult
-        {
-            Cob = 12.34, DecayedBy = 0, IsDecaying = 0, CarbsHr = 20, RawCarbImpact = 0, TreatmentCOB = decay,
-        };
+        var cobResult = new CobResult { Cob = 12.34, DecayedBy = 0, IsDecaying = 0, CarbsHr = 20, RawCarbImpact = 0 };
 
-        var cob = await PropertyReadingAsync("cob", new IobResult(), cobResult, new DData());
+        var cob = await PropertyReadingAsync("cob", new IobResult { Iob = 0 }, cobResult, WithATreatment());
 
         cob.GetProperty("display").GetDouble().Should().Be(12.3);
         cob.GetProperty("displayLine").GetString().Should().Be("COB: 12.3g");
@@ -529,8 +615,26 @@ public class PropertiesServiceTests
         cob.GetProperty("isDecaying").GetDouble().Should().Be(0);
         cob.GetProperty("rawCarbImpact").GetDouble().Should().Be(0);
         cob.GetProperty("lastCarbs").ValueKind.Should().Be(JsonValueKind.Null);
-        cob.GetProperty("treatmentCOB").GetProperty("cob").GetDouble().Should().Be(12.34);
-        cob.GetProperty("treatmentCOB").GetProperty("carbs_hr").GetDouble().Should().Be(20);
+        cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_IobActivity_IsNullWhenUnknownAndTheValueOtherwise()
+    {
+        var unknown = await PropertyReadingAsync("iob", new IobResult { Iob = 1, Activity = null }, new CobResult(), new DData());
+        var known = await PropertyReadingAsync("iob", new IobResult { Iob = 1, Activity = 0.25 }, new CobResult(), new DData());
+
+        unknown.GetProperty("activity").ValueKind.Should().Be(JsonValueKind.Null);
+        known.GetProperty("activity").GetDouble().Should().Be(0.25);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_CobActivity_IsNull()
+    {
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, DecayedBy = 0, IsDecaying = 0 }, WithATreatment());
+
+        cob.GetProperty("activity").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     [Fact]
@@ -542,28 +646,340 @@ public class PropertiesServiceTests
         var noCarbs = new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 };
 
         var cob = await PropertyReadingAsync(
-            "cob", new IobResult(), new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0, TreatmentCOB = noCarbs }, new DData());
+            "cob", new IobResult { Iob = 0 }, noCarbs, WithATreatment());
 
         cob.GetProperty("carbs_hr").GetDouble().Should().Be(25);
-        cob.GetProperty("treatmentCOB").GetProperty("carbs_hr").GetDouble().Should().Be(25);
     }
 
     [Fact]
     public async Task GetAllPropertiesAsync_DeviceCob_HasNoDecayFields()
     {
         var cob = await PropertyReadingAsync(
-            "cob", new IobResult(), new CobResult { Cob = 5, ReportedByDevice = true }, new DData());
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, new DData());
 
         cob.TryGetProperty("carbs_hr", out _).Should().BeFalse();
         cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
     }
 
-    private async Task<JsonElement> PropertyReadingAsync(string name, IobResult iob, CobResult cob, DData ddata)
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCob_SendsTheDeviceAndMillsItCameFrom()
+    {
+        var reported = new CobResult
+        {
+            Cob = 5,
+            ReportedByDevice = true,
+            Device = "loop://phone",
+            Mills = 1_700_000_000_000,
+        };
+
+        var cob = await PropertyReadingAsync("cob", new IobResult { Iob = 0 }, reported, new DData());
+
+        cob.GetProperty("device").GetString().Should().Be("loop://phone");
+        cob.GetProperty("mills").GetInt64().Should().Be(1_700_000_000_000);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_CalculatedCob_HasNoDeviceOrMills()
+    {
+        var calculated = new CobResult
+        {
+            Cob = 5,
+            DecayedBy = 0,
+            IsDecaying = 0,
+            RawCarbImpact = 0,
+            Device = "loop://phone",
+            Mills = 1_700_000_000_000,
+        };
+
+        var cob = await PropertyReadingAsync("cob", new IobResult { Iob = 0 }, calculated, WithATreatment());
+
+        cob.GetProperty("cob").GetDouble().Should().Be(5);
+        cob.TryGetProperty("device", out _).Should().BeFalse();
+        cob.TryGetProperty("mills", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCobWithNoDevice_LeavesTheDeviceKeyOut()
+    {
+        var reported = new CobResult { Cob = 5, ReportedByDevice = true, Mills = 1_700_000_000_000 };
+
+        var cob = await PropertyReadingAsync("cob", new IobResult { Iob = 0 }, reported, new DData());
+
+        cob.TryGetProperty("device", out _).Should().BeFalse();
+        cob.GetProperty("mills").GetInt64().Should().Be(1_700_000_000_000);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceIob_SendsTheDeviceAndMillsItCameFrom()
+    {
+        var reported = new IobResult
+        {
+            Iob = 1.5,
+            ReportedByDevice = true,
+            Device = "loop://phone",
+            Mills = 1_700_000_000_000,
+        };
+
+        var iob = await PropertyReadingAsync("iob", reported, new CobResult(), new DData());
+
+        iob.GetProperty("device").GetString().Should().Be("loop://phone");
+        iob.GetProperty("mills").GetInt64().Should().Be(1_700_000_000_000);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceIobWithNoDevice_LeavesTheDeviceKeyOut()
+    {
+        var reported = new IobResult { Iob = 1.5, ReportedByDevice = true, Mills = 1_700_000_000_000 };
+
+        var iob = await PropertyReadingAsync("iob", reported, new CobResult(), new DData());
+
+        iob.TryGetProperty("device", out _).Should().BeFalse();
+        iob.GetProperty("mills").GetInt64().Should().Be(1_700_000_000_000);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_OpenApsDeviceIob_SendsTheBasalIobAndActivityAsTheDeviceReportedThem()
+    {
+        var reported = new IobResult
+        {
+            Iob = 1.5,
+            BasalIob = 0.31,
+            DeviceBasaliob = 0.31,
+            DeviceActivity = 0.0123,
+            Source = "OpenAPS",
+            ReportedByDevice = true,
+            Mills = 1_700_000_000_000,
+        };
+
+        var iob = await PropertyReadingAsync("iob", reported, new CobResult(), new DData());
+
+        iob.GetProperty("basaliob").GetDouble().Should().Be(0.31);
+        iob.TryGetProperty("basalIob", out _).Should().BeFalse();
+        iob.GetProperty("activity").GetDouble().Should().Be(0.0123);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_LoopDeviceIob_HasNoBasaliob()
+    {
+        var reported = new IobResult
+        {
+            Iob = 1.5,
+            BasalIob = 0.31,
+            Source = "Loop",
+            ReportedByDevice = true,
+            Mills = 1_700_000_000_000,
+        };
+
+        var iob = await PropertyReadingAsync("iob", reported, new CobResult(), new DData());
+
+        iob.TryGetProperty("basaliob", out _).Should().BeFalse();
+        iob.TryGetProperty("basalIob", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_CalculatedIob_HasNoBasaliob()
+    {
+        var calculated = new IobResult { Iob = 1.5, BasalIob = 0.31, Source = "OpenAPS" };
+
+        var iob = await PropertyReadingAsync("iob", calculated, new CobResult(), new DData());
+
+        iob.TryGetProperty("basaliob", out _).Should().BeFalse();
+        iob.GetProperty("basalIob").GetDouble().Should().Be(0.31);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_CalculatedIob_HasNoDeviceOrMills()
+    {
+        var calculated = new IobResult
+        {
+            Iob = 1.5,
+            Device = "loop://phone",
+            Mills = 1_700_000_000_000,
+        };
+
+        var iob = await PropertyReadingAsync("iob", calculated, new CobResult(), new DData());
+
+        iob.GetProperty("iob").GetDouble().Should().Be(1.5);
+        iob.TryGetProperty("device", out _).Should().BeFalse();
+        iob.TryGetProperty("mills", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCob_SendsTheCobFromTheTreatmentsAsANumber()
+    {
+        SetTreatmentCob(12.5);
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, WithATreatment());
+
+        cob.GetProperty("cob").GetDouble().Should().Be(5);
+        cob.GetProperty("treatmentCOB").GetDouble().Should().Be(12.5);
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(double.NaN)]
+    public async Task GetAllPropertiesAsync_DeviceCob_LeavesOutATreatmentCobThatIsZeroOrUnknown(double calculated)
+    {
+        SetTreatmentCob(calculated);
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, WithATreatment());
+
+        cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCobWithNoTreatments_LeavesOutTheTreatmentCob()
+    {
+        SetTreatmentCob(12.5);
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, new DData());
+
+        cob.GetProperty("cob").GetDouble().Should().Be(5);
+        cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCobWithNoSensitivity_LeavesOutTheTreatmentCob()
+    {
+        SetTreatmentCob(12.5);
+        _sensitivity
+            .Setup(r => r.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((double?)null);
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, WithATreatment());
+
+        cob.GetProperty("cob").GetDouble().Should().Be(5);
+        cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCobWithNoCarbRatio_LeavesOutTheTreatmentCob()
+    {
+        SetTreatmentCob(12.5);
+        _carbRatio
+            .Setup(r => r.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((double?)null);
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, WithATreatment());
+
+        cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_NoTreatmentsAtAll_CobIsAnEmptyObject()
+    {
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 }, new DData());
+
+        cob.ValueKind.Should().Be(JsonValueKind.Object);
+        cob.EnumerateObject().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_NoSensitivity_CobIsAnEmptyObject()
+    {
+        _sensitivity
+            .Setup(r => r.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((double?)null);
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 }, WithATreatment());
+
+        cob.EnumerateObject().Should().BeEmpty();
+    }
+
+    private void SetTreatmentCob(double cob) =>
+        _cobCalculator
+            .Setup(c => c.CalculateFromTreatmentsAsync(
+                It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
+                It.IsAny<PumpSuspensions>(), It.IsAny<long>(),
+                It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CobResult { Cob = cob });
+
+    private static DData WithATreatment() =>
+        new() { Treatments = [new Treatment { EventType = "Carb Correction", Mills = 1_000, Carbs = 10 }] };
+
+    /// <summary>
+    /// Nightscout 15.0.9 <c>lib/plugins/cob.js</c> <c>cobTotal</c> returns <c>{}</c> when no carb ratio is
+    /// set at the time and no device COB is current, and <c>sbx.offerProperty</c> keeps that object.
+    /// </summary>
+    [Fact]
+    public async Task GetAllPropertiesAsync_NoCarbRatio_CobIsAnEmptyObject()
+    {
+        _carbRatio
+            .Setup(r => r.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((double?)null);
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 }, new DData());
+
+        cob.ValueKind.Should().Be(JsonValueKind.Object);
+        cob.EnumerateObject().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_NoCarbRatio_StillShowsADeviceCob()
+    {
+        _carbRatio
+            .Setup(r => r.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((double?)null);
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, new DData());
+
+        cob.GetProperty("cob").GetDouble().Should().Be(5);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_AnUnknownCob_IsLeftOut()
+    {
+        var properties = await PropertiesReadingAsync("cob", new IobResult { Iob = 0 }, null, WithATreatment());
+
+        properties.Should().NotContainKey("cob");
+    }
+
+    /// <summary>
+    /// Nightscout 15.0.9 <c>lib/plugins/cob.js</c> <c>fromTreatments</c> sends <c>carbs_hr</c> as the
+    /// profile's value, undefined with none set, which JSON leaves out, and its carb impact multiplies by
+    /// it, giving NaN, which JSON sends as null.
+    /// </summary>
+    [Fact]
+    public async Task GetAllPropertiesAsync_NoAbsorptionRate_LeavesCarbsHrOut_AndSendsANullCarbImpact()
+    {
+        var noCarbs = new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 };
+
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, noCarbs, WithATreatment());
+
+        cob.GetProperty("cob").GetDouble().Should().Be(0);
+        cob.TryGetProperty("carbs_hr", out _).Should().BeFalse();
+        cob.GetProperty("rawCarbImpact").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DecayingCarbs_SendTheCarbImpact()
+    {
+        var decaying = new CobResult { Cob = 20, DecayedBy = 0, IsDecaying = 1, CarbsHr = 30, RawCarbImpact = 1.5 };
+
+        var cob = await PropertyReadingAsync("cob", new IobResult { Iob = 0 }, decaying, WithATreatment());
+
+        cob.GetProperty("rawCarbImpact").GetDouble().Should().Be(1.5);
+    }
+
+    private async Task<JsonElement> PropertyReadingAsync(string name, IobResult iob, CobResult cob, DData ddata) =>
+        SerializeProperty(await PropertiesReadingAsync(name, iob, cob, ddata), name);
+
+    private async Task<Dictionary<string, object>> PropertiesReadingAsync(string name, IobResult iob, CobResult? cob, DData ddata)
     {
         var reader = new Mock<IIobCobReader>();
         reader
             .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobCobReading(iob, cob, new IobCobInputs([], [], [])));
+            .ReturnsAsync(new IobCobReading(iob, cob, new IobCobInputs([], [], [], PumpSuspensions.None)));
         _mockDDataService
             .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ddata);
@@ -574,15 +990,25 @@ public class PropertiesServiceTests
             Mock.Of<IAr2Service>(),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
+            _carbRatio.Object,
             _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            _cobCalculator.Object,
+            _basalRates.Object,
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
         );
 
-        return SerializeProperty(await service.GetPropertiesAsync([name], CancellationToken.None), name);
+        return await service.GetPropertiesAsync([name], CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AnUnknownIob_LeavesTheIobPropertyOut_AsNightscoutDoesWithItsIobPluginOff()
+    {
+        var properties = await PropertiesReadingAsync("iob", new IobResult(), new CobResult(), new DData());
+
+        properties.Should().NotContainKey("iob");
     }
 
     [Fact]
@@ -692,8 +1118,10 @@ public class PropertiesServiceTests
         Assert.Equal("Sensor Start", sage.GetProperty("min").GetString());
         Assert.False(start.GetProperty("found").GetBoolean());
         Assert.Equal(-3, start.GetProperty("level").GetInt32());
+        Assert.Equal("n/a ", start.GetProperty("display").GetString());
         Assert.False(change.GetProperty("found").GetBoolean());
         Assert.False(change.TryGetProperty("level", out _));
+        Assert.False(change.TryGetProperty("display", out _));
     }
 
     [Fact]
@@ -752,6 +1180,16 @@ public class PropertiesServiceTests
     }
 
     [Fact]
+    public async Task Bwp_WithAnUnknownIob_ReportsTheMissingIob()
+    {
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: null, hasProfile: true);
+
+        bwp.GetProperty("errors").EnumerateArray().Select(e => e.GetString())
+            .Should().Equal("Missing IOB property");
+        bwp.TryGetProperty("iob", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Bwp_WithAReadingFifteenMinutesOld_IsStillCurrent()
     {
         var bwp = await BwpAsync(readingAgeMinutes: 15, iob: 0, hasProfile: true);
@@ -761,9 +1199,29 @@ public class PropertiesServiceTests
     }
 
     [Fact]
+    public async Task Bwp_WithSensitivityAndTargetSchedulesButNoTherapySettings_EstimatesFromThem()
+    {
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 0, hasProfile: false, sensitivity: 100, hasTargets: true);
+
+        bwp.TryGetProperty("errors", out _).Should().BeFalse();
+        bwp.GetProperty("outcome").GetDouble().Should().Be(120);
+    }
+
+    [Theory]
+    [InlineData(100.0, false)]
+    [InlineData(null, true)]
+    public async Task Bwp_WithOnlyOneKindOfScheduleAndNoTherapySettings_StillHasAProfile(double? sensitivity, bool hasTargets)
+    {
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 0, hasProfile: false, sensitivity: sensitivity, hasTargets: hasTargets);
+
+        bwp.GetProperty("errors").EnumerateArray().Select(e => e.GetString())
+            .Should().NotContain("Missing need a treatment profile");
+    }
+
+    [Fact]
     public async Task Bwp_WithoutAProfile_ReportsTheMissingProfile()
     {
-        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 0, hasProfile: false);
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 0, hasProfile: false, sensitivity: null, hasTargets: false);
 
         bwp.GetProperty("errors").EnumerateArray().Select(e => e.GetString())
             .Should().Equal("Missing need a treatment profile");
@@ -799,7 +1257,7 @@ public class PropertiesServiceTests
     }
 
     [Fact]
-    public async Task Bwp_WithIobBelowTheLowTarget_SuggestsLessInsulinAgainstTheTotalBasal()
+    public async Task Bwp_WithIobBelowTheLowTarget_SuggestsLessInsulinAgainstTheScheduledBasal()
     {
         // 120 - 3.9 * 100 = -270, which is 370 below the low target of 100.
         var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 3.9, hasProfile: true);
@@ -814,8 +1272,18 @@ public class PropertiesServiceTests
         bwp.GetProperty("displayIOB").GetString().Should().Be("3.90");
         bwp.GetProperty("outcomeDisplay").GetDouble().Should().Be(-270);
         var adjustment = bwp.GetProperty("tempBasalAdjustment");
-        adjustment.GetProperty("thirtymin").GetInt32().Should().Be(-640, "the profile's total basal is 1 U/h");
-        adjustment.GetProperty("1hour").GetInt32().Should().Be(-270);
+        adjustment.GetProperty("thirtymin").GetInt32().Should().Be(-640, "the profile's scheduled basal is 1 U/h");
+        adjustment.GetProperty("onehour").GetInt32().Should().Be(-270);
+    }
+
+    [Fact]
+    public async Task Bwp_WithATempBasalRunning_AdjustsAPercentageOfTheScheduledBasalNotTheTempRate()
+    {
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 3.9, hasProfile: true, tempBasalRate: 0.2);
+
+        var adjustment = bwp.GetProperty("tempBasalAdjustment");
+        adjustment.GetProperty("thirtymin").GetInt32().Should().Be(-640);
+        adjustment.GetProperty("onehour").GetInt32().Should().Be(-270);
     }
 
     [Fact]
@@ -865,9 +1333,11 @@ public class PropertiesServiceTests
             Mock.Of<IAr2Service>(),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
+            _carbRatio.Object,
             _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            _cobCalculator.Object,
+            _basalRates.Object,
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             openAps.Object,
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
@@ -918,16 +1388,28 @@ public class PropertiesServiceTests
 
     private async Task<JsonElement> BwpAsync(
         int? readingAgeMinutes,
-        double iob,
+        double? iob,
         bool hasProfile,
         double mgdl = 120,
         double? sensitivity = 100,
         bool hasTargets = true,
         double lowTarget = 100,
-        double highTarget = 180)
+        double highTarget = 180,
+        double? tempBasalRate = null)
     {
         var now = DateTimeOffset.UtcNow;
         var ddata = CreateTestDData();
+        if (tempBasalRate is { } rate)
+            ddata.Treatments =
+            [
+                new Treatment
+                {
+                    EventType = "Temp Basal",
+                    Mills = now.AddMinutes(-5).ToUnixTimeMilliseconds(),
+                    Duration = 30,
+                    Absolute = rate,
+                },
+            ];
         ddata.Sgvs = readingAgeMinutes is { } age
             ? [new Entry { Type = "sgv", Mgdl = mgdl, Mills = now.AddMinutes(-age).ToUnixTimeMilliseconds() }]
             : [];
@@ -944,7 +1426,7 @@ public class PropertiesServiceTests
         var reader = new Mock<IIobCobReader>();
         reader
             .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobCobReading(new IobResult { Iob = iob }, new CobResult(), new IobCobInputs([], [], [])));
+            .ReturnsAsync(new IobCobReading(new IobResult { Iob = iob }, new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None)));
         var service = new PropertiesService(
             _mockDDataService.Object,
             _mockLogger.Object,
@@ -952,9 +1434,11 @@ public class PropertiesServiceTests
             Mock.Of<IAr2Service>(),
             _mockDeviceAgeService.Object,
             _therapySettings.Object,
+            _carbRatio.Object,
             _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
+            _cobCalculator.Object,
+            _basalRates.Object,
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             new FakeTimeProvider(now),
             Options.Create(new DbSizeOptions())
@@ -1333,7 +1817,7 @@ public class PropertiesServiceTests
     }
 
     [Fact]
-    public async Task GetAllPropertiesAsync_OmitsUpbat_WhenNoUploaderStatusWithinThirtyMinutes()
+    public async Task GetAllPropertiesAsync_UpbatIsUnknown_WhenNoUploaderStatusWithinThirtyMinutes()
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var ddata = CreateTestDData();
@@ -1353,7 +1837,10 @@ public class PropertiesServiceTests
 
         var result = await _service.GetAllPropertiesAsync(CancellationToken.None);
 
-        Assert.False(result.ContainsKey("upbat"));
+        var upbat = Assert.IsType<Dictionary<string, object>>(result["upbat"]);
+        Assert.Equal("?%", upbat["display"]);
+        Assert.Empty(Assert.IsType<Dictionary<string, object>>(upbat["devices"]));
+        Assert.False(upbat.ContainsKey("level"));
     }
 
     [Fact]
@@ -1396,6 +1883,63 @@ public class PropertiesServiceTests
         Assert.True(result.ContainsKey("runtimestate"));
     }
 
+    private async Task<JsonElement> GetAllAsJsonAsync(DData ddata)
+    {
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ddata);
+
+        var result = await _service.GetAllPropertiesAsync(CancellationToken.None);
+
+        return JsonDocument.Parse(JsonSerializer.Serialize(result, NightscoutJsonOptions.Create())).RootElement.Clone();
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_WithNoReadings_SendsFourEmptyBucketsWithNoWindow()
+    {
+        var root = await GetAllAsJsonAsync(new DData());
+
+        Assert.Empty(root.GetProperty("bgnow").EnumerateObject());
+        var buckets = root.GetProperty("buckets").EnumerateArray().ToList();
+        Assert.Equal([0, 1, 2, 3], buckets.Select(b => b.GetProperty("index").GetInt32()));
+        Assert.All(buckets, bucket =>
+        {
+            Assert.Equal(JsonValueKind.Null, bucket.GetProperty("fromMills").ValueKind);
+            Assert.Equal(JsonValueKind.Null, bucket.GetProperty("toMills").ValueKind);
+            Assert.True(bucket.GetProperty("isEmpty").GetBoolean());
+            Assert.Equal(0, bucket.GetProperty("sgvs").GetArrayLength());
+        });
+        Assert.Equal("loaded", root.GetProperty("runtimestate").GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_BucketsHoldEachFiveMinuteWindowNewestFirst()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var five = 5 * 60 * 1000;
+        var root = await GetAllAsJsonAsync(new DData
+        {
+            Sgvs =
+            [
+                new() { Type = "sgv", Mills = now, Mgdl = 120, Direction = "Flat" },
+                new() { Type = "sgv", Mills = now - five, Mgdl = 110 },
+                new() { Type = "sgv", Mills = now - 2 * five, Mgdl = 100 },
+            ],
+        });
+
+        var buckets = root.GetProperty("buckets").EnumerateArray().ToList();
+        Assert.Equal(4, buckets.Count);
+        Assert.Equal([120d, 110d, 100d], buckets.Take(3).Select(b => b.GetProperty("mean").GetDouble()));
+        Assert.Equal(now - five / 2, buckets[0].GetProperty("fromMills").GetInt64());
+        Assert.Equal(buckets[0].GetProperty("fromMills").GetInt64() + five, buckets[0].GetProperty("toMills").GetInt64());
+        Assert.Equal(buckets[1].GetProperty("toMills").GetInt64(), buckets[0].GetProperty("fromMills").GetInt64());
+        Assert.True(buckets[3].GetProperty("isEmpty").GetBoolean());
+        Assert.False(buckets[0].TryGetProperty("isEmpty", out _));
+        Assert.Equal(120, buckets[0].GetProperty("sgvs")[0].GetProperty("scaled").GetDouble());
+        Assert.Equal(110, root.GetProperty("delta").GetProperty("previous").GetProperty("sgvs")[0].GetProperty("scaled").GetDouble());
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("direction").GetProperty("display").ValueKind);
+    }
+
     [Fact]
     public async Task GetAllPropertiesAsync_WithBasalProfile_ReturnsBasalProperties()
     {
@@ -1428,107 +1972,7 @@ public class PropertiesServiceTests
     }
 
     [Fact]
-    public async Task GetAllPropertiesAsync_BasalEntriesCarryingOnlyTime_ResolveAsTheSameEntriesWithTimeAsSeconds()
-    {
-        var hour = DateTimeOffset.UtcNow.Hour;
-        var upcoming = $"{(hour + 1) % 24:00}:00";
-        var current = $"{hour:00}:00";
-
-        List<TimeValue> Schedule(bool withSeconds) =>
-        [
-            new() { Time = upcoming, Value = 9.0, TimeAsSeconds = withSeconds ? ((hour + 1) % 24) * 3600 : null },
-            new() { Time = current, Value = 5.0, TimeAsSeconds = withSeconds ? hour * 3600 : null },
-        ];
-
-        async Task<double> CurrentBasal(List<TimeValue> schedule)
-        {
-            _mockDDataService
-                .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(CreateTestDDataWithBasalProfile(schedule));
-            var result = await _service.GetAllPropertiesAsync(CancellationToken.None);
-            var basal = (Dictionary<string, object>)result["basal"];
-            return Convert.ToDouble(((Dictionary<string, object>)basal["current"])["basal"]);
-        }
-
-        Assert.Equal(5.0, await CurrentBasal(Schedule(withSeconds: true)));
-        Assert.Equal(5.0, await CurrentBasal(Schedule(withSeconds: false)));
-    }
-
-    private PropertiesService ServiceAt(DateTimeOffset now) =>
-        new(
-            _mockDDataService.Object,
-            _mockLogger.Object,
-            TestIobCobReader.Empty(),
-            Mock.Of<IAr2Service>(),
-            _mockDeviceAgeService.Object,
-            _therapySettings.Object,
-            _sensitivity.Object,
-            _targetRange.Object,
-            new BolusWizardService(),
-            new OpenApsService(),
-            new FakeTimeProvider(now),
-            Options.Create(new DbSizeOptions())
-        );
-
-    private async Task<double> CurrentBasalAt(DateTimeOffset now, List<TimeValue> schedule)
-    {
-        _mockDDataService
-            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateTestDDataWithBasalProfile(schedule));
-        var result = await ServiceAt(now).GetAllPropertiesAsync(CancellationToken.None);
-        var basal = (Dictionary<string, object>)result["basal"];
-        return Convert.ToDouble(((Dictionary<string, object>)basal["current"])["basal"]);
-    }
-
-    [Fact]
-    public async Task GetAllPropertiesAsync_BasalIsTheRateAtThePatientsLocalTimeOfDay()
-    {
-        // 03:00 UTC is 16:00 in Auckland (UTC+13, daylight time).
-        var now = new DateTimeOffset(2026, 1, 15, 3, 0, 0, TimeSpan.Zero);
-        _therapySettings
-            .Setup(x => x.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("Pacific/Auckland");
-
-        var rate = await CurrentBasalAt(now,
-        [
-            new() { Time = "03:00", Value = 9.0 },
-            new() { Time = "16:00", Value = 5.0 },
-            new() { Time = "22:00", Value = 7.0 },
-        ]);
-
-        rate.Should().Be(5.0);
-    }
-
-    [Fact]
-    public async Task GetAllPropertiesAsync_BasalWithNoKnownZone_ReadsTheScheduleInUtc()
-    {
-        var now = new DateTimeOffset(2026, 1, 15, 3, 0, 0, TimeSpan.Zero);
-
-        var rate = await CurrentBasalAt(now,
-        [
-            new() { Time = "03:00", Value = 9.0 },
-            new() { Time = "16:00", Value = 5.0 },
-        ]);
-
-        rate.Should().Be(9.0);
-    }
-
-    [Fact]
-    public async Task GetAllPropertiesAsync_BasalBeforeTheFirstEntry_TakesTheEarliestEntryByTime()
-    {
-        var now = new DateTimeOffset(2026, 1, 15, 3, 0, 0, TimeSpan.Zero);
-
-        var rate = await CurrentBasalAt(now,
-        [
-            new() { Time = "08:00", Value = 3.0 },
-            new() { Time = "06:00", Value = 2.0 },
-        ]);
-
-        rate.Should().Be(2.0);
-    }
-
-    [Fact]
-    public async Task GetPropertiesAsync_WithoutBasalRequested_DoesNotResolveTheTimezone()
+    public async Task GetPropertiesAsync_WithoutBasalRequested_DoesNotReadTheBasalRate()
     {
         _mockDDataService
             .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
@@ -1536,9 +1980,104 @@ public class PropertiesServiceTests
 
         await _service.GetPropertiesAsync(new[] { "iob" }, CancellationToken.None);
 
-        _therapySettings.Verify(
-            x => x.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+        _basalRates.Verify(
+            x => x.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task Basal_FollowsAProfileSwitchToAnotherStore()
+    {
+        var now = new DateTimeOffset(2026, 1, 15, 3, 0, 0, TimeSpan.Zero);
+        var schedules = new Mock<IBasalScheduleRepository>();
+        schedules
+            .Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([StoreSchedule("Default", 1.0)]);
+        schedules
+            .Setup(r => r.GetByProfileNameAsync("Weekend", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([StoreSchedule("Weekend", 2.4)]);
+        var active = Resolvers.ActiveProfileResolverMock.WithDefault();
+        active
+            .Setup(r => r.GetActiveProfileNameAsync(now.ToUnixTimeMilliseconds(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Weekend");
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var service = new PropertiesService(
+            _mockDDataService.Object,
+            _mockLogger.Object,
+            TestIobCobReader.Empty(),
+            Mock.Of<IAr2Service>(),
+            _mockDeviceAgeService.Object,
+            _therapySettings.Object,
+            _carbRatio.Object,
+            _sensitivity.Object,
+            _cobCalculator.Object,
+            new BasalRateResolver(
+                schedules.Object,
+                Mock.Of<ITherapySettingsRepository>(),
+                Mock.Of<IPatientRecordRepository>(),
+                active.Object,
+                new ProfileVersionCache(TestTenantCache.Create(cache)),
+                NullLogger<BasalRateResolver>.Instance),
+            new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
+            new OpenApsService(),
+            new FakeTimeProvider(now),
+            Options.Create(new DbSizeOptions()));
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateTestDDataWithBasalProfile([new() { Time = "00:00", Value = 1.0 }]));
+
+        var result = await service.GetPropertiesAsync(["basal"], CancellationToken.None);
+
+        var current = (Dictionary<string, object>)((Dictionary<string, object>)result["basal"])["current"];
+        Convert.ToDouble(current["basal"]).Should().Be(2.4);
+    }
+
+    private static BasalSchedule StoreSchedule(string profileName, double rate) => new()
+    {
+        Id = Guid.NewGuid(),
+        ProfileName = profileName,
+        Entries = [new ScheduleEntry { TimeAsSeconds = 0, Value = rate }],
+    };
+
+    [Fact]
+    public async Task Bwp_TempBasalAdjustmentIsAPercentageOfTheBasalTheActiveProfileReads()
+    {
+        _basalRates
+            .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(2.0);
+
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 3.9, hasProfile: true);
+
+        var adjustment = bwp.GetProperty("tempBasalAdjustment");
+        adjustment.GetProperty("thirtymin").GetInt32().Should().Be(-270);
+        adjustment.GetProperty("onehour").GetInt32().Should().Be(-85);
+    }
+
+    [Fact]
+    public async Task Basal_AScheduledBasalOfZero_IsNotOffered()
+    {
+        _basalRates
+            .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(0.0);
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateTestDDataWithBasalProfile([new() { Time = "00:00", Value = 1.0 }]));
+
+        var result = await _service.GetPropertiesAsync(["basal"], CancellationToken.None);
+
+        result.Should().NotContainKey("basal");
+    }
+
+    [Fact]
+    public async Task Bwp_AScheduledBasalOfZero_OffersNoTempBasalAdjustment()
+    {
+        _basalRates
+            .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(0.0);
+
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 3.9, hasProfile: true);
+
+        bwp.TryGetProperty("tempBasalAdjustment", out _).Should().BeFalse();
     }
 
     [Fact]
@@ -1709,6 +2248,9 @@ public class PropertiesServiceTests
     public async Task GetAllPropertiesAsync_WithNoTempBasal_TempBasalIsTheScheduledRate()
     {
         var rate = 9.0;
+        _basalRates
+            .Setup(r => r.GetBasalRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(rate);
         _mockDDataService
             .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateTestDDataWithBasalProfile([new() { Time = "00:00", Value = rate }]));

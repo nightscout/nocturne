@@ -25,6 +25,7 @@ public sealed class IobCobReader(
     ITempBasalRepository tempBasalRepository,
     ICarbIntakeRepository carbIntakeRepository,
     ITherapyTimelineResolver therapyTimelineResolver,
+    IBasalSegmentService basalSegments,
     IStateSpanRepository stateSpanRepository,
     IApsSnapshotRepository apsSnapshotRepository,
     IPumpSnapshotRepository pumpSnapshotRepository,
@@ -56,11 +57,13 @@ public sealed class IobCobReader(
         var tempBasals = await tempBasalRepository.GetAsync(
             from: StatisticsService.TempBasalReadStart(insulinFrom), to: to, device: null, source: null,
             limit: ChartDataService.TempBasalQueryLimit, offset: 0, descending: false, ct: ct);
+        var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
+            stateSpanRepository, tempBasalRepository, bolusRepository, insulinFrom, to, ct);
         var carbIntakes = await carbIntakeRepository.GetAsync(
             from: to.AddHours(-IIobCobReader.CarbLookbackHours), to: to, device: null, source: null,
             limit: Limit, offset: 0, descending: false, ct: ct);
 
-        return new IobCobInputs(boluses.ToList(), tempBasals.ToList(), carbIntakes.ToList());
+        return new IobCobInputs(boluses.ToList(), tempBasals.ToList(), carbIntakes.ToList(), suspensions);
     }
 
     /// <inheritdoc />
@@ -73,27 +76,34 @@ public sealed class IobCobReader(
     {
         var inputs = await ReadInputsAsync(at, ct);
         var iob = await iobCalculator.CalculateTotalAsync(
-            inputs.Boluses, inputs.TempBasals, at, live: live, ct: ct);
+            inputs.Boluses, inputs.TempBasals, inputs.Suspensions, at, live: live, ct: ct);
         var windowStart = at - DailyProfileCalculator.ActingMs;
         var insulinInWindow = inputs.Boluses.Count > 0
-            || inputs.TempBasals.Any(t => t.EndMills is null || t.EndMills >= windowStart);
-        return new IobCobReading(iob, await CobAsync(at, live, inputs, ct), inputs)
+            || inputs.TempBasals.Any(t => t.EndMills is null || t.EndMills >= windowStart)
+            || inputs.Suspensions.Until(at).Any(s => s.EndMills >= windowStart);
+        var (cob, cobMissingSettings) = await CobAsync(at, live, inputs, ct);
+        return new IobCobReading(iob, cob, inputs)
         {
             InsulinInWindow = insulinInWindow,
+            CobMissingSettings = cobMissingSettings,
         };
     }
 
-    private async Task<CobResult?> CobAsync(long at, bool live, IobCobInputs inputs, CancellationToken ct)
+    private async Task<(CobResult? Cob, IReadOnlyList<MissingTherapySetting>? Missing)> CobAsync(
+        long at, bool live, IobCobInputs inputs, CancellationToken ct)
     {
         try
         {
-            return await cobCalculator.CalculateTotalAsync(
-                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, at, live: live, ct: ct);
+            IReadOnlyList<MissingTherapySetting>? missing = null;
+            var cob = await cobCalculator.CalculateTotalAsync(
+                inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, at,
+                live: live, ct: ct, onUnknown: unknown => missing = unknown);
+            return (cob, missing);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "COB calculation failed at {At}; reporting IOB without it", at);
-            return null;
+            return (null, null);
         }
     }
 
@@ -111,6 +121,8 @@ public sealed class IobCobReader(
             from: window.TempBasalReadStart.ToUtcDateTime(), to: to,
             device: null, source: null,
             limit: ChartDataService.TempBasalQueryLimit, offset: 0, descending: false, ct: ct)];
+        var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
+            stateSpanRepository, tempBasalRepository, bolusRepository, insulinFrom, to, ct);
         List<CarbIntake> carbIntakes = readCarbs
             ? [.. await carbIntakeRepository.GetAsync(
                 from: insulinFrom, to: to, device: null, source: null,
@@ -119,7 +131,7 @@ public sealed class IobCobReader(
 
         var timeline = await therapyTimelineResolver.BuildAsync(window.TherapyStart, window.TimelineEnd, ct: ct);
         var scheduled = new ScheduledBasal(
-            timeline.BasalSegments(),
+            await basalSegments.GetSegmentsAsync(window.TherapyStart, window.TimelineEnd, ct).ToListAsync(ct),
             await ScheduledBasal.OverridesAsync(stateSpanRepository, window.TherapyStart, window.OverrideEnd, ct));
 
         var deviceFrom = window.DeviceReadStart.ToUtcDateTime();
@@ -129,9 +141,9 @@ public sealed class IobCobReader(
             await pumpSnapshotRepository.GetIobPointsAsync(deviceFrom, deviceTo, ct));
 
         var ticks = IobCobSeries.Build(
-            iobCalculator, cobCalculator, boluses, carbIntakes, tempBasals, timeline, scheduled, devices,
+            iobCalculator, cobCalculator, boluses, carbIntakes, tempBasals, suspensions, timeline, scheduled, devices,
             window.FirstTick, window.LastTick, nowMills, window.IntervalMs, ct);
 
-        return new IobCobSeriesReading(ticks, boluses, carbIntakes, tempBasals, timeline, scheduled);
+        return new IobCobSeriesReading(ticks, boluses, carbIntakes, tempBasals, suspensions, timeline, scheduled);
     }
 }

@@ -12,32 +12,31 @@ public sealed class MealReadService : IMealReadService
     private readonly ICarbIntakeRepository _carbIntakes;
     private readonly IBolusRepository _boluses;
     private readonly ITreatmentFoodService _treatmentFoods;
-    private readonly IDemoModeService _demoMode;
+    private readonly DemoReadScope _demoData;
 
     public MealReadService(
         ICarbIntakeRepository carbIntakes,
         IBolusRepository boluses,
         ITreatmentFoodService treatmentFoods,
-        IDemoModeService demoMode)
+        DemoReadScope demoData)
     {
         _carbIntakes = carbIntakes;
         _boluses = boluses;
         _treatmentFoods = treatmentFoods;
-        _demoMode = demoMode;
+        _demoData = demoData;
     }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<MealEvent>> GetMealsAsync(
         DateTime from, DateTime to, bool? attributed, CancellationToken ct = default)
     {
-        var carbIntakes = await _carbIntakes.GetMealCandidatesAsync(from, to, _demoMode.IsEnabled, ct);
+        var carbIntakes = await _carbIntakes.GetMealCandidatesAsync(from, to, _demoData.ShowsDemoData, ct);
         if (carbIntakes.Count == 0)
             return [];
 
         var foodEntries = await _treatmentFoods.GetByCarbIntakeIdsAsync(carbIntakes.Select(c => c.Id), ct);
-        var foodsByCarbIntake = foodEntries
-            .GroupBy(f => f.CarbIntakeId)
-            .ToDictionary(g => g.Key, g => g.ToList());
+        var foodsByCarbIntake = foodEntries.ToLookup(f => f.CarbIntakeId);
+        TreatmentFood.ApplyFoodTypes(carbIntakes, foodsByCarbIntake);
 
         var correlationIds = carbIntakes
             .Where(c => c.CorrelationId.HasValue)
@@ -74,10 +73,10 @@ public sealed class MealReadService : IMealReadService
         Guid? correlationId,
         IReadOnlyList<CarbIntake> carbIntakes,
         Bolus[] boluses,
-        IReadOnlyDictionary<Guid, List<TreatmentFood>> foodsByCarbIntake)
+        ILookup<Guid, TreatmentFood> foodsByCarbIntake)
     {
         var foods = carbIntakes
-            .SelectMany(c => foodsByCarbIntake.TryGetValue(c.Id, out var list) ? list : [])
+            .SelectMany(c => foodsByCarbIntake[c.Id])
             .ToArray();
 
         var totalCarbs = carbIntakes.Sum(c => c.Carbs);
@@ -85,7 +84,7 @@ public sealed class MealReadService : IMealReadService
 
         var earliestCarb = carbIntakes.Min(c => c.Timestamp);
         var timestamp = boluses.Length > 0
-            ? (boluses.Min(b => b.Timestamp) < earliestCarb ? boluses.Min(b => b.Timestamp) : earliestCarb)
+            ? TimeBounds.Earlier(boluses.Min(b => b.Timestamp), earliestCarb)
             : earliestCarb;
 
         return new MealEvent

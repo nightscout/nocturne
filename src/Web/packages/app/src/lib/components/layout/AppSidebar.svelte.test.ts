@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { createQueryResource, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { flushIdle, resetIdle } from "#lib/test-stubs/when-idle.js";
+import { chartLineColorMode } from "#lib/stores/appearance-store.svelte.js";
 
 vi.mock("#lib/utils/when-idle.js", () => import("#lib/test-stubs/when-idle.js"));
 
@@ -17,6 +18,12 @@ vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
   get: () => getDnd(),
   update: (arg: unknown) => updateDnd(arg),
 }));
+
+const wrapped = vi.hoisted(() => ({ availability: { available: false } as unknown }));
+vi.mock("#lib/api/generated/wrappeds.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return { getAvailability: () => remoteQuery(() => wrapped.availability) };
+});
 
 // Switching tenant is a document navigation, which would take the test runner with it.
 const visited: { urls: string[] } = vi.hoisted(() => ({ urls: [] }));
@@ -64,6 +71,7 @@ describe("AppSidebar", () => {
     pageState.data = {};
     (pageState.url as URL).pathname = "/";
     visited.urls = [];
+    wrapped.availability = { available: false };
     resetIdle();
     getDnd.mockReset();
     getDnd.mockImplementation(() => remoteQuery(() => ({ dndManualActive: false })));
@@ -153,7 +161,7 @@ describe("AppSidebar", () => {
     renderViewingBravo();
 
     await expect.element(page.getByText("Viewing data for")).toBeVisible();
-    await expect.element(link("Tenants")).toBeVisible();
+    await expect.element(link("People")).toBeVisible();
   });
 
   it("offers a single-tenant member no switcher and no Tenants item", async () => {
@@ -168,7 +176,34 @@ describe("AppSidebar", () => {
 
     await expect.element(link("Dashboard")).toBeVisible();
     await expect.element(page.getByText("Viewing data for")).not.toBeInTheDocument();
-    await expect.element(link("Tenants")).not.toBeInTheDocument();
+    await expect.element(link("People")).not.toBeInTheDocument();
+  });
+
+  it("offers Wrapped, marked new, just above Goals while the year in review is open", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+    wrapped.availability = { available: true, year: 2026, final: false };
+
+    render(Harness, { user: MEMBER });
+    await expect.element(link("Goals")).toBeVisible();
+    await expect.element(page.getByRole("link", { name: "Wrapped New" })).not.toBeInTheDocument();
+    flushIdle();
+
+    const entry = page.getByRole("link", { name: "Wrapped New" });
+    await expect.element(entry).toHaveAttribute("href", "/wrapped");
+    await expect.element(entry.getByText("New", { exact: true })).toBeVisible();
+    const items = [...document.querySelectorAll("[data-sidebar=menu-item]")];
+    const at = (name: string) => items.findIndex((item) => item.contains(page.getByRole("link", { name }).element()));
+    expect(at("Wrapped New")).toBe(at("Goals") - 1);
+  });
+
+  it("offers no Wrapped while the year in review is closed", async () => {
+    pageState.data = { effectivePermissions: ["*"] };
+
+    render(Harness, { user: MEMBER });
+    flushIdle();
+
+    await expect.element(link("Goals")).toBeVisible();
+    await expect.element(page.getByRole("link", { name: "Wrapped New" })).not.toBeInTheDocument();
   });
 
   it("reads the Do not disturb state the first time the alerts group opens", async () => {
@@ -246,6 +281,22 @@ describe("AppSidebar", () => {
         expect.objectContaining({ dndManualActive: true, dndScheduleEnabled: true }),
       ),
     );
+  });
+
+  it("draws the glucose sparkline in the viewer's line colour mode", async () => {
+    chartLineColorMode.current = "threshold";
+    try {
+      const { container } = render(Harness, {});
+
+      await vi.waitFor(() => {
+        const stopColors = [...container.querySelectorAll("linearGradient stop")].map(
+          (stop) => stop.getAttribute("stop-color")
+        );
+        expect(stopColors).toContain("var(--glucose-in-range)");
+      });
+    } finally {
+      chartLineColorMode.current = "continuous";
+    }
   });
 
   describe("Do not disturb indicator", () => {

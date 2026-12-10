@@ -20,11 +20,12 @@
     bg,
     bgLabel,
     formatDateTimeCompact,
+    formatList,
     formatMediumDateTime,
     formatShortDate,
     hourLabel,
   } from "#lib/utils/formatting.js";
-  import type { GlucoseThresholds } from "#lib/utils/chart-colors.js";
+  import type { GlucoseThresholds } from "@nocturne/charts/core";
   import TimelineLane, { type LaneBandPoint, type LanePoint } from "./TimelineLane.svelte";
   import SpanLane from "./SpanLane.svelte";
   import { DAY_MS, attributeUnit, attributeValue, fractionOf, isSwitch } from "./timeline-format.js";
@@ -58,7 +59,7 @@
     changes: ProfileChange[];
     selectedChange: number | null;
     hidden: ReadonlySet<LaneGroup>;
-    thresholds: GlucoseThresholds & { glucoseYMax: number };
+    thresholds: GlucoseThresholds & { glucoseYMax: number | null };
     onSelectChange?: (mills: number) => void;
   }
 
@@ -159,7 +160,12 @@
 
   /** Wide enough for the readings and the high threshold, so the trace fills the lane. */
   const glucoseMax = $derived(
-    Math.min(thresholds.glucoseYMax, Math.max(thresholds.high * 1.4, ...trace.map((p) => p.high * 1.05)))
+    thresholds.glucoseYMax === null
+      ? null
+      : Math.min(
+          thresholds.glucoseYMax,
+          Math.max(thresholds.high * 1.4, ...trace.map((p) => p.high * 1.05))
+        )
   );
 
   const hasProfile = $derived(
@@ -227,7 +233,7 @@
     if (basal || rate) {
       const scheduled = basal ? `${attributeValue(ProfileAttribute.Basal, basal.value)} U/h` : null;
       const given = rate ? `${(rate.rate ?? 0).toFixed(2)} U/h delivered` : null;
-      items.push({ label: "Basal", value: [scheduled, given].filter(Boolean).join(", ") });
+      items.push({ label: "Basal", value: formatList([scheduled, given].filter((part) => part !== null), "unit") });
     }
 
     const sensitivity = stepAt(lanes?.sensitivity, at);
@@ -380,7 +386,7 @@
     {/if}
 
     {#if !hidden.has("glucose") && glucose !== null}
-      {#if trace.length > 1}
+      {#if trace.length > 1 && glucoseMax !== null}
         <TimelineLane
           label="Glucose"
           unit={bgLabel()}
@@ -400,7 +406,7 @@
           lines={[{ key: "average", points: trace, class: "stroke-glucose-in-range stroke-2" }]}
           axisFormat={(v) => String(bg(v))}
         />
-      {:else}
+      {:else if trace.length <= 1}
         <p class="border-t border-border py-3 text-sm text-muted-foreground">
           No glucose readings in this time.
         </p>

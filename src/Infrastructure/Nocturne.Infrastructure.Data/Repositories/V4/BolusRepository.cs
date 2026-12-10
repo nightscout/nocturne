@@ -30,14 +30,17 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
         IDuplicateLinker linker,
         IAuditContext auditContext,
         ILogger<BolusRepository> logger,
-        IV4RecordBroadcaster<Bolus>? broadcaster = null,
-        ILegacyReadCacheInvalidation? legacyReads = null)
-        : base(contextFactory, auditContext, logger, broadcaster, legacyReads: legacyReads, linker: linker)
+        IRecordChangePublisher? changes = null)
+        : base(contextFactory, auditContext, logger, changes, linker: linker)
     {
     }
 
     /// <inheritdoc />
     protected override BolusEntity ToEntity(Bolus model) => BolusMapper.ToEntity(model);
+
+    /// <inheritdoc cref="DecomposedTreatmentTables.IsStoredRecord"/>
+    protected override bool UpdatesStored(BolusEntity stored, Bolus record) =>
+        DecomposedTreatmentTables.IsStoredRecord(stored, () => ToEntity(record));
 
     /// <inheritdoc />
     protected override Bolus ToDomain(BolusEntity entity) => BolusMapper.ToDomainModel(entity);
@@ -98,17 +101,22 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
         return await ctx.SetPatientDeviceIdsAsync<BolusEntity>(patientDeviceIdByRecordId, ct);
     }
 
-    public async Task<Guid?> GetCorrelationIdBySyncKeyAsync(
+    /// <inheritdoc />
+    public async Task<SyncKeyCorrelation?> GetCorrelationIdBySyncKeyAsync(
         string dataSource,
         string syncIdentifier,
         CancellationToken ct = default
     )
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await ctx
-            .Boluses.AsNoTracking()
-            .Where(e => e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier)
-            .Select(e => e.CorrelationId)
-            .FirstOrDefaultAsync(ct);
+        var stored = await ctx.WriteWithHistoryClampLiftedAsync(
+            token => ctx.Boluses.AsNoTracking()
+                .Where(e => e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier)
+                .FirstOrDefaultAsync(token),
+            ct);
+        if (stored?.CorrelationId is not { } correlationId)
+            return null;
+
+        return new SyncKeyCorrelation(correlationId, (await HiddenAsync(ctx, [stored], ct)).Count > 0);
     }
 }

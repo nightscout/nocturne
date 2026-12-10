@@ -9,8 +9,8 @@ using OpenApi.Remote.Attributes;
 namespace Nocturne.API.Controllers.V4.Analytics;
 
 /// <summary>
-/// Detects clusters of physiologically-implausible ("noisy") CGM readings and the hypoglycemia
-/// events they may have driven, over a tenant's data for a time window.
+/// Finds clusters of implausible CGM readings and the hypoglycemia events they may have caused,
+/// over a time window.
 /// </summary>
 /// <remarks>
 /// Read-only, post-hoc analysis: it computes on the existing deduplicated glucose and insulin
@@ -59,11 +59,8 @@ public class SensorIntegrityController : ControllerBase
         [FromQuery] double windowHours = 3.0,
         CancellationToken cancellationToken = default)
     {
-        if (startDate == default || endDate == default)
-            return Problem(detail: "startDate and endDate must be later than 0001-01-01.", statusCode: 400, title: "Bad Request");
-
-        if (endDate <= startDate)
-            return Problem(detail: "endDate must be after startDate.", statusCode: 400, title: "Bad Request");
+        if (this.RejectEmptyDateRange(startDate, endDate) is { } empty)
+            return empty;
 
         if (this.RejectDateSpan(startDate, endDate) is { } overlong)
             return overlong;

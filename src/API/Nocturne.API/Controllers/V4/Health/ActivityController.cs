@@ -16,7 +16,8 @@ using OpenApi.Remote.Attributes;
 namespace Nocturne.API.Controllers.V4.Health;
 
 /// <summary>
-/// Controller for activity data including exercise, heart rate, and step count records.
+/// Exercise, heart rate, step count and sleep activity records. Callers can list, read, add, update
+/// and delete them.
 /// </summary>
 /// <remarks>
 /// This endpoint merges several data categories: writes are routed by record content to the
@@ -144,6 +145,7 @@ public class ActivityController : ControllerBase
     /// </summary>
     [HttpPost]
     [RequireScope(Scope.TreatmentsReadWrite, Scope.SleepReadWrite)]
+    [ScopeDecidedBy(typeof(ActivityWriteScopeGuard))]
     [ProducesResponseType(typeof(IEnumerable<Activity>), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IEnumerable<Activity>>> CreateActivities(
@@ -153,6 +155,9 @@ public class ActivityController : ControllerBase
         if (this.ValidateBulkSize(requests, "Activity", "activity records") is { } invalid)
             return invalid;
 
+        if (await this.ValidateEachAsync(requests, "Activity", cancellationToken) is { } rejected)
+            return rejected;
+
         var activityList = requests.Select(MapToActivity).ToList();
 
         var missingScope = ActivityWriteScopeGuard.FindMissingScope(
@@ -160,7 +165,7 @@ public class ActivityController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
-        var result = await _activityService.CreateActivitiesAsync(activityList, cancellationToken);
+        var result = await _activityService.CreateActivitiesAsync(activityList, WriteOrigin.Live, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, result);
     }
 
@@ -169,7 +174,9 @@ public class ActivityController : ControllerBase
     /// </summary>
     [HttpPut("{id}")]
     [RequireScope(Scope.TreatmentsReadWrite, Scope.SleepReadWrite)]
+    [ScopeDecidedBy(typeof(ActivityWriteScopeGuard))]
     [ProducesResponseType(typeof(Activity), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<Activity>> UpdateActivity(
         string id,
@@ -200,6 +207,7 @@ public class ActivityController : ControllerBase
     /// </summary>
     [HttpDelete("{id}")]
     [RequireScope(Scope.TreatmentsReadWrite)]
+    [ScopeDecidedBy(typeof(ActivityWriteScopeGuard))]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> DeleteActivity(

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Demo;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -76,6 +77,9 @@ public class TenantRepository : ITenantRepository
                 BackfillDays = demo.BackfillDays,
                 IntervalMinutes = demo.IntervalMinutes,
                 ResetIntervalMinutes = demo.ResetIntervalMinutes,
+                Kind = demo.Kind,
+                ClinicTeamId = demo.ClinicTeamId,
+                NextVisitorResetAt = demo.NextVisitorResetAt,
             });
         }
 
@@ -162,7 +166,8 @@ public class TenantRepository : ITenantRepository
     public virtual async Task<TenantRecord?> FindDemoTenantAsync(CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        return ToRecord(await Tenants(lease.Context).FirstOrDefaultAsync(t => t.IsDemo, ct));
+        return ToRecord(await Tenants(lease.Context)
+            .FirstOrDefaultAsync(t => t.IsDemo && (t.DemoConfig == null || t.DemoConfig.Kind == DemoTenantKind.Host), ct));
     }
 
     /// <inheritdoc/>
@@ -197,6 +202,8 @@ public class TenantRepository : ITenantRepository
             entity.DisplayName = edit.DisplayName;
         if (edit.Slug is not null)
             entity.Slug = edit.Slug;
+        if (edit.SlugChangedAt is { } slugChanged)
+            entity.SlugChangedAt = slugChanged;
         if (edit.IsActive is { } active)
             entity.IsActive = active;
         if (edit.IsDemo is { } demo)
@@ -231,6 +238,14 @@ public class TenantRepository : ITenantRepository
                 config.NextResetAt = next;
             if (demoEdit.LastResetAt is { } last)
                 config.LastResetAt = last;
+            if (demoEdit.Kind is not null)
+                config.Kind = demoEdit.Kind;
+            if (demoEdit.ClinicTeamId is { } clinicTeam)
+                config.ClinicTeamId = clinicTeam;
+            if (demoEdit.NextVisitorResetAt is { } nextVisitorReset)
+                config.NextVisitorResetAt = nextVisitorReset;
+            if (demoEdit.BackfillDays is { } backfillDays)
+                config.BackfillDays = backfillDays;
         }
 
         await SaveAsync(lease.Context, ct);
@@ -305,5 +320,9 @@ public class TenantRepository : ITenantRepository
                 tenant.DemoConfig.AccessMode,
                 tenant.DemoConfig.BackfillDays,
                 tenant.DemoConfig.IntervalMinutes,
-                tenant.DemoConfig.ResetIntervalMinutes));
+                tenant.DemoConfig.ResetIntervalMinutes,
+                tenant.DemoConfig.Kind,
+                tenant.DemoConfig.ClinicTeamId,
+                tenant.DemoConfig.NextVisitorResetAt),
+            tenant.SlugChangedAt);
 }

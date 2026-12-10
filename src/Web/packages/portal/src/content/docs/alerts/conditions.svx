@@ -15,14 +15,19 @@ settings, and when you would reach for it.
 
 Two things apply to all of them.
 
-**No data means "not true".** If a condition needs something Nocturne has
-never received, such as insulin on board from a site with no pump connected, it
-is simply never true. It does not raise an error and it does not alert. A rule
-built on data you do not have stays silent, so check the data is there before
-relying on the rule. The few exceptions are called out below.
+**No data means the rule cannot know.** If a condition needs data that Nocturne
+does not have, the rule does what you set in **When data is missing** (see
+[Building a rule](/docs/alerts/building-rules#when-data-is-missing)).
 
-**Values are compared exactly as written.** "Below 70" means 69 counts and 70
-does not. "At least 2" means 2 counts.
+**Values are compared exactly as written.** "Less than 70" means 69 counts and
+70 does not. "At least 2" means 2 counts.
+
+**Times are whole minutes.** A time since an event, such as a site age, has a
+number and a unit: minutes, hours or days. Nocturne keeps it as minutes, so 1.5
+hours is 90 minutes. A value that is not a whole number of minutes, such as 0.5
+minutes, cannot be saved. The editor shows a stored time in the largest unit
+that holds it exactly: 4320 minutes shows as 3 days, and 90 minutes shows as 90
+minutes.
 
 <Callout type="info" title="Not medical advice">
 
@@ -35,13 +40,19 @@ does not. "At least 2" means 2 counts.
 
 ### Glucose
 
-The latest CGM reading compared with a value: below it (`<`) or above it (`>`).
+The latest CGM reading compared with a value.
 
-- **Settings:** below or above, and a glucose value in your units.
+- **Settings:** a comparison (at least, more than, at most or less than), and a
+  glucose value in your units. In place of
+  the value it can use your target low or target high, with an amount added. See
+  [Compare with a target or the latest glucose](/docs/alerts/building-rules#compare-with-a-target-or-the-latest-glucose).
 - **Use it for:** the core low and high alerts.
-- **Good to know:** "below" and "above" are strict. A rule for "below 70" does
-  not fire on a reading of exactly 70. Between readings, the last reading is
-  what the rule sees.
+- **Good to know:** "less than" and "more than" are strict. A rule for "less
+  than 70" does not fire on a reading of exactly 70. The summary shows "less
+  than" as below and "more than" as above, for example "Glucose below 70
+  mg/dL". Between readings, the last reading is
+  what the rule sees. A condition that uses a target waits if your profile has no
+  target range.
 
 ### Glucose bucket
 
@@ -49,7 +60,7 @@ The latest reading falls into one of the ranges you tick: very low, low, tight
 range, in range, high, very high.
 
 - **Settings:** one or more ranges.
-- **Use it for:** rules that should follow your target range, so changing your
+- **Use it for:** rules that you want to follow your target range, so changing your
   targets changes the alert too.
 - **Good to know:** the ranges come from your target range settings. With the
   standard targets they are: very low under 54 mg/dL (3.0 mmol/L), low from 54
@@ -72,25 +83,85 @@ Your loop's forecast of where glucose is heading. The condition is true if
 **any** forecast point within the next so many minutes matches.
 
 - **Settings:** a comparison (at least, more than, at most or less than), a glucose value, and how many minutes
-  ahead to look.
+  ahead to look. In place of the glucose value it can use your target low, your
+  target high or the latest glucose, with an amount added. For example, "30 below
+  the latest glucose". From the actions menu you can also select which forecast curve
+  it uses (see [Forecast curves](/docs/alerts/building-rules#forecast-curves)).
 - **Use it for:** "warn me if my loop thinks I will be under 70 within the next
   30 minutes", before the low arrives.
 - **Good to know:** forecasts come from loop apps that upload them, such as
-  AAPS and Trio (the oref algorithm). With no forecast the condition is never
-  true. A forecast is a guess, and it changes with every loop cycle.
+  AAPS and Trio (the oref algorithm). With no forecast, or without the curve that
+  the condition uses, the condition does not know if it is true, and the rule
+  waits. A forecast is a guess, and it changes with every loop cycle.
+
+### Eventual glucose
+
+The glucose that your loop expects at the end of its forecast, from its newest
+result.
+
+- **Settings:** a comparison and a glucose value, or your target low, your target
+  high or the latest glucose with an amount added.
+- **Good to know:** AAPS, Trio and OpenAPS send this value. For Loop, Nocturne
+  uses the last value of Loop's forecast. The newest result can be older than the
+  rule's minutes until a reading counts as missing. Then the condition does not
+  know if it is true, and the rule waits.
 
 ### Rate of change
 
 How fast glucose is moving, in mg/dL (or mmol/L) per minute, as reported by
 your CGM with each reading.
 
-- **Settings:** rising or falling, and a rate. The condition is true when
-  glucose is moving at least that fast in that direction.
+- **Settings:** a comparison and a rate. A fall is a negative number. For a
+  fall of 2 or more a minute, set at most and -2. For a rise of 2 or more a
+  minute, set at least and 2.
 - **Use it for:** catching a fast fall early, usually combined with a glucose
   value (see [Combining conditions](/docs/alerts/combining)).
 - **Good to know:** a fall of 2 mg/dL a minute is 0.11 mmol/L a minute, and
   over 15 minutes adds up to 30 mg/dL (1.7 mmol/L). If your CGM or uploader
   does not send a rate with its readings, this condition is never true.
+
+### Glucose change
+
+How much glucose changed in a time window: the newest reading minus the oldest
+reading in the window, in mg/dL (or mmol/L). A fall is a negative number.
+
+- **Settings:** a comparison, a change in glucose, and the length of the window
+  in minutes, from 5 to 180.
+- **Use it for:** a fall of 30 mg/dL or more in 15 minutes. Set at most, -30 and
+  a window of 15 minutes.
+- **Good to know:** the window ends at the newest reading, not at the current
+  time. The condition needs two or more readings in the window. If the first
+  reading comes late in the window, the condition does not know if it is true.
+  See [Time windows](/docs/alerts/building-rules#time-windows).
+
+### Lowest or highest glucose
+
+The lowest or the highest reading in a time window, compared with a glucose
+value.
+
+- **Settings:** lowest or highest, the length of the window in minutes (5 to
+  180), a comparison, and a glucose value.
+- **Use it for:** a reading above 250 mg/dL at any time in the 2 hours to the
+  newest reading. Set highest, a window of 120 minutes, more than, and 250.
+- **Good to know:** a gap in the readings can hide a lower or a higher value.
+  Then the condition knows its result only when no missing reading can change
+  it. For example, "highest more than 250" with a reading of 260 is true. "Highest
+  less than 250" with a highest reading of 240 is not known.
+
+### Reading count
+
+How many readings in a time window meet a comparison, or what percent of the
+readings in the window meet it.
+
+- **Settings:** a number of readings or a percent, a comparison and a glucose
+  value for each reading, the length of the window in minutes (5 to 180), and a
+  comparison with the number or the percent.
+- **Use it for:** 3 or more readings below 70 mg/dL in 1 hour. Or more than 50
+  percent of the readings above 180 mg/dL in 3 hours.
+- **Good to know:** a number of readings is a whole number. A percent is from 0
+  to 100. This condition cannot have a clear margin. A gap in the readings can
+  hide readings that meet the comparison or readings that do not. Then the
+  condition knows its result only when no missing reading can change it.
 
 ### Trend
 
@@ -100,17 +171,17 @@ falling fast.
 - **Settings:** one direction.
 - **Use it for:** rules that read like the arrow on your CGM app.
 - **Good to know:** the direction is worked out from the rate of change. Rising
-  fast is 3 mg/dL a minute or more; rising is 1 up to 3; flat is from falling 1
-  to rising 1 (a fall of exactly 1 counts as flat); falling is more than 1 up to
-  3 (a fall of exactly 3 counts as falling); falling fast is more than 3. Use
+  fast is 3 mg/dL a minute or more. Rising is 1 up to 3. Flat is from falling 1
+  to rising 1 (a fall of exactly 1 counts as flat). Falling is more than 1 up to
+  3 (a fall of exactly 3 counts as falling). Falling fast is more than 3. Use
   **Rate of change** when you want a precise number.
 
 ### Sensor stale
 
 How long since the last CGM reading arrived.
 
-- **Settings:** at least (≥) or more than (>), and a number of minutes.
-- **Use it for:** the same job as **Signal loss** below; use whichever reads
+- **Settings:** a comparison and a time: a number, and minutes, hours or days.
+- **Use it for:** the same job as **Signal loss** below. Use whichever reads
   more naturally to you.
 - **Good to know:** this is checked every 30 seconds, not only when a reading
   arrives, because the whole point is that none is arriving. On a site that has
@@ -133,14 +204,14 @@ A temporary basal rate that is running now.
 
 - **Settings:** whether to check the rate itself (units per hour) or the rate as
   a percentage of your scheduled basal, a comparison and a value.
-- **Use it for:** noticing a loop that has been running a very high temp basal.
+- **Use it for:** noticing a loop that is running a very high temp basal.
 - **Good to know:** when no temp basal is running, the condition is not true.
 
 ### Sensitivity
 
 The autosens ratio from AAPS or Trio: how much more or less sensitive to
-insulin the loop thinks you are right now. 1 is normal; under 1 means more
-sensitive (the loop is giving less insulin), over 1 means less sensitive.
+insulin the loop thinks you are right now. 1 is normal. Under 1 means more
+sensitive (the loop is giving less insulin). Over 1 means less sensitive.
 
 - **Settings:** a comparison and a ratio.
 - **Good to know:** only AAPS and Trio report it.
@@ -163,6 +234,17 @@ Carbs on board: how many grams your loop reports are still being absorbed.
 
 - **Settings:** a comparison and grams.
 
+### Carbs needed
+
+The grams of carbs that your loop says are necessary, from its newest result.
+
+- **Settings:** a comparison and a number of grams.
+- **Good to know:** only AAPS, Trio and OpenAPS (the oref algorithm) send this
+  value. When their result gives no number, Nocturne uses 0 g. The oref algorithm
+  gives a number only when the carbs it needs are more than its own limit. Loop does not
+  send it, so with Loop the condition does not know if it is true. As for
+  **Eventual glucose**, an old result counts as missing.
+
 ### Time since last carb
 
 Minutes since the last carb entry. It works like **Time since last bolus**,
@@ -178,19 +260,24 @@ The insulin left in the pump, in units.
 - **Good to know:** some pumps, such as Omnipod, only report "50+" until the
   reservoir drops under 50 units. Nocturne treats "50+" as "at least 50", so it
   can satisfy "more than 20" but never "at most 10".
+- **Good to know:** Nocturne counts basal insulin from your basal schedule or
+  from the basal deliveries that your pump sends. If Nocturne has neither, the
+  reservoir value can be higher than the true value.
 
 ### Site age
 
-Hours since the last infusion site (cannula) change.
+The time since the last infusion site (cannula) change.
 
-- **Settings:** a comparison and hours. 72 hours is three days.
+- **Settings:** a comparison and a time: a number, and minutes, hours or days.
+  For example, at least 3 days.
 - **Use it for:** a site change reminder, usually as an Info rule.
 
 ### Sensor age
 
-Days since the current CGM sensor was started.
+The time since the current CGM sensor was started.
 
-- **Settings:** a comparison and days.
+- **Settings:** a comparison and a time: a number, and minutes, hours or days.
+  For example, at least 10 days.
 
 ### Tracker age
 
@@ -213,6 +300,19 @@ percent.
 - **Settings:** a comparison and a percentage.
 - **Good to know:** not true until the pump or phone has reported a battery
   level at least once.
+
+### Transmitter battery
+
+A battery reading from the CGM transmitter: voltage A, voltage B, resistance,
+or the number of days since the transmitter was activated.
+
+- **Settings:** the reading, a comparison, and a number. The voltages and the
+  resistance are the numbers that xDrip+ shows on its status page, for example
+  290 for voltage A.
+- **Good to know:** xDrip+ uploads these readings only when **Upload Dexcom
+  battery** is on in its Nightscout sync settings, and only when voltage A
+  changes. The condition uses the last upload, and is not true for a reading
+  that xDrip+ did not upload.
 
 ### Loop has stopped
 
@@ -241,7 +341,22 @@ No CGM reading for a number of minutes.
 
 <AlertSimulator scenario="sensor-gap" rules={["signal-loss"]} />
 
-## Behaviour
+### Sensor state
+
+The state that the CGM sensor reports: warm-up, OK, calibration necessary, error,
+expired, or no value (the newest reading has no glucose value).
+
+- **Settings:** one or more states. Minutes are only for No value.
+- **Use it for:** an alert when readings arrive with no value, for example "No
+  value for 30 minutes". Also an alert when a Guardian sensor has an error or has
+  expired.
+- **Good to know:** only CareLink sends a state, for Medtronic Guardian sensors.
+  No value applies to all sources: when the newest reading has a glucose value,
+  "No value" is not true. When Nocturne has no state for the sensor, the other
+  states cannot know if they are true, and the rule waits. The minutes count from
+  the first reading with no value. Checked every 30 seconds.
+
+## Behavior
 
 ### Pump suspended
 
@@ -261,7 +376,7 @@ is running, and optionally for how long.
 ### Do not disturb
 
 Whether Do not disturb is on right now, and optionally for how long. Useful for
-a rule that tells a carer when Do not disturb has been left on.
+a rule that tells a carer when Do not disturb is still on.
 
 ### Pump mode
 
@@ -296,7 +411,7 @@ The current time falls inside a window.
 - **Good to know:** the window includes its start and stops just before its
   end: 22:00 to 06:00 includes 22:00 and 05:59, not 06:00. A window that
   crosses midnight works as you would expect. The editor fills in your
-  browser's time zone; you can switch it to the time zone on your patient
+  browser's time zone. You can switch it to the time zone on your patient
   record instead.
 
 ### Day of week
@@ -310,7 +425,7 @@ Today is one of the days you pick, in your time zone.
 Whether another of your rules is firing, unacknowledged or acknowledged, and
 optionally for how long.
 
-- **Use it for:** escalation. For example, a rule "Low has been unacknowledged
+- **Use it for:** escalation. For example, a rule "Low is unacknowledged
   for 15 minutes" with a channel that messages a second person. See
   [Example rules](/docs/alerts/recipes#tell-someone-else-if-nobody-responds).
 - **Good to know:** "unacknowledged" means firing and not yet acknowledged.

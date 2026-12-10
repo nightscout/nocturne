@@ -71,7 +71,6 @@ public enum ConnectorPropertyKey
 
     // MyFitnessPal-specific
     LookbackDays,
-    LastFullWalkAt,
 
     // Write-back
     WriteBackEnabled,
@@ -85,8 +84,10 @@ public enum ConnectorPropertyKey
     // Eversense-specific
     PatientUsername,
 
-    // CareLink-specific
     RefreshToken,
+    RefreshTokenUsername,
+
+    // CareLink-specific
     CountryCode,
     LanguageCode,
 
@@ -94,6 +95,7 @@ public enum ConnectorPropertyKey
     PumpSerialNumber,
     FetchAllEventTypes,
     IgnoreZeroUnitBasal,
+    TimeZoneId,
 
     // Glooko-specific
     AutoClockCorrection,

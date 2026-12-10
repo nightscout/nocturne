@@ -1,10 +1,17 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
-import { Direction } from "#lib/api/generated/nocturne-api-client.js";
+import { Direction, MissingTherapySetting } from "@nocturne/api-client";
 
 let reportedDirection: string | undefined;
 let reportedError: unknown;
+let reportedDelta = 4;
+let reportedIob:
+  | { total?: number | null; bolus?: number | null; basal?: number | null }
+  | undefined;
+let reportedNoInsulinActionTime: boolean | undefined;
+let reportedCob: { total?: number | null } | undefined = { total: 12 };
+let reportedCobMissingSettings: MissingTherapySetting[] | undefined;
 
 vi.mock("#lib/api/generated/retrospectives.generated.remote.js", () => ({
   getRetrospectiveData: () => ({
@@ -12,7 +19,11 @@ vi.mock("#lib/api/generated/retrospectives.generated.remote.js", () => ({
       ? undefined
       : {
           time: 0,
-          glucose: { value: 120, direction: reportedDirection, delta: 4 },
+          glucose: { value: 120, direction: reportedDirection, delta: reportedDelta },
+          iob: reportedIob,
+          noInsulinActionTime: reportedNoInsulinActionTime,
+          cob: reportedCob,
+          cobMissingSettings: reportedCobMissingSettings,
         },
     error: reportedError,
     refresh: () => {},
@@ -21,8 +32,9 @@ vi.mock("#lib/api/generated/retrospectives.generated.remote.js", () => ({
 
 import RetrospectiveStats from "./RetrospectiveStats.svelte";
 
-function renderWithDirection(direction: string | undefined) {
+function renderWithDirection(direction: string | undefined, delta = 4) {
   reportedDirection = direction;
+  reportedDelta = delta;
   reportedError = undefined;
   render(RetrospectiveStats, { props: { time: 0 } });
 }
@@ -45,6 +57,83 @@ describe("RetrospectiveStats", () => {
       .toBeVisible();
   });
 
+  it.each([
+    [-12, "-12"],
+    [4, "+4"],
+  ])("shows a delta of %d with its sign", async (delta, shown) => {
+    renderWithDirection(Direction.Flat, delta);
+
+    await expect.element(page.getByText(shown, { exact: true })).toBeVisible();
+  });
+
+  async function iobTileOfUnknownIob(noInsulinActionTime: boolean | undefined) {
+    reportedIob = { total: null, bolus: null, basal: null };
+    reportedNoInsulinActionTime = noInsulinActionTime;
+    reportedDirection = Direction.Flat;
+    reportedError = undefined;
+    const { container } = render(RetrospectiveStats, { props: { time: 0 } });
+    reportedIob = undefined;
+    reportedNoInsulinActionTime = undefined;
+
+    await expect.element(page.getByText("IOB", { exact: true })).toBeVisible();
+    return [...container.querySelectorAll("span")]
+      .find((span) => span.textContent === "IOB")
+      ?.closest("div.flex-col");
+  }
+
+  it("shows no number for an unknown IOB, never 0", async () => {
+    const iobTile = await iobTileOfUnknownIob(undefined);
+
+    expect(iobTile?.textContent).toContain("No data");
+    expect(iobTile?.textContent).not.toMatch(/\d/);
+  });
+
+  it("says why the IOB is unknown when the server says no insulin action time is set", async () => {
+    const iobTile = await iobTileOfUnknownIob(true);
+
+    expect(iobTile?.textContent).toContain("No insulin action time");
+    expect(iobTile?.textContent).not.toContain("No data");
+    expect(iobTile?.textContent).not.toMatch(/\d/);
+  });
+
+  async function cobTileOfUnknownCob(
+    missing: MissingTherapySetting[] | undefined
+  ) {
+    reportedCob = undefined;
+    reportedCobMissingSettings = missing;
+    reportedDirection = Direction.Flat;
+    reportedError = undefined;
+    const { container } = render(RetrospectiveStats, { props: { time: 0 } });
+    reportedCob = { total: 12 };
+    reportedCobMissingSettings = undefined;
+
+    await expect.element(page.getByText("COB", { exact: true })).toBeVisible();
+    return [...container.querySelectorAll("span")]
+      .find((span) => span.textContent === "COB")
+      ?.closest("div.flex-col");
+  }
+
+  it("shows no number for an unknown COB, never 0", async () => {
+    const cobTile = await cobTileOfUnknownCob(undefined);
+
+    expect(cobTile?.textContent).toContain("No data");
+    expect(cobTile?.textContent).not.toMatch(/\d/);
+  });
+
+  it("names every setting an unknown COB lacked", async () => {
+    const cobTile = await cobTileOfUnknownCob([
+      MissingTherapySetting.InsulinActionTime,
+      MissingTherapySetting.CarbRatio,
+      MissingTherapySetting.AbsorptionRate,
+    ]);
+
+    expect(cobTile?.textContent).toContain(
+      "No insulin action time; No carb ratio; No carbs absorbed per hour"
+    );
+    expect(cobTile?.textContent).not.toContain("No data");
+    expect(cobTile?.textContent).not.toMatch(/\d/);
+  });
+
   it("labels a reported trend", async () => {
     renderWithDirection(Direction.Flat);
 
@@ -54,7 +143,7 @@ describe("RetrospectiveStats", () => {
   it.each([
     [Direction.NONE, "unknown"],
     [Direction.NotComputable, "unknown"],
-    [Direction.RateOutOfRange, "out of range"],
+    [Direction.RateOutOfRange, "changing too fast to measure"],
     [Direction.CgmError, "sensor error"],
     [undefined, "unknown"],
   ])("does not render %s as the stable trend", async (direction, label) => {

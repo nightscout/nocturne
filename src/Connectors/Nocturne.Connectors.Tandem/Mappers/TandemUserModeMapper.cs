@@ -1,5 +1,8 @@
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
+using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Tandem.Mappers;
@@ -13,14 +16,16 @@ namespace Nocturne.Connectors.Tandem.Mappers;
 /// removed (sleep data lives in the sleep_sessions tables, sourced from wearables/health
 /// platforms — not from a pump activity mode).
 /// </summary>
-public sealed class TandemUserModeMapper(ILogger logger, TandemTimeResolver time)
+public sealed class TandemUserModeMapper(ILogger logger, TandemPumpClock clock, TandemPumpKey pump)
 {
+    private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
+
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-    private readonly TandemTimeResolver _time = time ?? throw new ArgumentNullException(nameof(time));
+    private readonly TandemPumpClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
 
     public List<StateSpan> Map(IEnumerable<TandemPumpEvent> events)
     {
-        var ordered = events.OrderBy(e => e.RawTimestampSeconds).ToList();
+        var ordered = events.OrderBy(e => (e.SequenceGroup, e.SeqNum)).ToList();
         var spans = new List<StateSpan>();
 
         TandemPumpEvent? exerciseStart = null;
@@ -64,11 +69,10 @@ public sealed class TandemUserModeMapper(ILogger logger, TandemTimeResolver time
         {
             Category = category,
             State = state,
-            StartTimestamp = _time.ToUtc(start.RawTimestampSeconds),
-            EndTimestamp = stop != null ? _time.ToUtc(stop.RawTimestampSeconds) : null,
-            Source = TandemMapHelpers.Source,
+            StartTimestamp = _clock.ToUtc(start),
+            EndTimestamp = stop != null ? _clock.ToUtc(stop) : null,
             OriginalId = stop != null
-                ? $"tandem_usermode_{start.SeqNum}_{stop.SeqNum}"
-                : $"tandem_usermode_{start.SeqNum}",
+                ? LegacyIds.Of("usermode", TandemMapHelpers.EventKey(pump, start), TandemMapHelpers.EventKey(pump, stop))
+                : LegacyIds.Of("usermode", TandemMapHelpers.EventKey(pump, start)),
         };
 }

@@ -52,7 +52,7 @@ public class MealReadServiceTests : IDisposable
             new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance),
             new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance),
             _foodServiceMock.Object,
-            _demoModeMock.Object);
+            new DemoReadScope(_demoModeMock.Object, new SettableTenantAccessor()));
     }
 
     public void Dispose()
@@ -103,6 +103,25 @@ public class MealReadServiceTests : IDisposable
         _dbContext.Boluses.Add(entity);
         _dbContext.SaveChanges();
         return entity;
+    }
+
+    [Fact]
+    public async Task CarbIntakesCarryTheLabelOfTheirFoodLines()
+    {
+        var now = DateTime.UtcNow;
+        var labelled = SeedCarbIntake(now.AddHours(-2), 20);
+        var plain = SeedCarbIntake(now.AddHours(-1), 10);
+        _foodServiceMock
+            .Setup(f => f.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new TreatmentFood { CarbIntakeId = labelled.Id, FoodName = "Rice" },
+                new TreatmentFood { CarbIntakeId = labelled.Id, Note = "taco" },
+            ]);
+
+        var events = await GetMeals(now.AddHours(-12), now);
+
+        events.SelectMany(e => e.CarbIntakes).ToDictionary(c => c.Id, c => c.FoodType)
+            .Should().Equal(new Dictionary<Guid, string?> { [labelled.Id] = "Rice, taco", [plain.Id] = null });
     }
 
     [Fact]
@@ -211,7 +230,7 @@ public class MealReadServiceTests : IDisposable
         var body = await GetMeals(now.AddHours(-1), now.AddHours(1));
 
         body.Should().HaveCount(1);
-        body[0].Timestamp.Should().Be(earliestBolusTs);
+        body[0].Timestamp.Should().Be(RecordTime.AtMillisecond(earliestBolusTs));
     }
 
     [Fact]
@@ -387,8 +406,8 @@ public class MealReadServiceTests : IDisposable
         var to = from.AddHours(4);
         var atFrom = SeedCarbIntake(from, 10.0);
         var atTo = SeedCarbIntake(to, 20.0);
-        SeedCarbIntake(from.AddTicks(-1), 30.0);
-        SeedCarbIntake(to.AddTicks(1), 40.0);
+        SeedCarbIntake(from.AddMilliseconds(-1), 30.0);
+        SeedCarbIntake(to.AddMilliseconds(1), 40.0);
 
         var body = await GetMeals(from, to);
 
