@@ -238,7 +238,7 @@ public class DeviceStatusParityTests : ParityTestBase
         };
         await SeedDeviceStatusAsync(statuses);
 
-        await AssertDeleteParityAsync("/api/v1/devicestatus?find[device]=test://delete-me", ComparisonOptions.Default.WithIgnoredFields("connection", "result.n", "n"));
+        await AssertDeleteParityAsync("/api/v1/devicestatus?find[device]=test://delete-me", ComparisonOptions.Default.WithIgnoredFields("connection", "n"));
     }
 
     #endregion

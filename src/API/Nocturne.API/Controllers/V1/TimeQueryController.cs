@@ -3,7 +3,6 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
-using Nocturne.API.Helpers;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.Legacy;
@@ -143,7 +142,7 @@ public class TimeQueryController : ControllerBase
 
         try
         {
-            var pageSize = LegacyReadLimits.ZeroAsAbsent(count) ?? 10;
+            var pageSize = count ?? 10;
 
             // Execute time-based query
             var entries = await _timeQueryService.ExecuteTimeQueryAsync(
@@ -482,7 +481,7 @@ public class TimeQueryController : ControllerBase
 
         try
         {
-            var pageSize = LegacyReadLimits.ZeroAsAbsent(count) ?? 10;
+            var pageSize = count ?? 10;
 
             if (string.IsNullOrWhiteSpace(storage) || string.IsNullOrWhiteSpace(field))
             {

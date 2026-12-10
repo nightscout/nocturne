@@ -97,7 +97,7 @@ public class ActivityController : ControllerBase
 
         // An empty array covers a page starting past the merged paging window.
         var pageCount = LegacyReadLimits.ClampMergedPage(
-            LegacyReadLimits.ZeroAsAbsent(count) ?? LegacyReadLimits.MaxMergedCount, skip);
+            count ?? LegacyReadLimits.MaxMergedCount, skip);
         if (pageCount <= 0)
         {
             return Ok(Array.Empty<Activity>());
