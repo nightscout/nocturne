@@ -36,6 +36,34 @@ test('replace drops what waits and the retry of a failed send', () => {
   assert.deepEqual(p.calls[2].message, { 1: 'new reading' });
 });
 
+test('replace starts its own retries', () => {
+  const p = phone();
+  let retry = null;
+  const outbox = new Outbox(p.send, (callback) => { retry = callback; });
+  outbox.send({ 1: 'old reading' });
+  p.calls[0].onFailure();
+  retry();
+  p.calls[1].onFailure();
+  retry();
+  p.calls[2].onFailure(); // the old reading is now waiting out its last backoff
+  outbox.replace({ 9: 'forget' });
+  retry();
+  assert.deepEqual(p.calls[3].message, { 9: 'forget' });
+  p.calls[3].onFailure();
+  retry();
+  assert.deepEqual(p.calls[4] && p.calls[4].message, { 9: 'forget' }, 'the forget is retried, not dropped');
+});
+
+test('replace keeps what is sent after it', () => {
+  const p = phone();
+  const outbox = new Outbox(p.send, () => {});
+  outbox.send({ 1: 'a' });
+  outbox.replace({ 9: 'forget' });
+  outbox.send({ 1: 'new reading' });
+  p.calls[0].onSuccess();
+  assert.deepEqual(p.calls[1].message, { 9: 'forget', 1: 'new reading' });
+});
+
 test('a failed send retries with backoff, under newer values', () => {
   const p = phone();
   const delays = [];

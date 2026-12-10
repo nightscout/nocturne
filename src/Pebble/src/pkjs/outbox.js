@@ -34,6 +34,7 @@ Outbox.prototype.send = function (message) {
 // has ended. Messages sent after it merge behind it as usual.
 Outbox.prototype.replace = function (message) {
   this._epoch++;
+  this._attempt = 0;
   this._pending = merge(null, message);
   this._flush();
 };

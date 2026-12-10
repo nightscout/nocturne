@@ -26,9 +26,12 @@ pub fn detail_line(reading: &Reading, stale: bool, age_seconds: i64) -> Text<48>
     let mut out = Text::new();
     if stale {
         out.push(b"Stale");
-        out.push(GAP);
-        push_age(&mut out, age_seconds);
-        out.push(b" ago");
+        // A reading refused as dated in the future reads as stale with no age to give.
+        if age_seconds > 0 {
+            out.push(GAP);
+            push_age(&mut out, age_seconds);
+            out.push(b" ago");
+        }
         return out;
     }
     if let Some(label) = reading.band.label() {
@@ -95,6 +98,11 @@ mod tests {
         assert_eq!(
             detail_line(&reading, true, 26 * 60).as_bytes(),
             b"Stale  26 min ago"
+        );
+        assert_eq!(
+            detail_line(&reading, true, 0).as_bytes(),
+            b"Stale",
+            "a reading from the future has no age"
         );
     }
 }
