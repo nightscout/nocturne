@@ -9,7 +9,9 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// <summary>
 /// <see cref="DatabaseInitializationExtensions.VerifyMigratedAsync"/>, the start of an instance whose
 /// migrations run as their own step: it starts on a database that has every migration, and refuses
-/// one that lacks any without changing it.
+/// one that lacks any without changing it. A database a newer build migrated is reported, by it and by
+/// <see cref="DatabaseInitializationExtensions.RunMigrationsAsync(string, ILogger, TenantConnectionInterceptor, bool, LockRetry?, CancellationToken)"/>,
+/// which refuses it for the <c>migrate</c> step.
 /// </summary>
 [Trait("Category", "Integration")]
 public class VerifyMigratedTests(VerifyMigratedTests.Databases databases)
@@ -17,11 +19,20 @@ public class VerifyMigratedTests(VerifyMigratedTests.Databases databases)
 {
     private static readonly string[] All = ReadMigrations();
 
-    /// <summary>A migrated database, one a migration short of it, and one with no schema.</summary>
+    private const string FromANewerBuild = "29990101000000_FromANewerBuild";
+
+    /// <summary>A migration the baseline replaced, which a database migrated before the squash still lists.</summary>
+    private const string Squashed = "20250101000000_Squashed";
+
+    /// <summary>
+    /// A migrated database, one a migration short of it, one with no schema, and one whose history also
+    /// holds a squashed migration and one a newer build applied.
+    /// </summary>
     public sealed class Databases() : MigratedDatabase("verify_migrated")
     {
         public string OneShort { get; private set; } = string.Empty;
         public string Empty { get; private set; } = string.Empty;
+        public string Ahead { get; private set; } = string.Empty;
 
         public override async Task InitializeAsync()
         {
@@ -29,6 +40,14 @@ public class VerifyMigratedTests(VerifyMigratedTests.Databases databases)
             OneShort = (await SharedPostgres.CreateDatabaseAtMigrationAsync(All[^2], "verify_one_short"))
                 .MigratorConnectionString;
             Empty = (await SharedPostgres.CreateEmptyDatabaseAsync("verify_empty")).MigratorConnectionString;
+            Ahead = (await SharedPostgres.CreateMigratedDatabaseAsync("verify_ahead")).MigratorConnectionString;
+            await using var connection = new NpgsqlConnection(Ahead);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(
+                "INSERT INTO \"__EFMigrationsHistory\" VALUES (@newer, '11.0.0'), (@squashed, '10.0.0')", connection);
+            command.Parameters.AddWithValue("newer", FromANewerBuild);
+            command.Parameters.AddWithValue("squashed", Squashed);
+            await command.ExecuteNonQueryAsync();
         }
     }
 
@@ -60,7 +79,41 @@ public class VerifyMigratedTests(VerifyMigratedTests.Databases databases)
         (await TableCountAsync(databases.Empty)).Should().Be(0);
     }
 
-    private static Task Verify(string migratorConnectionString) =>
+    [Fact]
+    public async Task A_database_a_newer_build_migrated_passes_and_is_reported()
+    {
+        var ahead = await Verify(databases.Ahead);
+
+        ahead.Should().Equal([FromANewerBuild], "a migration the baseline replaced is not a newer build's");
+    }
+
+    [Fact]
+    public async Task A_database_with_every_migration_reports_none_ahead()
+    {
+        (await Verify(databases.MigratorConnectionString)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_start_that_applies_migrations_reports_a_database_a_newer_build_migrated()
+    {
+        var ahead = await DatabaseInitializationExtensions.RunMigrationsAsync(
+            databases.Ahead, NullLogger.Instance, new TenantConnectionInterceptor());
+
+        ahead.Should().Equal([FromANewerBuild]);
+    }
+
+    [Fact]
+    public async Task The_migrate_step_refuses_a_database_a_newer_build_migrated()
+    {
+        var migrate = () => DatabaseInitializationExtensions.RunMigrationsAsync(
+            databases.Ahead, NullLogger.Instance, new TenantConnectionInterceptor(),
+            refuseAhead: true, lockRetry: null);
+
+        await migrate.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*1 migration(s) this build does not know ({FromANewerBuild})*`migrate`*Nothing was changed.");
+    }
+
+    private static Task<IReadOnlyList<string>> Verify(string migratorConnectionString) =>
         DatabaseInitializationExtensions.VerifyMigratedAsync(
             migratorConnectionString, NullLogger.Instance, new TenantConnectionInterceptor());
 

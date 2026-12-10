@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.Core.Constants;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -12,7 +13,8 @@ namespace Nocturne.API.Services.Database;
 /// <remarks>
 /// It is the step an update runs before it starts instances that have
 /// <c>PostgreSql:StartupMigrations=Verify</c>. Instances of the previous version may keep serving
-/// while it runs.
+/// while it runs. It exits <see cref="Succeeded"/> only when every part finished, for every tenant;
+/// a part that did not is tried again by the next run, or by the next start.
 /// </remarks>
 internal static class MigrateCommand
 {
@@ -50,12 +52,45 @@ internal static class MigrateCommand
         {
             DatabaseInitializationExtensions.ValidateRoleSeparation(appConnectionString, migratorConnectionString);
             services.GetRequiredService<AlertEngineNativeLibrary>();
-            await DatabaseStartup.ApplyAsync(services, migratorConnectionString, ct);
-            await services.ValidateDatabaseConfigurationAsync(ct);
         }
         catch (InvalidOperationException ex)
         {
             logger.LogError("{Message}", ex.Message);
+            return Failed;
+        }
+
+        return await ExecuteAsync(DatabaseStartup.Production(services, migratorConnectionString), logger, ct);
+    }
+
+    /// <returns>The process's exit code.</returns>
+    internal static async Task<int> ExecuteAsync(DatabaseSteps steps, ILogger logger, CancellationToken ct)
+    {
+        IReadOnlyList<string> unfinished;
+        try
+        {
+            unfinished = await DatabaseStartup.ApplyAsync(steps, logger, ct);
+        }
+        catch (InvalidOperationException ex)
+        {
+            logger.LogError("{Message}", ex.Message);
+            return Failed;
+        }
+        catch (DbException ex)
+        {
+            logger.LogError(ex, "The database refused or dropped a step: {Message}", ex.Message);
+            return Failed;
+        }
+        catch (TimeoutException ex)
+        {
+            logger.LogError(ex, "A step timed out: {Message}", ex.Message);
+            return Failed;
+        }
+
+        if (unfinished.Count > 0)
+        {
+            logger.LogError(
+                "The migrations are applied, but these did not finish: {Unfinished}. The errors above give the cause. Run `migrate` again.",
+                string.Join("; ", unfinished));
             return Failed;
         }
 

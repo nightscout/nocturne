@@ -139,7 +139,7 @@ internal static class ConditionSchemaMigration
 
     private static void LogTenantFailed(ILogger logger, Exception ex, Guid tenant) =>
         logger.LogError(ex,
-            "Could not migrate the alert condition trees of tenant {TenantId} to schema 2; they are migrated on the next startup",
+            "Could not migrate the alert condition trees of tenant {TenantId} to schema 2; they are migrated on the next start or `migrate` run",
             tenant);
 
     private const string ReadSql = """
