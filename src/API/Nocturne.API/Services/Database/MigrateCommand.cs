@@ -23,6 +23,12 @@ internal static class MigrateCommand
     public const int Succeeded = 0;
     public const int Failed = 1;
 
+    /// <summary>
+    /// Refuse a pending migration not declared overlap-safe, checked again inside EF's migration lock,
+    /// for an update that keeps the previous version serving on the strength of <c>migration-plan</c>.
+    /// </summary>
+    public const string RequireOverlapSafe = "--require-overlap-safe";
+
     public static bool IsInvoked(IReadOnlyList<string> args) => args.Count > 0 && args[0] == Verb;
 
     /// <returns>The process's exit code.</returns>
@@ -34,9 +40,11 @@ internal static class MigrateCommand
         CancellationToken ct)
     {
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(MigrateCommand));
-        if (args.Count > 1)
+        var options = args.Skip(1).ToList();
+        if (options.Count > 1 || options is [var option] && option != RequireOverlapSafe)
         {
-            logger.LogError("{Verb} takes no arguments; '{Argument}' is not one.", Verb, args[1]);
+            logger.LogError(
+                "{Verb} takes only {Option}; '{Argument}' is not it.", Verb, RequireOverlapSafe, string.Join(" ", options));
             return Failed;
         }
 
@@ -59,7 +67,8 @@ internal static class MigrateCommand
             return Failed;
         }
 
-        return await ExecuteAsync(DatabaseStartup.Production(services, migratorConnectionString), logger, ct);
+        return await ExecuteAsync(
+            DatabaseStartup.Production(services, migratorConnectionString, requireOverlapSafe: options.Count == 1), logger, ct);
     }
 
     /// <returns>The process's exit code.</returns>

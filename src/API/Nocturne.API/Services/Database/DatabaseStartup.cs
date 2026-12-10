@@ -104,7 +104,9 @@ internal static class DatabaseStartup
     }
 
     /// <summary>The steps against the database, as the API runs them.</summary>
-    internal static DatabaseSteps Production(IServiceProvider services, string migrator)
+    /// <param name="requireOverlapSafe">The <c>migrate</c> step refuses a pending migration not declared
+    /// overlap-safe (<c>migrate --require-overlap-safe</c>).</param>
+    internal static DatabaseSteps Production(IServiceProvider services, string migrator, bool requireOverlapSafe = false)
     {
         var logger = Logger(services);
 
@@ -118,7 +120,8 @@ internal static class DatabaseStartup
                     scope.ServiceProvider.GetRequiredService<TenantConnectionInterceptor>(),
                     refuseAhead: asOperatorStep,
                     lockRetry: asOperatorStep ? LockRetry.BesideServing : null,
-                    ct);
+                    requireOverlapSafe: asOperatorStep && requireOverlapSafe,
+                    cancellationToken: ct);
             },
             Verify: async ct =>
             {

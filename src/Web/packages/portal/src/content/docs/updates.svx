@@ -117,11 +117,12 @@ Before you run the step, run this command with the new API image. It changes
 nothing:
 
 ```bash
-docker compose run --rm --no-deps nocturne-api migration-plan
+docker compose run --rm --no-deps -T nocturne-api migration-plan > plan.json
 ```
 
 It writes one JSON document to standard output. Its log goes to standard
-error.
+error. Keep `-T`: without it, Docker Compose sends the log to standard output
+too.
 
 ```json
 {
@@ -130,30 +131,68 @@ error.
   "pending": [
     { "id": "20261211090000_AddSomeColumn", "overlap": "safe", "reason": null },
     { "id": "20261212090000_DropSomeColumn", "overlap": "unsafe", "reason": "Drops a column that older versions read." }
-  ]
+  ],
+  "unknownApplied": []
 }
 ```
 
 | Field | What it means |
 |-------|---------------|
-| `overlapSafe` | `true` if no migration is pending, or if each pending migration is declared safe. |
+| `overlapSafe` | `true` if each pending migration is declared safe, or if no migration is pending. Always `false` if `unknownApplied` is not empty. |
 | `lastApplied` | The newest migration that the database has. `null` for an empty database. |
 | `pending` | The migrations that `migrate` will apply, in order. |
 | `overlap` | `safe`, `unsafe`, or `undeclared`. A migration from before the declarations is `undeclared`. |
 | `reason` | What the migration does to an older version. `null` if the migration gives no reason. |
+| `unknownApplied` | Migrations that the database has and this image does not know. A newer version applied them. Use the image of that version. |
 
 The exit code gives the same answer:
 
 | Code | What it means | What to do |
 |------|---------------|------------|
 | `0` | The old version can continue to serve during the step. | Run the update with both versions. |
-| `2` | A pending migration is `unsafe` or `undeclared`. | Stop the old instances, then run the step, then start the new version. |
+| `2` | A pending migration is `unsafe` or `undeclared`, or `unknownApplied` is not empty. | Stop the old instances, then run the step, then start the new version. |
 | `1` | The command could not read the database. Nothing is written to standard output. | Read the log. Do not start the update. |
 
-The answer applies to all older versions that this release can update from,
-and to the data passes that `migrate` runs. It is a declaration that the
-developers made and that tests check. It is not a proof. If an update writes
-data that the old version cannot read, stop the old version first.
+Only code `0` means that the old version can continue to serve. With any other
+code, including a code that is not in this table, stop the old instances
+before you run the step.
+
+### What the answer is based on
+
+Each migration has a declaration that its developers wrote: safe, or not safe
+with a reason. Nocturne tests check these things:
+
+- Each new migration has a declaration.
+- A migration that removes, renames, or changes the type of a table or a
+  column is not declared safe.
+- A migration that is declared safe and changes existing data, constraints,
+  access rules, or runs its own SQL gives a reason.
+- A change to the work that `migrate` does in addition to the migrations comes
+  with a migration that has a declaration. This work includes the access rules
+  for public share links and the conversion of rows.
+
+The tests do not prove that a declaration is correct. A safe declaration is a
+promise from the developers, and a reviewer reads it. If you are not sure, stop
+the old version first.
+
+### Use the image that you checked
+
+The answer applies to one image and one database at one time. Use the same
+image for `migration-plan` and for `migrate`: refer to it by its digest
+(`ghcr.io/…/nocturne-api@sha256:…`), not by a tag such as `latest`, which can
+change between the two commands.
+
+If the old version continues to serve, run the step with
+`--require-overlap-safe`:
+
+```bash
+docker compose run --rm --no-deps nocturne-api migrate --require-overlap-safe
+```
+
+With this option, `migrate` does the check again when it applies the
+migrations. If a pending migration is not declared safe, it applies nothing and
+exits with code `1`. This can occur if another person or instance changed the
+database after you ran `migration-plan`.
 
 <Callout type="warning" title="CAUTION: Old instances that start during an update">
 
@@ -173,8 +212,9 @@ data that the old version cannot read, stop the old version first.
 
 1. Pull the new images.
 2. Run `migration-plan` with the new API image.
-3. If the exit code is `2`, stop the old instances.
-4. Run `migrate` with the new API image.
+3. If the exit code is not `0`, stop the old instances.
+4. Run `migrate` with the new API image. If the old instances still run, add
+   `--require-overlap-safe`.
 5. Start the new API and web instances with `PostgreSql__StartupMigrations=Verify`.
 6. Send traffic to the new instances.
 7. If the old instances still run, stop them.

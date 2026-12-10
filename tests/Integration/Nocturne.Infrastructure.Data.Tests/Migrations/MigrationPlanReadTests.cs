@@ -21,11 +21,15 @@ public class MigrationPlanReadTests(MigrationPlanReadTests.Databases databases)
     private static readonly string Last = All.Keys.Max(StringComparer.Ordinal)!;
     private static readonly string OneBeforeLast = All.Keys.Where(id => id != Last).Max(StringComparer.Ordinal)!;
 
-    /// <summary>A migrated database, one a migration short of it, and one with no schema.</summary>
+    /// <summary>
+    /// A migrated database, one a migration short of it, one with no schema, and one a newer build
+    /// migrated.
+    /// </summary>
     public sealed class Databases() : MigratedDatabase("plan_migrated")
     {
         public string OneShort { get; private set; } = string.Empty;
         public string Empty { get; private set; } = string.Empty;
+        public string Ahead { get; private set; } = string.Empty;
 
         public override async Task InitializeAsync()
         {
@@ -33,6 +37,12 @@ public class MigrationPlanReadTests(MigrationPlanReadTests.Databases databases)
             OneShort = (await SharedPostgres.CreateDatabaseAtMigrationAsync(OneBeforeLast, "plan_one_short"))
                 .MigratorConnectionString;
             Empty = (await SharedPostgres.CreateEmptyDatabaseAsync("plan_empty")).MigratorConnectionString;
+            Ahead = (await SharedPostgres.CreateMigratedDatabaseAsync("plan_ahead")).MigratorConnectionString;
+            await using var connection = new NpgsqlConnection(Ahead);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(
+                "INSERT INTO \"__EFMigrationsHistory\" VALUES ('29990101000000_FromANewerBuild', '11.0.0')", connection);
+            await command.ExecuteNonQueryAsync();
         }
     }
 
@@ -44,6 +54,17 @@ public class MigrationPlanReadTests(MigrationPlanReadTests.Databases databases)
         plan.Pending.Should().BeEmpty();
         plan.OverlapSafe.Should().BeTrue();
         plan.LastApplied.Should().Be(Last);
+        plan.UnknownApplied.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_database_a_newer_build_migrated_names_its_migrations_and_is_not_overlap_safe()
+    {
+        var plan = await Read(databases.Ahead);
+
+        plan.Pending.Should().BeEmpty();
+        plan.UnknownApplied.Should().Equal("29990101000000_FromANewerBuild");
+        plan.OverlapSafe.Should().BeFalse();
     }
 
     [Fact]
@@ -52,7 +73,7 @@ public class MigrationPlanReadTests(MigrationPlanReadTests.Databases databases)
         var plan = await Read(databases.OneShort);
 
         plan.LastApplied.Should().Be(OneBeforeLast);
-        plan.Pending.Should().Equal(MigrationPlan.Of(null, [Last], All).Pending);
+        plan.Pending.Should().Equal(MigrationPlan.Of(null, [Last], [], All).Pending);
         (await HistoryCountAsync(databases.OneShort)).Should().Be(All.Count - 1, "reading the plan applies nothing");
     }
 

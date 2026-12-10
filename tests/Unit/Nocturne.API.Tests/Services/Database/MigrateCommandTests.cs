@@ -28,10 +28,13 @@ public class MigrateCommandTests
         MigrateCommand.IsInvoked(["Migrate"]).Should().BeFalse();
     }
 
-    [Fact]
-    public async Task Refuses_an_argument_it_does_not_take()
+    [Theory]
+    [InlineData("--force")]
+    [InlineData("--require-overlap-safe", "--force")]
+    [InlineData("--require-overlap-safe", "--require-overlap-safe")]
+    public async Task Refuses_an_argument_it_does_not_take(params string[] options)
     {
-        var code = await MigrateCommand.RunAsync(Services, App, Migrator, ["migrate", "--force"], CancellationToken.None);
+        var code = await MigrateCommand.RunAsync(Services, App, Migrator, ["migrate", .. options], CancellationToken.None);
 
         code.Should().Be(MigrateCommand.Failed);
     }

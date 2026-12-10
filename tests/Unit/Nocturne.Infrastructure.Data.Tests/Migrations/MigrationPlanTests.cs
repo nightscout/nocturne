@@ -36,7 +36,7 @@ public class MigrationPlanTests
     [Fact]
     public void Nothing_pending_is_overlap_safe()
     {
-        var plan = MigrationPlan.Of("1_AddsAColumn", [], Migrations);
+        var plan = MigrationPlan.Of("1_AddsAColumn", [], [], Migrations);
 
         plan.OverlapSafe.Should().BeTrue();
         plan.Pending.Should().BeEmpty();
@@ -46,7 +46,7 @@ public class MigrationPlanTests
     [Fact]
     public void Migrations_declared_safe_are_overlap_safe_and_keep_their_reasons()
     {
-        var plan = MigrationPlan.Of(null, ["1_AddsAColumn", "2_SafeWithAReason"], Migrations);
+        var plan = MigrationPlan.Of(null, ["1_AddsAColumn", "2_SafeWithAReason"], [], Migrations);
 
         plan.OverlapSafe.Should().BeTrue();
         plan.Pending.Should().Equal(
@@ -57,7 +57,7 @@ public class MigrationPlanTests
     [Fact]
     public void One_migration_declared_unsafe_makes_the_plan_unsafe()
     {
-        var plan = MigrationPlan.Of(null, ["1_AddsAColumn", "3_DropsAColumn"], Migrations);
+        var plan = MigrationPlan.Of(null, ["1_AddsAColumn", "3_DropsAColumn"], [], Migrations);
 
         plan.OverlapSafe.Should().BeFalse();
         plan.Pending[1].Should().Be(
@@ -67,16 +67,35 @@ public class MigrationPlanTests
     [Fact]
     public void One_undeclared_migration_makes_the_plan_unsafe()
     {
-        var plan = MigrationPlan.Of(null, ["1_AddsAColumn", "4_Undeclared"], Migrations);
+        var plan = MigrationPlan.Of(null, ["1_AddsAColumn", "4_Undeclared"], [], Migrations);
 
         plan.OverlapSafe.Should().BeFalse();
         plan.Pending[1].Should().Be(new PendingMigration("4_Undeclared", MigrationOverlap.Undeclared, null));
     }
 
     [Fact]
+    public void A_database_a_newer_build_migrated_is_not_overlap_safe_even_with_nothing_pending()
+    {
+        var plan = MigrationPlan.Of("9_FromANewerBuild", [], ["9_FromANewerBuild"], Migrations);
+
+        plan.OverlapSafe.Should().BeFalse("this build's plan and its migrate do not apply to a newer schema");
+        plan.UnknownApplied.Should().Equal("9_FromANewerBuild");
+    }
+
+    [Fact]
+    public void Only_a_migration_declared_safe_and_not_unsafe_is_declared_safe()
+    {
+        MigrationPlan.IsDeclaredSafe(Migrations["1_AddsAColumn"]).Should().BeTrue();
+        MigrationPlan.IsDeclaredSafe(Migrations["3_DropsAColumn"]).Should().BeFalse();
+        MigrationPlan.IsDeclaredSafe(Migrations["4_Undeclared"]).Should().BeFalse();
+        var both = () => MigrationPlan.IsDeclaredSafe(Migrations["5_DeclaredBothWays"]);
+        both.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
     public void A_migration_declared_both_ways_is_refused()
     {
-        var read = () => MigrationPlan.Of(null, ["5_DeclaredBothWays"], Migrations);
+        var read = () => MigrationPlan.Of(null, ["5_DeclaredBothWays"], [], Migrations);
 
         read.Should().Throw<InvalidOperationException>().WithMessage("5_DeclaredBothWays*both*");
     }
