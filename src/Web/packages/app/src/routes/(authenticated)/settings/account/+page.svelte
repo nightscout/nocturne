@@ -62,13 +62,14 @@
     withoutRecoveredMethod,
   } from "#lib/components/auth/recovered-method.js";
   import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { invalidateAll, replaceState } from "$app/navigation";
   import { onMount } from "svelte";
 
   const { data }: { data: PageData } = $props();
 
   const user = $derived(data.user);
-  const handedOff = $derived(data.isHandedOffSession === true);
+  const handedOff = $derived(isHandedOffSession());
 
   // ============================================================================
   // Security State

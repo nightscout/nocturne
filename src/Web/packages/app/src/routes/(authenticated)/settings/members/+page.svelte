@@ -1,6 +1,7 @@
 <script lang="ts">
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { describeSubmitError } from "#lib/forms/index.js";
   import { describeRemoteError, errorStatus, type ProblemCodeMessages } from "#lib/forms/submit-error.js";
@@ -57,7 +58,7 @@
 
   const granted = $derived(page.data.effectivePermissions ?? []);
   const canInvite = $derived(satisfiesScope(granted, "members.invite"));
-  const handedOff = $derived(page.data.isHandedOffSession === true);
+  const handedOff = $derived(isHandedOffSession());
   const canManageMembers = $derived(
     satisfiesScope(granted, "members.manage") ||
       satisfiesScope(granted, "sharing.manage"),

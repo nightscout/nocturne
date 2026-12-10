@@ -24,7 +24,7 @@
   import { describeSubmitError, errorFields } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
-  import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import {
     Card,
@@ -245,19 +245,28 @@
     existingConfig?.isActive ?? connectorStatus?.isEnabled ?? false
   );
   const hasSecrets = $derived(connectorStatus?.hasSecrets ?? false);
-  const handedOffNightscout = $derived(
-    page.data.isHandedOffSession === true && activeId?.toLowerCase() === "nightscout"
+  const handedOffAdoptsSecret = $derived(
+    isHandedOffSession() && connectorCapabilities?.adoptsSecret === true
   );
   /**
-   * The server adopts a Nightscout API secret as a credential, which a handed-off session may not
-   * do. A status still loading shows a skeleton; a failed status is unknown, so the form stays and
-   * the server's refusal is the backstop.
+   * A connector that adopts a saved API secret as a credential, which a
+   * handed-off session may not make. A capability or status still loading shows
+   * a skeleton; a failed one is unknown, so the form stays and the server's
+   * refusal is the backstop.
    */
   const needsSignInForSecret = $derived(
-    handedOffNightscout && statusQuery?.current !== undefined && !hasSecrets
+    handedOffAdoptsSecret && statusQuery?.current !== undefined && !hasSecrets
   );
+  /**
+   * Loading with no answer yet: a query that reloads keeps its answer, and a
+   * failed one waits for nothing.
+   */
+  const unanswered = (query: { current?: unknown; loading: boolean } | null) =>
+    query?.current === undefined && query?.loading === true;
   const waitingForStatus = $derived(
-    handedOffNightscout && statusQuery?.current === undefined && statusQuery?.loading === true
+    isHandedOffSession() &&
+      (unanswered(capabilitiesQuery) ||
+        (handedOffAdoptsSecret && unanswered(statusQuery)))
   );
   const hasRuntimeConfig = $derived(
     schema && schema.properties && Object.keys(schema.properties).length > 0
@@ -525,7 +534,7 @@
           </p>
         {/if}
         {#if needsSignInForSecret}
-          <SignInGate reason="Sign in again to connect Nightscout." />
+          <SignInGate reason="Sign in again to connect {displayName}." />
         {:else if waitingForStatus}
           <SettingsPageSkeleton cardCount={1} />
         {:else if seededConnectorId === activeId}

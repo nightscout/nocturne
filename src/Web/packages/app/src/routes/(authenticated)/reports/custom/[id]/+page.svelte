@@ -12,6 +12,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { toast } from "svelte-sonner";
   import {
@@ -61,7 +62,7 @@
   const specErrors = $derived(report?.errors ?? []);
   /** A member limited to the last 24 hours cannot change or copy a report; the API refuses both. */
   const clamped = $derived(page.data.limitTo24Hours === true);
-  const handedOff = $derived(page.data.isHandedOffSession === true);
+  const handedOff = $derived(isHandedOffSession());
   const canEdit = $derived(report?.canEdit === true && !clamped && !handedOff);
 
   let renaming = $state(false);
