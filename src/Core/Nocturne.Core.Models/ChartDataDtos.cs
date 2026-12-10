@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models;
@@ -27,25 +28,53 @@ public class DashboardChartData
     /// <summary>Basal rate time series with scheduled rate and delivery origin.</summary>
     public List<BasalPoint> BasalSeries { get; set; } = new();
 
-    /// <summary>Default basal rate from the active profile (U/hr).</summary>
-    public double DefaultBasalRate { get; set; }
+    /// <summary>The scheduled basal rate from the active profile (U/hr), or null where no schedule is in force.</summary>
+    public double? DefaultBasalRate { get; set; }
 
     /// <summary>Maximum basal rate in the time window, used for Y-axis scaling.</summary>
+    [Required]
     public double MaxBasalRate { get; set; }
 
     /// <summary>Lowest IOB value in the time window, and never above 0, used for Y-axis scaling.</summary>
+    [Required]
     public double MinIob { get; set; }
 
     /// <summary>Maximum IOB value in the time window, used for Y-axis scaling.</summary>
+    [Required]
     public double MaxIob { get; set; }
 
     /// <summary>Maximum COB value in the time window, used for Y-axis scaling.</summary>
+    [Required]
     public double MaxCob { get; set; }
+
+    /// <summary>
+    /// Whether an <see cref="IobSeries"/> value is null because no insulin action time is set, as
+    /// <see cref="Nocturne.Core.Models.Widget.V4SummaryResponse.NoInsulinActionTime"/>.
+    /// </summary>
+    public bool NoInsulinActionTime { get; set; }
+
+    /// <summary>
+    /// Every setting whose absence made a <see cref="CobSeries"/> value null in the window, as
+    /// <see cref="Nocturne.Core.Models.Widget.V4SummaryResponse.CobMissingSettings"/>; null when none is.
+    /// </summary>
+    public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; set; }
 
     // === Glucose data ===
 
     /// <summary>Glucose readings from <see cref="Entry"/> records.</summary>
     public List<GlucosePointDto> GlucoseData { get; set; } = new();
+
+    /// <summary>
+    /// Three local cadences of the stream at the end of <see cref="GlucoseData"/>. A reading added
+    /// after this payload is marked against it.
+    /// </summary>
+    public double GlucoseGapLimitMinutes { get; set; }
+
+    /// <summary>
+    /// Readings the sensor marked invalid, drawn marked and left out of <see cref="GlucoseData"/> and
+    /// everything computed from it.
+    /// </summary>
+    public List<GlucosePointDto> InvalidGlucoseData { get; set; } = new();
 
     /// <summary>Glucose threshold configuration derived from the active <see cref="Profile"/>.</summary>
     public ChartThresholdsDto Thresholds { get; set; } = new();
@@ -78,8 +107,20 @@ public class DashboardChartData
     /// <summary>Override spans from <see cref="StateSpan"/> records with <see cref="StateSpanCategory.Override"/>.</summary>
     public List<ChartStateSpanDto> OverrideSpans { get; set; } = new();
 
+    /// <summary>
+    /// Temporary targets from <see cref="StateSpan"/> records with
+    /// <see cref="StateSpanCategory.TemporaryTarget"/>, cancelled ones left out.
+    /// </summary>
+    public List<ChartTemporaryTargetDto> TemporaryTargetSpans { get; set; } = new();
+
     /// <summary>Activity spans (exercise, illness, travel, sleep sessions) merged from state spans and sleep data.</summary>
     public List<ChartStateSpanDto> ActivitySpans { get; set; } = new();
+
+    /// <summary>
+    /// The <see cref="StateSpanCategory.DataExclusion"/> spans of the window, of every state: the time statistics leave
+    /// out. The chart shades them and still draws their readings.
+    /// </summary>
+    public List<ChartStateSpanDto> DataExclusionSpans { get; set; } = new();
 
     /// <summary>Temporary basal spans from legacy <see cref="Treatment"/> temp basal records.</summary>
     public List<ChartStateSpanDto> TempBasalSpans { get; set; } = new();
@@ -119,6 +160,19 @@ public class DashboardChartData
 }
 
 /// <summary>
+/// The basal delivery series of a window and the upper limit of the axis it is drawn on.
+/// </summary>
+public class BasalSeriesResponse
+{
+    [Required]
+    public List<BasalPoint> Points { get; set; } = new();
+
+    /// <summary>Upper limit of the basal axis, as <see cref="DashboardChartData.MaxBasalRate"/>.</summary>
+    [Required]
+    public double MaxBasalRate { get; set; }
+}
+
+/// <summary>
 /// Glucose threshold configuration for the dashboard chart.
 /// </summary>
 /// <remarks>
@@ -149,7 +203,9 @@ public record ChartThresholdsDto
 public class TimeSeriesPoint
 {
     public long Timestamp { get; set; }
-    public double Value { get; set; }
+
+    /// <summary>Null while the value is unknown, which the chart draws as a gap.</summary>
+    public double? Value { get; set; }
 }
 
 /// <summary>
@@ -163,9 +219,8 @@ public class BasalPoint
     public double Rate { get; set; }
 
     /// <summary>
-    /// The rate the basal schedule called for at this instant, or <c>null</c> when
-    /// there is no therapy profile to read one from. Consumers fall back to
-    /// <see cref="Rate"/> rather than substituting a placeholder.
+    /// The rate the basal schedule called for at this instant, or <c>null</c> when no schedule
+    /// covers it. A null is no scheduled rate: it is not <see cref="Rate"/>, and nothing stands in for it.
     /// </summary>
     public double? ScheduledRate { get; set; }
     public BasalDeliveryOrigin Origin { get; set; }
@@ -182,6 +237,13 @@ public class GlucosePointDto
     public double Sgv { get; set; }
     public string? Direction { get; set; }
     public string? DataSource { get; set; }
+
+    /// <summary>
+    /// Whether the reading before this one in its stream is more than three of the stream's local
+    /// cadences back, so the line starts here instead of joining it. False for a reading with no
+    /// earlier reading to judge it by.
+    /// </summary>
+    public bool StartsRun { get; set; }
 }
 
 /// <summary>
@@ -288,6 +350,22 @@ public enum ChartSpanKind
     /// A span projected from a <see cref="SleepSession"/>. <see cref="ChartStateSpanDto.Category"/> is null.
     /// </summary>
     Sleep
+}
+
+/// <summary>
+/// A temporary target for chart rendering, its bounds in mg/dL whatever unit it was uploaded in.
+/// A single-value target has <see cref="Low"/> equal to <see cref="High"/>.
+/// </summary>
+public class ChartTemporaryTargetDto
+{
+    public string Id { get; set; } = "";
+    public long StartMills { get; set; }
+    public long? EndMills { get; set; }
+    public double Low { get; set; }
+    public double High { get; set; }
+
+    /// <summary>The uploader's reason, such as "Eating Soon".</summary>
+    public string? Reason { get; set; }
 }
 
 /// <summary>

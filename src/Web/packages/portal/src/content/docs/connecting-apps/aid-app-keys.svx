@@ -68,7 +68,12 @@ It takes the key as its access token. Set these rows:
 | Treatment profile | Read & write | Reads and uploads profiles. Updates the `aaps` settings document. |
 | Food & meals | Read & write | Syncs the food list and its changes. |
 
-Leave all other rows at **No access**.
+Leave all other rows at **No access**, with one exception for client control.
+
+If this phone controls other AAPS phones, also set **Nightscout settings** to **Full access** on its key.
+The paired phones write their commands as settings, and this phone gets each command when it is written.
+Without this permission, the phone gets no commands and shows no error.
+This permission also shows the pairing keys of the paired phones. Give it only to the key of the phone that controls them.
 
 AAPS also calls `/api/v3/status` and `/api/v3/lastModified`.
 Any valid key can call both.

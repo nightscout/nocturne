@@ -5,16 +5,18 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Glucose;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Controllers.V4.Analytics;
 
 /// <summary>
-/// Controller for glucose forecast predictions.
-/// Supports multiple prediction sources: <c>DeviceStatus</c> (AAPS/Trio/Loop loop data)
-/// or <c>OrefWasm</c> (server-side oref calculation).
+/// Glucose forecast predictions. Callers can read the current forecast, check the status of the
+/// prediction service, and read the therapy profile a device needs to run its own oref forecast.
 /// </summary>
 /// <remarks>
+/// Supports the <c>DeviceStatus</c> source (AAPS, Trio and Loop loop data) and the <c>OrefWasm</c>
+/// source (server-side oref calculation).
 /// The active prediction source is determined at startup from <c>Predictions:Source</c>
 /// in application configuration. If the source is <c>None</c> or no
 /// <see cref="IPredictionService"/> is registered, the endpoint returns <c>404 Not Found</c>
@@ -25,6 +27,7 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 /// <seealso cref="GlucosePredictionResponse"/>
 /// <seealso cref="PredictionStatusResponse"/>
 [ApiController]
+[System.ComponentModel.DisplayName("Predictions")]
 [Tags("Analytics")]
 [Route("api/v4/predictions")]
 [Produces("application/json")]
@@ -61,6 +64,7 @@ public class PredictionController : ControllerBase
     [ProducesResponseType(typeof(GlucosePredictionResponse), 200)]
     [ProducesResponseType(typeof(ProblemDetails), 404)]
     [ProducesResponseType(typeof(ProblemDetails), 500)]
+    [ErrorEnvelope]
     public async Task<ActionResult<GlucosePredictionResponse>> GetPredictions(
         [FromQuery] string? profileId = null,
         CancellationToken cancellationToken = default)
@@ -78,17 +82,18 @@ public class PredictionController : ControllerBase
             var result = await _predictionService.GetPredictionsAsync(profileId, asOf: null, cancellationToken);
             return Ok(PredictionReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
         }
+        catch (NoForecastException ex)
+        {
+            _logger.LogWarning(ex, "No forecast: {Missing} is not set", ex.Missing);
+            return this.ProblemWithCode(
+                NoSettingCode(ex.Missing), NoSettingDetail(ex.Missing), StatusCodes.Status404NotFound, "Not Found");
+        }
         catch (InvalidOperationException ex)
         {
             // The source has no forecast to give, which is the normal state for a care-portal-only
             // tenant on the default DeviceStatus source. Not a client fault.
             _logger.LogWarning(ex, "No prediction data available");
             return Problem(detail: ex.Message, statusCode: 404, title: "Not Found");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error getting predictions");
-            return Problem(detail: "Failed to calculate predictions", statusCode: 500, title: "Internal Server Error");
         }
     }
 
@@ -134,22 +139,35 @@ public class PredictionController : ControllerBase
     [RequireScope(Scope.TherapyRead)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(ProfileSnapshotResponse), 200)]
+    [ProducesResponseType(typeof(ProblemDetails), 409)]
     [ProducesResponseType(typeof(ProblemDetails), 500)]
+    [ErrorEnvelope]
     public async Task<ActionResult<ProfileSnapshotResponse>> GetProfileSnapshot(
         [FromQuery] string? profileId = null,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var result = await _profileSnapshotService.BuildAsync(profileId, cancellationToken);
-            return Ok(result);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error building profile snapshot for profile: {ProfileId}", profileId ?? "default");
-            return Problem(detail: "Failed to build profile snapshot", statusCode: 500, title: "Internal Server Error");
-        }
+        var built = await _profileSnapshotService.BuildAsync(profileId, cancellationToken);
+        return built.Refusal is { } missing
+            ? this.ProblemWithCode(NoSettingCode(missing), NoSettingDetail(missing), StatusCodes.Status409Conflict)
+            : Ok(built.Snapshot);
     }
+
+    /// <summary>The problem code for a forecast or snapshot refused because <paramref name="missing"/> is not set.</summary>
+    private static string NoSettingCode(MissingTherapySetting missing) => missing switch
+    {
+        MissingTherapySetting.InsulinActionTime => "no_insulin_set",
+        MissingTherapySetting.Sensitivity => "no_sensitivity_set",
+        _ => throw new ArgumentOutOfRangeException(nameof(missing), missing, "No forecast is refused for this setting."),
+    };
+
+    private static string NoSettingDetail(MissingTherapySetting missing) => missing switch
+    {
+        MissingTherapySetting.InsulinActionTime =>
+            "No insulin action time is set, so there is no forecast. Set a rapid-acting insulin and its action time.",
+        MissingTherapySetting.Sensitivity =>
+            "No insulin sensitivity is set, so there is no forecast. Set an insulin sensitivity in your profile.",
+        _ => throw new ArgumentOutOfRangeException(nameof(missing), missing, "No forecast is refused for this setting."),
+    };
 }
 
 /// <summary>

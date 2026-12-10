@@ -51,6 +51,12 @@ public class Treatment : ProcessableDocumentBase
     public Guid? RecordId { get; set; }
 
     /// <summary>
+    /// For the carbs <see cref="PreBolusSplit"/> split off a meal, the meal's legacy id. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public string? PreBolusMealId { get; set; }
+
+    /// <summary>
     /// V3 API identifier - alias for Id for Nightscout V3 compatibility.
     /// Nightscout V3 API returns both _id and identifier fields with the same value.
     /// </summary>
@@ -219,9 +225,7 @@ public class Treatment : ProcessableDocumentBase
                 var mills = ResolveMills();
                 if (mills > 0)
                 {
-                    return DateTimeOffset
-                        .FromUnixTimeMilliseconds(mills)
-                        .ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+                    return IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(mills));
                 }
             }
             return _created_at;
@@ -237,11 +241,7 @@ public class Treatment : ProcessableDocumentBase
     /// Calculates from Insulin / Rate if null, defaults to 0.
     /// Note: Nightscout V1 always includes this field (defaults to 0).
     /// </summary>
-    [JsonPropertyName("duration")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-    // Serializes rounded to whole minutes (AAPS parses duration as a Long); the getter keeps the
-    // exact value so in-memory duration math (e.g. temp-basal cutting) is not corrupted.
-    [JsonConverter(typeof(RoundedNullableDoubleConverter))]
+    [JsonIgnore]
     public double? Duration
     {
         get
@@ -262,6 +262,46 @@ public class Treatment : ProcessableDocumentBase
             return 0;
         }
         set => _duration = value;
+    }
+
+    /// <summary>True when a caller set <see cref="Duration"/> rather than it deriving from insulin and rate.</summary>
+    [JsonIgnore]
+    public bool HasSetDuration => _duration.HasValue;
+
+    /// <summary>
+    /// True when <see cref="Duration"/> was read back as the stored uploaded value, which is then served exactly as
+    /// Nightscout serves it, fraction included, whoever reads it. Any other duration is computed here
+    /// and serves whole: AAPS parses <c>duration</c> as a Long and throws on a fraction, so Nocturne
+    /// adds none of its own.
+    /// </summary>
+    [JsonIgnore]
+    public bool DurationIsUploaded { get; set; }
+
+    /// <summary>
+    /// True when a write sent <see cref="Duration"/> through <see cref="DurationOnWire"/>, so it is
+    /// stored as uploaded. Code that sets <see cref="Duration"/> sends none. A sent duration serves whole
+    /// until it is read back as <see cref="DurationIsUploaded"/>, so a record read from JSON and served
+    /// again before it is stored adds no fraction.
+    /// </summary>
+    [JsonIgnore]
+    public bool DurationIsSent { get; private set; }
+
+    /// <summary>
+    /// The wire form of <see cref="Duration"/>. Setting it is a write sending a duration
+    /// (<see cref="DurationIsSent"/>); null derives it again, whatever was uploaded.
+    /// </summary>
+    [JsonPropertyName("duration")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
+    public double? DurationOnWire
+    {
+        get => Duration is { } minutes && !DurationIsUploaded ? Math.Round(minutes) : Duration;
+        set
+        {
+            Duration = value;
+            DurationIsSent = value is not null;
+            DurationIsUploaded &= value is not null;
+        }
     }
 
     /// <summary>
@@ -399,27 +439,6 @@ public class Treatment : ProcessableDocumentBase
         {
             if (value != Timestamp)
                 RawTimestamp = value is null ? null : JsonSerializer.SerializeToElement(value);
-        }
-    }
-
-    /// <summary>
-    /// Calculates Mills from Created_at if Mills is not set - for API compatibility
-    /// </summary>
-    [JsonIgnore]
-    public long CalculatedMills
-    {
-        get
-        {
-            if (Mills > 0)
-                return Mills;
-
-            if (
-                !string.IsNullOrEmpty(Created_at)
-                && UploaderTimestamp.TryParse(Created_at, out var createdAtDate)
-            )
-                return createdAtDate.ToUnixTimeMilliseconds();
-
-            return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         }
     }
 
@@ -572,14 +591,6 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonPropertyName("CR")]
     public double? CR { get; set; }
-
-    /// <summary>
-    /// Nightscout client identifier
-    /// </summary>
-    [JsonPropertyName("NSCLIENT_ID")]
-    [Sanitizable]
-    [JsonConverter(typeof(FlexibleStringConverter))]
-    public string? NsClientId { get; set; }
 
     /// <summary>
     /// Whether this is the first treatment in a series
@@ -840,6 +851,22 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, object>? AdditionalProperties { get; set; }
+
+    /// <remarks>Also the client ids <see cref="TreatmentClientId.TextIds"/> reads, which are stored and served.</remarks>
+    public override Dictionary<string, string?> GetSanitizableFields()
+    {
+        var fields = base.GetSanitizableFields();
+        foreach (var (field, text) in TreatmentClientId.TextIds(this))
+            fields[field] = text;
+        return fields;
+    }
+
+    /// <inheritdoc />
+    public override void SetSanitizedField(string fieldName, string? sanitizedValue)
+    {
+        if (!TreatmentClientId.SetTextId(this, fieldName, sanitizedValue))
+            base.SetSanitizedField(fieldName, sanitizedValue);
+    }
 
     /// <summary>
     /// Snapshot of insulin pharmacokinetic properties at treatment delivery time.

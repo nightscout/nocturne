@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "scenario": "renotify-new-excursion-starts-at-level-0",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_from": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "interval": true,
+        "count": 1
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_count": 1,
+        "renotify_from": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "interval": true,
+        "count": 2,
+        "level": 3
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_count": 2,
+        "renotify_from": "2026-01-05T12:10:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "closed",
+        "excursion_ordinal": 1,
+        "close_reason": "manual"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 2
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_from": "2026-01-05T12:12:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "interval": true,
+        "count": 1
+      },
+      "tracker": {
+        "state": "active",
+        "renotify_count": 1,
+        "renotify_from": "2026-01-05T12:17:00Z"
+      }
+    }
+  ]
+}

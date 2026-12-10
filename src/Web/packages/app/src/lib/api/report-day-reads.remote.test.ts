@@ -1,5 +1,6 @@
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -16,6 +17,7 @@ const hoisted = vi.hoisted(() => ({
   hourlyDelivery: vi.fn(),
   insulinDelivery: vi.fn(),
   dailyBasalBolus: vi.fn(),
+  punchCard: vi.fn(),
 }));
 
 vi.mock("$app/server", () => ({
@@ -30,6 +32,7 @@ const {
   getDailyBasalBolusReport,
   getHourlyDeliveryReport,
   getInsulinDeliveryReport,
+  getReportDays,
   getReportRange,
 } = await import("./reports.remote");
 
@@ -40,6 +43,7 @@ function patientIn(timezone: string | null) {
   hoisted.hourlyDelivery.mockReset().mockResolvedValue({});
   hoisted.insulinDelivery.mockReset().mockResolvedValue({});
   hoisted.dailyBasalBolus.mockReset().mockResolvedValue({});
+  hoisted.punchCard.mockReset().mockResolvedValue({});
   hoisted.locals = {
     apiClient: {
       patientTimezone: { getPatientTimezone: async () => ({ timezone }) },
@@ -49,6 +53,7 @@ function patientIn(timezone: string | null) {
         getHourlyInsulinDelivery: hoisted.hourlyDelivery,
         getInsulinDeliveryStatistics: hoisted.insulinDelivery,
         getDailyBasalBolusRatios: hoisted.dailyBasalBolus,
+        getPunchCardData: hoisted.punchCard,
       },
       battery: {
         getBatteryStatistics: hoisted.battery,
@@ -227,6 +232,30 @@ describe("report reads of picked days", () => {
         startDate: "2025-06-01T00:00:00.000Z",
         endDate: "2025-06-14T23:59:59.999Z",
       });
+    });
+  });
+
+  describe("the days of a report", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("reads the patient's last 14 days when the viewer's date is already the next day", async () => {
+      vi.useFakeTimers({ now: new Date("2025-06-14T20:00:00.000Z") });
+
+      await getReportDays({ days: 14 });
+
+      expect(hoisted.punchCard).toHaveBeenCalledWith(
+        "2025-06-01",
+        "2025-06-14"
+      );
+    });
+
+    it("reads the picked days as they are", async () => {
+      await getReportDays(FORTNIGHT);
+
+      expect(hoisted.punchCard).toHaveBeenCalledWith(
+        "2025-06-01",
+        "2025-06-14"
+      );
     });
   });
 });

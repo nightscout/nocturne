@@ -1,3 +1,4 @@
+using Nocturne.API.Authorization;
 using Nocturne.API.Services.Health;
 using System.Reflection;
 using FluentAssertions;
@@ -131,10 +132,10 @@ public class ActivityControllerV4Tests
         var result = await _controller.CreateActivities(
             [new UpsertActivityRequest { Type = "sleep", Mills = 1700000000000 }], CancellationToken.None);
 
-        result.Result.Should().BeOfType<ObjectResult>()
+        result.Result.Should().BeOfType<ScopeForbiddenResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         _service.Verify(
-            x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()),
+            x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -157,7 +158,7 @@ public class ActivityControllerV4Tests
             new UpsertActivityRequest { Type = "exercise", Mills = 1700000000000 },
             CancellationToken.None);
 
-        result.Result.Should().BeOfType<ObjectResult>()
+        result.Result.Should().BeOfType<ScopeForbiddenResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         _service.Verify(
             x => x.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<CancellationToken>()),
@@ -176,15 +177,18 @@ public class ActivityControllerV4Tests
         GrantScopes(granted);
         _decomposer.Setup(d => d.RequiredWriteScope(It.IsAny<Activity>()))
             .Returns((Activity a) => a.Type == "sleep" ? Scope.SleepReadWrite : Scope.TreatmentsReadWrite);
-        _service.Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Activity> a, CancellationToken _) => a.ToList());
+        _service.Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Activity> a, WriteOrigin _, CancellationToken _) => a.ToList());
 
         var result = await _controller.CreateActivities(
             [new UpsertActivityRequest { Type = type, Mills = 1700000000000 }],
             CancellationToken.None);
 
-        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode
+        result.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode
             .Should().Be(allowed ? StatusCodes.Status201Created : StatusCodes.Status403Forbidden);
+        _service.Verify(
+            s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()),
+            allowed ? Times.Once() : Times.Never());
     }
 
     [Fact]
@@ -198,7 +202,7 @@ public class ActivityControllerV4Tests
 
         var result = await _controller.DeleteActivity(id, CancellationToken.None);
 
-        result.Should().BeOfType<ObjectResult>()
+        result.Should().BeOfType<ScopeForbiddenResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         _service.Verify(x => x.DeleteActivityAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }

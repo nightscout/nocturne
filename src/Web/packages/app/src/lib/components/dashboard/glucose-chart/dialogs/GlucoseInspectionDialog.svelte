@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import type { MissingTherapySetting } from "@nocturne/charts/core";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
-  import { BasalDeliveryOrigin } from "#lib/api/index.js";
-  import { bg, bgDelta, bgLabel, formatLocale, time } from "#lib/utils/formatting.js";
+  import { BasalDeliveryOrigin } from "@nocturne/charts/core";
+  import { bg, bgDelta, bgLabel, formatList, formatLocale, time } from "#lib/utils/formatting.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
@@ -15,14 +17,18 @@
     timestamp: Date;
     glucoseValue: number;
     glucoseColor: string;
+    /** The sensor marked the reading invalid: it has no range and no delta. */
+    invalid?: boolean;
     direction?: string;
     previousGlucoseValue?: number;
     dataSource?: string;
-    glucoseData: { time: Date; sgv: number; color: string }[];
+    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
     highThreshold: number;
     lowThreshold: number;
     iob?: number;
+    noInsulinActionTime?: boolean;
     cob?: number;
+    cobMissingSettings?: readonly MissingTherapySetting[];
     basalRate?: number;
     scheduledBasalRate?: number;
     basalOrigin?: BasalDeliveryOrigin;
@@ -42,6 +48,7 @@
     timestamp,
     glucoseValue,
     glucoseColor,
+    invalid = false,
     direction,
     previousGlucoseValue,
     dataSource,
@@ -49,7 +56,9 @@
     highThreshold,
     lowThreshold,
     iob,
+    noInsulinActionTime = false,
     cob,
+    cobMissingSettings = [],
     basalRate,
     scheduledBasalRate,
     basalOrigin,
@@ -88,7 +97,7 @@
 
   // Delta from previous reading
   const delta = $derived(
-    previousGlucoseValue != null ? glucoseValue - previousGlucoseValue : null,
+    previousGlucoseValue != null && !invalid ? glucoseValue - previousGlucoseValue : null,
   );
 
   // Format basal rate with origin context
@@ -106,13 +115,19 @@
   <Dialog.Content class="max-w-lg max-h-[85vh] overflow-y-auto print:hidden">
     <Dialog.Header>
       <Dialog.Title class="flex items-center gap-3">
-        <span class="text-3xl font-bold text-(--glucose-color)" style:--glucose-color={glucoseColor}>
-          {bg(glucoseValue, glucoseUnits)}
-        </span>
-        <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
-        <Badge variant="outline" class={rangeBadgeClass}>
-          {rangeStatus}
-        </Badge>
+        {#if invalid}
+          <span class="text-3xl font-bold text-muted-foreground">{bg(glucoseValue, glucoseUnits)}</span>
+          <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
+          <Badge variant="outline">Sensor error</Badge>
+        {:else}
+          <span class="text-3xl font-bold text-(--glucose-color)" style:--glucose-color={glucoseColor}>
+            {bg(glucoseValue, glucoseUnits)}
+          </span>
+          <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
+          <Badge variant="outline" class={rangeBadgeClass}>
+            {rangeStatus}
+          </Badge>
+        {/if}
         {#if direction}
           <span class="text-muted-foreground text-sm">{direction}</span>
         {/if}
@@ -137,11 +152,19 @@
       {#if iob != null}
         <span class="text-muted-foreground">IOB</span>
         <span class="font-medium">{iob.toFixed(1)} U</span>
+      {:else if noInsulinActionTime}
+        <span class="text-muted-foreground">IOB</span>
+        <span class="font-medium">No insulin action time</span>
       {/if}
 
       {#if cob != null && cob > 0}
         <span class="text-muted-foreground">COB</span>
         <span class="font-medium">{cob.toFixed(0)} g</span>
+      {:else if cob == null && cobMissingSettings.length > 0}
+        <span class="text-muted-foreground">COB</span>
+        <span class="font-medium">
+          {missingSettingLabels(cobMissingSettings)}
+        </span>
       {/if}
 
       {#if basalDisplay}
@@ -166,7 +189,7 @@
 
       {#if activityStates && activityStates.length > 0}
         <span class="text-muted-foreground">Activities</span>
-        <span class="font-medium">{activityStates.join(", ")}</span>
+        <span class="font-medium">{formatList(activityStates)}</span>
       {/if}
 
       {#if sourceDisplayName}

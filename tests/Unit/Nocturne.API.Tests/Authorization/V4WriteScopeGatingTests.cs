@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.Routing;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Models.Authorization;
@@ -75,20 +76,18 @@ public class V4WriteScopeGatingTests
         public const string IdentityAndDelegation = "identity/delegation state, governed by RBAC atoms";
 
         /// <summary>
-        /// Caller-supplied import of raw nutritional records from a connector's companion app
-        /// (MyFitnessPal, Glooko). It writes connector_food_entries, so it is a data write; which
-        /// write scope should govern it is an open question this entry records rather than answers.
+        /// A team: no tenant's data, and no data-category scope names it. Refused to every credential
+        /// but the person's own sign-in by [RequireInteractiveSession], and each write finds the team
+        /// only through the caller's own membership of it.
         /// </summary>
-        public const string ConnectorFoodImport = "connector food-entry import; governing write scope undecided";
+        public const string OwnTeams = "teams the caller is in, only from the person's own sign-in";
 
         /// <summary>
-        /// Tenant administration (connector configuration and the connector data-deletion and
-        /// sync-trigger actions), gated on <see cref="Scope.TenantSettings"/>. An administration
+        /// Tenant administration, gated on <see cref="Scope.TenantSettings"/>. An administration
         /// atom, absent from <see cref="Scope.AllScopes"/>, so no data-category scope names it.
         /// Asserted per controller by
-        /// <see cref="EveryExemptionClaimingAnAttribute_ActuallyCarriesIt"/>, and behaviourally by
-        /// <see cref="ConnectorConfigurationScopeTests"/> and
-        /// <see cref="ServicesControllerScopeTests"/>.
+        /// <see cref="EveryExemptionClaimingAnAttribute_ActuallyCarriesIt"/>, and behaviourally for
+        /// the connector settings controllers by <see cref="ConnectorConfigurationScopeTests"/>.
         /// </summary>
         public const string TenantSettingsScope = "tenant administration, gated on tenant.settings";
 
@@ -116,16 +115,6 @@ public class V4WriteScopeGatingTests
         public const string PresentationState = "presentation state, no patient data";
 
         /// <summary>
-        /// The required scope depends on the record being written, so no attribute scan can see it.
-        /// The controller calls a per-record guard in the handler instead. Every action filed under
-        /// this reason must be covered by a test that drives the real gate, so the exemption is
-        /// asserted rather than trusted — see
-        /// <see cref="PerRecordGuardedActions_HaveABehaviouralTest"/>, which requires that of every
-        /// action calling a per-record guard, exempt or not.
-        /// </summary>
-        public const string PerRecordGuard = "per-record scope enforced in the handler";
-
-        /// <summary>
         /// Deliberately <c>[AllowAnonymous]</c>. There is no credential to scope, so a scope gate
         /// cannot apply; whether the endpoint should be anonymous at all is the anonymous-endpoint
         /// audit's question, not this taxonomy's.
@@ -133,15 +122,43 @@ public class V4WriteScopeGatingTests
         public const string AnonymousByDeclaration = "anonymous endpoint, no credential to scope";
 
         /// <summary>
-        /// Tenant-wide operational configuration or an operational log row: audit and analytics
-        /// collection settings, glucose-processing preferences, system events. Not a patient record,
-        /// and the taxonomy has no scope that names it — <see cref="ShareDataCategories"/> classifies
+        /// Tenant-wide operational configuration: audit and analytics collection settings. Not a
+        /// patient record, and the taxonomy has no scope that names it — <see cref="ShareDataCategories"/> classifies
         /// tables of observations. Needs a scope of its own before it can be gated.
         /// </summary>
         public const string TenantOperationalConfig = "tenant operational config, no scope in the taxonomy";
 
         /// <summary>Sends to an external service and persists no tenant row.</summary>
         public const string OutboundOnly = "outbound call, persists no tenant data";
+
+        /// <summary>
+        /// Changes only the caller's own identity, sessions, links, avatar or app grants, keyed by
+        /// their subject; a row another subject holds matches nothing.
+        /// </summary>
+        public const string OwnIdentity = "the caller's own identity state, keyed by their subject";
+
+        /// <summary>The row is found by a token the caller presents, so holding the token is the control.</summary>
+        public const string CapabilityToken = "row found by a token the caller presents";
+
+        /// <summary>
+        /// Creates a tenant the caller will own. No scope in the tenant the request resolved to can
+        /// govern it; the instance's self-service setting or the creation invite does.
+        /// </summary>
+        public const string CreatesOwnTenant = "creates a tenant the caller owns, no tenant scope applies";
+
+        /// <summary>
+        /// Asks to join, or narrows the caller's own membership. Refused unless the result holds no
+        /// more than the caller already holds.
+        /// </summary>
+        public const string OwnMembership = "the caller's own membership, can only narrow or ask";
+
+        /// <summary>
+        /// Binds something to the caller's own subject, so only the person's own sign-in may do it
+        /// (<c>[RequireInteractiveSession]</c>, asserted by
+        /// <see cref="EveryExemptionClaimingAnAttribute_ActuallyCarriesIt"/>). No scope applies: a
+        /// delegated credential holding every scope still is not the person.
+        /// </summary>
+        public const string OwnSignIn = "binds to the caller's own subject, from their own sign-in";
 
         /// <summary>
         /// A record that the caller saw a firing alarm. Gated on <c>alerts.read</c> so a share or
@@ -164,6 +181,8 @@ public class V4WriteScopeGatingTests
             ["SubjectAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantCreationInviteAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PlatformPolicyController"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["PeerAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["TenantNotificationsController"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["DeduplicationController"] = NotDataCategory.SuperuserAttribute,
             ["MigrationController"] = NotDataCategory.SuperuserAttribute,
@@ -171,7 +190,6 @@ public class V4WriteScopeGatingTests
             // CompatibilityController repeats [RequireSuperuser] per action rather than carrying it on
             // the class.
             ["CompatibilityController"] = NotDataCategory.SuperuserAttribute,
-            ["ServicesController"] = NotDataCategory.TenantSettingsScope,
             ["RejectedUploadsController"] = NotDataCategory.TenantSettingsScope,
 
             ["DevAdminController"] = NotDataCategory.DevelopmentOnly,
@@ -180,6 +198,7 @@ public class V4WriteScopeGatingTests
             ["SetupController"] = NotDataCategory.Setup,
             ["PlatformController"] = NotDataCategory.Setup,
             ["MyTenantsController"] = NotDataCategory.Setup,
+            ["TeamsController"] = NotDataCategory.OwnTeams,
             ["TenantCreationInviteController"] = NotDataCategory.Setup,
 
             ["AvatarController"] = NotDataCategory.IdentityAndDelegation,
@@ -193,10 +212,15 @@ public class V4WriteScopeGatingTests
             ["SessionsController"] = NotDataCategory.IdentityAndDelegation,
             ["ShareLinkController"] = NotDataCategory.IdentityAndDelegation,
 
-            ["ConnectorFoodEntriesController"] = NotDataCategory.ConnectorFoodImport,
+            // Public year-in-review links, share state under sharing.manage like the share link, and
+            // only from the person's own sign-in. Making one also needs reports.read and glucose read,
+            // checked in the action.
+            ["WrappedLinksController"] = NotDataCategory.IdentityAndDelegation,
 
-            ["ConfigurationController"] = NotDataCategory.TenantSettingsScope,
             ["MyFitnessPalSettingsController"] = NotDataCategory.TenantSettingsScope,
+            // Which temporary targets and overrides Loop Analysis counts as exercise: one definition
+            // for the whole tenant, applied to every member's analysis.
+            ["ExerciseAdjustmentsController"] = NotDataCategory.TenantSettingsScope,
             ["WebhookSettingsController"] = NotDataCategory.TenantSettingsScope,
 
             ["CareLinkConnectController"] = NotDataCategory.ConnectorHandlerGuard,
@@ -212,17 +236,26 @@ public class V4WriteScopeGatingTests
             // caller's categories, asserted by AlertReplayReadScopeTests.
             ["AlertReplayController"] = NotDataCategory.ComputesAndReturns,
 
+            // A saved report spec names datasets, ranges and chart bindings, no readings, and the
+            // taxonomy has no reports.readwrite. Writes need reports.read and the member's own
+            // sign-in ([RequireInteractiveSession]); Run computes and returns, persisting nothing.
+            ["CustomReportsController"] = NotDataCategory.PresentationState,
             ["CoachMarkController"] = NotDataCategory.PresentationState,
             ["UserPreferencesController"] = NotDataCategory.PresentationState,
 
             ["AnalyticsController"] = NotDataCategory.TenantOperationalConfig,
             ["AuditController"] = NotDataCategory.TenantOperationalConfig,
-            ["GlucoseProcessingSettingsController"] = NotDataCategory.TenantOperationalConfig,
-            ["SystemEventsController"] = NotDataCategory.TenantOperationalConfig,
             ["TenantSettingsController"] = NotDataCategory.TenantOperationalConfig,
 
+            // The preferred processing and the source defaults are one value for the whole tenant,
+            // applied to every member's view and every upload.
+            ["GlucoseProcessingSettingsController"] = NotDataCategory.TenantSettingsScope,
+
             ["SupportController"] = NotDataCategory.OutboundOnly,
-            ["SystemController"] = NotDataCategory.OutboundOnly,
+
+            // The heartbeat sets the instance-wide chat-channel availability; only the web app's own
+            // bot process, which presents the instance key, reports it.
+            ["SystemController"] = V4ScopeGuardExemptions.InstanceKey,
         };
 
     /// <summary>
@@ -234,16 +267,6 @@ public class V4WriteScopeGatingTests
     private static readonly IReadOnlyDictionary<string, string> GateExemptWriteActions =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            // state_spans holds four data categories behind one table and the caller picks which by
-            // setting Category in the body, so StateSpanWriteScopeGuard resolves the scope per
-            // record. A flat controller scope under-gated three of the four — notably DataExclusion,
-            // which decides whether glucose readings count towards analytics and reports.
-            ["StateSpansController.CreateStateSpan"] = NotDataCategory.PerRecordGuard,
-            ["StateSpansController.UpdateStateSpan"] = NotDataCategory.PerRecordGuard,
-            ["StateSpansController.DeleteStateSpan"] = NotDataCategory.PerRecordGuard,
-            ["StateSpansController.RestoreStateSpan"] = NotDataCategory.PerRecordGuard,
-            ["StateSpansController.BulkRestoreStateSpans"] = NotDataCategory.PerRecordGuard,
-
             // The rest of DiscrepancyController is [RequireSuperuser]; the ingest route is deliberately
             // [AllowAnonymous], so there is no credential whose scopes could be checked.
             ["DiscrepancyController.IngestDiscrepancy"] = NotDataCategory.AnonymousByDeclaration,
@@ -282,6 +305,95 @@ public class V4WriteScopeGatingTests
 
             // The clock face is the capability, and the face's owner turned acknowledging on.
             ["ClockFaceAlertsController.MarkClockAlertSeen"] = NotDataCategory.AnonymousByDeclaration,
+
+            // The clock face is the capability; each action is behind its own opt-in, which takes the
+            // owner's direct alerts.readwrite and is served only while the owner may still give it.
+            ["ClockFaceAlertsController.AcknowledgeClockAlert"] = NotDataCategory.AnonymousByDeclaration,
+            ["ClockFaceAlertsController.SnoozeClockAlert"] = NotDataCategory.AnonymousByDeclaration,
+
+            // The page-view beacon adds one to an instance-wide count of a route id and stores
+            // nothing about the caller or the tenant, and pages a viewer opens before signing in
+            // are counted too.
+            ["PageViewController.RecordPageView"] = NotDataCategory.AnonymousByDeclaration,
+
+            // Actions in a controller of GateExemptControllers that declare no admission. The
+            // controller entry waives only the data-category mapping, so each is named here.
+            ["CoachMarkController.UpdateStatus"] = NotDataCategory.PresentationState,
+            ["CoachMarkController.DeleteAll"] = NotDataCategory.PresentationState,
+            ["UserPreferencesController.UpdatePreferences"] = NotDataCategory.PresentationState,
+            ["DebugController.PreviewEntries"] = NotDataCategory.ComputesAndReturns,
+            // Reads the query's body forced off GET: the service reads each person under the caller's own
+            // access to them, as the overview's GET did, and stores nothing.
+            ["MyTenantsController.GetOverview"] = NotDataCategory.ComputesAndReturns,
+            ["MyTenantsController.GetReview"] = NotDataCategory.ComputesAndReturns,
+            ["SupportController.CreateIssue"] = NotDataCategory.OutboundOnly,
+
+            ["RecoveryEmailController.SetRecoveryEmail"] = NotDataCategory.OwnIdentity,
+            // A rule is found only on a context pinned to the caller's subject, under a strict subject_pin.
+            ["FlagRulesController.CreateFlagRule"] = NotDataCategory.OwnIdentity,
+            ["FlagRulesController.UpdateFlagRule"] = NotDataCategory.OwnIdentity,
+            ["FlagRulesController.DeleteFlagRule"] = NotDataCategory.OwnIdentity,
+            ["FlagRulesController.CreateTeamFlagRule"] = NotDataCategory.OwnTeams,
+            ["FlagRulesController.UpdateTeamFlagRule"] = NotDataCategory.OwnTeams,
+            ["FlagRulesController.DeleteTeamFlagRule"] = NotDataCategory.OwnTeams,
+            // A view is found only on a context pinned to the caller's subject, under a strict subject_pin.
+            ["PeopleViewsController.CreatePeopleView"] = NotDataCategory.OwnIdentity,
+            ["PeopleViewsController.UpdatePeopleView"] = NotDataCategory.OwnIdentity,
+            ["PeopleViewsController.DeletePeopleView"] = NotDataCategory.OwnIdentity,
+            ["PeopleViewsController.ReorderPeopleViews"] = NotDataCategory.OwnIdentity,
+            ["RecoveryEmailController.DeleteRecoveryEmail"] = NotDataCategory.OwnIdentity,
+            ["AvatarController.Upload"] = NotDataCategory.OwnIdentity,
+            ["AvatarController.Delete"] = NotDataCategory.OwnIdentity,
+            ["ChatIdentityController.SetDefault"] = NotDataCategory.OwnIdentity,
+            ["ChatIdentityController.UpdateLink"] = NotDataCategory.OwnIdentity,
+            ["ChatIdentityController.RevokeLink"] = NotDataCategory.OwnIdentity,
+            ["ConnectedAppsController.Revoke"] = NotDataCategory.OwnIdentity,
+            ["SessionsController.Revoke"] = NotDataCategory.OwnIdentity,
+            ["SessionsController.RevokeOthers"] = NotDataCategory.OwnIdentity,
+            // GuestLinkService refuses a link the caller neither holds nor created.
+            ["GuestLinkController.RevokeGuestLink"] = NotDataCategory.OwnIdentity,
+            ["GuestLinkController.DismissGuestLink"] = NotDataCategory.OwnIdentity,
+
+            // Links the chat account the pending token names to the caller's own subject.
+            ["ChatIdentityController.ClaimLink"] = NotDataCategory.OwnSignIn,
+            // [InviteTokenAuthorized]: the invite token admits an identity with no scopes at all.
+            ["MemberInviteController.AcceptInvite"] = NotDataCategory.CapabilityToken,
+
+            ["MembershipRequestController.CreateRequest"] = NotDataCategory.OwnMembership,
+            // Refused unless the caller could grant the caretaker role it steps down to.
+            ["MemberInviteController.StepDown"] = NotDataCategory.OwnMembership,
+
+            ["MyTenantsController.CreateTenant"] = NotDataCategory.CreatesOwnTenant,
+            ["PlatformController.CreateTenant"] = NotDataCategory.CreatesOwnTenant,
+            ["TenantCreationInviteController.Redeem"] = NotDataCategory.CreatesOwnTenant,
+
+            // Each finds the team only through the caller's own manager row, in the same query.
+            ["TeamsController.CreateTeam"] = NotDataCategory.OwnTeams,
+            ["TeamsController.RenameTeam"] = NotDataCategory.OwnTeams,
+            ["TeamsController.RemoveManager"] = NotDataCategory.OwnTeams,
+            ["TeamsController.CreateManagerInvite"] = NotDataCategory.OwnTeams,
+            ["TeamsController.RevokeManagerInvite"] = NotDataCategory.OwnTeams,
+            ["TeamsController.DeleteTeam"] = NotDataCategory.OwnTeams,
+            ["TeamsController.CreateAccessLink"] = NotDataCategory.OwnTeams,
+            ["TeamsController.RevokeAccessLink"] = NotDataCategory.OwnTeams,
+            ["TeamsController.CreateStaffInvite"] = NotDataCategory.OwnTeams,
+            ["TeamsController.RevokeStaffInvite"] = NotDataCategory.OwnTeams,
+            ["TeamsController.UpdateStaff"] = NotDataCategory.OwnTeams,
+            // A manager removes any staff member, and a staff member only their own row, which is leaving.
+            ["TeamsController.RemoveStaff"] = NotDataCategory.OwnTeams,
+            ["TeamsController.CreateGroup"] = NotDataCategory.OwnTeams,
+            ["TeamsController.RenameGroup"] = NotDataCategory.OwnTeams,
+            ["TeamsController.DeleteGroup"] = NotDataCategory.OwnTeams,
+            ["TeamsController.RemoveGroupPerson"] = NotDataCategory.OwnTeams,
+            ["TeamsController.AddGroupMembers"] = NotDataCategory.OwnTeams,
+            ["TeamsController.RemoveGroupStaff"] = NotDataCategory.OwnTeams,
+            ["TeamsController.SetStaffReach"] = NotDataCategory.OwnTeams,
+            // The invite token is what admits the caller to the team.
+            ["TeamsController.AcceptInvite"] = NotDataCategory.CapabilityToken,
+            ["TeamsController.AcceptStaffInvite"] = NotDataCategory.CapabilityToken,
+            // The link's token finds the team; the caller's own owner membership of the chosen site,
+            // read by the action, is what lets them give it access.
+            ["TeamsController.ApproveAccessLink"] = NotDataCategory.CapabilityToken,
         };
 
     /// <summary>
@@ -314,6 +426,10 @@ public class V4WriteScopeGatingTests
             // detection write the compression_low_suggestions rows that propose one.
             ["CompressionLowController"] = Scope.GlucoseReadWrite,
 
+            // glucose: a person's mark is a DataExclusion state span, the same category as an
+            // accepted compression low above. The controller's reads take the analytics scopes.
+            ["ErroneousReadingsController"] = Scope.GlucoseReadWrite,
+
             // treatments: boluses / basal_injections / bolus_calculations sit under treatments.read;
             // notes are the V4 form of a legacy text treatment. v1 treatments create requires
             // treatments.readwrite.
@@ -325,6 +441,10 @@ public class V4WriteScopeGatingTests
             // devices: device_events sits under devices.read, matching the sibling snapshot
             // controllers (ApsSnapshotController's bulk write requires devices.readwrite).
             ["DeviceEventController"] = Scope.DevicesReadWrite,
+
+            // devices: system_events are the alarms, warnings and notices a pump or sensor raised,
+            // read under devices.read like the device events beside them.
+            ["SystemEventsController"] = Scope.DevicesReadWrite,
 
             // therapy: therapy_settings and the basal / carb ratio / sensitivity / target range
             // schedules are the therapy category (therapy.read on the read side); v1 and v3 profile
@@ -338,16 +458,29 @@ public class V4WriteScopeGatingTests
 
             // treatments: carb_intakes sits under treatments.read, POST /meals also writes a bolus,
             // and treatment_foods is keyed by carb intake (the food catalog is only read).
+            ["CarbIntakeController"] = Scope.TreatmentsReadWrite,
             ["NutritionController"] = Scope.TreatmentsReadWrite,
 
             // food: foods sits under food.read and user_food_favorites is the same category;
             // v1 and v3 food writes require food.readwrite.
             ["FoodsController"] = Scope.FoodReadWrite,
 
+            // food: connector_food_entries are the raw nutrition records a food app logged, which
+            // meal matching turns into suggested carb intakes.
+            ["ConnectorFoodEntriesController"] = Scope.FoodReadWrite,
+
             // therapy: body_weights has no category scope of its own. The record is patient clinical
             // configuration written from the Patient Record settings form alongside therapy settings.
             ["BodyWeightController"] = Scope.TherapyReadWrite,
+
+            // goals: goals and goal_events have a write scope of their own, which every write needs
+            // alone. The reads need reports.read, since a goal is judged with the reports engine.
+            ["GoalsController"] = Scope.GoalsWrite,
             ["GoogleHealthController"] = Scope.TenantSettings,
+
+            // connectors: a connector's configuration and secrets. ConnectorConfigurationScopeTests
+            // pins who keeps it.
+            ["ConfigurationController"] = Scope.ConnectorsReadWrite,
             ["OuraController"] = Scope.TenantSettings,
 
             // treatments: state_spans is the decomposed form of the legacy treatment events
@@ -380,7 +513,6 @@ public class V4WriteScopeGatingTests
             ["TenantAlertSettingsController"] = Scope.AlertsReadWrite,
             ["AlertCustomSoundsController"] = Scope.AlertsReadWrite,
             ["AlertInvitesController"] = Scope.AlertsReadWrite,
-            ["SetupAlertsController"] = Scope.AlertsReadWrite,
             ["NotificationsController"] = Scope.AlertsReadWrite,
 
             // devices: a reservoir report is stored as a manual-source pump_snapshots row, and a fill
@@ -403,8 +535,18 @@ public class V4WriteScopeGatingTests
             // a data category; the hub is owner-only like the onboarding answers it follows on from.
             ["SetupHubController"] = Scope.FullAccess,
 
+            // The setup hub's Alerts and Devices items write the tables the alert, patient-record and
+            // tracker controllers gate on their categories, and each action names that category, but
+            // setup is the owner's, so each also requires full access.
+            ["SetupAlertsController"] = Scope.FullAccess,
+            ["SetupDevicesController"] = Scope.FullAccess,
+
             // See the ClockFacesController remarks.
             ["ClockFacesController"] = Scope.SharingManage,
+
+            // Its POSTs write nothing: they preview the values and the chart of a layout the editor
+            // has not saved, under the same scope as saving one.
+            ["ClockFaceDataController"] = Scope.SharingManage,
         };
 
     /// <summary>
@@ -419,6 +561,8 @@ public class V4WriteScopeGatingTests
             // profile and bolus maths read; patient_insulins carries DIA / peak / curve, the inputs
             // to the IOB calculation. Both are therapy settings.
             ["PatientRecordController.UpdatePatientRecord"] = Scope.TherapyReadWrite,
+            ["PatientRecordController.SetCarbAbsorptionRate"] = Scope.TherapyReadWrite,
+            ["PatientRecordController.SetTargetGroup"] = Scope.TherapyReadWrite,
             ["PatientRecordController.CreateInsulin"] = Scope.TherapyReadWrite,
             ["PatientRecordController.UpdateInsulin"] = Scope.TherapyReadWrite,
             ["PatientRecordController.DeleteInsulin"] = Scope.TherapyReadWrite,
@@ -436,14 +580,15 @@ public class V4WriteScopeGatingTests
             ["MealMatchingController.AcceptMatch"] = Scope.TreatmentsReadWrite,
             ["MealMatchingController.DismissMatch"] = Scope.FoodReadWrite,
 
-            // The setup hub's Devices item writes the same tables as PatientRecordController above,
-            // plus a tracker definition, which TrackersController gates on alerts.readwrite.
-            ["SetupDevicesController.ConfirmSetupDevice"] = Scope.DevicesReadWrite,
-            ["SetupDevicesController.AddSetupInsulin"] = Scope.TherapyReadWrite,
-            ["SetupDevicesController.SetTakesNoInsulin"] = Scope.TherapyReadWrite,
-            ["SetupDevicesController.AddSetupTracker"] = Scope.AlertsReadWrite,
-            ["SetupDevicesController.RemoveSetupInsulin"] = Scope.TherapyReadWrite,
-            ["SetupDevicesController.RemoveSetupTracker"] = Scope.AlertsReadWrite,
+            // A connected app's notices for members' trays: no data category, a capability scope
+            // of their own. The handler also refuses any credential but an app's access token.
+            ["ExternalNotificationsController.Send"] = Scope.NotificationsSend,
+            ["ExternalNotificationsController.Withdraw"] = Scope.NotificationsSend,
+
+            // Setup is the owner's: entering or confirming therapy settings takes full access as
+            // well as the therapy.readwrite the controller declares.
+            ["SetupTherapyController.ConfirmTherapySettings"] = Scope.FullAccess,
+            ["SetupTherapyController.EnterTherapySettings"] = Scope.FullAccess,
 
             // The baseline admitting an activity write, underneath the per-record
             // ActivityWriteScopeGuard that gates the record's own category. Create and update also
@@ -451,6 +596,16 @@ public class V4WriteScopeGatingTests
             ["ActivityController.CreateActivities"] = Scope.TreatmentsReadWrite,
             ["ActivityController.UpdateActivity"] = Scope.TreatmentsReadWrite,
             ["ActivityController.DeleteActivity"] = Scope.TreatmentsReadWrite,
+
+            // Deleting imported records removes health data across categories, which is tenant
+            // administration. Triggering a sync or re-pull only drives a connector. The behavioural
+            // half is ServicesControllerScopeTests.
+            ["ServicesController.DeleteDemoData"] = Scope.TenantSettings,
+            ["ServicesController.DeleteDataSourceData"] = Scope.TenantSettings,
+            ["ServicesController.DeleteConnectionRecords"] = Scope.TenantSettings,
+            ["ServicesController.DeleteConnectorData"] = Scope.TenantSettings,
+            ["ServicesController.TriggerConnectorSync"] = Scope.ConnectorsReadWrite,
+            ["ServicesController.ResetConnectorCursor"] = Scope.ConnectorsReadWrite,
         };
 
     [Fact]
@@ -461,7 +616,7 @@ public class V4WriteScopeGatingTests
 
         var result = Evaluate(NewSensorGlucoseController(), authenticated: true, guestScopes.ToArray());
 
-        result.Should().BeOfType<ForbidResult>(
+        result.Should().BeOfType<ScopeForbiddenResult>(
             "a read-only guest session must not be able to create, update, or delete a glucose reading");
     }
 
@@ -470,7 +625,7 @@ public class V4WriteScopeGatingTests
     {
         var result = Evaluate(NewBolusController(), authenticated: true, Scope.TreatmentsRead, Scope.GlucoseRead);
 
-        result.Should().BeOfType<ForbidResult>();
+        result.Should().BeOfType<ScopeForbiddenResult>();
     }
 
     [Fact]
@@ -486,7 +641,7 @@ public class V4WriteScopeGatingTests
     public void ReadWriteScopeForAnotherCategory_DoesNotUnlockWrites()
     {
         Evaluate(NewBolusController(), authenticated: true, Scope.GlucoseReadWrite)
-            .Should().BeOfType<ForbidResult>();
+            .Should().BeOfType<ScopeForbiddenResult>();
     }
 
     [Fact]
@@ -581,13 +736,22 @@ public class V4WriteScopeGatingTests
             {
                 writeActionsChecked++;
 
-                if (IsGateExempt(controller, action))
+                if (GateExemptWriteActions.ContainsKey($"{controller.Name}.{action.Name}"))
                     continue;
+
+                // A controller-level exemption waives the data-category mapping, not the admission.
+                if (GateExemptControllers.ContainsKey(controller.Name))
+                {
+                    if (!ControllerActionReflection.DeclaresAdmission(action, controller))
+                        violations.Add($"{controller.Name}.{action.Name} [{string.Join(",", HttpVerbs(action))}]");
+                    continue;
+                }
 
                 var attributes = AppliedAttributes(controller, action);
                 var gated = attributes.Any(a => a is RequireDeclaredWriteScopeAttribute
                                                      or RequireScopeAttribute
-                                                     or RequirePermissionAttribute);
+                                                     or RequirePermissionAttribute
+                                                     or ScopeDecidedByAttribute);
 
                 if (!gated)
                 {
@@ -614,8 +778,11 @@ public class V4WriteScopeGatingTests
 
         violations.Should().BeEmpty(
             "every write action under " + V4Namespace + " must carry [RequireDeclaredWriteScope] "
-            + "(base CRUD actions and their overrides), a [RequireScope] on it or its controller, or an entry in "
-            + "GateExemptWriteActions stating why. Unprotected: " + string.Join("; ", violations));
+            + "(base CRUD actions and their overrides), a [RequireScope] on it or its controller, a "
+            + "[ScopeDecidedBy] naming the guard that decides it, or an entry in "
+            + "GateExemptWriteActions stating why. In a controller listed in GateExemptControllers "
+            + "any admission ControllerActionReflection.DeclaresAdmission recognises will do. "
+            + "Unprotected: " + string.Join("; ", violations));
 
         readSatisfiable.Should().BeEmpty(
             "a write action must require a readwrite (or full-access) scope: " + string.Join("; ", readSatisfiable));
@@ -638,21 +805,28 @@ public class V4WriteScopeGatingTests
             .Select(c => c.Name)
             .ToHashSet(StringComparer.Ordinal);
         GateExemptControllers.Keys.Should().BeSubsetOf(controllersWithWrites);
+
+        var declaredInExemptControllers = controllers
+            .Where(c => GateExemptControllers.ContainsKey(c.Name))
+            .SelectMany(c => WriteActions(c)
+                .Where(a => ControllerActionReflection.DeclaresAdmission(a, c))
+                .Select(a => $"{c.Name}.{a.Name}"))
+            .Intersect(GateExemptWriteActions.Keys)
+            .ToList();
+        declaredInExemptControllers.Should().BeEmpty(
+            "an entry for an action in an exempt controller excuses only a missing admission, so one "
+            + "whose action now declares it is stale");
     }
 
     /// <summary>
-    /// A per-record gate is a method call in the handler, which no attribute scan can see — delete
-    /// the call and every sweep here stays green. So each action making one must be covered by a
-    /// test that drives the real handler. The requirement holds whether or not the action also
-    /// carries a baseline scope attribute: a baseline narrows what a caller can reach, it does not
-    /// substitute for the record's own category.
+    /// A per-record gate is a method call in the handler, so deleting the call leaves every
+    /// attribute sweep here green. Each action whose scope a write guard decides
+    /// (<see cref="ScopeDecidedByAttribute"/>) must therefore be covered by a test that drives the
+    /// real handler. The requirement holds whether or not the action also carries a baseline scope
+    /// attribute: a baseline narrows what a caller can reach, it does not substitute for the
+    /// record's own category. The coverage side stays listed, so marking a new action without a
+    /// behavioural test fails.
     /// </summary>
-    /// <remarks>
-    /// The population is discovered from the call itself rather than from
-    /// <see cref="GateExemptWriteActions"/>, so an action that gains a baseline attribute — and with
-    /// it an exit from the exemption list — keeps its coverage requirement. The coverage side stays
-    /// listed, so adding a per-record gate without a behavioural test fails.
-    /// </remarks>
     [Fact]
     public void PerRecordGuardedActions_HaveABehaviouralTest()
     {
@@ -672,65 +846,16 @@ public class V4WriteScopeGatingTests
 
         var guarded = V4Controllers()
             .SelectMany(c => WriteActions(c)
-                .Where(CallsAPerRecordGuard)
+                .Where(a => a.GetCustomAttributes<ScopeDecidedByAttribute>()
+                    .Any(d => d.Type.Name.EndsWith("WriteScopeGuard", StringComparison.Ordinal)))
                 .Select(a => $"{c.Name}.{a.Name}"))
             .ToList();
 
         guarded.Should().NotBeEmpty(
-            "the scan must find the per-record guard calls, or this test passes vacuously");
+            "the scan must find the actions a write guard decides, or this test passes vacuously");
 
         guarded.Should().BeEquivalentTo(covered,
             "every per-record-guarded action needs a test that drives its handler");
-    }
-
-    /// <summary>
-    /// Whether the action's body calls a <c>*WriteScopeGuard.FindMissingScope</c>. Read from the
-    /// compiled IL because the call is the gate: a source-text or attribute check would not notice
-    /// the call being deleted, which is the failure this exists to catch.
-    /// </summary>
-    private static bool CallsAPerRecordGuard(MethodInfo action)
-    {
-        // An async action's body is the compiler-generated MoveNext; the action method itself only
-        // starts the state machine, so the call is not in its IL.
-        var body = action.GetCustomAttribute<AsyncStateMachineAttribute>() is { } asyncMachine
-            ? asyncMachine.StateMachineType.GetMethod(
-                "MoveNext", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            : action;
-
-        var il = body?.GetMethodBody()?.GetILAsByteArray();
-        if (body is null || il is null)
-            return false;
-
-        const byte Call = 0x28;
-        const byte Callvirt = 0x6F;
-
-        // Every offset is probed rather than the instruction stream decoded: an operand byte that
-        // happens to look like a call yields a token that either fails to resolve or resolves to
-        // some unrelated member, and only the name match below counts.
-        for (var i = 0; i + 4 < il.Length; i++)
-        {
-            if (il[i] != Call && il[i] != Callvirt)
-                continue;
-
-            MethodBase? callee;
-            try
-            {
-                callee = body.Module.ResolveMethod(
-                    BitConverter.ToInt32(il, i + 1),
-                    body.DeclaringType?.GetGenericArguments(),
-                    body.IsGenericMethodDefinition ? body.GetGenericArguments() : null);
-            }
-            catch (ArgumentException)
-            {
-                continue;
-            }
-
-            if (callee?.Name == "FindMissingScope"
-                && callee.DeclaringType?.Name.EndsWith("WriteScopeGuard", StringComparison.Ordinal) == true)
-                return true;
-        }
-
-        return false;
     }
 
     /// <summary>
@@ -794,11 +919,21 @@ public class V4WriteScopeGatingTests
                     a => a is RequireScopeAttribute scope
                          && scope.Scopes.Contains(Scope.TenantSettings, StringComparer.Ordinal)),
                 NotDataCategory.DevelopmentOnly => controller.Namespace == V4Namespace + ".DevOnly",
+                V4ScopeGuardExemptions.InstanceKey => CarriesAttribute(controller, nameof(RequireInstanceKeyAuthAttribute)),
                 _ => true,
             };
 
             if (!holds)
                 broken.Add($"{name} claims '{reason}' but does not carry it");
+        }
+
+        foreach (var (key, reason) in GateExemptWriteActions.Where(e => e.Value == NotDataCategory.OwnSignIn))
+        {
+            var parts = key.Split('.', 2);
+            var controller = V4Controllers().Single(t => t.Name == parts[0]);
+            var action = WriteActions(controller).Single(a => a.Name == parts[1]);
+            if (!AppliedAttributes(controller, action).OfType<RequireInteractiveSessionAttribute>().Any())
+                broken.Add($"{key} claims '{reason}' but does not carry [RequireInteractiveSession]");
         }
 
         broken.Should().BeEmpty(string.Join("; ", broken));
@@ -838,6 +973,15 @@ public class V4WriteScopeGatingTests
                 "every handler-guarded connector controller needs a test that drives its handler");
     }
 
+    /// <summary>
+    /// An action whose only declaration is the guard that decides its scope, so it has no static
+    /// scope to expect. <see cref="PerRecordGuardedActions_HaveABehaviouralTest"/> covers it instead.
+    /// </summary>
+    private static bool IsDecidedOnlyByAGuard(MethodInfo action) =>
+        action.GetCustomAttributes<ScopeDecidedByAttribute>().Any()
+        && !action.GetCustomAttributes(inherit: true)
+            .Any(a => a is RequireScopeAttribute or RequireDeclaredWriteScopeAttribute);
+
     private static bool IsGateExempt(Type controller, MethodInfo action) =>
         GateExemptControllers.ContainsKey(controller.Name)
         || GateExemptWriteActions.ContainsKey($"{controller.Name}.{action.Name}");
@@ -853,7 +997,7 @@ public class V4WriteScopeGatingTests
         var guestScopes = Scope.Normalize([Scope.HealthRead, Scope.TherapyRead, Scope.ReportsRead, Scope.AlertsRead]);
 
         EvaluateAction(controller, actionName, authenticated: true, guestScopes.ToArray())
-            .Should().BeOfType<ForbidResult>("a read-only session must not reach this write action");
+            .Should().BeOfType<ScopeForbiddenResult>("a read-only session must not reach this write action");
 
         EvaluateAction(controller, actionName, authenticated: true, expectedScope)
             .Should().BeNull($"a credential holding {expectedScope} must keep writing here");
@@ -868,7 +1012,7 @@ public class V4WriteScopeGatingTests
             ? Scope.FoodReadWrite
             : Scope.GlucoseReadWrite;
         EvaluateAction(controller, actionName, authenticated: true, otherCategory)
-            .Should().BeOfType<ForbidResult>("another category's readwrite scope must not unlock this write");
+            .Should().BeOfType<ScopeForbiddenResult>("another category's readwrite scope must not unlock this write");
     }
 
     /// <summary>
@@ -896,6 +1040,7 @@ public class V4WriteScopeGatingTests
         var unmapped = NonBaseV4Controllers()
             .SelectMany(c => WriteActions(c).Select(a => (Controller: c, Action: a)))
             .Where(x => !IsGateExempt(x.Controller, x.Action)
+                        && !IsDecidedOnlyByAGuard(x.Action)
                         && !ExpectedActionScopes.ContainsKey($"{x.Controller.Name}.{x.Action.Name}")
                         && !ExpectedWriteScopes.ContainsKey(x.Controller.Name))
             .Select(x => $"{x.Controller.Name}.{x.Action.Name}")
@@ -917,7 +1062,7 @@ public class V4WriteScopeGatingTests
         {
             foreach (var action in WriteActions(controller))
             {
-                if (IsGateExempt(controller, action))
+                if (IsGateExempt(controller, action) || IsDecidedOnlyByAGuard(action))
                     continue;
 
                 if (ExpectedActionScopes.TryGetValue($"{controller.Name}.{action.Name}", out var perAction))

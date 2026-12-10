@@ -32,9 +32,17 @@ public interface IDataSourceService
         CancellationToken cancellationToken = default
     );
 
+    /// <summary>
+    /// The connector's capabilities. Their history reach is the one the tenant's stored configuration
+    /// answers when <paramref name="readsConfiguration"/> and the tenant has one, else the reach the
+    /// connector declares.
+    /// </summary>
     /// <param name="connectorId">The connector ID (e.g., "dexcom", "glooko")</param>
+    /// <param name="readsConfiguration">Whether the caller may read the tenant's connector configuration.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Connector capabilities if found</returns>
-    ConnectorCapabilities? GetConnectorCapabilities(string connectorId);
+    Task<ConnectorCapabilities?> GetConnectorCapabilitiesAsync(
+        string connectorId, bool readsConfiguration, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Get uploader apps that can push data to Nocturne
@@ -66,11 +74,30 @@ public interface IDataSourceService
     );
 
     /// <summary>
+    /// Deletes every record the credentials <paramref name="grantIds"/> inserted, whatever handle it
+    /// carries, through the same steps as <see cref="DeleteDataSourceDataAsync"/>. The caller decides
+    /// whether the reader may delete them (<see cref="IConnectionService.DeleteRecordsAsync"/>).
+    /// </summary>
+    /// <param name="allowReimport">
+    /// Leave the credentials free to send their records again, including those of earlier deletes.
+    /// </param>
+    Task<DataSourceDeleteResult> DeleteWrittenDataAsync(
+        IReadOnlyCollection<Guid> grantIds,
+        bool allowReimport = false,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Delete all demo data (data from the demo-service source).
     /// This is safe to call as demo data can be easily regenerated.
     /// </summary>
     /// <returns>Result containing number of entries and treatments deleted</returns>
     Task<DataSourceDeleteResult> DeleteDemoDataAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether <see cref="DeleteDemoDataAsync"/> has something to delete (<see cref="IDemoDataPurge.HoldsDataAsync"/>).
+    /// </summary>
+    Task<bool> HoldsDemoDataAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Delete all data from a specific connector.
@@ -86,6 +113,13 @@ public interface IDataSourceService
         bool allowReimport = false,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// Whether the connector holds any record, by reads an index serves: a row of its data source id,
+    /// or a record its <see cref="IConnectorDataPurge"/> describes. A cheap test before
+    /// <see cref="GetConnectorDataSummaryAsync"/>, which counts every record table.
+    /// </summary>
+    Task<bool> ConnectorHoldsDataAsync(string connectorId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Get a summary of data counts for a specific connector.
@@ -109,9 +143,10 @@ public interface IDataSourceService
 
     /// <summary>
     /// Get the latest entry timestamp across all glucose tables (sensor glucose, meter glucose, calibrations)
-    /// for a given data source.
+    /// for a given data source, read as the source's connector resumes from it
+    /// (<see cref="Nocturne.Core.Models.DeviceClockSkew.LatestCredible"/>).
     /// </summary>
-    /// <returns>The latest timestamp, or null if no records exist.</returns>
+    /// <returns>The latest timestamp, or null if none is at or before that bound.</returns>
     Task<DateTime?> GetLatestGlucoseTimestampBySourceAsync(
         string dataSource,
         CancellationToken cancellationToken = default

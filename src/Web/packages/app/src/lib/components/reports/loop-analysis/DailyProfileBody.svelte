@@ -17,21 +17,28 @@
   import { Label } from "#lib/components/ui/label/index.js";
   import FigureStrip, { type Figure } from "#lib/components/reports/FigureStrip.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { CHART_TEXTURES, dashClass, patternClass } from "#lib/components/charts/print/chart-print-patterns.js";
+  import { CHART_TEXTURES, dashClass, patternClass } from "@nocturne/charts/core";
   import {
     BASAL_BANDS,
     COB_BANDS as COB,
     GLUCOSE_BANDS,
     IOB_BANDS as IOB,
-  } from "#lib/components/reports/percentile-band-colors.js";
+  } from "@nocturne/charts/core";
+  import { daysText } from "#lib/utils/count-phrases.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { bg, bgLabel, convertToDisplayUnits, hourLabel } from "#lib/utils/formatting.js";
+  import {
+    bg,
+    bgEdges,
+    bgLabel,
+    convertToDisplayUnits,
+    hourLabel,
+  } from "#lib/utils/formatting.js";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import TimeOfDayPanel from "./TimeOfDayPanel.svelte";
-  import PercentileBands from "./PercentileBands.svelte";
+  import { PercentileBands } from "@nocturne/charts";
   import SlotLine from "./SlotLine.svelte";
   import SlotBars, { type SlotBar } from "./SlotBars.svelte";
   import AggregateReadout from "./AggregateReadout.svelte";
@@ -75,7 +82,9 @@
 
   const both = $derived([...slots, ...(comparisonSlots ?? [])]);
 
-  const glucoseDomain = $derived<[number, number]>([0, toDisplay(thresholds.current.glucoseYMax)]);
+  const glucoseDomain = $derived<[number, number] | null>(
+    thresholds.current.glucoseYMax === null ? null : [0, toDisplay(thresholds.current.glucoseYMax)]
+  );
   const basalDomain = $derived<[number, number]>([
     0,
     axisEnd(both.flatMap((s) => [s.deliveredBasal?.p90, s.scheduledBasal?.p50]), 0.5),
@@ -210,21 +219,25 @@
     if (hidden(LoopAnalysisSeries.NetLoopCorrectionSummary)) {
       list.push(hiddenFigure("Net loop correction"));
     } else if (summary?.netLoopCorrectionPerDay != null) {
-      const correctionDays = summary.netLoopCorrectionDays ?? 0;
+      const correctionDays = summary.netLoopCorrectionDays;
+      const tddPercent = summary.netLoopCorrectionTddPercent;
       list.push({
         label: "Net loop correction",
         value: signed(summary.netLoopCorrectionPerDay),
         unit: "U/day",
         note:
-          summary.netLoopCorrectionTddPercent != null
-            ? `${summary.netLoopCorrectionTddPercent.toFixed(0)}% of total insulin, ${plural(correctionDays, ["over # day", "over # days"])}`
-            : plural(correctionDays, ["Over # day", "Over # days"]),
+          correctionDays == null
+            ? tddPercent != null
+              ? `${tddPercent.toFixed(0)}% of total insulin`
+              : undefined
+            : tddPercent != null
+              ? `${tddPercent.toFixed(0)}% of total insulin, ${plural(correctionDays, ["over # day", "over # days"])}`
+              : plural(correctionDays, ["Over # day", "Over # days"]),
       });
     }
     return list;
   });
 
-  const daysText = (n: number | undefined) => plural(n ?? 0, ["# day", "# days"]);
   const readingsText = (n: number | undefined) => plural(n ?? 0, ["# reading", "# readings"]);
 
   /** A slot's headline and n, as the slider reads them out. */
@@ -235,25 +248,26 @@
     counts: "days" | "readings"
   ): string {
     if (!value) return "No data at this time";
-    const n = counts === "readings" ? readingsText(value.n) : daysText(value.n);
+    const n =
+      counts === "readings" ? readingsText(value.n) : daysText(value.n ?? 0);
     return `Median ${format(value.p50 ?? 0)} ${unit}, ${n}`;
   }
 
   function describeEvents(series: DailyProfileSlot["carbs"], unit: string): string {
     if (!series) return "No data at this time";
-    return `${u2(series.meanPerDay ?? 0)} ${unit} per day, ${daysText(series.n)}`;
+    return `${u2(series.meanPerDay ?? 0)} ${unit} per day, ${daysText(series.n ?? 0)}`;
   }
 
   function describeCorrection(slot: number): string {
     const value = at(slots, slot)?.netLoopCorrection;
     if (!value) return "No data at this time";
-    return `Net loop correction ${signed(value.mean ?? 0)} U/h, ${daysText(value.rate?.n)}`;
+    return `Net loop correction ${signed(value.mean ?? 0)} U/h, ${daysText(value.rate?.n ?? 0)}`;
   }
 
   function describeHour(slot: number): string {
     const hour = primary?.hourlyNetLoopCorrection?.find((h) => h.hour === hourOf(slot));
     if (hour?.mean == null) return "No data in this hour";
-    return `Net loop correction ${signed(hour.mean)} U, ${daysText(hour.n)}`;
+    return `Net loop correction ${signed(hour.mean)} U, ${daysText(hour.n ?? 0)}`;
   }
 
   const pickHelp = "Press Enter to list the days for the time. Press Escape to close the list.";
@@ -274,7 +288,7 @@
       <dt class="text-muted-foreground">Events per day</dt>
       <dd class="text-right">{u2(series.eventsPerDay ?? 0)}</dd>
       <dt class="text-muted-foreground">n</dt>
-      <dd class="text-right">{daysText(series.n)}</dd>
+      <dd class="text-right">{daysText(series.n ?? 0)}</dd>
       {#if comparing}
         <dt class="text-muted-foreground">Compared, mean per day</dt>
         <dd class="text-right">{comparisonSeries ? `${u2(comparisonSeries.meanPerDay ?? 0)} ${unit}` : "–"}</dd>
@@ -317,6 +331,7 @@
           </p>
         {/if}
 
+        {#if glucoseDomain}
         <div {@attach loopAnalysisMark("loop-analysis-daily-profile.glucose")}>
           <TimeOfDayPanel
             id="glucose"
@@ -372,11 +387,14 @@
                 counts="readings"
               />
               {#if s?.targetLow != null && s.targetHigh != null}
-                <p class="mt-1 text-muted-foreground">Target {bg(s.targetLow)}–{bg(s.targetHigh)}</p>
+                <p class="mt-1 text-muted-foreground">
+                  Target {bgEdges(s.targetLow, s.targetHigh)}
+                </p>
               {/if}
             {/snippet}
           </TimeOfDayPanel>
         </div>
+        {/if}
 
         <TimeOfDayPanel
           id="basal"
@@ -563,7 +581,7 @@
               <dt class="text-muted-foreground">Mean</dt>
               <dd class="text-right">{h?.mean != null ? `${signed(h.mean)} U` : "–"}</dd>
               <dt class="text-muted-foreground">n</dt>
-              <dd class="text-right">{daysText(h?.n)}</dd>
+              <dd class="text-right">{daysText(h?.n ?? 0)}</dd>
               {#if comparing}
                 <dt class="text-muted-foreground">Compared</dt>
                 <dd class="text-right">{c?.mean != null ? `${signed(c.mean)} U` : "–"}</dd>

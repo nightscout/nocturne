@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "name": "reservoir-floor-refill-closes",
+  "description": "a reservoir < 20 excursion open before a refill starts to close on the fresh high estimate (hysteresis, not held): an upper bound of 200 with a floor of 150 is above the line throughout",
+  "rules": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "name": "rule-1",
+      "condition_type": "reservoir",
+      "condition_params": {
+        "schema_version": 2,
+        "operator": "<",
+        "value": 20
+      }
+    }
+  ],
+  "ticks": [
+    {
+      "at": "2026-01-05T12:00:00Z",
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:00:00Z",
+        "trend_bucket": "flat",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false,
+        "reservoir_units": 10
+      }
+    },
+    {
+      "at": "2026-01-05T12:05:00Z",
+      "context": {
+        "latest_value": 100,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "trend_rate": 0,
+        "last_reading_at": "2026-01-05T12:05:00Z",
+        "trend_bucket": "flat",
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false,
+        "reservoir_units": 200,
+        "reservoir_is_upper_bound": true,
+        "reservoir_floor": 150
+      }
+    }
+  ]
+}

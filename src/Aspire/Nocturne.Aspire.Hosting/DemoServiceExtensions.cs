@@ -1,5 +1,6 @@
 #pragma warning disable ASPIREPIPELINES003 // Experimental container image APIs
 
+using System.Globalization;
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Publishing;
@@ -29,29 +30,43 @@ public class DemoServiceOptions
     public string ConfigSection { get; set; } = "Parameters:DemoMode";
 
     /// <summary>
-    /// Whether to clear existing demo data on startup.
+    /// The host the demo service sends its tenant requests to: the demo tenant's slug on the base domain the API
+    /// resolves tenants from. A host under any other domain resolves as the apex, which a stack with one other tenant
+    /// serves as that tenant.
     /// </summary>
-    public bool ClearOnStartup { get; set; } = true;
+    public string DemoHost { get; set; } = "demo.localhost";
 
     /// <summary>
-    /// Whether to regenerate demo data on startup.
+    /// Clears and regenerates the demo data on every start, even when the existing data is fresh.
     /// </summary>
-    public bool RegenerateOnStartup { get; set; } = true;
+    public bool ClearOnStartup { get; set; }
 
     /// <summary>
-    /// Number of days of historical data to backfill.
+    /// Regenerates the demo data on every start, even when the existing data is fresh.
     /// </summary>
-    public int BackfillDays { get; set; } = 90;
+    public bool RegenerateOnStartup { get; set; }
 
     /// <summary>
-    /// Interval in minutes between generated data points.
+    /// Number of days of historical data to backfill. Null leaves the demo service's own default.
     /// </summary>
-    public int IntervalMinutes { get; set; } = 5;
+    public int? BackfillDays { get; set; }
 
     /// <summary>
-    /// Interval in minutes between full demo data resets. Set to 0 to disable.
+    /// Interval in minutes between generated data points. Null leaves the demo service's own default.
     /// </summary>
-    public int ResetIntervalMinutes { get; set; } = 0;
+    public int? IntervalMinutes { get; set; }
+
+    /// <summary>
+    /// Interval in minutes between full demo data resets. Set to 0 to disable. Null leaves the demo service's own
+    /// default.
+    /// </summary>
+    public int? ResetIntervalMinutes { get; set; }
+
+    /// <summary>
+    /// Interval in minutes between visitor resets of the clinic persona's views and rules. Set to 0 to disable. Null
+    /// leaves the demo service's own default.
+    /// </summary>
+    public int? VisitorResetIntervalMinutes { get; set; }
 }
 
 /// <summary>
@@ -99,12 +114,10 @@ public static class DemoServiceExtensions
         // Apply configuration values
         options.ClearOnStartup = configSection.GetValue("ClearOnStartup", options.ClearOnStartup);
         options.RegenerateOnStartup = configSection.GetValue("RegenerateOnStartup", options.RegenerateOnStartup);
-        options.BackfillDays = configSection.GetValue("BackfillDays", options.BackfillDays);
-        options.IntervalMinutes = configSection.GetValue("IntervalMinutes", options.IntervalMinutes);
-        options.ResetIntervalMinutes = configSection.GetValue(
-            "ResetIntervalMinutes",
-            options.ResetIntervalMinutes
-        );
+        options.BackfillDays = configSection.GetValue<int?>("BackfillDays");
+        options.IntervalMinutes = configSection.GetValue<int?>("IntervalMinutes");
+        options.ResetIntervalMinutes = configSection.GetValue<int?>("ResetIntervalMinutes");
+        options.VisitorResetIntervalMinutes = configSection.GetValue<int?>("VisitorResetIntervalMinutes");
 
         // Apply user configuration overrides
         configure?.Invoke(options);
@@ -121,17 +134,20 @@ public static class DemoServiceExtensions
         // Pass API URL, demo host, and the instance key the demo admin endpoints authenticate on
         demoService
             .WithEnvironment("DemoService__ApiUrl", api.GetEndpoint("http"))
-            .WithEnvironment("DemoService__DemoHost", "demo.localhost")
+            .WithEnvironment("DemoService__DemoHost", options.DemoHost)
             .WithEnvironment("DemoService__InstanceKey", instanceKey);
 
         // Pass demo configuration via environment variables
         demoService
             .WithEnvironment("DemoMode__Enabled", "true")
             .WithEnvironment("DemoMode__ClearOnStartup", options.ClearOnStartup.ToString().ToLowerInvariant())
-            .WithEnvironment("DemoMode__RegenerateOnStartup", options.RegenerateOnStartup.ToString().ToLowerInvariant())
-            .WithEnvironment("DemoMode__BackfillDays", options.BackfillDays.ToString())
-            .WithEnvironment("DemoMode__IntervalMinutes", options.IntervalMinutes.ToString())
-            .WithEnvironment("DemoMode__ResetIntervalMinutes", options.ResetIntervalMinutes.ToString());
+            .WithEnvironment("DemoMode__RegenerateOnStartup", options.RegenerateOnStartup.ToString().ToLowerInvariant());
+
+        WithConfiguredEnvironment(demoService, "DemoMode__BackfillDays", options.BackfillDays);
+        WithConfiguredEnvironment(demoService, "DemoMode__IntervalMinutes", options.IntervalMinutes);
+        WithConfiguredEnvironment(demoService, "DemoMode__ResetIntervalMinutes", options.ResetIntervalMinutes);
+        WithConfiguredEnvironment(
+            demoService, "DemoMode__VisitorResetIntervalMinutes", options.VisitorResetIntervalMinutes);
 
         // API should reference demo service for health monitoring
         apiEnvironment.WithEnvironment("DemoService__Url", demoService.GetEndpoint("http"))
@@ -146,5 +162,11 @@ public static class DemoServiceExtensions
         demoService.WithDemoCommands();
 
         return demoService;
+    }
+
+    private static void WithConfiguredEnvironment(IResourceBuilder<ProjectResource> demoService, string name, int? value)
+    {
+        if (value is { } configured)
+            demoService.WithEnvironment(name, configured.ToString(CultureInfo.InvariantCulture));
     }
 }

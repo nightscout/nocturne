@@ -6,6 +6,7 @@ using Nocturne.API.Services.Demo;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Docs;
 
@@ -117,7 +118,7 @@ public sealed class ScalarAuthProvider
         {
             resolved = await ResolveAsync(context.Request.Host, context.RequestAborted);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             // An unreadable opt-in is not an opt-in: a failed lookup must not serve the docs
             // on a tenant that never turned them on.
@@ -139,10 +140,11 @@ public sealed class ScalarAuthProvider
         {
             await PrepareScalarAuthAsync(resolved, context);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (StoreFailure.Is(ex) || ex is SubjectNotFoundException)
         {
             // The reference is worth serving even unauthenticated: fall through to the
-            // static configuration rather than failing the page.
+            // static configuration rather than failing the page. The session is refused with
+            // SubjectNotFoundException for a demo member a reset has retired since the lookup.
             _logger.LogWarning(ex, "Failed to prepare Scalar authentication context");
         }
 
@@ -254,7 +256,8 @@ public sealed class ScalarAuthProvider
 
         // A share grants anonymous read-only access, so it must not be handed an OAuth client
         // or a token. Shared with TenantResolutionMiddleware so both agree what a share host is.
-        if (slug is not null && SubdomainParser.TryExtractShareToken(slug, out _))
+        // The public year-in-review host carries no tenant either.
+        if (slug is not null && (SubdomainParser.TryExtractShareToken(slug, out _) || SubdomainParser.IsWrappedHost(slug)))
             return null;
 
         // Apex. Single-tenant installs serve everything from it; anything that is not the
@@ -289,6 +292,12 @@ public sealed class ScalarAuthProvider
 
         return resolved;
     }
+
+    /// <summary>
+    /// Whether <paramref name="requestHost"/> is the public year-in-review host, which has no documentation: its
+    /// requests go on to tenant resolution's 404.
+    /// </summary>
+    public bool IsWrappedHost(HostString requestHost) => _baseDomain.IsWrappedHost(requestHost);
 
     private static string TenantCacheKey(string? slug) => $"scalar-tenant:{slug ?? "__apex__"}";
 

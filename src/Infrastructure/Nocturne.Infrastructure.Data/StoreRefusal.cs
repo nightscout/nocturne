@@ -5,7 +5,8 @@ namespace Nocturne.Infrastructure.Data;
 
 /// <summary>
 /// Tells a write PostgreSQL refuses for a value the client sent, which fails the same way however
-/// often it is retried, from every other failure.
+/// often it is retried, from every other failure, and owns the one retry a refused batch gets
+/// (<see cref="WriteEachRefusedAloneAsync{T, TResult}"/>).
 /// </summary>
 /// <remarks>
 /// Refused: a string too long (22001), a number out of range (22003), a date or time out of range
@@ -26,4 +27,66 @@ public static class StoreRefusal
             "22021" or "22P05" => "Text contains characters Nocturne cannot store",
             _ => null,
         };
+
+    /// <summary>
+    /// One write of <paramref name="records"/>, or, when <paramref name="reject"/> is given and the store
+    /// refuses a value, one write per record, once: a lone record refused is passed to
+    /// <paramref name="reject"/> and writes nothing. Not given, a refusal fails the write.
+    /// </summary>
+    /// <param name="records">The records to write.</param>
+    /// <param name="write">Writes the records it is given.</param>
+    /// <param name="reject">Receives a record the store refuses, with the refusal.</param>
+    /// <returns>
+    /// What each write that landed returned: one result for the whole batch, or one per record written
+    /// alone. A failure that is not a refusal propagates, and the results before it are lost to the caller
+    /// unless <paramref name="write"/> accounts for them itself.
+    /// </returns>
+    public static async Task<IReadOnlyList<TResult>> WriteEachRefusedAloneAsync<T, TResult>(
+        IReadOnlyList<T> records,
+        Func<IReadOnlyList<T>, Task<TResult>> write,
+        Action<T, DbUpdateException>? reject)
+    {
+        if (reject is null)
+            return [await write(records)];
+
+        try
+        {
+            return [await write(records)];
+        }
+        catch (DbUpdateException ex) when (ReasonFor(ex) is not null)
+        {
+            if (records.Count == 1)
+            {
+                reject(records[0], ex);
+                return [];
+            }
+        }
+
+        List<TResult> written = [];
+        foreach (var record in records)
+        {
+            try
+            {
+                written.Add(await write([record]));
+            }
+            catch (DbUpdateException refused) when (ReasonFor(refused) is not null)
+            {
+                reject(record, refused);
+            }
+        }
+
+        return written;
+    }
+
+    /// <inheritdoc cref="WriteEachRefusedAloneAsync{T, TResult}"/>
+    public static Task WriteEachRefusedAloneAsync<T>(
+        IReadOnlyList<T> records, Func<IReadOnlyList<T>, Task> write, Action<T, DbUpdateException>? reject) =>
+        WriteEachRefusedAloneAsync(
+            records,
+            async batch =>
+            {
+                await write(batch);
+                return true;
+            },
+            reject);
 }

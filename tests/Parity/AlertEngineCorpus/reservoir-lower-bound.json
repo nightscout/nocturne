@@ -1,18 +1,17 @@
 {
   "schema_version": 1,
   "name": "reservoir-lower-bound",
-  "description": "reservoir_is_lower_bound gates \u003C / \u003C= / == to false while \u003E and \u003E= compare against the bound; exact readings are unaffected",
+  "description": "a lower-bound reading decides a comparison only where holding at least the bound does, and is unknown otherwise; exact readings are unaffected",
   "rules": [
     {
       "id": "00000000-0000-0000-0000-000000000001",
       "name": "rule-1",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003C",
+        "schema_version": 2,
+        "operator": "<",
         "value": 60
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -20,11 +19,10 @@
       "name": "rule-2",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003C=",
+        "schema_version": 2,
+        "operator": "<=",
         "value": 60
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -32,11 +30,10 @@
       "name": "rule-3",
       "condition_type": "reservoir",
       "condition_params": {
+        "schema_version": 2,
         "operator": "==",
         "value": 50
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -44,11 +41,10 @@
       "name": "rule-4",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003E",
+        "schema_version": 2,
+        "operator": ">",
         "value": 40
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -56,11 +52,10 @@
       "name": "rule-5",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003E=",
+        "schema_version": 2,
+        "operator": ">=",
         "value": 50
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -68,11 +63,10 @@
       "name": "rule-6",
       "condition_type": "reservoir",
       "condition_params": {
-        "operator": "\u003E",
+        "schema_version": 2,
+        "operator": ">",
         "value": 50
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

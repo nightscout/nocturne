@@ -13,7 +13,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Integration tests for the atomic meal submission endpoint at
 /// <c>POST /api/v4/nutrition/meals</c>.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Eight)]
 [Trait("Category", "Integration")]
 [Parity]
 public class MealsIntegrationTests : ApiIntegrationTestBase
@@ -70,6 +70,29 @@ public class MealsIntegrationTests : ApiIntegrationTestBase
 
         var second = await client.PostAsJsonAsync("/api/v4/nutrition/meals", request);
         second.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task CreateMeal_RetryWithSameSyncIdentifier_KeepsTheFirstMealsGroup()
+    {
+        using var client = CreateAuthenticatedClient();
+        var request = new
+        {
+            timestamp = DateTimeOffset.UtcNow,
+            insulin = 5.5,
+            carbs = 45.0,
+            dataSource = "aaps",
+            syncIdentifier = Guid.NewGuid().ToString(),
+        };
+        var first = await (await client.PostAsJsonAsync("/api/v4/nutrition/meals", request))
+            .Content.ReadFromJsonAsync<CreateMealResponse>(JsonOptions);
+
+        var second = await (await client.PostAsJsonAsync("/api/v4/nutrition/meals", request))
+            .Content.ReadFromJsonAsync<CreateMealResponse>(JsonOptions);
+
+        second!.CorrelationId.Should().Be(first!.CorrelationId);
+        second.Bolus.CorrelationId.Should().Be(first.CorrelationId);
+        second.CarbIntake.CorrelationId.Should().Be(first.CorrelationId);
     }
 
     [Fact]

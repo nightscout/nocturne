@@ -6,7 +6,7 @@
 // it. Importing it here — ahead of the app modules, which are imported dynamically
 // inside start() — lets its import-in-the-middle hook install before the modules it
 // instruments. Without this the OTLP SDK never starts and the web emits no telemetry.
-import './build/server/instrumentation.server.js';
+import { setServerClose } from "./build/server/instrumentation.server.js";
 
 import { warnOnOriginMismatch } from './server-origin-warning.js';
 
@@ -53,9 +53,19 @@ async function start() {
     return handler(req, res);
   });
 
+  // The one stop (lib/server/shutdown.ts) calls this on a stop signal, and is
+  // the only place that exits. It closes the server whether or not the bridge
+  // started.
+  let bridge;
+  setServerClose(async () => {
+    await bridge?.disconnect();
+    server.closeIdleConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
   // Initialize WebSocket bridge
   try {
-    const bridge = await setupBridge(server, {
+    bridge = await setupBridge(server, {
       signalr: {
         hubUrl: SIGNALR_HUB_URL,
         alarmHubUrl: SIGNALR_ALARM_HUB_URL,
@@ -80,25 +90,6 @@ async function start() {
     console.log('✓ WebSocket bridge initialized successfully');
     console.log(`  SignalR Hub: ${SIGNALR_HUB_URL}`);
     console.log(`  SignalR connected: ${bridge.isConnected()}`);
-
-    // Graceful shutdown
-    process.on('SIGTERM', async () => {
-      console.log('Received SIGTERM, shutting down gracefully...');
-      await bridge.disconnect();
-      server.close(() => {
-        console.log('Server closed');
-        process.exit(0);
-      });
-    });
-
-    process.on('SIGINT', async () => {
-      console.log('Received SIGINT, shutting down gracefully...');
-      await bridge.disconnect();
-      server.close(() => {
-        console.log('Server closed');
-        process.exit(0);
-      });
-    });
   } catch (error) {
     console.error('✗ Failed to initialize WebSocket bridge:', error);
     console.error('  The app will continue to work, but real-time updates will be unavailable.');

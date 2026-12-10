@@ -11,10 +11,13 @@ using IAuthorizationService = Nocturne.Core.Contracts.Identity.IAuthorizationSer
 namespace Nocturne.API.Controllers.V1;
 
 /// <summary>
-/// Status controller that provides 1:1 compatibility with Nightscout status endpoint.
-/// Content-negotiates like Nightscout: HTML "STATUS OK" unless the Accept header prefers another format.
-/// For detailed JSON status, use the V4 status endpoint at /api/v4/status.
+/// Nightscout status. A client that accepts JSON, or any content type, receives the status as JSON.
+/// A client that asks only for HTML receives <c>STATUS OK</c> as HTML.
 /// </summary>
+/// <remarks>
+/// Provides 1:1 compatibility with Nightscout status endpoint. For detailed JSON status, use the V4 status
+/// endpoint at <c>/api/v4/status</c>.
+/// </remarks>
 /// <seealso cref="IStatusService"/>
 /// <seealso cref="StatusResponse"/>
 [ApiController]
@@ -39,7 +42,6 @@ public class StatusController : ControllerBase
 
     private readonly IStatusService _statusService;
     private readonly IAuthorizationService _authorizationService;
-    private readonly ILogger<StatusController> _logger;
 
     /// <summary>
     /// JSON serializer options configured for Nightscout-compatible camelCase responses
@@ -57,15 +59,12 @@ public class StatusController : ControllerBase
     /// </summary>
     /// <param name="statusService">Service providing system status information.</param>
     /// <param name="authorizationService">The access-token exchange that fills <see cref="StatusResponse.Authorized"/>.</param>
-    /// <param name="logger">Logger instance.</param>
     public StatusController(
         IStatusService statusService,
-        IAuthorizationService authorizationService,
-        ILogger<StatusController> logger)
+        IAuthorizationService authorizationService)
     {
         _statusService = statusService;
         _authorizationService = authorizationService;
-        _logger = logger;
     }
 
     /// <summary>
@@ -78,13 +77,9 @@ public class StatusController : ControllerBase
     /// <returns>The status as HTML, plain text, JavaScript or JSON, or a redirect to a badge.</returns>
     [HttpGet]
     [NightscoutEndpoint("/api/v1/status")]
+    [ErrorEnvelope]
     public async Task<IActionResult> GetStatus()
     {
-        _logger.LogDebug(
-            "Status endpoint requested from {RemoteIpAddress}",
-            HttpContext.Connection.RemoteIpAddress
-        );
-
         Response.Headers.Append(HeaderNames.Vary, "Accept");
 
         var format = NegotiateFormat();
@@ -100,31 +95,8 @@ public class StatusController : ControllerBase
                 return Content("<h1>STATUS OK</h1>", "text/html");
         }
 
-        try
-        {
-            var status = await _statusService.GetSystemStatusAsync();
-            return RenderStatus(format, await AuthorizeAsync(status));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error generating status response");
-
-            if (format == StatusFormat.Html)
-            {
-                return Content("<h1>STATUS ERROR</h1>", "text/html");
-            }
-
-            return RenderStatus(
-                format,
-                new StatusResponse
-                {
-                    Status = "error",
-                    Name = "Nocturne",
-                    Version = "unknown",
-                    ServerTime = DateTime.UtcNow,
-                }
-            );
-        }
+        var status = await _statusService.GetSystemStatusAsync();
+        return RenderStatus(format, await AuthorizeAsync(status));
     }
 
     /// <remarks>

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -37,14 +38,45 @@ public class HistoryClampLiftPremiseTests
         // owner_notices and instance_key_check are platform tables no policy covers, and their
         // inserts do nothing on conflict.
         "src/API/Nocturne.API/Services/Notifications/OwnerNoticeLedger.cs",
+        // external_notifications is a platform table no policy covers, and its insert does nothing on
+        // conflict.
+        "src/API/Nocturne.API/Services/Notifications/External/ExternalNotificationLedger.cs",
         "src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyCheck.cs",
+        // The peer tables are platform tables no policy covers.
+        "src/API/Nocturne.API/Services/Peers/PeerAddressRules.cs",
+        "src/API/Nocturne.API/Services/Peers/PeerDirectory.cs",
+        "src/API/Nocturne.API/Services/Peers/PeerKeyBlocks.cs",
+        "src/API/Nocturne.API/Services/Peers/PeerRequestNonces.cs",
+        "src/API/Nocturne.API/Services/Peers/PeerSigningKeyStore.cs",
+        // platform_policy is a platform table no policy covers, and its insert does nothing on conflict.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TenantCreationInviteRepository.cs",
+        // spent_passkey_challenges is a platform table no policy covers, and its insert does nothing on
+        // conflict as a plain command.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SpentPasskeyChallengeRepository.cs",
         // dedup_reconcile_state has no recency column, so no clamp reads it, and its insert does nothing
         // on conflict as a plain command.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/DuplicateReconciler.cs",
+        // page_view_counts is a platform table no policy covers, and its upsert runs as a plain command.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/PageViewCountRepository.cs",
         // job_ledger is a platform table no policy covers, and its upserts run as plain commands.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/JobLedgerRepository.cs",
+        // recreation_blocks is unclamped, and its inserts do nothing on conflict as plain commands.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/RecreationBlockStore.cs",
+        // alert_evaluated_readings is unclamped, and its upsert runs as a plain command in a job scope.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertEvaluatedReadingRepository.cs",
+        // google_health_work has no recency column, so no clamp reads it, and its upserts run as plain
+        // commands.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/GoogleHealthWorkRepository.cs",
         // A migration runs as the migrator, outside any reader's clamp, and upserts job_ledger rows.
         "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261102093846_AddSecondaryStreamFlagToSensorGlucose.cs",
+        // A migration runs as the migrator, outside any reader's clamp, and inserts google_health_work rows.
+        "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261124103542_MoveGoogleHealthStateToSlots.cs",
+        // A migration runs as the migrator, outside any reader's clamp, and upserts job_ledger rows.
+        "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261124222813_RetireInvalidUploadedTreatmentRows.cs",
+        // A migration runs as the migrator, outside any reader's clamp, and inserts the tenant's moved settings.
+        "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261203004118_MoveNocturneSettingsOutOfV3Settings.cs",
+        // A migration runs as the migrator, outside any reader's clamp, and upserts job_ledger rows.
+        "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/20261208235233_RepairBatchWideCorrelationIds.cs",
     ];
 
     [Fact]
@@ -134,27 +166,10 @@ public class HistoryClampLiftPremiseTests
     /// </remarks>
     private static List<(string File, string Text)> ReadSources()
     {
-        var root = RepositoryRoot();
-        return Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
-                && !path.EndsWith(".Designer.cs", StringComparison.Ordinal))
+        var root = RepoTree.Root;
+        return RepoTree.EnumerateFiles(Path.Combine(root, "src"), "*.cs")
+            .Where(path => !path.EndsWith(".Designer.cs", StringComparison.Ordinal))
             .Select(path => (Path.GetRelativePath(root, path).Replace('\\', '/'), File.ReadAllText(path)))
             .ToList();
-    }
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "tests", "Unit")))
-                return directory.FullName;
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException($"No tests/Unit directory above {AppContext.BaseDirectory}.");
     }
 }

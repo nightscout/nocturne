@@ -68,4 +68,108 @@ describe("ProfileEditDialog", () => {
     await expect.element(page.getByRole("heading", { name: "Edit profile: Weekday" })).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Externally managed profile" })).not.toBeInTheDocument();
   });
+
+  describe("duration of insulin action", () => {
+    function renderForSave(profile: ReturnType<typeof makeProfile>) {
+      const onSave = vi.fn();
+      render(ProfileEditDialog, {
+        props: {
+          open: true,
+          profile,
+          storeName: "Weekday",
+          onClose: vi.fn(),
+          onSave,
+        },
+      });
+      return onSave;
+    }
+
+    it("shows the profile's own value", async () => {
+      renderForSave(makeProfile());
+
+      await expect
+        .element(page.getByLabelText("Duration of insulin action (hours)"))
+        .toHaveValue(4);
+    });
+
+    it("shows an empty field for a profile with none, and saves none", async () => {
+      const profile = makeProfile();
+      delete (profile.store.Weekday as { dia?: number }).dia;
+      const onSave = renderForSave(profile);
+
+      await expect
+        .element(page.getByLabelText("Duration of insulin action (hours)"))
+        .toHaveValue(null);
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(onSave.mock.calls[0][0].store.Weekday.dia).toBeUndefined();
+    });
+
+    it("saves none once the person empties the field", async () => {
+      const onSave = renderForSave(makeProfile());
+
+      await page.getByLabelText("Duration of insulin action (hours)").fill("");
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(onSave.mock.calls[0][0].store.Weekday.dia).toBeUndefined();
+    });
+
+    it("saves the value the person types", async () => {
+      const onSave = renderForSave(makeProfile());
+
+      await page
+        .getByLabelText("Duration of insulin action (hours)")
+        .fill("5.5");
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(onSave.mock.calls[0][0].store.Weekday.dia).toBe(5.5);
+    });
+  });
+
+  describe("carbs absorption rate", () => {
+    function renderForSave(profile: ReturnType<typeof makeProfile>) {
+      const onSave = vi.fn();
+      render(ProfileEditDialog, {
+        props: {
+          open: true,
+          profile,
+          storeName: "Weekday",
+          onClose: vi.fn(),
+          onSave,
+        },
+      });
+      return onSave;
+    }
+
+    it("shows an empty field for a profile with none, and saves none", async () => {
+      const profile = makeProfile();
+      delete (profile.store.Weekday as { carbs_hr?: number }).carbs_hr;
+      const onSave = renderForSave(profile);
+
+      await expect
+        .element(page.getByLabelText("Carbs absorption rate (g/hr)"))
+        .toHaveValue(null);
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(onSave.mock.calls[0][0].store.Weekday.carbs_hr).toBeUndefined();
+    });
+
+    it("saves none once the person empties the field", async () => {
+      const onSave = renderForSave(makeProfile());
+
+      await page.getByLabelText("Carbs absorption rate (g/hr)").fill("");
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(onSave.mock.calls[0][0].store.Weekday.carbs_hr).toBeUndefined();
+    });
+
+    it("saves the value the person types", async () => {
+      const onSave = renderForSave(makeProfile());
+
+      await page.getByLabelText("Carbs absorption rate (g/hr)").fill("30");
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(onSave.mock.calls[0][0].store.Weekday.carbs_hr).toBe(30);
+    });
+  });
 });

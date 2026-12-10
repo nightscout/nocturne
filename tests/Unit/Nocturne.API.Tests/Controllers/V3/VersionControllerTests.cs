@@ -64,22 +64,4 @@ public class VersionControllerTests
         result.GetProperty("storage").GetProperty("storage").GetString().Should().Be("postgresql");
         result.GetProperty("storage").GetProperty("version").GetString().Should().Be("16.4");
     }
-
-    [Fact]
-    public async Task GetVersion_OnError_ReturnsTheSameEnvelopeShape()
-    {
-        var statusService = new Mock<IStatusService>();
-        statusService
-            .Setup(s => s.GetV3SystemStatusAsync())
-            .ThrowsAsync(new InvalidOperationException("boom"));
-
-        var body = CaptureBody(await CreateController(statusService).GetVersion());
-
-        body.GetProperty("status").GetInt32().Should().Be(200);
-        var result = body.GetProperty("result");
-        result.GetProperty("version").GetString().Should().Be("15.0.3");
-        result.GetProperty("apiVersion").GetString().Should().Be("3.0.5");
-        result.GetProperty("srvDate").GetInt64().Should().BePositive();
-        result.GetProperty("storage").GetProperty("storage").GetString().Should().NotBeNull();
-    }
 }

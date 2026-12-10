@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -12,12 +14,15 @@ using Nocturne.API.Authorization;
 namespace Nocturne.API.Controllers.V4.Monitoring;
 
 /// <summary>
-/// Scoped Do Not Disturb windows (ADR 0004): a user mutes <c>lows</c> / <c>highs</c> / <c>all</c>
-/// non-critical alerts for a span of time. The alert still fires and is recorded — only delivery
-/// is suppressed (the orchestrator gate reads the resolved active scopes). A window's "active"
-/// state is computed on read, never stored; rows are retained after clear/expiry for audit.
+/// Do Not Disturb windows that mute <c>lows</c>, <c>highs</c> or <c>all</c> non-critical alerts for a span of time.
+/// Alerts still fire and are recorded. Only delivery is muted. Create windows, list the active ones, and clear them.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Scoped Do Not Disturb windows (ADR 0004). The orchestrator gate reads the resolved active scopes
+/// to suppress delivery. A window's "active" state is computed on read, never stored; rows are
+/// retained after clear/expiry for audit.
+/// </para>
 /// <para>
 /// One active window per scope <em>at any instant</em> is enforced by
 /// <see cref="IDndWindowRepository.CreateAsync"/>, which reconciles the same-scope windows whose span
@@ -34,6 +39,7 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 /// </remarks>
 /// <seealso cref="AlertRulesController"/>
 [ApiController]
+[System.ComponentModel.DisplayName("Do Not Disturb")]
 [Tags("Monitoring")]
 [Authorize]
 [Route("api/v4/alerts/dnd/windows")]
@@ -76,18 +82,18 @@ public class DndWindowsController : ControllerBase
         [FromBody] CreateDndWindowRequest request, CancellationToken ct)
     {
         if (request.Id == Guid.Empty)
-            return BadRequest("A client-supplied window id is required.");
+            return this.BadRequestProblem("A client-supplied window id is required.");
 
         // Scope is nullable on the request so an omitted field is rejected rather than
         // silently defaulting to the zero enum member (lows) — muting the wrong class of
         // alert is not a reasonable reading of a malformed request.
         if (request.Scope is not { } scope)
-            return BadRequest("scope is required (lows | highs | all).");
+            return this.BadRequestProblem("scope is required (lows | highs | all).");
 
         var startedAt = request.StartedAt.AsUtc();
         var endsAt = request.EndsAt is { } e ? e.AsUtc() : (DateTime?)null;
         if (endsAt is { } ends && ends <= startedAt)
-            return BadRequest("ends_at must be after started_at.");
+            return this.BadRequestProblem("ends_at must be after started_at.");
 
         var result = await _windows.CreateAsync(
             new NewDndWindow(request.Id, scope, startedAt, endsAt, request.Source), ct);
@@ -97,7 +103,7 @@ public class DndWindowsController : ControllerBase
             { Outcome: DndWindowCreateOutcome.Created, Window: { } created } =>
                 CreatedAtAction(nameof(GetActive), MapToResponse(created)),
             { Window: { } stored } => Ok(MapToResponse(stored)),
-            _ => Conflict("window id is already in use."),
+            _ => Problem(detail: "window id is already in use.", statusCode: StatusCodes.Status409Conflict, title: "Conflict"),
         };
     }
 
@@ -150,7 +156,7 @@ public class CreateDndWindowRequest
     public DateTime? EndsAt { get; set; }
 
     /// <summary>Audit label for what created the window (e.g. <c>web</c>, <c>prelude-device</c>).</summary>
-    [MaxLength(128)]
+    [MaxLength(ColumnLengths.DndWindow.Source)]
     public string? Source { get; set; }
 }
 

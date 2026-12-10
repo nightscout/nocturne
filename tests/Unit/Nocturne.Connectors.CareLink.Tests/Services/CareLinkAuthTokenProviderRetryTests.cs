@@ -9,6 +9,9 @@ using Nocturne.Connectors.CareLink.Services;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Infrastructure.Outbound;
+using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Connectors.CareLink.Tests.Services;
@@ -151,16 +154,30 @@ public class CareLinkAuthTokenProviderRetryTests
         handler.TokenPosts.Should().Be(1);
     }
 
+    /// <summary>
+    ///     A token refresh Nocturne did not send is not sent again and is what the tenant is told.
+    /// </summary>
+    [Fact]
+    public async Task GetValidTokenAsync_RefreshRefused_IsSentOnceAndNamesTheRefusal()
+    {
+        const string refusal = "Refusing to reach 'carelink-login.example': the address is link-local, which no connector target should be.";
+        var handler = new FakeHttpHandler(_ => throw new OutboundRefusedException(refusal, isFinal: true));
+
+        var run = await AuthenticateAsync(handler, refreshToken: "seed-refresh-token");
+
+        run.Token.Should().BeNull();
+        handler.Requests.Should().ContainSingle();
+        run.Cache.GetSignInFailure("CareLink", run.TenantId).Should().Be(refusal);
+    }
+
     private sealed record AuthRun(string? Token, ConnectorTokenCache Cache, Guid TenantId);
 
     private static async Task<AuthRun> AuthenticateAsync(
-        CareLinkLoginHandler handler, int maxRetryAttempts = 3, string? refreshToken = null,
+        HttpMessageHandler handler, int maxRetryAttempts = 3, string? refreshToken = null,
         CancellationToken cancellationToken = default)
     {
         var tenantId = Guid.NewGuid();
-        var tenantAccessor = new Mock<ITenantAccessor>();
-        tenantAccessor.Setup(t => t.IsResolved).Returns(true);
-        tenantAccessor.Setup(t => t.TenantId).Returns(tenantId);
+        var tenantAccessor = SettableTenantAccessor.Resolved(tenantId);
 
         var retryDelay = new Mock<IRetryDelayStrategy>();
         retryDelay.Setup(r => r.ApplyRetryDelayAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
@@ -170,7 +187,7 @@ public class CareLinkAuthTokenProviderRetryTests
             new HttpClient(handler),
             cache,
             new ConnectorServerResolver<CareLinkConnectorConfiguration>(null, null, CareLinkConstants.Servers.Eu),
-            tenantAccessor.Object,
+            tenantAccessor,
             NullLogger<CareLinkAuthTokenProvider>.Instance,
             retryDelay.Object,
             handler);

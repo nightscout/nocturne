@@ -245,7 +245,7 @@ internal static class GlucoseStreamFlags
     }
 
     private static IQueryable<StreamRow> Project(IQueryable<SensorGlucoseEntity> rows) =>
-        rows.Select(e => new StreamRow(e.Id, e.Timestamp, e.PatientDeviceId, e.DataSource, e.Device, e.IsSecondaryStream));
+        rows.Select(e => new StreamRow(e.Id, e.Timestamp, e.PatientDeviceId, e.DataSource, e.Device, e.Mgdl, e.Quality, e.IsSecondaryStream));
 
     /// <summary>The tenant's devices when <paramref name="pool"/> holds more than one stream, else none.</summary>
     private static async Task<IReadOnlyList<PatientDevice>> DevicesIfContestedAsync(
@@ -307,7 +307,8 @@ internal static class GlucoseStreamFlags
     private static DateTime At(long bucket) => new(bucket * BucketTicks, DateTimeKind.Utc);
 
     private sealed record StreamRow(
-        Guid Id, DateTime Timestamp, Guid? PatientDeviceId, string? DataSource, string? Device, bool IsSecondaryStream)
+        Guid Id, DateTime Timestamp, Guid? PatientDeviceId, string? DataSource, string? Device, double Mgdl,
+        string? Quality, bool IsSecondaryStream)
     {
         public SensorGlucose Reading { get; } = new()
         {
@@ -316,6 +317,8 @@ internal static class GlucoseStreamFlags
             PatientDeviceId = PatientDeviceId,
             DataSource = DataSource,
             Device = Device,
+            Mgdl = Mgdl,
+            Quality = SensorGlucoseWireFields.ParseQuality(Quality),
         };
     }
 }

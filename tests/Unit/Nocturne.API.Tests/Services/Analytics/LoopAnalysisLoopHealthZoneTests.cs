@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Analytics;
@@ -63,14 +64,14 @@ public class LoopAnalysisLoopHealthZoneTests
             .Setup(t => t.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TherapyTimeline([
                 new TherapySegment(0, long.MaxValue,
-                    new TherapySnapshot(1.0, TherapySnapshot.DefaultCarbsPerHour,
-                        null, null, 0, null, null, null)),
+                    new TherapySnapshot(1.0, 30.0,
+                        null, null, 0, null, null)),
             ]));
 
         var series = new Mock<IBasalSeriesBuilder>();
         series
             .Setup(b => b.BuildAsync(
-                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<double>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var spans = new Mock<IStateSpanRepository>();
@@ -111,16 +112,18 @@ public class LoopAnalysisLoopHealthZoneTests
             patientDeviceRepository: devices.Object,
             targetRangeScheduleRepository: Mock.Of<ITargetRangeScheduleRepository>(),
             therapyTimelineResolver: timeline.Object,
-            therapySettingsResolver: Mock.Of<ITherapySettingsResolver>(),
             activeProfileResolver: profiles.Object,
             basalSeriesBuilder: series.Object,
-            basalSegmentService: Mock.Of<IBasalSegmentService>(),
+            basalSegmentService: MockBasalSegments.None().Object,
             iobCalculator: Mock.Of<IIobCalculator>(),
             cobCalculator: Mock.Of<ICobCalculator>(),
             therapySettingsRepository: Mock.Of<ITherapySettingsRepository>(),
             aidSystemMetrics: reader,
             deviceDates: deviceDates,
-            deviceEventRepository: Mock.Of<IDeviceEventRepository>());
+            deviceEventRepository: Mock.Of<IDeviceEventRepository>(),
+            treatmentFoodRepository: Mock.Of<ITreatmentFoodRepository>(),
+            sleepSessionRepository: Mock.Of<ISleepSessionRepository>(),
+            exerciseTime: new ExerciseTimeReader(spans.Object, Mock.Of<IExerciseAdjustmentRepository>()));
 
         await service.GetLoopHealthAsync(
             new LoopAnalysisFilter

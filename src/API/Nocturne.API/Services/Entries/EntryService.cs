@@ -120,7 +120,7 @@ internal class EntryService : IEntryService
         CancellationToken cancellationToken = default)
     {
         var probes = processed
-            .Select(entry => new EntryDuplicateProbe(entry.Device, entry.Type ?? "sgv", entry.Mills))
+            .Select(entry => new EntryDuplicateProbe(entry.Device, entry.Type, entry.Mills))
             .ToArray();
 
         var duplicates = await _store.CheckDuplicatesAsync(probes, cancellationToken);
@@ -133,19 +133,20 @@ internal class EntryService : IEntryService
 
         var toWrite = new List<Entry>();
         var response = new List<Entry>(processed.Count);
-        var glucoseMoved = new List<Entry>();
         var stored = 0;
 
         for (var i = 0; i < processed.Count; i++)
         {
             var entry = processed[i];
-            var match = duplicates[i];
+            // NIGHTSCOUT-COMPAT: Nightscout upserts an entry onto the one stored at its time and type,
+            // so an isValid:false upload under another id would hide that reading. Here it names a
+            // reading only by its id (InvalidUploads in Services/V4).
+            var match = entry.IsValid == false ? null : duplicates[i];
 
             if (match is null)
             {
                 toWrite.Add(entry);
                 response.Add(entry);
-                glucoseMoved.Add(entry);
                 continue;
             }
 
@@ -157,13 +158,10 @@ internal class EntryService : IEntryService
                 continue;
             }
 
-            var storedMgdl = EntryDecomposer.WrittenMgdl(match.Entry);
             var merged = MergeOntoStored(match.Entry, entry);
             merged.Id = match.LegacyId;
             toWrite.Add(merged);
             response.Add(merged);
-            if (EntryDecomposer.WrittenMgdl(merged) != storedMgdl)
-                glucoseMoved.Add(merged);
         }
 
         LogReuploadLoop(processed.Count, stored, uploader);
@@ -172,7 +170,7 @@ internal class EntryService : IEntryService
 
         _logger.LogDebug("Wrote {Count} entries", written.Count);
 
-        return new EntryUploadResult(response, glucoseMoved);
+        return new EntryUploadResult(response);
     }
 
     /// <summary>
@@ -268,14 +266,23 @@ internal class EntryService : IEntryService
 
         var result = await _decomposer.DecomposeBatchAsync(validEntries, origin, cancellationToken);
 
-        return new BulkWrite<Entry>(validEntries, result.SkippedDeleted);
+        return new BulkWrite<Entry>(validEntries, result.SkippedDeleted)
+        {
+            Invalidated = [.. validEntries.Where(result.Invalidated.Contains)],
+        };
     }
 
     /// <inheritdoc />
-    public Task<DecompositionResult> ImportEntriesAsync(
+    public async Task<DecompositionResult> ImportEntriesAsync(
         IReadOnlyList<Entry> entries,
         CancellationToken cancellationToken = default) =>
-        _decomposer.DecomposeBatchAsync(entries, WriteOrigin.Backfill, cancellationToken);
+        await _decomposer.DecomposeBatchAsync(entries, WriteOrigin.Backfill, cancellationToken);
+
+    /// <inheritdoc />
+    public Task ImportSeededEntriesAsync(
+        IReadOnlyList<Entry> entries,
+        CancellationToken cancellationToken = default) =>
+        _decomposer.ImportSeededAsync(entries, cancellationToken);
 
     /// <inheritdoc />
     /// <returns>The updated <see cref="Entry"/>, or <see langword="null"/> if no entry with the given <paramref name="id"/> exists.</returns>
@@ -326,10 +333,13 @@ internal class EntryService : IEntryService
         // The id the request named resolves the stored reading, so it must survive the merge, even when
         // the patch names _id.
         var originalId = entry.Id;
+        var originalType = entry.Type;
 
-        JsonMergePatch.ApplyInPlace(entry, patchData, CarrySgvAndMgdl);
+        JsonMergePatch.ApplyClientPatch(entry, patchData, CarrySgvAndMgdl);
 
         entry.Id = originalId;
+        if (EntryTypePatch.KeepsStoredType(patchData))
+            entry.Type = originalType;
     }
 
     private static void CarrySgvAndMgdl(Entry patched, JsonElement patchData)
@@ -358,6 +368,11 @@ internal class EntryService : IEntryService
 
         return await _decomposer.DeleteStoredAsync(stored, WriteOrigin.Live, cancellationToken) > 0;
     }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StoredTombstone>> GetEntryTombstonesAsync(
+        string id, CancellationToken cancellationToken = default)
+        => _store.GetTombstonesAsync(id, cancellationToken);
 
     /// <inheritdoc />
     /// <returns>The number of entries deleted.</returns>

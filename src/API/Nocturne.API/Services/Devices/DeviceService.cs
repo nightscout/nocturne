@@ -87,7 +87,7 @@ public class DeviceService : IDeviceService
             }
 
             window[key] = window.TryGetValue(key, out var seen)
-                ? (timestamp < seen.First ? timestamp : seen.First, timestamp > seen.Last ? timestamp : seen.Last)
+                ? (TimeBounds.Earlier(timestamp, seen.First), TimeBounds.Later(timestamp, seen.Last))
                 : (timestamp, timestamp);
         }
 
@@ -118,10 +118,8 @@ public class DeviceService : IDeviceService
 
     private static void Widen(Device device, DateTime timestamp)
     {
-        if (timestamp > device.LastSeenTimestamp)
-            device.LastSeenTimestamp = timestamp;
-        if (timestamp < device.FirstSeenTimestamp)
-            device.FirstSeenTimestamp = timestamp;
+        device.LastSeenTimestamp = TimeBounds.Later(timestamp, device.LastSeenTimestamp);
+        device.FirstSeenTimestamp = TimeBounds.Earlier(timestamp, device.FirstSeenTimestamp);
     }
 
     public async Task<IPatientDeviceLinks> GetPatientDeviceLinksAsync(IEnumerable<Guid?> deviceIds, CancellationToken ct = default)

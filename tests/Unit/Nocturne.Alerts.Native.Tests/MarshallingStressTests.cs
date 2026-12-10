@@ -38,10 +38,10 @@ public class MarshallingStressTests
             conditions.Add(new JsonObject
             {
                 ["type"] = "threshold",
-                ["threshold"] = new JsonObject { ["direction"] = "below", ["value"] = i },
+                ["threshold"] = new JsonObject { ["operator"] = "<", ["value"] = i },
             });
         }
-        var conditionParams = new JsonObject { ["operator"] = "or", ["conditions"] = conditions };
+        var conditionParams = new JsonObject { ["schema_version"] = 2, ["operator"] = "or", ["conditions"] = conditions };
 
         var rule = new RustAlertRule
         {
@@ -55,10 +55,11 @@ public class MarshallingStressTests
             ["latest_timestamp"] = "2026-01-05T12:00:00Z",
         });
 
-        var response = RustAlertEngine.Evaluate(rule, context, new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc));
+        var response = RustAlertEngine.Evaluate(
+            rule, context, new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc), includeLeaves: true);
 
         var result = JsonNode.Parse(response.Result!.Value.GetRawText())!;
-        // threshold below is strict (latest < value): leaves 0..100 are false, 101..399 true.
+        // the threshold is strict (latest < value): leaves 0..100 are false, 101..399 true.
         result["root"]!.GetValue<bool>().Should().BeTrue();
         var leaves = result["leaves"]!.AsArray();
         leaves.Should().HaveCount(leafCount);
@@ -66,7 +67,9 @@ public class MarshallingStressTests
         leaves[250]!["value"]!.GetValue<bool>().Should().BeTrue();
 
         // leaf_paths over the same tree: a full ConditionNode wrapping the payload.
-        var node = new JsonObject { ["type"] = "composite", ["composite"] = conditionParams.DeepClone() };
+        var payload = conditionParams.DeepClone().AsObject();
+        payload.Remove("schema_version");
+        var node = new JsonObject { ["schema_version"] = 2, ["type"] = "composite", ["composite"] = payload };
         var paths = RustAlertEngine.LeafPaths(Element(node));
         paths.Root.Should().Be("composite");
         paths.Leaves.Should().HaveCount(leafCount);
@@ -88,6 +91,7 @@ public class MarshallingStressTests
             ConditionType = "state_span_active",
             ConditionParams = Element(new JsonObject
             {
+                ["schema_version"] = 2,
                 ["category"] = "Exercise",
                 ["state"] = spanState,
                 ["is_active"] = true,
@@ -106,7 +110,8 @@ public class MarshallingStressTests
             },
         });
 
-        var response = RustAlertEngine.Evaluate(rule, context, new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc));
+        var response = RustAlertEngine.Evaluate(
+            rule, context, new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc), includeLeaves: true);
 
         var result = JsonNode.Parse(response.Result!.Value.GetRawText())!;
         result["root"]!.GetValue<bool>().Should().BeTrue("the non-ASCII state string must survive the round trip intact");
@@ -131,7 +136,7 @@ public class MarshallingStressTests
 
     [NativeTheory]
     [InlineData("null", "payload_missing at 'threshold'")]
-    [InlineData("{}", "field_missing at 'threshold' (field 'direction'); field_missing at 'threshold' (field 'value')")]
+    [InlineData("""{"schema_version":2}""", "field_missing at 'threshold' (field 'operator'); field_missing at 'threshold' (field 'value')")]
     public void Condition_params_that_cannot_be_evaluated_throw_typed_exception(string conditionParams, string issues)
     {
         var rule = new RustAlertRule
@@ -163,6 +168,36 @@ public class MarshallingStressTests
         act.Should().Throw<RustAlertEngineException>()
             .WithMessage("*unknown condition_type 'definitely_not_a_condition'*")
             .Which.IsConditionRejection.Should().BeTrue();
+    }
+
+    [NativeFact]
+    public void An_invalid_renotify_is_a_renotify_rejection_on_evaluation_and_on_an_action_and_a_malformed_condition_is_not()
+    {
+        var now = new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc);
+        var rule = new RustAlertRule
+        {
+            Id = RuleId,
+            ConditionType = "threshold",
+            ConditionParams = JsonDocument.Parse("""{"schema_version":2,"operator":"<","value":70}""").RootElement.Clone(),
+            Renotify = new RustRenotify { IntervalMinutes = 0, Steps = [] },
+        };
+
+        var refused = () => RustAlertEngine.Evaluate(rule, EmptyContext(), now);
+        var malformed = () => RustAlertEngine.Evaluate(
+            rule with { ConditionParams = JsonDocument.Parse("null").RootElement.Clone(), Renotify = null },
+            EmptyContext(), now);
+
+        var refusedAction = () => RustAlertEngine.TrackerAct(new RustTrackerActRequest
+        {
+            Tracker = new RustTrackerState { State = "active", ActiveExcursionOrdinal = 1, UpdatedAt = now, LastExcursionOrdinal = 1 },
+            Now = now,
+            Action = new RustLifecycleAction { Type = RustLifecycleActionType.Repeat },
+            Renotify = rule.Renotify,
+        });
+
+        refused.Should().Throw<RustAlertEngineException>().Which.IsRenotifyRejection.Should().BeTrue();
+        refusedAction.Should().Throw<RustAlertEngineException>().Which.IsRenotifyRejection.Should().BeTrue();
+        malformed.Should().Throw<RustAlertEngineException>().Which.IsRenotifyRejection.Should().BeFalse();
     }
 
     [NativeFact]
@@ -214,6 +249,7 @@ public class MarshallingStressTests
     {
         var node = Element(new JsonObject
         {
+            ["schema_version"] = 2,
             ["type"] = "sustained",
             ["sustained"] = new JsonObject
             {
@@ -221,7 +257,7 @@ public class MarshallingStressTests
                 ["child"] = new JsonObject
                 {
                     ["type"] = "threshold",
-                    ["threshold"] = new JsonObject { ["direction"] = "above", ["value"] = 180 },
+                    ["threshold"] = new JsonObject { ["operator"] = ">", ["value"] = 180 },
                 },
             },
         });
@@ -243,11 +279,12 @@ public class MarshallingStressTests
             ConditionType = "sustained",
             ConditionParams = Element(new JsonObject
             {
+                ["schema_version"] = 2,
                 ["minutes"] = 10,
                 ["child"] = new JsonObject
                 {
                     ["type"] = "threshold",
-                    ["threshold"] = new JsonObject { ["direction"] = "below", ["value"] = 70 },
+                    ["threshold"] = new JsonObject { ["operator"] = "<", ["value"] = 70 },
                 },
             }),
         };
@@ -261,7 +298,7 @@ public class MarshallingStressTests
         first.Timers.Should().ContainKey("sustained")
             .WhoseValue.Should().Be(new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc));
         first.Tracker!.State.Should().Be("idle");
-        first.Tracker.NextExcursionOrdinal.Should().Be(1);
+        first.Tracker.LastExcursionOrdinal.Should().BeNull();
 
         var second = RustAlertEngine.Evaluate(
             rule, context, new DateTime(2026, 1, 5, 12, 10, 0, DateTimeKind.Utc), first.Timers, first.Tracker);
@@ -269,7 +306,7 @@ public class MarshallingStressTests
         JsonNode.Parse(second.Result!.Value.GetRawText())!["root"]!.GetValue<bool>().Should().BeTrue();
         second.Tracker!.State.Should().Be("active");
         second.Tracker.ActiveExcursionOrdinal.Should().Be(1);
-        second.Tracker.NextExcursionOrdinal.Should().Be(2);
+        second.Tracker.LastExcursionOrdinal.Should().Be(1);
         second.Tracker.UpdatedAt.Should().Be(new DateTime(2026, 1, 5, 12, 10, 0, DateTimeKind.Utc));
     }
 }

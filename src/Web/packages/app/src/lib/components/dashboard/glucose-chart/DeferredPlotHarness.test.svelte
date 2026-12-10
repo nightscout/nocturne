@@ -1,8 +1,8 @@
 <script lang="ts">
   // Mounts the real chart card with a glucose window on hand, so whether the plot is drawn
   // turns on `deferDrawing` alone.
-  import { createRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-  import { transformChartData } from "#lib/utils/chart-data-transform.js";
+  import { createTestRealtimeStore } from "#lib/test-stubs/test-realtime-store.js";
+  import { transformChartData } from "@nocturne/charts/core";
   import type { MealPeriod } from "#lib/api/index.js";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import GlucoseChartCard from "./GlucoseChartCard.svelte";
@@ -14,6 +14,7 @@
     narrow?: boolean;
     glucoseUnits?: GlucoseUnits;
     carbMarkers?: { time: number; carbs: number; mealPeriod?: MealPeriod }[];
+    bgCheckMarkers?: { time: number; glucose: number }[];
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;
   }
@@ -24,26 +25,26 @@
     narrow = false,
     glucoseUnits,
     carbMarkers = [],
+    bgCheckMarkers = [],
     onready,
   }: Props = $props();
 
-  createRealtimeStore({
-    url: "",
-    reconnectAttempts: 0,
-    reconnectDelay: 0,
-    maxReconnectDelay: 0,
-    pingTimeout: 0,
-    pingInterval: 0,
-  });
+  createTestRealtimeStore();
 
   const now = Date.now();
   // svelte-ignore state_referenced_locally
   const initialChartData = transformChartData({
+    maxBasalRate: 0,
+    maxIob: 0,
+    minIob: 0,
+    maxCob: 0,
+    thresholds: { glucoseYMax: 300 },
     glucoseData: [
       { time: now - 10 * 60 * 1000, sgv: 110 },
       { time: now - 5 * 60 * 1000, sgv: 120 },
     ],
     carbMarkers,
+    bgCheckMarkers,
   });
 
   // svelte-ignore state_referenced_locally

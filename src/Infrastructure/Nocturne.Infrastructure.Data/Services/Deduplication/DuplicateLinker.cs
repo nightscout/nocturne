@@ -67,6 +67,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         await using var db = await contexts.CreateAsync(ct);
         return await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
         {
+            await db.PlanForEachArrayAsync(records.Count, token);
             // The stream lock before the first glucose link is written: the order GlucoseStreamFlags states.
             if (recordType == RecordType.SensorGlucose)
                 await GlucoseStreamFlags.LockAsync(db, token);
@@ -83,11 +84,15 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
     {
         var recordTypeStr = RecordTypeKeys.Key(recordType);
         var wideEligible = WideMatchableTypes.Contains(recordType);
+        var deviceEvents = recordType == RecordType.DeviceEvent;
 
         // 1. Compute union time window. Wide-eligible types load the wider window so the wide
         //    fallback below sees the same candidates a standalone query would; the tight scan is
         //    bounded by binary search on the tight window either way, so its results are unchanged.
-        var loadWindowMillis = wideEligible ? WideMatchingWindowMillis : MatchingWindowMillis;
+        //    Device events load the window an inferred change spans too.
+        var loadWindowMillis = deviceEvents ? Math.Max(WideMatchingWindowMillis, InferenceWindowMillis)
+            : wideEligible ? WideMatchingWindowMillis
+            : MatchingWindowMillis;
         var minMills = records.Min(r => r.Mills) - loadWindowMillis;
         var maxMills = records.Max(r => r.Mills) + loadWindowMillis;
 
@@ -111,29 +116,39 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         allPotentialMatches.AddRange(unlinked.Values);
 
         // 3. One query: the criteria and soft-deleted status behind every candidate link, read by
-        //    both the tight matcher below and the wide pass.
+        //    both the tight matcher below and the wide pass, and the ids of the chunk's own records,
+        //    read by the source guard.
+        var trackSources = wideEligible || TracksTightSources(recordType);
         var referencedIds = allPotentialMatches.Select(m => m.RecordId).ToHashSet();
-        var info = await LinkedRecordTypes.LoadRecordInfoAsync(db, recordType, referencedIds, ct);
+        var info = await LinkedRecordTypes.LoadRecordInfoAsync(
+            db, recordType, trackSources ? [.. referencedIds, .. inputIdSet] : referencedIds, ct);
 
         bool Matches(Guid recordId, MatchCriteria criteria) =>
             info.TryGetValue(recordId, out var candidate)
             && !candidate.IsDeleted
             && CriteriaMatch(recordType, candidate.Criteria, criteria);
 
-        // 3b. The data sources behind each candidate group, read by the tight source guard and the
+        // 3b. The members behind each candidate group, read by the tight source guard and the
         //     wide pass. Mutated as this chunk assigns records, so a second record of the same
         //     source sees the group its predecessor just joined.
-        var trackSources = wideEligible || TracksTightSources(recordType);
-        Dictionary<Guid, HashSet<string>> groupSources = new();
+        Dictionary<Guid, List<LinkedRecordTypes.GroupMember>> groupMembers = new();
         if (trackSources)
         {
-            groupSources = await LinkedRecordTypes.LoadGroupSourcesAsync(
+            groupMembers = await LinkedRecordTypes.LoadGroupMembersAsync(
                 db,
                 recordTypeStr, allPotentialMatches.Select(m => m.CanonicalId).Distinct().ToList(), unlinked, ct);
         }
 
-        bool Refused(Guid canonical, string source) =>
-            RefusesTightJoin(recordType, source, groupSources.GetValueOrDefault(canonical));
+        // A member outside the window is not in info, so it always holds its source.
+        HashSet<string>? HeldAgainst(Guid canonical, DeduplicationInput record) =>
+            groupMembers.TryGetValue(canonical, out var members)
+                ? SourcesHeldAgainst(members, new LinkedRecordTypes.GroupMember(record.RecordId, record.DataSource), info)
+                : null;
+
+        bool Refused(Guid canonical, DeduplicationInput record) =>
+            RefusesTightJoin(
+                recordType, new LinkedRecordTypes.GroupMember(record.RecordId, record.DataSource),
+                groupMembers.GetValueOrDefault(canonical), info);
 
         // 4. One query: which input records are already linked?
         var inputIds = records.Select(r => r.RecordId).ToList();
@@ -177,6 +192,18 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         var repickCanonicals = new HashSet<Guid>();
 
         var newLinks = new List<LinkedRecordEntity>();
+
+        // A device event takes its group only from a primary of lower precedence; among records of one
+        // rank the group keeps its first primary, and so the tracker run that primary started.
+        bool OutranksPrimary(Guid canonical, DeduplicationInput record)
+        {
+            var primary = allPotentialMatches.FirstOrDefault(m => m.CanonicalId == canonical && m.IsPrimary)
+                ?? newLinks.FirstOrDefault(l => l.CanonicalId == canonical && l.IsPrimary);
+            return primary is null
+                || RankOf(recordType, record.Criteria, record.DataSource)
+                    < RankOf(recordType, info.TryGetValue(primary.RecordId, out var ri) ? ri.Criteria : null, primary.DataSource);
+        }
+
         var restoredLinks = 0;
         var groupsCreated = 0;
         var duplicateGroups = 0;
@@ -197,7 +224,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             for (int i = lo; i < hi; i++)
             {
                 var m = allPotentialMatches[i];
-                if (Matches(m.RecordId, record.Criteria) && !Refused(m.CanonicalId, record.DataSource))
+                if (Matches(m.RecordId, record.Criteria) && !Refused(m.CanonicalId, record))
                 {
                     canonicalId = m.CanonicalId;
                     duplicateGroups++;
@@ -216,7 +243,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 {
                     if (Math.Abs(priorMills - record.Mills) <= MatchingWindowMillis
                         && CriteriaMatch(recordType, priorCriteria, record.Criteria)
-                        && !Refused(priorCanonical, record.DataSource))
+                        && !Refused(priorCanonical, record))
                     {
                         canonicalId = priorCanonical;
                         duplicateGroups++;
@@ -227,10 +254,49 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 }
             }
 
-            // Wide fallback: exactly one exact-value candidate group in the wide window, holding
-            // no record of this record's own source. Records assigned earlier in this chunk are
-            // candidates too, so a wide pair split across a batch resolves the same way it would
-            // across two batches.
+            // An inferred device change and a recorded one of it (InferenceMatch). The nearest is
+            // taken: the inference stands for one change in its window, so any recorded one there is
+            // that change.
+            if (canonicalId == null && deviceEvents)
+            {
+                var inferenceLo = LowerBoundTimestamp(sortedTimestamps, record.Mills - InferenceWindowMillis);
+                var inferenceHi = UpperBoundTimestamp(sortedTimestamps, record.Mills + InferenceWindowMillis);
+                var inferenceCandidates = new List<(Guid CanonicalId, long Mills, string DataSource)>();
+                for (int i = inferenceLo; i < inferenceHi; i++)
+                {
+                    var m = allPotentialMatches[i];
+                    if (info.TryGetValue(m.RecordId, out var recordInfo)
+                        && !recordInfo.IsDeleted
+                        && InferenceMatch(recordInfo.Criteria, m.SourceTimestamp, record.Criteria, record.Mills))
+                    {
+                        inferenceCandidates.Add((m.CanonicalId, m.SourceTimestamp, m.DataSource));
+                    }
+                }
+
+                foreach (var (priorMills, priorCanonical, priorCriteria, priorSource) in chunkAssignments)
+                {
+                    if (InferenceMatch(priorCriteria, priorMills, record.Criteria, record.Mills))
+                        inferenceCandidates.Add((priorCanonical, priorMills, priorSource));
+                }
+
+                foreach (var candidate in inferenceCandidates
+                    .OrderBy(c => Math.Abs(c.Mills - record.Mills)).ThenBy(c => c.CanonicalId))
+                {
+                    if (Refused(candidate.CanonicalId, record))
+                        continue;
+
+                    canonicalId = candidate.CanonicalId;
+                    duplicateGroups++;
+                    LogCrossSourceMatch(
+                        logger, recordType, record.DataSource, candidate.DataSource, candidate.Mills - record.Mills, wide: true);
+                    break;
+                }
+            }
+
+            // Wide fallback: exactly one exact-value candidate group in the wide window, with no
+            // member that holds this record's source against it (HoldsSourceAgainst). Records
+            // assigned earlier in this chunk are candidates too, so a wide pair split across a batch
+            // resolves the same way it would across two batches.
             if (canonicalId == null && wideEligible && CanEstablishCrossSource(record.DataSource))
             {
                 var wideLo = LowerBoundTimestamp(sortedTimestamps, record.Mills - WideMatchingWindowMillis);
@@ -259,11 +325,11 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
 
                 var wideCanonical = SingleCandidateCanonical(wideCandidates.Select(c => c.CanonicalId));
 
-                // groupSources reflects only this context's view. A concurrent ingest of the same
+                // groupMembers reflects only this context's view. A concurrent ingest of the same
                 // source into the same group can still slip past between this read and the write;
                 // that race is pre-existing and self-corrects on the next reconcile pass.
                 if (wideCanonical is not null
-                    && groupSources.TryGetValue(wideCanonical.Value, out var candidateSources)
+                    && HeldAgainst(wideCanonical.Value, record) is { } candidateSources
                     && CanEstablishCrossSource(candidateSources)
                     && !candidateSources.Contains(record.DataSource))
                 {
@@ -291,7 +357,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 groupsCreated++;
                 isNewCanonical = true;
             }
-            else if (recordType == RecordType.StateSpan)
+            else if (recordType == RecordType.StateSpan || (deviceEvents && OutranksPrimary(canonicalId.Value, record)))
             {
                 repickCanonicals.Add(canonicalId.Value);
             }
@@ -323,26 +389,33 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
 
             chunkAssignments.Add((record.Mills, canonicalId.Value, record.Criteria, record.DataSource));
 
-            // Keep the group's source set current within this chunk so a later same-source record
+            // Keep the group's members current within this chunk so a later same-source record
             // sees the group it just joined and refuses to join it.
             if (trackSources)
             {
-                if (!groupSources.TryGetValue(canonicalId.Value, out var assignedSources))
+                if (!groupMembers.TryGetValue(canonicalId.Value, out var assignedMembers))
                 {
-                    assignedSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    groupSources[canonicalId.Value] = assignedSources;
+                    assignedMembers = [];
+                    groupMembers[canonicalId.Value] = assignedMembers;
                 }
 
-                assignedSources.Add(record.DataSource);
+                assignedMembers.Add(new LinkedRecordTypes.GroupMember(record.RecordId, record.DataSource));
             }
         }
 
         // 6. Bulk insert
         if (newLinks.Count > 0)
         {
-            db.LinkedRecords.AddRange(newLinks);
-            await db.SaveChangesAsync(ct);
-            db.ChangeTracker.Clear();
+            if (ArrayInsertScope.IsOpen)
+            {
+                await db.InsertByArraysAsync(newLinks, ct);
+            }
+            else
+            {
+                db.LinkedRecords.AddRange(newLinks);
+                await db.SaveChangesAsync(ct);
+                db.ChangeTracker.Clear();
+            }
             await DuplicateGroupPrimaries.FlagInsertedLinksAsync(
                 db, recordType, [.. newLinks.Where(l => !l.IsPrimary).Select(l => l.RecordId)], ct);
         }
@@ -351,8 +424,9 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         //    primary — and unlike reconcile-merged groups, ingest-formed groups are never revisited
         //    by MergeDuplicateGroupsAsync. Re-derive the primary here, or the event time the group
         //    displays would depend on which connector synced first. A state span joined on the tight
-        //    path is re-derived too, since a copy can supersede the primary (see PickSurvivor). Other
-        //    tight joins keep their sticky primary, which is long-standing behaviour.
+        //    path is re-derived too, since a copy can supersede the primary (see PickSurvivor), and so
+        //    is a device event that outranks the primary. Other tight joins keep their sticky
+        //    primary, which is long-standing behaviour.
         if (repickCanonicals.Count > 0)
             await DuplicateGroupPrimaries.RepickAsync(db, recordType, repickCanonicals.ToArray(), ct);
 

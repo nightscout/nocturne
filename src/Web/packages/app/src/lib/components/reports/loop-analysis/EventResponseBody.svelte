@@ -20,7 +20,7 @@
   import { bg, bgDelta, bgLabel, convertToDisplayUnits } from "#lib/utils/formatting.js";
   import Info from "@lucide/svelte/icons/info";
   import TimeOfDayPanel from "./TimeOfDayPanel.svelte";
-  import PercentileBands from "./PercentileBands.svelte";
+  import { PercentileBands } from "@nocturne/charts";
   import AggregateReadout from "./AggregateReadout.svelte";
   import EventMetricsTable from "./EventMetricsTable.svelte";
   import EventList from "./EventList.svelte";
@@ -30,11 +30,13 @@
   import CohortDot from "./CohortDot.svelte";
   import { TimeOfDayCursor } from "./time-of-day-cursor.svelte";
   import { axisEnd, axisStart, signedTwoPlaces as signedUnits } from "./daily-profile-view";
-  import { cohortBands, hourTicks, slotMinute } from "./event-response-view";
+  import { cohortBands } from "@nocturne/charts/core";
+  import { hourTicks, slotMinute } from "./event-response-view";
   import { cohortLabel, relativeHours, relativeMinutes } from "./event-labels.svelte";
   import IgnoredFiltersNotice from "./IgnoredFiltersNotice.svelte";
   import { eventOptionLabels } from "./filter-labels.svelte";
   import HistoryClampNote from "./HistoryClampNote.svelte";
+  import RangeDataFacts from "./RangeDataFacts.svelte";
   import { loopAnalysisMark } from "./loop-analysis-tour.svelte";
 
   interface Props {
@@ -71,22 +73,31 @@
   /** The events a cohort left out, by why. */
   function droppedText(result: EventCohortResult | undefined): string {
     const n = (count: number | undefined) => count ?? 0;
-    return [
+    const hasMeals = n(result?.mealsWithFoodRecord) + n(result?.mealsWithoutFoodRecord) > 0;
+    const reasons = [
+      hasMeals
+        ? plural(n(result?.mealsWithFoodRecord), ["# meal with a food record.", "# meals with a food record."])
+        : null,
+      hasMeals
+        ? plural(n(result?.mealsWithoutFoodRecord), [
+            "# meal with only carbs not included because the food filter cannot apply to it.",
+            "# meals with only carbs not included because the food filter cannot apply to them.",
+          ])
+        : null,
       n(result?.notIsolated) > 0
-        ? plural(n(result?.notIsolated), ["# not included because of another event in its window", "# not included because of another event in their window"])
+        ? plural(n(result?.notIsolated), ["# not included because of another event in its window.", "# not included because of another event in their window."])
         : null,
       n(result?.missingAnchorGlucose) > 0
-        ? plural(n(result?.missingAnchorGlucose), ["# without a glucose reading at the time", "# without a glucose reading at the time"])
+        ? plural(n(result?.missingAnchorGlucose), ["# without a glucose reading at the time.", "# without a glucose reading at the time."])
         : null,
       n(result?.beforeVisibleHistory) > 0
         ? plural(n(result?.beforeVisibleHistory), [
-            "# not included because the time before it is outside the history that you can see",
-            "# not included because the time before them is outside the history that you can see",
+            "# not included because the time before it is outside the history that you can see.",
+            "# not included because the time before them is outside the history that you can see.",
           ])
         : null,
-    ]
-      .filter((text) => text !== null)
-      .join("; ");
+    ];
+    return reasons.filter((text) => text !== null).join(" ");
   }
 
   interface Panel {
@@ -121,7 +132,29 @@
   const changeDomain = $derived(
     signedDomain(spread(glucoseChange).map((v) => (v == null ? null : toDisplay(v))), units === "mmol" ? 1 : 20)
   );
-  const glucoseDomain = $derived<[number, number]>([0, toDisplay(thresholds.current.glucoseYMax)]);
+  const glucoseDomain = $derived<[number, number] | null>(
+    thresholds.current.glucoseYMax === null
+      ? null
+      : [0, toDisplay(thresholds.current.glucoseYMax)]
+  );
+
+  const glucosePanels = $derived<Panel[]>(
+    glucoseDomain === null
+      ? []
+      : [
+          {
+            id: "glucose",
+            title: "Glucose",
+            unit: bgLabel(),
+            series: LoopAnalysisSeries.EventGlucose,
+            pick: (s) => s.glucose,
+            format: (v) => String(bg(v)),
+            scale: toDisplay,
+            domain: glucoseDomain,
+            yFormat: axisGlucose(glucoseDomain),
+          },
+        ]
+  );
 
   const panels = $derived<Panel[]>([
     {
@@ -136,17 +169,7 @@
       zero: true,
       yFormat: axisGlucose(changeDomain),
     },
-    {
-      id: "glucose",
-      title: "Glucose",
-      unit: bgLabel(),
-      series: LoopAnalysisSeries.EventGlucose,
-      pick: (s) => s.glucose,
-      format: (v) => String(bg(v)),
-      scale: toDisplay,
-      domain: glucoseDomain,
-      yFormat: axisGlucose(glucoseDomain),
-    },
+    ...glucosePanels,
     {
       id: "correction",
       title: "Net loop correction",
@@ -199,11 +222,16 @@
       .map((cohort) => {
         const value = panel.pick(slotOf(primary, cohort.cohort, slot));
         const label = cohortLabel(cohort);
-        return value
-          ? `${label}: median ${panel.format(value.p50 ?? 0)}, ${plural(value.n ?? 0, ["# event", "# events"])}`
-          : `${label}: no data`;
+        if (!value) {
+          // @wc-include
+          return `${label}: no data.`;
+        }
+        const median = panel.format(value.p50 ?? 0);
+        const events = plural(value.n ?? 0, ["# event", "# events"]);
+        // @wc-include
+        return `${label}: median ${median}, ${events}.`;
       })
-      .join("; ");
+      .join(" ");
   }
 
   const emptyText = (panel: Panel) =>
@@ -228,6 +256,13 @@
     <HistoryClampNote {response} />
 
     <IgnoredFiltersNotice ignored={[...new Set([...(response.ignoredFilters ?? []), ...cleanedFilters])]} />
+
+    <RangeDataFacts
+      mealAnnouncement={response.primary?.mealAnnouncement}
+      rules={response.mealAnnouncementRules}
+      corroboratedOnly={response.definition?.requireCorroboration ?? false}
+      cgmActivePercent={response.primary?.cgmActivePercent}
+    />
 
     {#if cohorts.length === 0}
       <div class="rounded-lg border border-dashed p-8 text-center text-muted-foreground">

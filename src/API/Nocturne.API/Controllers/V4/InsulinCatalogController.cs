@@ -6,7 +6,7 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.API.Controllers.V4;
 
 /// <summary>
-/// Controller for browsing the static insulin formulation catalog.
+/// Known insulin formulations. Read the full catalog, or the formulations in one category.
 /// </summary>
 /// <remarks>
 /// The insulin catalog is a read-only in-memory registry of known insulin formulations
@@ -23,13 +23,13 @@ namespace Nocturne.API.Controllers.V4;
 public class InsulinCatalogController : ControllerBase
 {
     /// <summary>
-    /// Get all known insulin formulations.
+    /// Get the insulin formulations a person can pick.
     /// </summary>
     [HttpGet("catalog")]
     [RemoteQuery]
     public ActionResult<IReadOnlyList<InsulinFormulation>> GetCatalog()
     {
-        return Ok(InsulinCatalog.GetAll());
+        return Ok(InsulinCatalog.GetNamed());
     }
 
     /// <summary>

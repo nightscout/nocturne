@@ -2,7 +2,7 @@
   import Actogram from "./Actogram.svelte";
   import { MS_PER_HOUR } from "./actogram";
   import { servedDay } from "#lib/test-stubs/actogram-days.js";
-  import type { ChartThresholds } from "#lib/constants/glucose-thresholds.js";
+  import type { ChartThresholds } from "@nocturne/charts/core";
 
   let {
     metric,
@@ -10,8 +10,8 @@
     targetHigh,
   }: {
     metric: "steps" | "heart-rate";
-    targetLow: number;
-    targetHigh: number;
+    targetLow: number | null;
+    targetHigh: number | null;
   } = $props();
 
   const day = servedDay("2026-10-06");

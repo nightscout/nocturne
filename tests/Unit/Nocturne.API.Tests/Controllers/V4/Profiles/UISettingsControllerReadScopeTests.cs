@@ -1,11 +1,11 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Extensions;
-using Nocturne.API.Services.Profiles;
+using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
@@ -59,7 +59,7 @@ public class UISettingsControllerReadScopeTests
 
         var result = (await controller.GetSectionSettings(section)).Result;
 
-        result.Should().BeOfType<ObjectResult>()
+        result.Should().BeOfType<ScopeForbiddenResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         ((ProblemDetails)((ObjectResult)result!).Value!).Detail.Should().Contain(scope);
     }
@@ -115,7 +115,7 @@ public class UISettingsControllerReadScopeTests
     private static UISettingsController Controller(
         NocturneDbContext database, params string[] scopes) =>
         NewController(
-            new UISettingsService(database.AsFactory(), TimeProvider.System, NullLogger<UISettingsService>.Instance),
+            UISettingsServices.New(database.AsFactory()),
             DemoMode(false),
             Mock.Of<IHttpClientFactory>(),
             scopes);

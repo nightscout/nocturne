@@ -5,6 +5,9 @@ outputDir: ./out
 templateDir: sdk/java/templates
 globalProperties:
   skipFormModel: true
+  # Generated test stubs assert nothing.
+  apiTests: false
+  modelTests: false
 additionalProperties:
   groupId: org.nightscoutfoundation
   artifactId: nocturne-java
@@ -14,7 +17,6 @@ additionalProperties:
   invokerPackage: org.nightscoutfoundation.nocturne
   library: okhttp-gson
   serializationLibrary: gson
-  licenseName: AGPL-3.0-only
   sourceFolder: src/main/java
   java8: false
   dateLibrary: java8

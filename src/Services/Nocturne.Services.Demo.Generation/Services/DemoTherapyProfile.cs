@@ -102,9 +102,9 @@ public static class DemoTherapyProfile
         return new Profile
         {
             DefaultProfile = ProfileName,
-            StartDate = nowUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            StartDate = IsoTimestamp.Format(nowUtc),
             Mills = nowUtc.ToMills(),
-            CreatedAt = nowUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            CreatedAt = IsoTimestamp.Format(nowUtc),
             Units = "mg/dL",
             EnteredBy = DemoDeviceStatusGenerator.DeviceName,
             Store = new Dictionary<string, ProfileData> { [ProfileName] = profileData },

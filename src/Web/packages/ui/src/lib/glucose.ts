@@ -35,6 +35,28 @@ export function convertFromDisplayUnits(value: number, units: GlucoseUnits): num
   return Math.round(value);
 }
 
+/**
+ * Convert a glucose rate of change (per minute) from mg/dL to the given display units, to the
+ * precision a rate is entered in: 0.1 mg/dL or 0.01 mmol/L.
+ */
+export function convertRateToDisplayUnits(mgdl: number, units: GlucoseUnits): number {
+  if (units === "mmol") {
+    return Math.round((mgdl / MGDL_PER_MMOL) * 100) / 100;
+  }
+  return Math.round(mgdl * 10) / 10;
+}
+
+/**
+ * Convert a glucose rate of change (per minute) from display units back to mg/dL, keeping the
+ * fraction: 0.01 mmol/L is 0.18 mg/dL, not 0.
+ */
+export function convertRateFromDisplayUnits(value: number, units: GlucoseUnits): number {
+  if (units === "mmol") {
+    return Math.round(value * MGDL_PER_MMOL * 100) / 100;
+  }
+  return Math.round(value * 10) / 10;
+}
+
 /** Format a glucose value for display (number; 1 dp for mmol, integer for mg/dL). */
 export function formatGlucoseValue(mgdl: number, units: GlucoseUnits): number {
   const value = convertToDisplayUnits(mgdl, units);
@@ -42,6 +64,39 @@ export function formatGlucoseValue(mgdl: number, units: GlucoseUnits): number {
     return Number(value.toFixed(1));
   }
   return Math.round(value);
+}
+
+/**
+ * A glucose value as text in the locale, with mmol/L always to one place ("3.0", "10.0") so
+ * a threshold reads the same wherever it is written. {@link formatGlucoseValue} gives a number,
+ * which drops a trailing zero.
+ */
+export function formatGlucoseText(mgdl: number, units: GlucoseUnits, locale: string): string {
+  const digits = units === "mmol" ? 1 : 0;
+  return formatGlucoseValue(mgdl, units).toLocaleString(locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
+/** The two edges of a glucose range as an en-dash range, with no unit: "3.9–10.0" or "70–180". */
+export function formatGlucoseEdges(
+  lowMgdl: number,
+  highMgdl: number,
+  units: GlucoseUnits,
+  locale: string,
+): string {
+  return `${formatGlucoseText(lowMgdl, units, locale)}–${formatGlucoseText(highMgdl, units, locale)}`;
+}
+
+/** A glucose range with its unit label: "3.9–10.0 mmol/L" or "70–180 mg/dL". */
+export function formatGlucoseRangeText(
+  lowMgdl: number,
+  highMgdl: number,
+  units: GlucoseUnits,
+  locale: string,
+): string {
+  return `${formatGlucoseEdges(lowMgdl, highMgdl, units, locale)} ${getUnitLabel(units)}`;
 }
 
 /** Format a glucose delta for display, with a leading +/- sign by default. Empty when there is no delta. */

@@ -12,7 +12,7 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="TreatmentInsulinContext"/>
 /// <seealso cref="IV4Record"/>
 [JsonSchemaFlatten]
-public class BasalInjection : V4RecordBase, IDeviceAttributed
+public class BasalInjection : V4RecordBase, IDeviceAttributed, IInsulinContextHolder
 {
     public string? SyncIdentifier { get; set; }
 

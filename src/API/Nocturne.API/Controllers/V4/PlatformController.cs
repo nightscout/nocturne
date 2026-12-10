@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Nocturne.API.Authorization;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Configuration;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -12,9 +13,14 @@ using Nocturne.API.Extensions;
 namespace Nocturne.API.Controllers.V4;
 
 /// <summary>
-/// Cross-tenant endpoints on the apex domain for authenticated users.
-/// These operate without a resolved tenant context.
+/// Cross-tenant endpoints on the apex domain. Signed-in users list their tenants and read the
+/// multitenancy transition status. They can create a tenant when the operator allows self-service
+/// creation.
 /// </summary>
+/// <remarks>
+/// These operate without a resolved tenant context. Tenant creation requires
+/// <see cref="OperatorConfiguration.AllowSelfServiceCreation"/> to be enabled.
+/// </remarks>
 [ApiController]
 [Tags("Platform")]
 [Route("api/v4/platform")]
@@ -74,11 +80,11 @@ public class PlatformController : ControllerBase
             return Unauthorized();
 
         if (string.IsNullOrWhiteSpace(request.Slug) || string.IsNullOrWhiteSpace(request.DisplayName))
-            return Problem(detail: "Slug and display name are required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Slug and display name are required");
 
         var validation = await _tenantService.ValidateSlugAsync(request.Slug, ct);
         if (!validation.IsValid)
-            return Problem(detail: validation.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(validation.Message);
 
         var tenant = await _tenantService.CreateAsync(
             request.Slug, request.DisplayName, authContext.SubjectId.Value, ct: ct);

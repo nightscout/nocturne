@@ -64,10 +64,10 @@ public class GuestLinkGrantListingTests : IDisposable
     public async Task Both_listings_show_only_the_scopes_a_guest_can_hold()
     {
         var sessionCache = new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()));
-        var revocation = new GrantRevocationService(sessionCache);
+        var revocation = new GrantRevocationService(sessionCache, new MemoryCache(new MemoryCacheOptions()));
 
         var guestLinks = await new GuestLinkService(
-                _dbContext.AsFactory(), new OAuthGrantRepository(_dbContext.AsFactory()), sessionCache, revocation, NullLogger<GuestLinkService>.Instance)
+                _dbContext.AsFactory(), new OAuthGrantRepository(_dbContext.AsFactory()), sessionCache, revocation, TimeProvider.System, NullLogger<GuestLinkService>.Instance)
             .GetGuestLinksAsync(_dataOwnerId);
 
         var grantService = new OAuthGrantService(
@@ -75,6 +75,8 @@ public class GuestLinkGrantListingTests : IDisposable
             Mock.Of<IOAuthClientService>(),
             sessionCache,
             revocation,
+            new GrantConsentService(NullLogger<GrantConsentService>.Instance),
+            TimeProvider.System,
             NullLogger<OAuthGrantService>.Instance);
         var result = await CreateController(grantService).GetGrants();
         var grants = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value

@@ -17,7 +17,7 @@
     type ConnectorStatusDto,
     type SyncResult,
     type UploaderApp,
-  } from "#lib/api/generated/nocturne-api-client.js";
+  } from "@nocturne/api-client";
 
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
@@ -29,11 +29,11 @@
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import Database from "@lucide/svelte/icons/database";
   import Download from "@lucide/svelte/icons/download";
-  import HeartPulse from "@lucide/svelte/icons/heart-pulse";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Plus from "@lucide/svelte/icons/plus";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Wifi from "@lucide/svelte/icons/wifi";
+  import { docsUrl } from "#lib/docs-url.js";
   import X from "@lucide/svelte/icons/x";
   import { EmptyState } from "#lib/components/shared/index.js";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
@@ -52,18 +52,22 @@
     type ConnectorStatusWithDescription,
   } from "#lib/components/connectors/ConnectorDetailsDialog.svelte";
   import ManualSyncDialog from "#lib/components/connectors/ManualSyncDialog.svelte";
+  import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import DataSourceManageDialog from "#lib/components/connectors/DataSourceManageDialog.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { toast } from "svelte-sonner";
+  import type { SyncRequestInput } from "@nocturne/api-client/schemas";
+  import type { SyncProgressEvent } from "#lib/websocket/types.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { createTerminalRunTracker } from "./terminal-run-tracker";
-  import { canManageConnectors } from "#lib/authorization/connector-management.js";
+  import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
+  import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import type { SettingsLink } from "#lib/navigation/settings-navigation.svelte.js";
-  import { formatNumber } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
 
   const GOOGLE_HEALTH_CONNECTOR_ID = "googlehealth";
 
@@ -78,35 +82,48 @@
     icon: Database,
   };
 
+  // The connections list names the credentials it was given, and an app connects through a token
+  // or a device approval, so only the person's own sign-in reads the one or makes the others. A
+  // session opened from a sign-in link is offered that sign-in in their place; adding a cloud
+  // account stays open to it.
+  const handedOff = $derived(page.data.isHandedOffSession === true);
+
   // Queries — fire on the server during SSR; results land in cache for hydration.
-  const connectionsQuery = getConnections();
+  const connectionsQuery = $derived(handedOff ? null : getConnections());
   const servicesOverviewQuery = getServicesOverview();
   const connectorStatusesQuery = getConnectorStatuses();
   const canManage = $derived(
-    canManageConnectors(
+    canChangeTenantSettings(
+      page.data.effectivePermissions,
+      page.data.refusedAsDemoSubject
+    )
+  );
+  const canSetUp = $derived(
+    canSetUpConnectors(
       page.data.effectivePermissions,
       page.data.refusedAsDemoSubject
     )
   );
   const googleHealthQuery = $derived(canManage ? getGoogleHealth() : null);
 
-  const overview = $derived(connectionsQuery.current ?? null);
+  const overview = $derived(connectionsQuery?.current ?? null);
   const connections = $derived(overview?.connections ?? []);
   const otherSources = $derived(overview?.otherSources ?? []);
   const windowDays = $derived(overview?.windowDays);
+  const activeWithinMinutes = $derived(overview?.activeWithinMinutes);
   const loadError = $derived(
-    connectionsQuery.error == null
+    connectionsQuery?.error == null
       ? null
       : remoteErrorMessage(
           connectionsQuery.error,
           "Could not load your connections."
         )
   );
-  const isLoading = $derived(overview === null && loadError === null);
+  const isLoading = $derived(!handedOff && overview === null && loadError === null);
   let isRefreshing = $state(false);
   let dismissedLoadError = $state<unknown>(null);
   const showLoadError = $derived(
-    loadError !== null && connectionsQuery.error !== dismissedLoadError
+    loadError !== null && connectionsQuery?.error !== dismissedLoadError
   );
 
   function isNotInUse(connection: Connection): boolean {
@@ -205,15 +222,16 @@
   let isManualSyncing = $state(false);
   let showManualSyncDialog = $state(false);
   let manualSyncResults = $state<Record<string, SyncResult> | null>(null);
+  let manualSyncConnectorIds = $state<string[]>([]);
+  let manualSyncProgressAtStart = $state.raw<Record<string, SyncProgressEvent>>(
+    {}
+  );
+  let isSyncingAll = $state(false);
   let quickSyncingById = $state<Record<string, boolean>>({});
 
   // Realtime sync progress from WebSocket
   const realtimeStore = getRealtimeStore();
   let syncProgressByConnector = $derived(realtimeStore.syncProgressByConnector);
-  let activeSyncProgress = $derived.by(() => {
-    const entries = Object.values(syncProgressByConnector);
-    return entries.find((p) => p.phase === SyncPhase.Syncing) ?? entries.at(-1) ?? null;
-  });
 
   function isSyncing(connection: Connection | null): boolean {
     return (
@@ -268,7 +286,7 @@
   async function loadConnections() {
     isRefreshing = true;
     try {
-      await connectionsQuery.refresh();
+      await connectionsQuery?.refresh();
     } catch {
       // `connectionsQuery.error` carries the failure to the page.
     } finally {
@@ -344,23 +362,24 @@
     showSetupDialog = true;
   }
 
-  async function triggerManualSync() {
+  async function runManualSync(
+    connectorIds: string[],
+    request: SyncRequestInput
+  ) {
+    if (isManualSyncing) return;
+
     isManualSyncing = true;
+    manualSyncProgressAtStart = { ...syncProgressByConnector };
+    manualSyncConnectorIds = connectorIds;
     manualSyncResults = null;
+    showDetailDialog = false;
+    showConnectorDialog = false;
     showManualSyncDialog = true;
 
-    const connectorsToSync = connectorStatuses.filter((c) => c.isEnabled !== false);
     const results: Record<string, SyncResult> = {};
 
-    const to = new Date();
-    const from = new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const request = { from: from.toISOString(), to: to.toISOString() };
-
     try {
-      for (const connector of connectorsToSync) {
-        const connectorId = connector.id;
-        if (!connectorId) continue;
-
+      for (const connectorId of connectorIds) {
         try {
           results[connectorId] = await triggerConnectorSync({ id: connectorId, request });
         } catch (e) {
@@ -384,24 +403,26 @@
     }
   }
 
+  async function triggerManualSync() {
+    isSyncingAll = true;
+    try {
+      await runManualSync(
+        connectorStatuses.flatMap((c) =>
+          c.isEnabled !== false && c.id ? [c.id] : []
+        ),
+        {}
+      );
+    } finally {
+      isSyncingAll = false;
+    }
+  }
+
   async function triggerQuickSync(connectorId: string) {
     if (quickSyncingById[connectorId]) return;
 
     quickSyncingById = { ...quickSyncingById, [connectorId]: true };
     try {
-      const result = await triggerConnectorSync({ id: connectorId, request: {} });
-
-      if (result.success) {
-        toast.success("Sync started");
-      } else {
-        toast.error(result.message || "Sync failed");
-      }
-
-      await loadConnectorStatuses();
-    } catch (e) {
-      toast.error(
-        describeSubmitError(e, "We could not start the sync. Try again.")
-      );
+      await runManualSync([connectorId], {});
     } finally {
       quickSyncingById = { ...quickSyncingById, [connectorId]: false };
     }
@@ -422,10 +443,14 @@
   <li>
     <Item variant="row" href={resolve("settings/connectors/google-health")}>
       <span
-        class="flex size-8 shrink-0 items-center justify-center text-muted-foreground"
+        class="flex size-8 shrink-0 items-center justify-center"
         aria-hidden="true"
       >
-        <HeartPulse class="size-5" />
+        <AppLogo
+          icon="google-health"
+          invertMode
+          class="size-8 object-contain"
+        />
       </span>
       <span class="min-w-0 flex-1 space-y-0.5">
         <span class="block font-medium">Google Health</span>
@@ -473,6 +498,16 @@
           The apps, API tokens, and connectors that send data to Nocturne or
           read data from it
         </p>
+        <!-- eslint-disable svelte/no-navigation-without-resolve -- an absolute URL to the docs site, not an app route -->
+        <a
+          class="text-sm underline"
+          href={docsUrl("/docs/data-sources/labels", "connections-labels")}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Why one app can show more than one source
+        </a>
+        <!-- eslint-enable svelte/no-navigation-without-resolve -->
       </div>
     </div>
     <Button variant="outline" size="sm" onclick={refreshAll}>
@@ -494,7 +529,7 @@
             variant="ghost"
             size="icon"
             aria-label="Dismiss"
-            onclick={() => (dismissedLoadError = connectionsQuery.error)}
+            onclick={() => (dismissedLoadError = connectionsQuery?.error)}
           >
             <X class="size-4" aria-hidden="true" />
           </Button>
@@ -505,8 +540,8 @@
 
   {#if isLoading}
     <SettingsPageSkeleton cardCount={3} />
-  {:else if overview}
-    {#if hasNoConnections && canMoveFromNightscout}
+  {:else if overview || handedOff}
+    {#if hasNoConnections && !handedOff && canMoveFromNightscout}
       <SettingsLinkCard link={moveFromNightscoutLink} />
     {/if}
 
@@ -519,14 +554,14 @@
         </Card.Description>
         <Card.Action>
           <div class="flex flex-wrap justify-end gap-2">
-            {#if canManage && hasConnector}
+            {#if canSetUp && hasConnector}
               <Button
                 variant="outline"
                 size="sm"
                 onclick={triggerManualSync}
                 disabled={isManualSyncing}
               >
-                {#if isManualSyncing}
+                {#if isSyncingAll}
                   <Loader2 class="h-4 w-4 animate-spin" />
                 {:else}
                   <Download class="h-4 w-4" />
@@ -542,11 +577,13 @@
         </Card.Action>
       </Card.Header>
       <Card.Content class="space-y-4">
-        {#if hasNoConnections}
+        {#if handedOff}
+          <SignInGate reason="Sign in again to see your connections, connect an app, or create an API token." />
+        {:else if hasNoConnections}
           <EmptyState
             art="plug"
             title="No connections"
-            body={canManage
+            body={canSetUp
               ? "Add an app or a cloud account to send data to Nocturne."
               : "Add an app to send data to Nocturne."}
           />
@@ -615,11 +652,7 @@
             <Collapsible.Trigger>
               {#snippet child({ props }: { props: Record<string, unknown> })}
                 <Button {...props} variant="subtle" size="inline" class="group">
-                  {#if otherSources.length === 1}
-                    1 source
-                  {:else}
-                    {otherSources.length} sources
-                  {/if}
+                  {plural(otherSources.length, ["# source", "# sources"])}
                   <ChevronDown
                     class="size-4 transition-transform group-data-[state=open]:rotate-180"
                     aria-hidden="true"
@@ -654,7 +687,10 @@
                           class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground"
                         >
                           <span>
-                            {formatNumber(stream.totalRecords)} records in the last {windowDays} days
+                            {plural(stream.totalRecords ?? 0, [
+                              "# record",
+                              "# records",
+                            ])} in the last {windowDays} days
                           </span>
                           <ConnectionTime
                             label="Last record"
@@ -685,7 +721,7 @@
 
     <ClientDevices />
 
-    {#if !hasNoConnections && canMoveFromNightscout}
+    {#if (!hasNoConnections || handedOff) && canMoveFromNightscout}
       <SettingsLinkCard link={moveFromNightscoutLink} />
     {/if}
   {/if}
@@ -693,7 +729,8 @@
 
 <AddConnectionDialog
   bind:open={showAddDialog}
-  canAddCloudAccount={canManage}
+  canAddCloudAccount={canSetUp}
+  signInRequiredForApps={handedOff}
   uploaderApps={servicesOverview ? (servicesOverview.uploaderApps ?? []) : undefined}
   connectors={unconfiguredConnectors}
   listFailed={servicesFailed}
@@ -726,9 +763,12 @@
   bind:open={showDetailDialog}
   connection={selectedConnection}
   {windowDays}
+  {activeWithinMinutes}
   {canManage}
+  {canSetUp}
   syncing={isSyncing(selectedConnection)}
   quickSyncing={!!selectedConnectorId && quickSyncingById[selectedConnectorId] === true}
+  manualSyncRunning={isManualSyncing}
   supportsManualSync={selectedConnectorCapabilities?.supportsManualSync ?? true}
   onQuickSync={triggerQuickSync}
   onConnectorDetails={selectedConnectorStatus
@@ -753,12 +793,16 @@
   {isManualSyncing}
   {manualSyncResults}
   {connectorNames}
-  syncProgress={isManualSyncing ? activeSyncProgress : null}
+  connectorIds={manualSyncConnectorIds}
+  {syncProgressByConnector}
+  progressAtStart={manualSyncProgressAtStart}
 />
 
 <ConnectorDetailsDialog
   bind:open={showConnectorDialog}
   selectedConnector={selectedConnectorStatus}
   {selectedConnectorCapabilities}
-  onSyncComplete={loadConnectorStatuses}
+  manualSyncRunning={isManualSyncing}
+  syncing={isSyncing(selectedConnection)}
+  onSync={(connectorId, request) => runManualSync([connectorId], request)}
 />

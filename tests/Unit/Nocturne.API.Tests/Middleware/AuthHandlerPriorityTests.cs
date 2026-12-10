@@ -52,20 +52,24 @@ public class AuthHandlerPriorityTests
     }
 
     [Fact]
-    public void InstanceKeyHandler_ShouldRunBefore_OidcTokenHandler()
+    public void InstanceKeyHandler_ShouldRunBefore_TheBearerTokenHandlers()
     {
         var instanceKeyHandler = new InstanceKeyHandler(
             new InstanceKeyValidator(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()),
             NullLogger<InstanceKeyHandler>.Instance);
+        var oauthHandler = new OAuthAccessTokenHandler(
+            Mock.Of<IServiceScopeFactory>(),
+            NullLogger<OAuthAccessTokenHandler>.Instance);
 
-        instanceKeyHandler.Priority.Should().BeLessThan(100,
-            "InstanceKeyHandler should run before OidcTokenHandler (priority 100) " +
+        instanceKeyHandler.Priority.Should().BeLessThan(oauthHandler.Priority,
+            "InstanceKeyHandler should run before the bearer token handlers " +
             "so that infrastructure service calls are fast-pathed");
     }
 
     [Fact]
     public async Task AuthMiddleware_WhenBothHandlersSucceed_ShouldUseHigherPriorityHandler()
     {
+        var subjectId = Guid.NewGuid();
         var sessionHandler = new StubAuthHandler(
             priority: 50,
             name: "SessionCookie",
@@ -73,7 +77,7 @@ public class AuthHandlerPriorityTests
             {
                 IsAuthenticated = true,
                 AuthType = AuthType.SessionCookie,
-                SubjectId = Guid.NewGuid(),
+                SubjectId = subjectId,
                 SubjectName = "real-user",
                 Permissions = ["*"],
                 Roles = ["admin"],
@@ -93,10 +97,15 @@ public class AuthHandlerPriorityTests
 
         var publicAccessCacheService = new PublicAccessCacheService(
             new MemoryCache(new MemoryCacheOptions()),
-            new TenantMembershipRepository(Mock.Of<IDbContextFactory<Nocturne.Infrastructure.Data.NocturneDbContext>>().AsNocturneFactory()),
+            new TenantMembershipRepository(Mock.Of<IDbContextFactory<Nocturne.Infrastructure.Data.NocturneDbContext>>().AsNocturneFactory(), AccountLinkRoutes.Off),
             NullLogger<PublicAccessCacheService>.Instance);
 
         using var db = TestDbContextFactory.CreateSqlite();
+        using (var seed = db.CreateContext())
+        {
+            seed.Subjects.Add(new Nocturne.Infrastructure.Data.Entities.SubjectEntity { Id = subjectId, Name = "real-user" });
+            seed.SaveChanges();
+        }
         var scopeFactory = CreateScopeFactoryWithDb(db);
 
         var middleware = new AuthenticationMiddleware(
@@ -142,7 +151,7 @@ public class AuthHandlerPriorityTests
 
         var publicAccessCacheService = new PublicAccessCacheService(
             new MemoryCache(new MemoryCacheOptions()),
-            new TenantMembershipRepository(Mock.Of<IDbContextFactory<Nocturne.Infrastructure.Data.NocturneDbContext>>().AsNocturneFactory()),
+            new TenantMembershipRepository(Mock.Of<IDbContextFactory<Nocturne.Infrastructure.Data.NocturneDbContext>>().AsNocturneFactory(), AccountLinkRoutes.Off),
             NullLogger<PublicAccessCacheService>.Instance);
 
         var middleware = new AuthenticationMiddleware(
@@ -187,7 +196,7 @@ public class AuthHandlerPriorityTests
 
         var publicAccessCacheService = new PublicAccessCacheService(
             new MemoryCache(new MemoryCacheOptions()),
-            new TenantMembershipRepository(Mock.Of<IDbContextFactory<Nocturne.Infrastructure.Data.NocturneDbContext>>().AsNocturneFactory()),
+            new TenantMembershipRepository(Mock.Of<IDbContextFactory<Nocturne.Infrastructure.Data.NocturneDbContext>>().AsNocturneFactory(), AccountLinkRoutes.Off),
             NullLogger<PublicAccessCacheService>.Instance);
 
         var middleware = new AuthenticationMiddleware(

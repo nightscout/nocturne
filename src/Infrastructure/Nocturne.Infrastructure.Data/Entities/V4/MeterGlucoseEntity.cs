@@ -9,8 +9,13 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.MeterGlucose
 /// </summary>
 [Table("meter_glucose")]
-public class MeterGlucoseEntity : V4TimeSeriesEntityBase, IDeviceAttributedEntity, IWriteBackTracked
+public class MeterGlucoseEntity : V4TimeSeriesEntityBase, IDeviceAttributedEntity, IWriteBackTracked, IUpstreamFingerprinted
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("upstream_fingerprint")]
+    public string? UpstreamFingerprint { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("written_live")]

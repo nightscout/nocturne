@@ -10,7 +10,9 @@ namespace Nocturne.Core.Models;
 /// <remarks>
 /// Device status records are submitted by diabetes management apps (Loop, OpenAPS/AAPS, xDrip+)
 /// and contain nested status objects for the specific systems they manage.
-/// The <see cref="UploaderBattery"/> property is a computed convenience alias for <see cref="UploaderStatus.Battery"/>.
+/// <see cref="UploaderBattery"/> is the flattened battery some uploaders send beside, or instead of,
+/// <see cref="UploaderStatus.Battery"/>. It is held apart from <see cref="Uploader"/>, so the order of the
+/// two keys in a body does not matter.
 /// Unknown top-level keys (e.g. AAPS <c>configuration</c>) are captured in <see cref="ExtensionData"/>.
 /// </remarks>
 /// <seealso cref="ProcessableDocumentBase"/>
@@ -54,8 +56,7 @@ public class DeviceStatus : ProcessableDocumentBase
     /// ISO 8601 formatted creation timestamp
     /// </summary>
     [JsonPropertyName("created_at")]
-    public override string? CreatedAt { get; set; } =
-        DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+    public override string? CreatedAt { get; set; }
 
     /// <summary>
     /// Server-modified timestamp (Unix milliseconds). V3 compatibility field.
@@ -110,23 +111,19 @@ public class DeviceStatus : ProcessableDocumentBase
     public override int? UtcOffset { get; set; } = 0;
 
     /// <summary>
-    /// Uploader battery level (for compatibility with Nightscout flattened format)
-    /// Maps to/from Uploader.Battery
+    /// Uploader battery level in the Nightscout flattened format. Reads as the nested
+    /// <see cref="UploaderStatus.Battery"/> when the status carries no flattened value.
     /// </summary>
     [JsonPropertyName("uploaderBattery")]
+    [JsonConverter(typeof(FlexibleNullableIntConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public int? UploaderBattery
     {
-        get => Uploader?.Battery;
-        set
-        {
-            if (value.HasValue)
-            {
-                Uploader ??= new UploaderStatus();
-                Uploader.Battery = value;
-            }
-        }
+        get => _uploaderBattery ?? Uploader?.Battery;
+        set => _uploaderBattery = value;
     }
+
+    private int? _uploaderBattery;
 
     [JsonPropertyName("device")]
     [Sanitizable]
@@ -143,7 +140,25 @@ public class DeviceStatus : ProcessableDocumentBase
     public bool? IsCharging { get; set; }
 
     [JsonPropertyName("uploader")]
-    public UploaderStatus? Uploader { get; set; }
+    [JsonConverter(typeof(UploaderStatusConverter))]
+    public UploaderStatus? Uploader
+    {
+        get => _uploader;
+        set
+        {
+            _uploader = value;
+            HasUploaderKey = true;
+        }
+    }
+
+    private UploaderStatus? _uploader;
+
+    /// <summary>
+    /// Whether the status was given an <c>uploader</c> key, as opposed to only the top-level
+    /// <c>uploaderBattery</c>.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasUploaderKey { get; private set; }
 
     [JsonPropertyName("pump")]
     public PumpStatus? Pump { get; set; }
@@ -198,9 +213,11 @@ public class DeviceStatus : ProcessableDocumentBase
 public class UploaderStatus
 {
     /// <summary>
-    /// Battery percentage (0-100)
+    /// Battery percentage (0-100). xDrip+ sends a sentence here for a transmitter
+    /// ("52 days (voltage: 296/281)"), which reads as no percentage.
     /// </summary>
     [JsonPropertyName("battery")]
+    [JsonConverter(typeof(FlexibleNullableIntConverter))]
     public int? Battery { get; set; }
 
     [JsonPropertyName("batteryVoltage")]
@@ -221,6 +238,20 @@ public class UploaderStatus
 
     [JsonPropertyName("type")]
     public string? Type { get; set; }
+
+    /// <summary>
+    /// Whether the uploader was sent as a bare string, which <see cref="Name"/> holds and which
+    /// <see cref="Serializers.UploaderStatusConverter"/> writes back as sent.
+    /// </summary>
+    [JsonIgnore]
+    public bool SentAsName { get; set; }
+
+    /// <summary>
+    /// Keys the uploader sends beyond the typed ones, e.g. the readings xDrip+ reports for a
+    /// transmitter (<see cref="V4.TransmitterStatus"/>).
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class PumpStatus
@@ -276,6 +307,9 @@ public class PumpStatus
     /// </summary>
     [JsonPropertyName("extended")]
     public Dictionary<string, object>? Extended { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class PumpBattery
@@ -288,6 +322,9 @@ public class PumpBattery
 
     [JsonPropertyName("voltage")]
     public double? Voltage { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class PumpStatusDetails
@@ -300,6 +337,9 @@ public class PumpStatusDetails
 
     [JsonPropertyName("suspended")]
     public bool? Suspended { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class PumpIob
@@ -318,6 +358,9 @@ public class PumpIob
     /// </summary>
     [JsonPropertyName("iob")]
     public double? Iob { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class OpenApsStatus
@@ -354,6 +397,9 @@ public class OpenApsStatus
     /// </summary>
     [JsonPropertyName("version")]
     public string? Version { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 /// <summary>
@@ -436,6 +482,9 @@ public class OpenApsSuggested
 
     [JsonPropertyName("consoleError")]
     public List<string>? ConsoleError { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 /// <summary>
@@ -472,6 +521,9 @@ public class OpenApsRequested
 
     [JsonPropertyName("smb")]
     public double? Smb { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 /// <summary>
@@ -490,6 +542,9 @@ public class OpenApsPredBGs
 
     [JsonPropertyName("UAM")]
     public List<double?>? UAM { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class OpenApsIobData
@@ -514,6 +569,9 @@ public class OpenApsIobData
 
     [JsonPropertyName("bolusiob")]
     public double? BolusIob { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 /// <summary>
@@ -541,7 +599,7 @@ public class OpenApsIobDataConverter : JsonConverter<OpenApsIobData?>
             return JsonSerializer.Deserialize<OpenApsIobData>(doc.RootElement.GetRawText(), options);
         }
 
-        reader.Skip();
+        // A scalar is already consumed, so there is nothing to skip.
         return null;
     }
 
@@ -612,6 +670,9 @@ public class LoopStatus
 
     [JsonPropertyName("forecastError")]
     public object? ForecastError { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class RileyLinkStatus
@@ -633,6 +694,9 @@ public class RileyLinkStatus
 
     [JsonPropertyName("connected")]
     public bool? Connected { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class LoopAutomaticDoseRecommendation
@@ -648,6 +712,9 @@ public class LoopAutomaticDoseRecommendation
 
     [JsonPropertyName("notice")]
     public string? Notice { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 /// <summary>Loop's carbs on board (COB).</summary>
@@ -658,6 +725,9 @@ public class LoopCob
 
     [JsonPropertyName("cob")]
     public double? Cob { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class LoopPredicted
@@ -667,6 +737,9 @@ public class LoopPredicted
 
     [JsonPropertyName("startDate")]
     public string? StartDate { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class LoopIob
@@ -682,6 +755,9 @@ public class LoopIob
 
     [JsonPropertyName("netbasalinsulin")]
     public double? NetBasalInsulin { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 /// <summary>
@@ -718,6 +794,9 @@ public class LoopEnacted
     /// </summary>
     [JsonPropertyName("received")]
     public bool? Received { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class LoopRecommendedTempBasal
@@ -736,6 +815,9 @@ public class LoopRecommendedTempBasal
 
     [JsonPropertyName("timestamp")]
     public string? Timestamp { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class XDripJsStatus
@@ -787,6 +869,9 @@ public class OverrideStatus
 
     [JsonPropertyName("currentCorrectionRange")]
     public CorrectionRange? CurrentCorrectionRange { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class CorrectionRange
@@ -796,6 +881,9 @@ public class CorrectionRange
 
     [JsonPropertyName("minValue")]
     public double? MinValue { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public class CgmStatus

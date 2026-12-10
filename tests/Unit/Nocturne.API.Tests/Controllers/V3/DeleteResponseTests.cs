@@ -5,10 +5,12 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V3;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V3;
@@ -34,11 +36,11 @@ public class DeleteResponseTests
     public async Task DeleteFood_Existing_AnswersStatusEnvelope()
     {
         var foods = new Mock<IFoodRepository>();
-        foods.Setup(f => f.DeleteFoodAsync("abc", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        foods.Setup(f => f.DeleteFoodAsync("abc", It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var controller = WithContext(
             new FoodController(foods.Object, FoodServices.Over(foods.Object), Mock.Of<IDocumentProcessingService>(), NullLogger<FoodController>.Instance));
 
-        AssertStatusEnvelope(await controller.DeleteFood("abc"));
+        AssertStatusEnvelope(await controller.DeleteFood("abc", null, TombstoneStoreDoubles.LiveOnly()));
     }
 
     [Fact]
@@ -53,7 +55,7 @@ public class DeleteResponseTests
                 Mock.Of<IDocumentProcessingService>(),
                 NullLogger<ProfileController>.Instance));
 
-        AssertStatusEnvelope(await controller.DeleteProfile("abc"));
+        AssertStatusEnvelope(await controller.DeleteProfile("abc", null, TombstoneStoreDoubles.LiveOnly()));
     }
 
     [Fact]
@@ -64,6 +66,6 @@ public class DeleteResponseTests
         var controller = WithContext(
             new SettingsController(settings.Object, Mock.Of<IDocumentProcessingService>(), NullLogger<SettingsController>.Instance));
 
-        AssertStatusEnvelope(await controller.DeleteSettings("abc"));
+        AssertStatusEnvelope(await controller.DeleteSettings("abc", null, TombstoneStoreDoubles.LiveOnly()));
     }
 }

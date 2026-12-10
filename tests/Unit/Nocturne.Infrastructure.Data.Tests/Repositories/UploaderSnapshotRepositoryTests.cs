@@ -97,10 +97,10 @@ public class UploaderSnapshotRepositoryTests : IDisposable
             (t1, "carelink"),
             (t2, "nightscout"));
 
-        (await _repository.GetLatestTimestampAsync("carelink")).Should().Be(t1);
-        (await _repository.GetLatestTimestampAsync("nightscout")).Should().Be(t2);
-        (await _repository.GetLatestTimestampAsync("never-synced")).Should().BeNull();
-        (await _repository.GetLatestTimestampAsync(null)).Should().Be(t2);
+        (await _repository.GetLatestTimestampAsync("carelink", DateTime.MaxValue)).Should().Be(t1);
+        (await _repository.GetLatestTimestampAsync("nightscout", DateTime.MaxValue)).Should().Be(t2);
+        (await _repository.GetLatestTimestampAsync("never-synced", DateTime.MaxValue)).Should().BeNull();
+        (await _repository.GetLatestTimestampAsync(null, DateTime.MaxValue)).Should().Be(t2);
     }
 
     [Fact]

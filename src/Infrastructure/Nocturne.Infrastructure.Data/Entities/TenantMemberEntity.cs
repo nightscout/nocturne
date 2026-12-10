@@ -68,6 +68,23 @@ public class TenantMemberEntity : ISystemTimestamped
     public bool LimitTo24Hours { get; set; } = false;
 
     /// <summary>
+    /// When the membership ends, in UTC; null when it does not. From that instant every access read
+    /// treats it as absent (<see cref="Extensions.MembershipLiveness"/>), and nothing is revoked, so a
+    /// later date restores the same access. An owner's membership never has one.
+    /// </summary>
+    [Column("access_ends_at")]
+    public DateTime? AccessEndsAt { get; set; }
+
+    /// <summary>
+    /// The earliest end, in UTC, of a reason in force that ends before the membership does; null when
+    /// no reason can end first. From that instant the row still includes access the reason no longer
+    /// gives, so every access read treats it as absent until it is recomputed
+    /// (<see cref="Services.MembershipReasons.RecomputeAsync(NocturneDbContext, Guid, Guid, DateTime, CancellationToken)"/>).
+    /// </summary>
+    [Column("next_reason_lapse_at")]
+    public DateTime? NextReasonLapseAt { get; set; }
+
+    /// <summary>
     /// Identifier of the invite used to create this membership, if applicable
     /// </summary>
     [Column("created_from_invite_id")]
@@ -112,25 +129,20 @@ public class TenantMemberEntity : ISystemTimestamped
     /// </summary>
     public List<TenantMemberRoleEntity> MemberRoles { get; set; } = [];
 
-    /// <summary>
-    /// The membership's effective permissions: every role's permissions unioned with the direct
-    /// permissions. Requires <see cref="MemberRoles"/> to be loaded with their roles.
-    /// </summary>
-    /// <param name="excludingRoleId">A role to leave out, to ask what would remain without it.</param>
-    public IEnumerable<string> EffectivePermissions(Guid? excludingRoleId = null) =>
-        MemberPermissions.Effective(
-            MemberRoles
-                .Where(mr => mr.TenantRoleId != excludingRoleId)
-                .Select(mr => mr.TenantRole.Permissions),
-            DirectPermissions);
+    /// <summary>The reasons the member holds its access, whose sum the row stores.</summary>
+    public List<TenantMemberReasonEntity> Reasons { get; set; } = [];
 
     /// <summary>
-    /// Whether the effective permissions, normalised as member permissions, satisfy
+    /// Whether the effective permissions, as they count for an account of <paramref name="kind"/>
+    /// (<see cref="MemberPermissions.Effective"/>) and normalised as member permissions, satisfy
     /// <paramref name="required"/> through <see cref="Scope.Satisfies(IEnumerable{string}, string)"/>.
     /// Only role and direct permissions count: the member-personal device scopes that request
     /// resolution adds for any member with a permission are not included. Requires
     /// <see cref="MemberRoles"/> to be loaded with their roles.
     /// </summary>
-    public bool Holds(string required) =>
-        Scope.Satisfies(Scope.NormalizeMemberPermissions(EffectivePermissions()), required);
+    public bool Holds(string required, SubjectKind kind) =>
+        Scope.Satisfies(
+            Scope.NormalizeMemberPermissions(
+                MemberPermissions.Effective(MemberRoles.Select(mr => mr.TenantRole.Permissions), DirectPermissions, kind)),
+            required);
 }

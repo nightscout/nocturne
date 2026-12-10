@@ -1,8 +1,10 @@
+using System.Data.Common;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -22,13 +24,17 @@ public class MyFitnessPalMatchingSettingsServiceTests
     private static readonly Guid TenantId = Guid.Parse("66666666-6666-6666-6666-666666666666");
 
     [Fact]
-    public async Task GetSettingsAsync_returnsNullWhenTheReadFails()
+    public async Task GetSettingsAsync_throwsTheStoreFailureRatherThanReturningDefaults()
     {
-        var context = NewContext();
-        var service = NewService(context);
-        await context.DisposeAsync();
+        var repository = new Mock<IMyFitnessPalMatchingSettingsRepository>();
+        repository
+            .Setup(r => r.GetAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(Mock.Of<DbException>());
 
-        (await service.GetSettingsAsync()).Should().BeNull();
+        await new MyFitnessPalMatchingSettingsService(repository.Object)
+            .Invoking(s => s.GetSettingsAsync())
+            .Should()
+            .ThrowAsync<DbException>();
     }
 
     [Fact]
@@ -55,9 +61,28 @@ public class MyFitnessPalMatchingSettingsServiceTests
 
         var stored = await service.GetSettingsAsync();
 
-        stored.Should().NotBeNull();
-        stored!.EnableMatchNotifications.Should().BeFalse();
+        stored.EnableMatchNotifications.Should().BeFalse();
         stored.MatchTimeWindowMinutes.Should().Be(17);
+    }
+
+    [Fact]
+    public async Task SaveSettingsAsync_aSecondSaveReplacesEveryFieldOfTheOneRow()
+    {
+        var context = NewContext();
+        var service = NewService(context);
+        await service.SaveSettingsAsync(new MyFitnessPalMatchingSettings { MatchTimeWindowMinutes = 17 });
+
+        var second = new MyFitnessPalMatchingSettings
+        {
+            MatchTimeWindowMinutes = 45,
+            MatchCarbTolerancePercent = 7,
+            MatchCarbToleranceGrams = 3,
+            EnableMatchNotifications = false,
+        };
+        await service.SaveSettingsAsync(second);
+
+        (await service.GetSettingsAsync()).Should().BeEquivalentTo(second);
+        (await context.MyFitnessPalMatchingSettings.CountAsync()).Should().Be(1);
     }
 
     private static NocturneDbContext NewContext()
@@ -72,9 +97,7 @@ public class MyFitnessPalMatchingSettingsServiceTests
     private static IMyFitnessPalMatchingSettingsService NewService(NocturneDbContext context)
     {
         return new MyFitnessPalMatchingSettingsService(
-            new SettingsRepository(context.AsFactory()),
-            TimeProvider.System,
-            NullLogger<MyFitnessPalMatchingSettingsService>.Instance
+            new MyFitnessPalMatchingSettingsRepository(context.AsFactory())
         );
     }
 }

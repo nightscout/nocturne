@@ -1,38 +1,65 @@
 {
   "name": "@nocturne/bot",
   "version": "1.0.0",
-  "description": "Multi-platform messaging bot for Nocturne (Discord, Telegram, Slack, WhatsApp, Resend)",
+  "description": "Multi-platform messaging bot for Nocturne (Discord, Telegram, Slack, WhatsApp, Resend). Its dist needs a bundler that resolves workspace TypeScript sources.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json",
+    "./alert-text": {
+      "types": "./dist/alert-text.d.ts",
+      "default": "./dist/alert-text.js"
+    },
+    "./parse-dispatch": {
+      "types": "./dist/alerts/parse-dispatch.d.ts",
+      "default": "./dist/alerts/parse-dispatch.js"
+    },
+    "./thread-history": {
+      "types": "./dist/lib/thread-history.d.ts",
+      "default": "./dist/lib/thread-history.js"
+    },
+    "./state-sweep": {
+      "types": "./dist/lib/state-sweep.d.ts",
+      "default": "./dist/lib/state-sweep.js"
+    }
+  },
   "type": "module",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc -b",
     "dev": "tsc --watch",
     "clean": "rimraf dist",
     "test": "vitest run",
     "test:watch": "vitest",
     "bot:register-discord-commands": "node dist/scripts/register-discord-commands.js",
     "lint": "eslint .",
-    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error"
+    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error && tsc -b tsconfig.test.json"
   },
   "author": "Nocturne Project",
   "license": "AGPL-3.0-only",
   "dependencies": {
+    "@chat-adapter/discord": "4.45.0",
+    "@chat-adapter/slack": "4.45.0",
+    "@chat-adapter/state-pg": "4.45.0",
+    "@chat-adapter/telegram": "4.45.0",
+    "@chat-adapter/whatsapp": "4.45.0",
+    "@nocturne/api-client": "workspace:*",
     "@nocturne/ui": "workspace:*",
-    "chat": "4.29.0",
-    "@chat-adapter/discord": "4.29.0",
-    "@chat-adapter/slack": "4.29.0",
-    "@chat-adapter/telegram": "4.29.0",
-    "@chat-adapter/whatsapp": "4.29.0",
-    "@chat-adapter/state-pg": "4.29.0",
     "@resend/chat-sdk-adapter": "^0.2.2",
+    "chat": "4.45.0",
+    "pg": "8.20.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "winston": "^3.11.0"
   },
   "devDependencies": {
+    "@chat-adapter/state-memory": "4.45.0",
     "@nocturne/eslint-config": "workspace:*",
     "@types/node": "^20.10.6",
+    "@types/pg": "8.15.6",
     "@vitest/coverage-v8": "4.1.6",
     "eslint": "^10.3.0",
     "rimraf": "^5.0.5",

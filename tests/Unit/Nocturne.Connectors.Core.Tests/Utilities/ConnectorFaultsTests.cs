@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
 using Xunit;
 
@@ -103,6 +104,38 @@ public class ConnectorFaultsTests
             .Should().BeFalse();
         ConnectorFaults.IsSourceFailure(new TaskCanceledException(), caller.Token)
             .Should().BeFalse();
+    }
+
+    [Fact]
+    public void IsStoreFailure_ADownStore_IsSurvivable()
+    {
+        ConnectorFaults.IsStoreFailure(
+            new ConnectorStoreUnavailableException("down", new InvalidOperationException()), CancellationToken.None)
+            .Should().BeTrue();
+    }
+
+    [Fact]
+    public void IsStoreFailure_ATimeoutOnALiveToken_IsSurvivable()
+    {
+        ConnectorFaults.IsStoreFailure(new TaskCanceledException(), CancellationToken.None).Should().BeTrue();
+    }
+
+    [Fact]
+    public void IsStoreFailure_TheCallersCancellation_IsNotSurvivable()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        ConnectorFaults.IsStoreFailure(new OperationCanceledException(cancellation.Token), cancellation.Token)
+            .Should().BeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(MalformedRecords))]
+    [MemberData(nameof(Defects))]
+    public void IsStoreFailure_ADefect_IsNotSurvivable(Exception ex)
+    {
+        ConnectorFaults.IsStoreFailure(ex, CancellationToken.None).Should().BeFalse();
     }
 
     [Fact]

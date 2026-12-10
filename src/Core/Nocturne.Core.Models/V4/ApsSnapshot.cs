@@ -1,3 +1,4 @@
+using System.Text.Json;
 using NJsonSchema.Annotations;
 
 namespace Nocturne.Core.Models.V4;
@@ -77,12 +78,13 @@ public class ApsSnapshot : V4RecordBase, IPatientDeviceLinked
     public bool Enacted { get; set; }
 
     /// <summary>
-    /// Whether Loop was dosing (closed loop) at this cycle, from the <c>loopSettings.dosingEnabled</c>
-    /// of the Loop settings in force; null for other systems and before any Loop settings were stored.
+    /// Whether the loop was closed at this cycle. Loop: the <c>loopSettings.dosingEnabled</c> in force,
+    /// stamped by <c>IApsSnapshotRepository.StampLoopClosedLoopAsync</c>. Trio and AAPS: what the uploader
+    /// reports of its mode (<see cref="OrefClosedLoop"/>), set from each upload; a snapshot labelled
+    /// <c>OpenAps</c> reads the AAPS table too. Null where the system or mode is unknown.
     /// </summary>
     /// <remarks>
-    /// Loop reports <see cref="Enacted"/> in open loop too, so for Loop it alone cannot tell the two
-    /// apart. Stamped by <c>IApsSnapshotRepository.StampLoopClosedLoopAsync</c>, never by the uploader.
+    /// Loop reports <see cref="Enacted"/> in open loop too, so for Loop it alone cannot tell the two apart.
     /// </remarks>
     public bool? ClosedLoop { get; set; }
 
@@ -100,6 +102,33 @@ public class ApsSnapshot : V4RecordBase, IPatientDeviceLinked
 
     /// <summary>Full enacted JSON blob from the APS system</summary>
     public string? EnactedJson { get; set; }
+
+    /// <summary>
+    /// The algorithm's own explanation of this decision: the <c>reason</c> of the suggestion, else of
+    /// the enacted command. Null when neither carries one (Loop reports none).
+    /// </summary>
+    public string? Reason => ReadReason(SuggestedJson) ?? ReadReason(EnactedJson);
+
+    private static string? ReadReason(string? json)
+    {
+        if (string.IsNullOrEmpty(json))
+            return null;
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("reason", out var reason)
+                && reason.ValueKind == JsonValueKind.String
+                && reason.GetString() is { Length: > 0 } text
+                ? text
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Default prediction curve (IOB for OpenAPS, values for Loop) as JSON array</summary>
     public string? PredictedDefaultJson { get; set; }
@@ -127,6 +156,9 @@ public class ApsSnapshot : V4RecordBase, IPatientDeviceLinked
 
     /// <summary>Full serialized Loop status object for round-trip fidelity.</summary>
     public string? LoopJson { get; set; }
+
+    /// <summary>The override object Loop uploaded with the status, as it sent it. Null when it sent none.</summary>
+    public string? OverrideJson { get; set; }
 
     /// <summary>Algorithm version string (e.g. Trio app version).</summary>
     public string? AidVersion { get; set; }

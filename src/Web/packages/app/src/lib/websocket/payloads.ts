@@ -1,4 +1,4 @@
-import { SyncPhase, TrackerRealtimeAction, type InAppNotificationDto } from "#lib/api/generated/nocturne-api-client.js";
+import { SyncPhase, TrackerRealtimeAction, type InAppNotificationDto } from "@nocturne/api-client";
 import { isOneOf, isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
 import { isoNow } from "#lib/utils/now.js";
 import { toIsoString } from "#lib/utils/api-date.js";
@@ -114,6 +114,13 @@ export function parseStatus(data: unknown): StatusEvent {
  *  client parses with no reviver). */
 export function parseNotification(data: unknown): InAppNotificationDto | null {
   return isRecord(data) && typeof data.id === "string" ? data : null;
+}
+
+/** The archive broadcast wraps the notification with the reason it was archived. */
+export function parseArchivedNotification(
+  data: unknown
+): InAppNotificationDto | null {
+  return parseNotification(fieldsOf(data).notification);
 }
 
 /** A tracker event needs both a known action and an identifiable instance, since

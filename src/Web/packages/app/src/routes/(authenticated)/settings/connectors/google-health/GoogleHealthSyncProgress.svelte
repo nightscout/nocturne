@@ -2,6 +2,7 @@
   import type { GoogleHealthStatus } from "#lib/api/index.js";
   import { Progress } from "#lib/components/ui/progress/index.js";
   import { relativeAge } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { syncPhaseLabel } from "./google-health-copy.svelte";
 
   let { status }: { status: GoogleHealthStatus } = $props();
@@ -25,10 +26,13 @@
         {status.syncCompletedDataTypes} of {status.syncTotalDataTypes} data types read
       </span>
     {/if}
-    {#if status.syncPagesRead === 1}
-      <span>1 Google page read for this data type</span>
-    {:else if (status.syncPagesRead ?? 0) > 1}
-      <span>{status.syncPagesRead} Google pages read for this data type</span>
+    {#if (status.syncPagesRead ?? 0) > 0}
+      <span>
+        {plural(status.syncPagesRead ?? 0, [
+          "# Google page read for this data type",
+          "# Google pages read for this data type",
+        ])}
+      </span>
     {/if}
     {#if status.lastSync}
       <span>Last successful sync: {relativeAge(status.lastSync, { fallback: "Never" })}</span>

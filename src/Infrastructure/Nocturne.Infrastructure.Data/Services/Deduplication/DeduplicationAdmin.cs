@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -34,6 +35,14 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// of a running run only stamps <see cref="DedupReconcileStateEntity.RunCancelRequestedAt"/>, which the
 /// run reads after each page.
 /// </para>
+/// <para>
+/// A slice announces once, as it ends however it ends, the types whose shown copy its committed pages
+/// and merges changed (<see cref="RepickAnnouncement"/>): a run over a year of glucose is hundreds of
+/// pages, and a page announced alone would start an evaluation each. A merge, and a page of at most
+/// one linker chunk (<see cref="DuplicateMatching.DedupChunkSize"/>), is one transaction, so one that
+/// throws committed nothing to announce. A longer page commits chunk by chunk, so one that throws is
+/// announced.
+/// </para>
 /// </remarks>
 public sealed class DeduplicationAdmin(
     INocturneDbContextFactory contexts,
@@ -41,29 +50,39 @@ public sealed class DeduplicationAdmin(
     DuplicateReconciler reconciler,
     ILogger<DeduplicationAdmin> logger,
     ITenantAccessor? tenantAccessor = null,
-    ICategoryReadContext? categoryReadContext = null) : IDeduplicationAdmin
+    ICategoryReadContext? categoryReadContext = null,
+    IRecordChangePublisher? changes = null) : IDeduplicationAdmin
 {
     /// <summary>How long one slice of a run lasts before it hands back to the scheduler.</summary>
     internal TimeSpan SliceLength { get; init; } = TimeSpan.FromMinutes(5);
 
     private const int RunLockClass = 0x4E44_5255;
 
+    /// <summary>
+    /// A run reads the tenant's whole history and the scheduler's scope is not clamped, and a run's totals
+    /// are aggregate counts over it that RLS does not clamp (<c>dedup_reconcile_state</c> is unclamped), so
+    /// the caller's own clamp is the only gate. The clamp is checked before anything is read, so a clamped
+    /// caller is refused the same whether or not a run exists. Without a tenant a started run's scope would
+    /// read no rows and report a vacuous success.
+    /// </summary>
+    private void RequireUnclampedCaller()
+    {
+        if (tenantAccessor?.Context is not { } tenant)
+            throw new InvalidOperationException(
+                "Cannot use deduplication without a resolved tenant.");
+
+        if (TenantReader.Of(tenant, categoryReadContext ?? throw new InvalidOperationException(
+                "Cannot use deduplication without the caller's read context.")).HistoryClamped)
+        {
+            throw new UnauthorizedAccessException(
+                "Deduplication reads the tenant's whole history, which a history-limited caller cannot.");
+        }
+    }
+
     /// <inheritdoc />
     public async Task<Guid> StartRunAsync(CancellationToken cancellationToken = default)
     {
-        // Without a tenant the job's scope would read no rows and report a vacuous success.
-        if (tenantAccessor?.Context is not { } tenant)
-            throw new InvalidOperationException(
-                "Cannot start a deduplication run without a resolved tenant.");
-
-        // A run reads the tenant's whole history to decide which links are orphaned and which records
-        // match, and the scheduler's scope is not clamped.
-        if (TenantReader.Of(tenant, categoryReadContext ?? throw new InvalidOperationException(
-                "Cannot start a deduplication run without the caller's read context.")).HistoryClamped)
-        {
-            throw new UnauthorizedAccessException(
-                "A deduplication run reads the tenant's whole history, which a history-limited caller cannot.");
-        }
+        RequireUnclampedCaller();
 
         await using var db = await contexts.CreateAsync(cancellationToken);
         return await db.ExecuteInTransactionAsync(async token =>
@@ -86,8 +105,7 @@ public sealed class DeduplicationAdmin(
             state.RunCancelRequestedAt = null;
             await db.SaveChangesAsync(token);
 
-            if (db.Database.IsNpgsql())
-                await JobLedgerRepository.RequestInTransactionAsync(db, IDeduplicationAdmin.RunJob, token);
+            await JobLedgerRepository.RequestInTransactionAsync(db, IDeduplicationAdmin.RunJob, token);
             return run.Status.JobId;
         }, ct: cancellationToken);
     }
@@ -95,9 +113,18 @@ public sealed class DeduplicationAdmin(
     /// <inheritdoc />
     public async Task<DeduplicationJobStatus?> GetRunStatusAsync(Guid runId, CancellationToken cancellationToken = default)
     {
+        RequireUnclampedCaller();
         await using var db = await contexts.CreateAsync(cancellationToken);
         var run = Read(await RunJsonAsync(db, cancellationToken));
         return run?.Status.JobId == runId ? run.Status : null;
+    }
+
+    /// <inheritdoc />
+    public async Task<DeduplicationJobStatus?> GetCurrentRunStatusAsync(CancellationToken cancellationToken = default)
+    {
+        RequireUnclampedCaller();
+        await using var db = await contexts.CreateAsync(cancellationToken);
+        return Read(await RunJsonAsync(db, cancellationToken))?.Status;
     }
 
     /// <inheritdoc />
@@ -142,6 +169,7 @@ public sealed class DeduplicationAdmin(
 
         var slice = Stopwatch.StartNew();
         var totals = run.Totals;
+        var repicked = new HashSet<RecordType>();
         try
         {
             if (resumeAt is null)
@@ -162,7 +190,19 @@ public sealed class DeduplicationAdmin(
                 var phase = TypePhases[index];
                 await foreach (var page in phase.Pages(db, after, ct))
                 {
-                    var linked = await linker.DeduplicateBatchAsync(phase.RecordType, page.Inputs, ct);
+                    DeduplicationBatchResult? linked = null;
+                    try
+                    {
+                        linked = await linker.DeduplicateBatchAsync(phase.RecordType, page.Inputs, ct);
+                    }
+                    finally
+                    {
+                        if (linked is null
+                                ? page.Inputs.Count > DuplicateMatching.DedupChunkSize
+                                : linked.RecordsLinked > linked.GroupsCreated)
+                            repicked.Add(phase.RecordType);
+                    }
+
                     totals = totals.Add(phase.RecordType, linked);
                     after = page.End;
 
@@ -194,7 +234,12 @@ public sealed class DeduplicationAdmin(
                 // such a split, and the merge loads every primary of the type, which for a dense stream
                 // like glucose would be hundreds of thousands of rows for nothing.
                 if (DuplicateMatching.WideMatchableTypes.Contains(phase.RecordType))
-                    totals = totals with { Duplicates = totals.Duplicates + await reconciler.MergeAllAsync(phase.RecordType, ct) };
+                {
+                    var merged = await reconciler.MergeAllAsync(phase.RecordType, ct);
+                    totals = totals with { Duplicates = totals.Duplicates + merged };
+                    if (merged > 0)
+                        repicked.Add(phase.RecordType);
+                }
             }
 
             await EndAsync(db, run, totals, DeduplicationJobState.Completed, null);
@@ -203,11 +248,16 @@ public sealed class DeduplicationAdmin(
                 run.Status.JobId, totals.Processed, totals.Groups, totals.Linked, totals.Duplicates);
             return null;
         }
+        // A fault once the job is stopping is not recorded, so the shutdown does not mark the run failed.
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogError(ex, "Deduplication run {RunId} failed", run.Status.JobId);
             await EndAsync(db, run, totals, DeduplicationJobState.Failed, ex.Message);
             return null;
+        }
+        finally
+        {
+            await RepickAnnouncement.PublishAsync(changes, repicked);
         }
     }
 

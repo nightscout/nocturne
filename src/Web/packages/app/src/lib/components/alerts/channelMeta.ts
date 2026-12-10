@@ -2,7 +2,7 @@ import Bell from "@lucide/svelte/icons/bell";
 import BellRing from "@lucide/svelte/icons/bell-ring";
 import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
 import WebhookIcon from "@lucide/svelte/icons/webhook";
-import { ChannelType } from "#lib/api/generated/nocturne-api-client.js";
+import { ChannelType } from "@nocturne/api-client";
 
 /**
  * Every channel kind but the legacy ones the picker never offers. Excluding rather than listing
@@ -93,8 +93,6 @@ export const CHANNEL_META: ChannelMetaEntry[] = [
     type: ChannelType.WhatsAppDm,
     logo: "/logos/whatsapp.png",
     platform: "whatsapp",
-    destinationPlaceholder: "+15551234567",
-    destinationPattern: /^\+[1-9]\d{6,14}$/,
   },
   {
     type: ChannelType.ResendEmail,

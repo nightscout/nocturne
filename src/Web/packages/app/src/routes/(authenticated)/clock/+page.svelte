@@ -12,18 +12,26 @@
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
+  import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { toast } from "svelte-sonner";
   import { useToastSubmission } from "#lib/forms/index.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
   import {
     list as listClockFaces,
     create as createClockFace,
     remove as removeClockFace,
+    getById as getClockFaceById,
   } from "#lib/api/generated/clockFaces.generated.remote.js";
+  import { getClockFaceParts } from "#lib/api/generated/clockFaceDatas.generated.remote.js";
   import ClockFacePreview from "#lib/components/clock/ClockFacePreview.svelte";
+  import ClockScreenBadge from "#lib/components/clock/ClockScreenBadge.svelte";
+  import ClockScreenSetupDialog from "#lib/components/clock/ClockScreenSetupDialog.svelte";
 
   const clockFacesQuery = listClockFaces();
+  // Each face's screen status changes without any action on this page.
+  refreshOnVisible(() => void clockFacesQuery.refresh(), 60_000);
   const canManage = $derived(
     satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage"),
   );
@@ -32,6 +40,17 @@
   const deletion = useToastSubmission("Failed to delete clock face");
   let deleteDialogOpen = $state(false);
   let clockFaceToDelete = $state<{ id: string; name: string } | null>(null);
+
+  let setupFace = $state<{ id: string; name: string } | null>(null);
+  let setupOpen = $state(false);
+  // Read only once a member opens the sheet, for what it says about alerts.
+  const setupFaceQuery = $derived(setupFace ? getClockFaceById(setupFace.id) : null);
+  const setupPartsQuery = $derived(setupFace ? getClockFaceParts() : null);
+
+  function openSetup(id: string, name: string) {
+    setupFace = { id, name };
+    setupOpen = true;
+  }
 
   async function handleCreate() {
     creating = true;
@@ -161,6 +180,7 @@
                         Created {formatNumericDate(new Date(face.createdAt))}
                       {/if}
                     </Card.Description>
+                    <ClockScreenBadge screen={face.screen} class="mt-2" />
                   </div>
                   {#if canManage}
                     <Button
@@ -193,6 +213,17 @@
                     onclick={() => goto(resolve(`clock/${face.id}`))}
                   >Open</Button>
                 </div>
+                {#if canManage}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="mt-2 w-full"
+                    onclick={() => openSetup(face.id ?? "", face.name ?? "")}
+                  >
+                    <MonitorSmartphone class="size-4" />
+                    Set up a screen
+                  </Button>
+                {/if}
               </Card.Content>
             </Card.Root>
           {/each}
@@ -201,6 +232,19 @@
     </svelte:boundary>
   </div>
 </div>
+
+{#if setupFace}
+  <ClockScreenSetupDialog
+    open={setupOpen}
+    onOpenChange={(open) => (setupOpen = open)}
+    faceId={setupFace.id}
+    faceName={setupFace.name || undefined}
+    settings={setupFaceQuery?.current?.config?.settings}
+    settingsFailed={!!setupFaceQuery?.error}
+    parts={setupPartsQuery?.current}
+    partsFailed={!!setupPartsQuery?.error}
+  />
+{/if}
 
 <!-- Delete Confirmation Dialog -->
 <ConfirmDialog

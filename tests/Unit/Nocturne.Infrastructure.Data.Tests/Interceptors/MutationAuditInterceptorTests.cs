@@ -6,6 +6,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -73,13 +74,7 @@ public class TestNocturneDbContext : NocturneDbContext
     {
         base.OnModelCreating(modelBuilder);
 
-        // Remove the global query filters that reference PostgreSQL-specific functions
-        // (set_config / current_setting) which don't work with SQLite.
-        modelBuilder.Entity<TestAuditableEntity>(e =>
-        {
-            e.ClearQueryFilters();
-            e.Property(x => x.DeletedAt).IsRequired(false);
-        });
+        modelBuilder.Entity<TestAuditableEntity>(e => e.Property(x => x.DeletedAt).IsRequired(false));
 
         modelBuilder.Entity<TestSensorGlucoseEntity>(e => e.ClearQueryFilters());
 
@@ -637,6 +632,42 @@ public class MutationAuditInterceptorTests : IDisposable
         secretChange.GetProperty("new").GetString().Should().Be("[redacted]");
     }
 
+    [Fact]
+    public async Task A_stored_value_its_converter_could_not_read_is_recorded_as_unreadable()
+    {
+        var ruleId = Guid.CreateVersion7();
+        using (var context = CreateContext())
+        {
+            context.AlertRules.Add(new AlertRuleEntity
+            {
+                Id = ruleId,
+                TenantId = _tenantId,
+                Name = "Legacy",
+                ConditionType = AlertConditionType.Threshold,
+                ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
+                Severity = AlertRuleSeverity.Warning,
+            });
+            await context.SaveChangesAsync();
+            await context.Database.ExecuteSqlRawAsync("UPDATE alert_rules SET severity = 'normal'");
+        }
+
+        using var editing = CreateContext();
+        var rule = await editing.AlertRules.SingleAsync(r => r.Id == ruleId);
+        rule.Severity = AlertRuleSeverity.Critical;
+        await InvokeSavingChanges(editing);
+        var update = editing.ChangeTracker.Entries<MutationAuditLogEntity>().Select(e => e.Entity).Single();
+
+        using var deleting = CreateContext();
+        deleting.AlertRules.Remove(await deleting.AlertRules.SingleAsync(r => r.Id == ruleId));
+        await InvokeSavingChanges(deleting);
+        var delete = deleting.ChangeTracker.Entries<MutationAuditLogEntity>().Select(e => e.Entity).Single();
+
+        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(update.ChangesJson!)!["Severity"]
+            .GetProperty("old").GetString().Should().Be("[unreadable]");
+        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(delete.ChangesJson!)!["Severity"]
+            .GetString().Should().Be("[unreadable]");
+    }
+
     [Theory]
     [InlineData(nameof(SettingsEntity.Value))]
     [InlineData(nameof(SettingsEntity.AdditionalPropertiesJson))]
@@ -644,6 +675,15 @@ public class MutationAuditInterceptorTests : IDisposable
     {
         typeof(SettingsEntity).GetProperty(property)!
             .IsDefined(typeof(AuditRedactedAttribute), inherit: true).Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_saved_reports_spec_is_redacted_since_it_carries_the_builders_state()
+    {
+        typeof(ReportSpecEntity).GetProperty(nameof(ReportSpecEntity.Spec))!
+            .IsDefined(typeof(AuditRedactedAttribute), inherit: true).Should().BeTrue();
+        typeof(ReportSpecEntity).GetProperty(nameof(ReportSpecEntity.Name))!
+            .IsDefined(typeof(AuditRedactedAttribute), inherit: true).Should().BeFalse("the name stays in the audit, as it was");
     }
 
     [Fact]

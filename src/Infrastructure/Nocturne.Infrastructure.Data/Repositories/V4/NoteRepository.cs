@@ -28,14 +28,17 @@ public class NoteRepository : SyncUpsertRepositoryBase<Note, NoteEntity>, INoteR
         IDuplicateLinker linker,
         IAuditContext auditContext,
         ILogger<NoteRepository> logger,
-        IV4RecordBroadcaster<Note>? broadcaster = null,
-        ILegacyReadCacheInvalidation? legacyReads = null)
-        : base(contextFactory, auditContext, logger, broadcaster, legacyReads: legacyReads, linker: linker)
+        IRecordChangePublisher? changes = null)
+        : base(contextFactory, auditContext, logger, changes, linker: linker)
     {
     }
 
     /// <inheritdoc />
     protected override NoteEntity ToEntity(Note model) => NoteMapper.ToEntity(model);
+
+    /// <inheritdoc cref="DecomposedTreatmentTables.IsStoredRecord"/>
+    protected override bool UpdatesStored(NoteEntity stored, Note record) =>
+        DecomposedTreatmentTables.IsStoredRecord(stored, () => ToEntity(record));
 
     /// <inheritdoc />
     protected override Note ToDomain(NoteEntity entity) => NoteMapper.ToDomainModel(entity);

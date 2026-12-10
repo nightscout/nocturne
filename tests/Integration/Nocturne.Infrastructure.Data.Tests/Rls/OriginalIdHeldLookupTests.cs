@@ -1,9 +1,10 @@
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
 /// <summary>
-/// <see cref="SoftDeleteDedupExtensions.GetHeldOriginalIdsAsync{TEntity}"/>, and
+/// <see cref="SoftDeleteDedupExtensions.GetBlockingOriginalIdsAsync{TEntity}(NocturneDbContext, IReadOnlyCollection{string}, CancellationToken)"/>, and
 /// <see cref="SoftDeleteDedupExtensions.GetBlockingLegacyIdsAsync{TEntity}(NocturneDbContext, HashSet{string}, CancellationToken)"/>
 /// for state spans, lift the soft-delete filter to see user tombstones, so the tenant predicate it re-applies and row level security are all
 /// that keep another tenant's rows out. Run as <c>nocturne_app</c> against the migrated schema.
@@ -66,8 +67,8 @@ public class OriginalIdHeldLookupTests(RlsCompletenessFixture fx)
         }
 
         await using var lookup = await OpenAsAppAsync(tenant);
-        var held = await lookup.GetHeldOriginalIdsAsync<SleepSessionEntity>(
-            ["same-source", "other-source"], s => s.Source == "Manual");
+        var held = (await lookup.GetBlockingOriginalIdsAsync<SleepSessionEntity>(
+            ["same-source", "other-source"], s => s.Source == "Manual")).Held;
 
         held.Should().BeEquivalentTo(["same-source"],
             "a session is keyed by source and original id, so another source's session is a different record");
@@ -75,7 +76,7 @@ public class OriginalIdHeldLookupTests(RlsCompletenessFixture fx)
 
     private Task AssertHeldAsync<TEntity>(Func<string, TEntity> row)
         where TEntity : class, ITenantScoped, ISoftDeletable, IOriginalIdentified
-        => AssertHeldAsync(row, ctx => ctx.GetHeldOriginalIdsAsync<TEntity>(LookedUp));
+        => AssertHeldAsync(row, async ctx => (await ctx.GetBlockingOriginalIdsAsync<TEntity>(LookedUp)).Held);
 
     private async Task AssertHeldAsync<TEntity>(
         Func<string, TEntity> row, Func<NocturneDbContext, Task<IReadOnlySet<string>>> heldOf)
@@ -119,26 +120,14 @@ public class OriginalIdHeldLookupTests(RlsCompletenessFixture fx)
     {
         var tenant = Guid.NewGuid();
         await using var conn = await fx.OpenMigratorConnectionAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES (@tid, @slug, 'held-original-id-test', true, now(), now())
-            """;
-        cmd.Parameters.AddWithValue("tid", tenant);
-        cmd.Parameters.AddWithValue("slug", $"held-{tenant:N}");
-        await cmd.ExecuteNonQueryAsync();
+        await conn.SeedTenantAsync(tenant, $"held-{tenant:N}", "held-original-id-test");
         return tenant;
     }
 
     private async Task<NocturneDbContext> OpenAsAppAsync(Guid tenant)
     {
         var conn = await fx.OpenAppConnectionAsync();
-        await using (var cmd = conn.CreateCommand())
-        {
-            cmd.CommandText = "SELECT set_config('app.current_tenant_id', @tid, false), set_config('app.is_share', 'false', false)";
-            cmd.Parameters.AddWithValue("tid", tenant.ToString());
-            await cmd.ExecuteNonQueryAsync();
-        }
+        await conn.PinTenantAsync(tenant);
 
         return new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
             .UseNpgsql(conn, contextOwnsConnection: true)

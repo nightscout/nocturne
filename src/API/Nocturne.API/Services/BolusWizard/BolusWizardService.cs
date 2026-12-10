@@ -66,9 +66,8 @@ public interface IBwpProfile
     double GetHighBGTarget(long time, string? specProfile = null);
     double GetLowBGTarget(long time, string? specProfile = null);
 
-    /// <summary>The <c>totalbasal</c> of Nightscout's <c>getTempBasal</c>: the scheduled rate with
-    /// any temp basal and combo bolus applied.</summary>
-    double GetTotalBasal(long time, string? specProfile = null);
+    /// <summary>Nightscout's <c>getBasal</c>: the scheduled rate, with no temp basal or combo bolus applied.</summary>
+    double GetScheduledBasal(long time, string? specProfile = null);
 }
 
 /// <summary>
@@ -78,24 +77,7 @@ public interface IBwpProfile
 public interface IBolusWizardService
 {
     BolusWizardResult Calculate(IBwpSandbox sandbox);
-    bool HighSnoozedByIOB(
-        BolusWizardResult result,
-        BwpNotificationSettings settings,
-        IBwpSandbox sandbox
-    );
     List<string> CheckMissingInfo(IBwpSandbox sandbox);
-}
-
-/// <summary>
-/// BWP notification settings with exact legacy property names
-/// Maps to prepareSettings function from boluswizardpreview.js
-/// </summary>
-public class BwpNotificationSettings
-{
-    public double SnoozeBWP { get; set; }
-    public double WarnBWP { get; set; }
-    public double UrgentBWP { get; set; }
-    public long SnoozeLength { get; set; }
 }
 
 /// <summary>
@@ -130,7 +112,8 @@ public class BolusWizardService : IBolusWizardService
             return result;
         }
 
-        var iob = result.Iob = sandbox.Iob?.Iob ?? 0;
+        // CheckMissingInfo refused an unknown IOB.
+        var iob = result.Iob = sandbox.Iob!.Iob!.Value;
 
         // Calculate effect: IOB * sensitivity
         result.Effect = iob * profile.GetSensitivity(sandbox.Time);
@@ -185,7 +168,7 @@ public class BolusWizardService : IBolusWizardService
         // Calculate temp basal adjustments if needed
         if (result.BolusEstimate != 0)
         {
-            var basal = profile.GetTotalBasal(sandbox.Time);
+            var basal = profile.GetScheduledBasal(sandbox.Time);
             if (basal > 0)
             {
                 var thirtyMinAdjustment = Math.Floor(
@@ -210,22 +193,6 @@ public class BolusWizardService : IBolusWizardService
     }
 
     /// <summary>
-    /// Check if high BG should be snoozed due to sufficient IOB
-    /// Implements exact logic from boluswizardpreview.js highSnoozedByIOB function
-    /// </summary>
-    public bool HighSnoozedByIOB(
-        BolusWizardResult result,
-        BwpNotificationSettings settings,
-        IBwpSandbox sandbox
-    )
-    {
-        // Check if AR2 indicates high (simplified check since AR2 not implemented yet)
-        var high = result.ScaledSGV >= 180; // Simplified high threshold
-
-        return high && result.BolusEstimate < settings.SnoozeBWP;
-    }
-
-    /// <summary>
     /// Check for missing information required for BWP calculation
     /// Implements exact logic from boluswizardpreview.js checkMissingInfo function
     /// </summary>
@@ -243,7 +210,7 @@ public class BolusWizardService : IBolusWizardService
             errors.Add("Missing sens, target_high, or target_low treatment profile fields");
         }
 
-        if (sandbox.Iob == null)
+        if (sandbox.Iob?.Iob is null)
         {
             errors.Add("Missing IOB property");
         }

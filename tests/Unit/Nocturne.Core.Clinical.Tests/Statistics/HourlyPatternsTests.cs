@@ -82,17 +82,17 @@ public class HourlyPatternsTests
     {
         var result = _service.CalculateHourlyPatterns([], TimeZoneInfo.Utc);
 
-        result.Thresholds.Should().BeEquivalentTo(_service.HourlyBandThresholds);
+        result.Thresholds.Should().BeEquivalentTo(_service.HourlyBandThresholds(TargetGroups.Default));
         result.Thresholds.Should().BeEquivalentTo(new GlycemicThresholds());
     }
 
     [Fact]
     public void HourlyBandThresholds_CannotBeChangedForLaterCallersThroughWhatItReturns()
     {
-        _service.HourlyBandThresholds.Low = 90;
+        _service.HourlyBandThresholds(TargetGroups.Default).Low = 90;
         _service.CalculateHourlyPatterns([], TimeZoneInfo.Utc).Thresholds!.TargetTop = 200;
 
-        _service.HourlyBandThresholds.Should().BeEquivalentTo(new GlycemicThresholds());
+        _service.HourlyBandThresholds(TargetGroups.Default).Should().BeEquivalentTo(new GlycemicThresholds());
         new StatisticsService(TimeProvider.System).CalculateHourlyPatterns([], TimeZoneInfo.Utc)
             .Thresholds.Should().BeEquivalentTo(new GlycemicThresholds());
     }
@@ -100,7 +100,7 @@ public class HourlyPatternsTests
     [Fact]
     public void CalculateHourlyPatterns_KeepsClassifyingOnTheConsensusEdgesAfterACallerEditsTheReturnedThresholds()
     {
-        _service.HourlyBandThresholds.Low = 90;
+        _service.HourlyBandThresholds(TargetGroups.Default).Low = 90;
 
         var result = _service.CalculateHourlyPatterns(Hour(2, 1, 80), TimeZoneInfo.Utc);
 

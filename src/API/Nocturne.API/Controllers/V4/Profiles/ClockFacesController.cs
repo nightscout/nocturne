@@ -3,16 +3,21 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Platform;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Controllers.V4.Profiles;
 
 /// <summary>
-/// Controller for clock face configuration management.
+/// Public clock faces that show a tenant's glucose to anyone holding the link. List, read, create, update,
+/// and delete faces. Read a face's glucose, and read the starter configuration for a new face.
 /// </summary>
 /// <remarks>
 /// A face serves glucose to anyone holding its link, so creating, changing or deleting one is
@@ -27,8 +32,28 @@ namespace Nocturne.API.Controllers.V4.Profiles;
 [Route("api/v4/clockfaces")]
 public class ClockFacesController : ControllerBase
 {
+    /// <summary>
+    /// The largest body a face is written or previewed from. A starter face serializes to about 1.5 KB and
+    /// one at <see cref="ClockFaceConfig.MaxElements"/> elements with every field set to about 71 KB.
+    /// </summary>
+    internal const long MaxBodyBytes = 512 * 1024;
+
+    /// <summary>
+    /// The <see cref="ProblemCodeExtensions.CodeExtension"/> of a public read of a face that does not
+    /// exist. A screen showing the face reads only this as the face gone: a 404 from a proxy or from
+    /// tenant resolution carries no code.
+    /// </summary>
+    public const string FaceNotFoundCode = "clock_face_not_found";
+
+    /// <summary>The 404 a public read of a face answers when no face has the id.</summary>
+    internal static ObjectResult FaceNotFound(ControllerBase controller) =>
+        controller.ProblemWithCode(
+            FaceNotFoundCode, "No clock face has this id.", StatusCodes.Status404NotFound, "Not Found");
+
     private readonly IClockFaceService _clockFaceService;
     private readonly ISensorGlucoseRepository _sensorGlucoseRepository;
+    private readonly ITenantMemberService _members;
+    private readonly ITenantAccessor _tenant;
     private readonly ILogger<ClockFacesController> _logger;
 
     /// <summary>
@@ -36,14 +61,20 @@ public class ClockFacesController : ControllerBase
     /// </summary>
     /// <param name="clockFaceService">Service for clock face storage and retrieval.</param>
     /// <param name="sensorGlucoseRepository">Repository for the glucose readings a public clock displays.</param>
+    /// <param name="members">Reads what a face's owner may give, which bounds what the face serves.</param>
+    /// <param name="tenant">The host's tenant.</param>
     /// <param name="logger">Logger instance.</param>
     public ClockFacesController(
         IClockFaceService clockFaceService,
         ISensorGlucoseRepository sensorGlucoseRepository,
+        ITenantMemberService members,
+        ITenantAccessor tenant,
         ILogger<ClockFacesController> logger)
     {
         _clockFaceService = clockFaceService;
         _sensorGlucoseRepository = sensorGlucoseRepository;
+        _members = members;
+        _tenant = tenant;
         _logger = logger;
     }
 
@@ -57,13 +88,13 @@ public class ClockFacesController : ControllerBase
     [AllowAnonymous]
     [ProducesResponseType(typeof(ClockFacePublicDto), 200)]
     [ProducesResponseType(404)]
-    public async Task<ActionResult<ClockFacePublicDto>> GetById(Guid id)
+    public async Task<ActionResult<ClockFacePublicDto>> GetById([CredentialRouteValue] Guid id)
     {
         var clockFace = await _clockFaceService.GetByIdAsync(id, HttpContext.RequestAborted);
 
         if (clockFace == null)
         {
-            return NotFound();
+            return FaceNotFound(this);
         }
 
         return Ok(new ClockFacePublicDto
@@ -82,30 +113,58 @@ public class ClockFacesController : ControllerBase
     /// tenant to get any data, and tenant-isolation RLS scopes the read to that tenant. This endpoint
     /// only ever reads sensor glucose — never treatments, device status, or any other category — so a
     /// clock link grants exactly what the clock shows and nothing more. It is deliberately independent
-    /// of the tenant's global anonymous-read setting.
+    /// of the tenant's global anonymous-read setting. It reads as the face's owner may give
+    /// (<see cref="ClockFaceOwnerScopes"/>): no readings once the owner may not give
+    /// <see cref="ClockFaceReadScopes.Base"/>, and only the last 24 hours when the owner is clamped.
+    /// The poll is also the face's heartbeat (<see cref="IClockFaceService.RecordHeartbeatAsync"/>),
+    /// written beside the read so it adds no wait to it.
     /// </remarks>
     /// <param name="id">Clock face UUID</param>
+    /// <param name="visible">Whether the polling page is showing on its screen. Only the face's public view
+    /// sends it, so an omitted value records no heartbeat.</param>
     /// <returns>The two most recent sensor glucose readings (newest first), or 404 if the clock does not exist.</returns>
     [HttpGet("{id:guid}/glucose")]
     [RemoteQuery]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ClockGlucoseDto[]), 200)]
     [ProducesResponseType(404)]
-    public async Task<ActionResult<ClockGlucoseDto[]>> GetGlucose(Guid id)
+    public async Task<ActionResult<ClockGlucoseDto[]>> GetGlucose([CredentialRouteValue] Guid id, [FromQuery] bool? visible = null)
     {
         var clockFace = await _clockFaceService.GetByIdAsync(id, HttpContext.RequestAborted);
 
         if (clockFace == null)
         {
-            return NotFound();
+            return FaceNotFound(this);
         }
 
-        // Latest two readings: the newest drives the value/trend; the previous is a delta fallback.
+        var heartbeat = visible is { } shown
+            ? _clockFaceService.RecordHeartbeatAsync(clockFace, shown, HttpContext.RequestAborted)
+            : Task.CompletedTask;
+        try
+        {
+            return Ok(await ReadGlucoseAsync(clockFace));
+        }
+        finally
+        {
+            await heartbeat;
+        }
+    }
+
+    private async Task<ClockGlucoseDto[]> ReadGlucoseAsync(ClockFace clockFace)
+    {
+        var held = await HttpContext.ReadAsOwnerAsync(_members, _tenant.TenantId, clockFace, HttpContext.RequestAborted);
+        if (!Scope.Satisfies(held, ClockFaceReadScopes.Base.Scope))
+        {
+            return [];
+        }
+
+        // Latest two canonical readings: the newest drives the value/trend; the previous is a delta fallback.
         var readings = await _sensorGlucoseRepository.GetAsync(
             from: null, to: null, device: null, source: null,
-            limit: 2, offset: 0, descending: true, ct: HttpContext.RequestAborted);
+            limit: 2, offset: 0, descending: true, ct: HttpContext.RequestAborted,
+            streams: GlucoseStreams.Canonical);
 
-        var dtos = readings.Select(r => new ClockGlucoseDto
+        return readings.Select(r => new ClockGlucoseDto
         {
             Mills = r.Mills,
             Mgdl = r.Mgdl,
@@ -113,8 +172,6 @@ public class ClockFacesController : ControllerBase
             Delta = r.Delta,
             DataSource = r.DataSource,
         }).ToArray();
-
-        return Ok(dtos);
     }
 
     /// <summary>
@@ -162,9 +219,11 @@ public class ClockFacesController : ControllerBase
     /// <returns>Created clock face</returns>
     [HttpPost]
     [RemoteCommand(Invalidates = ["List"])]
+    [RequestSizeLimit(MaxBodyBytes)]
     [Authorize]
     [RequireScope(Scope.SharingManage)]
     [ProducesResponseType(typeof(ClockFace), 201)]
+    [ScopeDecidedBy(typeof(ClockFacesController), nameof(ReadsWithoutScope))]
     [ProducesResponseType(400)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
@@ -177,15 +236,15 @@ public class ClockFacesController : ControllerBase
 
         if (string.IsNullOrWhiteSpace(request.Name))
         {
-            return Problem(detail: "Name is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Name is required");
         }
 
         if (request.Config?.Validate() is { } configError)
         {
-            return Problem(detail: configError, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(configError);
         }
 
-        if (AlertsSettingWithoutScope(request.Config) is { } refused)
+        if (ReadsWithoutScope(request.Config) is { } refused)
         {
             return refused;
         }
@@ -203,14 +262,16 @@ public class ClockFacesController : ControllerBase
     /// <returns>Updated clock face</returns>
     [HttpPut("{id:guid}")]
     [RemoteCommand(Invalidates = ["List", "GetById"])]
+    [RequestSizeLimit(MaxBodyBytes)]
     [Authorize]
     [RequireScope(Scope.SharingManage)]
+    [ScopeDecidedBy(typeof(ClockFacesController), nameof(ReadsWithoutScope))]
     [ProducesResponseType(typeof(ClockFace), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
     [ProducesResponseType(404)]
-    public async Task<ActionResult<ClockFace>> Update(Guid id, [FromBody] UpdateClockFaceRequest request)
+    public async Task<ActionResult<ClockFace>> Update([CredentialRouteValue] Guid id, [FromBody] UpdateClockFaceRequest request)
     {
         if (HttpContext.GetSubjectIdString() is not { } userId)
         {
@@ -219,11 +280,17 @@ public class ClockFacesController : ControllerBase
 
         if (request.Config?.Validate() is { } configError)
         {
-            return Problem(detail: configError, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(configError);
         }
 
+        // Owner first, so a refusal never tells a caller which parts another member's face has.
         var existing = await _clockFaceService.GetByIdAsync(id, HttpContext.RequestAborted);
-        if (AlertsSettingWithoutScope(request.Config, existing?.Config.Settings) is { } refused)
+        if (existing is null || existing.UserId != userId)
+        {
+            return NotFound();
+        }
+
+        if (ReadsWithoutScope(request.Config, existing.Config) is { } refused)
         {
             return refused;
         }
@@ -239,20 +306,16 @@ public class ClockFacesController : ControllerBase
     }
 
     /// <summary>
-    /// Refuses turning on alerts for a face from a caller who may not read them: the face would hand
-    /// them to anyone holding its link. Keeping a setting the face already had is not turning it on,
-    /// and <see cref="ClockFaceAlertsController"/> stops serving alerts once the owner loses them.
+    /// Refuses a face that adds a part its caller may not give, as <see cref="ClockFaceReadScopes"/>
+    /// names them: the face hands that part to anyone holding its link, so it is bounded by what the
+    /// caller may give (<see cref="HttpContextExtensions.CallerGrantCeiling"/>), not by what a team lets
+    /// them read. Keeping a part the face already had is not adding it, and the face stops serving a
+    /// part once its owner loses the scope.
     /// </summary>
-    private ObjectResult? AlertsSettingWithoutScope(ClockFaceConfig? config, ClockSettings? before = null)
-    {
-        var turnsOn = config?.Settings is { } after
-            && ((after.ShowAlerts && before?.ShowAlerts != true)
-                || (after.AllowMarkSeen && before?.AllowMarkSeen != true));
-
-        return turnsOn && !HttpContext.HasScope(Scope.AlertsRead)
-            ? this.ForbiddenForScope(Scope.AlertsRead)
+    private ObjectResult? ReadsWithoutScope(ClockFaceConfig? config, ClockFaceConfig? before = null) =>
+        ClockFaceReadScopes.MissingFor(config, before, HttpContext.ClockFaceGivableScopes()) is { } missing
+            ? this.ForbiddenForScope(missing)
             : null;
-    }
 
     /// <summary>
     /// Delete a clock face (owner only)
@@ -267,7 +330,7 @@ public class ClockFacesController : ControllerBase
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
     [ProducesResponseType(404)]
-    public async Task<ActionResult> Delete(Guid id)
+    public async Task<ActionResult> Delete([CredentialRouteValue] Guid id)
     {
         if (HttpContext.GetSubjectIdString() is not { } userId)
         {

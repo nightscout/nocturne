@@ -107,6 +107,15 @@ export const sequences: Record<string, SequenceDefinition & { audience: CoachAud
       "loop-analysis-settings-evidence.blocks",
     ],
   },
+  "loop-analysis-recurring-events": {
+    audience: "member",
+    priority: 60,
+    steps: [
+      "loop-analysis-recurring-events.data",
+      "loop-analysis-recurring-events.event",
+      "loop-analysis-recurring-events.occurrences",
+    ],
+  },
   // A guest link is read-only and ends after 48 hours, and its reader came for the data, not the
   // app: the tour says what the access is and where the long-period summaries are.
   "guest-tour": {

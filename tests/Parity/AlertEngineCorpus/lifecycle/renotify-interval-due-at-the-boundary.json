@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "name": "renotify-interval-due-at-the-boundary",
+  "description": "an open, active, unanswered excursion repeats each interval since its last notification: not one second before the interval ends, and exactly at its end; each repeat counts and the interval runs again from it",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true,
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:09:59Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:10:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:19:59Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:20:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10
+      }
+    }
+  ]
+}

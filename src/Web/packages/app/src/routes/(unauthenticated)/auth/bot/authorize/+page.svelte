@@ -2,6 +2,7 @@
 	import { page } from "$app/state";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { signInAddress } from "#lib/navigation/sign-in-address.js";
 	import Loader2 from "@lucide/svelte/icons/loader-circle";
 	import { Button } from "#lib/components/ui/button/index.js";
 	import { Input } from "#lib/components/ui/input/index.js";
@@ -9,9 +10,12 @@
 	import { getPending, claimLink } from "#lib/api/generated/chatIdentities.generated.remote.js";
 	import { retainQuery } from "#lib/api/retain-query.svelte.js";
 	import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
+	import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
+	import SignInGate from "#lib/components/auth/SignInGate.svelte";
 
 	// Read state token from URL
 	const stateToken = $derived(page.url.searchParams.get("state") ?? "");
+	const handedOff = $derived(page.data.isHandedOffSession === true);
 
 	// Get context (apex vs tenant)
 	const contextQuery = getBotAuthorizeContext();
@@ -53,6 +57,7 @@
 	const returnUrl = $derived(
 		mode === "confirm" ? `/auth/bot/authorize?state=${stateToken}` : "/",
 	);
+	const signInUrl = $derived(signInAddress(returnUrl));
 
 	async function handlePickTenant() {
 		isSubmittingSlug = true;
@@ -78,6 +83,7 @@
 			await claimLink({ token: stateToken });
 			goto(resolve('auth/bot/authorize/done'));
 		} catch(err) {
+			confirmIdentity.askAfterRefusal(err);
 			const status = errorStatus(err);
 			claimError =
 				status === 409
@@ -137,12 +143,14 @@
 			<p class="text-muted-foreground max-w-md text-center">
 				Sign in to your Nocturne account to finish connecting your chat account.
 			</p>
+			<!-- eslint-disable svelte/no-navigation-without-resolve -- the sign-in address is a same-origin path -->
 			<a
-				href={resolve(`auth/login?returnUrl=${encodeURIComponent(returnUrl)}`)}
+				href={signInUrl}
 				class="px-6 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
 			>
 				Sign in
 			</a>
+			<!-- eslint-enable svelte/no-navigation-without-resolve -->
 		{:else}
 			<p class="text-muted-foreground max-w-md text-center">
 				{#if pending?.platformUserName}
@@ -160,12 +168,16 @@
 			{#if claimError}
 				<p class="text-destructive">{claimError}</p>
 			{/if}
-			<Button onclick={handleClaim} disabled={isClaiming}>
-				{#if isClaiming}
-					<Loader2 class="inline h-4 w-4 animate-spin mr-1" />
-				{/if}
-				Connect
-			</Button>
+			{#if handedOff}
+				<SignInGate reason="Sign in again to connect your chat account." />
+			{:else}
+				<Button onclick={handleClaim} disabled={isClaiming}>
+					{#if isClaiming}
+						<Loader2 class="inline h-4 w-4 animate-spin mr-1" />
+					{/if}
+					Connect
+				</Button>
+			{/if}
 		{/if}
 	</div>
 {/if}

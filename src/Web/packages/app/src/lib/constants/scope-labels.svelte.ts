@@ -1,5 +1,5 @@
 import { a1cLabel } from "#lib/utils/a1c-formatting.js";
-import type { OAuthScope, PermissionAtom } from "../api/generated/nocturne-api-client";
+import type { OAuthScope, PermissionAtom } from "@nocturne/api-client";
 
 export type Scope = `${OAuthScope}` | `${PermissionAtom}`;
 
@@ -32,10 +32,12 @@ export function scopeLabels(): Record<Scope, string> {
     "devices.readwrite": "View, update and remove device status",
     "therapy.read": "View treatment profile",
     "therapy.readwrite": "View, update and remove treatment profile",
+    "settings.admin": "View the list of all Nightscout settings, including app pairing keys",
     "alerts.read": "View alerts",
     "alerts.readwrite": "Manage alerts",
     "alerts.acknowledge": "Silence an alarm for all members for a time",
     "reports.read": "View reports and analytics",
+    "goals.write": "Propose goals. Only an owner can set, accept, decline or retire a goal",
     "identity.read": "View basic account info",
     "sharing.readwrite": "Manage sharing settings",
     "heartrate.read": "View heart rate data",
@@ -46,11 +48,16 @@ export function scopeLabels(): Record<Scope, string> {
     "sleep.readwrite": "View, record and remove sleep data",
     "food.read": "View food data",
     "food.readwrite": "View, record and remove food data",
+    "connectors.read": "View which data sources are connected and whether they are syncing",
+    "connectors.readwrite":
+      "Connect, change and remove data sources. Data from a connected source is added to your record",
     "health.read": "View all health data (read-only)",
     "health.readwrite": "View, update and remove all health data",
     "device.notify": "Send notifications to this device, and mute an alert for yourself from it",
     "device.actuate":
       "Use this device's alarms: sound, vibration, flashlight, and full-screen alerts",
+    "notifications.send":
+      "Show you notices in your notifications. If you are an owner or an administrator, also show them to the owners or to all members",
     "roles.manage": "Create, edit and delete roles",
     "members.invite": "Create and send invite links",
     "members.manage": "Edit member roles and remove members",
@@ -116,10 +123,23 @@ export function scopeCategories(): ScopeCategory[] {
       readwrite: "food.readwrite",
     },
     {
+      label: "Data sources",
+      description: "Apps and services that send data to your record",
+      group: "record",
+      read: "connectors.read",
+      readwrite: "connectors.readwrite",
+    },
+    {
       label: "Reports",
       description: `Generated reports and data exports, and statistics: time in range, ${a1cLabel(true)} estimates, and averages`,
       group: "record",
       read: "reports.read",
+    },
+    {
+      label: "Propose goals",
+      description: labels["goals.write"],
+      group: "record",
+      full: "goals.write",
     },
     {
       label: "Treatment profile",
@@ -127,6 +147,12 @@ export function scopeCategories(): ScopeCategory[] {
       group: "therapy",
       read: "therapy.read",
       readwrite: "therapy.readwrite",
+    },
+    {
+      label: "Nightscout settings",
+      description: labels["settings.admin"],
+      group: "therapy",
+      full: "settings.admin",
     },
     {
       label: "Alerts",

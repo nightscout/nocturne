@@ -92,6 +92,13 @@ public class UpsertApsSnapshotRequest : IBulkUpsertRequest
     /// <summary>Whether the algorithm's suggestion was enacted (confirmed by pump)</summary>
     public bool Enacted { get; set; }
 
+    /// <summary>
+    /// Whether the loop was closed at this cycle: false when it was open, true when closed. Leave it out to
+    /// keep the value already stored, or to leave a new row unknown, which reads as closed. Ignored for
+    /// <see cref="AidAlgorithm.Loop"/>, whose value is stamped from its dosing setting.
+    /// </summary>
+    public bool? ClosedLoop { get; set; }
+
     /// <summary>Enacted temp basal rate in U/hr</summary>
     public double? EnactedRate { get; set; }
 
@@ -127,6 +134,9 @@ public class UpsertApsSnapshotRequest : IBulkUpsertRequest
 
     /// <summary>Full serialized Loop status object for round-trip fidelity</summary>
     public string? LoopJson { get; set; }
+
+    /// <summary>The override object Loop uploaded with the status, as it sent it</summary>
+    public string? OverrideJson { get; set; }
 
     /// <summary>Catch-all for fields not mapped to dedicated columns</summary>
     public Dictionary<string, object?>? AdditionalProperties { get; set; }

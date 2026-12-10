@@ -7,3 +7,4 @@
 </script>
 
 <button type="button" onclick={() => ctx.startSequence(sequence)}>Start tour</button>
+<output data-testid="tip-shown">{ctx.tipShown ? "tip shown" : "no tip"}</output>

@@ -1,5 +1,8 @@
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
+using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Tandem.Mappers;
@@ -17,14 +20,17 @@ public readonly record struct TandemBasalSpans(List<TempBasal> Spans, DateTime? 
 
 /// <summary>
 /// Maps Tandem basal-delivery events (emitted roughly every five minutes) to <see cref="TempBasal"/>
-/// spans. Each span runs from one delivery event to the next, with the final span ending at the
-/// point the fetch is complete through. Mirrors <c>tconnectsync</c>'s <c>process_basal.py</c>,
+/// spans. Each span runs from one delivery event to the next the pump logged, by its sequence rather
+/// than its wall clock, which a set of the pump clock moves back; the final span ends at the point the
+/// fetch is complete through. Mirrors <c>tconnectsync</c>'s <c>process_basal.py</c>,
 /// including the <c>IGNORE_ZERO_UNIT_BASAL</c> behaviour.
 /// </summary>
-public sealed class TandemBasalMapper(ILogger logger, TandemTimeResolver time)
+public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, TandemPumpKey pump)
 {
+    private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
+
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-    private readonly TandemTimeResolver _time = time ?? throw new ArgumentNullException(nameof(time));
+    private readonly TandemPumpClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
 
     /// <param name="fetchedThroughUtc">
     ///     The point the payload is complete through, which closes the final span, or <c>null</c>
@@ -32,11 +38,11 @@ public sealed class TandemBasalMapper(ILogger logger, TandemTimeResolver time)
     ///     never fetched — see <see cref="TandemBasalSpans.UnclosedFrom"/>.
     /// </param>
     public TandemBasalSpans Map(
-        IEnumerable<TandemPumpEvent> events, DateTime? fetchedThroughUtc, bool ignoreZeroUnitBasal, DateTime now)
+        IEnumerable<TandemPumpEvent> events, DateTime? fetchedThroughUtc, bool ignoreZeroUnitBasal)
     {
         var ordered = events
-            .Select(ev => (Event: ev, Start: _time.ToUtc(ev.RawTimestampSeconds)))
-            .OrderBy(x => x.Start)
+            .Select(ev => (Event: ev, At: _clock.Resolve(ev)))
+            .OrderBy(x => (x.Event.SequenceGroup, x.Event.SeqNum))
             .ToList();
 
         var records = new List<TempBasal>();
@@ -44,13 +50,13 @@ public sealed class TandemBasalMapper(ILogger logger, TandemTimeResolver time)
 
         for (var i = 0; i < ordered.Count; i++)
         {
-            var (ev, start) = ordered[i];
+            var (ev, (start, utcOffset)) = ordered[i];
 
             var rate = TandemMapHelpers.MilliunitsToUnits(ev.Num("Commanded Rate") ?? 0);
             if (ignoreZeroUnitBasal && rate < 0.01)
                 continue;
 
-            var end = i < ordered.Count - 1 ? ordered[i + 1].Start : fetchedThroughUtc;
+            var end = i < ordered.Count - 1 ? ordered[i + 1].At.Utc : fetchedThroughUtc;
             if (end is null)
             {
                 unclosedFrom = start;
@@ -59,24 +65,23 @@ public sealed class TandemBasalMapper(ILogger logger, TandemTimeResolver time)
 
             records.Add(new TempBasal
             {
-                Id = Guid.CreateVersion7(),
                 StartTimestamp = start,
                 EndTimestamp = end > start ? end : null,
-                UtcOffset = _time.OffsetMinutes,
+                UtcOffset = utcOffset,
                 Device = TandemMapHelpers.Source,
-                DataSource = TandemMapHelpers.Source,
-                LegacyId = $"tandem_basal_{ev.SeqNum}",
+                LegacyId = LegacyIdOf(pump, ev),
                 PumpRecordId = ev.SeqNum.ToString(),
                 Rate = rate,
                 Origin = MapOrigin(ev.EnumName("Commanded Rate Source")),
-                CreatedAt = now,
-                ModifiedAt = now,
             });
         }
 
         _logger.LogDebug("Mapped {Count} Tandem temp basals", records.Count);
         return new TandemBasalSpans(records, unclosedFrom);
     }
+
+    /// <summary>The legacy id of the span <paramref name="ev"/> starts.</summary>
+    public static string LegacyIdOf(TandemPumpKey pump, TandemPumpEvent ev) => LegacyIds.Of("basal", TandemMapHelpers.EventKey(pump, ev));
 
     private static TempBasalOrigin MapOrigin(string? source) => source switch
     {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ComponentProps } from "svelte";
-  import { createRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { createTestRealtimeStore } from "#lib/test-stubs/test-realtime-store.js";
   import Page from "./+page.svelte";
 
   const {
@@ -17,14 +17,7 @@
 
   // svelte-ignore state_referenced_locally
   if (withRealtimeStore) {
-    const realtimeStore = createRealtimeStore({
-      url: "",
-      reconnectAttempts: 0,
-      reconnectDelay: 0,
-      maxReconnectDelay: 0,
-      pingTimeout: 0,
-      pingInterval: 0,
-    });
+    const realtimeStore = createTestRealtimeStore();
     realtimeStore.currentReadingLoaded = currentReadingLoaded;
   }
 </script>

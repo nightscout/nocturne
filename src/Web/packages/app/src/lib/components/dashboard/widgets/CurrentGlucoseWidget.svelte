@@ -6,9 +6,11 @@
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
-  import { STALE_THRESHOLD_MS } from "#lib/constants/staleness.js";
+  import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
-  import { getDirectionInfo } from "#lib/utils/index.js";
+  import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
+  import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
+  import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
   import {
     formatGlucoseDelta,
     formatGlucoseValue,
@@ -37,10 +39,16 @@
   const lastUpdated = $derived(realtimeStore.lastUpdated);
   const now = $derived(realtimeStore.now);
 
-  const isLoading = $derived(glucose.currentBG === 0 && realtimeStore.entries.length === 0);
+  const isLoading = $derived(glucose.value === null && !realtimeStore.currentReadingLoaded);
   const isStale = $derived(now - lastUpdated > STALE_THRESHOLD_MS);
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
   const directionInfo = $derived(getDirectionInfo(glucose.direction));
+  // The mobile header speaks the reading below this width, so the dashboard stays silent there.
+  const isMobile = new IsMobile();
+  const readingText = $derived(
+    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
+  );
+  const announcement = $derived(isMobile.current ? "" : readingText.announcement);
   const DirectionIcon = $derived(directionInfo.icon);
   // Over the flat range fill, so the tile reads the same until it arrives.
   const tileWash = stillArtwork(() => import("../GlucoseTileWash.svelte"));
@@ -110,7 +118,7 @@
   {@const uploader = battery?.min && Object.keys(battery.devices ?? {}).length > 0 ? battery : undefined}
   {#if isLoading || !isStale || uploader}
     <div class="flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-      {#if !isLoading && !isStale}
+      {#if glucose.value !== null && !isStale}
         <p class="flex items-baseline gap-1.5 tabular-nums">
           <span class="font-medium">{formatGlucoseDelta(glucose.bgDelta, units)}</span>
           <span class="text-xs text-muted-foreground">{unitLabel}</span>
@@ -151,16 +159,21 @@
         coachFor("share-tour.reading"),
       ])}
     >
+      {#if glucose.value === null && !isLoading}
+        <span class="sr-only">No glucose reading</span>
+      {/if}
       <GlucoseValueIndicator
-        displayValue={formatGlucoseValue(glucose.currentBG, units)}
+        displayValue={glucose.value === null ? "—" : formatGlucoseValue(glucose.value, units)}
         variant={tileVariant}
         {isLoading}
         {isStale}
         {isDisconnected}
+        rangeLabel={readingText.rangeLabel}
+        {announcement}
         size="xl"
         class="w-full"
         background={tileWash.component ? rangeWash : undefined}
-        trailing={isLoading ? undefined : trend}
+        trailing={glucose.value === null ? undefined : trend}
       />
     </div>
 

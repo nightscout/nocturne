@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "scenario": "trend-gate-above-limits",
+  "steps": [
+    {
+      "transition": {
+        "type": "opened",
+        "excursion_ordinal": 1
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:05:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "lapse": "trend-not-recovering"
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 1
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:25:00Z",
+        "snooze_count": 2
+      }
+    },
+    {
+      "transition": {
+        "type": "snooze_extended",
+        "lapse": "trend-recovering"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:35:00Z",
+        "snooze_count": 3
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T12:45:00Z",
+        "snooze_count": 4
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "lapse": "trend-not-recovering"
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 4
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T13:05:00Z",
+        "snooze_count": 5
+      }
+    },
+    {
+      "transition": {
+        "type": "snooze_extended",
+        "lapse": "trend-recovering"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T13:15:00Z",
+        "snooze_count": 6
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T13:25:00Z",
+        "snooze_count": 7
+      }
+    },
+    {
+      "transition": {
+        "type": "renotify",
+        "lapse": "trend-not-recovering"
+      },
+      "tracker": {
+        "state": "active",
+        "snooze_count": 7
+      }
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.V4;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -11,14 +12,13 @@ using Moq;
 using Nocturne.API.Controllers.V1;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
-using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Legacy;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -59,7 +59,7 @@ public class TreatmentClientIdRoundTripTests : IDisposable
 
     public TreatmentClientIdRoundTripTests()
     {
-        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, SqliteNpgsqlJson.Translate);
+        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
         _context = _db.CreateContext();
 
         IAuditContext apiSecretCaller = new AuditContext
@@ -98,21 +98,13 @@ public class TreatmentClientIdRoundTripTests : IDisposable
                 It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid?)null);
 
-        var decomposer = new TreatmentDecomposer(
-            _context.AsFactory(), new DecomposedTreatmentKeys(_context.AsFactory()),
-            bolusRepo, tempBasalRepo.Object,
-            carbRepo, bgCheckRepo, noteRepo, deviceEventRepo, bolusCalcRepo,
-            Mock.Of<IStateSpanService>(),
-            ProfileActivationTestDeps.Repository(_context),
-            ProfileActivationTestDeps.Writer(_context),
-            foods.Object,
-            devices.Object,
-            Mock.Of<IPatientDeviceStamper>(),
-            new Mock<IActiveProfileResolver>().AnswersInsulinContexts(_ => null).Object,
-            Mock.Of<IPatientInsulinRepository>(),
-            TempBasalTestDeps.Unscheduled(),
-            apiSecretCaller,
-            NullLogger<TreatmentDecomposer>.Instance);
+        var decomposer = TreatmentDecomposerDoubles.Build(
+            _context.AsFactory(),
+            bolus: bolusRepo, tempBasal: tempBasalRepo.Object,
+            carbIntake: carbRepo, bgCheck: bgCheckRepo, note: noteRepo, deviceEvent: deviceEventRepo, bolusCalculation: bolusCalcRepo,
+            foods: foods.Object,
+            devices: devices.Object,
+            audit: apiSecretCaller);
 
         var projection = new V4ToLegacyProjectionService(
             bolusRepo, carbRepo, bgCheckRepo, noteRepo, deviceEventRepo,
@@ -128,11 +120,12 @@ public class TreatmentClientIdRoundTripTests : IDisposable
             tempBasalRepo.Object, bolusRepo, carbRepo, bgCheckRepo, noteRepo, deviceEventRepo, bolusCalcRepo,
             ProfileActivationTestDeps.Repository(_context),
             Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(
             store, decomposer, Mock.Of<ITreatmentCache>(), Mock.Of<IDataEventSink<Treatment>>(),
-            Mock.Of<IPatientInsulinRepository>(), NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance);
     }
 
     public void Dispose()
@@ -142,11 +135,12 @@ public class TreatmentClientIdRoundTripTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private static string TrioCarb(string id, int carbs, string createdAt = MealTime, string? note = null) =>
+    private static string TrioCarb(string id, int carbs, string createdAt = MealTime, string? note = null, int? absorptionTime = null) =>
         JsonSerializer.Serialize(new Dictionary<string, object?>
         {
             ["id"] = id, ["enteredBy"] = "Trio", ["eventType"] = "Carb Correction",
             ["carbs"] = carbs, ["fat"] = 0, ["protein"] = 0, ["notes"] = note,
+            ["absorptionTime"] = absorptionTime,
             ["created_at"] = createdAt,
         });
 
@@ -365,11 +359,81 @@ public class TreatmentClientIdRoundTripTests : IDisposable
 
         var replacement = JsonSerializer.Deserialize<Treatment>(
             """{"enteredBy":"Trio","eventType":"Carb Correction","carbs":30,"notes":"edited","created_at":"2026-01-01T12:00:00.000Z"}""")!;
-        var wireId = JsonSerializer.SerializeToElement(stored).GetProperty("_id").GetString()!;
-        await _service.UpdateTreatmentAsync(wireId, replacement);
+        await _service.UpdateTreatmentAsync(WireIdOf(stored), replacement);
 
         (await CarbsAsync()).Should().ContainSingle().Which.Id.Should().Be(CarbId);
         (await TrioDeleteAsync(CarbId)).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("v1", "null")]
+    [InlineData("v1", "\"\"")]
+    [InlineData("v3", "null")]
+    [InlineData("v3", "\"\"")]
+    public async Task Put_WithANullOrEmptyId_KeepsTheStoredClientId(string version, string id)
+    {
+        await UploadAsync(TrioCarb(CarbId, 30));
+        var stored = (await _service.GetTreatmentsAsync(count: 10)).Single();
+        var replacement = JsonSerializer.Deserialize<Treatment>(
+            $$"""{"id":{{id}},"enteredBy":"Trio","eventType":"Carb Correction","carbs":30,"notes":"edited","created_at":"{{MealTime}}"}""")!;
+
+        _ = await PutAsync(version, WireIdOf(stored), replacement);
+
+        (await CarbsAsync()).Should().ContainSingle().Which.Id.Should().Be(CarbId);
+        (await TrioDeleteAsync(CarbId)).Should().Be(1);
+    }
+
+    private static string TrioPreBolusMeal(string? id) =>
+        $$"""{"id":{{id}},"enteredBy":"Trio","eventType":"Meal Bolus","insulin":2,"carbs":30,"preBolus":15,"notes":"edited","created_at":"{{MealTime}}"}""";
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"\"")]
+    public async Task V1Put_OfAPreBolusMeal_WithANullOrEmptyId_KeepsTheStoredClientId(string id)
+    {
+        await _service.CreateV1TreatmentsAsync([JsonSerializer.Deserialize<Treatment>(TrioPreBolusMeal($"\"{CarbId}\""))!]);
+        var bolus = (await _service.GetTreatmentsAsync(count: 10)).Single(t => t.Insulin > 0);
+
+        _ = await _service.UpdateV1TreatmentAsync(WireIdOf(bolus), JsonSerializer.Deserialize<Treatment>(TrioPreBolusMeal(id))!);
+
+        ClientIdOf((await _service.GetTreatmentsAsync(count: 10)).Single(t => t.Insulin > 0)).Should().Be(CarbId);
+        (await TrioDeleteAsync(CarbId)).Should().BePositive();
+    }
+
+    private static string WireIdOf(Treatment served) =>
+        JsonSerializer.SerializeToElement(served).GetProperty("_id").GetString()!;
+
+    private Task<Treatment?> PutAsync(string version, string wireId, Treatment replacement) =>
+        version == "v1"
+            ? _service.UpdateV1TreatmentAsync(wireId, replacement)
+            : _service.UpdateTreatmentAsync(wireId, replacement);
+
+    [Theory]
+    [InlineData("v1")]
+    [InlineData("v3")]
+    public async Task Put_ThatChangesTheClientIdOfASyntheticIdRecord_StoresTheEditAndAnswersIt(string version)
+    {
+        await UploadAsync(TrioCarb(CarbId, 30));
+        var stored = (await _service.GetTreatmentsAsync(count: 10)).Single();
+
+        var answered = await PutAsync(version, WireIdOf(stored), JsonSerializer.Deserialize<Treatment>(TrioCarb(EditedCarbId, 45))!);
+
+        (answered!.Carbs, ClientIdOf(answered)).Should().Be((45d, EditedCarbId));
+        (await CarbsAsync()).Should().ContainSingle().Which.Should().Be((45d, EditedCarbId, 1767268800000L));
+    }
+
+    [Fact]
+    public async Task Put_OfAMealBolusAsCarbsOnly_WithAnotherClientId_ReplacesTheWholeMeal()
+    {
+        await UploadAsync(
+            $$"""{"id":"{{CarbId}}","enteredBy":"Trio","eventType":"Meal Bolus","insulin":2,"carbs":30,"created_at":"{{MealTime}}"}""");
+        var meal = (await _service.GetTreatmentsAsync(count: 10)).Single(t => t.Insulin > 0);
+
+        await _service.UpdateTreatmentAsync(WireIdOf(meal), JsonSerializer.Deserialize<Treatment>(TrioCarb(EditedCarbId, 45))!);
+
+        var treatments = await _service.GetTreatmentsAsync(count: 10);
+        treatments.Should().ContainSingle().Which.Insulin.Should().BeNull();
+        (await CarbsAsync()).Should().ContainSingle().Which.Should().Be((45d, EditedCarbId, 1767268800000L));
     }
 
     [Fact]
@@ -404,11 +468,254 @@ public class TreatmentClientIdRoundTripTests : IDisposable
         {
             var bolus = ctx.Boluses.Single();
             bolus.LegacyId.Should().Be(syncIdentifier);
-            bolus.AdditionalPropertiesJson.Should().BeNull();
+            bolus.AdditionalPropertiesJson.Should().Be("""{"enteredBy":"Loop"}""");
         }
 
         var projected = (await _service.GetTreatmentsAsync(count: 10)).Should().ContainSingle().Subject;
         JsonSerializer.SerializeToElement(projected).TryGetProperty("id", out _).Should().BeFalse();
+    }
+
+    /// <summary>The id <see cref="TrioCarb"/> of 30 g was stored under before client ids were hashed.</summary>
+    private const string PreUpgradeCarbsId = "syn-abda182dc104c0307b5dcb22850414106e08ab8d913e4c3da025a69be511";
+
+    private async Task PostToV1Async(string json)
+    {
+        var controller = new TreatmentsController(
+            _service,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            TimeProvider.System,
+            NullLogger<TreatmentsController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+        (await controller.CreateTreatments(JsonDocument.Parse(json).RootElement)).Result
+            .Should().BeOfType<OkObjectResult>();
+    }
+
+    private async Task StoreAsBeforeClientIdsWereHashedAsync(string json)
+    {
+        await UploadAsync(json);
+        await using var ctx = _db.CreateContext();
+        await ctx.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.LegacyId, PreUpgradeCarbsId));
+    }
+
+    private async Task<List<string?>> CarbLegacyIdsAsync()
+    {
+        await using var ctx = _db.CreateContext();
+        return await ctx.CarbIntakes.IgnoreQueryFilters().Select(c => c.LegacyId).ToListAsync();
+    }
+
+    [Fact]
+    public async Task V1Post_SameContentWithAnotherClientId_IsASecondRecord()
+    {
+        await PostToV1Async(TrioCarb(CarbId, 30));
+        await PostToV1Async(TrioCarb(EditedCarbId, 30));
+        await PostToV1Async(TrioCarb(CarbId, 30));
+        await PostToV1Async(TrioCarb(EditedCarbId, 30));
+
+        (await CarbsAsync()).Select(c => c.Id).Should().BeEquivalentTo([CarbId, EditedCarbId]);
+        (await CarbLegacyIdsAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task PreUpgradeRecord_ResentWithItsClientId_StaysOneRecord()
+    {
+        await StoreAsBeforeClientIdsWereHashedAsync(TrioCarb(CarbId, 30));
+
+        await UploadAsync(TrioCarb(CarbId, 30));
+
+        (await CarbLegacyIdsAsync()).Should().Equal(PreUpgradeCarbsId);
+        (await CarbsAsync()).Should().ContainSingle().Which.Id.Should().Be(CarbId);
+    }
+
+    [Fact]
+    public async Task PreUpgradeRecord_StoredWithoutAClientIdTheReSendCarries_StaysOneRecord()
+    {
+        await StoreAsBeforeClientIdsWereHashedAsync(TrioCarb(CarbId, 30));
+
+        await UploadAsync(TrioCarb(CarbId, 30).Replace("{", """{"uuid":"xdrip-0001",""", StringComparison.Ordinal));
+
+        (await CarbLegacyIdsAsync()).Should().Equal(PreUpgradeCarbsId);
+    }
+
+    [Fact]
+    public async Task PreUpgradeRecord_IsNotTakenBySameContentWithAnotherClientId()
+    {
+        await StoreAsBeforeClientIdsWereHashedAsync(TrioCarb(CarbId, 30));
+
+        await UploadAsync(TrioCarb(EditedCarbId, 30));
+
+        (await CarbsAsync()).Select(c => c.Id).Should().BeEquivalentTo([CarbId, EditedCarbId]);
+        (await CarbLegacyIdsAsync()).Should().HaveCount(2).And.Contain(PreUpgradeCarbsId);
+    }
+
+    [Fact]
+    public async Task PreUpgradeRecord_DeletedByTheUser_StaysDeletedWhenResent()
+    {
+        await StoreAsBeforeClientIdsWereHashedAsync(TrioCarb(CarbId, 30));
+        (await TrioDeleteAsync(CarbId)).Should().Be(1);
+
+        (await UploadAsync(TrioCarb(CarbId, 30))).SkippedDeleted.Should().Be(1);
+
+        (await CarbsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PreUpgradeRecord_DeletedByTheUser_DoesNotSwallowATrioEdit()
+    {
+        await StoreAsBeforeClientIdsWereHashedAsync(TrioCarb(CarbId, 30));
+        (await TrioDeleteAsync(CarbId)).Should().Be(1);
+
+        (await UploadAsync(TrioCarb(EditedCarbId, 30))).SkippedDeleted.Should().Be(0);
+
+        (await CarbsAsync()).Should().ContainSingle().Which.Id.Should().Be(EditedCarbId);
+    }
+
+    [Theory]
+    [InlineData("_id", "65a1b2c3d4e5f60718293a4b")]
+    [InlineData("syncIdentifier", "uploader-sync-0001")]
+    public async Task NamedIdentity_IsNotMovedOntoAPreUpgradeRecordOfTheSameClient(string field, string identity)
+    {
+        await StoreAsBeforeClientIdsWereHashedAsync(TrioCarb(CarbId, 30));
+
+        await UploadAsync(TrioCarb(CarbId, 30).Replace("{", $$"""{"{{field}}":"{{identity}}",""", StringComparison.Ordinal));
+
+        (await CarbLegacyIdsAsync()).Should().BeEquivalentTo([PreUpgradeCarbsId, identity]);
+    }
+
+    [Fact]
+    public async Task PreUpgradeTrioEdit_BesideTheTombstoneItReplaced_IsUpdatedWhenResent()
+    {
+        await UploadAsync(TrioCarb(CarbId, 30));
+        await UploadAsync(TrioCarb(EditedCarbId, 30));
+        (await TrioDeleteAsync(CarbId)).Should().Be(1);
+        await using (var ctx = _db.CreateContext())
+            await ctx.CarbIntakes.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(c => c.LegacyId, PreUpgradeCarbsId));
+
+        await UploadAsync(TrioCarb(EditedCarbId, 30));
+
+        (await CarbLegacyIdsAsync()).Should().Equal(PreUpgradeCarbsId, PreUpgradeCarbsId);
+        (await CarbsAsync()).Should().ContainSingle().Which.Id.Should().Be(EditedCarbId);
+    }
+
+    private async Task MoveEveryCarbsRowToThePreUpgradeIdAsync()
+    {
+        await using var ctx = _db.CreateContext();
+        await ctx.CarbIntakes.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(c => c.LegacyId, PreUpgradeCarbsId));
+    }
+
+    private async Task<List<string?>> LiveCarbsClientIdsAsync()
+    {
+        await using var ctx = _db.CreateContext();
+        return await ctx.CarbIntakes.Select(c => c.AdditionalPropertiesJson).ToListAsync();
+    }
+
+    [Fact]
+    public async Task PreUpgradeTrioEdit_BesideTheTombstoneItReplaced_DoesNotTakeAResendOfTheDeletedRecord()
+    {
+        await UploadAsync(TrioCarb(CarbId, 30));
+        await UploadAsync(TrioCarb(EditedCarbId, 30));
+        (await TrioDeleteAsync(CarbId)).Should().Be(1);
+        await MoveEveryCarbsRowToThePreUpgradeIdAsync();
+        var edit = await LiveCarbsClientIdsAsync();
+
+        (await UploadAsync(TrioCarb(CarbId, 30))).SkippedDeleted.Should().Be(1);
+
+        (await LiveCarbsClientIdsAsync()).Should().Equal(edit);
+        (await CarbsAsync()).Should().ContainSingle().Which.Id.Should().Be(EditedCarbId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PreUpgradeTrioEdit_AndTheRecordItReplaced_ResentInOneBatch_AreStoredAsOneAfterTheOther(bool editFirst)
+    {
+        await UploadAsync(TrioCarb(CarbId, 30));
+        await UploadAsync(TrioCarb(EditedCarbId, 30));
+        (await TrioDeleteAsync(CarbId)).Should().Be(1);
+        await MoveEveryCarbsRowToThePreUpgradeIdAsync();
+        var deleted = TrioCarb(CarbId, 30);
+        var edit = TrioCarb(EditedCarbId, 30, absorptionTime: 240);
+
+        var written = await UploadAsync(editFirst ? [edit, deleted] : [deleted, edit]);
+
+        written.SkippedDeleted.Should().Be(1);
+        (await CarbLegacyIdsAsync()).Should().Equal(PreUpgradeCarbsId, PreUpgradeCarbsId);
+        var live = (await _service.GetTreatmentsAsync(count: 10)).Should().ContainSingle().Subject;
+        ClientIdOf(live).Should().Be(EditedCarbId);
+        live.Should().BeEquivalentTo(new { Carbs = 30d, AbsorptionTime = 240 });
+    }
+
+    [Fact]
+    public async Task PreUpgradeTrioEdit_WithNoRecordOfTheResendBesideIt_KeepsBoth()
+    {
+        await UploadAsync(TrioCarb(EditedCarbId, 30));
+        await MoveEveryCarbsRowToThePreUpgradeIdAsync();
+
+        (await UploadAsync(TrioCarb(CarbId, 30))).SkippedDeleted.Should().Be(0);
+
+        (await CarbsAsync()).Select(c => c.Id).Should().BeEquivalentTo([CarbId, EditedCarbId]);
+        (await CarbLegacyIdsAsync()).Should().HaveCount(2).And.Contain(PreUpgradeCarbsId);
+    }
+
+    [Fact]
+    public async Task PreUpgradeTrioEdit_BesideARecordTheSystemDeleted_KeepsAResendOfThatRecordBesideIt()
+    {
+        await UploadAsync(TrioCarb(CarbId, 30));
+        await UploadAsync(TrioCarb(EditedCarbId, 30));
+        await using (var ctx = _db.CreateContext())
+        {
+            var swept = ctx.CarbIntakes.AsEnumerable().Single(c => c.AdditionalPropertiesJson!.Contains(CarbId, StringComparison.Ordinal));
+            swept.DeletedAt = DateTime.UtcNow;
+            ctx.Entry(swept).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = false;
+            await ctx.SaveChangesAsync();
+        }
+        await MoveEveryCarbsRowToThePreUpgradeIdAsync();
+
+        (await UploadAsync(TrioCarb(CarbId, 30))).SkippedDeleted.Should().Be(0);
+
+        (await CarbsAsync()).Select(c => c.Id).Should().BeEquivalentTo([CarbId, EditedCarbId]);
+        (await CarbLegacyIdsAsync()).Should().HaveCount(3);
+    }
+
+    /// <summary>A care-portal entry of <see cref="TrioCarb"/>'s content, which carries no client id.</summary>
+    private static string WithoutClientId(string json) =>
+        json.Replace($"\"id\":\"{CarbId}\",", string.Empty, StringComparison.Ordinal);
+
+    [Fact]
+    public async Task ARecordStoredUnderItsHashedId_IsUpdatedByItsResent_NotTheSameContentStoredWithoutAClientId()
+    {
+        await UploadAsync(TrioCarb(CarbId, 30));
+        await UploadAsync(WithoutClientId(TrioCarb(CarbId, 30)));
+
+        await UploadAsync(TrioCarb(CarbId, 30));
+
+        (await CarbLegacyIdsAsync()).Should().HaveCount(2).And.Contain(PreUpgradeCarbsId);
+        (await CarbsAsync()).Select(c => c.Id).Should().BeEquivalentTo([CarbId, null]);
+    }
+
+    [Fact]
+    public async Task TwoClientRecordsInOneBatch_OverARecordWithNoClientId_AreStoredAsTheyAreOneAfterTheOther()
+    {
+        await UploadAsync(WithoutClientId(TrioCarb(CarbId, 30)));
+
+        await UploadAsync(TrioCarb(CarbId, 30), TrioCarb(EditedCarbId, 30));
+
+        (await CarbLegacyIdsAsync()).Should().HaveCount(2).And.Contain(PreUpgradeCarbsId);
+        (await CarbsAsync()).Select(c => c.Id).Should().BeEquivalentTo([CarbId, EditedCarbId]);
+    }
+
+    [Fact]
+    public async Task PreUpgradeRecord_IsTheIdAConnectorResolvesAndRepublishesUnder()
+    {
+        await StoreAsBeforeClientIdsWereHashedAsync(TrioCarb(CarbId, 30));
+        var resolved = JsonSerializer.Deserialize<Treatment>(TrioCarb(CarbId, 30))!;
+        var republished = JsonSerializer.Deserialize<Treatment>(TrioCarb(CarbId, 30))!;
+
+        await _service.ResolveStoredIdentitiesAsync([resolved]);
+        await _service.SelectForRepublishAsync("connector", [republished]);
+
+        (resolved.Id, republished.Id).Should().Be((PreUpgradeCarbsId, PreUpgradeCarbsId));
     }
 
     [Fact]
@@ -417,6 +724,6 @@ public class TreatmentClientIdRoundTripTests : IDisposable
         await UploadAsync("""{"id":null,"enteredBy":"Trio","eventType":"Carb Correction","carbs":30,"created_at":"2026-01-01T12:00:00.000Z"}""");
 
         await using var ctx = _db.CreateContext();
-        ctx.CarbIntakes.Single().AdditionalPropertiesJson.Should().BeNull();
+        ctx.CarbIntakes.Single().AdditionalPropertiesJson.Should().Be("""{"enteredBy":"Trio"}""");
     }
 }

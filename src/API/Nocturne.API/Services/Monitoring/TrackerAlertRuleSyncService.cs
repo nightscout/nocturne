@@ -1,13 +1,12 @@
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Conditions;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -33,7 +32,8 @@ public interface ITrackerAlertRuleSyncService
     /// Creates the managed alert rules of <paramref name="definitionId"/>, a definition that has
     /// none yet, on the caller's <paramref name="unit"/> and inside its transaction, so the rules
     /// commit with the definition. Having no rules, it retires none, so nothing is closed
-    /// before the caller commits.
+    /// before the caller commits. The caller has them evaluated once it commits
+    /// (<see cref="AlertRuleRearm.Committed"/>).
     /// </summary>
     /// <exception cref="InvalidOperationException">The definition already has managed rules.</exception>
     Task CreateRulesAsync(DbUnitOfWork unit, Guid definitionId, CancellationToken ct = default);
@@ -55,6 +55,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     private readonly AlertRuleRetirement _retirement;
     private readonly TimeProvider _time;
     private readonly ILogger<TrackerAlertRuleSyncService> _logger;
+    private readonly IAccountLinkRoute _linkRoute;
 
     /// <summary>Initialises a new <see cref="TrackerAlertRuleSyncService"/>.</summary>
     public TrackerAlertRuleSyncService(
@@ -64,7 +65,8 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         AlertRuleRearm rearm,
         AlertRuleRetirement retirement,
         TimeProvider timeProvider,
-        ILogger<TrackerAlertRuleSyncService> logger)
+        ILogger<TrackerAlertRuleSyncService> logger,
+        IAccountLinkRoute linkRoute)
     {
         _contextFactory = contextFactory;
         _scopeClassifier = scopeClassifier;
@@ -73,40 +75,60 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         _retirement = retirement;
         _time = timeProvider;
         _logger = logger;
+        _linkRoute = linkRoute;
     }
 
     /// <summary>The <see cref="AlertRuleRecord.ManagedBy"/> tag for a tracker definition's rules.</summary>
     public static string ManagedByTag(Guid definitionId) => $"tracker:{definitionId}";
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Runs in one transaction under the tenant's relation lock (<see cref="AlertRuleRepository.LockRelationsAsync"/>),
+    /// taken before the managed rules are read, as the rule editor and the setup hub take it: an
+    /// owner's save waits for the sync or the sync for it, so a stand-in or review reason the sync
+    /// keeps is judged on the value it writes over.
+    /// </remarks>
     public async Task SyncDefinitionAsync(Guid definitionId, CancellationToken ct = default)
     {
         await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
-        await SyncAsync(unit, definitionId, ct);
+        var disabled = await unit.CommitAsync(
+            async token =>
+            {
+                await new AlertRuleRepository(unit, _time).LockRelationsAsync(token);
+                return await SyncAsync(unit, definitionId, token);
+            },
+            ct: ct);
+        _rearm.Committed();
+        if (disabled.Count > 0)
+            await _retirement.CloseAsync(disabled, unit.Context.TenantId, CancellationToken.None);
     }
 
     /// <inheritdoc />
     public async Task CreateRulesAsync(DbUnitOfWork unit, Guid definitionId, CancellationToken ct = default)
     {
         var tag = ManagedByTag(definitionId);
-        if ((await new AlertRuleRepository(unit, _time).GetManagedRulesAsync(tag, ct)).Count > 0)
+        var rules = new AlertRuleRepository(unit, _time);
+        await rules.LockRelationsAsync(ct);
+        if ((await rules.GetManagedRulesAsync(tag, ct)).Count > 0)
             throw new InvalidOperationException($"Tracker definition {definitionId} already has managed rules");
 
         await SyncAsync(unit, definitionId, ct);
     }
 
-    private async Task SyncAsync(DbUnitOfWork unit, Guid definitionId, CancellationToken ct)
+    /// <summary>
+    /// Syncs the definition's managed rules on <paramref name="unit"/>, whose transaction holds the
+    /// relation lock, and returns the rules it disabled, which the caller closes once it commits.
+    /// </summary>
+    private async Task<IReadOnlyList<Guid>> SyncAsync(DbUnitOfWork unit, Guid definitionId, CancellationToken ct)
     {
-        var db = unit.Context;
-        var tenantId = db.TenantId;
+        var tenantId = unit.Context.TenantId;
+        var trackers = new TrackerRepository(unit, _time);
 
-        var definition = await db.TrackerDefinitions
-            .Include(d => d.NotificationThresholds)
-            .FirstOrDefaultAsync(d => d.Id == definitionId, ct);
+        var definition = await trackers.GetDefinitionByIdAsync(definitionId, ct);
         if (definition is null)
         {
             _logger.LogWarning("Tracker definition {DefinitionId} not found; skipping rule sync", definitionId);
-            return;
+            return [];
         }
 
         var tag = ManagedByTag(definitionId);
@@ -115,9 +137,17 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         if (managedRules.Count == 0
             && definition.NotificationThresholds.Count == 0
             && !(definition.LowReservoirUnits is not null && TrackerCoverage.HoldsInsulin(definition)))
-            return;
+            return [];
 
-        var recipient = await InAppRecipientOfAsync(new TenantMembershipRepository(unit), tenantId, definition, ct);
+        var recipient = await InAppRecipientOfAsync(new TenantMembershipRepository(unit, _linkRoute), tenantId, definition, _time.GetUtcNow().UtcDateTime, ct);
+
+        // The rule each threshold is delivered by, staged on the unit as it is decided.
+        var ruleOf = definition.NotificationThresholds.ToDictionary(t => t.Id, t => t.AlertRuleId);
+        async Task LinkAsync(TrackerNotificationThreshold threshold, Guid ruleId)
+        {
+            ruleOf[threshold.Id] = ruleId;
+            await trackers.LinkThresholdRuleAsync(threshold.Id, ruleId, ct);
+        }
 
         // The threshold editor replaces the whole threshold list (new row ids), which
         // clears the AlertRuleId links. Adopt orphaned managed rules so a threshold keeps
@@ -144,17 +174,17 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
 
         foreach (var (threshold, minutes) in pending)
         {
-            if (threshold.AlertRuleId is not null || minutes is null) continue;
+            if (ruleOf[threshold.Id] is not null || minutes is null) continue;
             var index = adoptable.FindIndex(a => a.Minutes == minutes);
             if (index < 0) continue;
-            threshold.AlertRuleId = adoptable[index].Rule.Rule.Id;
+            await LinkAsync(threshold, adoptable[index].Rule.Rule.Id);
             adoptable.RemoveAt(index);
         }
         foreach (var (threshold, minutes) in pending.OrderBy(p => p.Minutes))
         {
-            if (threshold.AlertRuleId is not null || minutes is null) continue;
+            if (ruleOf[threshold.Id] is not null || minutes is null) continue;
             if (adoptable.Count == 0) break;
-            threshold.AlertRuleId = adoptable[0].Rule.Rule.Id;
+            await LinkAsync(threshold, adoptable[0].Rule.Rule.Id);
             adoptable.RemoveAt(0);
         }
 
@@ -167,28 +197,27 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             {
                 // A negative threshold without a lifespan can never fire. Leave any previously
                 // synced rule in place untouched.
-                if (threshold.AlertRuleId is { } existingId) keptRuleIds.Add(existingId);
+                if (ruleOf[threshold.Id] is { } existingId) keptRuleIds.Add(existingId);
                 continue;
             }
 
-            var conditionParams = JsonSerializer.Serialize(new
+            var conditionParams = ConditionSchema.Stamp(JsonSerializer.Serialize(new
             {
                 tracker_definition_id = definitionId,
                 @operator = ">=",
                 minutes = minutes.Value,
-            });
+            }));
 
-            var name = Truncate($"{definition.Name}: {ThresholdLabel(definition, threshold)}", 128);
+            var name = Truncate($"{definition.Name}: {ThresholdLabel(definition, threshold)}", ColumnLengths.AlertRule.Name);
             var severity = MapSeverity(threshold.Urgency);
             var scopeClass = _scopeClassifier.Classify(AlertConditionType.TrackerAge, conditionParams);
 
-            if (threshold.AlertRuleId is { } ruleId && managedRules.TryGetValue(ruleId, out var rule))
+            var written = false;
+            if (ruleOf[threshold.Id] is { } ruleId && managedRules.TryGetValue(ruleId, out var rule))
             {
                 var same = rule.Rule.ConditionType == AlertConditionType.TrackerAge
                     && ConditionTreeEquality.Same(rule.Rule.ConditionParams, conditionParams);
-                if (!same)
-                    changed.Add(ruleId);
-                await rules.UpdateAsync(ruleId, AlertRuleWrite.Of(rule) with
+                written = await rules.SetManagedFieldsAsync(ruleId, (AlertRuleWrite.Of(rule) with
                 {
                     Name = name,
                     Description = threshold.Description,
@@ -196,16 +225,23 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
                     ConditionParams = same ? rule.Rule.ConditionParams : conditionParams,
                     ScopeClass = scopeClass,
                     Severity = severity,
-                }, ct);
-                keptRuleIds.Add(ruleId);
+                }).ManagedFields(), ct);
+                if (written)
+                {
+                    if (!same)
+                        changed.Add(ruleId);
+                    keptRuleIds.Add(ruleId);
+                }
             }
-            else
+
+            if (!written)
             {
                 var createdId = await rules.CreateAsync(
                     ManagedRule(name, threshold.Description, AlertConditionType.TrackerAge, conditionParams, scopeClass, severity, tag, recipient),
                     ct);
-                threshold.AlertRuleId = createdId;
+                await LinkAsync(threshold, createdId);
                 keptRuleIds.Add(createdId);
+                changed.Add(createdId);
             }
         }
 
@@ -220,39 +256,53 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             await _retirement.CloseAsync(deleted, tenantId, ct);
 
         await _rearm.SaveAndClearAsync(unit, [.. changed, .. disabled], ct);
-        if (disabled.Count > 0)
-            await _retirement.CloseAsync(disabled, tenantId, CancellationToken.None);
 
         _logger.LogInformation(
             "Synced {ThresholdCount} threshold(s) to managed alert rules for tracker definition {DefinitionId} ({Orphaned} removed)",
             definition.NotificationThresholds.Count, definitionId, removed);
+        return disabled;
     }
 
     /// <inheritdoc />
+    /// <remarks>Runs under the relation lock, as <see cref="SyncDefinitionAsync"/> does.</remarks>
     public async Task DeleteRulesForDefinitionAsync(Guid definitionId, CancellationToken ct = default)
     {
         await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
-        var db = unit.Context;
+        var tenantId = unit.Context.TenantId;
         var tag = ManagedByTag(definitionId);
 
-        var rules = new AlertRuleRepository(unit, _time);
-        var managed = (await rules.GetManagedRulesAsync(tag, ct)).Values.ToList();
-        if (managed.Count == 0) return;
+        var outcome = await unit.CommitAsync(
+            async token =>
+            {
+                var rules = new AlertRuleRepository(unit, _time);
+                await rules.LockRelationsAsync(token);
+                var managed = (await rules.GetManagedRulesAsync(tag, token)).Values.ToList();
+                if (managed.Count == 0)
+                    return null;
 
-        var disabled = new List<Guid>();
-        var deleted = new List<Guid>();
-        var removed = await RemoveOrDisableAsync(rules, managed, disabled, deleted, ct);
-        // AlertRuleRetirement's remarks: a delete closes before the save that removes the rule.
-        if (deleted.Count > 0)
-            await _retirement.CloseAsync(deleted, db.TenantId, ct);
-        await _rearm.SaveAndClearAsync(unit, disabled, ct);
-        if (disabled.Count > 0)
-            await _retirement.CloseAsync(disabled, db.TenantId, CancellationToken.None);
+                var disabled = new List<Guid>();
+                var deleted = new List<Guid>();
+                var removed = await RemoveOrDisableAsync(rules, managed, disabled, deleted, token);
+                // AlertRuleRetirement's remarks: a delete closes before the save that removes the rule.
+                if (deleted.Count > 0)
+                    await _retirement.CloseAsync(deleted, tenantId, token);
+                await _rearm.SaveAndClearAsync(unit, disabled, token);
+                return new RemovedRules(disabled, removed);
+            },
+            ct: ct);
+        if (outcome is null)
+            return;
+
+        _rearm.Committed();
+        if (outcome.Disabled.Count > 0)
+            await _retirement.CloseAsync(outcome.Disabled, tenantId, CancellationToken.None);
 
         _logger.LogInformation(
             "Deleted {Count} managed alert rule(s) for removed tracker definition {DefinitionId}",
-            removed, definitionId);
+            outcome.Removed, definitionId);
     }
+
+    private sealed record RemovedRules(IReadOnlyList<Guid> Disabled, int Removed);
 
     /// <summary>
     /// Deletes the given managed rules — except rules that another rule's
@@ -275,18 +325,22 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             var referencing = await _referenceService.FindReferencingRulesAsync(ruleId, ct);
             if (referencing.Count > 0)
             {
+                if (!await rules.SetManagedFieldsAsync(ruleId, AlertRuleManagedFields.ReasonsOf(rule) with { IsEnabled = false }, ct))
+                    continue;
+
                 if (rule.IsEnabled)
                     disabled.Add(ruleId);
-                await rules.UpdateAsync(ruleId, AlertRuleWrite.Of(rule) with { IsEnabled = false }, ct);
                 _logger.LogWarning(
                     "Managed rule {RuleId} ('{RuleName}') is referenced by alert_state rule(s) {ReferencingIds}; disabled instead of deleted",
                     ruleId, rule.Rule.Name, string.Join(", ", referencing));
                 continue;
             }
 
+            if (!await rules.DeleteAsync(ruleId, ct))
+                continue;
+
             if (rule.IsEnabled)
                 deleted.Add(ruleId);
-            await rules.DeleteAsync(ruleId, ct);
             removed++;
         }
 
@@ -295,8 +349,8 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
 
     /// <summary>
     /// Synthesises the single reservoir-level rule for a definition that holds insulin
-    /// (<see cref="TrackerCoverage.HoldsInsulin(TrackerDefinitionEntity)"/>) with
-    /// <see cref="TrackerDefinitionEntity.LowReservoirUnits"/> set. The rule is
+    /// (<see cref="TrackerCoverage.HoldsInsulin(TrackerDefinition)"/>) with
+    /// <see cref="TrackerDefinition.LowReservoirUnits"/> set. The rule is
     /// identified within the definition's managed set by its Reservoir condition type
     /// (there is at most one), so edits adopt the existing rule and preserve user edits
     /// exactly like the tracker_age rules. When the units are cleared — or the definition
@@ -305,7 +359,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     /// </summary>
     private async Task SyncReservoirLevelRuleAsync(
         IAlertRuleRepository rules,
-        TrackerDefinitionEntity definition,
+        TrackerDefinition definition,
         string recipient,
         string tag,
         IReadOnlyDictionary<Guid, AlertRuleRecord> managedRules,
@@ -317,8 +371,8 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             return;
 
         // Snake_case, the condition models' wire form (ReservoirCondition).
-        var conditionParams = JsonSerializer.Serialize(new { @operator = "<", value = units });
-        var name = Truncate($"{definition.Name}: below {units} U", 128);
+        var conditionParams = ConditionSchema.Stamp(JsonSerializer.Serialize(new { @operator = "<", value = units }));
+        var name = Truncate($"{definition.Name}: below {units} U", ColumnLengths.AlertRule.Name);
         var severity = MapSeverity(definition.LowReservoirUrgency);
         var scopeClass = _scopeClassifier.Classify(AlertConditionType.Reservoir, conditionParams);
 
@@ -327,22 +381,27 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
         if (existing is not null)
         {
             var same = ConditionTreeEquality.Same(existing.Rule.ConditionParams, conditionParams);
-            if (!same)
-                changed.Add(existing.Rule.Id);
-            await rules.UpdateAsync(existing.Rule.Id, AlertRuleWrite.Of(existing) with
+            var owned = (AlertRuleWrite.Of(existing) with
             {
                 Name = name,
                 ConditionParams = same ? existing.Rule.ConditionParams : conditionParams,
                 ScopeClass = scopeClass,
                 Severity = severity,
-            }, ct);
+            }).ManagedFields();
+            if (!await rules.SetManagedFieldsAsync(existing.Rule.Id, owned with { Description = null }, ct))
+                return;
+
+            if (!same)
+                changed.Add(existing.Rule.Id);
             keptRuleIds.Add(existing.Rule.Id);
             return;
         }
 
-        keptRuleIds.Add(await rules.CreateAsync(
+        var createdId = await rules.CreateAsync(
             ManagedRule(name, null, AlertConditionType.Reservoir, conditionParams, scopeClass, severity, tag, recipient),
-            ct));
+            ct);
+        keptRuleIds.Add(createdId);
+        changed.Add(createdId);
     }
 
     /// <summary>
@@ -362,7 +421,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             name, description, conditionType, conditionParams, scopeClass, severity,
             IsEnabled: true, SortOrder: 0, AllowThroughDnd: false,
             AutoResolveEnabled: false, AutoResolveParams: null, ClientConfiguration: "{}"),
-        [new AlertRuleChannelWrite(ChannelType.InApp, recipient)],
+        [new AlertRuleChannelWrite(ChannelType.InApp, recipient, AddedBySubjectId: null, StopsAt: null, RecipientSubjectId: null)],
         ManagedBy: tag);
 
     /// <summary>
@@ -372,9 +431,9 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     /// the tenant has neither, which delivery records as failed.
     /// </summary>
     private static async Task<string> InAppRecipientOfAsync(
-        ITenantMembershipRepository members, Guid tenantId, TrackerDefinitionEntity definition, CancellationToken ct)
+        ITenantMembershipRepository members, Guid tenantId, TrackerDefinition definition, DateTime now, CancellationToken ct)
     {
-        var recipient = await InAppRecipients.ResolveAsync(members, tenantId, definition.CreatedBy, ct)
+        var recipient = await InAppRecipients.ResolveAsync(members, tenantId, definition.CreatedBy, now, ct)
             ?? await InAppRecipients.EarliestOwnerAsync(members, tenantId, ct);
         return recipient?.ToString() ?? string.Empty;
     }
@@ -401,7 +460,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
     }
 
     private static string ThresholdLabel(
-        TrackerDefinitionEntity definition, TrackerNotificationThresholdEntity threshold)
+        TrackerDefinition definition, TrackerNotificationThreshold threshold)
     {
         if (!string.IsNullOrWhiteSpace(threshold.Description))
             return threshold.Description;

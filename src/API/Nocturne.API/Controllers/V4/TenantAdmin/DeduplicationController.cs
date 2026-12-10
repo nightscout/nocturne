@@ -2,13 +2,14 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Controllers.V4.TenantAdmin;
 
 /// <summary>
-/// Admin controller for managing data deduplication.
-/// Provides endpoints to run deduplication jobs and check their status.
+/// Data deduplication. Run a deduplication job, check or cancel it, and list the linked records in a
+/// duplicate group.
 /// </summary>
 /// <seealso cref="IDeduplicationAdmin"/>
 [ApiController]
@@ -17,6 +18,7 @@ namespace Nocturne.API.Controllers.V4.TenantAdmin;
 [Produces("application/json")]
 [AllowDuringSetup]
 [RequireSuperuser]
+[ErrorEnvelope]
 public class DeduplicationController : ControllerBase
 {
     private readonly IDeduplicationAdmin _deduplication;
@@ -37,16 +39,16 @@ public class DeduplicationController : ControllerBase
 
     /// <inheritdoc cref="IDeduplicationAdmin.StartRunAsync"/>
     [HttpPost("run")]
-    [RemoteCommand]
+    [RemoteCommand(Invalidates = ["GetCurrentJobStatus"])]
     [ProducesResponseType(typeof(DeduplicationJobResponse), 202)]
+    [ProducesResponseType(403)]
     [ProducesResponseType(500)]
-    public async Task<ActionResult<DeduplicationJobResponse>> StartDeduplicationJob(
-        CancellationToken cancellationToken = default)
-    {
-        _logger.LogInformation("Starting deduplication job");
-
-        try
+    public Task<ActionResult<DeduplicationJobResponse>> StartDeduplicationJob(
+        CancellationToken cancellationToken = default) =>
+        RefusingHistoryLimitedAsync<DeduplicationJobResponse>(async () =>
         {
+            _logger.LogInformation("Starting deduplication job");
+
             var jobId = await _deduplication.StartRunAsync(cancellationToken);
 
             return Accepted(new DeduplicationJobResponse
@@ -55,51 +57,62 @@ public class DeduplicationController : ControllerBase
                 Message = "Deduplication job started",
                 StatusUrl = $"/api/v4/admin/deduplication/status/{jobId}"
             });
-        }
-        catch (UnauthorizedAccessException ex)
+        });
+
+    /// <summary>
+    /// The tenant's current deduplication run, with a null run when it has had none, so a reopened
+    /// dialog can follow a run it did not start.
+    /// </summary>
+    [HttpGet("status")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(CurrentDeduplicationRunResponse), 200)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(500)]
+    public Task<ActionResult<CurrentDeduplicationRunResponse>> GetCurrentJobStatus(
+        CancellationToken cancellationToken = default) =>
+        RefusingHistoryLimitedAsync<CurrentDeduplicationRunResponse>(async () =>
         {
-            return Problem(detail: ex.Message, statusCode: 403, title: "Forbidden");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to start deduplication job");
-            return Problem(detail: "Failed to start deduplication job", statusCode: 500, title: "Internal Server Error");
-        }
-    }
+            var status = await _deduplication.GetCurrentRunStatusAsync(cancellationToken);
+
+            return Ok(new CurrentDeduplicationRunResponse { Run = status });
+        });
 
     /// <inheritdoc cref="IDeduplicationAdmin.GetRunStatusAsync"/>
     [HttpGet("status/{jobId:guid}")]
     [RemoteQuery]
     [ProducesResponseType(typeof(DeduplicationJobStatus), 200)]
+    [ProducesResponseType(403)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]
-    public async Task<ActionResult<DeduplicationJobStatus>> GetJobStatus(
+    public Task<ActionResult<DeduplicationJobStatus>> GetJobStatus(
         Guid jobId,
-        CancellationToken cancellationToken = default)
-    {
-        _logger.LogDebug("Getting status for deduplication job {JobId}", jobId);
-
-        try
+        CancellationToken cancellationToken = default) =>
+        RefusingHistoryLimitedAsync<DeduplicationJobStatus>(async () =>
         {
+            _logger.LogDebug("Getting status for deduplication job {JobId}", jobId);
+
             var status = await _deduplication.GetRunStatusAsync(jobId, cancellationToken);
 
-            if (status == null)
-            {
-                return Problem(detail: "Job not found", statusCode: 404, title: "Not Found");
-            }
+            return status == null
+                ? Problem(detail: "Job not found", statusCode: 404, title: "Not Found")
+                : Ok(status);
+        });
 
-            return Ok(status);
-        }
-        catch (Exception ex)
+    private async Task<ActionResult<T>> RefusingHistoryLimitedAsync<T>(Func<Task<ActionResult<T>>> action)
+    {
+        try
         {
-            _logger.LogError(ex, "Failed to get status for job {JobId}", jobId);
-            return Problem(detail: "Failed to get job status", statusCode: 500, title: "Internal Server Error");
+            return await action();
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Problem(detail: ex.Message, statusCode: 403, title: "Forbidden");
         }
     }
 
     /// <inheritdoc cref="IDeduplicationAdmin.CancelRunAsync"/>
     [HttpPost("cancel/{jobId:guid}")]
-    [RemoteCommand(Invalidates = ["GetJobStatus"])]
+    [RemoteCommand(Invalidates = ["GetJobStatus", "GetCurrentJobStatus"])]
     [ProducesResponseType(typeof(CancelJobResponse), 200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]
@@ -109,27 +122,19 @@ public class DeduplicationController : ControllerBase
     {
         _logger.LogInformation("Cancelling deduplication job {JobId}", jobId);
 
-        try
-        {
-            var cancelled = await _deduplication.CancelRunAsync(jobId, cancellationToken);
+        var cancelled = await _deduplication.CancelRunAsync(jobId, cancellationToken);
 
-            if (!cancelled)
-            {
-                return Problem(detail: "Job not found or already completed", statusCode: 404, title: "Not Found");
-            }
-
-            return Ok(new CancelJobResponse
-            {
-                JobId = jobId,
-                Cancelled = true,
-                Message = "Job cancellation requested"
-            });
-        }
-        catch (Exception ex)
+        if (!cancelled)
         {
-            _logger.LogError(ex, "Failed to cancel job {JobId}", jobId);
-            return Problem(detail: "Failed to cancel job", statusCode: 500, title: "Internal Server Error");
+            return Problem(detail: "Job not found or already completed", statusCode: 404, title: "Not Found");
         }
+
+        return Ok(new CancelJobResponse
+        {
+            JobId = jobId,
+            Cancelled = true,
+            Message = "Job cancellation requested"
+        });
     }
 
     /// <inheritdoc cref="IDeduplicationAdmin.GetLinkedRecordsAsync"/>
@@ -143,36 +148,28 @@ public class DeduplicationController : ControllerBase
         string recordId,
         CancellationToken cancellationToken = default)
     {
-        try
+        if (!Guid.TryParse(recordId, out var recordGuid))
         {
-            if (!Guid.TryParse(recordId, out var recordGuid))
-            {
-                return Problem(detail: "Invalid record ID format", statusCode: 400, title: "Bad Request");
-            }
-
-            var linkedRecord = await _deduplication.GetLinkedRecordAsync(
-                recordType, recordGuid, cancellationToken);
-
-            if (linkedRecord == null)
-            {
-                return Problem(detail: "Record not found or not linked", statusCode: 404, title: "Not Found");
-            }
-
-            var allLinked = await _deduplication.GetLinkedRecordsAsync(
-                linkedRecord.CanonicalId, cancellationToken);
-
-            return Ok(new LinkedRecordsResponse
-            {
-                CanonicalId = linkedRecord.CanonicalId,
-                RecordType = recordType,
-                LinkedRecords = allLinked.ToList()
-            });
+            return this.BadRequestProblem("Invalid record ID format");
         }
-        catch (Exception ex)
+
+        var linkedRecord = await _deduplication.GetLinkedRecordAsync(
+            recordType, recordGuid, cancellationToken);
+
+        if (linkedRecord == null)
         {
-            _logger.LogError(ex, "Failed to get linked records for {RecordType} {RecordId}", recordType, recordId);
-            return Problem(detail: "Failed to get linked records", statusCode: 500, title: "Internal Server Error");
+            return Problem(detail: "Record not found or not linked", statusCode: 404, title: "Not Found");
         }
+
+        var allLinked = await _deduplication.GetLinkedRecordsAsync(
+            linkedRecord.CanonicalId, cancellationToken);
+
+        return Ok(new LinkedRecordsResponse
+        {
+            CanonicalId = linkedRecord.CanonicalId,
+            RecordType = recordType,
+            LinkedRecords = allLinked.ToList()
+        });
     }
 }
 
@@ -187,6 +184,15 @@ public class DeduplicationJobResponse
     public string Message { get; set; } = string.Empty;
     /// <summary>Gets or sets the relative URL to poll for job status.</summary>
     public string StatusUrl { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Response carrying the tenant's latest deduplication run, which a tenant that has never run one lacks.
+/// </summary>
+public class CurrentDeduplicationRunResponse
+{
+    /// <summary>Gets or sets the status of the latest run, or null when the tenant has had none.</summary>
+    public DeduplicationJobStatus? Run { get; set; }
 }
 
 /// <summary>

@@ -1,7 +1,13 @@
 <script lang="ts">
   import { Key } from "@nocturne/ui/keys";
   import { createRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { BROWSER_SOCKET_TIMING } from "#lib/websocket/socket-options.js";
   import {
+    calculatedBasalInjection,
+    calculatedCob,
+    calculatedIob,
+    noInsulinActionTime,
+    cobMissingSettings,
     displayedGlucose,
     refreshSummaryOnNewReading,
   } from "#lib/stores/current-glucose-status.svelte.js";
@@ -16,7 +22,7 @@
   import type { LayoutData } from "./$types";
   import { getTitleFaviconService } from "#lib/services/title-favicon-service.svelte.js";
   import { getDefaultSettings } from "#lib/components/settings/constants.js";
-  import type { AlarmVisualSettings } from "#lib/types/alarm-profile.js";
+  import type { AlarmVisualSettings } from "#lib/api/index.js";
   import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
   import { browser, dev } from "$app/env";
   import { invalidate } from "$app/navigation";
@@ -27,21 +33,22 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import AlertSurfaces from "#lib/components/alerts/AlertSurfaces.svelte";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { demoSubjectAccess } from "#lib/authorization/demo-subject.js";
   import DemoBanner from "#lib/components/layout/DemoBanner.svelte";
   import InitialReadsPrefetch from "#lib/components/layout/InitialReadsPrefetch.svelte";
   import GuestBanner from "#lib/components/layout/GuestBanner.svelte";
   import BackupSignInPrompt from "#lib/components/layout/BackupSignInPrompt.svelte";
+  import WrappedAnnouncement from "#lib/components/wrapped/entry/WrappedAnnouncement.svelte";
+  import RecoveryEmailPrompt from "#lib/components/layout/RecoveryEmailPrompt.svelte";
   import ImportInBackgroundBanner from "#lib/components/migration/ImportInBackgroundBanner.svelte";
   import ImportInBackgroundNotice from "#lib/components/migration/ImportInBackgroundNotice.svelte";
   import { createImportWatcher } from "#lib/migration/background-import.svelte.js";
   import { MigrationJobState } from "#lib/api/index.js";
   import { toast } from "svelte-sonner";
-  import MembershipRequestAutoSubmit from "#lib/components/members/MembershipRequestAutoSubmit.svelte";
   import { WELCOME_PARAM } from "#lib/components/members/welcome.js";
   import { page } from "$app/state";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
-  import { getEngineHost } from "water-ui";
-  import { deferredWatercolour } from "#lib/watercolour-deferral.svelte.js";
+  import { warmEngineWhenDue } from "#lib/engine-warm.svelte.js";
   import { CoachMarkProvider, coachmark } from "@nocturne/coach";
   import "@nocturne/coach/theme.css";
   import "../../styles/coach-theme-overrides.css";
@@ -50,7 +57,7 @@
   import { ONBOARDING_CORE_GATE, coachAudience, sequences } from "#lib/coach-marks/sequences.js";
   import { coachFor, coachLabels } from "#lib/coach-marks/copy.svelte.js";
   import CoachParamHandler from "#lib/coach-marks/CoachParamHandler.svelte";
-  import { STALE_THRESHOLD_MS } from "#lib/constants/staleness.js";
+  import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import ChartPrintPatterns from "#lib/components/charts/print/ChartPrintPatterns.svelte";
 
   // LocalStorage key for title/favicon settings
@@ -68,11 +75,7 @@
   const config = {
     url: typeof window !== "undefined" ? window.location.origin : "",
     disabled: data.isShareHost === true,
-    reconnectAttempts: Infinity,
-    reconnectDelay: 5000,
-    maxReconnectDelay: 30000,
-    pingTimeout: 60000,
-    pingInterval: 25000,
+    ...BROWSER_SOCKET_TIMING,
   };
 
   // A tenantless host leaves the tenant-scoped surfaces below unmounted; see
@@ -89,6 +92,21 @@
     () => realtimeStore.currentEntry?.mills,
     () => data.canViewRealtimeData
   );
+  $effect(() => {
+    const canViewTreatments =
+      data.canViewRealtimeData &&
+      satisfiesScope(data.effectivePermissions ?? [], "treatments.read");
+    realtimeStore.calculatedIob = canViewTreatments ? calculatedIob() : undefined;
+    realtimeStore.noInsulinActionTime =
+      canViewTreatments && noInsulinActionTime();
+    realtimeStore.cobMissingSettings = canViewTreatments
+      ? cobMissingSettings()
+      : [];
+    realtimeStore.calculatedCob = canViewTreatments ? calculatedCob() : undefined;
+    realtimeStore.calculatedBasalInjection = canViewTreatments
+      ? calculatedBasalInjection()
+      : undefined;
+  });
   const authStore = createAuthStore(); // Initialize auth store in context
   refreshOnVisible(
     createShellRevalidator(
@@ -208,30 +226,14 @@
   onDestroy(() => {
     realtimeStore.destroy();
     titleFaviconService.destroy();
+    authStore.destroy();
     if (browser) {
       window.removeEventListener("storage", handleStorageChange);
       window.removeEventListener("keydown", handleCommandPaletteKeydown);
     }
   });
 
-  /**
-   * The first engine acquire blocks the main thread for a few hundred ms while the wasm loads.
-   * Paid on a pointer-enter it freezes the transition that pointer started, and a paint drop's
-   * backend is settled within 90 ms of the hover or it falls back to a still. It waits for the
-   * current reading as well as {@link deferredWatercolour}, then for idle.
-   *
-   * Resolves false where there is no GPU, which needs no handling: that is the case the baked
-   * and static paths exist for. Artwork that needs the engine sooner boots it on demand; the
-   * unauthenticated pages render theirs on mount, so a warm-up there would gain nothing.
-   */
-  const engineWarmDeferral = deferredWatercolour();
-  let engineWarmScheduled = false;
-  $effect(() => {
-    if (engineWarmScheduled || !engineWarmDeferral.due) return;
-    if (data.canViewRealtimeData && !realtimeStore.currentReadingLoaded) return;
-    engineWarmScheduled = true;
-    void getEngineHost().warmWhenIdle();
-  });
+  warmEngineWhenDue({ ready: () => !data.canViewRealtimeData || realtimeStore.currentReadingLoaded });
 
   // Track current time for stale calculation - use shared store
   const now = $derived(realtimeStore.now);
@@ -302,7 +304,20 @@
 >
   <CoachParamHandler />
   <ChartPrintPatterns />
-  <Sidebar.Provider>
+  <!-- Focuses the main element without adding #main-content to the URL, which a copied link would carry. -->
+  <a
+    href="#main-content"
+    onclick={(event) => {
+      const main = document.getElementById("main-content");
+      if (!main) return;
+      event.preventDefault();
+      main.focus();
+    }}
+    class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-100 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-sm focus:ring-2 focus:ring-ring focus:outline-none print:hidden"
+  >
+    Skip to main content
+  </a>
+  <Sidebar.Provider open={data.sidebarOpen}>
     <AppSidebar user={data.user} isPlatformAdmin={data.isPlatformAdmin} isPlatformAccessGrant={data.isPlatformAccessGrant} isGuestSession={data.isGuestSession} currentSlug={data.tenantSlug} baseDomain={data.baseDomain} tenantless={data.tenantless} tenantTargets={data.tenantTargets} />
     <!-- --app-sticky-top is the top of the usable viewport below the app chrome (the visible
          MobileHeader on a phone, where the banner strip scrolls away; the banner strip from md);
@@ -317,7 +332,12 @@
         bind:offsetHeight={bannerStripHeight}
       >
           {#if data.isDemo}
-            <DemoBanner nextResetAt={data.nextResetAt} />
+            <DemoBanner
+              persona={demoSubjectAccess(data).persona ?? "personal"}
+              nextResetAt={data.nextResetAt}
+              nextVisitorResetAt={data.nextVisitorResetAt}
+              canSwitch={data.demoKind !== "person"}
+            />
           {/if}
           {#if data.isGuestSession && data.guestExpiresAt}
             <div {@attach coachmark(coachFor("guest-tour.access"))}>
@@ -326,6 +346,10 @@
           {/if}
           {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
             <BackupSignInPrompt show={data.showBackupSignInPrompt} />
+            <RecoveryEmailPrompt
+              show={data.showRecoveryEmailPrompt}
+              hasAddress={data.recoveryEmailHasAddress}
+            />
           {/if}
           {#if watchesImport}
             <ImportInBackgroundBanner watcher={importWatcher} />
@@ -335,15 +359,14 @@
         <ImportInBackgroundNotice watcher={importWatcher} />
       {/if}
       {#if !tenantless}
-        <MembershipRequestAutoSubmit
-          isAuthenticated={!!data.user}
-          isGuestSession={data.isGuestSession}
-        />
         {#if satisfiesScope(data.effectivePermissions ?? [], "alerts.read")}
           <AlertSurfaces />
         {/if}
       {/if}
-      <main class="@container/main flex-1 overflow-x-clip">
+      {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
+        <WrappedAnnouncement allowed={satisfiesScope(data.effectivePermissions ?? [], "reports.read")} />
+      {/if}
+      <main id="main-content" tabindex="-1" class="@container/main flex-1 overflow-x-clip focus:outline-none">
         {#if joinWelcome.component}
           <joinWelcome.component />
         {/if}

@@ -103,12 +103,12 @@ public class ApsSnapshotRepositoryTests : IDisposable
             (t2, "nightscout"));
 
         // carelink ignores nightscout's later row.
-        (await _repository.GetLatestTimestampAsync("carelink")).Should().Be(t1);
-        (await _repository.GetLatestTimestampAsync("nightscout")).Should().Be(t2);
+        (await _repository.GetLatestTimestampAsync("carelink", DateTime.MaxValue)).Should().Be(t1);
+        (await _repository.GetLatestTimestampAsync("nightscout", DateTime.MaxValue)).Should().Be(t2);
         // A brand-new connector sees no prior data → triggers backfill.
-        (await _repository.GetLatestTimestampAsync("never-synced")).Should().BeNull();
+        (await _repository.GetLatestTimestampAsync("never-synced", DateTime.MaxValue)).Should().BeNull();
         // Unfiltered path still returns the global max.
-        (await _repository.GetLatestTimestampAsync(null)).Should().Be(t2);
+        (await _repository.GetLatestTimestampAsync(null, DateTime.MaxValue)).Should().Be(t2);
     }
 
     // --- GetLatestTimestampAsync ---

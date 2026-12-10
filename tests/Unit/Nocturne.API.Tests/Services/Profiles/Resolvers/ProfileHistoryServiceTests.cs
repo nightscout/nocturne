@@ -249,6 +249,22 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         only.High.Should().BeApproximately(144, 0.5);
     }
 
+    [Theory]
+    [InlineData("cancelled")]
+    [InlineData("CaNcElLeD")]
+    public async Task Lanes_LeaveOutACancelledTemporaryTargetInAnyCase(string state)
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        _stateSpans
+            .Setup(s => s.GetByCategory(
+                StateSpanCategory.TemporaryTarget, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Target(From + 2 * Hour, From + 3 * Hour, state, 100, 100, null)]);
+
+        var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
+
+        lanes.TemporaryTargets.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Lanes_LeaveOutWhatTheCallerMayNotRead()
     {

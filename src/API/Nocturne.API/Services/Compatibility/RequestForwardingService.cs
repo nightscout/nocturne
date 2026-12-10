@@ -6,6 +6,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Helpers;
 using Nocturne.API.Models.Compatibility;
 using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 
 namespace Nocturne.API.Services.Compatibility;
@@ -19,7 +20,9 @@ public interface IRequestForwardingService
     /// <summary>
     /// Forwards a cloned request to the Nightscout instance.
     /// Returns <see langword="null"/> when the circuit breaker is open, avoiding unnecessary
-    /// network calls while Nightscout is unavailable.
+    /// network calls while Nightscout is unavailable. A path that
+    /// <see cref="CredentialPathRedactor.CarriesCredentialRoute"/> is not sent: the response carries
+    /// <see cref="CredentialPathRedactor.CredentialRouteMessage"/>.
     /// </summary>
     Task<TargetResponse?> ForwardToNightscoutAsync(
         ClonedRequest request,
@@ -55,6 +58,7 @@ public class RequestForwardingService : IRequestForwardingService
     private readonly NightscoutConnectorConfiguration _nightscoutConfig;
     private readonly NightscoutCircuitBreaker _circuitBreaker;
     private readonly ICorrelationService _correlationService;
+    private readonly CredentialPathRedactor _pathRedactor;
     private readonly ILogger<RequestForwardingService> _logger;
 
     /// <summary>
@@ -66,6 +70,7 @@ public class RequestForwardingService : IRequestForwardingService
         NightscoutConnectorConfiguration nightscoutConfig,
         NightscoutCircuitBreaker circuitBreaker,
         ICorrelationService correlationService,
+        CredentialPathRedactor pathRedactor,
         ILogger<RequestForwardingService> logger)
     {
         _httpClientFactory = httpClientFactory;
@@ -73,6 +78,7 @@ public class RequestForwardingService : IRequestForwardingService
         _nightscoutConfig = nightscoutConfig;
         _circuitBreaker = circuitBreaker;
         _correlationService = correlationService;
+        _pathRedactor = pathRedactor;
         _logger = logger;
     }
 
@@ -81,6 +87,11 @@ public class RequestForwardingService : IRequestForwardingService
         ClonedRequest request,
         CancellationToken cancellationToken = default)
     {
+        if (_pathRedactor.CarriesCredentialRoute(request.Path))
+        {
+            return new TargetResponse { Target = "Nightscout", ErrorMessage = CredentialPathRedactor.CredentialRouteMessage };
+        }
+
         if (_circuitBreaker.IsOpen)
         {
             _logger.LogWarning(
@@ -107,12 +118,26 @@ public class RequestForwardingService : IRequestForwardingService
             }
 
             using var httpClient = _httpClientFactory.CreateClient("NightscoutClient");
-            httpClient.Timeout = TimeSpan.FromSeconds(_configuration.Value.TimeoutSeconds);
 
-            var requestUri = NightscoutBaseUri.Resolve(nightscoutUrl, request.Path);
+            if (!NightscoutAddress.TryResolve(nightscoutUrl, out var address))
+            {
+                response.ErrorMessage = NightscoutAddress.InvalidUrlMessage;
+                response.StatusCode = 500;
+                return response;
+            }
+
+            var forwardedPath = CredentialPathRedactor.WithoutCredentialQuery(request.Path);
+            if (!address.TryFor(forwardedPath, out var requestUri))
+            {
+                response.ErrorMessage = NightscoutAddress.OutsideBaseMessage;
+                response.StatusCode = 500;
+                return response;
+            }
+
             using var httpRequest = new HttpRequestMessage(
                 new HttpMethod(request.Method),
                 requestUri);
+            httpRequest.ShowRedacted(address, forwardedPath, _pathRedactor);
 
             // Add correlation ID header for tracking
             if (!string.IsNullOrEmpty(correlationId))
@@ -144,8 +169,10 @@ public class RequestForwardingService : IRequestForwardingService
             }
 
             _logger.LogDebug(
-                "Sending request to Nightscout: {Uri} [CorrelationId: {CorrelationId}]",
-                requestUri,
+                "Sending request to Nightscout {Origin}: {Method} {Path} [CorrelationId: {CorrelationId}]",
+                address.Origin,
+                LogText.Sanitize(request.Method),
+                LogText.Sanitize(forwardedPath),
                 correlationId);
 
             using var httpResponse = await httpClient.SendAsync(httpRequest, cancellationToken);

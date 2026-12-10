@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Analytics;
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
 using Xunit;
@@ -64,7 +65,9 @@ public partial class AnalyticsReadScopeGuardTests
             (slot.NetLoopCorrection is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
             (slot.NetInsulinSinceAnchor is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
             (cohort.Metrics.NetInsulin is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
-            (cohort.GramsPerUnitNotIsolated == 0).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
+            (cohort.GramsPerUnitNotIsolated is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
+            (cohort.GramsPerUnitNoNetInsulin is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
+            (cohort.GramsPerUnitUncovered is null).Should().Be(Withheld(LoopAnalysisSeries.EventNetInsulin));
             (slot.Iob is null).Should().Be(Withheld(LoopAnalysisSeries.EventIob));
             (cohort.Metrics.IobAtAnchor is null).Should().Be(Withheld(LoopAnalysisSeries.EventIob));
             (slot.Cob is null).Should().Be(Withheld(LoopAnalysisSeries.EventCob));
@@ -88,6 +91,42 @@ public partial class AnalyticsReadScopeGuardTests
             data, [typeof(EventResponseRange)], ["EventResponseRange.From", "EventResponseRange.To"]);
     }
 
+    [Theory]
+    [MemberData(nameof(ScopesWithoutGlucose))]
+    public void LoopAnalysis_Events_WithoutGlucose_WithholdTheCgmCoverageAndTheMealAnnouncement(string[] scopes)
+    {
+        var data = LoopAnalysisReadScopeGuard.Redact(RedactionCoverage.Populated<EventResponseReport>(), Granted(scopes));
+
+        foreach (var range in new[] { data.Primary, data.Comparison! })
+        {
+            range.CgmActivePercent.Should().BeNull("the coverage says where readings existed");
+            range.MealAnnouncement.Should().BeNull("its rises are read off glucose");
+        }
+    }
+
+    [Fact]
+    public void LoopAnalysis_Events_WithoutTreatments_WithholdTheMealAnnouncement_AndKeepTheCgmCoverage()
+    {
+        var data = LoopAnalysisReadScopeGuard.Redact(
+            RedactionCoverage.Populated<EventResponseReport>(), Granted(Scope.GlucoseRead, Scope.DevicesRead));
+
+        foreach (var range in new[] { data.Primary, data.Comparison! })
+        {
+            range.MealAnnouncement.Should().BeNull("it counts carb entries and manual boluses");
+            range.CgmActivePercent.Should().NotBeNull();
+        }
+    }
+
+    [Fact]
+    public void LoopAnalysis_Events_WithGlucoseAndTreatments_KeepTheCgmCoverageAndTheMealAnnouncement()
+    {
+        var data = LoopAnalysisReadScopeGuard.Redact(
+            RedactionCoverage.Populated<EventResponseReport>(), Granted(Scope.GlucoseRead, Scope.TreatmentsRead));
+
+        data.Primary.MealAnnouncement.Should().NotBeNull();
+        data.Primary.CgmActivePercent.Should().NotBeNull();
+    }
+
     [Fact]
     public void LoopAnalysis_Events_WithGlucoseAndDevices_KeepOnlyTheGlucoseSeriesAndTheCounts()
     {
@@ -97,6 +136,7 @@ public partial class AnalyticsReadScopeGuardTests
             [
                 "EventCohortResult.Cohort", "EventCohortResult.Response", "EventCohortResult.Anchors", "EventCohortResult.NotIsolated",
                 "EventCohortResult.MissingAnchorGlucose", "EventCohortResult.BeforeVisibleHistory", "EventCohortResult.Events",
+                "EventCohortResult.MealsWithFoodRecord", "EventCohortResult.MealsWithoutFoodRecord",
                 "EventCohortResult.WentBelowRange", "EventCohortResult.WentBelowRangeObserved", "EventCohortResult.Slots", "EventCohortResult.Metrics",
                 "EventResponseSlot.GlucoseChange", "EventResponseSlot.Glucose",
                 "EventMetricsSummary.StartGlucose", "EventMetricsSummary.PeakRise", "EventMetricsSummary.MinutesToPeak",
@@ -129,6 +169,15 @@ public partial class AnalyticsReadScopeGuardTests
         { EventAnchorKind.UnannouncedRise, [Scope.GlucoseRead], false },
         { EventAnchorKind.UnannouncedRise, [Scope.TreatmentsRead], false },
         { EventAnchorKind.UnannouncedRise, [Scope.GlucoseRead, Scope.TreatmentsRead], true },
+        { EventAnchorKind.LowStart, [Scope.GlucoseRead], true },
+        { EventAnchorKind.LowStart, [Scope.TreatmentsRead], false },
+        { EventAnchorKind.HighStart, [Scope.GlucoseRead], true },
+        { EventAnchorKind.SiteChange, [Scope.GlucoseRead, Scope.TreatmentsRead], false },
+        { EventAnchorKind.SiteChange, [Scope.GlucoseRead, Scope.DevicesRead], true },
+        { EventAnchorKind.SleepStart, [Scope.GlucoseRead, Scope.TreatmentsRead], false },
+        { EventAnchorKind.Wake, [Scope.GlucoseRead, Scope.SleepRead], true },
+        { EventAnchorKind.LowTreatment, [Scope.GlucoseRead], false },
+        { EventAnchorKind.AnyBolus, [Scope.GlucoseRead, Scope.TreatmentsRead], true },
     };
 
     [Theory]
@@ -158,9 +207,77 @@ public partial class AnalyticsReadScopeGuardTests
         ignored.Should().Equal("isolatedOnly", "requireCorroboration");
         definition.IsolatedOnly.Should().BeFalse();
         definition.RequireCorroboration.Should().BeFalse();
-        LoopAnalysisReadScopeGuard.UnavailableEventFilters(Granted(Scope.GlucoseRead)).Select(f => f.Filter)
+        LoopAnalysisReadScopeGuard.UnavailableEventFilters(Granted(Scope.GlucoseRead, Scope.FoodRead)).Select(f => f.Filter)
             .Should().Equal("isolatedOnly", "requireCorroboration");
-        LoopAnalysisReadScopeGuard.UnavailableEventFilters(Granted(Scope.TreatmentsRead)).Should().BeEmpty();
+        LoopAnalysisReadScopeGuard.UnavailableEventFilters(Granted(Scope.TreatmentsRead, Scope.FoodRead)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void LoopAnalysis_Events_WithoutTreatments_DropACarbOrIobCondition_AndTheAllOthersGroupItWasTheRestOf()
+    {
+        var definition = new EventResponseDefinition
+        {
+            Cohorts =
+            [
+                new EventCohortDefinition { Cohort = 1, Anchor = EventAnchorKind.LowStart, MinMinutesSinceMeal = 240 },
+                new EventCohortDefinition { Cohort = 2, Anchor = EventAnchorKind.LowStart, Others = true },
+                new EventCohortDefinition { Cohort = 3, Anchor = EventAnchorKind.HighStart, MinStartGlucose = 250 },
+            ],
+        };
+
+        var ignored = LoopAnalysisReadScopeGuard.NarrowEvents(definition, Granted(Scope.GlucoseRead));
+
+        ignored.Should().Equal("anchor1", "anchor2");
+        definition.Cohorts.Should().ContainSingle().Which.Cohort.Should().Be(3, "a start glucose condition reads glucose only");
+    }
+
+    [Fact]
+    public void LoopAnalysis_Events_WithoutFood_WithholdTheFilteredCohortsInsteadOfWideningThem()
+    {
+        var food = Guid.NewGuid();
+        var definition = new EventResponseDefinition
+        {
+            Cohorts =
+            [
+                new EventCohortDefinition { Cohort = 1, Anchor = EventAnchorKind.Meal, FoodIds = [food], DaysOfWeek = [DayOfWeek.Monday] },
+                new EventCohortDefinition { Cohort = 2, Anchor = EventAnchorKind.Meal, FoodCategory = "Pasta" },
+            ],
+        };
+
+        var ignored = LoopAnalysisReadScopeGuard.NarrowEvents(definition, Granted(Scope.GlucoseRead, Scope.TreatmentsRead));
+
+        ignored.Should().Equal("foodIds1", "foodCategory2");
+        definition.Cohorts.Should().HaveCount(2);
+        definition.Cohorts.Should().OnlyContain(c => !c.HasFoodFilter && c.FoodFilterWithheld);
+        definition.Cohorts[0].DaysOfWeek.Should().Equal(DayOfWeek.Monday);
+        LoopAnalysisReadScopeGuard.UnavailableEventFilters(Granted(Scope.GlucoseRead, Scope.TreatmentsRead)).Select(f => f.Filter)
+            .Should().Equal("foodIds", "foodCategory");
+    }
+
+    [Fact]
+    public void LoopAnalysis_Events_WithFood_KeepTheFoodFilters()
+    {
+        var definition = new EventResponseDefinition
+        {
+            Cohorts = [new EventCohortDefinition { Cohort = 1, Anchor = EventAnchorKind.Meal, FoodCategory = "Pasta" }],
+        };
+
+        LoopAnalysisReadScopeGuard.NarrowEvents(definition, Granted(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.FoodRead))
+            .Should().BeEmpty();
+        definition.Cohorts[0].FoodCategory.Should().Be("Pasta");
+        definition.Cohorts[0].FoodFilterWithheld.Should().BeFalse();
+    }
+
+    [Fact]
+    public void LoopAnalysis_Events_WithoutFood_LeaveACohortWithNoFoodFilterAsItIs()
+    {
+        var definition = new EventResponseDefinition
+        {
+            Cohorts = [new EventCohortDefinition { Cohort = 1, Anchor = EventAnchorKind.Meal }],
+        };
+
+        LoopAnalysisReadScopeGuard.NarrowEvents(definition, Granted(Scope.GlucoseRead, Scope.TreatmentsRead)).Should().BeEmpty();
+        definition.Cohorts[0].FoodFilterWithheld.Should().BeFalse();
     }
 
     [Fact]
@@ -171,8 +288,9 @@ public partial class AnalyticsReadScopeGuardTests
             .OfType<string>()
             .ToHashSet();
 
+        // A food filter is named without its cohort number.
         LoopAnalysisReadScopeGuard.UnavailableEventFilters(Granted()).Select(f => f.Filter)
-            .Should().OnlyContain(name => parameters.Contains(name));
+            .Should().OnlyContain(name => parameters.Contains(name) || parameters.Contains(name + "1"));
         parameters.Should().Contain(["anchor1", "anchor2", "anchor3"]);
     }
 
@@ -193,6 +311,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.Definition.Cohorts.Select(c => c.Anchor).Should().Equal(EventAnchorKind.SensorStart);
         data.SlotMinutes.Should().HaveCount(72).And.StartWith(-60);
         data.BackToStartMgdl.Should().Be(20);
+        data.MealAnnouncementRules.Should().BeEquivalentTo(MealAnnouncement.Rules());
         data.UnavailableAnchors.Select(a => a.Anchor).Should().Contain(EventAnchorKind.Meal).And.NotContain(EventAnchorKind.SensorStart);
         data.UnavailableFilters.Select(f => f.Filter).Should().Contain(["isolatedOnly", "requireCorroboration", "excludeOverrides"]);
         data.Primary.Events.Should().BeEmpty();

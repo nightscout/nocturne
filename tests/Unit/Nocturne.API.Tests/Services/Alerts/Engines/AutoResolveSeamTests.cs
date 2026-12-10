@@ -23,10 +23,9 @@ public class AutoResolveSeamTests
         Id = RuleId,
         Name = "low",
         ConditionType = AlertConditionType.Threshold,
-        ConditionParams = """{"direction":"below","value":70}""",
-        ConfirmationReadings = 1,
+        ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
         AutoResolveEnabled = autoResolveEnabled,
-        AutoResolveParams = """{"type":"threshold","threshold":{"direction":"above","value":80}}""",
+        AutoResolveParams = """{"schema_version":2,"type":"threshold","threshold":{"operator":">","value":80}}""",
     };
 
     private static AlertRuleSnapshot Snapshot(AlertRule rule) => new(
@@ -60,7 +59,7 @@ public class AutoResolveSeamTests
         var resolved = await engine.EvaluateAutoResolveAsync(Snapshot(rule), Glucose(100), CancellationToken.None);
 
         resolved.Should().Be(new ExcursionTransition(
-            ExcursionTransitionType.ExcursionClosed, opened.Transition.ExcursionId, ExcursionCloseReason.AutoResolve));
+            ExcursionTransitionType.ExcursionClosed, opened.Transition.ExcursionId, ExcursionCloseReason.AutoResolve, T0));
         var state = await repository.GetTrackerStateAsync(RuleId);
         state.Should().BeEquivalentTo(new { State = "idle", ActiveExcursionId = (Guid?)null });
     }

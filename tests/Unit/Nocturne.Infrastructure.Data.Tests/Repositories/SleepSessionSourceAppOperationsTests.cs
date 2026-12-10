@@ -84,6 +84,34 @@ public class SleepSessionSourceAppOperationsTests : IDisposable
         return db.SleepStages.IgnoreQueryFilters().Count(s => s.TenantId == tenant);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("another")]
+    public async Task EditingASessionById_KeepsItsSourceSourceAppAndOriginalId_SoTheSourceKeyedRetireStillFindsIt(string? sentOriginalId)
+    {
+        var id = AddSession(_tenant, "edited", From.AddHours(8));
+        var repository = Repository(_tenant);
+
+        var updated = await repository.UpdateSessionAsync(id, new SleepSession
+        {
+            StartTime = From,
+            EndTime = From.AddHours(7),
+            Type = SleepSessionType.Overnight,
+            DetectionMethod = SleepDetectionMethod.Auto,
+            Source = SleepSource.Manual,
+            SourceApp = "someone-else",
+            OriginalId = sentOriginalId,
+            DurationMs = 25_200_000,
+        });
+
+        updated!.Source.Should().Be(SleepSource.Google);
+        updated.SourceApp.Should().Be(App);
+        updated.OriginalId.Should().Be("edited");
+        var keys = await repository.GetSourceAppKeysAsync(SleepSource.Google, App, From, To, 10);
+        keys.Select(k => k.Id).Should().Equal(id);
+        (await repository.RetireAsync(SleepSource.Google, App, [id], From)).Should().Be(1);
+    }
+
     [Fact]
     public async Task PurgeSourceAppAsync_DeletesTheAppsSessionsAndTombstonesWithTheirStages()
     {

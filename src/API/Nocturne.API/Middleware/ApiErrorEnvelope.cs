@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Nocturne.API.Configuration;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Middleware;
 
@@ -37,7 +38,7 @@ internal static class ApiErrorEnvelope
         return NightscoutApiPath.Version(httpContext.Request.Path) switch
         {
             1 => ((object)new { status, message, type, error }, NightscoutOptions),
-            3 => (new { status, message }, NightscoutOptions),
+            3 => (new V3ErrorResponse { Status = status, Message = message }, NightscoutOptions),
             2 => (Problem(), NightscoutOptions),
             _ => (Problem(), mvcOptions),
         };

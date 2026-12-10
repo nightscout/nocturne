@@ -47,7 +47,6 @@ public class V3SortTests
         new(
             Mock.Of<IDocumentProcessingService>(),
             entries.Object,
-            Mock.Of<ICanonicalAlertEvaluator>(),
             NullLogger<EntriesController>.Instance)
         {
             ControllerContext = Context(queryString),
@@ -195,14 +194,7 @@ public class V3SortTests
     [MemberData(nameof(RejectedParameters))]
     public void ParameterFilter_AnswersARejectedParameterWith400AndNightscoutsBody(V3ParameterException exception, string message)
     {
-        var context = new ExceptionContext(
-            new ActionContext(new DefaultHttpContext(), new Microsoft.AspNetCore.Routing.RouteData(), new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor()),
-            [])
-        {
-            Exception = exception,
-        };
-
-        new V3ParameterExceptionFilterAttribute().OnException(context);
+        var context = V3Pipeline.Filter(exception);
 
         context.ExceptionHandled.Should().BeTrue();
         var response = context.Result.Should().BeOfType<ObjectResult>().Subject;
@@ -221,14 +213,7 @@ public class V3SortTests
     [Fact]
     public void ParameterFilter_LeavesOtherExceptionsAlone()
     {
-        var context = new ExceptionContext(
-            new ActionContext(new DefaultHttpContext(), new Microsoft.AspNetCore.Routing.RouteData(), new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor()),
-            [])
-        {
-            Exception = new InvalidOperationException(),
-        };
-
-        new V3ParameterExceptionFilterAttribute().OnException(context);
+        var context = V3Pipeline.Filter(new InvalidOperationException());
 
         context.ExceptionHandled.Should().BeFalse();
     }

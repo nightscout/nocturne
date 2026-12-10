@@ -3,7 +3,6 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
-using Nocturne.API.Helpers;
 using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.Legacy;
@@ -14,11 +13,13 @@ using Nocturne.Core.Models.Authorization;
 namespace Nocturne.API.Controllers.V1;
 
 /// <summary>
-/// Time query controller that provides 1:1 compatibility with Nightscout time-based endpoints.
-/// Supports bash-style brace expansion for complex time pattern matching.
+/// Nightscout time queries: find documents by time pattern, with bash-style brace expansion. A client can query
+/// by time pattern and slice documents by field.
 /// </summary>
 /// <seealso cref="ITimeQueryService"/>
 /// <remarks>
+/// Provides 1:1 compatibility with Nightscout time-based endpoints.
+///
 /// The <c>slice</c> and <c>echo</c> actions take the collection as a route or query value, so
 /// their governing scope is resolved per request through <see cref="LegacyStorageReadScopes"/>; a
 /// class-level OR would let a caller holding one category read another's records. The <c>times</c>
@@ -27,6 +28,7 @@ namespace Nocturne.API.Controllers.V1;
 [ApiController]
 [Tags("V1")]
 [Route("api/v1")]
+[ErrorEnvelope]
 public class TimeQueryController : ControllerBase
 {
     /// <summary>
@@ -135,19 +137,12 @@ public class TimeQueryController : ControllerBase
             prefix,
             regex,
             count,
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+            HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         try
         {
-            var pageSize = LegacyReadLimits.ZeroAsAbsent(count) ?? 10;
-
-            // Validate parameters
-            if (pageSize < 0)
-            {
-                _logger.LogWarning("Invalid count parameter: {Count}", count);
-                return BadRequest($"Count must be non-negative, got {count}");
-            }
+            var pageSize = count ?? 10;
 
             // Execute time-based query
             var entries = await _timeQueryService.ExecuteTimeQueryAsync(
@@ -172,25 +167,6 @@ public class TimeQueryController : ControllerBase
         {
             return BadRequest(ex.Message);
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Error executing time-based query with prefix: {Prefix}, regex: {Regex}",
-                prefix,
-                regex
-            );
-            return StatusCode(
-                500,
-                new
-                {
-                    status = 500,
-                    message = "Internal server error",
-                    type = "internal",
-                    error = ex.Message,
-                }
-            );
-        }
     }
 
     /// <summary>
@@ -201,6 +177,7 @@ public class TimeQueryController : ControllerBase
     /// <param name="field">Field name to match patterns against</param>
     /// <returns>Debug information about the generated patterns and query</returns>
     [HttpGet("times/echo")]
+    [ScopeDecidedBy(typeof(LegacyStorageReadScopes), nameof(LegacyStorageReadScopes.RefuseRead))]
     [NightscoutEndpoint("/api/v1/times/echo")]
     [ProducesResponseType(typeof(TimeQueryEcho), 200)]
     [ProducesResponseType(400)]
@@ -225,6 +202,7 @@ public class TimeQueryController : ControllerBase
     /// <param name="field">Field name to match patterns against</param>
     /// <returns>Debug information about the generated patterns and query</returns>
     [HttpGet("times/echo/{prefix}")]
+    [ScopeDecidedBy(typeof(LegacyStorageReadScopes), nameof(LegacyStorageReadScopes.RefuseRead))]
     [NightscoutEndpoint("/api/v1/times/echo/{prefix}")]
     [ProducesResponseType(typeof(TimeQueryEcho), 200)]
     [ProducesResponseType(400)]
@@ -251,6 +229,7 @@ public class TimeQueryController : ControllerBase
     /// <param name="field">Field name to match patterns against</param>
     /// <returns>Debug information about the generated patterns and query</returns>
     [HttpGet("times/echo/{prefix}/{regex}")]
+    [ScopeDecidedBy(typeof(LegacyStorageReadScopes), nameof(LegacyStorageReadScopes.RefuseRead))]
     [NightscoutEndpoint("/api/v1/times/echo/{prefix}/{regex}")]
     [ProducesResponseType(typeof(TimeQueryEcho), 200)]
     [ProducesResponseType(400)]
@@ -281,7 +260,7 @@ public class TimeQueryController : ControllerBase
             regex,
             storage,
             field,
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+            HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         try
@@ -306,25 +285,6 @@ public class TimeQueryController : ControllerBase
         {
             return BadRequest(ex.Message);
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Error generating time query echo with prefix: {Prefix}, regex: {Regex}",
-                prefix,
-                regex
-            );
-            return StatusCode(
-                500,
-                new
-                {
-                    status = 500,
-                    message = "Internal server error",
-                    type = "internal",
-                    error = ex.Message,
-                }
-            );
-        }
     }
 
     /// <summary>
@@ -343,6 +303,7 @@ public class TimeQueryController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Entries matching the slice criteria</returns>
     [HttpGet("slice/{storage}/{field}")]
+    [ScopeDecidedBy(typeof(LegacyStorageReadScopes), nameof(LegacyStorageReadScopes.RefuseRead))]
     [NightscoutEndpoint("/api/v1/slice/{storage}/{field}")]
     [ProducesResponseType(typeof(Entry[]), 200)]
     [ProducesResponseType(400)]
@@ -381,6 +342,7 @@ public class TimeQueryController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Entries matching the slice criteria</returns>
     [HttpGet("slice/{storage}/{field}/{type}")]
+    [ScopeDecidedBy(typeof(LegacyStorageReadScopes), nameof(LegacyStorageReadScopes.RefuseRead))]
     [NightscoutEndpoint("/api/v1/slice/{storage}/{field}/{type}")]
     [ProducesResponseType(typeof(Entry[]), 200)]
     [ProducesResponseType(400)]
@@ -421,6 +383,7 @@ public class TimeQueryController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Entries matching the slice criteria</returns>
     [HttpGet("slice/{storage}/{field}/{type}/{prefix}")]
+    [ScopeDecidedBy(typeof(LegacyStorageReadScopes), nameof(LegacyStorageReadScopes.RefuseRead))]
     [NightscoutEndpoint("/api/v1/slice/{storage}/{field}/{type}/{prefix}")]
     [ProducesResponseType(typeof(Entry[]), 200)]
     [ProducesResponseType(400)]
@@ -463,6 +426,7 @@ public class TimeQueryController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Entries matching the slice criteria</returns>
     [HttpGet("slice/{storage}/{field}/{type}/{prefix}/{regex}")]
+    [ScopeDecidedBy(typeof(LegacyStorageReadScopes), nameof(LegacyStorageReadScopes.RefuseRead))]
     [NightscoutEndpoint("/api/v1/slice/{storage}/{field}/{type}/{prefix}/{regex}")]
     [ProducesResponseType(typeof(Entry[]), 200)]
     [ProducesResponseType(400)]
@@ -512,19 +476,12 @@ public class TimeQueryController : ControllerBase
             prefix,
             regex,
             count,
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+            HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         try
         {
-            var pageSize = LegacyReadLimits.ZeroAsAbsent(count) ?? 10;
-
-            // Validate parameters
-            if (pageSize < 0)
-            {
-                _logger.LogWarning("Invalid count parameter: {Count}", count);
-                return BadRequest($"Count must be non-negative, got {count}");
-            }
+            var pageSize = count ?? 10;
 
             if (string.IsNullOrWhiteSpace(storage) || string.IsNullOrWhiteSpace(field))
             {
@@ -538,7 +495,8 @@ public class TimeQueryController : ControllerBase
                 return BadRequest("Field must be a field name made of letters, digits, '_' and '.'");
             }
 
-            // Execute slice query
+            // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 answers an empty list for entries/sgv, a slice on
+            // the sgv field. The slice serves the entries the request asks for.
             var entries = await _timeQueryService.ExecuteSliceQueryAsync(
                 storage: storage,
                 field: field,
@@ -561,28 +519,6 @@ public class TimeQueryController : ControllerBase
         catch (TimePatternRejectedException ex)
         {
             return BadRequest(ex.Message);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "Error executing slice query - storage: {Storage}, field: {Field}, type: {Type}, prefix: {Prefix}, regex: {Regex}",
-                storage,
-                field,
-                type,
-                prefix,
-                regex
-            );
-            return StatusCode(
-                500,
-                new
-                {
-                    status = 500,
-                    message = "Internal server error",
-                    type = "internal",
-                    error = ex.Message,
-                }
-            );
         }
     }
 

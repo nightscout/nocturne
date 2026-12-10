@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
@@ -13,7 +14,7 @@ using Nocturne.API.Authorization;
 namespace Nocturne.API.Controllers.V4.Monitoring;
 
 /// <summary>
-/// Controller for managing custom alert sounds (upload, list, stream, delete).
+/// Custom sounds that alerts can play. Upload, list, stream and delete sound files.
 /// </summary>
 /// <remarks>
 /// Uploading and deleting require <see cref="Scope.AlertsReadWrite"/>: the stored audio is
@@ -23,6 +24,7 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 /// </remarks>
 /// <seealso cref="NocturneDbContext"/>
 [ApiController]
+[System.ComponentModel.DisplayName("Alert Sounds")]
 [Tags("Monitoring")]
 [Authorize]
 [Route("api/v4/alert-sounds")]
@@ -58,14 +60,14 @@ public class AlertCustomSoundsController : ControllerBase
         [FromForm] IFormFile file, CancellationToken ct)
     {
         if (file.Length > 512_000)
-            return Problem(detail: "File exceeds 500KB limit", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("File exceeds 500KB limit");
 
         using var ms = new MemoryStream();
         await file.CopyToAsync(ms, ct);
         var data = ms.ToArray();
 
         if (AudioFormat.Detect(data) is not { } mimeType)
-            return Problem(detail: "File must be MP3, WAV, Ogg, FLAC, WebM, M4A or AAC audio", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("File must be MP3, WAV, Ogg, FLAC, WebM, M4A or AAC audio");
 
         await using var db = await _contextFactory.CreateAsync(ct);
 

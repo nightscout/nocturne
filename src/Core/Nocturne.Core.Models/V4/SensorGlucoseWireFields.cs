@@ -1,0 +1,73 @@
+using Nocturne.Core.Constants;
+
+namespace Nocturne.Core.Models.V4;
+
+/// <summary>
+/// The v1/v3 form of <see cref="SensorGlucose.Quality"/> and <see cref="SensorGlucose.SensorStatus"/>:
+/// how an <c>sgv</c> entry's <c>quality</c> and <c>sensorStatus</c> keys become the typed columns, and
+/// how they are served back.
+/// </summary>
+/// <remarks>
+/// Nightscout serves an entry's keys back as they were uploaded. The typed columns hold only a known
+/// quality and the first <see cref="ColumnLengths.SensorGlucose.SensorStatus"/> characters of the
+/// status, so an uploaded value they cannot hold as sent is kept beside the record and served in
+/// their place, for as long as it still reads as what the columns hold. A later v4 write that changes
+/// a column therefore wins over the kept text.
+/// </remarks>
+public static class SensorGlucoseWireFields
+{
+    private const string QualityKey = "quality";
+    private const string SensorStatusKey = "sensorStatus";
+
+    /// <summary>The <see cref="SensorGlucoseQuality"/> <paramref name="text"/> names, as <see cref="EnumNames.TryParseDefined{TEnum}"/> reads it, or null.</summary>
+    public static SensorGlucoseQuality? ParseQuality(string? text) =>
+        EnumNames.TryParseDefined<SensorGlucoseQuality>(text, out var quality) ? quality : null;
+
+    /// <summary><paramref name="text"/> as the <see cref="SensorGlucose.SensorStatus"/> column holds it.</summary>
+    public static string? FitSensorStatus(string? text) =>
+        text is null ? null : ColumnText.Fit(text, ColumnLengths.SensorGlucose.SensorStatus);
+
+    /// <summary><paramref name="record"/> with the uploaded text of each key the columns cannot hold as sent.</summary>
+    public static Dictionary<string, object?>? Keep(Entry entry, Dictionary<string, object?>? record)
+    {
+        record = KeptField.Add(record, QualityKey,
+            entry.Quality is { } quality && ParseQuality(quality)?.ToString() != quality ? quality : null);
+        return KeptField.Add(record, SensorStatusKey,
+            entry.SensorStatus is { } status && FitSensorStatus(status) != status ? status : null);
+    }
+
+    /// <summary>
+    /// <paramref name="record"/> less each kept upload that no longer reads as the columns a write sets
+    /// (<paramref name="quality"/>, <paramref name="status"/>), so a value a later write replaced never
+    /// comes back after another.
+    /// </summary>
+    public static Dictionary<string, object?>? Settled(
+        Dictionary<string, object?>? record, SensorGlucoseQuality? quality, string? status)
+    {
+        var staleQuality = KeptField.String(record, QualityKey) is { } keptQuality && ParseQuality(keptQuality) != quality;
+        var staleStatus = KeptField.String(record, SensorStatusKey) is { } keptStatus && FitSensorStatus(keptStatus) != status;
+        if (!staleQuality && !staleStatus)
+            return record;
+
+        var settled = new Dictionary<string, object?>(record!);
+        if (staleQuality)
+            settled.Remove(QualityKey);
+        if (staleStatus)
+            settled.Remove(SensorStatusKey);
+        return settled.Count > 0 ? settled : null;
+    }
+
+    /// <summary>Sets the two keys on <paramref name="entry"/> from <paramref name="reading"/>'s columns, or the kept text that still reads as them.</summary>
+    public static void Restore(Entry entry, SensorGlucose reading)
+    {
+        var keptQuality = KeptField.String(reading.AdditionalProperties, QualityKey);
+        entry.Quality = keptQuality is not null && ParseQuality(keptQuality) == reading.Quality
+            ? keptQuality
+            : reading.Quality?.ToString();
+
+        var keptStatus = KeptField.String(reading.AdditionalProperties, SensorStatusKey);
+        entry.SensorStatus = keptStatus is not null && FitSensorStatus(keptStatus) == reading.SensorStatus
+            ? keptStatus
+            : reading.SensorStatus;
+    }
+}

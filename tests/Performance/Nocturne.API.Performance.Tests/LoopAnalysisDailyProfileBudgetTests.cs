@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Models;
@@ -57,11 +56,10 @@ public class LoopAnalysisDailyProfileBudgetTests(ITestOutputHelper output)
         var snapshot = new TherapySnapshot(
             dia: 5, carbsPerHour: 30, timezone: Zone, ccpPercentage: null, ccpTimeshiftMs: 0,
             sensitivityEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 50 }],
-            carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 10 }],
-            basalEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 0.8 }]);
+            carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 10 }]);
         var timeline = new TherapyTimeline([new TherapySegment(compareFrom, to + 1, snapshot)]);
         var iob = new IobCalculator(null!, null!, null!, null!, null!, null!);
-        var cob = new CobCalculator(NullLogger<CobCalculator>.Instance, iob, null!, null!, null!, null!);
+        var cob = new CobCalculator(iob, null!, null!, null!, null!);
         var overrides = Enumerable.Range(0, 26)
             .Select(w => new ScaleFactorInterval(compareFrom + w * 7 * Day, compareFrom + w * 7 * Day + 3 * 60 * Minute, 0.8))
             .ToList();
@@ -69,7 +67,7 @@ public class LoopAnalysisDailyProfileBudgetTests(ITestOutputHelper output)
 
         var stopwatch = Stopwatch.StartNew();
 
-        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, to);
+        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, to);
         var series = clipped.Select(tb => new BasalPoint
         {
             Timestamp = tb.StartMills, Rate = tb.Rate!.Value, Origin = BasalDeliveryOrigin.Algorithm,
@@ -77,7 +75,7 @@ public class LoopAnalysisDailyProfileBudgetTests(ITestOutputHelper output)
         var delivered = NetInsulinAboveSchedule.DeliveredFromSeries(series, to, evidence);
         var basal = new ScheduledBasal([new BasalSegment(compareFrom, to, 0.8, 0.8, "Default")], overrides);
         var scheduled = basal.Segments(clipped);
-        var ticks = IobCobSeries.Build(iob, cob, boluses, carbs, temps, timeline, basal, null, compareFrom, to - 1, to - 1, 5 * Minute);
+        var ticks = IobCobSeries.Build(iob, cob, boluses, carbs, temps, PumpSuspensions.None, timeline, basal, null, compareFrom, to - 1, to - 1, 5 * Minute);
 
         var inputs = new DailyProfileInputs
         {

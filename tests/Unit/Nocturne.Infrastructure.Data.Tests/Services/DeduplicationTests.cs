@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.Core.Constants;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Models;
@@ -784,6 +785,87 @@ public class DeduplicationTests : IDisposable
 
         var links = await context.LinkedRecords.AsNoTracking().ToListAsync();
         links.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(expectedGroups);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeduplicateBatchAsync_ImportedDoseAndTheSameDoseUploadedDirectly_ShareOneGroup(bool importedFirst)
+    {
+        await using var context = NewContext();
+        var service = CreateService(context);
+
+        var imported = CreateBolus(WideBase, 2.0, DataSources.NightscoutApiImport);
+        var direct = CreateBolus(WideBase + 5_000, 2.0, null);
+        context.Boluses.AddRange(imported, direct);
+        await context.SaveChangesAsync();
+
+        var (first, second) = importedFirst ? (imported, direct) : (direct, imported);
+        await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(first)]);
+        await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(second)]);
+
+        var links = await context.LinkedRecords.AsNoTracking().ToListAsync();
+        links.Should().HaveCount(2);
+        links.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(1);
+    }
+
+    [Theory]
+    [InlineData(new string[0], false)]
+    [InlineData(new[] { DataSources.GlookoConnector }, true)]
+    [InlineData(new[] { DataSources.GlookoConnector, DataSources.TidepoolConnector }, true)]
+    [InlineData(new[] { DataSources.GlookoConnector, DataSources.MongoDbImport }, false)]
+    [InlineData(new[] { DataSources.NightscoutApiImport }, false)]
+    [InlineData(new[] { DeduplicationInput.UnknownDataSource }, false)]
+    public void ACanonicalGroupEstablishesCrossSourceProvenanceOnlyWhenEverySourceCan(string[] sources, bool expected) =>
+        DuplicateMatching.CanEstablishCrossSource(sources.ToHashSet()).Should().Be(expected);
+
+    [Theory]
+    [InlineData(DataSources.NightscoutApiImport, 5_000, 1)]
+    [InlineData(DataSources.MongoDbImport, 5_000, 1)]
+    [InlineData(DataSources.NightscoutApiImport, 300_000, 2)]
+    [InlineData(DataSources.MongoDbImport, 300_000, 2)]
+    public async Task DeduplicateBatchAsync_ImportedDoseAndAConnectorDose_MergeOnlyInTheTightWindow(string import, long offsetMillis, int expectedGroups)
+    {
+        await using var context = NewContext();
+        var service = CreateService(context);
+
+        var imported = CreateBolus(WideBase, 2.0, import);
+        var connector = CreateBolus(WideBase + offsetMillis, 2.0, DataSources.GlookoConnector);
+        context.Boluses.AddRange(imported, connector);
+        await context.SaveChangesAsync();
+
+        await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(imported)]);
+        await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(connector)]);
+
+        var links = await context.LinkedRecords.AsNoTracking().ToListAsync();
+        links.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(expectedGroups);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeduplicateBatchAsync_TwoImportedDosesTwentySecondsApart_StayTwoGroups(bool oneBatch)
+    {
+        await using var context = NewContext();
+        var service = CreateService(context);
+
+        var first = CreateBolus(WideBase, 2.0, DataSources.NightscoutApiImport);
+        var second = CreateBolus(WideBase + 20_000, 2.0, DataSources.NightscoutApiImport);
+        context.Boluses.AddRange(first, second);
+        await context.SaveChangesAsync();
+
+        if (oneBatch)
+        {
+            await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(first), ToInput(second)]);
+        }
+        else
+        {
+            await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(first)]);
+            await service.DeduplicateBatchAsync(RecordType.Bolus, [ToInput(second)]);
+        }
+
+        var links = await context.LinkedRecords.AsNoTracking().ToListAsync();
+        links.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(2);
     }
 
     [Theory]
@@ -1593,7 +1675,7 @@ public class DeduplicationTests : IDisposable
     private static DateTime ToUtc(long mills) =>
         DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime;
 
-    private static BolusEntity CreateBolus(long mills, double insulin, string dataSource) =>
+    private static BolusEntity CreateBolus(long mills, double insulin, string? dataSource) =>
         new()
         {
             Id = Guid.CreateVersion7(),

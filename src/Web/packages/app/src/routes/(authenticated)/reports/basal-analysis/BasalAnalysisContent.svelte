@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatNumber, formatNumericDate } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import {
     Card,
     CardContent,
@@ -114,7 +115,7 @@
           {formatNumericDate(dateInfo.from)} – {formatNumericDate(dateInfo.to)}
         </span>
         <span class="text-muted-foreground/50">•</span>
-        <span>{dateInfo.dayCount} days</span>
+        <span>{plural(dateInfo.dayCount, ["# day", "# days"])}</span>
         <span class="text-muted-foreground/50">•</span>
         <span>{basalStats.count} basal events</span>
       </div>

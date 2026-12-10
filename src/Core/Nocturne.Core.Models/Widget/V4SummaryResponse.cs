@@ -23,16 +23,52 @@ public class V4SummaryResponse
     public List<V4GlucoseReading> History { get; set; } = [];
 
     /// <summary>
-    /// Current insulin on board in units.
+    /// Current insulin on board in units. 0 when <see cref="IobKnown"/> is false.
     /// </summary>
     [JsonPropertyName("iob")]
     public double Iob { get; set; }
 
     /// <summary>
-    /// Current carbs on board in grams.
+    /// Whether <see cref="Iob"/> is a calculated value. False when no insulin stood in the window,
+    /// the calculation failed, or the caller may not read treatments, so a 0 there is not a real zero.
+    /// </summary>
+    [JsonPropertyName("iobKnown")]
+    public bool IobKnown { get; set; }
+
+    /// <summary>
+    /// Whether <see cref="IobKnown"/> is false because no insulin action time is set (no insulin, or
+    /// one with no action time) while insulin with no curve of its own is on board.
+    /// </summary>
+    [JsonPropertyName("noInsulinActionTime")]
+    public bool NoInsulinActionTime { get; set; }
+
+    /// <summary>
+    /// Current carbs on board in grams. 0 when <see cref="CobKnown"/> is false.
     /// </summary>
     [JsonPropertyName("cob")]
     public double Cob { get; set; }
+
+    /// <summary>
+    /// Whether <see cref="Cob"/> is a calculated value. False when no carbs stood in the window and no
+    /// device reported a total, the calculation failed, or the caller may not read treatments, so a 0
+    /// there is not a real zero.
+    /// </summary>
+    [JsonPropertyName("cobKnown")]
+    public bool CobKnown { get; set; }
+
+    /// <summary>
+    /// When <see cref="CobKnown"/> is false because the calculation lacked settings, every one it
+    /// lacked; null when COB is known, no carbs stood in the window or the calculation failed.
+    /// </summary>
+    [JsonPropertyName("cobMissingSettings")]
+    public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; set; }
+
+    /// <summary>
+    /// The last long-acting dose, present when the tenant records basal injections and no temp
+    /// basals in the last 24 hours. Null otherwise.
+    /// </summary>
+    [JsonPropertyName("basalInjection")]
+    public V4BasalInjectionStatus? BasalInjection { get; set; }
 
     /// <summary>
     /// Current status of active trackers.

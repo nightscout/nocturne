@@ -119,7 +119,7 @@ public class ProfileHistoryController : ControllerBase
         [FromQuery] long at, [FromQuery] int days = 7, CancellationToken ct = default)
     {
         if (!IsInstant(at))
-            return Problem(detail: "The time is out of range.", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("The time is out of range.");
         return Ok(await _glucose.GetAroundAsync(
             at,
             Math.Clamp(days, 1, MaxAroundDays) * TimeSpan.MillisecondsPerDay,
@@ -131,8 +131,8 @@ public class ProfileHistoryController : ControllerBase
 
     private ObjectResult? RejectRange(long from, long to, int maxDays) =>
         !IsInstant(from) || !IsInstant(to)
-            ? Problem(detail: "The times are out of range.", statusCode: 400, title: "Bad Request")
+            ? this.BadRequestProblem("The times are out of range.")
             : to <= from
-                ? Problem(detail: "The range must end after it starts.", statusCode: 400, title: "Bad Request")
+                ? this.BadRequestProblem("The range must end after it starts.")
                 : this.RejectDateSpan(from, to, maxDays);
 }

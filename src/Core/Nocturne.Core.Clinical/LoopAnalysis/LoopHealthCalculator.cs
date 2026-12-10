@@ -171,8 +171,9 @@ public static class LoopHealthCalculator
     /// The cycles the loop was closed at. oref enacts only a change: holding a temp ("temp X &gt;~
     /// req Y") or needing none, it enacts nothing while still in control, so its state is the
     /// outcome of the newest cycle that asked for a change, closed if that was enacted and open if
-    /// not. An enacted cycle closes it whether or not its suggestion was stored. Loop records nothing it decided apart from what it enacted, so only an enacted cycle
-    /// shows it closed (<see cref="ApsLoopCycle.EnactedClosedLoop"/>).
+    /// not, and open for a cycle that reports the loop open (<see cref="ApsLoopCycle.ClosedLoop"/>). An enacted
+    /// cycle closes it whether or not its suggestion was stored. Loop records nothing it decided apart from what
+    /// it enacted, so only an enacted cycle shows it closed (<see cref="ApsLoopCycle.EnactedClosedLoop"/>).
     /// </summary>
     private static List<long> ClosedLoopCycles(List<ApsLoopCycle> cycles)
     {
@@ -182,7 +183,9 @@ public static class LoopHealthCalculator
         {
             if (IsOref(cycle.AidAlgorithm))
             {
-                if (cycle.Enacted)
+                if (!cycle.LoopClosed)
+                    orefClosed = false;
+                else if (cycle.Enacted)
                     orefClosed = true;
                 else if (cycle.SuggestedChange == true)
                     orefClosed = false;

@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { TrackerMode } from "#lib/api/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
   import HelpCircle from "@lucide/svelte/icons/circle-question-mark";
   import { cn } from "#lib/utils/index.js";
+  import { daysText, hoursText } from "#lib/utils/count-phrases.svelte.js";
 
   interface Props {
     /** The computed hours value (bindable) */
@@ -36,8 +38,7 @@
     lifespanHours,
   }: Props = $props();
 
-  // Internal state for the text input
-  let inputValue = $state("");
+  let inputValue = $state(untrack(() => (value === undefined ? "" : String(value))));
   // Lifespans and thresholds are stored as whole hours.
   let parseError = $state<"format" | "fraction" | null>(null);
   let inputRef = $state<HTMLInputElement | null>(null);
@@ -55,11 +56,16 @@
     inputRef?.setCustomValidity(parseErrorMessage ?? "");
   });
 
-  // Initialize inputValue from value prop
+  // The text is the person's own while it reads as the value: "10d" stays "10d". A value set from
+  // outside replaces it. A text that does not parse stays, since `value` is then the last one that did.
   $effect(() => {
-    if (value !== undefined && inputValue === "") {
-      inputValue = String(value);
-    }
+    const current = value;
+    untrack(() => {
+      if (parseError !== null) return;
+      const parsed = parseExpression(inputValue);
+      const entered = parsed === null ? undefined : Math.round(parsed);
+      if (entered !== current) inputValue = current === undefined ? "" : String(current);
+    });
   });
 
   /**
@@ -153,7 +159,7 @@
     const absHours = Math.abs(hours);
 
     if (absHours <= 48) {
-      return `${absHours} hours`;
+      return hoursText(absHours);
     }
 
     const days = Math.floor(absHours / 24);
@@ -161,14 +167,14 @@
 
     if (absHours >= 360) {
       // 15+ days: show days only
-      return `${days} days`;
+      return daysText(days);
     }
 
     // Show days + hours (omit hours if 0)
     if (remainingHours === 0) {
-      return `${days} days`;
+      return daysText(days);
     }
-    return `${days} days ${remainingHours} hours`;
+    return `${daysText(days)} ${hoursText(remainingHours)}`;
   }
 
   // Computed display value

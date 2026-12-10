@@ -227,6 +227,23 @@ public class DirectionServiceTests
         Assert.Equal("+0.5", result.Display);
     }
 
+    [Fact]
+    public void CalculateDelta_InMmol_ScalesEachReadingToATenthBeforeTheDifference()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var entries = new List<Entry>
+        {
+            new() { Mills = now - (5 * 60 * 1000), Mgdl = 64 },
+            new() { Mills = now, Mgdl = 60 },
+        };
+
+        var result = DirectionService.CalculateDelta(entries, "mmol");
+
+        Assert.NotNull(result);
+        Assert.Equal(-0.3, result.Scaled);
+        Assert.Equal("-0.3", result.Display);
+    }
+
     [Theory]
     [InlineData("mg/dL")]
     [InlineData("mgdl")]
@@ -290,11 +307,11 @@ public class DirectionServiceTests
         Assert.Equal(18, result.Mgdl); // Raw mg/dl delta
         Assert.NotNull(result.Scaled);
         Assert.Equal(1.0, result.Scaled.Value, precision: 1); // Converted to mmol/L (18/18)
-        Assert.Equal("+1.0", result.Display);
+        Assert.Equal("+1", result.Display);
     }
 
     [Fact]
-    public void CalculateDelta_ScaledRoundsAtTheBoundaryWithTheCoreFactor()
+    public void CalculateDelta_ScaledUsesNightscoutsFactorAtTheBoundary()
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var entries = new List<Entry>
@@ -307,7 +324,7 @@ public class DirectionServiceTests
 
         Assert.NotNull(result);
         Assert.Equal(6.0, result.Scaled);
-        Assert.Equal("+6.0", result.Display);
+        Assert.Equal("+6", result.Display);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Connectors.Core.Interfaces;
@@ -36,30 +37,66 @@ public interface ITreatmentPublisher
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Writes the spans and reconciles the source's window of them, from the first start to the last:
+    /// a stored span of the source in that window that neither the batch nor <paramref name="kept"/>
+    /// carries is soft-deleted.
+    /// </summary>
+    /// <param name="records">The spans.</param>
+    /// <param name="source">The source whose window is reconciled.</param>
+    /// <param name="origin">How the write is announced.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="kept">
+    /// The legacy ids of the other batches of one read, for a source that publishes it a stretch of time
+    /// at a time, so no batch's reconcile soft-deletes a span another batch carries.
+    /// </param>
     Task<bool> PublishTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
-        WriteOrigin origin, CancellationToken cancellationToken = default);
+        WriteOrigin origin, CancellationToken cancellationToken = default,
+        IReadOnlySet<string>? kept = null);
+
+    /// <summary>
+    /// Moves each live temp basal of <paramref name="source"/> that a record names by legacy id to the
+    /// record's start, end and offset, where they differ. It only updates rows: for a source whose stored
+    /// times it now reads otherwise, which a publish never overwrites.
+    /// </summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateTempBasalsAsync(
+        IEnumerable<TempBasal> records,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="RedateTempBasalsAsync"/>, for bolus calculations and their time.</summary>
+    /// <returns>Whether the store took the moves.</returns>
+    Task<bool> RedateBolusCalculationsAsync(
+        IEnumerable<BolusCalculation> records,
+        string source,
+        CancellationToken cancellationToken = default);
 
     Task<bool> PublishBasalInjectionsAsync(
         IEnumerable<BasalInjection> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestTreatmentTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The newest record <paramref name="source"/> has stored of the one treatment type
     /// <paramref name="type"/> lands as, or <c>null</c> when it has stored none. Unlike
-    /// <see cref="GetLatestTreatmentTimestampAsync(string, CancellationToken)"/>, which answers
+    /// <see cref="GetLatestTreatmentTimestampAsync(string, DateTime, CancellationToken)"/>, which answers
     /// for every treatment type at once, a sibling type's newer record cannot stand in for it.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is not a treatment type.</exception>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestTreatmentTimestampAsync(
         SyncDataType type,
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -72,11 +109,31 @@ public interface ITreatmentPublisher
         DateTime to,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="ITreatmentService.GetOpenSpansFromSourceAsync"/>
+    Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(
+        string source,
+        StoredTreatmentKey? after,
+        int limit,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The stored id of each live carb intake held under one of <paramref name="legacyIds"/>, keyed by
+    /// legacy id. A legacy id no live row holds is absent.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(
+        IReadOnlyCollection<string> legacyIds,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Publishes treatments a source may already have delivered: one never stored is created, and
     /// one the source has changed since it was stored is written again. Nothing the user deleted
     /// comes back.
     /// </summary>
+    /// <remarks>
+    /// A changed override or temporary target is written onto its state span in place, which settles
+    /// the spans around it. One whose span was stored with no fingerprint of the source is taken as
+    /// it stands. A stored profile switch is never written again.
+    /// </remarks>
     /// <returns>How many were written, or null when the write failed.</returns>
     Task<int?> PublishRecentTreatmentsAsync(
         IEnumerable<Treatment> treatments,

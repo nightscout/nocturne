@@ -4,8 +4,8 @@ using Nocturne.Core.Models.Connectors;
 namespace Nocturne.Core.Contracts.Connectors;
 
 /// <summary>
-/// Hard-deletes everything the demo service wrote, then tells
-/// <see cref="V4.ILegacyReadCacheInvalidation"/> which model types it may have emptied.
+/// Hard-deletes everything the demo service wrote, then publishes the model types it may have
+/// emptied as written (<see cref="Events.IRecordChangePublisher"/>).
 /// </summary>
 /// <remarks>
 /// Hard delete, unlike the audited soft-delete <see cref="ISourceOwnedDataPurge"/> applies to every
@@ -25,6 +25,12 @@ public interface IDemoDataPurge
     /// already resolved the demo tenant.
     /// </summary>
     Task<DemoPurgeCounts> PurgeAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Whether <see cref="PurgeAsync"/> has a row to delete, read as the scope's reader over the same
+    /// tables. Demo rows in a table the purge does not reach do not count.
+    /// </summary>
+    Task<bool> HoldsDataAsync(CancellationToken ct);
 
     /// <summary>
     /// Purges the glucose group of <paramref name="tenant"/>, reporting the write as that tenant, for a

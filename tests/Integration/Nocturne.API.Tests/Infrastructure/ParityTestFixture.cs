@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,7 +16,7 @@ using Xunit;
 namespace Nocturne.API.Tests.Integration.Infrastructure;
 
 /// <summary>
-/// The fixture of one parity shard (<see cref="ParityShards"/>): a Nightscout 15.0.3 with its own
+/// The fixture of one parity shard (<see cref="ParityShards"/>): a Nightscout 15.0.9 with its own
 /// MongoDB, and a Nocturne host on its own database.
 /// </summary>
 public class ParityTestFixture : IAsyncLifetime
@@ -175,6 +176,7 @@ public class ParityTestFixture : IAsyncLifetime
                         });
                     });
 
+                    builder.ConfigureTestServices(ApiIntegrationTestFixture.RemoveJobScheduler);
                     builder.UseEnvironment("Testing");
                 });
 

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Nocturne.Core.Models.Peers;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.EntityConfigurations;
@@ -22,6 +23,15 @@ internal sealed class PlatformPolicyEntityConfiguration : IEntityTypeConfigurati
         entity
             .Property(p => p.Id)
             .ValueGeneratedNever();
+
+        entity
+            .Property(p => p.RestrictTeamCreationToAdmins)
+            .HasDefaultValue(false);
+
+        entity
+            .Property(p => p.PeerPolicy)
+            .HasConversion<string>()
+            .HasDefaultValue(PeerPolicy.Open);
     }
 }
 
@@ -42,6 +52,27 @@ internal sealed class OwnerNoticeEntityConfiguration : IEntityTypeConfiguration<
     }
 }
 
+internal sealed class ExternalNotificationEntityConfiguration : IEntityTypeConfiguration<ExternalNotificationEntity>
+{
+    public void Configure(EntityTypeBuilder<ExternalNotificationEntity> entity)
+    {
+        entity
+            .HasIndex(n => new { n.SenderKind, n.SenderId, n.TenantId, n.SubjectId, n.Key })
+            .HasDatabaseName("ux_external_notifications_sender_tenant_subject_key")
+            .IsUnique();
+
+        entity
+            .HasIndex(n => new { n.SenderKind, n.SenderId, n.TenantId, n.SysCreatedAt })
+            .HasDatabaseName("ix_external_notifications_sender_tenant_created");
+
+        entity
+            .HasOne<TenantEntity>()
+            .WithMany()
+            .HasForeignKey(n => n.TenantId)
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 internal sealed class InstanceKeyCheckEntityConfiguration : IEntityTypeConfiguration<InstanceKeyCheckEntity>
 {
     public void Configure(EntityTypeBuilder<InstanceKeyCheckEntity> entity)
@@ -49,5 +80,15 @@ internal sealed class InstanceKeyCheckEntityConfiguration : IEntityTypeConfigura
         entity
             .Property(c => c.Id)
             .ValueGeneratedNever();
+    }
+}
+
+internal sealed class PageViewCountEntityConfiguration : IEntityTypeConfiguration<PageViewCountEntity>
+{
+    public void Configure(EntityTypeBuilder<PageViewCountEntity> entity)
+    {
+        entity
+            .HasKey(c => new { c.Date, c.RouteId })
+            .HasName("pk_page_view_counts");
     }
 }

@@ -1,3 +1,4 @@
+using Nocturne.Tests.Shared.Infrastructure;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -61,6 +62,7 @@ public class ConnectorCursorResetJobServiceTests
             .AddScoped<ITenantAccessor, HttpContextTenantAccessor>()
             .AddDbContextFactory<NocturneDbContext>(o => o.UseInMemoryDatabase(dbName))
             .AddDataServices()
+            .AddSingleton(AccountLinkRoutes.Off)
             .BuildServiceProvider();
 
         if (existingProvider is null)
@@ -80,23 +82,20 @@ public class ConnectorCursorResetJobServiceTests
         db.SaveChanges();
     }
 
-    private static async Task<ConnectorResetJobStatus> WaitForTerminalAsync(
-        ConnectorCursorResetJobService service, Guid jobId)
-    {
-        for (var i = 0; i < 100; i++)
-        {
-            var status = await service.GetStatusAsync(jobId);
-            if (status.State is ConnectorResetJobState.Completed
-                or ConnectorResetJobState.Failed
-                or ConnectorResetJobState.Cancelled)
+    private static Task<ConnectorResetJobStatus> WaitForTerminalAsync(
+        ConnectorCursorResetJobService service, Guid jobId) =>
+        Eventually.ValueAsync(
+            "the reset job to reach a terminal state",
+            async () =>
             {
-                return status;
-            }
-            await Task.Delay(20);
-        }
-
-        throw new TimeoutException("Reset job did not reach a terminal state in time.");
-    }
+                var status = await service.GetStatusAsync(jobId);
+                return status.State is ConnectorResetJobState.Completed
+                    or ConnectorResetJobState.Failed
+                    or ConnectorResetJobState.Cancelled
+                    ? status
+                    : null;
+            },
+            step: TimeSpan.FromMilliseconds(20));
 
     [Fact]
     public async Task StartResetAsync_UnknownTenant_ReturnsNull()
@@ -178,6 +177,72 @@ public class ConnectorCursorResetJobServiceTests
     }
 
     [Fact]
+    public async Task StartResetAsync_ADefectInTheRun_FailsTheJobWithTheFixedCodeAndNotItsMessage()
+    {
+        var engine = EngineThrowing(new NullReferenceException("secret-token-123"));
+
+        var (service, _) = BuildService(engine.Object);
+        var info = await service.StartResetAsync(_tenantId, null, null, CancellationToken.None);
+        var status = await WaitForTerminalAsync(service, info!.JobId);
+
+        status.State.Should().Be(ConnectorResetJobState.Failed);
+        status.ErrorMessage.Should().Be("connector_reset_job_failed");
+    }
+
+    [Fact]
+    public async Task StartResetAsync_ATimeoutInTheRun_FailsTheJobAsItIsNotTheOperatorsCancellation()
+    {
+        var engine = EngineThrowing(new OperationCanceledException("timed out"));
+
+        var (service, _) = BuildService(engine.Object);
+        var info = await service.StartResetAsync(_tenantId, null, null, CancellationToken.None);
+        var status = await WaitForTerminalAsync(service, info!.JobId);
+
+        status.State.Should().Be(ConnectorResetJobState.Failed);
+        status.ErrorMessage.Should().Be("connector_reset_job_failed");
+    }
+
+    [Fact]
+    public async Task CancelAsync_StopsARunningJobAsCancelled()
+    {
+        var started = new TaskCompletionSource();
+        var engine = new Mock<IConnectorCursorResetService>();
+        engine.Setup(e => e.GetTenantConnectorsAsync(_tenantId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Connectors(_tenantId));
+        engine.Setup(e => e.ResetTenantCursorsAsync(
+                _tenantId, It.IsAny<DateTime?>(), It.IsAny<List<SyncDataType>?>(),
+                It.IsAny<IConnectorResetProgress?>(), It.IsAny<CancellationToken>()))
+            .Returns<Guid, DateTime?, List<SyncDataType>?, IConnectorResetProgress?, CancellationToken>(
+                async (_, _, _, _, ct) =>
+                {
+                    started.SetResult();
+                    await Task.Delay(Timeout.Infinite, ct);
+                    return null;
+                });
+
+        var (service, _) = BuildService(engine.Object);
+        var info = await service.StartResetAsync(_tenantId, null, null, CancellationToken.None);
+        await started.Task;
+        await service.CancelAsync(info!.JobId);
+        var status = await WaitForTerminalAsync(service, info.JobId);
+
+        status.State.Should().Be(ConnectorResetJobState.Cancelled);
+        status.ErrorMessage.Should().BeNull();
+    }
+
+    private Mock<IConnectorCursorResetService> EngineThrowing(Exception failure)
+    {
+        var engine = new Mock<IConnectorCursorResetService>();
+        engine.Setup(e => e.GetTenantConnectorsAsync(_tenantId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Connectors(_tenantId));
+        engine.Setup(e => e.ResetTenantCursorsAsync(
+                _tenantId, It.IsAny<DateTime?>(), It.IsAny<List<SyncDataType>?>(),
+                It.IsAny<IConnectorResetProgress?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+        return engine;
+    }
+
+    [Fact]
     public async Task StartResetAsync_OpensTheBackgroundScopeOnTheTenant_AttributedToTheSystem()
     {
         // The fan-out re-ingests connector data; none of it is a person editing records. Every
@@ -213,7 +278,7 @@ public class ConnectorCursorResetJobServiceTests
         var status = await WaitForTerminalAsync(service, info!.JobId);
 
         status.State.Should().Be(ConnectorResetJobState.Failed);
-        status.ErrorMessage.Should().Be("Tenant no longer exists.");
+        status.ErrorMessage.Should().Be("connector_reset_tenant_missing");
         engine.Verify(e => e.ResetTenantCursorsAsync(
                 It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<List<SyncDataType>?>(),
                 It.IsAny<IConnectorResetProgress?>(), It.IsAny<CancellationToken>()),

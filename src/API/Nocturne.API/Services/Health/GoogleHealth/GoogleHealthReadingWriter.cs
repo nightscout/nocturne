@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Health;
 using Microsoft.Extensions.Logging;
@@ -143,6 +144,7 @@ public sealed class GoogleHealthReadingWriter(
         IReadOnlyCollection<GoogleHealthReading> readings,
         IReadOnlyCollection<SleepSession> sleepSessions,
         int batchSize,
+        WriteOrigin origin,
         CancellationToken ct)
     {
         logger.LogInformation(
@@ -160,7 +162,7 @@ public sealed class GoogleHealthReadingWriter(
             DataSource = Source,
             SyncIdentifier = GoogleHealthClient.Key(reading)
         }).Chunk(batchSize))
-            await heartRates.CreateHeartRatesAsync(heartRateBatch, ct);
+            await heartRates.CreateHeartRatesAsync(heartRateBatch, origin, ct);
 
         foreach (var stepBatch in Map(readings, "steps", reading => new StepCount
         {
@@ -173,7 +175,7 @@ public sealed class GoogleHealthReadingWriter(
             DataSource = Source,
             SyncIdentifier = GoogleHealthClient.Key(reading)
         }).Chunk(batchSize))
-            await stepCounts.CreateStepCountsAsync(stepBatch, ct);
+            await stepCounts.CreateStepCountsAsync(stepBatch, origin, ct);
 
         foreach (var weightBatch in Map(readings, "weight", reading => new BodyWeight
         {
@@ -185,7 +187,7 @@ public sealed class GoogleHealthReadingWriter(
             DataSource = Source,
             SyncIdentifier = GoogleHealthClient.Key(reading)
         }).Chunk(batchSize))
-            await bodyWeights.CreateBodyWeightsAsync(weightBatch, ct);
+            await bodyWeights.CreateBodyWeightsAsync(weightBatch, origin, ct);
 
         foreach (var session in sleepSessions)
         {

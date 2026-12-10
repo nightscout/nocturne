@@ -1,7 +1,8 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { sourceFiles } from "../test-utils/source-files";
 import { ONBOARDING_CORE_GATE, sequences } from "./sequences";
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
@@ -51,9 +52,14 @@ export function findAttachments(source: string, file: string): Attachment[] {
 }
 
 function scanApp(): Attachment[] {
-  return readdirSync(SRC, { recursive: true, encoding: "utf8" })
-    .filter((path) => /\.(svelte|ts)$/.test(path) && !/\.test\.|[\\/]generated[\\/]/.test(path))
-    .flatMap((path) => findAttachments(readFileSync(join(SRC, path), "utf8"), relative(SRC, join(SRC, path))));
+  return sourceFiles(SRC, {
+    extensions: [".svelte", ".ts"],
+    skip: ["generated"],
+  })
+    .filter((path) => !/\.test\./.test(basename(path)))
+    .flatMap((path) =>
+      findAttachments(readFileSync(path, "utf8"), relative(SRC, path))
+    );
 }
 
 const attachments = scanApp();

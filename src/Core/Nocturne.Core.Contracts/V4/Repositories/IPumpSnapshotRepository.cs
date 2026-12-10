@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Contracts.V4.Repositories;
@@ -39,11 +40,60 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     Task<IReadOnlyList<PumpIobPoint>> GetIobPointsAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <summary>
-    /// The snapshots from <paramref name="from"/> through <paramref name="through"/>, with the newest
-    /// before <paramref name="from"/>, in one query: the newest snapshot strictly before any instant
-    /// in the window is among them.
+    /// The snapshots from <paramref name="from"/> through <paramref name="through"/>, with those at the latest
+    /// date before <paramref name="from"/> and at the first date after <paramref name="through"/>, in one query:
+    /// the snapshots at the latest date strictly before any instant in the window, and at the first date after
+    /// any, are among them. Given <paramref name="storedBy"/>, only the snapshots the server stored by then are
+    /// read.
     /// </summary>
-    Task<IReadOnlyList<PumpSnapshot>> GetTimelineAsync(DateTime from, DateTime through, CancellationToken ct = default);
+    Task<IReadOnlyList<PumpSnapshot>> GetTimelineAsync(
+        DateTime from, DateTime through, DateTime? storedBy = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// The first snapshot that does not read the pump as suspended dated after each of <paramref name="after"/>,
+    /// other than those of <paramref name="except"/>, in one query. Given <paramref name="storedBy"/>, only the
+    /// snapshots the server stored by then are read.
+    /// </summary>
+    Task<IReadOnlyList<PumpSnapshot>> GetFirstDeliveringAfterAsync(
+        IReadOnlyCollection<DateTime> after, IReadOnlyCollection<Guid> except, DateTime? storedBy = null,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// The snapshots dated from <paramref name="from"/> on that were stored after <paramref name="storedAfter"/>,
+    /// in the order the server stored them, then by date and id: the first <paramref name="count"/>, and every
+    /// other stored at the instant the last of them was, which one save stored with it.
+    /// </summary>
+    Task<IReadOnlyList<StoredArrival>> GetArrivalsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default);
+
+    /// <summary>
+    /// The ids of the snapshots dated from <paramref name="from"/> on and stored after
+    /// <paramref name="storedAfter"/> and by <paramref name="storedThrough"/> whose suspension or pump mode may
+    /// differ from the snapshot before them: those with no snapshot dated before them, and those with a
+    /// snapshot at the latest date before theirs that was stored after them, or whose suspension (unset read
+    /// as not suspended) or, where theirs is set, pump mode is not theirs.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetStateChangesAsync(
+        DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken ct = default);
+
+    /// <summary>
+    /// The earliest date of the snapshots from <paramref name="dataSource"/> with a pump clock that
+    /// <paramref name="matches"/> holds true for, given the snapshot's date and its clock; null when none does.
+    /// </summary>
+    Task<DateTime?> FindFirstByClockAsync(
+        string dataSource, Func<DateTime, string, bool> matches, CancellationToken ct = default);
+
+    /// <summary>
+    /// Reads the first <paramref name="count"/> snapshots from <paramref name="dataSource"/> with a pump clock
+    /// and a row id after <paramref name="afterId"/>, by row id, and writes back the pump clock and the
+    /// additional properties of each that <paramref name="correct"/> returns a snapshot for. Nothing else of a
+    /// snapshot is written. The writes are the system's, and stamp each row as updated.
+    /// </summary>
+    /// <returns>The row id of the last snapshot read, null when there were fewer than <paramref name="count"/>,
+    /// and how many were written.</returns>
+    Task<(Guid? LastId, int Written)> CorrectClocksAsync(
+        string dataSource, Guid afterId, int count, Func<PumpSnapshot, PumpSnapshot?> correct,
+        CancellationToken ct = default);
 
     /// <summary>
     /// Returns the latest <see cref="PumpSnapshot"/> for the current tenant, or <c>null</c>
@@ -59,10 +109,12 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
 
     /// <summary>
     /// Returns the timestamp of the most recent <see cref="PumpSnapshot"/> for the current tenant,
-    /// optionally scoped to a single connector data source, or <c>null</c> if none exist. When
-    /// <paramref name="source"/> is non-null, only snapshots with a matching
+    /// optionally scoped to a single connector data source, or <c>null</c> if none is at or before
+    /// <paramref name="notAfter"/>. When <paramref name="source"/> is non-null, only snapshots with a matching
     /// <see cref="PumpSnapshot.DataSource"/> are considered.
     /// </summary>
     /// <param name="source">Optional connector data source filter.</param>
-    Task<DateTime?> GetLatestTimestampAsync(string? source = null, CancellationToken ct = default);
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 }

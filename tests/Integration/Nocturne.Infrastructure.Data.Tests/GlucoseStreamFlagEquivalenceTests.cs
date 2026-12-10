@@ -34,21 +34,24 @@ namespace Nocturne.Infrastructure.Data.Tests;
 public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests.Database database)
     : IClassFixture<GlucoseStreamFlagEquivalenceTests.Database>
 {
-    public sealed class Database : IAsyncLifetime
+    // A writer that must stay blocked is watched this long; it is part of the assertion, not a hang guard.
+    private static readonly TimeSpan StaysBlockedFor = TimeSpan.FromSeconds(1);
+
+    public sealed class Database() : MigratedDatabase("glucose_stream_flags")
     {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
         public ServiceProvider Provider { get; private set; } = null!;
 
-        public async Task InitializeAsync()
+        public override async Task InitializeAsync()
         {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("glucose_stream_flags");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
+            await base.InitializeAsync();
             Provider = TenantReaderData.BuildProvider(AppConnectionString);
         }
 
-        public async Task DisposeAsync() => await Provider.DisposeAsync();
+        public override async Task DisposeAsync()
+        {
+            await Provider.DisposeAsync();
+            await base.DisposeAsync();
+        }
     }
 
     private static readonly IAuditContext Audit = SystemAuditContext.ForService("test");
@@ -70,7 +73,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         }
 
         run.Exercised.Should().Contain(
-            ["written", "moved", "deleted", "deleted by range", "re-sent in bulk", "re-sent singly", "restored",
+            ["written", "moved", "requalified", "deleted", "deleted by range", "re-sent in bulk", "re-sent singly", "restored",
              "linked", "repicked", "reranked", "back-stamped", "deduplicated"],
             "the run must reach every write that moves a bucket's winner");
     }
@@ -102,7 +105,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
             await GlucoseStreamFlags.RecomputeAsync(b, [second.Timestamp], default);
             await bTransaction.CommitAsync();
         });
-        (await Task.WhenAny(writer, Task.Delay(TimeSpan.FromSeconds(1)))).Should().NotBe(writer,
+        (await Task.WhenAny(writer, Task.Delay(StaysBlockedFor))).Should().NotBe(writer,
             "the first writer holds the tenant's stream lock until it commits");
 
         await aTransaction.CommitAsync();
@@ -175,7 +178,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         await using (var db = Context(tenant, statements))
         {
             var deleted = await db.AuditedSoftDeleteWithEntitiesAsync(
-                db.SensorGlucose.Where(e => e.DataSource == "dexcom"), Audit, "test", default, DuplicateDelete.PromoteSurvivor);
+                db.SensorGlucose.Where(e => e.DataSource == "dexcom"), Audit, "test", DuplicateDelete.PromoteSurvivor);
             deleted.Count.Should().Be(pairs);
             deleted.Promoted.Should().HaveCount(pairs);
         }
@@ -257,13 +260,13 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
 
         await using var scope = Scope(tenant);
         var dedup = scope.ServiceProvider.GetRequiredService<DuplicateReconciler>();
-        var merge = Task.Run(() => dedup.MergeDuplicateGroupsAsync(RecordType.SensorGlucose, null, default));
+        var merge = Task.Run(() => dedup.MergeAllAsync(RecordType.SensorGlucose, default));
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, merge);
 
         (await LinksFreeAsync(tenant, first.Id, second.Id)).Should().BeTrue("the merge has written no link yet");
 
         await held.CommitAsync();
-        (await merge.WaitAsync(TimeSpan.FromSeconds(30))).Should().Be(1);
+        (await merge.WaitAsync(Eventually.DefaultPatience)).Should().Be(1);
         (await MismatchesAsync(tenant)).Should().BeEmpty();
     }
 
@@ -273,7 +276,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         await using var conn = new NpgsqlConnection(database.AppConnectionString);
         await conn.OpenAsync();
         await using var transaction = await conn.BeginTransactionAsync();
-        await SetTenantAsync(conn, tenant);
+        await conn.PinTenantAsync(tenant, local: true);
         await using var cmd = new NpgsqlCommand(
             "SELECT id FROM linked_records WHERE record_id = ANY(@ids) FOR UPDATE NOWAIT", conn);
         cmd.Parameters.AddWithValue("ids", records);
@@ -436,6 +439,36 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
     }
 
     /// <summary>
+    /// The bucket's winner is decided over readings with a usable value: a write that turns the
+    /// winner's only usable reading invalid hands the bucket to the other stream, and one that makes
+    /// it usable again takes it back.
+    /// </summary>
+    [Fact]
+    public async Task AWriteThatChangesTheOnlyUsableReadingMovesTheBucket()
+    {
+        var tenant = await SeedTenantAsync();
+        var at = Bucket(DateTime.UtcNow.AddHours(-1));
+        await using var scope = Scope(tenant);
+        var repository = Repository(scope);
+        var preferred = await repository.CreateAsync(Model(at, "a-cgm", "sensor", 120), WriteOrigin.Live);
+        var other = await repository.CreateAsync(Model(at.AddMinutes(1), "b-cgm", "sensor", 130), WriteOrigin.Live);
+        (await ShownAsync(tenant)).Should().Equal(preferred.Id);
+
+        preferred.Quality = SensorGlucoseQuality.Invalid;
+        await repository.UpdateAsync(preferred.Id, preferred, WriteOrigin.Live);
+        (await ShownAsync(tenant)).Should().Equal(other.Id);
+
+        preferred.Quality = SensorGlucoseQuality.Valid;
+        await repository.UpdateAsync(preferred.Id, preferred, WriteOrigin.Live);
+        (await ShownAsync(tenant)).Should().Equal(preferred.Id);
+
+        preferred.Mgdl = 0;
+        await repository.UpdateAsync(preferred.Id, preferred, WriteOrigin.Live);
+        (await ShownAsync(tenant)).Should().Equal(other.Id);
+        (await MismatchesAsync(tenant)).Should().BeEmpty();
+    }
+
+    /// <summary>
     /// A clamped member's late upload lands in a bucket older than its window; the bucket is decided
     /// over every reading in it, not over the part the clamp shows.
     /// </summary>
@@ -503,7 +536,9 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
 
     private sealed class Run
     {
-        private static readonly double[] Values = [100, 120, 140];
+        private static readonly double[] Values = [100, 120, 140, 0];
+        private static readonly SensorGlucoseQuality?[] Qualities =
+            [null, SensorGlucoseQuality.Valid, SensorGlucoseQuality.Uncertain, SensorGlucoseQuality.Invalid, SensorGlucoseQuality.Invalid];
 
         private readonly GlucoseStreamFlagEquivalenceTests _test;
         private readonly Guid _tenant;
@@ -563,7 +598,8 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         private SensorGlucose NewReading()
         {
             var (source, device, deviceId) = _streams[_random.Next(_streams.Count)];
-            var reading = Model(_base.AddSeconds(_random.Next(0, 45 * 60)), source, device, Values[_random.Next(Values.Length)], deviceId());
+            var reading = Model(_base.AddSeconds(_random.Next(0, 45 * 60)), source, device, Values[_random.Next(Values.Length)], deviceId(),
+                Qualities[_random.Next(Qualities.Length)]);
             if (_random.Next(2) == 0)
                 reading.SyncIdentifier = $"sync-{reading.Id:N}";
             return reading;
@@ -629,12 +665,15 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
             var repository = Repository(scope);
             var stored = (await repository.GetByIdAsync(id))!;
             var moved = NewReading();
-            if (_random.Next(2) == 0)
+            var requalified = _random.Next(3) == 0;
+            if (requalified)
+                (stored.Quality, stored.Mgdl) = (moved.Quality, moved.Mgdl);
+            else if (_random.Next(2) == 0)
                 stored.Timestamp = moved.Timestamp;
             else
                 (stored.DataSource, stored.Device, stored.PatientDeviceId) = (moved.DataSource, moved.Device, moved.PatientDeviceId);
             await repository.UpdateAsync(id, stored, WriteOrigin.Live);
-            return Done("moved");
+            return Done(requalified ? "requalified" : "moved");
         }
 
         private async Task<string> DeleteAsync()
@@ -795,7 +834,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         await using var conn = new NpgsqlConnection(database.AppConnectionString);
         await conn.OpenAsync();
         await using var transaction = await conn.BeginTransactionAsync();
-        await SetTenantAsync(conn, tenant);
+        await conn.PinTenantAsync(tenant, local: true);
         await using var cmd = new NpgsqlCommand(sql, conn);
         await using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
@@ -808,9 +847,8 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         await using var conn = new NpgsqlConnection(database.AppConnectionString);
         await conn.OpenAsync();
         await using var transaction = await conn.BeginTransactionAsync();
-        await SetTenantAsync(conn, tenant);
-        await using var cmd = new NpgsqlCommand(sql, conn);
-        return (long)(await cmd.ExecuteScalarAsync())!;
+        await conn.PinTenantAsync(tenant, local: true);
+        return await conn.ScalarAsync<long>(sql);
     }
 
     private async Task ExecuteAsync(Guid tenant, string sql)
@@ -818,24 +856,13 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         await using var conn = new NpgsqlConnection(database.AppConnectionString);
         await conn.OpenAsync();
         await using var transaction = await conn.BeginTransactionAsync();
-        await SetTenantAsync(conn, tenant);
-        await using (var cmd = new NpgsqlCommand(sql, conn))
-            await cmd.ExecuteNonQueryAsync();
+        await conn.PinTenantAsync(tenant, local: true);
+        await conn.ExecuteAsync(sql);
         await transaction.CommitAsync();
     }
 
-    private static async Task SetTenantAsync(NpgsqlConnection conn, Guid tenant)
-    {
-        await using var cmd = new NpgsqlCommand("SELECT set_config('app.current_tenant_id', @t, true)", conn);
-        cmd.Parameters.AddWithValue("t", tenant.ToString());
-        await cmd.ExecuteNonQueryAsync();
-    }
-
     private NocturneDbContext Context(Guid tenant, params IInterceptor[] interceptors) =>
-        new(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(database.AppConnectionString)
-            .AddInterceptors([new TenantConnectionInterceptor(), .. interceptors])
-            .Options) { TenantId = tenant };
+        TestContexts.Context(database.AppConnectionString, tenant, interceptors);
 
     private AsyncServiceScope Scope(Guid tenant)
     {
@@ -859,10 +886,11 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         DeviceCategory = DeviceCategory.CGM, Manufacturer = "Test", Model = $"CGM {rank}", Rank = rank,
     };
 
-    private static SensorGlucose Model(DateTime at, string source, string device, double mgdl, Guid? patientDeviceId = null) => new()
+    private static SensorGlucose Model(DateTime at, string source, string device, double mgdl, Guid? patientDeviceId = null, SensorGlucoseQuality? quality = null) => new()
     {
         Id = Guid.CreateVersion7(), Timestamp = at, Mgdl = mgdl, DataSource = source, Device = device,
         PatientDeviceId = patientDeviceId,
+        Quality = quality,
     };
 
     private static SensorGlucoseEntity Reading(Guid tenant, DateTime at, string source) => new()
@@ -878,14 +906,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         var tenant = Guid.CreateVersion7();
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES (@id, @slug, 'glucose-streams', true, now(), now())
-            """;
-        cmd.Parameters.AddWithValue("id", tenant);
-        cmd.Parameters.AddWithValue("slug", $"streams-{tenant:N}");
-        await cmd.ExecuteNonQueryAsync();
+        await conn.SeedTenantAsync(tenant, $"streams-{tenant:N}", "glucose-streams");
         return tenant;
     }
 }

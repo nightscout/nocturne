@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Infrastructure.Data.Mappers;
 
@@ -36,11 +38,6 @@ public static class ActivityStateSpanMapper
     ];
 
     /// <summary>
-    /// Activity type strings that map to Sleep category
-    /// </summary>
-    private static readonly string[] SleepTypes = ["sleep", "nap", "rest", "sleeping"];
-
-    /// <summary>
     /// Activity type strings that map to Illness category
     /// </summary>
     private static readonly string[] IllnessTypes = ["illness", "sick", "fever", "cold", "flu", "unwell"];
@@ -62,28 +59,8 @@ public static class ActivityStateSpanMapper
         StateSpanCategory.Motion
     ];
 
-    /// <summary>
-    /// Returns true when the activity type string equals one of the sleep types
-    /// (case-insensitive exact match). Sleep activities are routed to the dedicated
-    /// sleep_sessions table instead of StateSpans. Types that merely contain a sleep
-    /// word ("restaurant", "rest day", "snap") do not match.
-    /// </summary>
-    public static bool IsSleepType(string? activityType)
-    {
-        if (string.IsNullOrEmpty(activityType))
-            return false;
-
-        return SleepTypes.Contains(activityType.ToLowerInvariant());
-    }
-
-    /// <summary>
-    /// The <c>Source</c> of every sleep session <see cref="ToSleepSession"/> projects: the half of its
-    /// (Source, OriginalId) dedup key an activity does not carry.
-    /// </summary>
-    public const SleepSource SleepSessionSource = SleepSource.Manual;
-
-    /// <summary><see cref="SleepSessionSource"/> as a sleep session row stores it.</summary>
-    public static readonly string StoredSleepSessionSource = SleepSessionSource.ToString();
+    /// <summary><see cref="ActivityRouting.SleepSessionSource"/> as a sleep session row stores it.</summary>
+    public static readonly string StoredSleepSessionSource = ActivityRouting.SleepSessionSource.ToString();
 
     /// <summary>
     /// Projects a v1 Activity with a sleep-type into a <see cref="SleepSession"/>.
@@ -101,20 +78,18 @@ public static class ActivityStateSpanMapper
 
         var isNap = string.Equals(activity.Type, "nap", StringComparison.OrdinalIgnoreCase);
 
-        return new SleepSession
+        var session = new SleepSession
         {
             StartTime = start,
             EndTime = end,
             Type = isNap ? SleepSessionType.Nap : SleepSessionType.Overnight,
             DetectionMethod = SleepDetectionMethod.Manual,
-            Source = SleepSessionSource,
-            // Dedup key half for UpsertSessionAsync (Source + OriginalId); mirrors
-            // ToStateSpan, which sets OriginalId = activity.Id on the StateSpan path
-            OriginalId = activity.Id,
             DurationMs = durationMs,
             TotalSleepMs = durationMs,
             Metadata = BuildSleepMetadata(activity),
         };
+        ActivityRouting.KeySleepSession(session, activity.Id);
+        return session;
     }
 
     /// <summary>
@@ -128,15 +103,15 @@ public static class ActivityStateSpanMapper
 
         return new Activity
         {
-            Id = session.Id ?? session.OriginalId,
+            Id = ActivityRouting.SleepActivityId(session),
             Mills = session.StartMills,
             Type = session.Type == SleepSessionType.Nap ? "nap" : "sleep",
             Duration = durationMinutes,
             Description = MetadataString(session, "description"),
             Notes = MetadataString(session, "notes"),
             Name = MetadataString(session, "name"),
-            EnteredBy = MetadataString(session, "enteredBy") ?? session.SourceApp ?? "nocturne",
-            CreatedAt = session.CreatedAt?.ToString("o"),
+            EnteredBy = MetadataString(session, UploadedAppFields.EnteredByKey) ?? session.SourceApp ?? "nocturne",
+            CreatedAt = session.CreatedAt?.ToString("o", CultureInfo.InvariantCulture),
         };
     }
 
@@ -150,13 +125,7 @@ public static class ActivityStateSpanMapper
         if (session.Metadata is null || !session.Metadata.TryGetValue(key, out var value))
             return null;
 
-        return value switch
-        {
-            string s => s,
-            JsonElement { ValueKind: JsonValueKind.String } e => e.GetString(),
-            null => null,
-            _ => value.ToString(),
-        };
+        return KeptField.LenientString(value);
     }
 
     /// <summary>
@@ -244,6 +213,7 @@ public static class ActivityStateSpanMapper
             Mills = stateSpan.StartMills,
             Type = isMotion ? MotionClassType : stateSpan.State,
             EnteredBy = stateSpan.Source,
+            DataSource = stateSpan.Source,
             Duration = isMotion ? null : CalculateDuration(stateSpan)
         };
 
@@ -253,7 +223,7 @@ public static class ActivityStateSpanMapper
             activity.Description = GetMetadataString(stateSpan.Metadata, "description");
             activity.Notes = GetMetadataString(stateSpan.Metadata, "notes");
             activity.Name = GetMetadataString(stateSpan.Metadata, "name");
-            activity.EnteredBy = GetMetadataString(stateSpan.Metadata, "enteredBy") ?? stateSpan.Source;
+            activity.EnteredBy = GetMetadataString(stateSpan.Metadata, UploadedAppFields.EnteredByKey) ?? stateSpan.Source;
             activity.Intensity = GetMetadataString(stateSpan.Metadata, "intensity");
             activity.DateString = GetMetadataString(stateSpan.Metadata, "dateString");
             activity.CreatedAt = GetMetadataString(stateSpan.Metadata, "createdAt");
@@ -321,7 +291,7 @@ public static class ActivityStateSpanMapper
         // Source holds the connector for connector-published activities, so EnteredBy round-trips
         // through metadata instead. Mirrors BuildSleepMetadata.
         if (!string.IsNullOrEmpty(activity.EnteredBy))
-            metadata["enteredBy"] = activity.EnteredBy;
+            metadata[UploadedAppFields.EnteredByKey] = activity.EnteredBy;
 
         if (!string.IsNullOrEmpty(activity.Intensity))
             metadata["intensity"] = activity.Intensity;
@@ -359,19 +329,8 @@ public static class ActivityStateSpanMapper
     /// <summary>
     /// Safely extracts a string value from metadata
     /// </summary>
-    private static string? GetMetadataString(Dictionary<string, object> metadata, string key)
-    {
-        if (!metadata.TryGetValue(key, out var value))
-            return null;
-
-        return value switch
-        {
-            string s => s,
-            System.Text.Json.JsonElement je when je.ValueKind == System.Text.Json.JsonValueKind.String =>
-                je.GetString(),
-            _ => value?.ToString()
-        };
-    }
+    private static string? GetMetadataString(Dictionary<string, object> metadata, string key) =>
+        metadata.TryGetValue(key, out var value) ? KeptField.LenientString(value) : null;
 
     /// <summary>
     /// Safely extracts a double value from metadata
@@ -463,7 +422,7 @@ public static class ActivityStateSpanMapper
         if (!string.IsNullOrEmpty(activity.Name))
             metadata["name"] = activity.Name;
         if (!string.IsNullOrEmpty(activity.EnteredBy))
-            metadata["enteredBy"] = activity.EnteredBy;
+            metadata[UploadedAppFields.EnteredByKey] = activity.EnteredBy;
         if (!string.IsNullOrEmpty(activity.Type))
             metadata["v1ActivityType"] = activity.Type;
 

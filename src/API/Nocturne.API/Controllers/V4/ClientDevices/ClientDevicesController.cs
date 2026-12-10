@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.ClientDevices;
@@ -12,12 +14,18 @@ using Nocturne.Core.Models.ClientDevices;
 namespace Nocturne.API.Controllers.V4.ClientDevices;
 
 /// <summary>
-/// Manages registered client app installs (Prelude, the desktop Companion) that can be alert-engine
-/// actuation targets. Distinct from <c>api/v4/devices</c> (the telemetry device catalog).
+/// The client apps installed on a caller's devices, such as Prelude and the desktop Companion. A
+/// caller can register a device, list its devices, rename a device, revoke a device and list a
+/// device's active intents. The capabilities operation returns the fixed list of actions a device
+/// can offer.
 /// </summary>
+/// <remarks>
+/// Registered installs can be alert-engine actuation targets. Distinct from <c>api/v4/devices</c>,
+/// the telemetry device catalog.
+/// </remarks>
 /// <seealso cref="IClientDeviceService"/>
 [ApiController]
-[Tags("Client Devices")]
+[Tags("Identity")]
 [Route("api/v4/client-devices")]
 public class ClientDevicesController : ControllerBase
 {
@@ -45,6 +53,7 @@ public class ClientDevicesController : ControllerBase
     /// </summary>
     [HttpPost]
     [Authorize]
+    [DenyRemoteSession]
     [RequireScope(Scope.DeviceNotify, Scope.DeviceActuate)]
     [ProducesResponseType(typeof(ClientDeviceDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -77,7 +86,7 @@ public class ClientDevicesController : ControllerBase
         }
         catch (ArgumentException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
         catch (InvalidOperationException ex)
         {

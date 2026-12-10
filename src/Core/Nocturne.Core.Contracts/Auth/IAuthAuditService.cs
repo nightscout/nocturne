@@ -98,4 +98,23 @@ public interface IAuthAuditService
         Guid? refreshTokenId = null,
         AuthAuditActor? actor = null,
         Guid? tenantId = null);
+
+    /// <summary>
+    /// Logs an event that belongs to the instance and to no tenant, with no tenant id whatever
+    /// tenant the request is pinned to. Its details say <see cref="AuthAuditKind.Global"/>.
+    /// </summary>
+    /// <param name="eventType">One of the <see cref="AuthAuditEventType"/> constants.</param>
+    /// <param name="actor">Who performed the action; as for <see cref="LogAsync"/>.</param>
+    Task LogInstanceWideAsync(string eventType, bool success,
+        string? ipAddress = null, string? userAgent = null,
+        string? errorMessage = null, string? detailsJson = null,
+        AuthAuditActor? actor = null);
+
+    /// <summary>
+    /// Logs a role given to or taken from a subject across every tenant, as a row of
+    /// <see cref="AuthAuditKind.Global"/>, whatever tenant the request is pinned to.
+    /// </summary>
+    /// <param name="eventType"><see cref="AuthAuditEventType.RoleAssigned"/> or <see cref="AuthAuditEventType.RoleRemoved"/>.</param>
+    /// <param name="actor">As for <see cref="LogAsync"/>.</param>
+    Task LogGlobalRoleChangeAsync(string eventType, Guid subjectId, string role, AuthAuditActor? actor = null);
 }

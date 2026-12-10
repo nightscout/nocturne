@@ -9,6 +9,7 @@ import MessageTranslator from "./message-translator.js";
 import { AlarmLevel, EngineAlarmEvents } from "../constants.js";
 import { fieldsOf, type Payload } from "./payload.js";
 import type { AlarmEvent } from "../types.js";
+import type { AlarmAckSubscriber } from "./socketio-server.js";
 
 interface SignalRConfig {
   hubUrl: string;
@@ -582,20 +583,25 @@ class SignalRClient {
 
   /** Forward an alarm ack to the API's AlarmHub. The v3 `/alarm` namespace
    *  receives positional `ack` events from AAPS and relays them here so the
-   *  silence propagates server-side. No-op when the AlarmHub connection isn't
-   *  open. Failures are logged and swallowed — a dropped ack just means the
-   *  alarm isn't silenced server-side, not a bridge failure. */
+   *  silence propagates server-side, naming the subscriber it is for. No-op
+   *  when the AlarmHub connection isn't open. Failures are logged and
+   *  swallowed — a dropped ack just means the alarm isn't silenced
+   *  server-side, not a bridge failure. */
   async invokeAlarmAck(
     level: number,
     group: string,
     silenceTime: number,
+    subscriber: AlarmAckSubscriber,
   ): Promise<void> {
     if (!this.alarmConnection || this.alarmConnection.state !== "Connected") {
       logger.warn("Cannot forward alarm ack: AlarmHub connection not open");
       return;
     }
     try {
-      await this.alarmConnection.invoke("Ack", level, group, silenceTime);
+      await this.alarmConnection.invoke("AckFor", level, group, silenceTime, {
+        subjectId: subscriber.subjectId ?? null,
+        grantId: subscriber.grantId ?? null,
+      });
       logger.info(
         `Forwarded alarm ack to AlarmHub: level=${level} group=${group} silence=${silenceTime}ms`,
       );

@@ -8,14 +8,14 @@ namespace Nocturne.Tests.Shared.Infrastructure;
 public sealed class TestAuditActor : IAuditContext
 {
     public Guid? SubjectId { get; init; }
-    public string? SubjectName => null;
+    public string? SubjectName { get; init; }
     public string? AuthType { get; init; }
     public string? IpAddress { get; init; }
     public Guid? TokenId { get; init; }
     public string? CredentialFingerprint { get; init; }
     public string? UserAgent { get; init; }
     public string? TraceId { get; init; }
-    public string? Endpoint => null;
+    public string? Endpoint { get; init; }
     public bool IsSystem { get; init; }
 }
 

@@ -93,13 +93,14 @@ public class DeviceStatusPredictionService : IPredictionService
         return new GlucosePredictionResponse
         {
             Timestamp = timestamp,
-            CurrentBg = snapshot.CurrentBg ?? 0,
-            Delta = 0,
-            EventualBg = snapshot.EventualBg ?? snapshot.CurrentBg ?? 0,
-            Iob = snapshot.Iob ?? 0,
-            Cob = snapshot.Cob ?? 0,
+            CurrentBg = snapshot.CurrentBg,
+            Delta = null,
+            EventualBg = snapshot.EventualBg ?? snapshot.CurrentBg,
+            Iob = snapshot.Iob,
+            Cob = snapshot.Cob,
             SensitivityRatio = snapshot.SensitivityRatio,
             IntervalMinutes = 5,
+            Algorithm = snapshot.AidAlgorithm,
             Predictions = new PredictionCurves
             {
                 Default = defaultCurve,
@@ -135,12 +136,13 @@ public class DeviceStatusPredictionService : IPredictionService
         {
             Timestamp = timestamp,
             CurrentBg = currentBg,
-            Delta = 0,
+            Delta = null,
             EventualBg = values.LastOrDefault(),
-            Iob = snapshot.Iob ?? 0,
-            Cob = snapshot.Cob ?? 0,
+            Iob = snapshot.Iob,
+            Cob = snapshot.Cob,
             SensitivityRatio = snapshot.SensitivityRatio,
             IntervalMinutes = 5,
+            Algorithm = snapshot.AidAlgorithm,
             Predictions = new PredictionCurves
             {
                 Default = values,

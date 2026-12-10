@@ -8,12 +8,11 @@
       "name": "rule-1",
       "condition_type": "time_of_day",
       "condition_params": {
+        "schema_version": 2,
         "from": "12",
         "to": "13:00",
         "timezone": null
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -21,12 +20,11 @@
       "name": "rule-2",
       "condition_type": "time_of_day",
       "condition_params": {
+        "schema_version": 2,
         "from": "12:00:00",
         "to": "13:00",
         "timezone": null
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     },
     {
@@ -34,12 +32,11 @@
       "name": "rule-3",
       "condition_type": "time_of_day",
       "condition_params": {
+        "schema_version": 2,
         "from": "noon",
         "to": "13:00",
         "timezone": null
       },
-      "confirmation_readings": 1,
-      "hysteresis_minutes": 0,
       "auto_resolve_enabled": false
     }
   ],

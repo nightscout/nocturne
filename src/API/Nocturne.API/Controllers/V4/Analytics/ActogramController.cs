@@ -11,10 +11,10 @@ using OpenApi.Remote.Attributes;
 namespace Nocturne.API.Controllers.V4.Analytics;
 
 /// <summary>
-/// Lean data feed for the actogram report (sleep, steps, and heart-rate variants).
-/// Returns glucose, thresholds, heart rates, step counts, and sleep spans for a window.
+/// Glucose, thresholds, heart rates, step counts and sleep spans for the actogram report over a time window.
 /// </summary>
 /// <remarks>
+/// Serves the sleep, steps and heart-rate variants of the actogram report.
 /// Distinct from <see cref="ChartDataController"/>: the actogram does not render IOB,
 /// COB, basal series, or treatment markers, so the dashboard pipeline (which is O(n·m)
 /// in interval-ticks × temp basals on wide windows) is bypassed entirely.
@@ -29,15 +29,10 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 public class ActogramController : ControllerBase
 {
     private readonly IActogramReportService _service;
-    private readonly ILogger<ActogramController> _logger;
 
-    public ActogramController(
-        IActogramReportService service,
-        ILogger<ActogramController> logger
-    )
+    public ActogramController(IActogramReportService service)
     {
         _service = service;
-        _logger = logger;
     }
 
     /// <summary>
@@ -71,16 +66,13 @@ public class ActogramController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        if (endTime <= startTime)
-            return Problem(detail: "endTime must be greater than startTime", statusCode: 400, title: "Bad Request");
+        if (this.RejectEmptyWindow(startTime, endTime) is { } empty)
+            return empty;
 
         var summaryStart = summaryStartTime ?? startTime;
         var summaryEnd = summaryEndTime ?? endTime;
         if (summaryStart < startTime || summaryEnd > endTime || summaryEnd <= summaryStart)
-            return Problem(
-                detail: "The summary range must be non-empty and lie within startTime and endTime",
-                statusCode: 400,
-                title: "Bad Request");
+            return this.BadRequestProblem("The summary range must be non-empty and lie within startTime and endTime");
 
         if (this.RejectDateSpan(startTime, endTime, V4ReadLimits.MaxActogramSpanDays) is { } overlong)
             return overlong;

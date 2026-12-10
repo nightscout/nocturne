@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Multitenancy;
 using OpenApi.Remote.Attributes;
@@ -10,10 +11,14 @@ using OpenApi.Remote.Attributes;
 namespace Nocturne.API.Controllers.V4.Identity;
 
 /// <summary>
-/// What the holder of a tenant creation invite uses, on the bare domain and without a tenant. A
-/// visitor without an account creates one through <c>PasskeyController.TenantInviteOptions</c>; a
-/// signed-in visitor redeems here.
+/// Tenant creation invites, for the person who holds one. Read what the link offers, check that a
+/// tenant address is free, and redeem the invite to create a tenant. These operations work on the
+/// base domain, with no tenant in the host name.
 /// </summary>
+/// <remarks>
+/// A visitor without an account creates one through <c>PasskeyController.TenantInviteOptions</c>; a
+/// signed-in visitor redeems here.
+/// </remarks>
 [ApiController]
 [Tags("Identity")]
 [Route("api/v4/tenant-invites")]
@@ -75,6 +80,7 @@ public class TenantCreationInviteController(
     [HttpPost("{token}/redeem")]
     [Authorize]
     [DenyDemoSubject]
+    [DenyRemoteSession]
     [EnableRateLimiting("passkey-register")]
     [RemoteCommand]
     [ProducesResponseType(typeof(TenantCreationInviteRedeemed), StatusCodes.Status200OK)]
@@ -88,7 +94,7 @@ public class TenantCreationInviteController(
 
         var slugCheck = await tenantService.ValidateSlugAsync(request.Slug, ct);
         if (!slugCheck.IsValid)
-            return Problem(detail: slugCheck.Message, statusCode: StatusCodes.Status400BadRequest, title: "Bad Request");
+            return this.BadRequestProblem(slugCheck.Message);
 
         var claim = await invites.ClaimAsync(token, ct);
         if (claim.Refusal is { } refusal)

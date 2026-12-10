@@ -12,7 +12,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// Integration tests for OAuth 2.0 Token Revocation (RFC 7009) and
 /// Token Introspection (RFC 7662) endpoints.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class TokenRevocationIntegrationTests : ApiIntegrationTestBase
 {
@@ -35,9 +35,7 @@ public class TokenRevocationIntegrationTests : ApiIntegrationTestBase
         response.StatusCode.Should().Be(HttpStatusCode.OK, "tenant provisioning request should succeed");
 
         // Seed a subject for the OAuth flow tests
-        var connStr = await GetPostgresConnectionStringAsync();
-        await using var conn = new NpgsqlConnection(connStr);
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
 
         _tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
         (_subjectId, _accessToken) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, _tenantId, "Revocation Test User");

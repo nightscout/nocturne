@@ -5,7 +5,7 @@ import {
   HourlyComparison,
   type HourlyPattern,
   type HourlyPatterns,
-} from "#lib/api/generated/nocturne-api-client.js";
+} from "@nocturne/api-client";
 import HourlyGlance from "./HourlyGlance.svelte";
 
 const hour = (h: number, inRange: number): HourlyPattern => ({
@@ -61,5 +61,15 @@ describe("HourlyGlance", () => {
     await expect
       .element(page.getByTestId("worst-hours").getByText(/all within 5 percentage points/))
       .toBeVisible();
+  });
+});
+
+describe("HourlyGlance band summaries", () => {
+  it("names each hour's range shares in text, beside the hidden bar", async () => {
+    render(HourlyGlance, { props: { report: report({ worstHours: [hour(23, 50)] }) } });
+
+    await expect
+      .element(page.getByTestId("chart-summary").first())
+      .toHaveTextContent(/^Share of readings by range, in mg\/dL: (\S+ \d+%(, |\.$))+/);
   });
 });

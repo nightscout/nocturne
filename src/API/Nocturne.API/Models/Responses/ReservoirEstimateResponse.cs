@@ -18,6 +18,7 @@ public class ReservoirEstimateResponse
     public bool IsLowerBound { get; set; }
 
     /// <summary>True when the value was projected from an older reading rather than
-    /// taken directly from the newest snapshot.</summary>
+    /// taken directly from the newest snapshot, or when there is no basal schedule to count the
+    /// basal delivered since that reading.</summary>
     public bool IsEstimated { get; set; }
 }

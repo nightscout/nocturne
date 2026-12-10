@@ -1,4 +1,4 @@
-import type { RustValidationIssue } from "#lib/api/generated/nocturne-api-client.js";
+import type { RustValidationIssue } from "@nocturne/api-client";
 
 /** The fields of an error body a status arm can route on. */
 export interface ParsedErrorBody {
@@ -80,6 +80,21 @@ const PROBLEM_CODE = /^[a-z0-9_]+$/;
 export function parseIssues(value: unknown): RustValidationIssue[] | undefined {
   if (!Array.isArray(value) || !value.every(isValidationIssue)) return undefined;
   return value;
+}
+
+/**
+ * ASP.NET's per-field validation map, when it is one: each field's messages as a list of sentences. A
+ * field whose value is anything else is dropped, and so is a map that leaves no field.
+ */
+export function parseFieldErrors(value: unknown): Record<string, string[]> | undefined {
+  if (!isPlainObject(value)) return undefined;
+
+  const fields: Record<string, string[]> = {};
+  for (const [field, messages] of Object.entries(value)) {
+    const sentences = (Array.isArray(messages) ? messages : [messages]).flatMap((message) => sentence(message) ?? []);
+    if (sentences.length > 0) fields[field] = sentences;
+  }
+  return Object.keys(fields).length > 0 ? fields : undefined;
 }
 
 function isValidationIssue(value: unknown): value is RustValidationIssue {

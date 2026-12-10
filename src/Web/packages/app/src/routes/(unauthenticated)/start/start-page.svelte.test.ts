@@ -22,7 +22,7 @@ vi.mock("water-ui", async (importOriginal) => ({
   ConfirmationBackground: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
   hostSurface: () => "light",
   watchSurface: () => () => {},
-  prefersReducedMotion: () => false,
+  getEngineHost: () => ({ ready: true, booting: null }),
 }));
 
 vi.mock("@simplewebauthn/browser", () => ({ startRegistration: mocks.startRegistration }));
@@ -39,6 +39,7 @@ vi.mock("#lib/api/generated/tenantCreationInvites.generated.remote.js", () => ({
 vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
   tenantInviteOptions: (arg: unknown) => remoteCommand(mocks.tenantInviteOptions)(arg),
   tenantInviteComplete: (arg: unknown) => remoteCommand(mocks.tenantInviteComplete)(arg),
+  loginComplete: vi.fn(),
 }));
 
 vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", () => ({
@@ -72,6 +73,7 @@ describe("invite start page", () => {
     for (const fn of [mocks.redeem, mocks.tenantInviteOptions, mocks.tenantInviteComplete, mocks.setAuthCookies, mocks.startRegistration]) {
       fn.mockReset();
     }
+    mocks.setAuthCookies.mockResolvedValue({ success: true });
   });
 
   it("says the link is unusable when it carries no code", async () => {
@@ -197,6 +199,50 @@ describe("invite start page", () => {
     await browserPage.getByRole("button", { name: "Next" }).click();
 
     await expect.element(browserPage.getByText("Select your address.", { exact: false })).toBeVisible();
+  });
+
+  async function createAccountWithPasskey(complete: Record<string, unknown>) {
+    mocks.tenantInviteOptions.mockResolvedValue({ options: "{}", challengeToken: "challenge" });
+    mocks.startRegistration.mockResolvedValue({ id: "credential" });
+    mocks.tenantInviteComplete.mockResolvedValue({ success: true, accessToken: "access", ...complete });
+    render(StartPage);
+
+    await chooseAddress();
+    await browserPage.getByRole("button", { name: "Next" }).click();
+    await browserPage.getByLabelText("Display name").fill("Sam Taylor");
+    await browserPage.getByLabelText("Username").fill("sam");
+    await browserPage.getByRole("button", { name: "Create account with passkey" }).click();
+  }
+
+  it("does not move on when the new account's session does not validate and no recovery codes were issued", async () => {
+    mocks.setAuthCookies.mockResolvedValue({ success: false });
+
+    await createAccountWithPasskey({ tenant: { slug: "sam-taylor", address: "https://sam-taylor.example.org" } });
+
+    await expect.element(browserPage.getByText("Could not sign you in. Try again.")).toBeVisible();
+    await expect.element(browserPage.getByText("I wrote down my recovery codes")).not.toBeInTheDocument();
+  });
+
+  it("still shows the recovery codes when the new account's session does not validate", async () => {
+    mocks.setAuthCookies.mockResolvedValue({ success: false });
+
+    await createAccountWithPasskey({
+      recoveryCodes: ["AAAA-BBBB"],
+      tenant: { slug: "sam-taylor", address: "https://sam-taylor.example.org" },
+    });
+
+    await expect.element(browserPage.getByText("AAAA-BBBB")).toBeVisible();
+  });
+
+  it("still shows the recovery codes when validating the new account's session fails", async () => {
+    mocks.setAuthCookies.mockRejectedValue(new Error("network"));
+
+    await createAccountWithPasskey({
+      recoveryCodes: ["AAAA-BBBB"],
+      tenant: { slug: "sam-taylor", address: "https://sam-taylor.example.org" },
+    });
+
+    await expect.element(browserPage.getByText("AAAA-BBBB")).toBeVisible();
   });
 
   it("reports a passkey ceremony that failed", async () => {
