@@ -17,14 +17,15 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// <c>/api/v4/summary</c> cannot disagree about which COB holds at an instant.
 /// </para>
 /// <para>
-/// IOB and COB are chosen apart: each takes the first source that reports it, the APS snapshot,
-/// then the pump snapshot, then the calculation. Of each source only the newest snapshot in the
-/// window counts, except for COB: it takes the snapshot that reports a COB with the latest COB time
+/// IOB and COB are chosen apart. IOB takes the first source that reports it, the APS snapshot, then
+/// the pump snapshot, then the calculation; a pump reports no COB, so COB reads the APS snapshots and
+/// then the calculation. Of each source only the newest snapshot in the window counts, except for COB:
+/// it takes the snapshot that reports a COB with the latest COB time
 /// (<see cref="DeviceReading.CobMills"/>), and drops it once that time is more than
 /// <see cref="CobRecencyThresholdMs"/> before the instant, as Nightscout does. The window reaches
 /// <see cref="RecencyThresholdMs"/> back from the instant, and past it only for a live reading, the
-/// newest instant, where a snapshot stamped up to
-/// <see cref="DeviceClockSkew.ToleranceMs"/> later is the device's clock running ahead of the server's.
+/// newest instant, where a snapshot stamped up to <see cref="DeviceClockSkew.ToleranceMs"/> later is
+/// the device's clock running ahead of the server's.
 /// At an instant already past, a later snapshot is later data.
 /// </para>
 /// </remarks>

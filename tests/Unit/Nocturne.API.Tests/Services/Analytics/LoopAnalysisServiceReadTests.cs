@@ -298,7 +298,7 @@ public class LoopAnalysisServiceReadTests
             .ReturnsAsync([new ApsPredictionPoint(start, "loop://iPhone", true, AidAlgorithm.Loop, "[120,120,120,120,120,120,120]", null, null, null, null)]);
         _snapshots
             .Setup(r => r.GetIobCobPointsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new ApsIobCobPoint(start.AddMinutes(storedMinutesAfter), null, null, null)]);
+            .ReturnsAsync([new ApsIobCobPoint(start.AddMinutes(storedMinutesAfter), null, null, null, default)]);
 
         var report = await Service().GetPredictionAccuracyAsync(new LoopAnalysisFilter { From = From, To = To, Now = To.AddDays(1) }, Utc);
 
@@ -328,7 +328,7 @@ public class LoopAnalysisServiceReadTests
             .ReturnsAsync([new ApsPredictionPoint(start, "loop://iPhone", true, AidAlgorithm.Loop, "[120,120,120,120,120,120,120]", null, null, null, null)]);
         _snapshots
             .Setup(r => r.GetIobCobPointsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new ApsIobCobPoint(start.AddMinutes(-5), null, null, closedLoop)]);
+            .ReturnsAsync([new ApsIobCobPoint(start.AddMinutes(-5), null, null, closedLoop, default)]);
 
         var report = await Service().GetPredictionAccuracyAsync(new LoopAnalysisFilter { From = From, To = To, Now = To.AddDays(1) }, Utc);
 
@@ -401,7 +401,7 @@ public class LoopAnalysisServiceReadTests
 
         LoopAnalysisService.LoopStates([new ApsLoopCycle { Timestamp = at, ClosedLoop = closedLoop }])
             .Should().Equal(new ApsLoopState(at.ToMills(), closed));
-        LoopAnalysisService.LoopStates([new ApsIobCobPoint(at, null, null, closedLoop)])
+        LoopAnalysisService.LoopStates([new ApsIobCobPoint(at, null, null, closedLoop, default)])
             .Should().Equal(new ApsLoopState(at.ToMills(), closed));
     }
 

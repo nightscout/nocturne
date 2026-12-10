@@ -188,6 +188,53 @@ public class ApsSnapshotPredictionProjectionTests(RlsCompletenessFixture fx)
             (44.0, Start.AddMinutes(7).ToMills()));
     }
 
+    [Fact]
+    public async Task Iob_cob_points_choose_the_same_device_cob_as_the_points_of_the_snapshots_read_back()
+    {
+        var tenant = await SeedCobRowsAsync(
+            new CobRow(Start.AddMinutes(1), "AndroidAps", Cob: 5,
+                Enacted: """{"COB":22,"timestamp":"2024-06-10T00:00:50Z","duration":30}"""),
+            new CobRow(Start.AddMinutes(2), "AndroidAps", Cob: 30,
+                Suggested: """{"COB":25,"timestamp":"2024-06-10T00:01:58Z","duration":30.5}"""),
+            new CobRow(Start.AddMinutes(3), "OpenAps", Cob: 9,
+                Suggested: """{"COB":"text","timestamp":"2024-06-10T00:02:58Z"}"""),
+            new CobRow(Start.AddMinutes(4), "Trio", Cob: 8,
+                Suggested: """{"COB":20,"timestamp":1718000000000}"""),
+            new CobRow(Start.AddMinutes(5), "Trio", Cob: 8,
+                Suggested: """{"COB":20.50,"timestamp":null}""", Enacted: """{"COB":true}"""),
+            new CobRow(Start.AddMinutes(6), "Loop", Cob: 12,
+                Loop: """{"cob":{"cob":12,"timestamp":"2024-06-10T00:05:30Z"},"iob":{"iob":"x"}}"""),
+            new CobRow(Start.AddMinutes(7), "Loop", Cob: 13, Loop: """{"cob":{"cob":13,"timestamp":1718000000000}}"""),
+            new CobRow(Start.AddMinutes(8), "OpenAps", Cob: 40, Suggested: """{"timestamp":"2024-06-10T00:07:00Z"}""", LegacyId: "abc"),
+            new CobRow(Start.AddMinutes(9), "OpenAps", Cob: 41, Suggested: """{"timestamp":"2024-06-10T00:08:00Z"}"""),
+            new CobRow(Start.AddMinutes(10), "OpenAps", Cob: 42),
+            new CobRow(Start.AddMinutes(11), "OpenAps", Cob: 43, Suggested: "[1,2]", Enacted: "\"text\""));
+
+        var (series, snapshots) = await ReadAsync(tenant, async (repository, from, to) =>
+            (await repository.GetIobCobPointsAsync(from, to),
+                await repository.GetAsync(from, to, null, null, 100, 0, false)));
+
+        series.Should().HaveCount(11);
+        snapshots.Should().HaveCount(11);
+        series.Select(p => ApsStoredColumns.DeviceCob(p.Cob, p.Timestamp.ToMills(), p.CobFacts)).Should().Equal(
+            snapshots.OrderBy(x => x.Timestamp).Select(x => ApsStoredColumns.IobCobPoint(x))
+                .Select(p => ApsStoredColumns.DeviceCob(p.Cob, p.Timestamp.ToMills(), p.CobFacts)));
+    }
+
+    [Fact]
+    public async Task Iob_cob_points_include_the_rows_stamped_exactly_at_both_bounds()
+    {
+        var tenant = await SeedCobRowsAsync(
+            new CobRow(Start.AddSeconds(-1), "Trio", Cob: 1),
+            new CobRow(Start, "Trio", Cob: 2),
+            new CobRow(Start.AddHours(1), "Trio", Cob: 3),
+            new CobRow(Start.AddHours(1).AddSeconds(1), "Trio", Cob: 4));
+
+        var points = await ReadAsync(tenant, (repository, from, to) => repository.GetIobCobPointsAsync(from, to));
+
+        points.Select(p => p.Cob).Should().Equal(2, 3);
+    }
+
     private async Task<Guid> SeedAsync(params Row[] rows)
     {
         var tenant = Guid.NewGuid();

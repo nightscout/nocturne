@@ -269,6 +269,8 @@ internal sealed class IobCobComputeStage(
                     .Append(s.Iob?.ToString() ?? "~")
                     .Append(':')
                     .Append(s.Cob?.ToString() ?? "~")
+                    .Append(':')
+                    .Append(s.CobFacts)
                     .Append('|');
             }
         }

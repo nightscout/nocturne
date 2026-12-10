@@ -115,4 +115,65 @@ public class ApsStoredColumnsDeviceCobTests
 
         ApsStoredColumns.IobCobPoint(snapshot).CobFacts.LoopCobTimestamp.Should().Be(expected);
     }
+
+    private static ApsCobFacts FactsOf(string? suggested = null, string? enacted = null, string? loop = null,
+        AidAlgorithm algorithm = AidAlgorithm.OpenAps) =>
+        ApsStoredColumns.IobCobPoint(new ApsSnapshot
+        {
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Status).UtcDateTime,
+            AidAlgorithm = algorithm,
+            SuggestedJson = suggested,
+            EnactedJson = enacted,
+            LoopJson = loop,
+        }).CobFacts;
+
+    [Fact]
+    public void A_command_field_of_another_type_does_not_cost_the_command_its_cob()
+    {
+        var facts = FactsOf(suggested: """{"COB":25,"timestamp":"2025-06-15T15:00:00Z","duration":30.5}""");
+
+        facts.SuggestedCob.Should().Be(25);
+        facts.SuggestedTimestamp.Should().Be("2025-06-15T15:00:00Z");
+    }
+
+    [Theory]
+    [InlineData("""{"COB":"25"}""")]
+    [InlineData("""{"COB":null}""")]
+    [InlineData("""{"COB":true}""")]
+    [InlineData("""{"COB":[1]}""")]
+    [InlineData("[1,2]")]
+    [InlineData("\"text\"")]
+    [InlineData("not json")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void A_cob_that_is_not_a_number_is_not_read(string? command)
+    {
+        FactsOf(suggested: command).SuggestedCob.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("""{"timestamp":"2025-06-15T15:00:00Z"}""", "2025-06-15T15:00:00Z")]
+    [InlineData("""{"timestamp":1718000000000}""", "1718000000000")]
+    [InlineData("""{"timestamp":1.50}""", "1.50")]
+    [InlineData("""{"timestamp":1e3}""", "1000")]
+    [InlineData("""{"timestamp":true}""", "true")]
+    [InlineData("""{"timestamp":null}""", null)]
+    [InlineData("""{}""", null)]
+    public void A_timestamp_reads_as_the_text_postgres_returns(string command, string? expected)
+    {
+        FactsOf(enacted: command).EnactedTimestamp.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("""{"cob":{"cob":1,"timestamp":"2025-06-15T15:00:00Z"},"iob":{"iob":"x"}}""", "2025-06-15T15:00:00Z")]
+    [InlineData("""{"cob":{"timestamp":1718000000000}}""", "1718000000000")]
+    [InlineData("""{"cob":"text"}""", null)]
+    [InlineData("""{"cob":[1]}""", null)]
+    [InlineData("""{"iob":{}}""", null)]
+    [InlineData("[]", null)]
+    [InlineData("not json", null)]
+    public void A_loop_cob_timestamp_is_read_from_the_cob_object(string loop, string? expected)
+    {
+        FactsOf(loop: loop, algorithm: AidAlgorithm.Loop).LoopCobTimestamp.Should().Be(expected);
+    }
 }

@@ -53,17 +53,87 @@ public static class ApsStoredColumns
     /// <summary>The slim projection of <paramref name="aps"/> the series reads carry (<see cref="ApsIobCobPoint"/>).</summary>
     public static ApsIobCobPoint IobCobPoint(ApsSnapshot aps)
     {
-        var suggested = Read<OpenApsSuggested>(aps.SuggestedJson);
-        var enacted = Read<OpenApsEnacted>(aps.EnactedJson);
+        var (enactedCob, enactedTimestamp) = CommandFacts(aps.EnactedJson);
+        var (suggestedCob, suggestedTimestamp) = CommandFacts(aps.SuggestedJson);
         return new ApsIobCobPoint(
             aps.Timestamp, aps.Iob, aps.Cob, aps.ClosedLoop,
             new ApsCobFacts(
                 aps.AidAlgorithm,
                 aps.LegacyId is not null,
-                aps.AidAlgorithm == AidAlgorithm.Loop ? Read<LoopStatus>(aps.LoopJson)?.Cob?.Timestamp : null,
-                enacted?.COB, enacted?.Timestamp,
-                suggested?.COB, suggested?.Timestamp));
+                aps.AidAlgorithm == AidAlgorithm.Loop ? LoopCobTimestamp(aps.LoopJson) : null,
+                enactedCob, enactedTimestamp,
+                suggestedCob, suggestedTimestamp));
     }
+
+    /// <summary>
+    /// A command's <c>COB</c>, when it is a JSON number, and its <c>timestamp</c> as text. Read from the
+    /// document, not the typed command, so that a field of another type cannot cost the command its COB:
+    /// <c>ApsSnapshotRepository.GetIobCobPointsAsync</c> reads the same scalars in SQL and the two
+    /// must agree.
+    /// </summary>
+    private static (double? Cob, string? Timestamp) CommandFacts(string? json)
+    {
+        if (ParseObject(json) is not { } command)
+            return (null, null);
+
+        using (command)
+        {
+            var root = command.RootElement;
+            return (
+                root.TryGetProperty("COB", out var cob) && cob.ValueKind == JsonValueKind.Number ? cob.GetDouble() : null,
+                root.TryGetProperty(TimestampName, out var timestamp) ? TextOf(timestamp) : null);
+        }
+    }
+
+    private static string? LoopCobTimestamp(string? json)
+    {
+        if (ParseObject(json) is not { } loop)
+            return null;
+
+        using (loop)
+        {
+            return loop.RootElement.TryGetProperty("cob", out var cob) && cob.ValueKind == JsonValueKind.Object
+                && cob.TryGetProperty(TimestampName, out var timestamp)
+                    ? TextOf(timestamp)
+                    : null;
+        }
+    }
+
+    private static JsonDocument? ParseObject(string? json)
+    {
+        if (string.IsNullOrEmpty(json))
+            return null;
+
+        try
+        {
+            var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind == JsonValueKind.Object)
+                return document;
+
+            document.Dispose();
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The text PostgreSQL's <c>-&gt;&gt;</c> returns for a jsonb value: a string as itself, JSON null as
+    /// none, a number in its normalised form, a boolean as <c>true</c> or <c>false</c>. An object or array
+    /// keeps its raw text, which does not parse as a time on either side.
+    /// </summary>
+    private static string? TextOf(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString(),
+        JsonValueKind.Null => null,
+        JsonValueKind.Number when decimal.TryParse(
+            value.GetRawText(), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var number)
+                => number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        _ => value.GetRawText(),
+    };
 
     /// <summary>
     /// The COB a snapshot reports and when its device computed it, as Nightscout reads a device
