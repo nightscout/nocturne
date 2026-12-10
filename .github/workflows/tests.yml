@@ -1036,6 +1036,46 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The previous build of main (:develop) writes a database and keeps serving while this commit's
+  # `migrate` runs beside it (e2e/scripts/migration-overlap.ts). It fails only when the pending
+  # migrations are all declared overlap-safe and the previous image broke beside them.
+  migration-overlap:
+    needs: [changes, images]
+    if: needs.changes.outputs.migrations == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      # The script needs Node and docker, none of the e2e package's dependencies (`pnpm e2e:upgrade`
+      # runs the same script).
+      - uses: ./.github/actions/setup-pnpm
+      - uses: actions/download-artifact@v5
+        with:
+          name: e2e-image-api
+          path: ${{ runner.temp }}/images
+      - name: Load the API image
+        run: zstd -dc "$RUNNER_TEMP/images/api.tar.zst" | docker load
+      - name: Migrate beside the previous build of main
+        working-directory: e2e
+        env:
+          E2E_SKIP_BUILD: "1"
+        run: node scripts/migration-overlap.ts
+      # As in the e2e job.
+      - name: Collect crash diagnostics
+        if: failure()
+        run: |
+          sudo dmesg --ctime | grep -iE 'segfault|general protection|traps:|oom|killed process' || true
+          if [ -d e2e/crash-dumps ]; then sudo chmod -R a+rX e2e/crash-dumps; fi
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: migration-overlap-logs
+          path: |
+            e2e/docker-compose-logs.txt
+            e2e/crash-dumps/
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Merges the coverage every job above uploaded, writes the summary, posts it as the pull
   # request's sticky comment, and applies the patch coverage gate. A pull request has no app
   # coverage (see APP_COVERAGE), so neither its table nor its gate covers the app. A fork's pull request runs with
@@ -1384,6 +1424,7 @@ jobs:
       - images
       - e2e
       - migration-upgrade
+      - migration-overlap
       - compose-bundle-drift
       - sdk-tolerant-models
       - sdk-rust

@@ -178,3 +178,46 @@ SQL, and it does not check that a reason is true. It does not see:
 
 A declaration is the developer's promise, and a reviewer reads it like any other line of the
 migration. If you are not sure, stop the old version first.
+
+## The overlap check in CI
+
+The `migration-overlap` job (`e2e/scripts/migration-overlap.ts`, `pnpm e2e:overlap`) runs the
+previous build of `main`, the `:develop` image, on a fresh database with data. It asks this
+build's `migration-plan` what it would apply. Then it runs this build's `migrate` while the
+previous image keeps serving, with a write and two reads through it every half second, and checks:
+
+- that no request through the previous image failed before, during or after the step, and none
+  took longer than 10 seconds (`E2E_OVERLAP_MAX_REQUEST_MS`). `migrate` waits 5 seconds for a lock
+  at a time, and a request queued behind that wait ends late rather than failing;
+- that at least one write through the previous image ended while `migrate` worked, from its first
+  database session to its exit, so the traffic overlapped the step;
+- the catalog: no table or column of the old schema is gone, none changed type (a longer
+  `varchar` is allowed), none became `NOT NULL`, and no existing table gained a `NOT NULL` column
+  without a default. New constraints and unique indexes on existing tables are printed, not failed;
+- that everything the previous image wrote reads back unchanged through it;
+- that this build starts with `PostgreSql__StartupMigrations=Verify` and reads it all back.
+
+A finding fails the job only when the plan says every pending migration is overlap-safe. When a
+pending migration is `unsafe` or `undeclared`, the update stops the old version first, so the job
+prints its findings and passes. When nothing is pending against `:develop`, the job stops after
+the plan. A manual run of the Tests workflow takes `overlap_previous_api_image`, an older
+`main-<sha>` image, so the whole path can run against a real pending set.
+
+What it proves: against the previous build of `main`, the schema after this build's migrations
+still holds every column and table that build's model maps, with types and nullability it can
+read and write, and that build's entries, treatments, alert rules, share settings, connector
+settings and lab results still work while and after the step runs.
+
+What it does not prove:
+
+- **Rewrites.** It cannot see rows that the old version writes in the old shape after a backfill
+  has passed them, or a value whose meaning changed. Those stay a review rule.
+- **Every feature.** The catalog diff covers every table, but the requests reach only the features
+  above. A new constraint that refuses a write the old version makes elsewhere goes unseen.
+- **Older versions.** It runs `:develop`, the build just before. "Safe for every older version" is
+  the declaration's promise, which the guard backs only for the forms of removal it recognises.
+- **Load and locks.** Its traffic is light and reaches two tables. A lock held on a table it does not
+  touch, or a stall shorter than its threshold, goes unseen.
+- **The data passes in `DatabaseStartup.ApplyAsync`.** They run in `migrate`, so their effect on
+  the tables it reads is checked. The plan sees them only through the migration that
+  `DataPassPinTests` makes a change to them ship with.

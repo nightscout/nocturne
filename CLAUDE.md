@@ -48,6 +48,7 @@ git config core.hooksPath .githooks    # once per clone: pre-push runs the guard
 cd e2e && pnpm install && pnpm e2e     # build changed images, up, run all, down
 cd e2e && pnpm e2e:up                  # leave the stack up; prints URL, token, connection string
 cd e2e && pnpm e2e:upgrade             # latest release -> this checkout on one database
+cd e2e && pnpm e2e:overlap             # previous main build serving while this checkout migrates
 
 # Frontend type checking
 cd src/Web/packages/app && pnpm run check

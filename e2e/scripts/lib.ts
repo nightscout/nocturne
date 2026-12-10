@@ -117,6 +117,28 @@ export async function composeRun(
   }
 }
 
+/**
+ * {@link composeRun} with the container's standard output captured rather than shown; its standard
+ * error is shown. A timed-out run reports code 1.
+ */
+export function composeCapture(
+  project: string,
+  service: string,
+  command: string[],
+  extraEnv: NodeJS.ProcessEnv,
+  timeoutMs: number,
+): { code: number; stdout: string; timedOut: boolean } {
+  const name = `${project}-${service}-run-${Date.now()}`;
+  const result = spawnSync("docker", ["compose", "-p", project, "-f", join(E2E_DIR, "docker-compose.yml"),
+    "run", "--rm", "--no-deps", "--name", name, service, ...command], {
+    env: { ...env, ...extraEnv }, cwd: REPO_ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "inherit"], timeout: timeoutMs,
+  });
+  const timedOut = result.error !== undefined || result.signal !== null;
+  if (timedOut) spawnSync("docker", ["rm", "--force", name], { env, stdio: "ignore" });
+  return { code: result.status ?? 1, stdout: result.stdout ?? "", timedOut };
+}
+
 /** Run before a stack starts, so the artifact holds only this run's crash dumps. */
 export function clearCrashDumps() {
   rmSync(CRASH_DIR, { recursive: true, force: true });
