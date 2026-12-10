@@ -3,6 +3,7 @@ using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.NotificationTemplates;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Repositories;
+using Npgsql;
 
 namespace Nocturne.API.Tests.Services.Notifications;
 
@@ -61,7 +62,7 @@ public class NotificationBellTests
     public NotificationBellTests()
     {
         _notifications.Setup(r => r.GetActiveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        _bell = new NotificationBell(_mutes, Templates, _notifications.Object, _broadcast.Object);
+        _bell = new NotificationBell(_mutes, Templates, _notifications.Object, _broadcast.Object, NullLogger<NotificationBell>.Instance);
     }
 
     [Fact]
@@ -125,6 +126,18 @@ public class NotificationBellTests
     }
 
     [Fact]
+    public async Task ASwitchIsStoredWhenItsNoticesCannotBeReadToSendAgain()
+    {
+        _notifications.Setup(r => r.GetActiveAsync(Member.ToString(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NpgsqlException("database unavailable"));
+
+        (await _bell.SetShownInBellAsync(Member, InAppNotificationType.TrackerAlert, false)).Should().BeTrue();
+
+        _mutes.Of(Member).Should().BeEquivalentTo([InAppNotificationType.TrackerAlert.ToWireString()]);
+        _broadcast.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task ASavedSwitchIsSentAgainToTheMembersOwnTabsForEachActiveNoticeOfTheType()
     {
         var user = Member.ToString();
@@ -142,7 +155,8 @@ public class NotificationBellTests
     [Fact]
     public async Task AnAlwaysOnNoticeIsAnnouncedWithoutReadingTheSwitches()
     {
-        var bell = new NotificationBell(new FailingMutes(), Templates, _notifications.Object, _broadcast.Object);
+        var bell = new NotificationBell(
+            new FailingMutes(), Templates, _notifications.Object, _broadcast.Object, NullLogger<NotificationBell>.Instance);
         var repository = new Mock<IInAppNotificationRepository>();
         repository.Setup(r => r.CreateAsync(It.IsAny<InAppNotification>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((InAppNotification n, CancellationToken _) => n);

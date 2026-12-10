@@ -101,14 +101,12 @@
               Mark all read
             </Button>
           {/if}
-          {#if totalCount > 0 || hiddenCount > 0}
-            <a
-              href={resolve("/(authenticated)/settings/notifications")}
-              class="text-xs text-muted-foreground hover:underline"
-            >
-              Manage
-            </a>
-          {/if}
+          <a
+            href={resolve("/(authenticated)/settings/notifications")}
+            class="text-xs text-muted-foreground hover:underline"
+          >
+            Manage
+          </a>
         </div>
       </div>
 

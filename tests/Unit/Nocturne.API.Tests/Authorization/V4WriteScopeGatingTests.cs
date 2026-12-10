@@ -277,8 +277,9 @@ public class V4WriteScopeGatingTests
             // query is keyed by user), and none changes alert state — archiving an alert.firing
             // notification neither acknowledges nor silences the excursion behind it. SetBellSetting
             // writes which types the caller's own bell shows, keyed by their subject, needs the
-            // member's own sign-in ([RequireInteractiveSession]), and changes no notification or alert. Same category as CoachMarkController and UserPreferencesController
-            // above; the rest of NotificationsController is gated on alerts.readwrite.
+            // member's own sign-in ([RequireInteractiveSession]), and changes no notification or
+            // alert. Same category as CoachMarkController and UserPreferencesController above; the
+            // rest of NotificationsController is gated on alerts.readwrite.
             ["NotificationsController.MarkAsRead"] = NotDataCategory.PresentationState,
             ["NotificationsController.MarkAllAsRead"] = NotDataCategory.PresentationState,
             ["NotificationsController.DismissNotification"] = NotDataCategory.PresentationState,

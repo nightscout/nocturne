@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.NotificationTemplates;
@@ -33,7 +34,8 @@ public class NotificationsControllerBellSettingsTests
                 _mutes.Object,
                 new NotificationTemplateRegistry().AddBuiltInTemplates(),
                 _notifications.Object,
-                Mock.Of<ISignalRBroadcastService>()),
+                Mock.Of<ISignalRBroadcastService>(),
+                NullLogger<NotificationBell>.Instance),
             Mock.Of<ILogger<NotificationsController>>())
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },

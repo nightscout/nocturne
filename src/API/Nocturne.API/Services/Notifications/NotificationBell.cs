@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Notifications;
 
@@ -39,7 +40,8 @@ public sealed class NotificationBell(
     INotificationBellMuteRepository mutes,
     INotificationTemplateRegistry templates,
     IInAppNotificationRepository notifications,
-    ISignalRBroadcastService broadcast) : INotificationBell
+    ISignalRBroadcastService broadcast,
+    ILogger<NotificationBell> logger) : INotificationBell
 {
     /// <inheritdoc />
     public async Task<IReadOnlyList<NotificationBellSetting>> GetSettingsAsync(
@@ -75,13 +77,33 @@ public sealed class NotificationBell(
         await mutes.SetMutedAsync(subjectId, template.Type, !shownInBell, cancellationToken);
 
         var userId = subjectId.ToString();
-        foreach (var notification in await notifications.GetActiveAsync(userId, cancellationToken))
+        foreach (var notification in await ActiveNotificationsAsync(userId, template.Type, cancellationToken))
         {
             if (notification.Type == template.Type)
                 await broadcast.BroadcastNotificationUpdatedAsync(userId, notification.ToDto(shownInBell));
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The member's active notifications, or none when the read fails: the switch is stored by then, and
+    /// their tabs take the new flag on their next load.
+    /// </summary>
+    private async Task<IReadOnlyList<InAppNotification>> ActiveNotificationsAsync(
+        string userId,
+        string type,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await notifications.GetActiveAsync(userId, cancellationToken);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogWarning(ex, "The bell switch for {NotificationType} is stored, but its active notifications were not sent again", type);
+            return [];
+        }
     }
 
     /// <inheritdoc />

@@ -76,7 +76,7 @@ describe("SidebarNotifications", () => {
       .toHaveAttribute("href", "/settings/notifications");
   });
 
-  it("opens the notifications page from the empty-state action", async () => {
+  it("opens the notifications page from the empty-state action, and still offers Manage", async () => {
     render(Harness, { notifications: [] });
 
     await page.getByRole("button", { name: "Notifications" }).click();
@@ -89,6 +89,9 @@ describe("SidebarNotifications", () => {
         page.getByRole("link", { name: "View notifications", exact: true })
       )
       .toHaveAttribute("href", "/notifications");
+    await expect
+      .element(page.getByRole("link", { name: "Manage", exact: true }))
+      .toHaveAttribute("href", "/settings/notifications");
   });
 
   it("marks an alert channel notice read when its link is followed, and runs no server action", async () => {

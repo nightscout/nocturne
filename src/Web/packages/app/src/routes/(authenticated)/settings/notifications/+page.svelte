@@ -10,6 +10,8 @@
   } from "#lib/api/generated/notifications.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
+  import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
@@ -38,7 +40,9 @@
       }))
       .filter((group) => group.rows.length > 0)
   );
-  const canChange = $derived(page.data.refusedAsDemoSubject !== true);
+  const isDemo = $derived(page.data.refusedAsDemoSubject === true);
+  const handedOff = $derived(page.data.isHandedOffSession === true);
+  const canChange = $derived(!isDemo && !handedOff);
 
   function alwaysOnReason(reason: AlwaysInBellReason): string {
     return reason === AlwaysInBellReason.AlertRuleChannel
@@ -57,6 +61,7 @@
       );
       realtimeStore?.setShownInBell(type, shownInBell);
     } catch (err) {
+      if (confirmIdentity.askAfterRefusal(err)) return;
       toast.error(
         describeSubmitError(err, "Could not save the setting. Try again.")
       );
@@ -84,10 +89,14 @@
     </div>
   </div>
 
-  {#if !canChange}
+  {#if isDemo}
     <p class="text-sm text-muted-foreground">
       You cannot change these settings in the demo.
     </p>
+  {:else if handedOff}
+    <SignInGate
+      reason="Sign in again to change which notifications show in your bell."
+    />
   {/if}
 
   {#if settingsQuery.error}

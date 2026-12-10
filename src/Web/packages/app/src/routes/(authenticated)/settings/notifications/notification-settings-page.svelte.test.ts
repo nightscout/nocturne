@@ -12,6 +12,7 @@ import {
 } from "@nocturne/api-client";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
 
 const mocks = vi.hoisted(() => ({
   settings: [] as NotificationBellSetting[],
@@ -163,6 +164,54 @@ describe("notification settings page", () => {
 
     await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
     expect(store.inAppNotifications[0]?.shownInBell).toBe(true);
+    await expect
+      .element(row(InAppNotificationType.TrackerAlert).getByRole("switch"))
+      .toBeChecked();
+  });
+
+  it("disables the switches, and offers the sign-in, for a session opened from a sign-in link", async () => {
+    pageState.data = { isHandedOffSession: true };
+    const prompt = vi
+      .spyOn(confirmIdentity, "request")
+      .mockResolvedValue(false);
+    show();
+
+    await expect.element(page.getByTestId("sign-in-gate")).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Sign in again to change which notifications show in your bell."
+        )
+      )
+      .toBeVisible();
+    await expect
+      .element(row(InAppNotificationType.TrackerAlert).getByRole("switch"))
+      .toBeDisabled();
+    await expect
+      .element(
+        row(InAppNotificationType.MembershipApproved).getByRole("switch")
+      )
+      .toBeDisabled();
+
+    await page.getByRole("button", { name: "Sign in" }).click();
+    expect(prompt).toHaveBeenCalledOnce();
+  });
+
+  it("opens the sign-in prompt, and shows no error, when the server refuses the save without the person's own sign-in", async () => {
+    const error = vi.spyOn(toast, "error");
+    const prompt = vi
+      .spyOn(confirmIdentity, "request")
+      .mockResolvedValue(false);
+    mocks.setBellSetting.mockRejectedValue({
+      status: 403,
+      body: { code: "sign_in_required", message: "Sign in again." },
+    });
+    show();
+
+    await row(InAppNotificationType.TrackerAlert).getByRole("switch").click();
+
+    await vi.waitFor(() => expect(prompt).toHaveBeenCalledOnce());
+    expect(error).not.toHaveBeenCalled();
     await expect
       .element(row(InAppNotificationType.TrackerAlert).getByRole("switch"))
       .toBeChecked();
