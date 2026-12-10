@@ -89,10 +89,15 @@
     }
   });
 
-  const rangeInvalid = $derived(
+  const rangeMissing = $derived(
     Number.isNaN(new Date(granularSyncFrom).getTime()) ||
       Number.isNaN(new Date(granularSyncTo).getTime())
   );
+  const rangeBackwards = $derived(
+    !rangeMissing &&
+      new Date(granularSyncFrom).getTime() >= new Date(granularSyncTo).getTime()
+  );
+  const rangeInvalid = $derived(rangeMissing || rangeBackwards);
   const syncBlocked = $derived(manualSyncRunning || syncing);
 
   const selectedRange = () => ({
@@ -409,9 +414,19 @@
                   />
                 </div>
               </div>
-              {#if rangeInvalid}
-                <p class="text-xs text-destructive">
+              {#if rangeMissing}
+                <p
+                  id="granular-sync-range-error"
+                  class="text-xs text-destructive"
+                >
                   Enter a start date and an end date.
+                </p>
+              {:else if rangeBackwards}
+                <p
+                  id="granular-sync-range-error"
+                  class="text-xs text-destructive"
+                >
+                  The start date must be before the end date.
                 </p>
               {/if}
             {/if}
@@ -422,6 +437,9 @@
               class="w-full"
               onclick={syncRange}
               disabled={syncBlocked || rangeInvalid}
+              aria-describedby={rangeInvalid
+                ? "granular-sync-range-error"
+                : undefined}
             >
               <RefreshCw class="h-3 w-3" />
               {#if selectedConnectorCapabilities?.supportsHistoricalSync === false}
@@ -452,6 +470,9 @@
                 class="w-full"
                 onclick={syncFoodOnly}
                 disabled={syncBlocked || rangeInvalid}
+                aria-describedby={rangeInvalid
+                  ? "granular-sync-range-error"
+                  : undefined}
               >
                 <Download class="h-3 w-3" />
                 Download food definitions
