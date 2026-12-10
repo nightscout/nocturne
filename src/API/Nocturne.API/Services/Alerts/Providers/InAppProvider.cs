@@ -80,7 +80,7 @@ internal sealed class InAppProvider(
         var userId = subjectId.ToString();
 
         var notice = payload.Kind.IsNotice();
-        var urgency = MapSeverity(payload);
+        var urgency = payload.Severity.ToUrgency();
 
         await notificationService.CreateNotificationAsync(
             userId: userId,
@@ -98,14 +98,6 @@ internal sealed class InAppProvider(
             payload.InstanceId, userId, urgency);
         return true;
     }
-
-    private static NotificationUrgency MapSeverity(AlertPayload payload) => payload.Severity switch
-    {
-        AlertRuleSeverity.Critical => NotificationUrgency.Urgent,
-        AlertRuleSeverity.Warning => NotificationUrgency.Warn,
-        AlertRuleSeverity.Info => NotificationUrgency.Info,
-        _ => NotificationUrgency.Warn,
-    };
 
     private static string? BuildSubtitle(AlertPayload payload)
     {

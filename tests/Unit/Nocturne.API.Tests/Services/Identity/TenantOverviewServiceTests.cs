@@ -892,10 +892,9 @@ public partial class TenantOverviewServiceTests
 
     [Theory]
     [InlineData(AlertRuleSeverity.Critical, NotificationUrgency.Urgent)]
-    [InlineData(AlertRuleSeverity.Warning, NotificationUrgency.Warn)]
-    [InlineData(AlertRuleSeverity.Info, NotificationUrgency.Info)]
+    [InlineData(null, NotificationUrgency.Warn)]
     public void BuildAttention_anActiveAlert_takesItsLevelFromTheHighestSeverity(
-        AlertRuleSeverity severity, NotificationUrgency level)
+        AlertRuleSeverity? severity, NotificationUrgency level)
     {
         var reasons = TenantOverviewService.BuildAttention(
             GlucoseStatus.InRange, Reading(), lastReadingAt: null,

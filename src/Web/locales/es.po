@@ -2256,7 +2256,7 @@ msgstr "Desactivado"
 #~ msgid "Dark Mode: {0}"
 #~ msgstr "Modo oscuro: {0}"
 
-#. 0: getGlucoseUnits() === "mg/dl" ? "mg/dL" \\: "mmol/L"
+#. 0: bgLabel(getGlucoseUnits())
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #, python-brace-format
 msgid "Units: {0}"
@@ -3386,6 +3386,7 @@ msgstr "<0/> Reintentar"
 msgid "Cone of probabilities"
 msgstr "Cono de probabilidades"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/dashboard/PredictionSettings.svelte
 msgid "Cone"
 msgstr "Cono"
@@ -3394,6 +3395,7 @@ msgstr "Cono"
 msgid "All prediction lines"
 msgstr "Todas las líneas de predicción"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "Lines"
@@ -5593,11 +5595,7 @@ msgid "Average"
 msgstr "Media"
 
 #. 0: Math.round(currentGlucose)
-#. 0: entry.data.mgdl
-#. 0: entry.data.mgdl
 #: ../portal/src/lib/components/features/AlarmsDemo.svelte
-#: src/lib/utils/entry-summary.svelte.ts
-#: src/lib/utils/entry-summary.svelte.ts
 #, python-brace-format
 msgid "{0} mg/dL"
 msgstr "{0} mg/dL"
@@ -17285,6 +17283,7 @@ msgstr "Cambiar automáticamente a oscuro por la noche"
 msgid "Timezone is automatically detected from your device. Data is displayed in this timezone."
 msgstr "La zona horaria se detecta automáticamente desde tu dispositivo. Los datos se muestran en esta zona horaria."
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -17292,6 +17291,7 @@ msgstr "La zona horaria se detecta automáticamente desde tu dispositivo. Los da
 msgid "Threshold bands"
 msgstr "Bandas de umbral"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -17299,6 +17299,7 @@ msgstr "Bandas de umbral"
 msgid "Continuous gradient"
 msgstr "Degradado continuo"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -22642,6 +22643,7 @@ msgid "Range limits {0} / {1}"
 msgstr "Límites del rango {0} / {1}"
 
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
 msgid "Fingerstick BG"
 msgstr "Glucemia capilar"
 
@@ -28939,6 +28941,7 @@ msgstr "Después del evento"
 #~ msgid "Cannot load Loop Analysis"
 #~ msgstr ""
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/loop-analysis/prediction-labels.svelte.ts
 msgid "Zero temp"
@@ -60542,4 +60545,25 @@ msgstr ""
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Main"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Line color"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Prediction range"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Prediction style"
+msgstr ""
+
+#: src/lib/components/settings/DataMaintenanceCard.svelte
+msgid "Deduplication is not available. It reads all of your history, and this access is limited to the last 24 hours."
 msgstr ""

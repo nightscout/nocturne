@@ -1,6 +1,7 @@
 import { a1cLabel } from "#lib/utils/a1c-formatting.js";
 import { LegacyConsumableKind } from "#lib/api/index.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import { bgLabel } from "#lib/utils/formatting.js";
 import { formatAge } from "#lib/components/trackers/age.svelte.js";
 import { consumableAgeHours } from "./consumable-age";
 import {
@@ -603,7 +604,7 @@ export function paletteItems(
 		},
 		{
 			id: "qs-glucose-units",
-			label: `Units: ${getGlucoseUnits() === "mg/dl" ? "mg/dL" : "mmol/L"}`,
+			label: `Units: ${bgLabel(getGlucoseUnits())}`,
 			group: "quick-settings",
 			description: "Toggle between mg/dL and mmol/L",
 			keywords: paletteKeywords("qsGlucoseUnits", words),

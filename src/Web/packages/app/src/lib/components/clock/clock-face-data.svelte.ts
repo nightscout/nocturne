@@ -8,6 +8,7 @@ import {
   type ClockPartAccessDto,
   type ClockTrackerDto,
 } from "@nocturne/api-client";
+import { compareUrgency } from "#lib/utils/notification-urgency.js";
 import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
 import type { PredictionData, TransformedChartData } from "@nocturne/charts/core";
 
@@ -41,24 +42,28 @@ export const DEFAULT_ELEMENT_HOURS = 3;
 /** The minutes ahead a forecast element reads when it names none, as the API defaults it. */
 export const DEFAULT_MINUTES_AHEAD = 30;
 
+/**
+ * The chart settings a chart element draws when its config names none, as the
+ * API defaults them.
+ */
+export const DEFAULT_CHART_SETTINGS = {
+  predictionMinutes: 30,
+  predictionDisplayMode: "cone",
+  lineColorMode: "continuous",
+  lineColor: "#22c55e",
+} as const;
+
 /** A summary element's time in range, as the face shows it. */
 export function inRangeLabel(percent: number): string {
   return `${Math.round(percent)}% in range`;
 }
 
-const URGENCY_RANK: Record<NotificationUrgency, number> = {
-  [NotificationUrgency.Info]: 1,
-  [NotificationUrgency.Warn]: 2,
-  [NotificationUrgency.Hazard]: 3,
-  [NotificationUrgency.Urgent]: 4,
-};
-
-const THRESHOLD_RANK: Record<string, number> = {
-  always: 0,
-  info: 1,
-  warn: 2,
-  hazard: 3,
-  urgent: 4,
+const THRESHOLD_URGENCY: Record<string, NotificationUrgency | null> = {
+  always: null,
+  info: NotificationUrgency.Info,
+  warn: NotificationUrgency.Warn,
+  hazard: NotificationUrgency.Hazard,
+  urgent: NotificationUrgency.Urgent,
 };
 
 /**
@@ -69,7 +74,7 @@ export function visibleTrackers(
   element: ClockElement,
   data: ClockFaceData | null
 ): ClockTrackerDto[] {
-  const threshold = THRESHOLD_RANK[element.visibilityThreshold ?? "always"] ?? 0;
+  const threshold = THRESHOLD_URGENCY[element.visibilityThreshold ?? "always"];
   const categories = element.categories ?? [];
   return (data?.trackers ?? []).filter((tracker) => {
     if (element.type === "tracker" && tracker.definitionId !== element.definitionId) return false;
@@ -79,7 +84,7 @@ export function visibleTrackers(
       !categories.includes(tracker.category ?? "")
     )
       return false;
-    return (tracker.urgency ? URGENCY_RANK[tracker.urgency] : 0) >= threshold;
+    return compareUrgency(tracker.urgency, threshold) >= 0;
   });
 }
 
@@ -129,14 +134,40 @@ export function dataShapeOf(config: ClockFaceConfig): ClockFaceConfig {
   };
 }
 
-/** Only what decides the chart window a layout draws, as {@link dataShapeOf} is for its values. */
+/**
+ * The chart flags the server's chart read branches on; the drawing settings and
+ * layout flags are not among them.
+ */
+const CHART_READ_FLAGS = [
+  "showBolus",
+  "showCarbs",
+  "showIob",
+  "showCob",
+  "showBasal",
+  "showDeviceEvents",
+  "showTrackers",
+  "showPredictions",
+] as const;
+
+/**
+ * Only what decides the chart read a layout makes, as {@link dataShapeOf} is for
+ * its values.
+ */
 export function chartShapeOf(config: ClockFaceConfig): ClockFaceConfig {
   return {
     rows: [
       {
         elements: elementsOf(config)
           .filter((e) => e.type === "chart")
-          .map((e) => ({ type: e.type, hours: e.hours ?? undefined, chartConfig: e.chartConfig })),
+          .map((e) => ({
+            type: e.type,
+            hours: e.hours ?? undefined,
+            chartConfig: Object.fromEntries(
+              CHART_READ_FLAGS.filter(
+                (flag) => e.chartConfig?.[flag] !== undefined
+              ).map((flag) => [flag, e.chartConfig?.[flag]])
+            ),
+          })),
       },
     ],
   };

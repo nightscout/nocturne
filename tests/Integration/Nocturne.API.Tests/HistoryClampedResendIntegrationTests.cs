@@ -284,8 +284,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
         (await ColumnAsync<int>(LiveActivationPercentage, id)).Should().BeEmpty();
         (await ColumnAsync<DateTime?>(LiveActivationEnd, earlier)).Should().Equal([(DateTime?)null]);
-        answer.Should().NotContain(earlier, "the switch the drop settled is a hidden row");
-        broadcasts.Sent.Should().NotContain(s => s.Contains(earlier));
+        NeitherHolds(answer, broadcasts, Key(earlier));
     }
 
     [Fact]
@@ -383,8 +382,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
         (await ColumnAsync<double>(LiveGroupCarbs, group)).Should().Equal([30.0], "the meal's carbs are counted once");
         (await ColumnAsync<Guid>(LiveCarbs, carbsKey)).Should().ContainSingle();
-        answer.Should().NotContain(carbsKey);
-        broadcasts.Sent.Should().NotContain(s => s.Contains(carbsKey), "the carbs' key is a hidden row's stored value");
+        NeitherHolds(answer, broadcasts, Key(carbsKey));
     }
 
     [Fact]
@@ -484,8 +482,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
         (await ColumnAsync<string>(LiveCarbKeys, carbs)).Should().Equal([storedKey], "the fallback key matches a meal by time and amounts, not its notes");
         (await ColumnAsync<Guid>(LiveBolusesOfInsulin, insulin)).Should().ContainSingle();
-        answer.Should().NotContain("as eaten", "the stored meal is a hidden row");
-        broadcasts.Sent.Should().NotContain(s => s.Contains("as eaten"));
+        NeitherHolds(answer, broadcasts, Key("as eaten"));
         var unclamped = await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Meal("edited again") });
         Ids(answer).Should().Equal(Ids(unclamped), "a matched meal is answered with its stored id, as Nightscout answers it");
     }

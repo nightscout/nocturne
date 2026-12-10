@@ -2223,7 +2223,7 @@ msgstr "Off"
 #~ msgid "Dark Mode: {0}"
 #~ msgstr "Dark Mode: {0}"
 
-#. 0: getGlucoseUnits() === "mg/dl" ? "mg/dL" \\: "mmol/L"
+#. 0: bgLabel(getGlucoseUnits())
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "Units: {0}"
 msgstr "Units: {0}"
@@ -3330,6 +3330,7 @@ msgstr "<0/> Retry"
 msgid "Cone of probabilities"
 msgstr "Cone of probabilities"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/dashboard/PredictionSettings.svelte
 msgid "Cone"
 msgstr "Cone"
@@ -3338,6 +3339,7 @@ msgstr "Cone"
 msgid "All prediction lines"
 msgstr "All prediction lines"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "Lines"
@@ -5497,11 +5499,7 @@ msgid "Average"
 msgstr "Average"
 
 #. 0: Math.round(currentGlucose)
-#. 0: entry.data.mgdl
-#. 0: entry.data.mgdl
 #: ../portal/src/lib/components/features/AlarmsDemo.svelte
-#: src/lib/utils/entry-summary.svelte.ts
-#: src/lib/utils/entry-summary.svelte.ts
 msgid "{0} mg/dL"
 msgstr "{0} mg/dL"
 
@@ -16957,6 +16955,7 @@ msgstr "Auto-switch to dark at night"
 msgid "Timezone is automatically detected from your device. Data is displayed in this timezone."
 msgstr "Timezone is automatically detected from your device. Data is displayed in this timezone."
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -16964,6 +16963,7 @@ msgstr "Timezone is automatically detected from your device. Data is displayed i
 msgid "Threshold bands"
 msgstr "Threshold bands"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -16971,6 +16971,7 @@ msgstr "Threshold bands"
 msgid "Continuous gradient"
 msgstr "Continuous gradient"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -22211,6 +22212,7 @@ msgid "Range limits {0} / {1}"
 msgstr "Range limits {0} / {1}"
 
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
 msgid "Fingerstick BG"
 msgstr "Fingerstick BG"
 
@@ -28292,6 +28294,7 @@ msgstr "After the event"
 #~ msgid "Cannot load Loop Analysis"
 #~ msgstr "Cannot load Loop Analysis"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/loop-analysis/prediction-labels.svelte.ts
 msgid "Zero temp"
@@ -59604,3 +59607,24 @@ msgstr "Match window in minutes"
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
 msgstr "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Main"
+msgstr "Main"
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Line color"
+msgstr "Line color"
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Prediction range"
+msgstr "Prediction range"
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Prediction style"
+msgstr "Prediction style"
+
+#: src/lib/components/settings/DataMaintenanceCard.svelte
+msgid "Deduplication is not available. It reads all of your history, and this access is limited to the last 24 hours."
+msgstr "Deduplication is not available. It reads all of your history, and this access is limited to the last 24 hours."

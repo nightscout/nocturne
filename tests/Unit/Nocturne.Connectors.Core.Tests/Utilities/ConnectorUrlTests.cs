@@ -29,7 +29,7 @@ public class ConnectorUrlTests
     public void ResolveBase_BlankUrl_Throws(string? configured)
     {
         FluentActions.Invoking(() => ConnectorUrl.ResolveBase(configured, "Test"))
-            .Should().Throw<InvalidOperationException>()
+            .Should().Throw<UnusableConnectorAddressException>()
             .WithMessage("Test URL is not configured");
     }
 
@@ -44,7 +44,7 @@ public class ConnectorUrlTests
     public void ResolveBase_NonHttpScheme_Throws(string configured)
     {
         FluentActions.Invoking(() => ConnectorUrl.ResolveBase(configured, "Test"))
-            .Should().Throw<InvalidOperationException>()
+            .Should().Throw<UnusableConnectorAddressException>()
             .WithMessage("Test URL must be http or https");
     }
 }

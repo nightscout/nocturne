@@ -279,10 +279,11 @@ public class TreatmentWriteBackDeleteTests
     }
 
     [Fact]
-    public async Task A_configuration_that_fails_to_load_is_not_thrown()
+    public async Task A_store_that_is_down_when_the_configuration_loads_is_not_thrown()
     {
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
-        loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new UnreadableConfiguration());
+        loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ConnectorStoreUnavailableException("The connection broke.", new InvalidOperationException()));
         var sink = new NightscoutTreatmentWriteBackSink(
             new HttpClient(new RecordingHttpMessageHandler()), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<ITenantAccessor>(), Mock.Of<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
@@ -290,6 +291,23 @@ public class TreatmentWriteBackDeleteTests
         var delete = () => sink.DeleteUpstreamAsync(Meal(), [Key]);
 
         await delete.Should().NotThrowAsync();
+    }
+
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(NullReferenceException))]
+    public async Task A_defect_loading_the_configuration_is_thrown(Type defect)
+    {
+        var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
+        loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync((Exception)Activator.CreateInstance(defect)!);
+        var sink = new NightscoutTreatmentWriteBackSink(
+            new HttpClient(new RecordingHttpMessageHandler()), loader.Object, new NightscoutCircuitBreaker(), Mock.Of<IWriteBackSentRecords>(),
+            NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
+
+        var delete = () => sink.DeleteUpstreamAsync(Meal(), [Key]);
+
+        await delete.Should().ThrowAsync<Exception>().Where(ex => ex.GetType() == defect);
     }
 
     [Fact]
@@ -310,8 +328,6 @@ public class TreatmentWriteBackDeleteTests
         loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ReturnsAsync(config);
         return loader;
     }
-
-    private sealed class UnreadableConfiguration() : System.Data.Common.DbException("The connection broke.");
 
     /// <summary>
     /// A request the outbound guard refuses for good is a fault of the configured address, not of the

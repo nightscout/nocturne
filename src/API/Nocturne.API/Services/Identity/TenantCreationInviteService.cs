@@ -174,7 +174,7 @@ public class TenantCreationInviteService(
             {
                 // The tenant and its owner are one transaction, so a failed create leaves no row of
                 // its own: a slug that exists now was taken by a concurrent create.
-                if (!await tenants.SlugExistsAsync(slug.ToLowerInvariant().Trim(), CancellationToken.None))
+                if (!await tenants.SlugExistsAsync(ITenantService.NormalizeSlug(slug), CancellationToken.None))
                     throw;
 
                 return TenantInviteOutcome<TenantCreationInviteRedeemed>.Refused(
