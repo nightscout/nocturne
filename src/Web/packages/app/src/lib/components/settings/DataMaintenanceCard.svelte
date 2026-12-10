@@ -26,7 +26,9 @@
   // offered to someone the API would refuse.
   const effectivePermissions = $derived(page.data.effectivePermissions ?? []);
 
-  const canDeduplicate = $derived(satisfiesScope(effectivePermissions, "*"));
+  const isSuperuser = $derived(satisfiesScope(effectivePermissions, "*"));
+  const historyLimited = $derived(page.data.limitTo24Hours === true);
+  const canDeduplicate = $derived(isSuperuser && !historyLimited);
   const canManageData = $derived(canChangeTenantSettings(effectivePermissions, page.data.refusedAsDemoSubject));
   const demoData = $derived(canManageData ? getDemoDataPresence() : null);
   const canRemoveDemoData = $derived(demoData?.current?.hasDemoData === true);
@@ -41,7 +43,7 @@
   let showDemoDataDialog = $state(false);
 </script>
 
-{#if canDeduplicate || canRemoveDemoData}
+{#if isSuperuser || canRemoveDemoData}
   <Card>
     <CardHeader>
       <CardTitle class="flex items-center gap-2">
@@ -53,7 +55,7 @@
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-4">
-      {#if canDeduplicate}
+      {#if isSuperuser}
         <div
           data-testid="deduplicate-records"
           class="flex items-start gap-4 p-4 rounded-lg border bg-card"
@@ -70,20 +72,30 @@
               underlying event. This improves data quality when the same glucose
               readings or treatments are uploaded from different apps.
             </p>
-            <Button
-              variant="outline"
-              size="sm"
-              class="mt-3"
-              onclick={() => showDeduplicationDialog = true}
-            >
-              {#if isDeduplicating}
-                <Loader2 class="h-4 w-4 animate-spin" />
-                Deduplication running...
-              {:else}
-                <Link2 class="h-4 w-4" />
-                Run deduplication
-              {/if}
-            </Button>
+            {#if canDeduplicate}
+              <Button
+                variant="outline"
+                size="sm"
+                class="mt-3"
+                onclick={() => (showDeduplicationDialog = true)}
+              >
+                {#if isDeduplicating}
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                  Deduplication running...
+                {:else}
+                  <Link2 class="h-4 w-4" />
+                  Run deduplication
+                {/if}
+              </Button>
+            {:else}
+              <p
+                data-testid="deduplication-unavailable"
+                class="text-sm font-medium mt-3"
+              >
+                Deduplication is not available. It reads all of your history,
+                and this access is limited to the last 24 hours.
+              </p>
+            {/if}
           </div>
         </div>
       {/if}
@@ -114,10 +126,12 @@
     </CardContent>
   </Card>
 
-  <DeduplicationDialog
-    bind:open={showDeduplicationDialog}
-    bind:isDeduplicating={dialogDeduplicating}
-  />
+  {#if canDeduplicate}
+    <DeduplicationDialog
+      bind:open={showDeduplicationDialog}
+      bind:isDeduplicating={dialogDeduplicating}
+    />
+  {/if}
 {/if}
 
 <!-- Outside the card, so the result stays on screen after the deletion hides the action. -->
