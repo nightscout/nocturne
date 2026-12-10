@@ -80,10 +80,21 @@ public static class ApsStoredColumns
         {
             var root = command.RootElement;
             return (
-                root.TryGetProperty("COB", out var cob) && cob.ValueKind == JsonValueKind.Number ? cob.GetDouble() : null,
+                root.TryGetProperty("COB", out var cob) && cob.ValueKind == JsonValueKind.Number ? ParseCob(cob.GetRawText()) : null,
                 root.TryGetProperty(TimestampName, out var timestamp) ? TextOf(timestamp) : null);
         }
     }
+
+    /// <summary>
+    /// A command's COB from the text of its JSON number, read the same way for a snapshot and for the
+    /// text the series SQL returns. A value outside the double range, which jsonb stores, is no COB;
+    /// one that underflows to zero is zero.
+    /// </summary>
+    public static double? ParseCob(string? text) =>
+        double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cob)
+        && double.IsFinite(cob)
+            ? cob
+            : null;
 
     private static string? LoopCobTimestamp(string? json)
     {

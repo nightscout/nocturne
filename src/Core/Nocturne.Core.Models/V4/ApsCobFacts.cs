@@ -8,9 +8,9 @@ namespace Nocturne.Core.Models.V4;
 /// <param name="Algorithm">The snapshot's algorithm; Loop reads its own COB, any other reads its stored commands.</param>
 /// <param name="FromDeviceStatus">
 /// Whether a v1 device status was decomposed into the snapshot, which a native v4 upload never is: it
-/// reads whether the row has a <see cref="V4RecordBase.LegacyId"/>. A native snapshot that a v1 or v3 PUT
-/// rekeyed and the native client then resent under its sync key keeps that <c>LegacyId</c>, so it reads
-/// as decomposed.
+/// reads whether the row has a <see cref="V4RecordBase.LegacyId"/>. A native snapshot that a legacy replacement
+/// (v1/v3 PUT or socket update) rekeyed and the native client then resent under its sync key keeps that
+/// <c>LegacyId</c>, so it reads as decomposed.
 /// </param>
 /// <param name="LoopCobTimestamp">The <c>timestamp</c> of the <c>cob</c> in the stored Loop status.</param>
 /// <param name="EnactedCob">The <c>COB</c> of the stored enacted command.</param>

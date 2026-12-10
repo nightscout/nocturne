@@ -68,10 +68,10 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
                 s.legacy_id IS NOT NULL AS "FromDeviceStatus",
                 s.loop_json->'cob'->>'timestamp' AS "LoopCobTimestamp",
                 CASE WHEN jsonb_typeof(s.enacted_json->'COB') = 'number'
-                     THEN (s.enacted_json->>'COB')::double precision END AS "EnactedCob",
+                     THEN s.enacted_json->>'COB' END AS "EnactedCob",
                 s.enacted_json->>'timestamp' AS "EnactedTimestamp",
                 CASE WHEN jsonb_typeof(s.suggested_json->'COB') = 'number'
-                     THEN (s.suggested_json->>'COB')::double precision END AS "SuggestedCob",
+                     THEN s.suggested_json->>'COB' END AS "SuggestedCob",
                 s.suggested_json->>'timestamp' AS "SuggestedTimestamp"
             FROM aps_snapshots s
             WHERE s.tenant_id = {tenantId}
@@ -87,8 +87,8 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
                 Enum.TryParse<AidAlgorithm>(r.AidAlgorithm, out var algorithm) ? algorithm : AidAlgorithm.Unknown,
                 r.FromDeviceStatus,
                 r.LoopCobTimestamp,
-                r.EnactedCob, r.EnactedTimestamp,
-                r.SuggestedCob, r.SuggestedTimestamp)))];
+                ApsStoredColumns.ParseCob(r.EnactedCob), r.EnactedTimestamp,
+                ApsStoredColumns.ParseCob(r.SuggestedCob), r.SuggestedTimestamp)))];
     }
 
     private sealed class IobCobRow
@@ -100,9 +100,9 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         public string AidAlgorithm { get; init; } = "";
         public bool FromDeviceStatus { get; init; }
         public string? LoopCobTimestamp { get; init; }
-        public double? EnactedCob { get; init; }
+        public string? EnactedCob { get; init; }
         public string? EnactedTimestamp { get; init; }
-        public double? SuggestedCob { get; init; }
+        public string? SuggestedCob { get; init; }
         public string? SuggestedTimestamp { get; init; }
     }
 

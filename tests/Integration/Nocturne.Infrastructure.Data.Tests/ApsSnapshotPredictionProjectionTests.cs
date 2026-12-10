@@ -208,14 +208,16 @@ public class ApsSnapshotPredictionProjectionTests(RlsCompletenessFixture fx)
             new CobRow(Start.AddMinutes(8), "OpenAps", Cob: 40, Suggested: """{"timestamp":"2024-06-10T00:07:00Z"}""", LegacyId: "abc"),
             new CobRow(Start.AddMinutes(9), "OpenAps", Cob: 41, Suggested: """{"timestamp":"2024-06-10T00:08:00Z"}"""),
             new CobRow(Start.AddMinutes(10), "OpenAps", Cob: 42),
-            new CobRow(Start.AddMinutes(11), "OpenAps", Cob: 43, Suggested: "[1,2]", Enacted: "\"text\""));
+            new CobRow(Start.AddMinutes(11), "OpenAps", Cob: 43, Suggested: "[1,2]", Enacted: "\"text\""),
+            new CobRow(Start.AddMinutes(12), "OpenAps", Cob: 44, Suggested: """{"COB":1e400,"timestamp":"2024-06-10T00:11:00Z"}"""),
+            new CobRow(Start.AddMinutes(13), "OpenAps", Cob: 45, Suggested: """{"COB":1e-400,"timestamp":"2024-06-10T00:12:00Z"}"""));
 
         var (series, snapshots) = await ReadAsync(tenant, async (repository, from, to) =>
             (await repository.GetIobCobPointsAsync(from, to),
                 await repository.GetAsync(from, to, null, null, 100, 0, false)));
 
-        series.Should().HaveCount(11);
-        snapshots.Should().HaveCount(11);
+        series.Should().HaveCount(13);
+        snapshots.Should().HaveCount(13);
         series.Select(p => ApsStoredColumns.DeviceCob(p.Cob, p.Timestamp.ToMills(), p.CobFacts)).Should().Equal(
             snapshots.OrderBy(x => x.Timestamp).Select(x => ApsStoredColumns.IobCobPoint(x))
                 .Select(p => ApsStoredColumns.DeviceCob(p.Cob, p.Timestamp.ToMills(), p.CobFacts)));

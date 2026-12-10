@@ -176,4 +176,26 @@ public class ApsStoredColumnsDeviceCobTests
     {
         FactsOf(loop: loop, algorithm: AidAlgorithm.Loop).LoopCobTimestamp.Should().Be(expected);
     }
+
+    [Theory]
+    [InlineData("12.5", 12.5)]
+    [InlineData("30", 30.0)]
+    [InlineData("1e2", 100.0)]
+    [InlineData("0", 0.0)]
+    [InlineData("1e-400", 0.0)]
+    [InlineData("1e400", null)]
+    [InlineData("-1e400", null)]
+    [InlineData("text", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void A_cob_is_a_finite_double_or_none(string? text, double? expected)
+    {
+        ApsStoredColumns.ParseCob(text).Should().Be(expected);
+    }
+
+    [Fact]
+    public void A_command_cob_beyond_the_double_range_is_no_cob()
+    {
+        FactsOf(suggested: """{"COB":1e400}""").SuggestedCob.Should().BeNull();
+    }
 }

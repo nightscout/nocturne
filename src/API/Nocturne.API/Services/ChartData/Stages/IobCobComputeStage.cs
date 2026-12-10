@@ -269,9 +269,12 @@ internal sealed class IobCobComputeStage(
                     .Append(s.Iob?.ToString() ?? "~")
                     .Append(':')
                     .Append(s.Cob?.ToString() ?? "~")
-                    .Append(':')
-                    .Append(s.CobFacts)
-                    .Append('|');
+                    .Append(':');
+                if (ApsStoredColumns.DeviceCob(s.Cob, s.Timestamp.ToMills(), s.CobFacts) is { } deviceCob)
+                    sb.Append(deviceCob.Cob).Append('@').Append(deviceCob.Mills);
+                else
+                    sb.Append('~');
+                sb.Append('|');
             }
         }
         sb.Append('#');
