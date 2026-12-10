@@ -3301,6 +3301,7 @@ msgstr ""
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/lib/setup-hub/items.svelte.ts
 #: src/routes/(authenticated)/alerts/+page.svelte
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Alerts"
 msgstr ""
 
@@ -4395,7 +4396,9 @@ msgstr ""
 #: src/lib/components/layout/SidebarNotifications.svelte
 #: src/lib/components/ui/dropdown-menu/nested-in-popover.test.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
+#: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/notifications/+page.svelte
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "Notifications"
 msgstr ""
 
@@ -9446,6 +9449,7 @@ msgstr ""
 #: src/lib/components/settings/DashboardRailConfigurator.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 #: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Trackers"
 msgstr ""
@@ -14116,6 +14120,7 @@ msgid "Since {0}"
 msgstr ""
 
 #: src/routes/(authenticated)/alerts/+page.svelte
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Alert rules"
 msgstr ""
 
@@ -30134,6 +30139,7 @@ msgstr ""
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/data-quality/+page.svelte
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Data quality"
 msgstr ""
 
@@ -35066,6 +35072,7 @@ msgstr ""
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/access-requests/+page.svelte
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Access requests"
 msgstr ""
 
@@ -38015,6 +38022,7 @@ msgstr ""
 #: src/routes/(authenticated)/people/teams/[teamId]/+layout.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
 #: src/routes/(authenticated)/settings/site/+page.svelte
 #: src/routes/(authenticated)/settings/teams/+page.svelte
 msgid "Reload the page to try again."
@@ -38873,6 +38881,7 @@ msgid "You cannot use this address."
 msgstr ""
 
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "Could not save the setting. Try again."
 msgstr ""
 
@@ -41860,6 +41869,7 @@ msgstr ""
 msgid "A tracker with no settings filled in."
 msgstr ""
 
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 #: src/routes/(authenticated)/trackers/new/+page.svelte
 msgid "Reminders"
 msgstr ""
@@ -47261,9 +47271,8 @@ msgstr ""
 msgid "{0}, clear margin {1}"
 msgstr ""
 
-#: src/lib/navigation/settings-navigation.svelte.ts
-msgid "Your sign-in, your display, your teams, and your linked chat accounts."
-msgstr ""
+#~ msgid "Your sign-in, your display, your teams, and your linked chat accounts."
+#~ msgstr ""
 
 #~ msgid "The teams that you are a member of, and their managers."
 #~ msgstr ""
@@ -50902,6 +50911,7 @@ msgstr ""
 
 #: src/lib/components/people/flag-rule-text.svelte.ts
 #: src/lib/components/reports/ClinicalInsights.svelte
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Information"
 msgstr ""
 
@@ -59817,4 +59827,305 @@ msgstr ""
 
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 msgid "<0/> Add contact"
+msgstr ""
+
+#: src/lib/navigation/settings-navigation.svelte.ts
+msgid "Your sign-in, your display, your notifications, your teams, and your linked chat accounts."
+msgstr ""
+
+#: src/lib/navigation/settings-navigation.svelte.ts
+msgid "The notifications that show in your bell."
+msgstr ""
+
+#: src/lib/components/layout/SidebarNotifications.svelte
+msgid "No notifications in the bell"
+msgstr ""
+
+#: src/lib/components/layout/SidebarNotifications.svelte
+msgid "Notifications you hid from the bell are on the notifications page."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Things to do"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Alerts from alert rules"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "An alert from an alert rule with an in-app channel that sends to you."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Alert rule cannot run"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "An alert rule cannot run as set, so it sends no alerts."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Alert rule has no usable data"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "An alert rule got no usable data for 24 hours, so it cannot send alerts."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Alert channel does not send"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A channel of an alert rule stopped, or it has no recipient."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Device clock is ahead"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A device sent data with a time after the current time. Alerts do not use this data."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Predicted low"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne predicts low glucose."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Team staff wait for approval"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "The staff of a team wait for you to approve their access to this site."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "New team staff"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "New staff of a team can see this site."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Team has a new name"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A team that can see this site has a new name."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne update"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A new release of Nocturne is available."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne is updated"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "This server now runs a new release of Nocturne."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Secrets to enter again"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne cannot read some saved secrets of this site."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Platform credentials to enter again"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne cannot read some saved credentials of this server."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Uploads not stored"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "An uploader sent a record that Nocturne could not store."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Profile values look like mmol/L"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Some target or ISF values look like mmol/L values stored as mg/dL."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Meal matches"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A MyFitnessPal food entry possibly matches a carb entry."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "MyFitnessPal connector"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Compression lows to review"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne found possible compression lows during the night."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Notices from the operator"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Notices from the operator of this server."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Notices from apps"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Notices from the apps that you connected."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Tracker without settings"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A tracker needs its settings before it can send reminders."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Tracker reminders"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A tracker is due, for example a site or sensor change."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Statistics summary"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A summary of your glucose statistics."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Help replies"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A reply to a help request that you sent."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A person wants to become a member of this site."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Access approved"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A site approved your request to become a member."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Access refused"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A site refused your request to become a member."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Sharing link replaced"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Your public sharing link does not open your data now."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "API key to replace"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "An app uses an API key with full access."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Device clock deviation corrected"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Nocturne corrected the times of data from a device with a wrong clock."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Timezone changed"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Your connected account sends a different timezone."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "The in-app channel of each alert rule controls if its alerts come to you."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "This notice is about the safety of the person monitored."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "Notifications - Settings - Nocturne"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "Select the notifications that show in your bell on this site. The notifications page shows all of them."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "You cannot change these settings in the demo."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "Sign in again to change which notifications show in your bell."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "Could not load your notification settings"
+msgstr ""
+
+#. 0: type.setUp.label
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "Configure in {0} <0/>"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "Always on"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/notifications/+page.svelte
+msgid "Show in the bell"
 msgstr ""
