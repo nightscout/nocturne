@@ -157,9 +157,9 @@ public class StatisticsController : ControllerBase
     }
 
     /// <summary>
-    /// Calculate time in range metrics
+    /// Calculate time in range metrics, judged by the person's target group
     /// </summary>
-    /// <param name="request">Request containing entries and optional thresholds</param>
+    /// <param name="request">Request containing entries</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Time in range metrics including percentages, durations, and episodes</returns>
     [HttpPost("time-in-range")]
@@ -173,7 +173,7 @@ public class StatisticsController : ControllerBase
     {
         var result = _statisticsService.CalculateTimeInRange(
             await CountedAsync(request.Entries, cancellationToken),
-            request.Thresholds
+            _statisticsService.HourlyBandThresholds(await _patientRecords.GetTargetPopulationAsync(cancellationToken))
         );
         return Ok(result);
     }
@@ -1106,11 +1106,6 @@ public class TimeInRangeRequest
     /// Collection of sensor glucose readings
     /// </summary>
     public IEnumerable<SensorGlucose> Entries { get; set; } = Enumerable.Empty<SensorGlucose>();
-
-    /// <summary>
-    /// Optional glycemic thresholds
-    /// </summary>
-    public GlycemicThresholds? Thresholds { get; set; }
 }
 
 /// <summary>

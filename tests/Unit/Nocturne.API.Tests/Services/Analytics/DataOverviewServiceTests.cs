@@ -96,6 +96,7 @@ public class DataOverviewServiceTests : IDisposable
             _factory.Object,
             new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
             mockStatisticsService.Object,
+            Mock.Of<IPatientRecordRepository>(),
             InsulinDeliveryReaders.OverFactory(_factory.Object),
             TestTenantCache.Create(distributed: _distributed.Object, tenantId: TenantId),
             TimeProvider.System, _logger
@@ -300,6 +301,7 @@ public class DataOverviewServiceTests : IDisposable
             _factory.Object,
             new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
             new Mock<IStatisticsService>().WithRealTimeInRange().Object,
+            Mock.Of<IPatientRecordRepository>(),
             reader,
             TestTenantCache.Create(tenantId: TenantId),
             time ?? TimeProvider.System,
@@ -405,6 +407,33 @@ public class DataOverviewServiceTests : IDisposable
         result.Thresholds.Should().BeSameAs(ServedThresholds);
     }
 
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(TargetGroups.Default)]
+    [InlineData(DiabetesPopulation.PregnancyType1)]
+    [InlineData(DiabetesPopulation.Elderly)]
+    public async Task GetAvailableYearsAsync_ServesTheBandEdgesOfThePersonsTargetGroup(DiabetesPopulation group)
+    {
+        var statistics = new Mock<IStatisticsService>();
+        var bandsByGroup = Enum.GetValues<DiabetesPopulation>().ToDictionary(g => g, g => new GlycemicThresholds());
+        statistics.Setup(s => s.HourlyBandThresholds(It.IsAny<DiabetesPopulation>()))
+            .Returns((DiabetesPopulation g) => bandsByGroup[g]);
+        var patientRecords = new Mock<IPatientRecordRepository>();
+        patientRecords.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(group);
+        var service = new DataOverviewService(
+            _factory.Object,
+            new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
+            statistics.Object,
+            patientRecords.Object,
+            InsulinDeliveryReaders.OverFactory(_factory.Object),
+            TestTenantCache.Create(tenantId: TenantId),
+            TimeProvider.System, _logger);
+
+        var result = await service.GetAvailableYearsAsync();
+
+        result.Thresholds.Should().BeSameAs(bandsByGroup[group]);
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task GetAvailableYearsAsync_EmptyDb_ReturnsEmptyYearsAndSources()
@@ -442,6 +471,7 @@ public class DataOverviewServiceTests : IDisposable
             _factory.Object,
             new TenantClockResolver(_therapySettings.Object, _readContext, new ShareClockDouble(_therapySettings.Object), NullLogger<TenantClockResolver>.Instance),
             Mock.Of<IStatisticsService>(),
+            Mock.Of<IPatientRecordRepository>(),
             InsulinDeliveryReaders.OverFactory(_factory.Object),
             TestTenantCache.Create(tenantId: TenantId),
             TimeProvider.System, _logger
