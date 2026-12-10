@@ -19,6 +19,7 @@ internal static class V4ScopeGuardExemptions
         {
             ["AccessRequestController"] = PlatformAdminRole,
             ["ConnectorAdminController"] = PlatformAdminRole,
+            ["ConnectorCaptureAdminController"] = PlatformAdminRole,
             ["DemoAdminController"] = PlatformAdminRole,
             ["OidcProviderAdminController"] = PlatformAdminRole,
             ["PlatformSettingsController"] = PlatformAdminRole,

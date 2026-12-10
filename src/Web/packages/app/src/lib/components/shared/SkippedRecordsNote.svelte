@@ -1,6 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import { formatNumber } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     /** Records left out because the user had deleted them. */
@@ -22,32 +22,26 @@
 
 {#if deleted > 0}
   <p class={className}>
-    {#if deleted === 1}
-      1 record was not added again because you had deleted it.
-    {:else}
-      {formatNumber(deleted)} records were not added again because you had deleted
-      them.
-    {/if}
+    {plural(deleted, [
+      "# record was not added again because you had deleted it.",
+      "# records were not added again because you had deleted them.",
+    ])}
   </p>
 {/if}
 {#if unsupported > 0}
   <p class={className}>
-    {#if unsupported === 1}
-      1 record was not added because Nocturne does not store that kind of
-      record.
-    {:else}
-      {formatNumber(unsupported)} records were not added because Nocturne does not
-      store that kind of record.
-    {/if}
+    {plural(unsupported, [
+      "# record was not added because Nocturne does not store that kind of record.",
+      "# records were not added because Nocturne does not store that kind of record.",
+    ])}
   </p>
 {/if}
 {#if refused > 0}
   <p class={className}>
-    {#if refused === 1}
-      1 record could not be stored. It is listed under
-    {:else}
-      {formatNumber(refused)} records could not be stored. They are listed under
-    {/if}
+    {plural(refused, [
+      "# record could not be stored. It is listed under",
+      "# records could not be stored. They are listed under",
+    ])}
 
     <a
       href={resolve('reports/data-quality/rejected-uploads')}

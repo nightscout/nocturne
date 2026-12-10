@@ -1,26 +1,26 @@
 <script lang="ts">
 	import { Key } from '@nocturne/ui/keys';
 	import type { Food } from '#lib/api/index.js';
-	import Star from '@lucide/svelte/icons/star';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import CarbPill from './CarbPill.svelte';
 	import GiChip from './GiChip.svelte';
-	import { giFromInt } from '#lib/components/food/index.js';
-	import { Toggle } from '#lib/components/ui/toggle/index.js';
+	import { FavoriteStar, giFromInt } from '#lib/components/food/index.js';
 	import { FOOD_COLUMNS } from './food-columns';
 	import { energyToDisplayUnits } from '@nocturne/ui/energy';
 	import { getEnergyUnit } from '#lib/stores/appearance-store.svelte.js';
+	import { useToastSubmission } from '#lib/forms/index.js';
 
 	interface Props {
 		food: Food;
 		expanded: boolean;
 		favorite: boolean;
 		ontoggle: () => void;
-		onfavorite: () => void;
+		onfavorite: () => Promise<unknown>;
 	}
 
 	const { food, expanded, favorite, ontoggle, onfavorite }: Props = $props();
 	const energyUnit = $derived(getEnergyUnit());
+	const favoriting = useToastSubmission('Failed to update favorite');
 </script>
 
 <div
@@ -33,16 +33,7 @@
 	onkeydown={(e) => { if (e.key === Key.Enter || e.key === Key.Space) { e.preventDefault(); ontoggle(); } }}
 >
 	<span class="star-cell">
-		<Toggle
-			pressed={favorite}
-			onPressedChange={() => onfavorite()}
-			variant="default"
-			size="icon-xs"
-			aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'}
-			onclick={(e: MouseEvent) => e.stopPropagation()}
-		>
-			<Star class="h-3.5 w-3.5 {favorite ? 'text-favorite' : ''}" fill={favorite ? 'currentColor' : 'none'} />
-		</Toggle>
+		<FavoriteStar {favorite} busy={favoriting.busy} ontoggle={() => void favoriting.run(onfavorite)} />
 	</span>
 
 	<span class="name-cell">

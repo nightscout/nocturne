@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
@@ -15,28 +17,33 @@ using Nocturne.Core.Contracts.Repositories;
 
 namespace Nocturne.API.Reports.Datasets;
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record DailySummaryParameters : ReportDatasetParameters
+{
+    public const string Name = "daily_summary";
+
+    [Description("Only the days that had something, or every other day. Optional; every day when missing.")]
+    public ReportDayFilter? Days { get; init; }
+}
+
 /// <summary>
 /// One row per local day, as the calendar report's punch card computes it
-/// (<c>GET /api/v4/statistics/punch-card</c>, <see cref="IStatisticsService.CalculatePunchCard"/>):
+/// (<c>GET /api/v4/statistics/punch-card</c>, <see cref="PunchCardReader"/>):
 /// time in each band, mean glucose and, with treatments.read, the day's insulin and carbs.
 /// </summary>
 /// <remarks>
 /// The punch card also carries each day's readings; they are not served. Without treatments.read no
 /// insulin or carb record is read, and the insulin and carb columns are omitted.
 /// </remarks>
-internal sealed class DailySummaryDataset : IReportDataset
+internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters>
 {
-    public string Name => DailySummaryParameters.Name;
+    public override string Label => "Daily summary";
 
-    public string Label => "Daily summary";
+    public override string Description => "One row for each day: time in range, mean glucose, insulin and carbs.";
 
-    public string Description => "One row for each day: time in range, mean glucose, insulin and carbs.";
+    public override string RequiredScope => Scope.GlucoseRead;
 
-    public Type ParametersType => typeof(DailySummaryParameters);
-
-    public string RequiredScope => Scope.GlucoseRead;
-
-    public IReadOnlyList<ReportField> Fields { get; } =
+    public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("date", "Date", ReportFieldKind.Category, null, "The local date, yyyy-MM-dd."),
         new("day", "Day", ReportFieldKind.Day, null, "Local midnight at the start of the day, Unix milliseconds."),
@@ -48,46 +55,43 @@ internal sealed class DailySummaryDataset : IReportDataset
         new("totalInsulin", "Insulin", ReportFieldKind.Number, "U", "The day's insulin, bolus and basal.", Scope.TreatmentsRead, ChartColor.InsulinBolus, Aggregate: ReportAggregate.Sum),
         new("totalBolus", "Bolus", ReportFieldKind.Number, "U", "The day's bolus insulin, the algorithm's included.", Scope.TreatmentsRead, ChartColor.InsulinBolus, Aggregate: ReportAggregate.Sum),
         new("totalBasal", "Basal", ReportFieldKind.Number, "U", "The day's basal insulin.", Scope.TreatmentsRead, ChartColor.InsulinBasal, Aggregate: ReportAggregate.Sum),
+        GlucoseStatisticsDataset.BasalEstimatedField,
         new("totalCarbs", "Carbs", ReportFieldKind.Number, "g", "The day's carbs.", Scope.TreatmentsRead, ChartColor.Carbs, Aggregate: ReportAggregate.Sum),
         new("partial", "Partial day", ReportFieldKind.Category, null,
             "true for a day that starts before the last 24 hours a history-limited token reads: its row covers only part of the day."),
     ];
 
     /// <summary>The fields read from insulin and carb records.</summary>
-    internal static readonly IReadOnlyList<string> TreatmentFields = ["totalInsulin", "totalBolus", "totalBasal", "totalCarbs"];
+    internal static readonly IReadOnlyList<string> TreatmentFields = ["totalInsulin", "totalBolus", "totalBasal", GlucoseStatisticsDataset.BasalEstimatedField.Name, "totalCarbs"];
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
     {
         ReportMark.Bars => new ReportLayerBindings { X = "day", Y = ["timeBelow", "timeInRange", "timeAbove"], Stacked = true },
         ReportMark.Line or ReportMark.Points => new ReportLayerBindings { X = "day", Y = ["timeInRange"] },
         _ => null,
     };
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Bars, ReportMark.Line, ReportMark.Points];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Bars, ReportMark.Line, ReportMark.Points];
 
-    public TimeSpan DefaultRange => TimeSpan.FromDays(14);
+    public override TimeSpan DefaultRange => TimeSpan.FromDays(14);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(V4ReadLimits.MaxAnalyticsSpanDays);
+    public override int PointBudget => V4ReadLimits.MaxAnalyticsSpanDays + 1;
 
-    public int PointBudget => V4ReadLimits.MaxAnalyticsSpanDays + 1;
+    public override IEnumerable<(string Field, string Message)> Validate(DailySummaryParameters parameters) =>
+        parameters.Days?.Validate("days") ?? [];
 
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters) =>
-        ((DailySummaryParameters)parameters).Days?.Validate("days") ?? [];
-
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(DailySummaryParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var services = request.Services;
         var treatments = request.HasScope(Scope.TreatmentsRead);
-        var dayFilter = ((DailySummaryParameters)request.Parameters).Days;
+        var dayFilter = parameters.Days;
         if (dayFilter is { NeedsTreatments: true } && !treatments)
             return DailyProfileDataset.DayFilterWithheld("Daily summary", dayFilter);
-        IReadOnlyList<ReportOmittedField> omitted = treatments
-            ? []
-            : [.. TreatmentFields.Select(f => new ReportOmittedField(f, Scope.TreatmentsRead))];
+        var omitted = ReportOmittedField.Of(Fields, request);
 
-        var clock = await services.GetRequiredService<TenantClockResolver>().ResolveAsync(cancellationToken);
+        var clock = await request.Cache.ClockAsync(request, cancellationToken);
         if (clock.Zone is not { } zone)
             return new ReportDatasetOutput
             {
@@ -98,36 +102,30 @@ internal sealed class DailySummaryDataset : IReportDataset
 
         var startDate = LocalSlotBinning.LocalDay(request.From.ToUnixTimeMilliseconds(), zone);
         var endDate = LocalSlotBinning.LocalDay(request.To.ToUnixTimeMilliseconds() - 1, zone);
-        var (startUtc, endUtc) = StatisticsService.PunchCardRange(startDate, endDate, zone);
-
-        var glucose = (await services.GetRequiredService<ISensorGlucoseRepository>().GetForAnalyticsAsync(
-            startUtc, endUtc, null, null, int.MaxValue, descending: false, ct: cancellationToken, streams: GlucoseStreams.Canonical)).ToList();
-        var records = treatments
-            ? await InsulinRecords.ReadAsync(services, startUtc, endUtc, cancellationToken)
-            : new InsulinRecords([], [], [], [], []);
-
-        var card = services.GetRequiredService<IStatisticsService>().CalculatePunchCard(
-            glucose, records.ManualBoluses, records.AlgorithmBoluses, records.Carbs, records.TempBasals, records.BasalInjections,
-            startDate, endDate, zone, services.GetRequiredService<TimeProvider>().GetUtcNow(), cancellationToken);
+        var read = await services.GetRequiredService<PunchCardReader>().ReadAsync(
+            startDate, endDate, zone, treatments, schedule: request.HasScope(Scope.TherapyRead), cancellationToken);
+        var glucose = read.Glucose;
 
         if (glucose.Count > 0)
-            request.ReadLog.Record("glucose", glucose.Count);
-        if (records.Count > 0)
-            request.ReadLog.Record("treatments", records.Count);
+            request.ReadLog.Record(ReportReadCategory.Glucose, glucose.Count);
+        if (read.TreatmentRecordCount > 0)
+            request.ReadLog.Record(ReportReadCategory.Treatments, read.TreatmentRecordCount);
+        if (read.ScheduleRead)
+            request.ReadLog.Record(ReportReadCategory.Profiles, 0);
 
         var useMmol = request.UseMmol;
-        var days = card.Months.SelectMany(m => m.Days).OrderBy(d => d.Timestamp).ToList();
+        var days = read.Card.Months.SelectMany(m => m.Days).OrderBy(d => d.Timestamp).ToList();
         DaySelection? selection = null;
         if (dayFilter is not null && days.Count > 0)
         {
-            selection = await SelectDaysAsync(dayFilter, days, glucose, records, zone, request, cancellationToken);
+            selection = await SelectDaysAsync(dayFilter, days, glucose, read.Carbs, zone, request, cancellationToken);
             var kept = selection.Kept.Select(d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).ToHashSet();
             days = [.. days.Where(d => kept.Contains(d.Date))];
         }
         var rows = days.Select(d =>
         {
             var any = d.TotalReadings > 0;
-            double? P(double percent) => any ? Math.Round(percent, 1) : null;
+            double? P(double percent) => any ? ScaledRounding.Round(percent, 1) : null;
             var row = new Dictionary<string, object?>
             {
                 ["date"] = d.Date,
@@ -141,10 +139,11 @@ internal sealed class DailySummaryDataset : IReportDataset
             };
             if (treatments)
             {
-                row["totalInsulin"] = Math.Round(d.TotalInsulin, 1);
-                row["totalBolus"] = Math.Round(d.TotalBolus, 1);
-                row["totalBasal"] = Math.Round(d.TotalBasal, 1);
-                row["totalCarbs"] = Math.Round(d.TotalCarbs, 0);
+                row["totalInsulin"] = ScaledRounding.Round(d.TotalInsulin, 1);
+                row["totalBolus"] = ScaledRounding.Round(d.TotalBolus, 1);
+                row["totalBasal"] = ScaledRounding.Round(d.TotalBasal, 1);
+                row[GlucoseStatisticsDataset.BasalEstimatedField.Name] = read.Card.IsBasalEstimated;
+                row["totalCarbs"] = ScaledRounding.Round(d.TotalCarbs, 0);
             }
             return (IReadOnlyDictionary<string, object?>)row;
         }).ToList();
@@ -161,7 +160,7 @@ internal sealed class DailySummaryDataset : IReportDataset
             Context = (dayFilter is null ? "" : dayFilter.Summary(selection) + " ")
                 + $"Local days {request.Clock.Date(startDate)} to {request.Clock.Date(endDate)}. {rows.Count(r => r["readings"] is int n && n > 0)} of {rows.Count} days with readings.",
             FieldLabels = DailyProfileDataset.DayFieldLabels(Fields, dayFilter),
-            Name = ReportNames.Of(request.Parameters),
+            Name = ReportNames.Of(parameters),
             Days = selection is null ? null : ReportDayCounts.Of(selection),
             Omitted = omitted,
             Window = days.Count == 0 ? null : new ReportWindow(days[0].Timestamp, days[^1].EndTimestamp),
@@ -175,36 +174,37 @@ internal sealed class DailySummaryDataset : IReportDataset
     /// </summary>
     private static async Task<DaySelection> SelectDaysAsync(
         ReportDayFilter filter, IReadOnlyList<Core.Models.PunchCardDay> days, IReadOnlyList<Core.Models.V4.SensorGlucose> glucose,
-        InsulinRecords records, TimeZoneInfo zone, ReportDatasetRequest request, CancellationToken cancellationToken)
+        IReadOnlyList<Core.Models.V4.CarbIntake> carbs, TimeZoneInfo zone, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var starts = days.Select(d => d.Timestamp).Append(days[^1].EndTimestamp).ToList();
         var firstDay = DateOnly.ParseExact(days[0].Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         var end = starts[^1];
-        // Lows are read off the readings outside the data exclusions, as the typical day reads them.
-        var category = filter.Kind switch
-        {
-            ReportDayKind.Exercise => StateSpanCategory.Exercise,
-            ReportDayKind.Illness => StateSpanCategory.Illness,
-            ReportDayKind.Low or ReportDayKind.LowOvernight => StateSpanCategory.DataExclusion,
-            _ => (StateSpanCategory?)null,
-        };
         List<MillsInterval> spans = [];
-        if (category is { } read)
+        var spansRead = 0;
+        var marksRead = 0;
+        if (filter.Kind == ReportDayKind.Illness)
         {
             var found = await request.Services.GetRequiredService<IStateSpanRepository>().GetByCategories(
-                [read], DateTimeOffset.FromUnixTimeMilliseconds(starts[0]).UtcDateTime,
+                [StateSpanCategory.Illness], DateTimeOffset.FromUnixTimeMilliseconds(starts[0]).UtcDateTime,
                 DateTimeOffset.FromUnixTimeMilliseconds(end).UtcDateTime, cancellationToken);
-            spans = [.. found.GetValueOrDefault(read, []).Select(s => new MillsInterval(s.StartMills, s.EndMills ?? end))];
-            request.ReadLog.Record("state_spans", spans.Count);
+            spans = [.. StateSpanIntervals.Of(found, StateSpanCategory.Illness, end).Select(s => s.Interval)];
+            spansRead = spans.Count;
         }
-        var exclusions = category == StateSpanCategory.DataExclusion ? IntervalSet.Of(spans) : IntervalSet.Empty;
+        IReadOnlyList<MillsInterval> exercise = [];
+        if (filter.Kind == ReportDayKind.Exercise)
+        {
+            var exerciseRead = await request.Services.GetRequiredService<ExerciseTimeReader>().ReadAsync(starts[0], end, cancellationToken);
+            exercise = exerciseRead.Intervals;
+            (spansRead, marksRead) = (exerciseRead.SpansRead, exerciseRead.MarksRead);
+        }
+        DailyProfileDataset.RecordDayFilterRead(request.ReadLog, filter, spansRead, marksRead);
         var now = request.Services.GetRequiredService<TimeProvider>().GetUtcNow().ToUnixTimeMilliseconds();
         return DayConditions.Select(
             filter.ToCondition(), firstDay, starts, zone,
-            [.. glucose.Where(g => !exclusions.Contains(g.Mills)).Select(g => new GlucoseSample(g.Mills, g.Mgdl)).OrderBy(g => g.Mills)],
-            records.Carbs.Select(c => new CarbEvent(c.Mills, c.Carbs)),
-            filter.Kind == ReportDayKind.Exercise ? spans : [],
-            filter.Kind == ReportDayKind.Illness ? spans : [],
+            [.. glucose.Select(g => new GlucoseSample(g.Mills, g.Mgdl)).OrderBy(g => g.Mills)],
+            carbs.Select(c => new CarbEvent(c.Mills, c.Carbs)),
+            exercise,
+            spans,
             request.HistoryClamped ? request.From.ToUnixTimeMilliseconds() : null,
             new MillsInterval(starts[0], Math.Min(end, now)));
     }
@@ -291,7 +291,7 @@ internal sealed class DailySummaryDataset : IReportDataset
         }
 
         if (omitted.Count > 0)
-            lines.Add($"Fields omitted: {string.Join(", ", omitted)} (scope not granted).");
+            lines.Add(ReportOmittedField.Line(omitted));
         return string.Join('\n', lines);
     }
 }

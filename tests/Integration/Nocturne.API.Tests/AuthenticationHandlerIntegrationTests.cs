@@ -15,7 +15,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Integration tests for authentication handler chain
 /// Tests legacy API compatibility with api-secret, access tokens, and JWT tokens
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Six)]
 [Parity]
 public class AuthenticationHandlerIntegrationTests : ApiIntegrationTestBase
 {
@@ -65,9 +65,8 @@ public class AuthenticationHandlerIntegrationTests : ApiIntegrationTestBase
         // Arrange - Nightscout clients send the SHA-1 of the secret, which is what a secret
         // carried over from Nightscout is stored as.
         var hashedSecret = ComputeSha1Hash(TestApiSecret);
-        await using (var conn = new NpgsqlConnection(await GetPostgresConnectionStringAsync()))
+        await using (var conn = await OpenPostgresAsync())
         {
-            await conn.OpenAsync();
             await AuthTestHelpers.SeedApiSecretGrantAsync(conn, Fixture.TenantId, Fixture.OwnerSubjectId, hashedSecret);
         }
 
@@ -220,7 +219,7 @@ public class AuthenticationHandlerIntegrationTests : ApiIntegrationTestBase
 
         // Every step asserts: silent early-outs previously masked a broken exchange
         // (the anonymous-exchange 401 fixed in #473, and the exchanged JWT failing all
-        // subsequent requests through LegacyJwtHandler claim mapping, #474).
+        // subsequent requests through SessionBearerHandler claim mapping, #474).
         Assert.True(
             createResponse.IsSuccessStatusCode,
             $"Subject creation failed: {createResponse.StatusCode}"

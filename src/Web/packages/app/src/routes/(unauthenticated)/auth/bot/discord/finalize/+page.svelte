@@ -2,18 +2,22 @@
 	import { page } from "$app/state";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { signInAddress } from "#lib/navigation/sign-in-address.js";
 	import Loader2 from "@lucide/svelte/icons/loader-circle";
 	import { Button } from "#lib/components/ui/button/index.js";
 	import { retainQuery } from "#lib/api/retain-query.svelte.js";
 	import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
+	import SignInGate from "#lib/components/auth/SignInGate.svelte";
 	import { confirmDiscordLink, getDiscordLinkClaim } from "./finalize.remote";
 
 	const claim = $derived(page.url.searchParams.get("claim") ?? "");
+	const handedOff = $derived(page.data.isHandedOffSession === true);
 
 	$effect(() => {
 		if (!page.data.isAuthenticated && claim) {
 			const returnUrl = `/auth/bot/discord/finalize?claim=${encodeURIComponent(claim)}`;
-			goto(resolve(`auth/login?returnUrl=${encodeURIComponent(returnUrl)}`), { replace: true });
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- the sign-in address is a same-origin path
+			goto(signInAddress(returnUrl), { replace: true });
 		}
 	});
 
@@ -88,12 +92,16 @@
 		{#if confirmError}
 			<p class="text-destructive max-w-md">{confirmError}</p>
 		{/if}
-		<Button onclick={handleConfirm} disabled={isConfirming}>
-			{#if isConfirming}
-				<Loader2 class="inline h-4 w-4 animate-spin mr-1" />
-			{/if}
-			Link account
-		</Button>
+		{#if handedOff}
+			<SignInGate reason="Sign in again to link your Discord account." />
+		{:else}
+			<Button onclick={handleConfirm} disabled={isConfirming}>
+				{#if isConfirming}
+					<Loader2 class="inline h-4 w-4 animate-spin mr-1" />
+				{/if}
+				Link account
+			</Button>
+		{/if}
 	{:else}
 		<Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
 	{/if}

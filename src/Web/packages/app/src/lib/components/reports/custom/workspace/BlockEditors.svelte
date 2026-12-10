@@ -5,7 +5,6 @@
 -->
 <script lang="ts">
   import { sourceLabel } from "./vocabulary-words.svelte.js";
-  import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -15,6 +14,7 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import type { PreviewRunner } from "./preview-runner.svelte.js";
   import BlockPreview from "./BlockPreview.svelte";
+  import ColumnPicker from "./ColumnPicker.svelte";
   import DateSpanField from "./DateSpanField.svelte";
   import EventGroups from "./EventGroups.svelte";
   import RangeChoices from "./RangeChoices.svelte";
@@ -39,40 +39,6 @@
     comparison: "Untitled comparison",
   };
 </script>
-
-{#snippet columns(target: FiguresBlock | TableBlock, heading: string)}
-  <fieldset class="space-y-2">
-    <legend class="text-xs text-muted-foreground">{heading}</legend>
-    <ul class="grid gap-x-4 gap-y-1.5">
-      {#each report.columns(target) as column (column.field)}
-        <li class="flex items-start gap-2">
-          <Checkbox
-            id="col-{target.key}-{column.field}"
-            checked={column.on}
-            disabled={column.reason !== null}
-            aria-describedby={column.reason
-              ? `col-why-${target.key}-${column.field}`
-              : undefined}
-            onCheckedChange={() => report.toggleColumn(target, column.field)}
-          />
-          <div>
-            <Label for="col-{target.key}-{column.field}" variant="option">
-              {column.label}
-            </Label>
-            {#if column.reason}
-              <p
-                id="col-why-{target.key}-{column.field}"
-                class="text-xs text-muted-foreground"
-              >
-                {column.reason}
-              </p>
-            {/if}
-          </div>
-        </li>
-      {/each}
-    </ul>
-  </fieldset>
-{/snippet}
 
 <div class="grid gap-x-6 gap-y-5 @4xl:grid-cols-[minmax(0,1fr)_20rem]" data-testid="block-editor-{block.kind}">
   <div class="min-w-0">
@@ -145,7 +111,7 @@
         <p class="text-xs text-muted-foreground">{sourceLabel(s.dataset)}: {s.reason}</p>
       {/each}
     </div>
-    {@render columns(block, "Figures to show")}
+    <ColumnPicker {report} target={block} heading="Figures to show" more="More figures" />
   {:else if block.kind === "table"}
     {@const sources = report.tableSources.map((s) => ({
       ...s,
@@ -193,7 +159,7 @@
         {/snippet}
       </Collapsible.Trigger>
       <Collapsible.Content class="pt-2">
-        {@render columns(block, "Columns to show")}
+        <ColumnPicker {report} target={block} heading="Columns to show" more="More columns" />
       </Collapsible.Content>
     </Collapsible.Root>
   {:else}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DataSourceDeleteResult } from "#lib/api/generated/nocturne-api-client.js";
+  import type { DataSourceDeleteResult } from "@nocturne/api-client";
   import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -10,7 +10,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import { toast } from "svelte-sonner";
   import { describeSubmitError, errorStatus } from "#lib/forms/index.js";
-  import { formatNumber } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import RecordTypeCounts from "./RecordTypeCounts.svelte";
 
   interface Props {
@@ -65,9 +65,7 @@
       }
 
       toast.success(
-        result.totalDeleted === 1
-          ? `Deleted 1 record from ${name}`
-          : `Deleted ${formatNumber(result.totalDeleted)} records from ${name}`
+        `Deleted ${plural(result.totalDeleted ?? 0, ["# record", "# records"])} from ${name}`
       );
       open = false;
       await onDeleted?.();

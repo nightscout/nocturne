@@ -4,18 +4,34 @@
   import { scaleTime } from "d3-scale";
   import { IobCobTrack } from "@nocturne/charts";
   import { partialView, setGlucoseChartContext } from "@nocturne/charts";
-  import { computeTrackLayout } from "@nocturne/charts/core";
-  import type { CarbMarkerData, SeriesPoint } from "@nocturne/charts";
+  import { computeNightscoutTrackLayout, computeTrackLayout } from "@nocturne/charts/core";
+  import type { BolusMarkerData, CarbMarkerData, GlucosePoint, SeriesPoint } from "@nocturne/charts";
 
   interface Props {
     carbMarkers?: CarbMarkerData[];
+    bolusMarkers?: BolusMarkerData[];
+    glucoseData?: GlucosePoint[];
+    variant?: "default" | "nightscout";
     iobData?: SeriesPoint[];
+    cobData?: SeriesPoint[];
     minIob?: number;
     maxIob?: number;
+    maxCob?: number;
     onMarkerClick?: (treatmentId: string) => void;
   }
 
-  let { carbMarkers = [], iobData = [], minIob = 0, maxIob = 1, onMarkerClick }: Props = $props();
+  let {
+    carbMarkers = [],
+    bolusMarkers = [],
+    glucoseData = [],
+    variant = "default",
+    iobData = [],
+    cobData = [],
+    minIob = 0,
+    maxIob = 1,
+    maxCob = 0,
+    onMarkerClick,
+  }: Props = $props();
 
   const baseTime = new Date("2026-01-01T12:00:00Z").getTime();
   const height = 300;
@@ -25,23 +41,34 @@
     get iobData() {
       return iobData;
     },
-    cobData: [],
-    bolusMarkers: [],
+    get cobData() {
+      return cobData;
+    },
+    get bolusMarkers() {
+      return bolusMarkers;
+    },
+    get glucoseData() {
+      return glucoseData;
+    },
     get carbMarkers() {
       return carbMarkers;
     },
   });
 
   const layout = $derived(
-    computeTrackLayout(
-      height,
-      400,
-      1,
-      maxIob,
-      { basal: false, iob: true, cob: true },
-      { pumpMode: false, override: false, profile: false, activity: false },
-      minIob,
-    )
+    variant === "nightscout"
+      ? computeNightscoutTrackLayout(height, 400, 1)
+      : computeTrackLayout(
+          height,
+          400,
+          1,
+          maxIob,
+          { basal: false, iob: true, cob: true },
+          { pumpMode: false, override: false, profile: false, activity: false },
+          minIob,
+          bolusMarkers.length + carbMarkers.length > 0,
+          maxCob
+        )
   );
 
   const ctx = appChartContext({
@@ -65,7 +92,7 @@
     padding={{ left: 0, right: 0, top: 0, bottom: 0 }}
   >
     <Svg>
-      <IobCobTrack {onMarkerClick} />
+      <IobCobTrack {onMarkerClick} {variant} />
     </Svg>
   </Chart>
 </div>

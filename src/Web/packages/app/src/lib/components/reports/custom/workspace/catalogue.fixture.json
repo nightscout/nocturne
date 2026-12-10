@@ -5,7 +5,7 @@
  "maxUnitsPerTrack": 2,
  "maxReads": 16,
  "maxTitleLength": 200,
- "maxRangeHours": 2160,
+ "maxRangeHours": 4392,
  "maxNameLength": 120,
  "maxGridMinutes": 1440,
  "panelKinds": [],
@@ -907,7 +907,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1041,12 +1042,31 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "alertsPerDay",
+     "label": "Nocturne alerts per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "alertsPerDay"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -1055,7 +1075,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1115,6 +1136,81 @@
     }
    ],
    "defaultRangeHours": 168,
+   "maxRangeHours": 2160,
+   "rangeLimit": "This data covers at most 90 days.",
+   "maxReadsPerReport": 16,
+   "seriesField": null,
+   "seriesParameter": null,
+   "defaultSeriesCount": null
+  },
+  {
+   "name": "aid_use",
+   "label": "AID use",
+   "description": "",
+   "requiredScope": "devices.read",
+   "permitted": true,
+   "parameters": {},
+   "fields": [
+    {
+     "name": "aidActivePercent",
+     "label": "AID active",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "aidRunningPercent",
+     "label": "AID running",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "aidCoveredPercent",
+     "label": "AID pump time",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    }
+   ],
+   "xKinds": [],
+   "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "aidActivePercent",
+      "aidRunningPercent",
+      "aidCoveredPercent"
+     ],
+     "onRequest": []
+    },
+    {
+     "name": "table",
+     "columns": [
+      "aidActivePercent",
+      "aidRunningPercent",
+      "aidCoveredPercent"
+     ],
+     "onRequest": []
+    }
+   ],
+   "marks": [],
+   "defaultRangeHours": 336,
    "maxRangeHours": 2160,
    "rangeLimit": "This data covers at most 90 days.",
    "maxReadsPerReport": 16,
@@ -1190,7 +1286,8 @@
       "delivered",
       "scheduled",
       "origin"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1367,7 +1464,8 @@
       "weight",
       "bodyFat",
       "leanMass"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1555,12 +1653,31 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "compressionLowsPerDay",
+     "label": "Compression lows per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "compressionLowsPerDay"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -1569,7 +1686,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1629,6 +1747,109 @@
     }
    ],
    "defaultRangeHours": 336,
+   "maxRangeHours": 2160,
+   "rangeLimit": "This data covers at most 90 days.",
+   "maxReadsPerReport": 16,
+   "seriesField": null,
+   "seriesParameter": null,
+   "defaultSeriesCount": null
+  },
+  {
+   "name": "current_status",
+   "label": "Current status",
+   "description": "",
+   "requiredScope": "glucose.read",
+   "permitted": true,
+   "parameters": {},
+   "fields": [
+    {
+     "name": "hoursSinceReading",
+     "label": "Hours since the last reading",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sensorHoursLeft",
+     "label": "Sensor hours left",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": "alerts.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "siteHoursLeft",
+     "label": "Site hours left",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": "alerts.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "insulinOnBoard",
+     "label": "Insulin on board",
+     "kind": "number",
+     "unit": "U",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "carbsOnBoard",
+     "label": "Carbs on board",
+     "kind": "number",
+     "unit": "g",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    }
+   ],
+   "xKinds": [],
+   "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "hoursSinceReading",
+      "sensorHoursLeft",
+      "siteHoursLeft",
+      "insulinOnBoard",
+      "carbsOnBoard"
+     ],
+     "onRequest": []
+    },
+    {
+     "name": "table",
+     "columns": [
+      "hoursSinceReading",
+      "sensorHoursLeft",
+      "siteHoursLeft",
+      "insulinOnBoard",
+      "carbsOnBoard"
+     ],
+     "onRequest": []
+    }
+   ],
+   "marks": [],
+   "defaultRangeHours": 24,
    "maxRangeHours": 2160,
    "rangeLimit": "This data covers at most 90 days.",
    "maxReadsPerReport": 16,
@@ -1846,7 +2067,8 @@
       "cob",
       "targetLow",
       "targetHigh"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -2198,6 +2420,18 @@
      "setting": false
     },
     {
+     "name": "basalEstimated",
+     "label": "Basal not exact",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
      "name": "totalCarbs",
      "label": "Carbs",
      "kind": "number",
@@ -2242,6 +2476,9 @@
       "totalBasal",
       "totalCarbs",
       "partial"
+     ],
+     "onRequest": [
+      "basalEstimated"
      ]
     }
    ],
@@ -2262,7 +2499,8 @@
       "orientation": "vertical",
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -2272,6 +2510,7 @@
        "fields": [
         "date",
         "day",
+        "basalEstimated",
         "partial"
        ],
        "counts": [],
@@ -2340,7 +2579,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -2379,6 +2619,7 @@
        "input": "field",
        "fields": [
         "date",
+        "basalEstimated",
         "partial"
        ],
        "counts": [],
@@ -2401,7 +2642,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -2545,7 +2787,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -2692,7 +2935,8 @@
       "pumpBattery",
       "uploaderBattery",
       "sensorAgeHours"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -2896,7 +3140,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -4809,7 +5054,8 @@
       "netInsulin",
       "gramsPerUnit",
       "summary"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -5139,7 +5385,8 @@
       "inRange",
       "high",
       "veryHigh"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -5250,6 +5497,18 @@
      "setting": false
     },
     {
+     "name": "glucoseP5",
+     "label": "Glucose P5",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
      "name": "glucoseP10",
      "label": "Glucose P10",
      "kind": "number",
@@ -5300,6 +5559,18 @@
     {
      "name": "glucoseP90",
      "label": "Glucose P90",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "glucoseP95",
+     "label": "Glucose P95",
      "kind": "number",
      "unit": "mg/dL",
      "description": "",
@@ -5418,6 +5689,30 @@
      "setting": false
     },
     {
+     "name": "targetLow",
+     "label": "Consensus target range low",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": true
+    },
+    {
+     "name": "targetHigh",
+     "label": "Consensus target range high",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": true
+    },
+    {
      "name": "sentence",
      "label": "Sentence",
      "kind": "category",
@@ -5438,11 +5733,13 @@
      "name": "table",
      "columns": [
       "hour",
+      "glucoseP5",
       "glucoseP10",
       "glucoseP25",
       "glucoseP50",
       "glucoseP75",
       "glucoseP90",
+      "glucoseP95",
       "mean",
       "readings",
       "days",
@@ -5452,6 +5749,10 @@
       "aboveTightRange",
       "high",
       "veryHigh"
+     ],
+     "onRequest": [
+      "targetLow",
+      "targetHigh"
      ]
     }
    ],
@@ -5475,7 +5776,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -5494,11 +5796,13 @@
        "label": "Band edges: low and high",
        "input": "fields",
        "fields": [
+        "glucoseP5",
         "glucoseP10",
         "glucoseP25",
         "glucoseP50",
         "glucoseP75",
         "glucoseP90",
+        "glucoseP95",
         "mean",
         "readings",
         "days",
@@ -5507,7 +5811,9 @@
         "tightRange",
         "aboveTightRange",
         "high",
-        "veryHigh"
+        "veryHigh",
+        "targetLow",
+        "targetHigh"
        ],
        "counts": [
         2,
@@ -5521,11 +5827,13 @@
        "label": "Middle line",
        "input": "fields",
        "fields": [
+        "glucoseP5",
         "glucoseP10",
         "glucoseP25",
         "glucoseP50",
         "glucoseP75",
         "glucoseP90",
+        "glucoseP95",
         "mean",
         "readings",
         "days",
@@ -5534,7 +5842,9 @@
         "tightRange",
         "aboveTightRange",
         "high",
-        "veryHigh"
+        "veryHigh",
+        "targetLow",
+        "targetHigh"
        ],
        "counts": [
         1
@@ -5567,7 +5877,8 @@
       "orientation": null,
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -5586,11 +5897,13 @@
        "label": "Lines",
        "input": "fields",
        "fields": [
+        "glucoseP5",
         "glucoseP10",
         "glucoseP25",
         "glucoseP50",
         "glucoseP75",
         "glucoseP90",
+        "glucoseP95",
         "mean",
         "readings",
         "days",
@@ -5599,7 +5912,9 @@
         "tightRange",
         "aboveTightRange",
         "high",
-        "veryHigh"
+        "veryHigh",
+        "targetLow",
+        "targetHigh"
        ],
        "counts": [],
        "required": true,
@@ -5635,7 +5950,8 @@
       "orientation": "vertical",
       "start": null,
       "end": null,
-      "category": null
+      "category": null,
+      "reached": null
      },
      "bindings": [
       {
@@ -5654,11 +5970,13 @@
        "label": "Bars",
        "input": "fields",
        "fields": [
+        "glucoseP5",
         "glucoseP10",
         "glucoseP25",
         "glucoseP50",
         "glucoseP75",
         "glucoseP90",
+        "glucoseP95",
         "mean",
         "readings",
         "days",
@@ -5667,7 +5985,9 @@
         "tightRange",
         "aboveTightRange",
         "high",
-        "veryHigh"
+        "veryHigh",
+        "targetLow",
+        "targetHigh"
        ],
        "counts": [],
        "required": true,
@@ -5792,7 +6112,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -5992,7 +6313,8 @@
       "iob",
       "cob",
       "basalRate"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -6265,7 +6587,7 @@
    "fields": [
     {
      "name": "timeInRangePercent",
-     "label": "Time in range",
+     "label": "Time in consensus range",
      "kind": "percent",
      "unit": "%",
      "description": "",
@@ -6277,7 +6599,19 @@
     },
     {
      "name": "timeBelow",
-     "label": "Time below range",
+     "label": "Time below consensus range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeVeryLow",
+     "label": "Time very low",
      "kind": "percent",
      "unit": "%",
      "description": "",
@@ -6289,7 +6623,19 @@
     },
     {
      "name": "timeAbove",
-     "label": "Time above range",
+     "label": "Time above consensus range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeVeryHigh",
+     "label": "Time very high",
      "kind": "percent",
      "unit": "%",
      "description": "",
@@ -6384,6 +6730,90 @@
      "setting": true
     },
     {
+     "name": "sensorWornPercent",
+     "label": "Sensor worn",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeInOwnRange",
+     "label": "Time in own range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "therapy.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeBelowOwnRange",
+     "label": "Time below own range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "therapy.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeAboveOwnRange",
+     "label": "Time above own range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "therapy.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "ownRangeLow",
+     "label": "Own range low",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": "therapy.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": true
+    },
+    {
+     "name": "ownRangeHigh",
+     "label": "Own range high",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": "therapy.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": true
+    },
+    {
+     "name": "ownRangeVaries",
+     "label": "Own range varies",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": "therapy.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
      "name": "tdd",
      "label": "Insulin per day",
      "kind": "number",
@@ -6418,6 +6848,210 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "gri",
+     "label": "Glycemic risk index",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "highMinutesPerDay",
+     "label": "Time high per day",
+     "kind": "number",
+     "unit": "min",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "highEpisodesPerDay",
+     "label": "High episodes per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lowMinutesPerDay",
+     "label": "Time low per day",
+     "kind": "number",
+     "unit": "min",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lowEpisodesPerDay",
+     "label": "Low episodes per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "median",
+     "label": "Median glucose",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lbgi",
+     "label": "LBGI",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "hbgi",
+     "label": "HBGI",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "mage",
+     "label": "MAGE",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "conga",
+     "label": "CONGA",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "adrr",
+     "label": "ADRR",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "basalPerDay",
+     "label": "Basal per day",
+     "kind": "number",
+     "unit": "U",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "bolusesPerDay",
+     "label": "Manual boluses per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "icr",
+     "label": "Carb ratio",
+     "kind": "number",
+     "unit": "g/U",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "daysWithData",
+     "label": "Days with data",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "readingsPerDay",
+     "label": "Readings per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "basalEstimated",
+     "label": "Basal not exact",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [],
@@ -6427,7 +7061,9 @@
      "columns": [
       "timeInRangePercent",
       "timeBelow",
+      "timeVeryLow",
       "timeAbove",
+      "timeVeryHigh",
       "mean",
       "gmi",
       "cv",
@@ -6435,9 +7071,35 @@
       "readings",
       "targetLow",
       "targetHigh",
+      "sensorWornPercent",
+      "timeInOwnRange",
+      "timeBelowOwnRange",
+      "timeAboveOwnRange",
+      "ownRangeLow",
+      "ownRangeHigh",
+      "ownRangeVaries",
       "tdd",
       "basalPercent",
       "carbsPerDay"
+     ],
+     "onRequest": [
+      "gri",
+      "highMinutesPerDay",
+      "highEpisodesPerDay",
+      "lowMinutesPerDay",
+      "lowEpisodesPerDay",
+      "median",
+      "lbgi",
+      "hbgi",
+      "mage",
+      "conga",
+      "adrr",
+      "basalPerDay",
+      "bolusesPerDay",
+      "icr",
+      "daysWithData",
+      "readingsPerDay",
+      "basalEstimated"
      ]
     },
     {
@@ -6445,7 +7107,9 @@
      "columns": [
       "timeInRangePercent",
       "timeBelow",
+      "timeVeryLow",
       "timeAbove",
+      "timeVeryHigh",
       "mean",
       "gmi",
       "cv",
@@ -6453,9 +7117,35 @@
       "readings",
       "targetLow",
       "targetHigh",
+      "sensorWornPercent",
+      "timeInOwnRange",
+      "timeBelowOwnRange",
+      "timeAboveOwnRange",
+      "ownRangeLow",
+      "ownRangeHigh",
+      "ownRangeVaries",
       "tdd",
       "basalPercent",
       "carbsPerDay"
+     ],
+     "onRequest": [
+      "gri",
+      "highMinutesPerDay",
+      "highEpisodesPerDay",
+      "lowMinutesPerDay",
+      "lowEpisodesPerDay",
+      "median",
+      "lbgi",
+      "hbgi",
+      "mage",
+      "conga",
+      "adrr",
+      "basalPerDay",
+      "bolusesPerDay",
+      "icr",
+      "daysWithData",
+      "readingsPerDay",
+      "basalEstimated"
      ]
     }
    ],
@@ -6523,6 +7213,30 @@
      "aggregate": "max",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "meanHeartRate",
+     "label": "Mean heart rate",
+     "kind": "number",
+     "unit": "bpm",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "heartRateDaysPercent",
+     "label": "Days with heart rate",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -6530,13 +7244,22 @@
    ],
    "panelKinds": [
     {
+     "name": "stat_tiles",
+     "columns": [
+      "meanHeartRate",
+      "heartRateDaysPercent"
+     ],
+     "onRequest": []
+    },
+    {
      "name": "table",
      "columns": [
       "time",
       "bpm",
       "bpmMin",
       "bpmMax"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -6772,7 +7495,8 @@
      "columns": [
       "day",
       "hba1c"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -6888,6 +7612,123 @@
    "defaultSeriesCount": null
   },
   {
+   "name": "meal_habits",
+   "label": "Meal habits",
+   "description": "",
+   "requiredScope": "treatments.read",
+   "permitted": true,
+   "parameters": {},
+   "fields": [
+    {
+     "name": "meals",
+     "label": "Meals",
+     "kind": "number",
+     "unit": "meals",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "mealDaysPercent",
+     "label": "Days with meals",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "steadyMealPercent",
+     "label": "Steady meals",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "glucose.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "preBolusPercent",
+     "label": "Pre-bolused meals",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "preBolusLeadMinutes",
+     "label": "Pre-bolus lead",
+     "kind": "number",
+     "unit": "min",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "postMealWalkPercent",
+     "label": "Meals with a walk after",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "stepcount.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    }
+   ],
+   "xKinds": [],
+   "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "meals",
+      "mealDaysPercent",
+      "steadyMealPercent",
+      "preBolusPercent",
+      "preBolusLeadMinutes",
+      "postMealWalkPercent"
+     ],
+     "onRequest": []
+    },
+    {
+     "name": "table",
+     "columns": [
+      "meals",
+      "mealDaysPercent",
+      "steadyMealPercent",
+      "preBolusPercent",
+      "preBolusLeadMinutes",
+      "postMealWalkPercent"
+     ],
+     "onRequest": []
+    }
+   ],
+   "marks": [],
+   "defaultRangeHours": 336,
+   "maxRangeHours": 2160,
+   "rangeLimit": "This data covers at most 90 days.",
+   "maxReadsPerReport": 16,
+   "seriesField": null,
+   "seriesParameter": null,
+   "defaultSeriesCount": null
+  },
+  {
    "name": "meter_glucose",
    "label": "Meter readings",
    "description": "",
@@ -6918,6 +7759,18 @@
      "aggregate": "mean",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "checksPerDay",
+     "label": "Meter checks per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -6925,11 +7778,19 @@
    ],
    "panelKinds": [
     {
+     "name": "stat_tiles",
+     "columns": [
+      "checksPerDay"
+     ],
+     "onRequest": []
+    },
+    {
      "name": "table",
      "columns": [
       "time",
       "meterGlucose"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -7084,6 +7945,12 @@
         "format": "date",
         "title": "To",
         "description": "The last day, yyyy-MM-dd, counted."
+       },
+       "label": {
+        "type": "string",
+        "title": "Label",
+        "description": "The period's name, as the report shows it. Optional; 'Period A' or 'Period B' when missing.",
+        "maxLength": 200
        }
       },
       "required": [
@@ -7108,6 +7975,12 @@
         "format": "date",
         "title": "To",
         "description": "The last day, yyyy-MM-dd, counted."
+       },
+       "label": {
+        "type": "string",
+        "title": "Label",
+        "description": "The period's name, as the report shows it. Optional; 'Period A' or 'Period B' when missing.",
+        "maxLength": 200
        }
       },
       "required": [
@@ -7253,6 +8126,18 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "basalEstimated",
+     "label": "Basal not exact",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [],
@@ -7271,6 +8156,9 @@
       "unit",
       "verdict",
       "color"
+     ],
+     "onRequest": [
+      "basalEstimated"
      ]
     },
     {
@@ -7287,6 +8175,9 @@
       "unit",
       "verdict",
       "color"
+     ],
+     "onRequest": [
+      "basalEstimated"
      ]
     }
    ],
@@ -7294,6 +8185,467 @@
    "defaultRangeHours": 672,
    "maxRangeHours": 2160,
    "rangeLimit": "This data covers at most 90 days.",
+   "maxReadsPerReport": 2,
+   "seriesField": null,
+   "seriesParameter": null,
+   "defaultSeriesCount": null
+  },
+  {
+   "name": "rolling_figures",
+   "label": "Rolling figures",
+   "description": "",
+   "requiredScope": "glucose.read",
+   "permitted": true,
+   "parameters": {},
+   "fields": [
+    {
+     "name": "time",
+     "label": "Window end",
+     "kind": "time",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeInRangePercent",
+     "label": "Time in consensus range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeBelow",
+     "label": "Time below consensus range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeAbove",
+     "label": "Time above consensus range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "mean",
+     "label": "Mean glucose",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "gmi",
+     "label": "GMI",
+     "kind": "number",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "cv",
+     "label": "CV",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sd",
+     "label": "SD",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sensorWornPercent",
+     "label": "Sensor worn",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeInOwnRange",
+     "label": "Time in own range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "therapy.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeBelowOwnRange",
+     "label": "Time below own range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "therapy.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "timeAboveOwnRange",
+     "label": "Time above own range",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "therapy.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "tdd",
+     "label": "Insulin per day",
+     "kind": "number",
+     "unit": "U",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "basalPercent",
+     "label": "Basal share",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "carbsPerDay",
+     "label": "Carbs per day",
+     "kind": "number",
+     "unit": "g",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "basalEstimated",
+     "label": "Basal not exact",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    }
+   ],
+   "xKinds": [
+    "time"
+   ],
+   "panelKinds": [
+    {
+     "name": "table",
+     "columns": [
+      "time",
+      "timeInRangePercent",
+      "timeBelow",
+      "timeAbove",
+      "mean",
+      "gmi",
+      "cv",
+      "sd",
+      "sensorWornPercent",
+      "timeInOwnRange",
+      "timeBelowOwnRange",
+      "timeAboveOwnRange",
+      "tdd",
+      "basalPercent",
+      "carbsPerDay"
+     ],
+     "onRequest": [
+      "basalEstimated"
+     ]
+    }
+   ],
+   "marks": [
+    {
+     "name": "line",
+     "defaultBindings": {
+      "x": "time",
+      "y": [
+       "timeInRangePercent"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": null,
+      "orientation": null,
+      "start": null,
+      "end": null,
+      "category": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Horizontal axis",
+       "input": "field",
+       "fields": [
+        "time"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Lines",
+       "input": "fields",
+       "fields": [
+        "timeInRangePercent",
+        "timeBelow",
+        "timeAbove",
+        "mean",
+        "gmi",
+        "cv",
+        "sd",
+        "sensorWornPercent",
+        "timeInOwnRange",
+        "timeBelowOwnRange",
+        "timeAboveOwnRange",
+        "tdd",
+        "basalPercent",
+        "carbsPerDay"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "series",
+       "label": "One line for each",
+       "input": "field",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": []
+      }
+     ]
+    },
+    {
+     "name": "points",
+     "defaultBindings": {
+      "x": "time",
+      "y": [
+       "timeInRangePercent"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": null,
+      "orientation": null,
+      "start": null,
+      "end": null,
+      "category": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Horizontal axis",
+       "input": "field",
+       "fields": [
+        "time"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Points",
+       "input": "fields",
+       "fields": [
+        "timeInRangePercent",
+        "timeBelow",
+        "timeAbove",
+        "mean",
+        "gmi",
+        "cv",
+        "sd",
+        "sensorWornPercent",
+        "timeInOwnRange",
+        "timeBelowOwnRange",
+        "timeAboveOwnRange",
+        "tdd",
+        "basalPercent",
+        "carbsPerDay"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "fit",
+       "label": "Line through the points",
+       "input": "field",
+       "fields": [
+        "timeInRangePercent",
+        "timeBelow",
+        "timeAbove",
+        "mean",
+        "gmi",
+        "cv",
+        "sd",
+        "sensorWornPercent",
+        "timeInOwnRange",
+        "timeBelowOwnRange",
+        "timeAboveOwnRange",
+        "tdd",
+        "basalPercent",
+        "carbsPerDay"
+       ],
+       "counts": [],
+       "required": false,
+       "choices": []
+      }
+     ]
+    },
+    {
+     "name": "bars",
+     "defaultBindings": {
+      "x": "time",
+      "y": [
+       "timeInRangePercent"
+      ],
+      "edges": null,
+      "series": null,
+      "fit": null,
+      "stacked": false,
+      "orientation": "vertical",
+      "start": null,
+      "end": null,
+      "category": null
+     },
+     "bindings": [
+      {
+       "key": "x",
+       "label": "Categories or axis",
+       "input": "field",
+       "fields": [
+        "time"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "y",
+       "label": "Bars",
+       "input": "fields",
+       "fields": [
+        "timeInRangePercent",
+        "timeBelow",
+        "timeAbove",
+        "mean",
+        "gmi",
+        "cv",
+        "sd",
+        "sensorWornPercent",
+        "timeInOwnRange",
+        "timeBelowOwnRange",
+        "timeAboveOwnRange",
+        "tdd",
+        "basalPercent",
+        "carbsPerDay"
+       ],
+       "counts": [],
+       "required": true,
+       "choices": []
+      },
+      {
+       "key": "stacked",
+       "label": "Stack the bars",
+       "input": "boolean",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": []
+      },
+      {
+       "key": "orientation",
+       "label": "Bar direction",
+       "input": "choice",
+       "fields": [],
+       "counts": [],
+       "required": false,
+       "choices": [
+        {
+         "value": "vertical",
+         "label": "Vertical"
+        },
+        {
+         "value": "horizontal",
+         "label": "Horizontal"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "defaultRangeHours": 2160,
+   "maxRangeHours": 4392,
+   "rangeLimit": "This data covers at most 183 days.",
    "maxReadsPerReport": 2,
    "seriesField": null,
    "seriesParameter": null,
@@ -7354,7 +8706,8 @@
       "time",
       "trendRate",
       "noise"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -7765,7 +9118,8 @@
       "noValueReason",
       "rejected",
       "rejections"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -8038,6 +9392,30 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "overnightSleep",
+     "label": "Overnight sleep",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sleepNightsPercent",
+     "label": "Nights with sleep",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -8046,6 +9424,14 @@
     "day"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "overnightSleep",
+      "sleepNightsPercent"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -8059,7 +9445,8 @@
       "remSleep",
       "awake",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -8282,7 +9669,8 @@
       "hrv",
       "spo2",
       "breathingRate"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -8552,7 +9940,8 @@
       "hrv",
       "spo2",
       "breathingRate"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -8848,7 +10237,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -8996,7 +10386,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -9094,6 +10485,30 @@
      "aggregate": "sum",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "stepsPerDay",
+     "label": "Steps per day",
+     "kind": "number",
+     "unit": "steps",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "stepDaysPercent",
+     "label": "Days with steps",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -9101,11 +10516,20 @@
    ],
    "panelKinds": [
     {
+     "name": "stat_tiles",
+     "columns": [
+      "stepsPerDay",
+      "stepDaysPercent"
+     ],
+     "onRequest": []
+    },
+    {
      "name": "table",
      "columns": [
       "time",
       "steps"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -9303,12 +10727,44 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "alarmsPerDay",
+     "label": "Alarms per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "warningsPerDay",
+     "label": "Warnings per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "alarmsPerDay",
+      "warningsPerDay"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -9317,7 +10773,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -9465,7 +10922,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -9679,7 +11137,8 @@
       "durationMinutes",
       "automatic",
       "detail"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -16878,6 +18337,7 @@
    }
   ],
   "defaultReportHours": 336,
+  "maxRangeHours": 2160,
   "combineOps": [
    "difference",
    "ratio"
@@ -16975,7 +18435,16 @@
    "figures": [
     "glucose_statistics",
     "glucose_distribution",
-    "device_status"
+    "device_status",
+    "aid_use",
+    "system_events",
+    "steps",
+    "sleep",
+    "meter_glucose",
+    "alert_instances",
+    "compression_lows",
+    "heart_rate",
+    "meal_habits"
    ],
    "tables": [
     "treatments",
@@ -16991,5 +18460,6 @@
    ],
    "comparison": "period_comparison"
   }
- }
+ },
+ "flagFacts": []
 }

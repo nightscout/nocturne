@@ -1,16 +1,15 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
-using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Legacy;
 using Nocturne.Core.Contracts.Legacy;
-using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Extensions;
 using Nocturne.Core.Contracts.Entries;
@@ -26,7 +25,6 @@ namespace Nocturne.API.Controllers.V1;
 /// </remarks>
 /// <seealso cref="IEntryService"/>
 /// <seealso cref="IDocumentProcessingService"/>
-/// <seealso cref="IAlertOrchestrator"/>
 [ApiController]
 [Tags("V1")]
 [Route("api/v1/[controller]")]
@@ -35,7 +33,6 @@ public class EntriesController : ControllerBase
 {
     private readonly IEntryService _entryService;
     private readonly IDocumentProcessingService _documentProcessingService;
-    private readonly ICanonicalAlertEvaluator _alertEvaluator;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<EntriesController> _logger;
 
@@ -44,20 +41,17 @@ public class EntriesController : ControllerBase
     /// </summary>
     /// <param name="entryService">Service handling glucose entry operations.</param>
     /// <param name="documentProcessingService">Service for async document processing and ingestion.</param>
-    /// <param name="alertEvaluator">Evaluates alert rules against the canonical stream after writes.</param>
     /// <param name="timeProvider">Clock the default read window is measured from.</param>
     /// <param name="logger">Logger instance.</param>
     public EntriesController(
         IEntryService entryService,
         IDocumentProcessingService documentProcessingService,
-        ICanonicalAlertEvaluator alertEvaluator,
         TimeProvider timeProvider,
         ILogger<EntriesController> logger
     )
     {
         _entryService = entryService;
         _documentProcessingService = documentProcessingService;
-        _alertEvaluator = alertEvaluator;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -138,7 +132,7 @@ public class EntriesController : ControllerBase
         _logger.LogDebug(
             "Entry spec endpoint requested with spec: {Spec} from {RemoteIpAddress}",
             spec,
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+            HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         // Accept legacy MongoDB ObjectIds and system-assigned UUID v7 ids.
@@ -234,7 +228,7 @@ public class EntriesController : ControllerBase
             type,
             dateString,
             format,
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+            HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         // Nightscout v1 does not filter by ?type=; a type filter arrives as find[type].
@@ -271,12 +265,6 @@ public class EntriesController : ControllerBase
         CancellationToken cancellationToken
     )
     {
-        count = LegacyReadLimits.ZeroAsAbsent(count);
-        if (count is < 0)
-        {
-            return [];
-        }
-
         // The raw query string keeps every find[...] parameter, which model binding would collapse.
         var queryString = (HttpContext?.Request?.QueryString.ToString() ?? string.Empty).TrimStart('?');
         if (type is not null)
@@ -337,12 +325,12 @@ public class EntriesController : ControllerBase
             entries.Length > 0
                 ? DateTimeOffset.FromUnixTimeMilliseconds(entries[0].Mills)
                 : DateTimeOffset.UtcNow;
-        Response.Headers["Last-Modified"] = lastModified.ToString("R");
+        Response.Headers["Last-Modified"] = lastModified.ToString("R", CultureInfo.InvariantCulture);
 
         if (
             entries.Length > 0
             && Request.Headers.IfModifiedSince.Count > 0
-            && DateTimeOffset.TryParse(Request.Headers.IfModifiedSince.First(), out var ifModifiedSince)
+            && DateTimeOffset.TryParse(Request.Headers.IfModifiedSince.First(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var ifModifiedSince)
             && lastModified <= ifModifiedSince
         )
         {
@@ -440,8 +428,6 @@ public class EntriesController : ControllerBase
                 Request?.Headers.UserAgent.ToString(),
                 cancellationToken
             );
-
-            await _alertEvaluator.EvaluateForEntriesAsync(upload.GlucoseMoved, cancellationToken);
 
             var echo = BuildSubmittedOrderEcho(entriesToCreate, acceptedIndices, upload.Response);
 
@@ -572,13 +558,10 @@ public class EntriesController : ControllerBase
         if (entry.Mgdl > 0)
             return true;
 
-        // Meaningful timestamp
+        // NIGHTSCOUT-COMPAT: Nightscout stores an entry whose only data is a time at or before the
+        // epoch, or a dateString that does not parse, at the time of the upload. Mills reads the date
+        // and the dateString too, and neither gives a reading's time.
         if (entry.Mills > 0)
-            return true;
-        if (entry.Date.HasValue)
-            return true;
-        if (!string.IsNullOrEmpty(entry.DateString)
-            && entry.DateString != "1970-01-01T00:00:00.000Z")
             return true;
 
         // Non-sgv types with just a type specified (like calibrations)
@@ -604,9 +587,7 @@ public class EntriesController : ControllerBase
         // Materialize dateString from mills if the client didn't send one
         if (string.IsNullOrEmpty(entry.DateString) && entry.Mills > 0)
         {
-            entry.DateString = DateTimeOffset
-                .FromUnixTimeMilliseconds(entry.Mills)
-                .ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+            entry.DateString = IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(entry.Mills));
         }
 
         // Default type to "sgv" if not specified
@@ -641,7 +622,7 @@ public class EntriesController : ControllerBase
         _logger.LogDebug(
             "Update entry endpoint requested for ID: {Id} from {RemoteIpAddress}",
             id,
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+            HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         // A 32-hex id is a record uuid, or a legacy id an older POST /api/v1/entries assigned.
@@ -704,6 +685,7 @@ public class EntriesController : ControllerBase
     [HttpDelete("{id}")]
     [Authorize]
     [RequireScope(Scope.GlucoseReadWrite)]
+    [ScopeDecidedBy(typeof(LegacyDeleteStatus), nameof(LegacyDeleteStatus.AnyId))]
     [NightscoutEndpoint("/api/v1/entries/{id}")]
     [ProducesResponseType(typeof(object), 200)]
     [ProducesResponseType(typeof(object), 400)]
@@ -718,7 +700,7 @@ public class EntriesController : ControllerBase
         _logger.LogDebug(
             "Delete entry endpoint requested for ID: {Id} from {RemoteIpAddress}",
             id,
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+            HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         if (id == LegacyDeleteStatus.AnyId || LegacyEntryTypes.All.Contains(id))

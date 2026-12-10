@@ -18,6 +18,9 @@ public sealed class GoogleHealthWorker(
 {
     private static readonly string ConnectorId = ConnectorNames.Canonical(GoogleHealthConnectorService.ConnectorName);
 
+    /// <summary>How long a queued sync waits before asking again while the connector's ledger row is held.</summary>
+    internal static readonly TimeSpan LedgerRetry = TimeSpan.FromSeconds(10);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -103,6 +106,12 @@ public sealed class GoogleHealthWorker(
             if (!result.AlreadyRunning) break;
             logger.LogInformation(
                 "Google Health worker for tenant {TenantId} ({Slug}) is waiting to retry after an active run", id, slug);
+            if (result.LedgerHeld)
+            {
+                // The coordinator gate says nothing of a ledger holder, which may be on another instance.
+                await Task.Delay(LedgerRetry, time, ct);
+                continue;
+            }
             await using (await coordinator.AcquireAsync(id, ct)) { }
             // The connector releases its operation lock just before the outer run guard.
             await Task.Delay(TimeSpan.FromMilliseconds(100), ct);

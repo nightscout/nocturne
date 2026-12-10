@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Circle, Line, getChartContext } from "layerchart";
-  import { AlertReplayEventKind, type AlertReplayEvent } from "#lib/api/generated/nocturne-api-client.js";
+  import { AlertReplayEventKind, type AlertReplayEvent } from "@nocturne/api-client";
   import { severityVar } from "./severity";
 
   interface Marker {
@@ -26,7 +26,8 @@
   {@const px = xScale(new Date(m.tMs))}
   {@const color = severityVar(m.ev.severity)}
   {@const isResolved = m.ev.kind === AlertReplayEventKind.AutoResolved}
-  {@const isSuppressed = m.ev.kind === AlertReplayEventKind.SuppressedByDnd}
+  {@const isSuppressed =
+    m.ev.kind === AlertReplayEventKind.SuppressedByDnd || m.ev.kind === AlertReplayEventKind.Superseded}
   {@const isHighlighted = highlightRuleId !== undefined && m.ev.ruleId === highlightRuleId}
   {#if isHighlighted}
     <Circle cx={px} cy={height - 8} r={8} fill="none" stroke={color} strokeWidth={1.5} opacity={0.5} />

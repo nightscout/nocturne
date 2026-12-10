@@ -70,6 +70,7 @@
     value={draft}
     onchange={(next) => (draft = next)}
     applied={analysis.settled?.appliedFilters}
+    appliedExercise={analysis.settled?.appliedExercise}
     unavailable={analysis.envelope?.unavailableFilters}
     profileNames={analysis.envelope?.profileNames ?? []}
     clamped={analysis.clamped}
@@ -94,7 +95,7 @@
           Loop Analysis uses a maximum of 90 days. For a longer range, it uses only the most recent 90 days.
         </p>
       {/if}
-      <AppliedFiltersSummary applied={analysis.settled?.appliedFilters} />
+      <AppliedFiltersSummary applied={analysis.settled?.appliedFilters} exercise={analysis.settled?.appliedExercise} />
     </div>
   {/if}
 

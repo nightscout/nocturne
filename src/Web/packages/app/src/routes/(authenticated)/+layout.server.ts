@@ -7,7 +7,9 @@ import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
 import { toIsoString } from "#lib/utils/api-date.js";
 import { toTenantSwitcherTargets, type TenantSwitcherTarget } from "#lib/utils/tenant-host.js";
 import { autoLoginEndpoint, autoLoginRedirect } from "#lib/server/auto-login.js";
+import { signInAddress } from "#lib/navigation/sign-in-address.js";
 import { PILL_ROWS_COOKIE, parsePillRows } from "#lib/components/status-pills/pill-rows.js";
+import { SIDEBAR_COOKIE_NAME } from "#lib/components/ui/sidebar/constants.js";
 
 /** Permissions that grant read access to glucose data (mirrors API's CanRead + OAuth scopes). */
 const GLUCOSE_READ_PERMISSIONS = [
@@ -32,6 +34,19 @@ async function readShowBackupSignInPrompt(apiClient: App.Locals["apiClient"]): P
   } catch (error) {
     console.error("Failed to read the backup sign-in prompt:", error);
     return false;
+  }
+}
+
+/** A failed read hides the reminder, for the same reason. */
+async function readRecoveryEmailPrompt(
+  apiClient: App.Locals["apiClient"]
+): Promise<{ show: boolean; hasAddress: boolean }> {
+  try {
+    const prompt = await apiClient.recoveryEmailPrompt.getRecoveryEmailPrompt();
+    return { show: prompt.show ?? false, hasAddress: prompt.hasAddress ?? false };
+  } catch (error) {
+    console.error("Failed to read the recovery email prompt:", error);
+    return { show: false, hasAddress: false };
   }
 }
 
@@ -72,6 +87,10 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, untrack, pa
     locals.user && !locals.isGuestSession
       ? readShowBackupSignInPrompt(locals.apiClient)
       : Promise.resolve(false);
+  const recoveryEmailPrompt =
+    locals.user && !locals.isGuestSession
+      ? readRecoveryEmailPrompt(locals.apiClient)
+      : Promise.resolve({ show: false, hasAddress: false });
   const tenantTargets =
     locals.user && !locals.isGuestSession
       ? readTenantTargets(locals.apiClient)
@@ -137,11 +156,11 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, untrack, pa
   if (!locals.isAuthenticated || !locals.user) {
     if (!publicViewAllowed) {
       const returnUrl = pathname + search;
-      const endpoint = autoLoginEndpoint(status?.isDemo, locals.isShareHost);
+      const endpoint = autoLoginEndpoint(status, locals.isShareHost);
       throw redirect(
         303,
         (endpoint && autoLoginRedirect(endpoint, returnUrl, origin)) ??
-          `/auth/login?returnUrl=${encodeURIComponent(returnUrl)}`
+          signInAddress(returnUrl)
       );
     }
   }
@@ -163,9 +182,14 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, untrack, pa
 
   const isDemo = status?.isDemo ?? false;
   const nextResetAt = toIsoString(status?.nextResetAt);
+  const nextVisitorResetAt = toIsoString(status?.nextVisitorResetAt);
 
   const showBackupSignInPrompt = !tenantless && !isDemo && (await backupSignInPrompt);
   const resolvedTenantTargets = await tenantTargets;
+  // One banner at a time: the backup sign-in prompt is the more urgent, so the reminder waits for it.
+  const recoveryEmail = await recoveryEmailPrompt;
+  const showRecoveryEmailPrompt =
+    !tenantless && !isDemo && !showBackupSignInPrompt && recoveryEmail.show;
 
   return {
     user: locals.user ?? null,
@@ -173,10 +197,17 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, untrack, pa
     guestExpiresAt: locals.guestExpiresAt ?? null,
     canViewRealtimeData,
     showBackupSignInPrompt,
+    showRecoveryEmailPrompt,
+    recoveryEmailHasAddress: recoveryEmail.hasAddress,
     tenantTargets: resolvedTenantTargets,
     isDemo,
     nextResetAt,
+    nextVisitorResetAt,
+    demoKind: status?.demoKind ?? null,
     onboardingComplete,
     pillRows: parsePillRows(cookies.get(PILL_ROWS_COOKIE)),
+    // The sidebar records its own open state in this cookie; reading it back here is what makes a
+    // collapsed sidebar stay collapsed across reloads instead of opening on every page load.
+    sidebarOpen: cookies.get(SIDEBAR_COOKIE_NAME) !== "false",
   };
 };

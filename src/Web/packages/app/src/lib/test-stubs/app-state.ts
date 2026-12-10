@@ -19,7 +19,7 @@ export const page = {
   state: {} as App.PageState,
 };
 
-export const navigating = null;
+export { navigating } from "./navigating.svelte.js";
 
 export const updated = {
   current: false,

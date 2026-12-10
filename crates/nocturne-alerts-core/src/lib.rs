@@ -15,17 +15,24 @@
 pub const TZDB_VERSION: &str = chrono_tz::IANA_TZDB_VERSION;
 
 pub mod classify;
-mod compare;
+pub mod clock_anomaly;
 pub mod context;
 pub mod engine;
 pub mod enums;
 pub mod eval;
 pub mod excursion;
 pub mod facts;
-mod leaf_identity;
+pub mod leaf_identity;
+pub mod lifecycle;
+pub mod migrate;
 pub mod model;
+pub mod next_change;
 pub mod paths;
+pub mod renotify;
 pub mod replay;
+pub mod supersession;
 pub mod sustained;
+pub mod truth;
+pub mod unknown;
 pub mod validate;
 pub mod wall_clock;

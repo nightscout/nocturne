@@ -11,13 +11,16 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Controllers.V4.DevOnly;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.Platform;
+using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Configuration;
@@ -38,8 +41,11 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// This used to boot the whole Aspire AppHost, which never completes on GitHub runners and
 /// stands up far more than these tests talk to. The API runs as Development, as the AppHost ran
 /// it, and listens on a real socket so HttpClient and SignalR connect exactly as external clients
-/// do. <c>BASE_DOMAIN</c> is <c>localhost:{port}</c>, which is what
-/// <see cref="AuthTestHelpers.GetBaseDomain"/> derives tenant hosts from.
+/// do. Its <c>BASE_DOMAIN</c> is <c>localhost:1612</c>, not <c>localhost:{port}</c>: the setting
+/// <see cref="CreateFactory"/> passes loses to <c>appsettings.example.json</c>, which
+/// <c>Program.cs</c> adds after it. Tenant hosts resolve all the same, since the subdomain is read
+/// without the port, and <see cref="AuthTestHelpers.GetBaseDomain"/> gives the host and port the
+/// API listens on. A URL the API builds from its base domain names a port nothing listens on.
 /// <para>
 /// The API serves nothing tenant-scoped on the apex of an instance with no tenant, so the fixture
 /// seeds one through the dev-only seed endpoint, as the e2e suite does, and every client it hands
@@ -54,6 +60,21 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         public bool IsEnabled { get; set; }
         public bool IsConfigured => IsEnabled;
         public string? ServiceUrl => null;
+    }
+
+    /// <summary>
+    /// The <see cref="IAccountLinkRoute"/> the API reads, which answers as its link delivery does
+    /// unless a test sets <see cref="Configured"/>. Only readers of the route see the override; the
+    /// delivery itself still sends nothing.
+    /// </summary>
+    public sealed class ControllableAccountLinkRoute : IAccountLinkRoute
+    {
+        internal IAccountLinkRoute? Delivery { get; set; }
+
+        /// <summary>The answer in place of the delivery's, or null for the delivery's own.</summary>
+        public bool? Configured { get; set; }
+
+        public bool IsConfigured => Configured ?? Delivery?.IsConfigured ?? false;
     }
 
     /// <summary>The instance key the API runs with.</summary>
@@ -73,11 +94,15 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
 
     public ControllableDemoModeService DemoModeService { get; } = new();
 
+    public ControllableAccountLinkRoute LinkRoute { get; } = new();
+
     /// <summary>
     /// The clock the API issues and validates JWTs on, and nothing else. A test shifts it to age a
     /// token without waiting out its lifetime.
     /// </summary>
     public OffsetClock JwtClock { get; } = new();
+
+    internal CleanupEvaluationGate AlertEvaluations { get; } = new();
 
     public string ApiBaseUrl { get; private set; } = string.Empty;
 
@@ -175,7 +200,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
 
     /// <summary>
     /// Gives <paramref name="client"/> a client address of its own, signed with the instance key
-    /// as the web server signs the address it forwards (<c>ClientRateLimitKey</c>). Every request
+    /// as the web server signs the address it forwards (<c>ClientAddressResolver</c>). Every request
     /// otherwise arrives from loopback, one partition of the per-client rate limits, so the suite
     /// as a whole would exhaust a limit no single test comes near.
     /// </summary>
@@ -304,10 +329,13 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     /// </summary>
     public async Task CleanupDatabaseAsync()
     {
-        if (_database is null)
-            return;
+        if (_database is not null)
+            await AlertEvaluations.ExcludingAsync(() => EmptyDatabaseAsync(_database));
+    }
 
-        await using var conn = new NpgsqlConnection(_database.SuperuserConnectionString);
+    private async Task EmptyDatabaseAsync(TestDatabase database)
+    {
+        await using var conn = new NpgsqlConnection(database.SuperuserConnectionString);
         await conn.OpenAsync();
 
         // Refuse a stale list outright: a table dropped from the schema otherwise fails every
@@ -333,33 +361,23 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
             await cmd.ExecuteNonQueryAsync();
         }
 
-        await using (var cmd = conn.CreateCommand())
-        {
-            cmd.CommandText = "DELETE FROM tenants WHERE id <> @id";
-            cmd.Parameters.AddWithValue("id", TenantId);
-            await cmd.ExecuteNonQueryAsync();
-        }
+        await conn.ExecuteAsync("DELETE FROM tenants WHERE id <> @id", ("id", TenantId));
 
         // Back to the seeded tenant as the seed left it: active, its owner and Public its only
         // members, the owner holding a passkey. Tests deactivate it, delete passkeys and add
         // members without one, and any of those leaves every later test facing the setup gate.
-        await using (var cmd = conn.CreateCommand())
-        {
-            cmd.CommandText = """
-                UPDATE tenants SET is_active = true WHERE id = @tenant;
-                DELETE FROM tenant_members m USING subjects s
-                WHERE m.subject_id = s.id AND m.tenant_id = @tenant
-                  AND m.subject_id <> @owner AND NOT s.is_system_subject;
-                INSERT INTO passkey_credentials (id, subject_id, credential_id, public_key, sign_count, transports, label, created_at)
-                SELECT @passkey, @owner, @credential, @credential, 0, '{}', 'integration fixture', now()
-                WHERE NOT EXISTS (SELECT 1 FROM passkey_credentials WHERE subject_id = @owner);
-                """;
-            cmd.Parameters.AddWithValue("tenant", TenantId);
-            cmd.Parameters.AddWithValue("owner", OwnerSubjectId);
-            cmd.Parameters.AddWithValue("passkey", Guid.CreateVersion7());
-            cmd.Parameters.AddWithValue("credential", Guid.NewGuid().ToByteArray());
-            await cmd.ExecuteNonQueryAsync();
-        }
+        await conn.ExecuteAsync(
+            """
+            UPDATE tenants SET is_active = true WHERE id = @tenant;
+            DELETE FROM tenant_members m USING subjects s
+            WHERE m.subject_id = s.id AND m.tenant_id = @tenant
+              AND m.subject_id <> @owner AND NOT s.is_system_subject;
+            INSERT INTO passkey_credentials (id, subject_id, credential_id, public_key, sign_count, transports, label, created_at)
+            SELECT @passkey, @owner, @credential, @credential, 0, '{}', 'integration fixture', now()
+            WHERE NOT EXISTS (SELECT 1 FROM passkey_credentials WHERE subject_id = @owner);
+            """,
+            ("tenant", TenantId), ("owner", OwnerSubjectId), ("passkey", Guid.CreateVersion7()),
+            ("credential", Guid.NewGuid().ToByteArray()));
 
         await ClearApiCachesAsync(Services, TenantId);
 
@@ -387,7 +405,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     }
 
     /// <summary>The tables <see cref="CleanupDatabaseAsync"/> empties between tests.</summary>
-    private static string[] DataTables => [.. RecordTables, .. CredentialTables];
+    private static string[] DataTables => [.. RecordTables, .. CredentialTables, .. TeamTables];
 
     /// <summary>
     /// The tables holding a tenant's records, as opposed to its members and their credentials.
@@ -400,7 +418,9 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "alert_invites",
         "alert_rule_channels",
         "alert_condition_timers",
+        "alert_condition_not_true",
         "alert_tracker_state",
+        "alert_evaluated_readings",
         "alert_rules",
         "dnd_windows",
         "tenant_alert_settings",
@@ -409,6 +429,10 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "tracker_definitions",
         "in_app_notifications",
         "settings",
+        "ui_settings",
+        "myfitnesspal_matching_settings",
+        "exercise_adjustment_settings",
+        "sample_data_timelines",
         "foods",
         // The v4 records the legacy entries, treatments and profile endpoints decompose into.
         "sensor_glucose",
@@ -423,6 +447,8 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "notes",
         "rejected_uploads",
         "report_specs",
+        "goal_events",
+        "goals",
         "device_events",
         "state_spans",
         "profile_activations",
@@ -436,10 +462,13 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "pump_snapshots",
         "uploader_snapshots",
         "device_status_extras",
+        "sensor_state_reports",
         // The devices those records are attributed to: a device one test registers would otherwise
         // show up in a later test's device reads and attributions.
         "patient_devices",
         "devices",
+        // The insulins a test sets give a later test's insulin on board an action time it never set.
+        "patient_insulins",
         // The records the legacy activity endpoint decomposes into, besides state_spans.
         "heart_rates",
         "step_counts",
@@ -452,6 +481,13 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "migration_runs",
         "migration_sources",
     ];
+
+    /// <summary>
+    /// Teams and a person's own flag rules and views, which belong to no tenant and outlive one: a team one test
+    /// makes would be in the next test's list of the same subject's teams.
+    /// </summary>
+    private static readonly string[] TeamTables =
+        ["flag_rules", "people_views", "team_group_people", "team_group_staff", "team_groups", "team_site_declines", "team_site_staff", "team_tenant_access_roles", "team_tenant_access", "team_access_links", "team_invites", "team_members", "team_staff_invites", "teams"];
 
     /// <summary>The tables holding credentials, which the fixture restores its own into.</summary>
     private static readonly string[] CredentialTables =
@@ -478,16 +514,46 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
             builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton<IDemoModeService>(DemoModeService);
+                services.Replace(ServiceDescriptor.Singleton<IAccountLinkRoute>(sp =>
+                {
+                    LinkRoute.Delivery = sp.GetRequiredService<IAccountLinkDelivery>();
+                    return LinkRoute;
+                }));
                 services.Replace(ServiceDescriptor.Scoped<IJwtService>(sp => new JwtService(
                     sp.GetRequiredService<IOptions<JwtOptions>>(),
                     sp.GetRequiredService<ILogger<JwtService>>(),
                     JwtClock)));
                 ContextOpenLog.Register(services);
+                BroadcastLog.Register(services);
+                RemoveJobScheduler(services);
+                RemoveSampleDataLiveFeed(services);
+                AlertEvaluations.Install(services);
             });
         });
         factory.UseKestrel(options => options.ListenLocalhost(port));
         return factory;
     }
+
+    /// <summary>
+    /// Takes <see cref="JobScheduler"/> out of a test host. A test that needs a job runs it itself.
+    /// </summary>
+    /// <remarks>
+    /// The cleanup's TRUNCATE takes its locks one table at a time while the scheduler's alert sweep
+    /// writes, and no order of the table list is safe from both of the sweep's orders. Its transition
+    /// (<see cref="Nocturne.API.Services.Alerts.ExcursionTransitionWriter"/>) reads a rule, then its
+    /// tracker state, then its timers and excursion: parent before child. Its lone insert of an alert
+    /// instance or delivery locks the child, then the parent in the foreign key check.
+    /// </remarks>
+    internal static void RemoveJobScheduler(IServiceCollection services) =>
+        services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(JobScheduler)));
+
+    /// <summary>
+    /// Takes <see cref="SampleDataLiveFeedService"/> out of a test host. Once a minute it writes the record tables for
+    /// every seeded demo person, so its writes would race the cleanup's TRUNCATE as the scheduler's did
+    /// (<see cref="RemoveJobScheduler"/>). No integration test needs it.
+    /// </summary>
+    internal static void RemoveSampleDataLiveFeed(IServiceCollection services) =>
+        services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(SampleDataLiveFeedService)));
 
     private static int FreeLoopbackPort()
     {

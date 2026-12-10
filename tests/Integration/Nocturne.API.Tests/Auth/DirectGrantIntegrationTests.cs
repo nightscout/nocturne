@@ -14,7 +14,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// Covers token creation, authentication via noc_ tokens, scope enforcement, revocation, and
 /// verification that the list endpoint never leaks plaintext tokens.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class DirectGrantIntegrationTests : ApiIntegrationTestBase
 {
@@ -37,9 +37,7 @@ public class DirectGrantIntegrationTests : ApiIntegrationTestBase
         response.StatusCode.Should().Be(HttpStatusCode.OK, "tenant provisioning request should succeed");
 
         // Seed a subject for the direct grant tests
-        var connStr = await GetPostgresConnectionStringAsync();
-        await using var conn = new NpgsqlConnection(connStr);
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
 
         _tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
         (_subjectId, _accessToken) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, _tenantId, "DirectGrant Test User");

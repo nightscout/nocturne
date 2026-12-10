@@ -9,7 +9,7 @@
     LegendState,
   } from "./context.svelte.js";
   import { setGlucoseChartContext } from "./context.svelte.js";
-  import { computeTrackLayout } from "./view/track-layout.js";
+  import { computeNightscoutTrackLayout, computeTrackLayout } from "./view/track-layout.js";
   import {
     formatHourLabel,
     formatWeekdayDate,
@@ -42,6 +42,10 @@
     overlays?: Snippet<[GlucoseChartContext]>;
     /** Draws at this size instead of measuring its box, which lets the server render it. */
     size?: { width: number; height: number };
+    /** "nightscout" lays the tracks out as cgm-remote-monitor's focus chart (`computeNightscoutTrackLayout`). */
+    layoutMode?: "default" | "nightscout";
+    /** Classes for the time axis labels. */
+    timeAxisClass?: string;
   }
 
   const {
@@ -62,37 +66,47 @@
     tracks,
     overlays,
     size,
+    layoutMode = "default",
+    timeAxisClass = "text-xs fill-muted-foreground",
   }: Props = $props();
 
   let chartHeight = $state(0);
 
+  const glucoseYMax = $derived(view.thresholds.glucoseYMax);
+
   const layout = $derived(
-    computeTrackLayout(
-      chartHeight,
-      view.thresholds.glucoseYMax,
-      view.maxBasalRate,
-      view.maxIOB,
-      {
-        basal: legend?.basal ?? true,
-        iob: legend?.iob ?? true,
-        cob: legend?.cob ?? true,
-      },
-      {
-        pumpMode:
-          (legend?.pumpModes ?? true) &&
-          view.displayPumpModeSpans.length > 0,
-        override:
-          (legend?.overrideSpans ?? false) &&
-          view.displayOverrideSpans.length > 0,
-        profile:
-          (legend?.profileSpans ?? false) &&
-          view.displayProfileSpans.length > 0,
-        activity:
-          (legend?.activitySpans ?? false) &&
-          view.displayActivitySpans.length > 0,
-      },
-      view.minIOB
-    )
+    glucoseYMax === null
+      ? null
+      : layoutMode === "nightscout"
+      ? computeNightscoutTrackLayout(chartHeight, glucoseYMax, view.maxBasalRate)
+      : computeTrackLayout(
+          chartHeight,
+          glucoseYMax,
+          view.maxBasalRate,
+          view.maxIOB,
+          {
+            basal: legend?.basal ?? true,
+            iob: legend?.iob ?? true,
+            cob: legend?.cob ?? true,
+          },
+          {
+            pumpMode:
+              (legend?.pumpModes ?? true) &&
+              view.displayPumpModeSpans.length > 0,
+            override:
+              (legend?.overrideSpans ?? false) &&
+              view.displayOverrideSpans.length > 0,
+            profile:
+              (legend?.profileSpans ?? false) &&
+              view.displayProfileSpans.length > 0,
+            activity:
+              (legend?.activitySpans ?? false) &&
+              view.displayActivitySpans.length > 0,
+          },
+          view.minIOB,
+          view.bolusMarkers.length + view.carbMarkers.length > 0,
+          view.maxCob
+        )
   );
 
   // Paper carries no forecast, so its axis ends where the period does.
@@ -120,6 +134,7 @@
       return view;
     },
     get layout() {
+      if (layout === null) throw new Error("The chart has no layout until the server sends the glucose ceiling");
       return layout;
     },
     get inspection() {
@@ -149,13 +164,14 @@
 
 <!-- print:break-inside-auto lets a tall multi-day chart flow across pages instead of being clipped by the global break-inside:avoid on svg. -->
 <div class="{heightClass} w-full @container print:break-inside-auto">
+  {#if glucoseYMax !== null}
   <Chart
-    data={view.glucoseData}
+    data={view.hoverGlucoseData}
     x={(d) => d.time}
     y="sgv"
     xScale={scaleTime()}
     xDomain={[chartXDomain.from, chartXDomain.to]}
-    yDomain={[0, view.thresholds.glucoseYMax]}
+      yDomain={[0, glucoseYMax]}
     {padding}
     tooltipContext={{ mode: "quadtree-x" }}
     ssr={size !== undefined}
@@ -176,7 +192,7 @@
             ticks={hourTicks}
             format={tickLabel}
             tickOcclusion
-            tickLabelProps={{ class: "text-xs fill-muted-foreground", fontSize: 12 }}
+            tickLabelProps={{ class: timeAxisClass, fontSize: layoutMode === "nightscout" ? 16 : 12 }}
           />
         {/if}
       </Svg>
@@ -211,4 +227,5 @@
       {/if}
     {/snippet}
   </Chart>
+  {/if}
 </div>

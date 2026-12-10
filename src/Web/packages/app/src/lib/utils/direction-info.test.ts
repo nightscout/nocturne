@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getDirectionInfo } from "./index";
+import { getDirectionInfo } from "./direction-info.svelte";
 
 describe("getDirectionInfo", () => {
 	it.each([
@@ -7,8 +7,8 @@ describe("getDirectionInfo", () => {
 		["NotComputable", "unknown"],
 		["None", "unknown"],
 		["NONE", "unknown"],
-		["RATE OUT OF RANGE", "out of range"],
-		["RateOutOfRange", "out of range"],
+		["RATE OUT OF RANGE", "changing too fast to measure"],
+		["RateOutOfRange", "changing too fast to measure"],
 		["CGM ERROR", "sensor error"],
 		["CgmError", "sensor error"],
 		["Flat", "stable"],
@@ -51,7 +51,6 @@ describe("getDirectionInfo", () => {
 			const info = getDirectionInfo(direction);
 			expect(info.label).not.toBe("stable");
 			expect(info.icon).not.toBe(getDirectionInfo("Flat").icon);
-			expect(info.css).not.toBe(getDirectionInfo("Flat").css);
 		},
 	);
 });

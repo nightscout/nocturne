@@ -11,6 +11,7 @@
     CreateBasalInjectionRequest,
   } from "#lib/api/index.js";
   import { InsulinCategory as InsulinCategoryEnum, InsulinRole } from "#lib/api/index.js";
+  import { inferredDeviceEventText } from "./edit-dialog/inferred-device-event-text.svelte.js";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
   import {
@@ -181,10 +182,10 @@
   let addFormulationId = $state("");
   let addName = $state("");
   let addRole = $state("");
-  let addDia = $state<number | null>(4.0);
-  let addPeak = $state<number | null>(75);
-  let addCurve = $state("rapid-acting");
-  let addConcentration = $state<number | null>(100);
+  let addDia = $state<number | null>(null);
+  let addPeak = $state<number | null>(null);
+  let addCurve = $state("");
+  let addConcentration = $state<number | null>(null);
 
   let addFormulations = $derived(
     addCategory ? catalog.filter((f) => f.category === addCategory) : []
@@ -196,20 +197,20 @@
     const isLongActing = addCategory === InsulinCategoryEnum.LongActing
       || addCategory === InsulinCategoryEnum.UltraLongActing;
     addRole = isLongActing ? InsulinRole.Basal : InsulinRole.Bolus;
-    addDia = isLongActing ? 24.0 : 4.0;
-    addPeak = isLongActing ? 0 : 75;
-    addCurve = isLongActing ? "bilinear" : "rapid-acting";
-    addConcentration = 100;
+    addDia = null;
+    addPeak = null;
+    addCurve = "";
+    addConcentration = null;
   }
 
   function onAddFormulationChange() {
     const formulation = catalog.find((f) => f.id === addFormulationId);
     if (formulation) {
       addName = formulation.name ?? "";
-      addDia = formulation.defaultDia ?? 4.0;
-      addPeak = formulation.defaultPeak ?? 75;
-      addCurve = formulation.curve ?? "rapid-acting";
-      addConcentration = formulation.concentration ?? 100;
+      addDia = formulation.defaultDia ?? null;
+      addPeak = formulation.defaultPeak ?? null;
+      addCurve = formulation.curve ?? "";
+      addConcentration = formulation.concentration ?? null;
     }
   }
 
@@ -220,10 +221,10 @@
     addFormulationId = "";
     addName = "";
     addRole = "";
-    addDia = 4.0;
-    addPeak = 75;
-    addCurve = "rapid-acting";
-    addConcentration = 100;
+    addDia = null;
+    addPeak = null;
+    addCurve = "";
+    addConcentration = null;
   }
 
   const addInsulinForm = patientRemote.createInsulin;
@@ -546,11 +547,7 @@
               <WandSparkles class="mt-0.5 h-4 w-4 shrink-0" />
               <div class="space-y-1">
                 <Badge variant="outline">Inferred</Badge>
-                <p>
-                  Nocturne inferred this sensor start from the warm-up gap in your CGM's
-                  readings. Correct the time if it is off, or delete it if this was not a
-                  sensor change.
-                </p>
+                <p>{inferredDeviceEventText(activeRecord.data.eventType)}</p>
               </div>
             </div>
           {/if}
@@ -630,6 +627,9 @@
               bind:formulationId={addFormulationId}
               bind:name={addName}
               bind:role={addRole}
+              bind:dia={addDia}
+              bind:peak={addPeak}
+              bind:concentration={addConcentration}
               formulations={addFormulations}
               {catalog}
               onCategoryChange={onAddCategoryChange}
@@ -644,7 +644,9 @@
             {#if addPeak != null}
               <input {...addInsulinForm.fields.peak.as("hidden", addPeak)} />
             {/if}
-            <input {...addInsulinForm.fields.curve.as("hidden", addCurve)} />
+            {#if addCurve}
+              <input {...addInsulinForm.fields.curve.as("hidden", addCurve)} />
+            {/if}
             {#if addConcentration != null}
               <input {...addInsulinForm.fields.concentration.as("hidden", addConcentration)} />
             {/if}

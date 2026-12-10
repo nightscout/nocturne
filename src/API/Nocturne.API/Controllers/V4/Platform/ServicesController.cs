@@ -1,8 +1,11 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.RateLimiting;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Models;
@@ -116,7 +119,8 @@ public class ServicesController : ControllerBase
     [RemoteQuery]
     [ProducesResponseType(typeof(ConnectionsOverview), 200)]
     public async Task<ActionResult<ConnectionsOverview>> GetConnections(CancellationToken cancellationToken = default) =>
-        Ok(await _connectionService.GetConnectionsAsync(HttpContext.GetSubjectId(), cancellationToken));
+        Ok(await _connectionService.GetConnectionsAsync(
+            HttpContext.GetSubjectId(), HttpContext.MayKeepDeviceCredentials(), cancellationToken));
 
     /// <summary>
     /// Get all active data sources that have been sending data to this Nocturne instance.
@@ -173,7 +177,7 @@ public class ServicesController : ControllerBase
     /// </summary>
     /// <returns>List of available connectors</returns>
     [HttpGet("connectors")]
-    [RequireScope(Scope.TenantSettings)]
+    [RequireScope(Scope.ConnectorsRead)]
     [RemoteQuery]
     [ProducesResponseType(typeof(List<AvailableConnector>), 200)]
     public async Task<ActionResult<List<AvailableConnector>>> GetAvailableConnectors(
@@ -185,23 +189,37 @@ public class ServicesController : ControllerBase
     }
 
     /// <summary>
-    /// Get capabilities for a specific connector.
+    /// Get capabilities for a specific connector, and when an API secret the caller saves on it stops.
+    /// The history reach is the one the tenant's connector configuration has for a caller holding
+    /// connectors.read, else the one the connector declares.
     /// </summary>
     /// <param name="id">The connector ID (e.g., "dexcom", "libre")</param>
+    /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Connector capabilities</returns>
     [HttpGet("connectors/{id}/capabilities")]
     [RemoteQuery]
     [ProducesResponseType(typeof(ConnectorCapabilities), 200)]
     [ProducesResponseType(404)]
-    public ActionResult<ConnectorCapabilities> GetConnectorCapabilities(string id)
+    public async Task<ActionResult<ConnectorCapabilities>> GetConnectorCapabilities(
+        string id, CancellationToken cancellationToken = default)
     {
         _logger.LogDebug("Getting connector capabilities for: {Id}", id);
 
-        var capabilities = _dataSourceService.GetConnectorCapabilities(id);
+        var capabilities = await _dataSourceService.GetConnectorCapabilitiesAsync(
+            id, Scope.Satisfies(HttpContext.GetGrantedScopes(), Scope.ConnectorsRead), cancellationToken);
         if (capabilities == null)
         {
             return Problem(detail: $"Connector not found: {id}", statusCode: 404, title: "Not Found");
         }
+
+        if (!ConnectorConfigurationService.AdoptsSecret(id))
+            return Ok(capabilities);
+
+        var ceiling = HttpContext.CallerGrantCeiling() ?? GrantCeiling.Nothing;
+        if (ConnectorSecretSaver.MayAdoptFor(ceiling.Scopes, ceiling.HistoryClamped))
+            capabilities.SavedSecretStopsAt = HttpContext.CallerAccessEndsAt();
+        else
+            capabilities.SavedSecretMakesNoCredential = true;
 
         return Ok(capabilities);
     }
@@ -289,6 +307,18 @@ public class ServicesController : ControllerBase
     }
 
     /// <summary>
+    /// Whether the tenant holds demo data, which <see cref="DeleteDemoData"/> would delete.
+    /// </summary>
+    [HttpGet("data-sources/demo")]
+    [RequireScope(Scope.TenantSettings)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(DemoDataPresence), 200)]
+    [ErrorEnvelope]
+    public async Task<ActionResult<DemoDataPresence>> GetDemoDataPresence(
+        CancellationToken cancellationToken = default
+    ) => Ok(new DemoDataPresence(await _dataSourceService.HoldsDemoDataAsync(cancellationToken)));
+
+    /// <summary>
     /// Delete all demo data. This operation is safe as demo data can be easily regenerated.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token</param>
@@ -296,7 +326,7 @@ public class ServicesController : ControllerBase
     [HttpDelete("data-sources/demo")]
     [RequireScope(Scope.TenantSettings)]
     [DenyDemoSubject]
-    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetConnections", "GetActiveDataSources", "ConnectorStatus_GetStatus"])]
+    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetConnections", "GetActiveDataSources", "ConnectorStatus_GetStatus", "GetDemoDataPresence"])]
     [ProducesResponseType(typeof(DataSourceDeleteResult), 200)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
@@ -392,7 +422,7 @@ public class ServicesController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Data summary with counts by type</returns>
     [HttpGet("connectors/{id}/data-summary")]
-    [RequireScope(Scope.TenantSettings)]
+    [RequireScope(Scope.ConnectorsRead)]
     [RemoteQuery]
     [ProducesResponseType(typeof(ConnectorDataSummary), 200)]
     [ProducesResponseType(500)]
@@ -469,11 +499,12 @@ public class ServicesController : ControllerBase
     /// Trigger a manual sync for a specific connector.
     /// </summary>
     /// <param name="id">Connector ID (e.g., "dexcom", "tidepool")</param>
-    /// <param name="request">Sync request parameters (date range and data types)</param>
+    /// <param name="request">Sync request parameters (date range and data types). A null <c>from</c> with a <c>to</c> syncs from the beginning; see <see cref="Nocturne.Connectors.Core.Models.SyncRequest.From"/>. A request with neither runs the scheduled catch-up; see <see cref="Nocturne.Connectors.Core.Models.SyncRequest.IsCatchUp"/>.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Sync result with success status and details</returns>
     [HttpPost("connectors/{id}/sync")]
-    [RequireScope(Scope.TenantSettings)]
+    [RequireScope(Scope.ConnectorsReadWrite)]
+    [LimitDelegatedConnectorSync]
     [DenyDemoSubject]
     [RemoteCommand(
         Invalidates = [
@@ -486,6 +517,7 @@ public class ServicesController : ControllerBase
     [ProducesResponseType(typeof(Nocturne.Connectors.Core.Models.SyncResult), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(409)]
+    [ProducesResponseType(404)]
     public async Task<
         ActionResult<Nocturne.Connectors.Core.Models.SyncResult>
     > TriggerConnectorSync(
@@ -495,10 +527,10 @@ public class ServicesController : ControllerBase
     )
     {
         if (string.IsNullOrWhiteSpace(id))
-            return Problem(detail: "Connector ID is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Connector ID is required");
 
         if (request.WindowError() is { } windowError)
-            return Problem(detail: windowError, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(windowError);
 
         var result = await _connectorSyncService.TriggerSyncAsync(id, request, cancellationToken);
         return SyncOrConflict(result);
@@ -509,15 +541,16 @@ public class ServicesController : ControllerBase
     /// Re-ingested records are deduplicated. The request runs synchronously: a full-history re-pull can take minutes and may exceed proxy or browser timeouts, so limit it with <c>from</c> or <c>dataTypes</c>.
     /// </summary>
     /// <remarks>
-    /// Nocturne does not persist a sync cursor — each data type resumes from the latest record
-    /// already stored. This endpoint forces a fresh ingest of history by running an explicit-range
-    /// sync (an upper bound of "now" bypasses the per-type catch-up cursors), so the effect is a
-    /// cursor reset. Re-ingested records are deduplicated on their idempotency keys (see the
-    /// "Syncing" guide), so it is safe to run after fixing a connector bug to push corrected data
-    /// to a tenant.
+    /// The connector re-pulls the window up to now. Once it has signed in to its source, it
+    /// forgets how far earlier syncs reached in each data type it re-pulls, and the sync schedule
+    /// of those types. It keeps the record of older history an earlier import has still to fetch,
+    /// so that import continues after the reset, and it keeps its vendor state. A reset whose
+    /// sign-in is refused changes nothing. Re-ingested records are deduplicated on their
+    /// idempotency keys (see the "Syncing" guide), so it is safe to run after fixing a connector
+    /// bug to push corrected data to a tenant.
     ///
-    /// <para><b>Latency:</b> this runs synchronously. A full-history re-pull with no lower bound
-    /// re-ingests every data type over the connector's entire history (glucose can be tens of
+    /// <para><b>Latency:</b> this runs synchronously. A re-pull with no lower bound
+    /// re-ingests every data type over all the history the connector can read (glucose can be tens of
     /// thousands of records), which is a multi-minute request and may approach or exceed
     /// reverse-proxy / browser timeouts. Scope it with <c>from</c> and/or <c>dataTypes</c> when
     /// possible. The cross-tenant equivalent
@@ -525,11 +558,12 @@ public class ServicesController : ControllerBase
     /// avoid this.</para>
     /// </remarks>
     /// <param name="id">Connector ID (e.g., "nightscout", "dexcom").</param>
-    /// <param name="request">Optional lower bound and data-type filter. Omit <c>from</c> to re-pull all available history; omit <c>dataTypes</c> to reset every supported type.</param>
+    /// <param name="request">Optional lower bound and data-type filter. Omit <c>from</c> to re-pull from the beginning (<see cref="Nocturne.Connectors.Core.Models.SyncRequest.From"/>); omit <c>dataTypes</c> to reset every supported type.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Sync result with success status and details.</returns>
     [HttpPost("connectors/{id}/reset-cursor")]
-    [RequireScope(Scope.TenantSettings)]
+    [RequireScope(Scope.ConnectorsReadWrite)]
+    [LimitDelegatedConnectorSync]
     [DenyDemoSubject]
     [RemoteCommand(
         Invalidates = [
@@ -542,6 +576,7 @@ public class ServicesController : ControllerBase
     [ProducesResponseType(typeof(Nocturne.Connectors.Core.Models.SyncResult), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(409)]
+    [ProducesResponseType(404)]
     public async Task<
         ActionResult<Nocturne.Connectors.Core.Models.SyncResult>
     > ResetConnectorCursor(
@@ -551,25 +586,18 @@ public class ServicesController : ControllerBase
     )
     {
         if (string.IsNullOrWhiteSpace(id))
-            return Problem(detail: "Connector ID is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Connector ID is required");
 
-        // Setting To forces "explicit range" mode in the connectors, bypassing the per-type
-        // catch-up cursors so history is genuinely re-pulled rather than resumed from the latest
-        // stored record. A null From means no lower bound — re-pull everything available.
-        var syncRequest = new Nocturne.Connectors.Core.Models.SyncRequest
-        {
-            From = request.From,
-            To = DateTime.UtcNow,
-            DataTypes = request.DataTypes ?? [],
-        };
+        var syncRequest = Nocturne.Connectors.Core.Models.SyncRequest.Reset(
+            request.From, DateTime.UtcNow, request.DataTypes);
 
         if (syncRequest.WindowError() is { } windowError)
-            return Problem(detail: windowError, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(windowError);
 
         _logger.LogInformation(
             "Cursor reset requested for connector {ConnectorId} (from {From})",
             id,
-            request.From?.ToString("o") ?? "beginning");
+            request.From?.ToString("o", CultureInfo.InvariantCulture) ?? "beginning");
 
         var result = await _connectorSyncService.TriggerSyncAsync(id, syncRequest, cancellationToken);
         return SyncOrConflict(result);
@@ -583,7 +611,7 @@ public class ServicesController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Complete sync status including timestamps for entries, treatments, and connector state</returns>
     [HttpGet("connectors/{id}/sync-status")]
-    [RequireScope(Scope.TenantSettings)]
+    [RequireScope(Scope.ConnectorsRead)]
     [RemoteQuery]
     [ProducesResponseType(typeof(ConnectorSyncStatus), 200)]
     [ProducesResponseType(400)]
@@ -599,7 +627,7 @@ public class ServicesController : ControllerBase
 
         if (string.IsNullOrWhiteSpace(id))
         {
-            return Problem(detail: "Connector ID is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Connector ID is required");
         }
 
         if (ConnectorMetadataService.GetRegistrationByConnectorId(id)?.DataSourceId is not { Length: > 0 } dataSource)
@@ -698,8 +726,8 @@ public class DeleteConnectionRecordsRequest
 public class ResetCursorRequest
 {
     /// <summary>
-    /// Optional lower bound for the re-pull. When null, no lower bound is applied and all
-    /// available history is re-ingested.
+    /// Optional lower bound for the re-pull. When null, it re-pulls from the beginning
+    /// (<see cref="Nocturne.Connectors.Core.Models.SyncRequest.From"/>).
     /// </summary>
     public DateTime? From { get; init; }
 
@@ -798,3 +826,6 @@ public class ConnectorSyncStatus
     /// </summary>
     public DateTime QueriedAt { get; set; }
 }
+
+/// <summary>Whether the tenant holds demo data.</summary>
+public record DemoDataPresence(bool HasDemoData);

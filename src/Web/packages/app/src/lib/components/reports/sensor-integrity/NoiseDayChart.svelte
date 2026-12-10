@@ -11,8 +11,10 @@
   import { patternClass } from "@nocturne/charts/core";
   import type { DayBucket } from "./buckets";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
-  import { confidenceKey } from "./format";
+  import { confidenceKey } from "./format.svelte";
   import HypoMarker from "./HypoMarker.svelte";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     bucket: DayBucket;
@@ -44,6 +46,10 @@
     c === ClusterConfidence.High ? 0.26 : c === ClusterConfidence.Medium ? 0.2 : 0.16;
 </script>
 
+{#if yMax !== null}
+<ChartSummary
+  text={`Glucose trace for ${bucket.label}, with ${plural(bucket.clusterCount, ["# noise cluster", "# noise clusters"])}.`}
+/>
 <Chart
   data={bucket.points}
   x={(d) => d.x}
@@ -112,3 +118,4 @@
     </Svg>
   {/snippet}
 </Chart>
+{/if}

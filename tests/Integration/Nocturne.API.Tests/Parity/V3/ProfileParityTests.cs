@@ -24,10 +24,18 @@ public class ProfileParityTests : ParityTestBase
 
     private async Task SeedProfileV3Async(params object[] profiles)
     {
+        var date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds();
         foreach (var profile in profiles)
         {
-            await NightscoutClient.PostAsJsonAsync("/api/v3/profile", profile);
-            await NocturneClient.PostAsJsonAsync("/api/v3/profile", profile);
+            var document = System.Text.Json.JsonSerializer.SerializeToNode(profile)!;
+            document["app"] = "AAPS";
+            document["date"] = date;
+            document["mills"] = date;
+            document["startDate"] = DateTimeOffset.FromUnixTimeMilliseconds(date).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+            date += 60_000;
+            document["utcOffset"] = 0;
+            (await NightscoutV3Client.PostAsJsonAsync("/api/v3/profile", document)).EnsureSuccessStatusCode();
+            (await NocturneClient.PostAsJsonAsync("/api/v3/profile", document)).EnsureSuccessStatusCode();
         }
     }
 
@@ -100,6 +108,21 @@ public class ProfileParityTests : ParityTestBase
         await AssertGetParityAsync("/api/v3/profile");
     }
 
+    /// <summary>A store uploaded without <c>dia</c> is served back without it, as Nightscout stores what it is sent.</summary>
+    [Fact]
+    public async Task Search_ProfileUploadedWithoutDia_ReadsBackWithoutIt()
+    {
+        var profile = System.Text.Json.JsonSerializer.SerializeToNode(CreateTestProfile("Day Profile"))!;
+        profile["store"]!["Day Profile"]!.AsObject().Remove("dia");
+        profile["app"] = "AAPS";
+        profile["date"] = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds();
+        profile["utcOffset"] = 0;
+        (await NightscoutV3Client.PostAsJsonAsync("/api/v3/profile", profile)).EnsureSuccessStatusCode();
+        (await NocturneClient.PostAsJsonAsync("/api/v3/profile", profile)).EnsureSuccessStatusCode();
+
+        await AssertGetParityAsync("/api/v3/profile");
+    }
+
     [Fact]
     public async Task Search_MultipleProfiles_ReturnsSameShape()
     {
@@ -107,7 +130,7 @@ public class ProfileParityTests : ParityTestBase
             CreateTestProfile("Day Profile"),
             CreateTestProfile("Night Profile"));
 
-        await AssertGetParityAsync("/api/v3/profile");
+        await AssertGetParityAsync("/api/v3/profile?sort=date");
     }
 
     [Fact]
@@ -118,15 +141,26 @@ public class ProfileParityTests : ParityTestBase
             CreateTestProfile("Profile 2"),
             CreateTestProfile("Profile 3"));
 
-        await AssertGetParityAsync("/api/v3/profile?limit=2");
+        await AssertGetParityAsync("/api/v3/profile?limit=2&sort=date");
+    }
+
+    [Fact]
+    public async Task Search_DefaultOrder_ReturnsSameShape()
+    {
+        await SeedProfileV3Async(
+            CreateTestProfile("Profile 1"),
+            CreateTestProfile("Profile 2"),
+            CreateTestProfile("Profile 3"));
+
+        await AssertGetParityAsync("/api/v3/profile");
     }
 
     [Fact]
     public async Task Search_WithSort_ReturnsSameShape()
     {
         await SeedProfileV3Async(
-            CreateTestProfile("Alpha"),
-            CreateTestProfile("Beta"));
+            CreateTestProfile("Beta"),
+            CreateTestProfile("Alpha"));
 
         await AssertGetParityAsync("/api/v3/profile?sort=defaultProfile");
         await AssertGetParityAsync("/api/v3/profile?sort$desc=defaultProfile");

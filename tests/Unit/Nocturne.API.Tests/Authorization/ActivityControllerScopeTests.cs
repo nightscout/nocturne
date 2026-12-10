@@ -41,7 +41,7 @@ public class ActivityControllerScopeTests
 
         Denied(result.Result);
         service.Verify(
-            s => s.CreateActivitiesAsync(It.IsAny<List<Activity>>(), It.IsAny<CancellationToken>()),
+            s => s.CreateActivitiesAsync(It.IsAny<List<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -51,7 +51,7 @@ public class ActivityControllerScopeTests
         var (controller, service) = Build(
             requiredScope: Scope.HeartRateReadWrite,
             grantedScopes: [Scope.HeartRateReadWrite]);
-        service.Setup(s => s.CreateActivitiesAsync(It.IsAny<List<Activity>>(), It.IsAny<CancellationToken>()))
+        service.Setup(s => s.CreateActivitiesAsync(It.IsAny<List<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var result = await controller.CreateActivities(
@@ -67,7 +67,7 @@ public class ActivityControllerScopeTests
         var (controller, service) = Build(
             requiredScope: Scope.TreatmentsReadWrite,
             grantedScopes: [Scope.TreatmentsReadWrite]);
-        service.Setup(s => s.CreateActivitiesAsync(It.IsAny<List<Activity>>(), It.IsAny<CancellationToken>()))
+        service.Setup(s => s.CreateActivitiesAsync(It.IsAny<List<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var result = await controller.CreateActivities(
@@ -194,7 +194,7 @@ public class ActivityControllerScopeTests
 
     private static void Denied(object? result)
     {
-        var denied = result.Should().BeOfType<ObjectResult>().Subject;
+        var denied = result.Should().BeOfType<ScopeForbiddenResult>().Subject;
         denied.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         denied.Value.Should().BeOfType<ProblemDetails>();
     }

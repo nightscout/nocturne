@@ -7,8 +7,10 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Services;
-using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Connectors;
 using Xunit;
+using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.Connectors.Twiist.Tests.Services;
 
@@ -56,13 +58,14 @@ public class TwiistAuthTokenProviderRetryTests
     public async Task GetValidTokenAsync_DoesNotRetry_AndNamesTheChallenge_WhenCognitoIssuesOne()
     {
         var handler = new CognitoHandler { LoginBody = "{\"ChallengeName\":\"SOFTWARE_TOKEN_MFA\"}" };
-        var logger = new RecordingLogger();
+        var logger = new ListLogger<TwiistAuthTokenProvider>();
 
         var token = await AuthenticateAsync(handler, logger: logger);
 
         token.Should().BeNull();
         handler.LoginCalls.Should().Be(1, "a challenge is Cognito's answer, not a transient failure");
-        logger.Errors.Should().ContainMatch("*SOFTWARE_TOKEN_MFA*");
+        logger.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Message)
+            .Should().ContainMatch("*SOFTWARE_TOKEN_MFA*");
     }
 
     /// <summary>
@@ -87,9 +90,7 @@ public class TwiistAuthTokenProviderRetryTests
     {
         using var httpClient = new HttpClient(handler);
 
-        var tenantAccessor = new Mock<ITenantAccessor>();
-        tenantAccessor.Setup(t => t.IsResolved).Returns(true);
-        tenantAccessor.Setup(t => t.TenantId).Returns(Guid.NewGuid());
+        var tenantAccessor = ResolvedTenant.Accessor();
 
         var retryDelay = new Mock<IRetryDelayStrategy>();
         retryDelay.Setup(r => r.ApplyRetryDelayAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
@@ -98,9 +99,10 @@ public class TwiistAuthTokenProviderRetryTests
             httpClient,
             new ConnectorTokenCache(),
             new ConnectorServerResolver<TwiistConnectorConfiguration>(null, null, null),
-            tenantAccessor.Object,
+            tenantAccessor,
             logger ?? NullLogger<TwiistAuthTokenProvider>.Instance,
-            retryDelay.Object);
+            retryDelay.Object,
+            Mock.Of<IConnectorConfigurationService>());
 
         var config = new TwiistConnectorConfiguration
         {
@@ -110,26 +112,6 @@ public class TwiistAuthTokenProviderRetryTests
         };
 
         return await provider.GetValidTokenAsync(config, CancellationToken.None);
-    }
-
-    private sealed class RecordingLogger : ILogger<TwiistAuthTokenProvider>
-    {
-        public List<string> Errors { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(
-            LogLevel logLevel,
-            EventId eventId,
-            TState state,
-            Exception? exception,
-            Func<TState, Exception?, string> formatter)
-        {
-            if (logLevel == LogLevel.Error)
-                Errors.Add(formatter(state, exception));
-        }
     }
 
     /// <summary>Answers the Cognito InitiateAuth call, with per-test failure injection.</summary>

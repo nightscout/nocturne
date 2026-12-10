@@ -1,4 +1,5 @@
 import { svelteConfig, RAW_COLOR_ALLOW } from "@nocturne/eslint-config";
+import { countPlural } from "./tools/count-plural-rule.js";
 
 
 // Width stays layout the caller owns; height comes only from a control's size.
@@ -165,6 +166,13 @@ export default [
     rules: {
       "shadcn/no-inline-styles": ["error", { allow: ["background"] }]
     }
+  },
+  {
+    // The Wrapped slides compare with 1 to choose wording ("Each dot is one") and carry no disable comment yet.
+    files: ["src/**/*.{ts,svelte}"],
+    ignores: ["src/**/*.test.ts", "src/lib/components/wrapped/**"],
+    plugins: { count: countPlural },
+    rules: { "count/no-count-guard": "error" },
   },
   {
     // ApiClient constructs every generated sub-client, so one browser-reachable import ships all

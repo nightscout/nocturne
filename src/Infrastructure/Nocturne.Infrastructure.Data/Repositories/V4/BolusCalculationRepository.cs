@@ -29,15 +29,18 @@ public class BolusCalculationRepository : V4RepositoryBase<BolusCalculation, Bol
         IDuplicateLinker linker,
         IAuditContext auditContext,
         ILogger<BolusCalculationRepository> logger,
-        IV4RecordBroadcaster<BolusCalculation>? broadcaster = null,
-        ILegacyReadCacheInvalidation? legacyReads = null
+        IRecordChangePublisher? changes = null
     )
-        : base(contextFactory, auditContext, logger, broadcaster, legacyReads: legacyReads, linker: linker)
+        : base(contextFactory, auditContext, logger, changes, linker: linker)
     {
     }
 
     /// <inheritdoc />
     protected override BolusCalculationEntity ToEntity(BolusCalculation model) => BolusCalculationMapper.ToEntity(model);
+
+    /// <inheritdoc cref="DecomposedTreatmentTables.IsStoredRecord"/>
+    protected override bool UpdatesStored(BolusCalculationEntity stored, BolusCalculation record) =>
+        DecomposedTreatmentTables.IsStoredRecord(stored, () => ToEntity(record));
 
     /// <inheritdoc />
     protected override BolusCalculation ToDomain(BolusCalculationEntity entity) => BolusCalculationMapper.ToDomainModel(entity);

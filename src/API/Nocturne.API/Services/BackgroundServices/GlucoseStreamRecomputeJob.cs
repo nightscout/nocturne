@@ -15,7 +15,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// only readings still out of date. A request made while a run holds the row brings the row due again
 /// when it finishes, so a device moved mid-walk is walked again. A requested run cannot be told from
 /// the daily one, so readings it changes are logged at Information. An inactive tenant's row is
-/// parked for <see cref="IScheduledJob.InactiveTenantRecheck"/>.
+/// not claimed (<see cref="SkipsInactiveTenants"/>).
 /// </remarks>
 internal sealed class GlucoseStreamRecomputeJob(ILogger<GlucoseStreamRecomputeJob> logger) : IScheduledJob
 {
@@ -27,11 +27,10 @@ internal sealed class GlucoseStreamRecomputeJob(ILogger<GlucoseStreamRecomputeJo
 
     public TimeSpan Spread => Interval;
 
+    public bool SkipsInactiveTenants => true;
+
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        if (!run.Tenant!.IsActive)
-            return JobOutcome.Resume(null, run.StartedAt + IScheduledJob.InactiveTenantRecheck);
-
         var changed = await run.Services.GetRequiredService<ISensorGlucoseRepository>().RecomputeStreamsAsync(ct);
         if (changed > 0)
             logger.LogInformation(

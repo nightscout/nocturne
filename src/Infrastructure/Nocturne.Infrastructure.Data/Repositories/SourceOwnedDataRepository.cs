@@ -1,10 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -29,15 +30,17 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 ///   released, a record keyed by its primary key revives its row in place.</item>
 /// </list>
 /// A device status's extras row has no source, so it follows its status
-/// (<see cref="V4RecordTables.StatusExtrasLeftBy"/>) after the snapshot tables, uncounted.
-/// Each purge and each release tells <see cref="ILegacyReadCacheInvalidation"/> once, after its tables have
-/// committed, which model types it changed, so the legacy read caches stop serving them.
+/// (<see cref="V4RecordTables.StatusExtrasLeftBy"/>) after the device status tables, uncounted and
+/// unannounced, since no alert or cache reads its writes; a release revives no row.
+/// Each purge and each release announces once, after its tables have committed, which model types it
+/// changed (<see cref="IRecordChangePublisher"/>), so the legacy read caches stop serving them and the
+/// alert rules over them are evaluated.
 /// </remarks>
 public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDataPurge
 {
     private readonly INocturneDbContextFactory _contexts;
     private readonly IAuditContext _audit;
-    private readonly ILegacyReadCacheInvalidation? _legacyReads;
+    private readonly IRecordChangePublisher? _changes;
 
     /// <summary>
     /// A module whose calls each open their own context and attribute writes to <paramref name="audit"/>.
@@ -45,15 +48,17 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     /// <c>deleted_by_user</c> flag, so the next sync would re-import what the user deleted.
     /// </summary>
     public SourceOwnedDataRepository(
-        INocturneDbContextFactory contexts, IAuditContext audit, ILegacyReadCacheInvalidation? legacyReads = null)
+        INocturneDbContextFactory contexts, IAuditContext audit, IRecordChangePublisher? changes = null)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
-        _legacyReads = legacyReads;
+        _changes = changes;
     }
 
     private Task ReportWrittenAsync(IReadOnlyCollection<Type> models) =>
-        models.Count == 0 ? Task.CompletedTask : _legacyReads?.WrittenAsync(models) ?? Task.CompletedTask;
+        models.Count == 0
+            ? Task.CompletedTask
+            : _changes.PublishWrittenAsync(models);
 
     /// <summary>The tables a purge deletes from (<see cref="SourceOwnedDataRepository"/>).</summary>
     private static readonly IReadOnlyList<V4RecordTable> PurgedTables =
@@ -121,13 +126,27 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
 
     /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<WriterBucket>> WriterBucketsAsync(
-        DateTime windowStart, DateTime last24Hours, CancellationToken ct)
+        DateTime windowStart, DateTime last24Hours, bool shownOnly, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
         var buckets = new List<WriterBucket>();
         foreach (var table in V4RecordTables.All)
-            buckets.AddRange(await table.WriterBucketsAsync(db, windowStart, last24Hours, ct));
+            buckets.AddRange(await table.WriterBucketsAsync(db, windowStart, last24Hours, shownOnly, ct));
         return buckets;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<DuplicateCredit>> DuplicateCreditsAsync(
+        DateTime windowStart, DateTime last24Hours, IReadOnlyCollection<string> relayStreams, CancellationToken ct)
+    {
+        if (relayStreams.Count == 0)
+            return [];
+
+        await using var db = await _contexts.CreateAsync(ct);
+        var credits = new List<DuplicateCredit>();
+        foreach (var table in V4RecordTables.Deduplicated)
+            credits.AddRange(await table.DuplicateCreditsAsync(db, windowStart, last24Hours, [.. relayStreams], ct));
+        return credits;
     }
 
     /// <inheritdoc/>
@@ -211,7 +230,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
                 written.Add(table.Model);
             }
 
-            await db.AuditedSoftDeleteAsync(V4RecordTables.StatusExtrasLeftBy(db, selector), _audit, selector.Scope, ct);
+            await db.AuditedSoftDeleteAsync(V4RecordTables.StatusExtrasLeftBy(db, selector), _audit, selector.Scope, ct: ct);
         }
         finally
         {

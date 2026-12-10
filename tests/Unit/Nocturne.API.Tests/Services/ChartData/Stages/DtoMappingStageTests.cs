@@ -24,6 +24,66 @@ public class DtoMappingStageTests
         _stage = new DtoMappingStage(_mockTreatmentFoodService.Object);
     }
 
+    private static SensorGlucose Reading(double minutes, double mgdl = 120) => new()
+    {
+        Id = Guid.NewGuid(),
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime + (long)(minutes * 60000)).UtcDateTime,
+        Mgdl = mgdl,
+    };
+
+    [Fact]
+    public async Task ExecuteAsync_MarksTheReadingThatStartsARunAfterAGapInvalidReadingsDoNotClose()
+    {
+        var trusted = new[] { 0, 5, 10, 15, 20, 45, 50 }.Select(m => Reading(m)).ToList();
+        var invalid = new[] { 25, 30, 35, 40 }.Select(m => Reading(m, 20)).ToList();
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                SensorGlucoseList = trusted,
+                InvalidSensorGlucoseList = invalid,
+            },
+            CancellationToken.None);
+
+        result.GlucoseGapLimitMinutes.Should().Be(15);
+        result.GlucoseData.Where(p => p.StartsRun).Select(p => p.Time)
+            .Should().Equal(StartTime + 45 * 60000L);
+        result.InvalidGlucoseData.Should().OnlyContain(p => !p.StartsRun);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_TakesTheGapLimitFromTheCadenceOfTheSeriesWhateverOrderItArrivesIn()
+    {
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                SensorGlucoseList = [.. Enumerable.Range(0, 10).Select(m => Reading(m)).Reverse()],
+            },
+            CancellationToken.None);
+
+        result.GlucoseGapLimitMinutes.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_JudgesTheFirstReadingAgainstTheLastReadingBeforeTheWindow()
+    {
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                SensorGlucoseList = [Reading(60), Reading(65), Reading(70)],
+                SensorGlucoseBefore = Reading(0),
+            },
+            CancellationToken.None);
+
+        result.GlucoseData.Select(p => p.StartsRun).Should().Equal(true, false, false);
+    }
+
     [Fact]
     public async Task ExecuteAsync_MapsAllMarkersAndSpans()
     {
@@ -85,19 +145,12 @@ public class DtoMappingStageTests
         };
 
         var definitionId = Guid.NewGuid();
-        var trackerDef = new TrackerDefinitionEntity
-        {
-            Id = definitionId,
-            Name = "G7 Sensor",
-            Category = TrackerCategory.Consumable,
-            Mode = TrackerMode.Duration,
-            LifespanHours = 10,
-        };
+        var trackerDef = TrackerDefinition.Restore(
+            definitionId, "G7 Sensor", TrackerCategory.Consumable, TrackerMode.Duration, lifespanHours: 10);
 
-        var trackerInstance = new TrackerInstanceEntity
+        var trackerInstance = new TrackerInstance
         {
             Id = Guid.NewGuid(),
-            DefinitionId = definitionId,
             StartedAt = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime,
             Definition = trackerDef,
         };
@@ -136,8 +189,8 @@ public class DtoMappingStageTests
             DeviceEventList = [deviceEvent],
             DisplayTempBasals = [tempBasal],
             SystemEvents = [systemEvent],
-            TrackerDefinitions = [trackerDef],
-            TrackerInstances = [trackerInstance],
+            Trackers = [trackerDef],
+            RunningTrackers = [trackerInstance],
             StateSpans = stateSpans,
         };
 
@@ -186,6 +239,141 @@ public class DtoMappingStageTests
 
         result.ActivitySpans.Select(s => s.Category)
             .Should().BeEquivalentTo(StateSpanCategories.DrawnActivities);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DataExclusions_DrawOnlyTheSpansStatisticsLeaveOut()
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        StateSpan Span(string id, DateTime? end) => new()
+        {
+            Id = id, Category = StateSpanCategory.DataExclusion, State = "UserMarked",
+            StartTimestamp = start.AddHours(2), EndTimestamp = end,
+        };
+        var stateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+        {
+            [StateSpanCategory.DataExclusion] =
+            [
+                Span("closed", start.AddHours(3)),
+                Span("open", null),
+                Span("empty", start.AddHours(2)),
+                Span("inverted", start.AddHours(1)),
+            ],
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, StateSpans = stateSpans },
+            CancellationToken.None);
+
+        result.DataExclusionSpans.Select(s => s.Id).Should().Equal("closed", "open");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_TemporaryTargets_InMgdlWithoutCancelledOnes()
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        StateSpan Target(string id, string state, int hour, Dictionary<string, object> metadata) => new()
+        {
+            Id = id,
+            Category = StateSpanCategory.TemporaryTarget,
+            State = state,
+            StartTimestamp = start.AddHours(hour),
+            EndTimestamp = start.AddHours(hour).AddMinutes(45),
+            Metadata = metadata,
+        };
+        var stateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+        {
+            [StateSpanCategory.TemporaryTarget] =
+            [
+                Target("eating-soon", "Active", 2, new()
+                {
+                    ["units"] = "mg/dl", ["targetTop"] = 72.0, ["targetBottom"] = 72.0, ["reason"] = "Eating Soon",
+                }),
+                Target("hypo", "Active", 1, new() { ["targetTop"] = 8.9, ["targetBottom"] = 8.9 }),
+                Target("cancelled", nameof(TemporaryTargetState.Cancelled), 3, new()
+                {
+                    ["targetTop"] = 90.0, ["targetBottom"] = 90.0,
+                }),
+                Target("no-bounds", "Active", 4, new()),
+            ],
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, StateSpans = stateSpans },
+            CancellationToken.None);
+
+        result.TemporaryTargetSpans.Select(t => t.Id).Should().Equal("hypo", "eating-soon");
+        result.TemporaryTargetSpans[0].Low.Should().BeApproximately(160.2, 0.5);
+        result.TemporaryTargetSpans[0].High.Should().BeApproximately(160.2, 0.5);
+        result.TemporaryTargetSpans[1].Should().BeEquivalentTo(new ChartTemporaryTargetDto
+        {
+            Id = "eating-soon",
+            StartMills = StartTime + 2 * 3600_000,
+            EndMills = StartTime + 2 * 3600_000 + 45 * 60_000,
+            Low = 72,
+            High = 72,
+            Reason = "Eating Soon",
+        });
+    }
+
+    [Theory]
+    [InlineData("cancelled")]
+    [InlineData("CaNcElLeD")]
+    public async Task ExecuteAsync_TemporaryTargets_LeaveOutACancelledOneInAnyCase(string state)
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        var stateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+        {
+            [StateSpanCategory.TemporaryTarget] =
+            [
+                new StateSpan
+                {
+                    Id = "cancelled",
+                    Category = StateSpanCategory.TemporaryTarget,
+                    State = state,
+                    StartTimestamp = start.AddHours(1),
+                    EndTimestamp = start.AddHours(1).AddMinutes(45),
+                    Metadata = new() { ["targetTop"] = 90.0, ["targetBottom"] = 90.0 },
+                },
+            ],
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, StateSpans = stateSpans },
+            CancellationToken.None);
+
+        result.TemporaryTargetSpans.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("boost", ChartColor.PumpModeBoost)]
+    [InlineData("EXERCISE", ChartColor.PumpModeExercise)]
+    [InlineData("sLeEp", ChartColor.PumpModeSleep)]
+    [InlineData("easeoff", ChartColor.PumpModeEaseOff)]
+    [InlineData("Workout Mode", ChartColor.Override)]
+    public async Task ExecuteAsync_OverrideSpans_ColourByTheirNameInAnyCase(string state, ChartColor expected)
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        var stateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+        {
+            [StateSpanCategory.Override] =
+            [
+                new StateSpan
+                {
+                    Id = "override",
+                    Category = StateSpanCategory.Override,
+                    State = state,
+                    StartTimestamp = start.AddHours(1),
+                    EndTimestamp = start.AddHours(2),
+                },
+            ],
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, StateSpans = stateSpans },
+            CancellationToken.None);
+
+        result.OverrideSpans.Should().ContainSingle().Which.Color.Should().Be(expected);
     }
 
     [Fact]
@@ -327,6 +515,7 @@ public class DtoMappingStageTests
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime + offsetMs).UtcDateTime,
             Metric = metric,
             Source = source,
+            Type = source == StepCount.PossibleRunningTotalFlag ? StepCount.XDripStepsTotalType : null,
         };
 
         _mockTreatmentFoodService
@@ -352,6 +541,30 @@ public class DtoMappingStageTests
         result.StepSeries.Select(p => (p.Time, p.Steps)).Should().Equal(
             (StartTime + 1_000, 300),
             (StartTime + 4_000, 500));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_MapsInvalidReadingsApart_AndScalesTheAxisToShowThem()
+    {
+        _mockTreatmentFoodService
+            .Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        var context = new ChartDataContext
+        {
+            StartTime = StartTime,
+            EndTime = EndTime,
+            StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>(),
+            SensorGlucoseList = [new SensorGlucose { Timestamp = at, Mgdl = 120 }],
+            InvalidSensorGlucoseList =
+                [new SensorGlucose { Timestamp = at.AddMinutes(5), Mgdl = 350, Quality = SensorGlucoseQuality.Invalid }],
+        };
+
+        var result = await _stage.ExecuteAsync(context, CancellationToken.None);
+
+        result.GlucoseData.Select(g => g.Sgv).Should().Equal(120);
+        result.InvalidGlucoseData.Select(g => g.Sgv).Should().Equal(350);
+        result.GlucoseYMax.Should().Be(370);
     }
 
     [Fact]

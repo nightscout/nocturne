@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Options;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Devices;
@@ -64,6 +65,8 @@ public class DemoDataGenerator : IDemoDataGenerator
     private readonly DemoModeConfiguration _config;
     private readonly DemoClock _clock;
     private readonly Random _random;
+    private readonly Random _sensorRandom;
+    private double _sensorNoise;
     private double _currentGlucose;
     private readonly object _lock = new();
     private const double PumpBolusIncrementUnits = 0.1;
@@ -73,6 +76,15 @@ public class DemoDataGenerator : IDemoDataGenerator
 
     /// <summary>The loop's maxSafeBasal as a multiple of the base rate.</summary>
     private const double MaxSafeBasalMultiplier = 2.0;
+
+    /// <summary>The most a sensor's reading is off the glucose it measures.</summary>
+    public const double SensorNoiseLimitMgdl = 4;
+
+    /// <summary>
+    /// The most a demo person's glucose moves in a step. With the sensor's noise, two readings five minutes
+    /// apart differ by no more than 20 mg/dL, the 4 mg/dL a minute a real sensor reports at its fastest.
+    /// </summary>
+    public const double MaxStepMgdl = 16;
 
     private const int LoopTempMinutes = 30;
     private const int TrendStepsMin = 3;
@@ -97,6 +109,7 @@ public class DemoDataGenerator : IDemoDataGenerator
         _config = config.Value;
         _clock = clock;
         _random = _config.RandomSeed is { } seed ? new Random(seed) : new Random();
+        _sensorRandom = _config.RandomSeed is { } sensorSeed ? new Random(~sensorSeed) : new Random();
         _currentGlucose = _config.InitialGlucose;
     }
 
@@ -144,7 +157,7 @@ public class DemoDataGenerator : IDemoDataGenerator
                 Device = _config.Device,
                 Mills = mills,
                 Date = now,
-                DateString = now.ToString("o"),
+                DateString = now.ToString("o", CultureInfo.InvariantCulture),
                 Mgdl = ScaledRounding.Round(_currentGlucose, 0),
                 Sgv = ScaledRounding.Round(_currentGlucose, 0),
                 Direction = direction.ToString(),
@@ -154,7 +167,7 @@ public class DemoDataGenerator : IDemoDataGenerator
                 Unfiltered = ScaledRounding.Round(_currentGlucose + (_random.NextDouble() - 0.5) * 5, 0),
                 Rssi = _random.Next(0, 101),
                 Noise = _random.Next(0, 5),
-                CreatedAt = now.ToString("o"),
+                CreatedAt = now.ToString("o", CultureInfo.InvariantCulture),
                 ModifiedAt = now,
             };
         }
@@ -280,16 +293,23 @@ public class DemoDataGenerator : IDemoDataGenerator
         DateTime? lastLevelCorrectionAt = null;
         DateTime? lastCarbsAt = null;
         var recentGlucose = new Queue<double>();
+        var runsHigh = _config.Archetype?.Behaviour.HasFlag(DemoBehaviour.RunsHigh) == true;
+        var mealBolusShare = _config.Archetype?.MealBolusShare ?? 1.0;
+        OrefPhysiologySimulator? previousSimulator = null;
+        double? lastReading = null;
 
         while (currentDay <= lastDay)
         {
-            var dayScenario = SelectDayScenario(currentDay);
+            var dayScenario = DayScenarios.For(currentDay, _config.Archetype);
             var scenarioParams = GetScenarioParameters(dayScenario);
             var orefProfile = CreateOrefProfile(scenarioParams);
             var simulator = new OrefPhysiologySimulator(
                 _loggerFactory.CreateLogger<OrefPhysiologySimulator>(),
                 orefProfile
             );
+            if (previousSimulator is not null)
+                simulator.CarryOverFrom(previousSimulator);
+            previousSimulator = simulator;
 
             double glucose =
                 previousDayEndingGlucose
@@ -299,8 +319,18 @@ public class DemoDataGenerator : IDemoDataGenerator
             if (HasDawnHigh(currentDay, dayScenario))
             {
                 scenarioParams.DawnPhenomenonStrength = DawnHighStrength;
-                mealPlan = LateBreakfast(currentDay, mealPlan);
+                mealPlan = LateBreakfast(currentDay, mealPlan, _config.Archetype);
             }
+            if (runsHigh)
+            {
+                scenarioParams.DawnPhenomenonStrength += DemoArchetype.RunsHighDawnStrength;
+                mealPlan = [.. mealPlan.Select(DosedLateForFastFood)];
+            }
+            DateTime? bedtimeCheckAt = runsHigh && _random.NextDouble() < DemoArchetype.RunsHighBedtimeCheckChance
+                ? _clock.ToUtc(currentDay.AddHours(21.5).AddMinutes(5 * _random.Next(0, 19)))
+                : null;
+            var nightLow = _config.Archetype?.NightLowOn(currentDay);
+            var nightLowAt = nightLow is null ? default : _clock.ToUtc(nightLow.NadirAt);
 
             // Pre-populate the simulator with the day's meals and boluses, and
             // bucket the corresponding treatments by their actual timestamps.
@@ -315,7 +345,10 @@ public class DemoDataGenerator : IDemoDataGenerator
                 simulator.AddCarbs(mealAt, meal.Carbs, absorptionHours);
                 var (lapseMinutes, lapseScale) = MealBolusLapse(dayScenario);
                 var bolusTime = _clock.ToUtc(meal.MealTime.AddMinutes(meal.BolusOffsetMinutes + lapseMinutes));
-                var bolus = NormalizeBolus(CalculateMealBolus(meal.Carbs, glucose, scenarioParams) * lapseScale);
+                // A person who runs high doses for the food alone.
+                var bolus = NormalizeBolus(
+                    CalculateMealBolus(meal.Carbs, runsHigh ? _config.TargetGlucose : glucose, scenarioParams)
+                    * lapseScale * mealBolusShare);
                 simulator.AddInsulinDose(bolusTime, bolus);
 
                 pending.Add((mealAt, CreateCarbTreatment(mealAt, meal.Carbs, meal.FoodType)));
@@ -328,8 +361,8 @@ public class DemoDataGenerator : IDemoDataGenerator
 
             pending.AddRange(PlanNotes(currentDay).Select(n => (_clock.ToUtc(n.Time), n.Treatment)));
             pending.Sort((a, b) => a.Time.CompareTo(b.Time));
-            var fingerstickTimes = PlanFingersticks(currentDay).Select(_clock.ToUtc).ToList();
-            var calibrations = PlanCalibrations(currentDay).Select(c => c with { Time = _clock.ToUtc(c.Time) }).ToList();
+            var fingerstickTimes = PlanFingersticks(currentDay, _config.Archetype).Select(_clock.ToUtc).ToList();
+            var calibrations = PlanCalibrations(currentDay, _config.Archetype).Select(c => c with { Time = _clock.ToUtc(c.Time) }).ToList();
 
             var effectiveIsf =
                 _config.InsulinSensitivityFactor * scenarioParams.InsulinSensitivityMultiplier;
@@ -350,7 +383,7 @@ public class DemoDataGenerator : IDemoDataGenerator
                 var stepEnd = instant.AddMinutes(5);
                 // The final (partial) step must not emit anything past "now" —
                 // a future-dated planned item would outrank the realtime stream.
-                var consumeUntil = stepEnd < endTime ? stepEnd : endTime;
+                var consumeUntil = TimeBounds.Earlier(stepEnd, endTime);
                 if (seedEnd is { } cut && instant < cut && cut < consumeUntil)
                     consumeUntil = cut;
                 var stepTreatments = new List<Treatment>();
@@ -358,7 +391,7 @@ public class DemoDataGenerator : IDemoDataGenerator
                 int? tempDuration = null;
                 double? requestedRate = null;
                 (double Rate, double? Requested)? loopTemp = null;
-                var loop = DemoLoopInterruptions.StateAt(currentTime, end);
+                var loop = _config.Archetype?.StateAt(currentTime, end) ?? DemoLoopInterruptions.StateAt(currentTime, end);
 
                 // Consume planned treatments due this step.
                 while (pending.Count > 0 && pending[0].Time < consumeUntil)
@@ -375,8 +408,9 @@ public class DemoDataGenerator : IDemoDataGenerator
                     Math.Abs((b.Time - currentTime).TotalMinutes) < 2.5
                 );
                 var adjustedRate = NormalizeBasalRate(basalAdj.Rate);
-                var adjustedDuration = DemoLoopInterruptions.MinutesToNext(currentTime, basalAdj.Duration, end);
-                if (loop == DemoLoopState.Closed && adjustedDuration > 0 && (adjustedRate > 0 || basalAdj.Duration > 0))
+                var adjustedDuration = DemoLoopInterruptions.MinutesToNext(currentTime, basalAdj.Duration, end, _config.Archetype);
+                if ((loop == DemoLoopState.Closed || SetsPlannedTempsByHand(loop))
+                    && adjustedDuration > 0 && (adjustedRate > 0 || basalAdj.Duration > 0))
                 {
                     stepTreatments.Add(CreateTempBasalTreatment(instant, adjustedRate, adjustedDuration));
                     tempRate = adjustedRate;
@@ -398,6 +432,19 @@ public class DemoDataGenerator : IDemoDataGenerator
                     dayScenario,
                     ref glucoseMomentum
                 );
+
+                if (_config.Archetype is { } archetype)
+                {
+                    glucose = archetype.Settle(glucose);
+                    if (nightLow?.CeilingAt((instant - nightLowAt) / TimeSpan.FromMinutes(5)) is { } ceiling)
+                    {
+                        glucose = Math.Max(
+                            Math.Min(glucose, ceiling + (_random.NextDouble() - 0.5) * 3),
+                            lastGlucose - DemoNightLow.MaxFallMgdlPerStep);
+                    }
+
+                    glucose = Math.Clamp(glucose, lastGlucose - MaxStepMgdl, lastGlucose + MaxStepMgdl);
+                }
 
                 // 400 is the CGM reporting ceiling; MaxGlucose bounds the live random walk.
                 glucose = Math.Max(40, Math.Min(400, glucose));
@@ -441,7 +488,24 @@ public class DemoDataGenerator : IDemoDataGenerator
                     var correctedRecently = lastLevelCorrectionAt is { } corrected
                         && instant - corrected < LevelCorrectionQuietTime;
 
-                    if (!correctedRecently
+                    var bedtimeDose = 0.0;
+                    if (bedtimeCheckAt is { } bedtime && instant >= bedtime)
+                    {
+                        bedtimeCheckAt = null;
+                        var (above, bedtimeTarget) = DemoArchetype.RunsHighBedtimeCorrectionMgdl;
+                        if (glucose > above)
+                        {
+                            bedtimeDose = NormalizeBolus(Math.Min(
+                                (glucose - bedtimeTarget) / effectiveIsf - Math.Max(0, simulator.CalculateIob(instant)), 6.0));
+                        }
+                    }
+
+                    if (bedtimeDose >= 0.5)
+                    {
+                        stepTreatments.Add(CreateManualCorrectionBolusTreatment(instant, bedtimeDose));
+                        simulator.AddInsulinDose(instant, bedtimeDose);
+                    }
+                    else if (!correctedRecently
                         && loop == DemoLoopState.Closed
                         && recentGlucose.Count == 3
                         && !stepTreatments.Any(t => t.Insulin > 0)
@@ -456,7 +520,11 @@ public class DemoDataGenerator : IDemoDataGenerator
                     // MANUAL CORRECTION BOLUS. A person corrects a clear high, not a mild one.
                     // Nor within minutes of it: ~3% per step is one in ~2.5 hours.
                     else if (!correctedRecently
-                             && isWakingHours && glucose > targetGlucose + 90 && _random.NextDouble() < 0.03)
+                             && isWakingHours
+                             && (runsHigh
+                                 ? glucose > DemoArchetype.RunsHighCorrectsAboveMgdl
+                                   && _random.NextDouble() < DemoArchetype.RunsHighCorrectionChance
+                                 : glucose > targetGlucose + 90 && _random.NextDouble() < 0.03))
                     {
                         var manualCorrectionBolus = insulinToDeliver;
                         manualCorrectionBolus = NormalizeBolus(
@@ -516,7 +584,7 @@ public class DemoDataGenerator : IDemoDataGenerator
                          && loopTemp is { } temp
                          && (currentTime.Minute == 0 || currentTime.Minute == 30)
                          && tempRate is null
-                         && DemoLoopInterruptions.MinutesToNext(currentTime, LoopTempMinutes, end) is var minutes and > 0)
+                         && DemoLoopInterruptions.MinutesToNext(currentTime, LoopTempMinutes, end, _config.Archetype) is var minutes and > 0)
                 {
                     stepTreatments.Add(CreateTempBasalTreatment(instant, temp.Rate, minutes));
                     tempRate = temp.Rate;
@@ -535,18 +603,21 @@ public class DemoDataGenerator : IDemoDataGenerator
                     }
                 }
 
-                var delta = glucose - lastGlucose;
-                var entry = CreateEntry(instant, glucose, delta);
+                var reading = _config.Archetype is null ? glucose : SensorReading(glucose);
+                var entry = CreateEntry(instant, reading, reading - (lastReading ?? lastGlucose));
+                lastReading = reading;
 
                 List<Entry> extraEntries = [];
                 while (fingerstickTimes.Count > 0 && fingerstickTimes[0] < consumeUntil)
                 {
-                    extraEntries.Add(CreateFingerstickEntry(fingerstickTimes[0], glucose));
+                    if (loop != DemoLoopState.SignalLost)
+                        extraEntries.Add(CreateFingerstickEntry(fingerstickTimes[0], glucose));
                     fingerstickTimes.RemoveAt(0);
                 }
                 while (calibrations.Count > 0 && calibrations[0].Time < consumeUntil)
                 {
-                    extraEntries.Add(CreateCalibrationEntry(calibrations[0]));
+                    if (loop != DemoLoopState.SignalLost)
+                        extraEntries.Add(CreateCalibrationEntry(calibrations[0]));
                     calibrations.RemoveAt(0);
                 }
 
@@ -592,12 +663,8 @@ public class DemoDataGenerator : IDemoDataGenerator
     }
 
 
-    /// <summary>
-    /// Deterministic per-date selection (see <see cref="DayScenarios"/>): the
-    /// entry and treatment streams iterate days independently, so a random roll
-    /// here would give the same date different scenarios in each stream.
-    /// </summary>
-    private static DayScenario SelectDayScenario(DateTime date) => DayScenarios.For(date);
+    private bool SetsPlannedTempsByHand(DemoLoopState loop) =>
+        loop == DemoLoopState.NoLoop && _config.Archetype?.Therapy == DemoTherapy.Pump;
 
 
     /// <summary>
@@ -930,6 +997,14 @@ public class DemoDataGenerator : IDemoDataGenerator
         return meals;
     }
 
+    /// <summary><paramref name="meal"/> as a <see cref="DemoBehaviour.RunsHigh"/> person eats and doses for it.</summary>
+    private MealEvent DosedLateForFastFood(MealEvent meal) => meal with
+    {
+        BolusOffsetMinutes = _random.Next(
+            DemoArchetype.RunsHighBolusDelayMinutes.From, DemoArchetype.RunsHighBolusDelayMinutes.To),
+        GlycemicIndex = Math.Max(meal.GlycemicIndex, DemoArchetype.RunsHighGlycemicIndex),
+    };
+
     private List<(DateTime Time, double Rate, int Duration)> GenerateBasalAdjustments(
         DateTime date,
         DayScenario scenario
@@ -1028,6 +1103,17 @@ public class DemoDataGenerator : IDemoDataGenerator
         return NormalizeBolus(totalBolus);
     }
 
+    /// <summary>
+    /// What the sensor reports for <paramref name="glucose"/>: the value with the sensor's own noise, which
+    /// carries over from reading to reading and stays within <see cref="SensorNoiseLimitMgdl"/>, inside the
+    /// sensor's range. Drawn from its own source, so the simulation runs the same with or without it.
+    /// </summary>
+    private double SensorReading(double glucose)
+    {
+        _sensorNoise = _sensorNoise * 0.5 + (_sensorRandom.NextDouble() - 0.5) * SensorNoiseLimitMgdl;
+        return Math.Clamp(glucose + _sensorNoise, 40, 400);
+    }
+
     private Entry CreateEntry(DateTime time, double glucose, double? delta)
     {
         var utc = _clock.ToUtc(time);
@@ -1039,7 +1125,7 @@ public class DemoDataGenerator : IDemoDataGenerator
             Device = _config.Device,
             Mills = utc.ToMills(),
             Date = utc,
-            DateString = utc.ToString("o"),
+            DateString = utc.ToString("o", CultureInfo.InvariantCulture),
             Mgdl = ScaledRounding.Round(glucose, 0),
             Sgv = ScaledRounding.Round(glucose, 0),
             Direction = direction.ToString(),
@@ -1049,7 +1135,7 @@ public class DemoDataGenerator : IDemoDataGenerator
             Unfiltered = ScaledRounding.Round(glucose + (_random.NextDouble() - 0.5) * 5, 0),
             Rssi = _random.Next(0, 101),
             Noise = _random.Next(0, 3),
-            CreatedAt = utc.ToString("o"),
+            CreatedAt = utc.ToString("o", CultureInfo.InvariantCulture),
             ModifiedAt = utc,
         };
     }
@@ -1063,7 +1149,7 @@ public class DemoDataGenerator : IDemoDataGenerator
             Carbs = carbs,
             FoodType = foodType,
             Mills = utc.ToMills(),
-            Created_at = utc.ToString("o"),
+            Created_at = utc.ToString("o", CultureInfo.InvariantCulture),
             EnteredBy = "demo-user",
             DataSource = DataSources.DemoService,
         };
@@ -1077,7 +1163,7 @@ public class DemoDataGenerator : IDemoDataGenerator
             EventType = eventType,
             Insulin = insulin,
             Mills = utc.ToMills(),
-            Created_at = utc.ToString("o"),
+            Created_at = utc.ToString("o", CultureInfo.InvariantCulture),
             EnteredBy = "demo-user",
             DataSource = DataSources.DemoService,
         };
@@ -1091,7 +1177,7 @@ public class DemoDataGenerator : IDemoDataGenerator
             EventType = TreatmentTypes.CorrectionBolus,
             Insulin = insulin,
             Mills = utc.ToMills(),
-            Created_at = utc.ToString("o"),
+            Created_at = utc.ToString("o", CultureInfo.InvariantCulture),
             EnteredBy = "demo-user", // User manually corrects with exact ISF calculation
             Notes = "Manual correction",
             DataSource = DataSources.DemoService,
@@ -1106,7 +1192,7 @@ public class DemoDataGenerator : IDemoDataGenerator
             EventType = TreatmentTypes.Smb, // Super Micro Bolus - algorithm-delivered bolus
             Insulin = insulin,
             Mills = utc.ToMills(),
-            Created_at = utc.ToString("o"),
+            Created_at = utc.ToString("o", CultureInfo.InvariantCulture),
             EnteredBy = "demo-pump",
             DataSource = DataSources.DemoService,
         };
@@ -1120,7 +1206,7 @@ public class DemoDataGenerator : IDemoDataGenerator
             EventType = TreatmentTypes.CarbCorrection,
             Carbs = carbs,
             Mills = utc.ToMills(),
-            Created_at = utc.ToString("o"),
+            Created_at = utc.ToString("o", CultureInfo.InvariantCulture),
             EnteredBy = "demo-user",
             Notes = "Low treatment",
             DataSource = DataSources.DemoService,
@@ -1136,7 +1222,7 @@ public class DemoDataGenerator : IDemoDataGenerator
             Rate = rate,
             Duration = duration,
             Mills = utc.ToMills(),
-            Created_at = utc.ToString("o"),
+            Created_at = utc.ToString("o", CultureInfo.InvariantCulture),
             EnteredBy = DemoDeviceStatusGenerator.DeviceName,
             DataSource = DataSources.DemoService,
         };
@@ -1163,9 +1249,9 @@ public class DemoDataGenerator : IDemoDataGenerator
     /// Fingerstick times for a day: a usual morning check plus a frequent
     /// pre-dinner one. Deterministic per date so re-seeds are idempotent.
     /// </summary>
-    private static List<DateTime> PlanFingersticks(DateTime day)
+    private static List<DateTime> PlanFingersticks(DateTime day, DemoArchetype? archetype)
     {
-        var rng = DayScenarios.RngFor(day, "fingerstick");
+        var rng = DayScenarios.RngFor(day, "fingerstick", archetype);
         var times = new List<DateTime>();
         if (rng.NextDouble() < 0.85)
             times.Add(day.AddHours(6).AddMinutes(40 + rng.Next(0, 55)));
@@ -1180,13 +1266,13 @@ public class DemoDataGenerator : IDemoDataGenerator
     /// Two calibrations roughly two hours after a sensor start, mirroring a
     /// sensor warmup ritual. Empty on non-sensor-change days.
     /// </summary>
-    private static List<CalibrationPlan> PlanCalibrations(DateTime day)
+    private static List<CalibrationPlan> PlanCalibrations(DateTime day, DemoArchetype? archetype)
     {
-        var sensorStart = DemoDeviceLifecycle.ChangeTimeOn(day, TreatmentTypes.SensorStart);
+        var sensorStart = DemoDeviceLifecycle.ChangeTimeOn(day, TreatmentTypes.SensorStart, archetype);
         if (sensorStart is null)
             return [];
 
-        var rng = DayScenarios.RngFor(day, "calibration");
+        var rng = DayScenarios.RngFor(day, "calibration", archetype);
         var first = sensorStart.Value.AddMinutes(115 + rng.Next(0, 20));
         return
         [
@@ -1230,7 +1316,7 @@ public class DemoDataGenerator : IDemoDataGenerator
     /// </summary>
     private List<(DateTime Time, Treatment Treatment)> PlanNotes(DateTime day)
     {
-        var rng = DayScenarios.RngFor(day, "notes");
+        var rng = DayScenarios.RngFor(day, "notes", _config.Archetype);
         var planned = new List<(DateTime, Treatment)>();
 
         if (rng.NextDouble() < 0.35)
@@ -1261,11 +1347,11 @@ public class DemoDataGenerator : IDemoDataGenerator
             Device = "Contour Next One",
             Mills = utc.ToMills(),
             Date = utc,
-            DateString = utc.ToString("o"),
+            DateString = utc.ToString("o", CultureInfo.InvariantCulture),
             Mbg = value,
             Mgdl = value,
             DataSource = DataSources.DemoService,
-            CreatedAt = utc.ToString("o"),
+            CreatedAt = utc.ToString("o", CultureInfo.InvariantCulture),
             ModifiedAt = utc,
         };
     }
@@ -1280,12 +1366,12 @@ public class DemoDataGenerator : IDemoDataGenerator
             Device = _config.Device,
             Mills = utc.ToMills(),
             Date = utc,
-            DateString = utc.ToString("o"),
+            DateString = utc.ToString("o", CultureInfo.InvariantCulture),
             Slope = plan.Slope,
             Intercept = plan.Intercept,
             Scale = 1,
             DataSource = DataSources.DemoService,
-            CreatedAt = utc.ToString("o"),
+            CreatedAt = utc.ToString("o", CultureInfo.InvariantCulture),
             ModifiedAt = utc,
         };
     }
@@ -1301,7 +1387,7 @@ public class DemoDataGenerator : IDemoDataGenerator
             GlucoseType = "Finger",
             Units = "mg/dl",
             Mills = utc.ToMills(),
-            Created_at = utc.ToString("o"),
+            Created_at = utc.ToString("o", CultureInfo.InvariantCulture),
             EnteredBy = "demo-user",
             DataSource = DataSources.DemoService,
         };
@@ -1315,7 +1401,7 @@ public class DemoDataGenerator : IDemoDataGenerator
             EventType = announcement ? TreatmentTypes.Announcement : TreatmentTypes.Note,
             Notes = text,
             Mills = utc.ToMills(),
-            Created_at = utc.ToString("o"),
+            Created_at = utc.ToString("o", CultureInfo.InvariantCulture),
             EnteredBy = "demo-user",
             DataSource = DataSources.DemoService,
         };
@@ -1502,9 +1588,9 @@ public class DemoDataGenerator : IDemoDataGenerator
     /// lunch at least three hours after it: a late breakfast moves the next meal later, and no
     /// morning snack is eaten between them.
     /// </summary>
-    private static List<MealEvent> LateBreakfast(DateTime day, List<MealEvent> meals)
+    private static List<MealEvent> LateBreakfast(DateTime day, List<MealEvent> meals, DemoArchetype? archetype)
     {
-        var breakfastAt = day.AddHours(10).AddMinutes(5 * DayScenarios.Roll(day, "late-breakfast", 10));
+        var breakfastAt = day.AddHours(10).AddMinutes(5 * DayScenarios.Roll(day, "late-breakfast", 10, archetype));
         var lunchFrom = breakfastAt.AddHours(3);
         return
         [
@@ -1570,7 +1656,7 @@ public class DemoDataGenerator : IDemoDataGenerator
         var foodFreeUntil = time + LevelCorrectionCarbFreeTime;
         if (meals.Any(m => m.MealTime > time.AddMinutes(-90) && m.MealTime < foodFreeUntil)
             || pending.Any(p => p.Treatment.Insulin > 0 && p.Time < instant + LevelCorrectionCarbFreeTime)
-            || DemoLoopInterruptions.On(time, seedEnd).Concat(DemoLoopInterruptions.On(time.AddDays(1), seedEnd))
+            || DemoLoopInterruptions.On(time, seedEnd, _config.Archetype).Concat(DemoLoopInterruptions.On(time.AddDays(1), seedEnd, _config.Archetype))
                 .Any(i => i.Start < time + LevelCorrectionQuietTime && i.End > time))
             return null;
 

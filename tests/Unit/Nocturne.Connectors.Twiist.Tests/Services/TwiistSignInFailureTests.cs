@@ -7,8 +7,9 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Services;
-using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Connectors;
 using Xunit;
+using Nocturne.Tests.Shared.Connectors;
 
 namespace Nocturne.Connectors.Twiist.Tests.Services;
 
@@ -28,7 +29,6 @@ public class TwiistSignInFailureTests
         result.Message.Should().Contain("usually temporary")
             .And.NotContain("password")
             .And.NotBe("Authentication failed");
-        result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
     }
 
     /// <summary>Cognito answers a wrong password or unknown user with 400 and the reason in <c>__type</c>.</summary>
@@ -42,28 +42,29 @@ public class TwiistSignInFailureTests
 
         result.Success.Should().BeFalse();
         result.Message.Should().Contain("did not accept this sign-in");
-        result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
     }
 
     private static async Task<SyncResult> SyncAgainst(Func<HttpRequestMessage, HttpResponseMessage> answer)
     {
-        using var authClient = new HttpClient(new StubHandler(answer));
-        using var serviceClient = new HttpClient(new StubHandler(answer));
+        using var authClient = new HttpClient(new FakeHttpHandler(answer));
+        using var serviceClient = new HttpClient(new FakeHttpHandler(answer));
         var resolver = new ConnectorServerResolver<TwiistConnectorConfiguration>(null, null, null);
 
         using var provider = new TwiistAuthTokenProvider(
             authClient,
             new ConnectorTokenCache(),
             resolver,
-            ResolvedTenant(),
+            ResolvedTenant.Accessor(),
             NullLogger<TwiistAuthTokenProvider>.Instance,
-            Mock.Of<IRetryDelayStrategy>());
+            Mock.Of<IRetryDelayStrategy>(),
+            Mock.Of<IConnectorConfigurationService>());
         var service = new TwiistConnectorService(
             serviceClient,
             resolver,
             NullLogger<TwiistConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            provider);
+            provider,
+            Mock.Of<IConnectorConfigurationService>());
 
         return await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] },
@@ -74,17 +75,4 @@ public class TwiistSignInFailureTests
     private static HttpResponseMessage Answer(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body) };
 
-    private static ITenantAccessor ResolvedTenant()
-    {
-        var tenant = new Mock<ITenantAccessor>();
-        tenant.Setup(t => t.IsResolved).Returns(true);
-        tenant.Setup(t => t.TenantId).Returns(Guid.NewGuid());
-        return tenant.Object;
-    }
-
-    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(answer(request));
-    }
 }

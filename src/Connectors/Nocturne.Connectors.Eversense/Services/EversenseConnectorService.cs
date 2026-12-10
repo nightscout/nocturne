@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Eversense.Configurations;
 using Nocturne.Connectors.Eversense.Mappers;
 using Nocturne.Connectors.Eversense.Models;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Eversense.Services;
@@ -61,12 +62,20 @@ public class EversenseConnectorService
             string.Equals(p.UserName, patientUsername, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <inheritdoc />
+    protected override bool NeedsSignIn(SyncRequest request, EversenseConnectorConfiguration config) =>
+        ResolveActiveTypes(request, config).Contains(SyncDataType.Glucose);
+
+    protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, EversenseConnectorConfiguration config) =>
+        WindowResumesFrom(request, ResumeFamily.Glucose);
+
     /// <summary>
     ///     Performs sync, publishing at most one SensorGlucose record from the latest reading.
     /// </summary>
-    protected override async Task<SyncResult> PerformSyncInternalAsync(
+    protected override async Task<SyncResult> SyncWithTokenAsync(
         SyncRequest request,
         EversenseConnectorConfiguration config,
+        TokenSession session,
         CancellationToken cancellationToken)
     {
         var result = new SyncResult { Success = true };
@@ -77,12 +86,9 @@ public class EversenseConnectorService
             return result;
         }
 
-        if (await ValidTokenAsync(config, cancellationToken) is null)
-            return AuthenticationFailedResult();
-
         try
         {
-            var patients = await FetchPatientListAsync(config, cancellationToken);
+            var patients = await FetchPatientListAsync(config, session, cancellationToken);
 
             if (patients == null)
             {
@@ -123,8 +129,8 @@ public class EversenseConnectorService
             }
 
             var now = Clock.GetUtcNow().UtcDateTime;
-            var history = await FetchHistoryAsync(config, patient, request, now, cancellationToken);
-            var records = MergeReadings(history, _mapper.Map(patient, config.Server, now));
+            var history = await FetchHistoryAsync(config, session, patient, request, now, cancellationToken);
+            var records = MergeReadings(history, _mapper.Map(patient, config.Server));
             if (records.Count == 0)
             {
                 _logger.LogDebug(
@@ -143,18 +149,13 @@ public class EversenseConnectorService
             await PublishRecordTypeAsync(result, activeTypes,
                 records, config, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             RecordSyncError(result, ex);
         }
 
         return result;
     }
-
-    /// <summary>
-    ///     How far back a sync without a resume point looks, matching the Eversense NOW graph.
-    /// </summary>
-    internal static readonly TimeSpan DefaultHistoryWindow = TimeSpan.FromHours(4);
 
     /// <summary>
     ///     The span of one history request. Kept to a day so a long catch-up is many small reads
@@ -164,28 +165,27 @@ public class EversenseConnectorService
 
     /// <summary>
     ///     A first background sync reaches back one day; a longer import is a manual historical sync,
-    ///     bounded by <see cref="EversenseConnectorConfiguration.MaxHistoryDays"/>.
+    ///     bounded by the connector's declared history reach.
     /// </summary>
     protected override DateTime? InitialSyncFloor => Clock.GetUtcNow().UtcDateTime.AddDays(-1);
 
     /// <summary>
     ///     The request windows for a sync from <paramref name="from"/> to <paramref name="to"/>, oldest
-    ///     first. The end runs five minutes past now, as the NOW app asks, so a reading stamped by a
-    ///     transmitter clock slightly ahead is not cut off.
+    ///     first, starting no earlier than <paramref name="historyStart"/>. The end runs five minutes
+    ///     past now, as the NOW app asks, so a reading stamped by a transmitter clock slightly ahead is
+    ///     not cut off.
     /// </summary>
     internal static IReadOnlyList<(DateTime Start, DateTime End)> HistoryWindows(
-        DateTime? from, DateTime? to, DateTime now)
+        DateTime from, DateTime? to, DateTime now, DateTime? historyStart)
     {
         var end = to ?? now.AddMinutes(5);
-        var floor = now.AddDays(-EversenseConnectorConfiguration.MaxHistoryDays);
-        var start = from ?? now - DefaultHistoryWindow;
-        if (start < floor) start = floor;
+        var start = TimeBounds.Later(from, historyStart);
 
         var windows = new List<(DateTime, DateTime)>();
         for (var windowStart = start; windowStart < end; windowStart += HistoryChunk)
         {
             var windowEnd = windowStart + HistoryChunk;
-            windows.Add((windowStart, windowEnd < end ? windowEnd : end));
+            windows.Add((windowStart, TimeBounds.Earlier(windowEnd, end)));
         }
 
         return windows;
@@ -212,6 +212,7 @@ public class EversenseConnectorService
     /// </summary>
     private async Task<IReadOnlyList<SensorGlucose>> FetchHistoryAsync(
         EversenseConnectorConfiguration config,
+        TokenSession session,
         EversensePatientDatum patient,
         SyncRequest request,
         DateTime now,
@@ -225,13 +226,10 @@ public class EversenseConnectorService
             return [];
         }
 
-        var token = await TokenProvider.GetValidTokenAsync(config, cancellationToken);
-        if (string.IsNullOrEmpty(token))
-            return [];
-
         var dataBaseUrl = EversenseConstants.DataBaseUrl(config.Server);
         var records = new List<SensorGlucose>();
-        foreach (var (start, end) in HistoryWindows(request.From, request.To, now))
+        var from = ConcreteWindowStart(request, ResumeFamily.Glucose);
+        foreach (var (start, end) in HistoryWindows(from, request.To, now, HistoryStart(config)))
         {
             var url = $"{dataBaseUrl}{EversenseConstants.Endpoints.GetFollowingUserSensorGlucose}" +
                       $"?UserID={patient.UserId}" +
@@ -242,7 +240,7 @@ public class EversenseConnectorService
                 async () =>
                 {
                     using var httpRequest = new HttpRequestMessage(HttpMethod.Get, url);
-                    httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                    httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
                     var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
                     if (!response.IsSuccessStatusCode)
                         throw new HttpRequestException(
@@ -252,7 +250,7 @@ public class EversenseConnectorService
 
                     return await DeserializeResponseAsync<List<EversenseUserEvent>>(response, cancellationToken) ?? [];
                 },
-                reAuthenticateOnUnauthorized: ReauthenticateWith(config, t => token = t, cancellationToken),
+                reAuthenticateOnUnauthorized: session.ReauthenticateAsync,
                 maxRetries: config.MaxRetryAttempts,
                 operationName: "FetchEversenseGlucoseHistory",
                 cancellationToken: cancellationToken
@@ -267,7 +265,7 @@ public class EversenseConnectorService
                 break;
             }
 
-            records.AddRange(_mapper.MapHistory(events, now));
+            records.AddRange(_mapper.MapHistory(events));
         }
 
         return records;
@@ -278,15 +276,9 @@ public class EversenseConnectorService
     /// </summary>
     private async Task<List<EversensePatientDatum>?> FetchPatientListAsync(
         EversenseConnectorConfiguration config,
+        TokenSession session,
         CancellationToken cancellationToken)
     {
-        var token = await ValidTokenAsync(config, cancellationToken);
-        if (token is null)
-        {
-            _logger.LogWarning("[{ConnectorSource}] No valid token available for data fetch", ConnectorSource);
-            return null;
-        }
-
         var dataBaseUrl = EversenseConstants.DataBaseUrl(config.Server);
         var url = $"{dataBaseUrl}{EversenseConstants.Endpoints.GetFollowingPatientList}";
 
@@ -294,7 +286,7 @@ public class EversenseConnectorService
             async () =>
             {
                 var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
                 var response = await _httpClient.SendAsync(request, cancellationToken);
 
                 if (!response.IsSuccessStatusCode)
@@ -308,7 +300,7 @@ public class EversenseConnectorService
                 var patients = await DeserializeResponseAsync<List<EversensePatientDatum>>(response, cancellationToken);
                 return ConnectorFaults.NonNullRecords(patients, _logger, ConnectorSource, "Eversense patient").ToList();
             },
-            reAuthenticateOnUnauthorized: ReauthenticateWith(config, t => token = t, cancellationToken),
+            reAuthenticateOnUnauthorized: session.ReauthenticateAsync,
             maxRetries: config.MaxRetryAttempts,
             operationName: "FetchEversensePatientList",
             cancellationToken: cancellationToken

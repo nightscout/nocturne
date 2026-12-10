@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -25,6 +26,11 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// the rows it can never accept, which keeps the read bounded, since a window that runs out is
 /// never cleared.
 /// </para>
+/// <para>
+/// A committed write of a window is announced (<see cref="IRecordChangePublisher"/>) as
+/// <see cref="DndWindowRecord"/>, naming no record; one on a unit is announced by the unit's owner
+/// after its commit (<see cref="DbUnitOfWork.AnnounceAsync"/>).
+/// </para>
 /// </remarks>
 public class DndWindowRepository : IDndWindowRepository
 {
@@ -36,12 +42,15 @@ public class DndWindowRepository : IDndWindowRepository
     private readonly INocturneDbContextFactory? _contexts;
     private readonly DbUnitOfWork? _unit;
     private readonly TimeProvider _time;
+    private readonly IRecordChangePublisher? _changes;
 
     /// <summary>A repository whose calls each open their own context and save what they write.</summary>
-    public DndWindowRepository(INocturneDbContextFactory contexts, TimeProvider? time = null)
+    public DndWindowRepository(
+        INocturneDbContextFactory contexts, TimeProvider? time = null, IRecordChangePublisher? changes = null)
     {
         _contexts = contexts;
         _time = time ?? TimeProvider.System;
+        _changes = changes;
     }
 
     /// <summary>
@@ -59,6 +68,8 @@ public class DndWindowRepository : IDndWindowRepository
 
     private Task SaveAsync(NocturneDbContext db, CancellationToken ct) =>
         _unit is null ? db.SaveChangesAsync(ct) : Task.CompletedTask;
+
+    private Task WroteAsync(DbContextLease lease) => lease.WroteAsync(_changes, typeof(DndWindowRecord));
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
@@ -107,8 +118,7 @@ public class DndWindowRepository : IDndWindowRepository
     {
         await using var lease = await OpenAsync(ct);
 
-        var rows = await lease.Context.DndWindows.AsNoTracking()
-            .Where(w => w.StartedAt < to && (w.EndsAt == null || w.EndsAt > from) && (w.ClearedAt == null || w.ClearedAt > from))
+        var rows = await Overlapping(lease.Context.DndWindows.AsNoTracking(), from, to)
             .OrderBy(w => w.StartedAt).Take(limit)
             .ToListAsync(ct);
 
@@ -116,13 +126,16 @@ public class DndWindowRepository : IDndWindowRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool> AnyTouchingAsync(DateTime from, DateTime to, CancellationToken ct)
+    public virtual async Task<bool> AnyOverlappingAsync(DateTime from, DateTime to, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
 
-        return await lease.Context.DndWindows.AsNoTracking()
-            .AnyAsync(w => w.StartedAt < to && (w.EndsAt == null || w.EndsAt >= from) && (w.ClearedAt == null || w.ClearedAt >= from), ct);
+        return await Overlapping(lease.Context.DndWindows.AsNoTracking(), from, to).AnyAsync(ct);
     }
+
+    internal static IQueryable<DndWindowEntity> Overlapping(IQueryable<DndWindowEntity> windows, DateTime from, DateTime to) =>
+        windows.OverlapsWindow(w => w.StartedAt, w => w.EndsAt, from, to, OverlapEdges.BothExcluded)
+            .NotEndedBy(w => w.ClearedAt, from);
 
     /// <inheritdoc/>
     public virtual async Task<DndWindowCreateResult> CreateAsync(NewDndWindow window, CancellationToken ct)
@@ -171,6 +184,7 @@ public class DndWindowRepository : IDndWindowRepository
                 : new DndWindowCreateResult(DndWindowCreateOutcome.Existing, ToRecord(raced));
         }
 
+        await WroteAsync(lease);
         return new DndWindowCreateResult(DndWindowCreateOutcome.Created, ToRecord(entity));
     }
 
@@ -188,6 +202,7 @@ public class DndWindowRepository : IDndWindowRepository
         {
             window.ClearedAt = Now;
             await SaveAsync(db, ct);
+            await WroteAsync(lease);
         }
 
         return ToRecord(window);
@@ -240,6 +255,7 @@ public class DndWindowRepository : IDndWindowRepository
         }
 
         await SaveAsync(db, ct);
+        await WroteAsync(lease);
     }
 
     /// <inheritdoc/>
@@ -256,6 +272,8 @@ public class DndWindowRepository : IDndWindowRepository
             window.ClearedAt = now;
 
         await SaveAsync(db, ct);
+        if (uncleared.Count > 0)
+            await WroteAsync(lease);
     }
 
     /// <summary>
@@ -265,17 +283,16 @@ public class DndWindowRepository : IDndWindowRepository
     /// </summary>
     private static IQueryable<DndWindowEntity> CouldBeActive(
         IQueryable<DndWindowEntity> windows, DndScope? scope, DateTime now) =>
-        windows.Where(w => (scope == null || w.Scope == scope)
-                           && w.ClearedAt == null
-                           && (w.EndsAt == null || w.EndsAt > now));
+        windows.Where(w => (scope == null || w.Scope == scope) && w.ClearedAt == null)
+            .NotEndedBy(w => w.EndsAt, now);
 
     internal static bool IsActive(DndWindowEntity w, DateTime now) =>
         new DndWindowSnapshot(w.Scope, w.StartedAt, w.EndsAt, w.ClearedAt, w.CreatedAt).IsActiveAt(now);
 
     private static Task<List<DndWindowEntity>> OverlappingAsync(
         NocturneDbContext db, NewDndWindow window, CancellationToken ct) =>
-        CouldBeActive(db.DndWindows, window.Scope, window.StartedAt)
-            .Where(w => window.EndsAt == null || w.StartedAt < window.EndsAt)
+        db.DndWindows.Where(w => w.Scope == window.Scope && w.ClearedAt == null)
+            .OverlapsWindow(w => w.StartedAt, w => w.EndsAt, window.StartedAt, window.EndsAt, OverlapEdges.BothExcluded)
             .ToListAsync(ct);
 
     private static void SupersedeOverlapping(List<DndWindowEntity> overlapping, DateTime startedAt, DateTime now)

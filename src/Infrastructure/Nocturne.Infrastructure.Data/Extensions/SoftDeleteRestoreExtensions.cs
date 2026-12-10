@@ -12,7 +12,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// <param name="Conflicts">The requested ids left deleted for a key clash.</param>
 /// <param name="Copies">
 /// The other copies in their duplicate groups restored with them that the caller's history clamp shows
-/// it. A copy the clamp hides is restored too, and left out.
+/// it. A copy the clamp hides is restored too, and left out. An inferred sensor start that detection
+/// turned off hides is held here, so a reader-facing use reads them back through the filtered set.
 /// </param>
 /// <param name="Promoted">
 /// The live rows made their group's primary because its primary stayed deleted. One may be a row the
@@ -143,13 +144,17 @@ public static class SoftDeleteRestoreExtensions
     /// copies deleted at the restored row's instant come back with it, unless a live row holds a
     /// unique key one would take. A group still left without a live primary, because its primary was
     /// deleted by another delete, is repointed onto a live copy, whose <c>SysUpdatedAt</c> moves so
-    /// a v3 history client is sent it.
+    /// a v3 history client is sent it, as is a group a restored record outranks the primary of
+    /// (<see cref="DuplicateGroupPrimaries.RepointRestoredGroupsAsync"/>).
     /// </summary>
     /// <remarks>
     /// Every restored row is saved through the change tracker, so each gets its own audit row and a
     /// fresh <c>SysUpdatedAt</c>. A co-deleted copy the caller's history clamp hides is restored as
     /// well, read and saved by id with the clamp lifted after the rest are saved
-    /// (<see cref="DuplicateGroupPrimaries.SaveHiddenAsync{TEntity}"/>), and is not given back.
+    /// (<see cref="DuplicateGroupPrimaries.SaveHiddenAsync{TEntity}"/>), and is not given back. A
+    /// restored state span ends the spans it supersedes again, and is ended at its own successor
+    /// (<see cref="StateSpanSupersessionExtensions.SupersedeByArrivedAsync"/>); the rows given back carry
+    /// the ends written.
     /// </remarks>
     /// <param name="ctx">The context the restore writes through.</param>
     /// <param name="pick">Loads the rows to restore, tracked, and the ids refused for a key clash.</param>
@@ -164,6 +169,7 @@ public static class SoftDeleteRestoreExtensions
         => ctx.ExecuteInTransactionAsync(async token =>
         {
             var (restoring, conflicts) = await pick(token);
+            await ctx.PlanForEachArrayAsync(restoring.Count, token);
             var dedup = DuplicateGroupPrimaries.RecordTypeOf<TEntity>();
 
             List<TEntity> copies = [];
@@ -187,10 +193,14 @@ public static class SoftDeleteRestoreExtensions
             await ctx.SaveRestoreAsync(recordType, token);
             List<Guid> restoredIds = [.. restoring.Concat(copies).Concat(hidden).Select(ctx.IdOf)];
             await ctx.RestoreHiddenAsync(hidden, recordType, token);
+            if (typeof(TEntity) == typeof(StateSpanEntity))
+                ctx.AcceptWrittenEnds(
+                    await ctx.SupersedeByArrivedAsync(restoredIds, asGiven: false, token),
+                    restoring.Concat(copies).OfType<StateSpanEntity>());
 
             IReadOnlyList<Guid> promoted = dedup is { } restoredType && restoring.Count > 0
-                ? await DuplicateGroupPrimaries.RepointHeadlessGroupsAsync(
-                    ctx, restoredType, restoredIds, NocturneDbContext.UtcNowAtStoredPrecision(), token)
+                ? await DuplicateGroupPrimaries.RepointRestoredGroupsAsync(
+                    ctx, restoredType, restoredIds, ctx.NowAtStoredPrecision(), token)
                 : [];
             if (typeof(TEntity) == typeof(SensorGlucoseEntity))
                 await GlucoseStreamFlags.AfterRowsChangedAsync(ctx, restoredIds, token);
@@ -232,7 +242,7 @@ public static class SoftDeleteRestoreExtensions
 
         var mateIds = mateLinks.Select(l => l.RecordId).Distinct().ToArray();
         var groupsOf = mateLinks.ToLookup(l => l.RecordId, l => l.CanonicalId);
-        var deletedMates = await ctx.DeletedRows<TEntity>()
+        var deletedMates = await DuplicateGroupPrimaries.GroupCopies(ctx.DeletedRows<TEntity>())
             .Where(e => mateIds.Contains(EF.Property<Guid>(e, IdProperty)))
             .ToListAsync(ct);
         var hiddenMates = await DuplicateGroupPrimaries.HiddenRowsAsync(

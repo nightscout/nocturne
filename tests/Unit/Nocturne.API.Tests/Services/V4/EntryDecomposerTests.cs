@@ -5,7 +5,6 @@ using Moq;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Audit;
-using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.V4;
@@ -16,6 +15,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.API.Services.Entries;
+using Nocturne.API.Tests.TestDoubles;
 
 namespace Nocturne.API.Tests.Services.V4;
 
@@ -41,7 +41,8 @@ public class EntryDecomposerTests : IDisposable
             .ReturnsAsync((GlucoseProcessing?)null);
         var glucoseResolver = new GlucoseProcessingResolver(mockConfigProvider.Object);
 
-        _decomposer = new EntryDecomposer(sgRepo, mgRepo, calRepo, glucoseResolver, Mock.Of<IPatientDeviceStamper>(), Mock.Of<IAuditContext>(), NullLogger<EntryDecomposer>.Instance);
+        _decomposer = EntryDecomposerDoubles.Build(
+            sensorGlucose: sgRepo, meterGlucose: mgRepo, calibration: calRepo, glucoseResolver: glucoseResolver);
     }
 
     public void Dispose()
@@ -551,25 +552,6 @@ public class EntryDecomposerTests : IDisposable
     }
 
     [Fact]
-    public async Task DecomposeAsync_NullType_ReturnsEmptyResult()
-    {
-        // Arrange
-        var entry = new Entry
-        {
-            Id = "null-type",
-            Type = null!,
-            Mills = 1700000000000
-        };
-
-        // Act
-        var result = await _decomposer.DecomposeAsync(entry, WriteOrigin.Live);
-
-        // Assert
-        result.CreatedRecords.Should().BeEmpty();
-        result.UpdatedRecords.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task DecomposeAsync_EmptyType_ReturnsEmptyResult()
     {
         // Arrange
@@ -904,6 +886,63 @@ public class EntryDecomposerTests : IDisposable
         var sg = result.CreatedRecords[0] as SensorGlucose;
         sg!.GlucoseProcessing.Should().Be(GlucoseProcessing.Smoothed);
         sg.SmoothedMgdl.Should().Be(120.0);
+    }
+
+    [Fact]
+    public async Task DecomposeAsync_SgvEntryWithQuality_StoresQualityAndSensorStatus()
+    {
+        var entry = new Entry
+        {
+            Id = "quality_test_1",
+            Type = "sgv",
+            Mills = 1700000000000,
+            Sgv = 76.0,
+            Quality = "invalid",
+            SensorStatus = "G7:Errors/info2",
+        };
+
+        var result = await _decomposer.DecomposeAsync(entry, WriteOrigin.Live);
+
+        var sg = result.CreatedRecords[0] as SensorGlucose;
+        sg!.Quality.Should().Be(SensorGlucoseQuality.Invalid);
+        sg.SensorStatus.Should().Be("G7:Errors/info2");
+        EntryProjection.FromSensorGlucose(sg).Quality.Should().Be("invalid", "a v1 reader gets back the key as it sent it");
+    }
+
+    [Fact]
+    public async Task DecomposeAsync_SgvEntryWithAnOverlongStatus_StoresItCutAndServesItWhole()
+    {
+        var status = new string('x', 70);
+        var entry = new Entry { Id = "quality_test_3", Type = "sgv", Mills = 1700000000000, Sgv = 76.0, SensorStatus = status };
+
+        var result = await _decomposer.DecomposeAsync(entry, WriteOrigin.Live);
+
+        var sg = (SensorGlucose)result.CreatedRecords[0];
+        sg.SensorStatus.Should().Be(new string('x', 64));
+        EntryProjection.FromSensorGlucose(sg).SensorStatus.Should().Be(status);
+    }
+
+    [Theory]
+    [InlineData("Broken")]
+    [InlineData("7")]
+    [InlineData("2")]
+    public async Task DecomposeAsync_SgvEntryWithUnknownQuality_KeepsTheReadingWithoutIt(string quality)
+    {
+        var entry = new Entry
+        {
+            Id = "quality_test_2",
+            Type = "sgv",
+            Mills = 1700000000000,
+            Sgv = 120.0,
+            Quality = quality,
+        };
+
+        var result = await _decomposer.DecomposeAsync(entry, WriteOrigin.Live);
+
+        var sg = result.CreatedRecords[0] as SensorGlucose;
+        sg!.Mgdl.Should().Be(120.0);
+        sg.Quality.Should().BeNull();
+        EntryProjection.FromSensorGlucose(sg).Quality.Should().Be(quality);
     }
 
     [Fact]

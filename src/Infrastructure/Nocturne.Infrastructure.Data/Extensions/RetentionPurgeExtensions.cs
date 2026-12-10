@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -62,6 +63,12 @@ public static partial class RetentionPurgeExtensions
     /// batch deletes the purged rows' links in the same statement, so a hard delete leaves no link
     /// behind for a sweep to find (<see cref="Services.Deduplication.LinkedRecordTypes.DeleteOrphanedLinksAsync"/>).
     /// </param>
+    /// <param name="userDeleteBlocksOf">
+    /// The entity stored in a soft-deletable <paramref name="table"/>, or null. When given, each
+    /// purged row the user deleted leaves its re-creation blocks (<see cref="RecreationBlockStore"/>)
+    /// in the same statement, so its delete still stops a re-upload or a connector resync once the
+    /// row is gone. A row the system deleted leaves none.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Total number of rows deleted, links not counted.</returns>
     /// <exception cref="ArgumentException">An identifier is not a bare lowercase identifier.</exception>
@@ -76,6 +83,7 @@ public static partial class RetentionPurgeExtensions
         TimeSpan minAge,
         int batchSize = DefaultBatchSize,
         string? linkedRecordType = null,
+        IEntityType? userDeleteBlocksOf = null,
         CancellationToken ct = default)
     {
         // Both identifiers are interpolated into SQL, so they are validated rather than trusted:
@@ -106,25 +114,37 @@ public static partial class RetentionPurgeExtensions
 
         object[] parameters = [cutoff, tenantId];
 
-        // The links go in the same statement as their rows, so neither can outlive the other. The
-        // slice is a CTE both deletes read, so they agree on it; the row delete stays the outer
-        // statement so the command's affected rows still count rows.
-        if (linkedRecordType is not null)
+        // The links and blocks go in the same statement as their rows, so neither can outlive the
+        // other. The slice is a CTE every write reads, so they agree on it; the row delete stays the
+        // outer statement so the command's affected rows still count rows.
+        if (linkedRecordType is not null || userDeleteBlocksOf is not null)
         {
+            var blocks = userDeleteBlocksOf is null ? null : RecreationBlockStore.Source.For(userDeleteBlocksOf);
+            var columns = blocks is null
+                ? ""
+                : ", deleted_at, deleted_by_user" + string.Concat(blocks.Columns.Select(c => ", " + c));
+            var blocked = blocks is null
+                ? ""
+                : $",\nblocked AS ({blocks.InsertFrom("doomed", "{1}", userDeletesOnly: true)})";
+            var unlinked = linkedRecordType is null
+                ? ""
+                : """
+                  ,
+                  unlinked AS (
+                      DELETE FROM linked_records
+                      WHERE tenant_id = {1} AND record_type = {2}
+                        AND record_id IN (SELECT id FROM doomed))
+                  """;
             sql = $$"""
                 WITH doomed AS (
-                    SELECT ctid, id FROM {{table}}
+                    SELECT ctid, id{{columns}} FROM {{table}}
                     WHERE tenant_id = {1} AND {{timestampColumn}} < {0}
-                    LIMIT {{batchSize}}),
-                unlinked AS (
-                    DELETE FROM linked_records
-                    WHERE tenant_id = {1} AND record_type = {2}
-                      AND record_id IN (SELECT id FROM doomed))
+                    LIMIT {{batchSize}}){{blocked}}{{unlinked}}
                 DELETE FROM {{table}}
                 WHERE tenant_id = {1}
                   AND ctid IN (SELECT ctid FROM doomed)
                 """;
-            parameters = [cutoff, tenantId, linkedRecordType];
+            parameters = linkedRecordType is null ? [cutoff, tenantId] : [cutoff, tenantId, linkedRecordType];
         }
 
         var totalDeleted = 0;

@@ -1,11 +1,13 @@
+using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.TestDoubles;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
-using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
@@ -15,7 +17,6 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
-using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -39,19 +40,12 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
             _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new SystemAuditContext(),
             NullLogger<StateSpanRepository>.Instance);
 
-        _decomposer = new DeviceStatusDecomposer(
-            MicrosecondPrecision<IApsSnapshotRepository>.Wrap(new ApsSnapshotRepository(
+        _decomposer = DeviceStatusDecomposerDoubles.Build(
+            aps: MicrosecondPrecision<IApsSnapshotRepository>.Wrap(new ApsSnapshotRepository(
                 new TestNocturneDbContextFactory(_context), new SystemAuditContext(),
                 NullLogger<ApsSnapshotRepository>.Instance)),
-            Mock.Of<IPumpSnapshotRepository>(),
-            Mock.Of<IUploaderSnapshotRepository>(),
-            Mock.Of<IDeviceStatusExtrasRepository>(),
-            new StateSpanService(
-                MicrosecondPrecision<IStateSpanRepository>.Wrap(_spans), NullLogger<StateSpanService>.Instance),
-            new UnresolvedDevices(),
-            Mock.Of<IAuditContext>(),
-            Mock.Of<ILoopClosedLoopStamper>(),
-            TimeProvider.System, NullLogger<DeviceStatusDecomposer>.Instance);
+            stateSpans: new StateSpanService(
+                MicrosecondPrecision<IStateSpanRepository>.Wrap(_spans), NullLogger<StateSpanService>.Instance));
     }
 
     public void Dispose()
@@ -115,23 +109,31 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
     private async Task<List<StateSpan>> OverrideSpansAsync() =>
         (await _spans.GetStateSpansAsync(category: StateSpanCategory.Override, descending: false)).ToList();
 
-    private Task<StateSpan> TreatmentOverrideAsync(int slot, string reason, double factor) =>
-        _spans.UpsertStateSpanAsync(new StateSpan
+    private Task<StateSpan> TreatmentOverrideAsync(int slot, string reason, double factor, int? endSlot = null)
+    {
+        var metadata = new Dictionary<string, object>
+        {
+            [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
+            ["reason"] = reason,
+            ["insulinNeedsScaleFactor"] = factor,
+            ["enteredBy"] = "Loop",
+        };
+        if (endSlot is { } last)
+            metadata[StateSpanMetadataExtensions.UploadedDurationKey] = (At(last) - At(slot)).TotalMinutes;
+        else
+            metadata["durationType"] = "indefinite";
+
+        return _spans.UpsertStateSpanAsync(new StateSpan
         {
             Category = StateSpanCategory.Override,
             State = OverrideState.Custom.ToString(),
             StartTimestamp = At(slot),
+            EndTimestamp = endSlot is { } end ? At(end) : null,
             Source = "Loop",
             OriginalId = $"treatment-{slot}",
-            Metadata = new Dictionary<string, object>
-            {
-                [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
-                ["reason"] = reason,
-                ["insulinNeedsScaleFactor"] = factor,
-                ["durationType"] = "indefinite",
-                ["enteredBy"] = "Loop",
-            },
+            Metadata = metadata,
         });
+    }
 
     [Fact]
     public async Task DecomposeAsync_IndefiniteOverride_IsOneOpenSpan()
@@ -277,6 +279,23 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
         var span = (await OverrideSpansAsync()).Should().ContainSingle().Subject;
         span.StartTimestamp.Should().Be(At(0));
         span.EndTimestamp.Should().Be(At(3).AddMinutes(30));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DecomposeAsync_RestatedAtTheInstantTheSpanEnded_ExtendsThatSpanInsteadOfOpeningAnother(bool batch)
+    {
+        List<DeviceStatus> statuses = [Restating(0, 300), Restating(1, 1800)];
+
+        if (batch)
+            await _decomposer.DecomposeBatchAsync(statuses, source: null, WriteOrigin.Live);
+        else
+            await DecomposeEachAsync(statuses);
+
+        var span = (await OverrideSpansAsync()).Should().ContainSingle().Subject;
+        span.StartTimestamp.Should().Be(At(0));
+        span.EndTimestamp.Should().Be(At(1).AddMinutes(30));
     }
 
     [Fact]
@@ -519,14 +538,94 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
     }
 
     [Fact]
-    public async Task DecomposeAsync_InactiveSnapshot_EndsTreatmentOverride()
+    public async Task DecomposeAsync_InactiveSnapshot_EndsOnlyTheSnapshotSpanAndLeavesTreatmentOpen()
     {
         await TreatmentOverrideAsync(0, "N Night", 0.9);
 
         await DecomposeEachAsync([Snapshot(1, "Night", multiplier: 0.9), Snapshot(5, null)]);
 
         var spans = await OverrideSpansAsync();
-        spans.Should().OnlyContain(s => s.EndTimestamp == At(5));
+        spans.Single(s => s.Source == "Loop").EndTimestamp.Should().BeNull();
+        spans.Single(s => s.Source == "loop://iPhone").EndTimestamp.Should().Be(At(5));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DecomposeAsync_StatusesInsideAndPastTreatmentOverrideWithDeclaredEnd_LeaveItEndingThere(bool batch)
+    {
+        await TreatmentOverrideAsync(0, "N Night", 0.9, endSlot: 4);
+        var statuses = new List<DeviceStatus>
+        {
+            Snapshot(1, null), Snapshot(2, "Night", multiplier: 0.9), Snapshot(3, null),
+            Snapshot(5, null), Snapshot(6, "Night", multiplier: 0.9), Snapshot(7, null),
+        };
+
+        if (batch)
+            await _decomposer.DecomposeBatchAsync(statuses, null, WriteOrigin.Live);
+        else
+            await DecomposeEachAsync(statuses);
+
+        (await OverrideSpansAsync()).Single(s => s.Source == "Loop").EndTimestamp.Should().Be(At(4));
+    }
+
+    [Fact]
+    public async Task DecomposeAsync_FollowingTreatmentOverride_StillEndsThePreviousOne()
+    {
+        await TreatmentOverrideAsync(0, "N Night", 0.9);
+        await DecomposeEachAsync([Snapshot(1, null), Snapshot(2, null)]);
+
+        await TreatmentOverrideAsync(4, "E Exercise", 0.5);
+        await DecomposeEachAsync([Snapshot(5, null), Snapshot(6, null)]);
+
+        (await OverrideSpansAsync()).Where(s => s.Source == "Loop")
+            .Select(s => (s.StartTimestamp, s.EndTimestamp))
+            .Should().Equal((At(0), At(4)), (At(4), (DateTime?)null));
+    }
+
+    /// <summary>
+    /// Loop 3.15 reports <c>active: false</c> on every loop cycle while an override runs, and the
+    /// override only on a bolus decision (seen in production: Jogging at 21:03:53 for 90 minutes, an
+    /// inactive status at 21:03:54, Jogging with 1546 s left at 22:08:07). The treatment states its
+    /// own end, and Loop uploads it again with the actual duration when the override ends early.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DecomposeBatchAsync_InactiveLoopCycleInsideTreatmentOverrideWithDeclaredEnd_KeepsItsEnd(bool refold)
+    {
+        var start = At(0);
+        var declaredEnd = start.AddMinutes(90);
+        await _spans.UpsertStateSpanAsync(new StateSpan
+        {
+            Category = StateSpanCategory.Override,
+            State = OverrideState.Custom.ToString(),
+            StartTimestamp = start,
+            EndTimestamp = declaredEnd,
+            Source = "nightscout-connector",
+            OriginalId = "treatment-jogging",
+            Metadata = new Dictionary<string, object>
+            {
+                [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
+                ["reason"] = "Jogging",
+                ["insulinNeedsScaleFactor"] = 0.21,
+                [StateSpanMetadataExtensions.UploadedDurationKey] = 90,
+                ["enteredBy"] = "Loop",
+            },
+        });
+
+        var nextCycle = Snapshot(0, null);
+        nextCycle.Id = "ds-0-next-cycle";
+        nextCycle.Mills = new DateTimeOffset(start.AddSeconds(1)).ToUnixTimeMilliseconds();
+        var statuses = new List<DeviceStatus> { nextCycle, Snapshot(1, null), Snapshot(2, null), Snapshot(3, null) };
+
+        if (refold)
+            await _decomposer.DecomposeBatchAsync(statuses, null, WriteOrigin.Live);
+        else
+            await DecomposeEachAsync(statuses);
+
+        (await OverrideSpansAsync()).Should().ContainSingle(s => s.OriginalId == "treatment-jogging")
+            .Which.EndTimestamp.Should().Be(declaredEnd);
     }
 
     [Theory]
@@ -596,6 +695,57 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
         await _decomposer.DeleteStoredAsync("ds-0", WriteOrigin.Live);
 
         (await OverrideSpansAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DecomposeAsync_KeepsTheOverrideObjectLoopSent()
+    {
+        var inactive = Snapshot(0, null);
+        inactive.Override!.Timestamp = "2026-11-16T19:49:17Z";
+        var active = Snapshot(1, "Exercise");
+        active.Override!.Timestamp = "2026-11-16T12:37:00Z";
+
+        await DecomposeEachAsync([inactive, active]);
+
+        var stored = _context.ApsSnapshots.OrderBy(a => a.Timestamp).Select(a => a.OverrideJson).ToList();
+        stored[0].Should().Be("""{"timestamp":"2026-11-16T19:49:17Z","active":false}""");
+        JsonNode.Parse(stored[1]!)!.AsObject().Select(p => p.Key)
+            .Should().BeEquivalentTo("name", "timestamp", "active", "multiplier", "currentCorrectionRange");
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_OfAStatusStoredWithoutAnOverrideObject_StoresAnOverrideTheClientAdds()
+    {
+        await DecomposeEachAsync(Enumerable.Range(0, 2).Select(i => Snapshot(i, "Exercise")));
+        foreach (var aps in _context.ApsSnapshots)
+            aps.OverrideJson = null;
+        await _context.SaveChangesAsync();
+
+        var edited = Snapshot(0, "Exercise");
+        edited.Override!.Timestamp = "2026-11-16T19:49:17Z";
+        edited.Override.Name = "Sleep";
+        await _decomposer.ReplaceAsync("ds-0", edited, WriteOrigin.Live);
+
+        JsonNode.Parse(_context.ApsSnapshots.AsNoTracking().Single(a => a.LegacyId == "ds-0").OverrideJson!)!["name"]!
+            .GetValue<string>().Should().Be("Sleep");
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_OfAStatusStoredWithoutAnOverrideObject_DoesNotStoreTheRebuiltOne()
+    {
+        await DecomposeEachAsync(Enumerable.Range(0, 2).Select(i => Snapshot(i, "Exercise", duration: 3600)));
+        foreach (var aps in _context.ApsSnapshots)
+            aps.OverrideJson = null;
+        await _context.SaveChangesAsync();
+        var projected = new DeviceStatus();
+        DeviceStatusProjectionService.ProjectOverrideData(projected, (await OverrideSpansAsync()).Single());
+        projected.Override!.Duration.Should().NotBeNull("the read rebuilds a duration Loop did not send");
+        var edited = Snapshot(0, null);
+        edited.Override = projected.Override;
+
+        await _decomposer.ReplaceAsync("ds-0", edited, WriteOrigin.Live);
+
+        _context.ApsSnapshots.AsNoTracking().Single(a => a.LegacyId == "ds-0").OverrideJson.Should().BeNull();
     }
 
     [Fact]

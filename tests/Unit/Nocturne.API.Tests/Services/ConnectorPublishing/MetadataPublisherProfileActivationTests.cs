@@ -10,9 +10,9 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Identity;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -54,10 +54,10 @@ public sealed class MetadataPublisherProfileActivationTests : IDisposable
             Mock.Of<IBodyWeightService>(),
             Mock.Of<IStepCountService>(),
             Mock.Of<IHeartRateService>(),
+            Mock.Of<ISleepService>(),
             Mock.Of<ITenantOwnerResolver>(),
-            Mock.Of<ITenantAccessor>(),
-            new ActivityDedupRepository(_context.AsFactory()),
-            new ConnectorConfigurationRepository(_context.AsFactory()),
+            new SettableTenantAccessor(),
+            new DecomposedActivityKeys(_context.AsFactory()),
             ProfileActivationTestDeps.Repository(_context),
             ProfileActivationTestDeps.Writer(_context),
             Mock.Of<IAuditContext>(),

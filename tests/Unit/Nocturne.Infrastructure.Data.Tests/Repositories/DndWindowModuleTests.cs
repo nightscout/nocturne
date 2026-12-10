@@ -7,13 +7,15 @@ using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
 /// <summary>
 /// <see cref="DndWindowRepository"/> over an InMemory store: that the active read agrees with
-/// <see cref="DndWindowSnapshot.IsActiveAt"/>, and the manual toggle's supersede rule.
+/// <see cref="DndWindowSnapshot.IsActiveAt"/>, the manual toggle's supersede rule, and that a write is
+/// announced after its save only when it changed a window.
 /// </summary>
 public class DndWindowModuleTests
 {
@@ -126,6 +128,74 @@ public class DndWindowModuleTests
     }
 
     [Fact]
+    public async Task TheOverlapReadsExcludeAWindowThatOnlyTouchesTheRangeEdges()
+    {
+        var rows = new[]
+        {
+            Window(DndScope.All, At(0), endsAt: At(1)),
+            Window(DndScope.All, At(-2), endsAt: At(0)),
+            Window(DndScope.All, At(1), endsAt: At(2)),
+            Window(DndScope.All, At(-2), clearedAt: At(0)),
+            Window(DndScope.All, At(-2), clearedAt: At(0.5)),
+            Window(DndScope.All, At(-2)),
+        };
+        await using (var seed = Db())
+        {
+            seed.DndWindows.AddRange(rows);
+            await seed.SaveChangesAsync();
+        }
+        var repository = new DndWindowRepository(Factory(), _clock);
+
+        var read = await repository.GetOverlappingAsync(At(0), At(1), 100, default);
+
+        read.Select(w => w.Id).Should().BeEquivalentTo(new[] { rows[0].Id, rows[4].Id, rows[5].Id });
+        (await repository.AnyOverlappingAsync(At(0), At(1), default)).Should().BeTrue();
+        (await repository.AnyOverlappingAsync(At(1), At(2), default)).Should().BeTrue();
+        (await repository.AnyOverlappingAsync(At(-3), At(-2), default)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AWindowClearedExactlyAtTheStartOfTheRangeIsNotRead()
+    {
+        await using (var seed = Db())
+        {
+            seed.DndWindows.Add(Window(DndScope.All, At(-2), clearedAt: At(0)));
+            await seed.SaveChangesAsync();
+        }
+        var repository = new DndWindowRepository(Factory(), _clock);
+
+        (await repository.GetOverlappingAsync(At(0), At(1), 100, default)).Should().BeEmpty();
+        (await repository.AnyOverlappingAsync(At(0), At(1), default)).Should().BeFalse();
+        (await repository.AnyOverlappingAsync(At(-0.5), At(1), default)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CreateLeavesAWindowThatOnlyTouchesTheNewOnesEdges()
+    {
+        var endsAtStart = Window(DndScope.All, At(-2), endsAt: At(0));
+        var startsAtEnd = Window(DndScope.All, At(1), endsAt: At(2));
+        var overlapping = Window(DndScope.All, At(-1), endsAt: At(0.5));
+        var otherScope = Window(DndScope.Lows, At(-1), endsAt: At(0.5));
+        await using (var seed = Db())
+        {
+            seed.DndWindows.AddRange(endsAtStart, startsAtEnd, overlapping, otherScope);
+            await seed.SaveChangesAsync();
+        }
+
+        await new DndWindowRepository(Factory(), _clock).CreateAsync(
+            new NewDndWindow(Guid.CreateVersion7(), DndScope.All, At(0), At(1), "test"), default);
+
+        await using var db = Db();
+        var windows = await db.DndWindows.ToDictionaryAsync(w => w.Id);
+        windows[endsAtStart.Id].EndsAt.Should().Be(At(0));
+        windows[endsAtStart.Id].ClearedAt.Should().BeNull();
+        windows[startsAtEnd.Id].ClearedAt.Should().BeNull();
+        windows[startsAtEnd.Id].StartedAt.Should().Be(At(1));
+        windows[overlapping.Id].EndsAt.Should().Be(At(0));
+        windows[otherScope.Id].EndsAt.Should().Be(At(0.5));
+    }
+
+    [Fact]
     public async Task EnsureManualStoresAWebWindowStartingNowWhenNoneIsActive()
     {
         await new DndWindowRepository(Factory(), _clock).EnsureManualAsync(At(1), default);
@@ -136,5 +206,42 @@ public class DndWindowModuleTests
         window.StartedAt.Should().Be(Now.UtcDateTime);
         window.EndsAt.Should().Be(At(1));
         window.Source.Should().Be("web");
+    }
+
+    [Fact]
+    public async Task EachWriteThatChangesAWindowIsAnnouncedAfterItsSave()
+    {
+        var changes = new ReadAtPublishRecordChanges<int>(async () =>
+        {
+            await using var db = Db();
+            return await db.DndWindows.CountAsync(w => w.ClearedAt == null);
+        });
+        var repository = new DndWindowRepository(Factory(), _clock, changes);
+        var id = Guid.CreateVersion7();
+
+        await repository.CreateAsync(new NewDndWindow(id, DndScope.All, At(0), At(1), "test"), default);
+        await repository.ClearAsync(id, default);
+        await repository.EnsureManualAsync(At(1), default);
+        await repository.ClearManualAsync(default);
+
+        changes.ReadsAtEachPublishOf(typeof(DndWindowRecord)).Should().Equal(1, 0, 1, 0);
+    }
+
+    [Fact]
+    public async Task AWriteThatChangesNoWindowIsNotAnnounced()
+    {
+        var changes = new RecordingRecordChanges();
+        var repository = new DndWindowRepository(Factory(), _clock, changes);
+        var window = new NewDndWindow(Guid.CreateVersion7(), DndScope.All, At(0), At(1), "test");
+        await repository.CreateAsync(window, default);
+        await repository.ClearAsync(window.Id, default);
+        changes.Clear();
+
+        (await repository.CreateAsync(window, default)).Outcome.Should().Be(DndWindowCreateOutcome.Existing);
+        await repository.ClearAsync(window.Id, default);
+        await repository.ClearAsync(Guid.CreateVersion7(), default);
+        await repository.ClearManualAsync(default);
+
+        changes.Batches.Should().BeEmpty();
     }
 }

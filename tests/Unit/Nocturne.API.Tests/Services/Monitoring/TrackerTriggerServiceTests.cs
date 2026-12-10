@@ -1,8 +1,9 @@
-using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Realtime;
@@ -11,7 +12,6 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Abstractions;
-using Nocturne.Infrastructure.Data.Entities;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Monitoring;
@@ -29,9 +29,9 @@ public class TrackerTriggerServiceTests
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
     private readonly TrackerTriggerService _sut;
 
-    private readonly List<TrackerDefinitionEntity> _definitions = [];
-    private readonly Dictionary<Guid, List<TrackerInstanceEntity>> _activeByDefinition = [];
-    private readonly List<TrackerInstanceEntity> _started = [];
+    private readonly List<TrackerDefinition> _definitions = [];
+    private readonly Dictionary<Guid, List<TrackerInstance>> _activeByDefinition = [];
+    private readonly List<TrackerInstance> _started = [];
     private readonly List<(Guid InstanceId, CompletionReason Reason, DateTime? CompletedAt, string? CompleteTreatmentId)> _completed = [];
 
     public TrackerTriggerServiceTests()
@@ -52,10 +52,10 @@ public class TrackerTriggerServiceTests
             .ReturnsAsync((Guid definitionId, string userId, string? startNotes, string? startTreatmentId,
                 DateTime? startedAt, DateTime? scheduledAt, CancellationToken _) =>
             {
-                var instance = new TrackerInstanceEntity
+                var instance = new TrackerInstance
                 {
                     Id = Guid.NewGuid(),
-                    DefinitionId = definitionId,
+                    Definition = _definitions.Single(d => d.Id == definitionId),
                     CreatedBy = userId,
                     StartNotes = startNotes,
                     StartTreatmentId = startTreatmentId,
@@ -80,10 +80,12 @@ public class TrackerTriggerServiceTests
 
                 var instance = _activeByDefinition.Values
                     .SelectMany(list => list)
-                    .First(i => i.Id == instanceId);
+                    .First(i => i.Id == instanceId) with
+                {
+                    CompletedAt = completedAt ?? DateTime.UtcNow,
+                    CompletionReason = reason,
+                };
 
-                instance.CompletedAt = completedAt ?? DateTime.UtcNow;
-                instance.CompletionReason = reason;
                 _activeByDefinition[instance.DefinitionId] =
                     [.. _activeByDefinition[instance.DefinitionId].Where(i => i.Id != instanceId)];
                 return instance;
@@ -98,18 +100,42 @@ public class TrackerTriggerServiceTests
 
         _repository
             .Setup(r => r.ExecuteUnderDefinitionLockAsync(
-                It.IsAny<Guid>(), It.IsAny<Func<ITrackerRepository, CancellationToken, Task<List<TrackerInstanceEntity>>>>(),
-                It.IsAny<Func<ITrackerRepository, List<TrackerInstanceEntity>, CancellationToken, Task<bool>>?>(), It.IsAny<CancellationToken>()))
-            .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<List<TrackerInstanceEntity>>> work,
-                Func<ITrackerRepository, List<TrackerInstanceEntity>, CancellationToken, Task<bool>>? _, CancellationToken ct) => work(_repository.Object, ct));
+                It.IsAny<Guid>(), It.IsAny<Func<ITrackerRepository, CancellationToken, Task<List<TrackerInstance>>>>(),
+                It.IsAny<Func<ITrackerRepository, List<TrackerInstance>, CancellationToken, Task<bool>>?>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<List<TrackerInstance>>> work,
+                Func<ITrackerRepository, List<TrackerInstance>, CancellationToken, Task<bool>>? _, CancellationToken ct) => work(_repository.Object, ct));
+
+        _repository
+            .Setup(r => r.ExecuteUnderDefinitionLockAsync(
+                It.IsAny<Guid>(), It.IsAny<Func<ITrackerRepository, CancellationToken, Task<IReadOnlyList<TrackerInstance>>>>(),
+                It.IsAny<Func<ITrackerRepository, IReadOnlyList<TrackerInstance>, CancellationToken, Task<bool>>?>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<IReadOnlyList<TrackerInstance>>> work,
+                Func<ITrackerRepository, IReadOnlyList<TrackerInstance>, CancellationToken, Task<bool>>? _, CancellationToken ct) => work(_repository.Object, ct));
+
+        _duplicates
+            .Setup(d => d.GetSurvivorsAsync(
+                RecordType.DeviceEvent, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((RecordType _, IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                ids.Where(id => !_outranked.Contains(id))
+                    .ToDictionary(id => id, id => (IReadOnlyList<Guid>)(_copiesOf.GetValueOrDefault(id) ?? [])));
 
         _sut = new TrackerTriggerService(
             _repository.Object,
+            _duplicates.Object,
             _broadcast.Object,
+            TimeProvider.System,
             NullLogger<TrackerTriggerService>.Instance);
     }
 
-    private TrackerDefinitionEntity GivenDefinition(
+    private readonly Mock<IDuplicateGroupReader> _duplicates = new();
+
+    /// <summary>Events another record of their duplicate group outranks.</summary>
+    private readonly HashSet<Guid> _outranked = [];
+
+    /// <summary>The other records of a surviving event's duplicate group.</summary>
+    private readonly Dictionary<Guid, Guid[]> _copiesOf = [];
+
+    private TrackerDefinition GivenDefinition(
         string[]? triggerEventTypes = null,
         int? lifespanHours = 72,
         TrackerMode mode = TrackerMode.Duration,
@@ -117,28 +143,26 @@ public class TrackerTriggerServiceTests
         string? triggerNotesContains = null,
         string[]? endEventTypes = null)
     {
-        var definition = new TrackerDefinitionEntity
-        {
-            Id = Guid.NewGuid(),
-            Name = "Infusion Site",
-            CreatedBy = userId,
-            LifespanHours = lifespanHours,
-            Mode = mode,
-            TriggerNotesContains = triggerNotesContains,
-            TriggerEventTypes = JsonSerializer.Serialize(triggerEventTypes ?? ["Site Change"]),
-            EndEventTypes = JsonSerializer.Serialize(endEventTypes ?? []),
-        };
+        var definition = TrackerDefinition.Restore(
+            Guid.NewGuid(),
+            "Infusion Site",
+            mode: mode,
+            createdBy: userId,
+            lifespanHours: lifespanHours,
+            triggerNotesContains: triggerNotesContains,
+            triggerEventTypes: triggerEventTypes ?? ["Site Change"],
+            endEventTypes: endEventTypes ?? []);
         _definitions.Add(definition);
         return definition;
     }
 
-    private TrackerInstanceEntity GivenActiveInstance(
-        TrackerDefinitionEntity definition, DateTime startedAt, string? startTreatmentId = null)
+    private TrackerInstance GivenActiveInstance(
+        TrackerDefinition definition, DateTime startedAt, string? startTreatmentId = null)
     {
-        var instance = new TrackerInstanceEntity
+        var instance = new TrackerInstance
         {
             Id = Guid.NewGuid(),
-            DefinitionId = definition.Id,
+            Definition = definition,
             CreatedBy = definition.CreatedBy,
             StartedAt = startedAt,
             StartTreatmentId = startTreatmentId,
@@ -196,6 +220,155 @@ public class TrackerTriggerServiceTests
 
         _started.Should().BeEmpty();
         _completed.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The inferred copy's run is undone as deleting the copy would undo it, which resumes the run it
+    /// replaced; the survivor then replaces that run at its own time, earlier or later.
+    /// </summary>
+    [Theory]
+    [InlineData(40)]
+    [InlineData(-5)]
+    public async Task ASurvivorAfterItsCopyStartedARun_UndoesThatRunAndStartsItsOwn(int minutesAfterTheCopy)
+    {
+        var definition = GivenDefinition(triggerEventTypes: ["Reservoir Change"]);
+        var inferred = Event(T0, DeviceEventType.ReservoirChange);
+        var previous = Run(definition, null, T0.AddDays(-3), completedAt: T0);
+        var inferredRun = Run(definition, inferred, T0);
+        _activeByDefinition[definition.Id] = [inferredRun];
+        GivenRunsStartedByDeletes([inferredRun], new Dictionary<Guid, TrackerInstance[]> { [inferredRun.Id] = [previous] });
+        var entry = Event(T0.AddMinutes(minutesAfterTheCopy), DeviceEventType.ReservoirChange);
+        _copiesOf[entry.Id] = [inferred.Id];
+
+        await _sut.OnCreatedAsync([entry]);
+
+        _reverts.Should().Equal((definition.Id, inferred.Id.ToString()));
+        VerifyBroadcast(TrackerRealtimeAction.Delete, inferredRun, Times.Once());
+        _completed.Should().ContainSingle().Which.Should().Match<(Guid InstanceId, CompletionReason Reason, DateTime? CompletedAt, string? CompleteTreatmentId)>(
+            c => c.InstanceId == previous.Id && c.CompletedAt == entry.Timestamp && c.CompleteTreatmentId == entry.Id.ToString());
+        _started.Should().ContainSingle().Which.Should().Match<TrackerInstance>(i =>
+            i.StartedAt == entry.Timestamp && i.StartTreatmentId == entry.Id.ToString());
+    }
+
+    /// <summary>
+    /// A survivor undoes its copy's run only on the trackers it advances itself: a run the survivor
+    /// would not restart stays, or the tracker would read as if the change never happened.
+    /// </summary>
+    [Theory]
+    [InlineData(DeviceEventType.InsulinChange, null)]
+    [InlineData(DeviceEventType.ReservoirChange, "refill")]
+    public async Task ASurvivorTheTrackerDoesNotFollow_LeavesTheRunItsCopyStarted(DeviceEventType survivorType, string? notesFilter)
+    {
+        var definition = GivenDefinition(triggerEventTypes: ["Reservoir Change"], triggerNotesContains: notesFilter);
+        var inferred = Event(T0, DeviceEventType.ReservoirChange, notes: "refill");
+        var inferredRun = Run(definition, inferred, T0);
+        _activeByDefinition[definition.Id] = [inferredRun];
+        GivenRunsStartedByDeletes([inferredRun]);
+        var entry = Event(T0.AddMinutes(20), survivorType);
+        _copiesOf[entry.Id] = [inferred.Id];
+
+        await _sut.OnCreatedAsync([entry]);
+
+        _reverts.Should().BeEmpty();
+        _activeByDefinition[definition.Id].Should().Equal(inferredRun);
+        _started.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ASurvivorUndoingItsCopy_ReopensOnlyTheRunsItsCopyEndedOnTheTrackersItAdvances()
+    {
+        var insulin = GivenDefinition(triggerEventTypes: ["Reservoir Change"]);
+        var refills = GivenDefinition(triggerEventTypes: ["Reservoir Change"], triggerNotesContains: "refill");
+        var inferred = Event(T0, DeviceEventType.ReservoirChange, notes: "refill");
+        var insulinRun = Run(insulin, inferred, T0);
+        var refillRun = Run(refills, inferred, T0);
+        _activeByDefinition[insulin.Id] = [insulinRun];
+        _activeByDefinition[refills.Id] = [refillRun];
+        GivenRunsStartedByDeletes([insulinRun, refillRun]);
+        _repository
+            .Setup(r => r.GetDefinitionsCompletedByAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([insulin.Id, refills.Id]);
+        _repository
+            .Setup(r => r.ReopenCompletedByAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var entry = Event(T0.AddMinutes(20), DeviceEventType.ReservoirChange);
+        _copiesOf[entry.Id] = [inferred.Id];
+
+        await _sut.OnCreatedAsync([entry]);
+
+        _reverts.Should().Equal((insulin.Id, inferred.Id.ToString()));
+        _repository.Verify(
+            r => r.ReopenCompletedByAsync(insulin.Id, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Once());
+        _repository.Verify(
+            r => r.ReopenCompletedByAsync(refills.Id, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never());
+    }
+
+    [Fact]
+    public async Task ACopyTheSurvivorOfItsChangeOutranks_DoesNothing()
+    {
+        var definition = GivenDefinition(triggerEventTypes: ["Reservoir Change"]);
+        var entry = Event(T0, DeviceEventType.ReservoirChange);
+        GivenActiveInstance(definition, T0, entry.Id.ToString());
+        var inferred = Event(T0.AddMinutes(-20), DeviceEventType.ReservoirChange);
+        _outranked.Add(inferred.Id);
+
+        await _sut.OnCreatedAsync([inferred]);
+
+        _started.Should().BeEmpty();
+        _completed.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Deleting the survivor undoes its run, and the copy promoted in its place is replayed, so the
+    /// tracker runs from the copy's time.
+    /// </summary>
+    [Fact]
+    public async Task AfterTheSurvivorIsDeleted_ThePromotedCopyRestartsTheTrackerAtItsTime()
+    {
+        var definition = GivenDefinition(triggerEventTypes: ["Reservoir Change"]);
+        var entry = Event(T0.AddMinutes(40), DeviceEventType.ReservoirChange);
+        var inferred = Event(T0, DeviceEventType.ReservoirChange);
+        var previous = Run(definition, null, T0.AddDays(-3), completedAt: entry.Timestamp);
+        var entryRun = Run(definition, entry, entry.Timestamp);
+        _activeByDefinition[definition.Id] = [entryRun];
+        GivenRunsStartedByDeletes([entryRun], new Dictionary<Guid, TrackerInstance[]> { [entryRun.Id] = [previous] });
+
+        await _sut.OnDeletedAsync([entry]);
+        await _sut.OnReplayedAsync([inferred]);
+
+        _reverts.Should().Equal((definition.Id, entry.Id.ToString()));
+        _completed.Should().ContainSingle().Which.InstanceId.Should().Be(previous.Id);
+        _started.Should().ContainSingle().Which.Should().Match<TrackerInstance>(i =>
+            i.StartedAt == T0 && i.StartTreatmentId == inferred.Id.ToString());
+    }
+
+    [Fact]
+    public async Task ACopyOfAnEnd_EndsNothing()
+    {
+        var definition = GivenPodDefinition();
+        GivenActiveInstance(definition, T0.AddDays(-1));
+        var deactivated = Event(T0, DeviceEventType.PodDeactivated);
+        _outranked.Add(deactivated.Id);
+
+        await _sut.OnCreatedAsync([deactivated]);
+
+        _completed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ASurvivorWhoseCopiesStartedNoRun_ReplacesTheRunningOne()
+    {
+        var definition = GivenDefinition(triggerEventTypes: ["Reservoir Change"]);
+        var running = GivenActiveInstance(definition, T0.AddDays(-3), Guid.NewGuid().ToString());
+        GivenRunsStartedByDeletes([]);
+        var entry = Event(T0, DeviceEventType.ReservoirChange);
+        _copiesOf[entry.Id] = [Guid.NewGuid()];
+
+        await _sut.OnCreatedAsync([entry]);
+
+        _reverts.Should().BeEmpty();
+        _completed.Should().ContainSingle().Which.InstanceId.Should().Be(running.Id);
+        _started.Should().ContainSingle().Which.StartTreatmentId.Should().Be(entry.Id.ToString());
     }
 
     [Fact]
@@ -377,18 +550,6 @@ public class TrackerTriggerServiceTests
     }
 
     [Fact]
-    public async Task MalformedTriggerList_IsIgnoredWithoutThrowing()
-    {
-        var definition = GivenDefinition();
-        definition.TriggerEventTypes = "{not json";
-
-        var act = async () => await _sut.OnCreatedAsync([Event(new DateTime(2026, 9, 11, 10, 43, 30, DateTimeKind.Utc))]);
-
-        await act.Should().NotThrowAsync();
-        _started.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task NoDeviceEvents_TouchesNothing()
     {
         GivenDefinition();
@@ -404,7 +565,7 @@ public class TrackerTriggerServiceTests
     {
         // Nothing else resolves the trigger, so this registration is the whole mechanism by which it
         // runs; unregistered, trackers stop advancing with no other symptom.
-        var services = new ServiceCollection().AddDomainServices();
+        var services = new ServiceCollection().AddAlertingAndMonitoring(new ConfigurationBuilder().Build());
 
         var descriptor = services.Should()
             .ContainSingle(d => d.ServiceType == typeof(IDeviceEventReactor)).Subject;
@@ -444,8 +605,8 @@ public class TrackerTriggerServiceTests
     /// reopening the runs in <paramref name="replaced"/> keyed by the reverted run.
     /// </summary>
     private void GivenRunsStartedByDeletes(
-        IReadOnlyList<TrackerInstanceEntity> runs,
-        IReadOnlyDictionary<Guid, TrackerInstanceEntity[]>? replaced = null)
+        IReadOnlyList<TrackerInstance> runs,
+        IReadOnlyDictionary<Guid, TrackerInstance[]>? replaced = null)
     {
         var running = runs.Where(r => r.CompletedAt == null).ToList();
         _repository
@@ -471,21 +632,18 @@ public class TrackerTriggerServiceTests
                     return null;
                 running.Remove(run);
                 var reopened = replaced?.GetValueOrDefault(run.Id) ?? [];
-                foreach (var resumed in reopened)
-                {
-                    resumed.CompletedAt = null;
-                    running.Add(resumed);
-                }
-                return new TrackerStartRevert(run, reopened);
+                var resumed = reopened.Select(i => i with { CompletedAt = null }).ToList();
+                running.AddRange(resumed);
+                _activeByDefinition[definitionId] = [.. running.Where(r => r.DefinitionId == definitionId)];
+                return new TrackerStartRevert(run, resumed);
             });
     }
 
-    private static TrackerInstanceEntity Run(
-        TrackerDefinitionEntity definition, DeviceEvent? startedBy, DateTime startedAt, DateTime? completedAt = null) =>
+    private static TrackerInstance Run(
+        TrackerDefinition definition, DeviceEvent? startedBy, DateTime startedAt, DateTime? completedAt = null) =>
         new()
         {
             Id = Guid.NewGuid(),
-            DefinitionId = definition.Id,
             CreatedBy = definition.CreatedBy,
             Definition = definition,
             StartTreatmentId = startedBy?.Id.ToString(),
@@ -493,7 +651,7 @@ public class TrackerTriggerServiceTests
             CompletedAt = completedAt,
         };
 
-    private void VerifyBroadcast(TrackerRealtimeAction action, TrackerInstanceEntity instance, Times times) =>
+    private void VerifyBroadcast(TrackerRealtimeAction action, TrackerInstance instance, Times times) =>
         _broadcast.Verify(b => b.BroadcastTrackerUpdateAsync(
             action, It.Is<TrackerInstanceDto>(d => d.Id == instance.Id)), times);
 
@@ -506,7 +664,7 @@ public class TrackerTriggerServiceTests
         var deviceEvent = Event(T0);
         var previous = Run(definition, null, T0.AddDays(-3), completedAt: T0);
         var started = Run(definition, deviceEvent, T0);
-        GivenRunsStartedByDeletes([started], new Dictionary<Guid, TrackerInstanceEntity[]> { [started.Id] = [previous] });
+        GivenRunsStartedByDeletes([started], new Dictionary<Guid, TrackerInstance[]> { [started.Id] = [previous] });
 
         await _sut.OnDeletedAsync([deviceEvent]);
 
@@ -555,7 +713,7 @@ public class TrackerTriggerServiceTests
         var third = Run(definition, newer, T0);
         GivenRunsStartedByDeletes(
             [first, second, third],
-            new Dictionary<Guid, TrackerInstanceEntity[]> { [third.Id] = [second], [second.Id] = [first] });
+            new Dictionary<Guid, TrackerInstance[]> { [third.Id] = [second], [second.Id] = [first] });
 
         await _sut.OnDeletedAsync([older, newer]);
 
@@ -634,7 +792,7 @@ public class TrackerTriggerServiceTests
         followed.Should().BeEquivalentTo([following.Id]);
     }
 
-    private TrackerDefinitionEntity GivenPodDefinition() =>
+    private TrackerDefinition GivenPodDefinition() =>
         GivenDefinition(
             triggerEventTypes: ["Pod Change", "Pod Activated"],
             endEventTypes: ["Pod Deactivated"]);
@@ -722,10 +880,10 @@ public class TrackerTriggerServiceTests
     [Fact]
     public void EndNormalisation_RejectsAnEventThatIsNotAnEnd()
     {
-        TrackerTriggerService.TryNormaliseEnds(["pod deactivated", " "], out var ends, out _).Should().BeTrue();
+        TrackerEventTypes.TryNormaliseEnds(["pod deactivated", " "], out var ends, out _).Should().BeTrue();
         ends.Should().Equal("Pod Deactivated");
 
-        TrackerTriggerService.TryNormaliseEnds(["Site Change"], out _, out var error).Should().BeFalse();
+        TrackerEventTypes.TryNormaliseEnds(["Site Change"], out _, out var error).Should().BeFalse();
         error.Should().Contain("Site Change");
     }
 

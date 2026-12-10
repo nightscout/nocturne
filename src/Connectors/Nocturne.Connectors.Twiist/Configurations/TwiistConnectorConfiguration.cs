@@ -19,7 +19,8 @@ namespace Nocturne.Connectors.Twiist.Configurations;
     "Twiist Insight",
     SupportsHistoricalSync = false,
     SupportsManualSync = true,
-    SupportedDataTypes = [SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.TempBasals]
+    SupportedDataTypes = [SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.TempBasals],
+    LegacyIdPrefix = "twiist"
 )]
 public class TwiistConnectorConfiguration : BaseConnectorConfiguration
 {
@@ -51,4 +52,24 @@ public class TwiistConnectorConfiguration : BaseConnectorConfiguration
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.PatientId, Hidden = true)]
     public string PatientId { get; init; } = string.Empty;
+
+    /// <summary>
+    /// The key the stored refresh token is saved under, which is the key the binder reads
+    /// <see cref="RefreshToken"/> from.
+    /// </summary>
+    public const string RefreshTokenSecretKey = "refreshToken";
+
+    /// <summary>
+    /// The Cognito refresh token the last sign-in stored, so an expired access token is renewed
+    /// without the password. Written by the connector, never entered by the member.
+    /// </summary>
+    [ConnectorProperty(ConnectorPropertyKey.RefreshToken, Hidden = true, Secret = true)]
+    public string? RefreshToken { get; init; }
+
+    /// <summary>
+    /// The username <see cref="RefreshToken"/> was issued for, stored with it by
+    /// <see cref="AccountBoundRefreshToken"/>.
+    /// </summary>
+    [ConnectorProperty(ConnectorPropertyKey.RefreshTokenUsername, Hidden = true, Secret = true)]
+    public string? RefreshTokenUsername { get; init; }
 }

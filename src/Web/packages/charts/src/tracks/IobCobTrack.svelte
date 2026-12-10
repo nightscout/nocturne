@@ -1,11 +1,16 @@
 <script lang="ts">
   import { Area, ChartClipPath, Highlight, getChartContext } from "layerchart";
-  import { curveMonotoneX } from "d3";
+  import { bisector, curveMonotoneX } from "d3";
+  import {
+    bubbleScale,
+    DEFAULT_BUBBLE_CARB_RATIO,
+    treatmentBubble,
+  } from "../view/nightscout-sizing.js";
   import BolusMarker from "../markers/BolusMarker.svelte";
   import CarbMarker from "../markers/CarbMarker.svelte";
   import { carbMarkerKey, markerKey } from "../keys.js";
   import { getGlucoseChartContext } from "../context.svelte.js";
-  import type { SeriesPoint } from "../view/chart-data-view.svelte.js";
+  import type { GlucosePoint, SeriesPoint } from "../view/chart-data-view.svelte.js";
   import {
     placeCenteredLabels,
     placeTrailingLabels,
@@ -14,6 +19,7 @@
   } from "../view/marker-label-layout.js";
   import { MARKER_HALF_WIDTH } from "../icons/marker-shapes.js";
   import { patternClass } from "../print/patterns.js";
+  import { COB_AXIS_CARB_RATIO } from "../view/track-layout.js";
   import TrackAxis from "./TrackAxis.svelte";
   import TrackLabel from "./TrackLabel.svelte";
 
@@ -21,9 +27,17 @@
     carbRatio?: number;
     onMarkerClick?: (treatmentId: string) => void;
     onPointClick?: (time: Date) => void;
+    /**
+     * "nightscout" draws each entry as cgm-remote-monitor does: a carb/insulin pie on the
+     * reading nearest its time, sized by its amount, with no IOB/COB track.
+     */
+    variant?: "default" | "nightscout";
   }
 
-  let { carbRatio = 15, onMarkerClick, onPointClick }: Props = $props();
+  let { carbRatio, onMarkerClick, onPointClick, variant = "default" }: Props = $props();
+  const ratio = $derived(
+    carbRatio ?? (variant === "nightscout" ? DEFAULT_BUBBLE_CARB_RATIO : COB_AXIS_CARB_RATIO)
+  );
 
   const ctx = getGlucoseChartContext();
   const chartCtx = getChartContext();
@@ -33,6 +47,9 @@
   const bolusMarkers = $derived(ctx.view.bolusMarkers);
   const carbMarkers = $derived(ctx.view.carbMarkers);
   const iobCobLayout = $derived(ctx.layout.iobCob);
+  const ranged = $derived(ctx.layout.iobCobRanged);
+  const iobRanged = $derived(ctx.layout.iobRanged);
+  const cobRanged = $derived(ctx.layout.cobRanged);
 
   const showIob = $derived(ctx.legend?.iob ?? true);
   const showCob = $derived(ctx.legend?.cob ?? true);
@@ -110,6 +127,43 @@
     return placeTrailingLabels(named, glyphXs, MARKER_HALF_WIDTH, MEAL_LABEL_GAP, amountCharWidth);
   });
 
+  // ---- Nightscout bubbles ----
+  // One entry can carry both a bolus and carbs; the engine hands them over as two markers,
+  // and both halves of the pie take the entry's size.
+  const entryKey = (id: string | undefined, time: Date) => id || `t${time.getTime()}`;
+  const entryAmounts = $derived.by(() => {
+    const amounts: Record<string, { carbs: number; insulin: number }> = {};
+    const add = (key: string, carbs: number, insulin: number) => {
+      const entry = (amounts[key] ??= { carbs: 0, insulin: 0 });
+      entry.carbs += carbs;
+      entry.insulin += insulin;
+    };
+    if (showBolus) for (const m of bolusMarkers) add(entryKey(m.treatmentId, m.time), 0, m.insulin ?? 0);
+    if (showCarbs) for (const m of carbMarkers) add(entryKey(m.treatmentId, m.time), m.carbs ?? 0, 0);
+    return amounts;
+  });
+  const entryCount = $derived(Object.keys(entryAmounts).length);
+  const bubbleDivisor = $derived.by(() => {
+    const [from, to] = chartCtx.xScale.domain();
+    return bubbleScale(chartCtx.width, Number(new Date(to)) - Number(new Date(from)));
+  });
+  function bubbleFor(key: string) {
+    const entry = entryAmounts[key] ?? { carbs: 0, insulin: 0 };
+    return {
+      ...entry,
+      bubble: treatmentBubble(entry.carbs, entry.insulin, ratio, bubbleDivisor, entryCount),
+    };
+  }
+
+  const glucoseData = $derived(ctx.view.glucoseData);
+  const nearestReading = bisector((d: GlucosePoint) => d.time).center;
+  /** Nightscout pins an entry to the reading nearest its time. */
+  function glucoseY(time: Date): number | null {
+    if (glucoseData.length === 0) return null;
+    const sgv = glucoseData[nearestReading(glucoseData, time)]?.sgv;
+    return sgv == null ? null : chartCtx.yScale(ctx.layout.glucose.scale(sgv));
+  }
+
   /** Food names win over the meal period, which only stands in when none were logged. */
   function carbMarkerName(marker: CarbMarkerItem): string | undefined {
     if (marker.label) return marker.label;
@@ -140,7 +194,49 @@
   }
 </script>
 
-{#if iobCobLayout}
+{#if variant === "nightscout"}
+  <ChartClipPath>
+    {#if showBolus}
+      {#each bolusMarkers as marker, i (markerKey(marker.treatmentId, marker.time, i))}
+        {@const yPos = glucoseY(marker.time)}
+        {@const entry = bubbleFor(entryKey(marker.treatmentId, marker.time))}
+        {#if yPos != null && (marker.insulin ?? 0) > 0}
+          <BolusMarker
+            xPos={chartCtx.xScale(marker.time)}
+            {yPos}
+            insulin={marker.insulin ?? 0}
+            isOverride={marker.isOverride ?? false}
+            bolusType={marker.bolusType}
+            treatmentId={marker.treatmentId ?? ""}
+            onMarkerClick={effectiveOnMarkerClick}
+            shape="bubble"
+            bubble={entry.bubble}
+            outlineCarbHalf={entry.carbs <= 0}
+          />
+        {/if}
+      {/each}
+    {/if}
+    {#if showCarbs}
+      {#each carbMarkers as marker, i (markerKey(carbMarkerKey(marker), marker.time, i))}
+        {@const yPos = glucoseY(marker.time)}
+        {@const entry = bubbleFor(entryKey(marker.treatmentId, marker.time))}
+        {#if yPos != null && (marker.carbs ?? 0) > 0}
+          <CarbMarker
+            xPos={chartCtx.xScale(marker.time)}
+            {yPos}
+            carbs={marker.carbs ?? 0}
+            label={null}
+            treatmentId={marker.treatmentId ?? ""}
+            onMarkerClick={effectiveOnMarkerClick}
+            shape="bubble"
+            bubble={entry.bubble}
+            outlineInsulinHalf={entry.insulin <= 0}
+          />
+        {/if}
+      {/each}
+    {/if}
+  </ChartClipPath>
+{:else if iobCobLayout}
   {@const iobScale = iobCobLayout.scale}
   {@const iobZero = iobCobLayout.zero}
   {@const iobAxisScale = iobCobLayout.axisScale}
@@ -149,17 +245,20 @@
        Magnitude is conveyed by the marker labels, not height. -->
   {@const markerBaselineY = (iobCobLayout.top + iobCobLayout.bottom) / 2}
 
-  <TrackAxis scale={iobAxisScale} unit={ctx.labels.insulinUnits} />
+  {#if ranged}
+    <TrackAxis scale={iobAxisScale} unit={ctx.labels.insulinUnits} />
+  {/if}
   <TrackLabel label={ctx.labels.iobCob} top={iobCobLayout.top} bottom={iobCobLayout.bottom} />
 
   <ChartClipPath>
     <!-- COB area (scaled by carb ratio to show on IOB-equivalent scale) -->
-    {#if cobData.length > 0 && cobData.some((d) => d.value > 0.01) && showCob}
+    {#if cobRanged && cobData.some((d) => d.value != null && d.value > 0.01) && showCob}
       <Area
         data={cobData}
         x={(d) => d.time}
+        defined={(d) => d.value != null}
         y0={() => iobZero}
-        y1={(d) => iobScale(d.value / carbRatio)}
+        y1={(d) => iobScale((d.value ?? 0) / ratio)}
         motion="spring"
         curve={curveMonotoneX}
         fill=""
@@ -168,12 +267,13 @@
     {/if}
 
     <!-- IOB area, drawn from zero: up for insulin on board, down for basal withheld -->
-    {#if iobData.length > 0 && iobData.some((d) => Math.abs(d.value) > 0.01) && showIob}
+    {#if iobRanged && iobData.some((d) => d.value != null && Math.abs(d.value) > 0.01) && showIob}
       <Area
         data={iobData}
         x={(d) => d.time}
+        defined={(d) => d.value != null}
         y0={() => iobZero}
-        y1={(d) => iobScale(d.value)}
+        y1={(d) => iobScale(d.value ?? 0)}
         motion="spring"
         curve={curveMonotoneX}
         fill=""
@@ -221,13 +321,13 @@
     {/if}
 
     <!-- COB highlight with remapped scale (scaled by carb ratio) -->
-    {#if showCob}
+    {#if cobRanged && showCob}
       <Highlight
         x={(d) => d.time}
         y={(d) => {
           const cob = findSeriesValue(cobData, d.time);
-          if (!cob || cob.value <= 0) return null;
-          return iobScale(cob.value / carbRatio);
+          if (cob?.value == null || cob.value <= 0) return null;
+          return iobScale(cob.value / ratio);
         }}
         points={{ class: "fill-carbs" }}
         onPointClick={effectiveOnPointClick
@@ -237,12 +337,12 @@
     {/if}
 
     <!-- IOB highlight with remapped scale -->
-    {#if showIob}
+    {#if iobRanged && showIob}
       <Highlight
         x={(d) => d.time}
         y={(d) => {
           const iob = findSeriesValue(iobData, d.time);
-          if (!iob || iob.value <= 0) return null;
+          if (iob?.value == null || iob.value <= 0) return null;
           return iobScale(iob.value);
         }}
         points={{ class: "fill-iob-basal" }}

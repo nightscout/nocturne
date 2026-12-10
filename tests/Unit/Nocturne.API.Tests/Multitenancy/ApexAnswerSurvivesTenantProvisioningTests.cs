@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.Services.Identity;
 using Nocturne.API.Services.Auth;
 using Nocturne.Tests.Shared.Infrastructure;
 using FluentAssertions;
@@ -33,16 +34,16 @@ public sealed class ApexAnswerSurvivesTenantProvisioningTests : TenantResolution
     private TenantService Provisioner() => new(
         Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory(),
         new TenantRepository(Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory()),
-        new TenantMembershipRepository(Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory()),
-        new SubjectRepository(Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory()),
+        new TenantMembershipRepository(Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory(), AccountLinkRoutes.Off),
+        new SubjectRepository(Root.GetRequiredService<IDbContextFactory<NocturneDbContext>>().AsNocturneFactory(), AccountLinkRoutes.Off),
         Root.GetRequiredService<IMemoryCache>(),
         Options.Create(new OperatorConfiguration()),
         Mock.Of<IHttpClientFactory>(),
         Mock.Of<ITenantRoleService>(),
         new GrantRevocationService(
-            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))),
+            new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
         TimeProvider.System,
-        NullLogger<TenantService>.Instance);
+        NullLogger<TenantService>.Instance, AccountLinkRoutes.Off, InertTeamStaff.Announcer());
 
     [Fact]
     public async Task Provisioning_a_second_tenant_stops_the_apex_serving_the_first()

@@ -2,7 +2,7 @@
   import type {
     AvailableConnector,
     ConnectorStatusDto,
-  } from "#lib/api/generated/nocturne-api-client.js";
+  } from "@nocturne/api-client";
 
   export type ConnectorStatusWithDescription = ConnectorStatusDto &
     Pick<AvailableConnector, "description">;
@@ -16,17 +16,17 @@
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
-  import { getDataTypeLabel } from "#lib/utils/data-type-labels.js";
-  import { triggerConnectorSync } from "#lib/api/generated/services.generated.remote.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { canManageConnectors } from "#lib/authorization/connector-management.js";
+  import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
+  import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { page } from "$app/state";
+  import { untrack } from "svelte";
   import Cloud from "@lucide/svelte/icons/cloud";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Clock from "@lucide/svelte/icons/clock";
   import CheckCircle from "@lucide/svelte/icons/circle-check-big";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Download from "@lucide/svelte/icons/download";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Database from "@lucide/svelte/icons/database";
@@ -34,29 +34,38 @@
   import {
     SyncDataType,
     type ConnectorCapabilities,
-    type SyncResult,
-  } from "#lib/api/generated/nocturne-api-client.js";
-  import type { SyncRequestInput } from "#lib/api/generated/schemas.js";
+  } from "@nocturne/api-client";
+  import type { SyncRequestInput } from "@nocturne/api-client/schemas";
   import { formatNumber } from "#lib/utils/formatting.js";
   import ConnectionTime from "./ConnectionTime.svelte";
-  import { SkippedRecordsNote } from "#lib/components/shared/index.js";
+  import HistoryReach from "./HistoryReach.svelte";
+  import SyncRunningNote from "./SyncRunningNote.svelte";
 
   interface Props {
     open: boolean;
     selectedConnector: ConnectorStatusWithDescription | null;
     selectedConnectorCapabilities: ConnectorCapabilities | null;
-    onSyncComplete?: () => Promise<void>;
+    /** Whether a manual sync of any connector is running. One runs at a time. */
+    manualSyncRunning?: boolean;
+    /**
+     * Whether a run of this connector is in progress, scheduled or started
+     * elsewhere.
+     */
+    syncing?: boolean;
+    onSync: (connectorId: string, request: SyncRequestInput) => void;
   }
 
   let {
     open = $bindable(false),
     selectedConnector = null,
     selectedConnectorCapabilities = null,
-    onSyncComplete,
+    manualSyncRunning = false,
+    syncing = false,
+    onSync,
   }: Props = $props();
 
-  const canManage = $derived(
-    canManageConnectors(
+  const canSync = $derived(
+    canSetUpConnectors(
       page.data.effectivePermissions,
       page.data.refusedAsDemoSubject
     )
@@ -64,11 +73,6 @@
 
   let granularSyncFrom = $state("");
   let granularSyncTo = $state("");
-  let isGranularSyncing = $state(false);
-  let granularSyncResult = $state<SyncResult | null>(null);
-
-  let isFoodOnlySyncing = $state(false);
-  let foodOnlySyncResult = $state<SyncResult | null>(null);
 
   $effect(() => {
     if (open) {
@@ -78,100 +82,50 @@
         const offset = d.getTimezoneOffset() * 60000;
         return new Date(d.getTime() - offset).toISOString().slice(0, 16);
       };
-      if (!granularSyncTo) granularSyncTo = formatLocal(now);
-      if (!granularSyncFrom) granularSyncFrom = formatLocal(thirtyDaysAgo);
+      untrack(() => {
+        if (!granularSyncTo) granularSyncTo = formatLocal(now);
+        if (!granularSyncFrom) granularSyncFrom = formatLocal(thirtyDaysAgo);
+      });
     }
   });
+
+  const rangeMissing = $derived(
+    Number.isNaN(new Date(granularSyncFrom).getTime()) ||
+      Number.isNaN(new Date(granularSyncTo).getTime())
+  );
+  const rangeBackwards = $derived(
+    !rangeMissing &&
+      new Date(granularSyncFrom).getTime() >= new Date(granularSyncTo).getTime()
+  );
+  const rangeInvalid = $derived(rangeMissing || rangeBackwards);
+  const rangeBlocks = $derived(
+    rangeInvalid &&
+      selectedConnectorCapabilities?.supportsHistoricalSync !== false
+  );
+  const syncBlocked = $derived(manualSyncRunning || syncing);
 
   const selectedRange = () => ({
     from: new Date(granularSyncFrom).toISOString(),
     to: new Date(granularSyncTo).toISOString(),
   });
 
-  /**
-   * The sync's own result stands whatever the callback does, so a refresh the
-   * caller could not complete is left to the caller to report.
-   */
-  async function notifyComplete() {
-    if (!onSyncComplete) return;
-    try {
-      await onSyncComplete();
-    } catch (e) {
-      console.error("Failed to refresh after a connector sync", e);
-    }
-  }
-
-  /**
-   * A refused sync reports itself through the same result panel as a partial
-   * one, so a rejection becomes a result rather than propagating.
-   */
-  async function requestSync(
-    connectorId: string,
-    request: SyncRequestInput,
-    fallback: string
-  ): Promise<SyncResult> {
-    try {
-      return await triggerConnectorSync({ id: connectorId, request });
-    } catch (e) {
-      return {
-        success: false,
-        message: describeSubmitError(e, fallback),
-        errors: [],
-        itemsSynced: {},
-      };
-    }
-  }
-
-  async function triggerGranularSync() {
+  function syncRange() {
     const connectorId = selectedConnector?.id;
     if (!connectorId) return;
 
     const supportsHistoricalSync =
       selectedConnectorCapabilities?.supportsHistoricalSync ?? true;
 
-    isGranularSyncing = true;
-    granularSyncResult = null;
-
-    try {
-      granularSyncResult = await requestSync(
-        connectorId,
-        supportsHistoricalSync ? selectedRange() : {},
-        "We could not start the sync. Try again."
-      );
-      await notifyComplete();
-    } finally {
-      isGranularSyncing = false;
-    }
+    onSync(connectorId, supportsHistoricalSync ? selectedRange() : {});
   }
 
-  async function triggerFoodOnlySync() {
+  function syncFoodOnly() {
     const connectorId = selectedConnector?.id;
     if (!connectorId) return;
-    isFoodOnlySyncing = true;
-    foodOnlySyncResult = null;
 
-    try {
-      foodOnlySyncResult = await requestSync(
-        connectorId,
-        { ...selectedRange(), dataTypes: [SyncDataType.Food] },
-        "We could not download the food data. Try again."
-      );
-      if (foodOnlySyncResult.success) await notifyComplete();
-    } finally {
-      isFoodOnlySyncing = false;
-    }
+    onSync(connectorId, { ...selectedRange(), dataTypes: [SyncDataType.Food] });
   }
 </script>
-
-<!--
-  A failed sync is usually a partial one, so this total is the only thing that says how much of the
-  run still landed.
--->
-{#snippet syncedTotal(items: SyncResult["itemsSynced"])}
-  {#if items}
-    ({Object.values(items).reduce((a, b) => (a || 0) + (b || 0), 0)} items)
-  {/if}
-{/snippet}
 
 <Dialog.Root bind:open>
   <Dialog.Content class="max-w-md">
@@ -203,6 +157,11 @@
             <Badge variant="success">
               <CheckCircle class="h-3 w-3 mr-1" />
               Healthy
+            </Badge>
+          {:else if selectedConnector.state === ConnectorState.Stalled}
+            <Badge variant="warning">
+              <TriangleAlert class="h-3 w-3 mr-1" />
+              No new readings
             </Badge>
           {:else if selectedConnector.state === ConnectorState.Disabled}
             <Badge variant="secondary">
@@ -236,15 +195,10 @@
               class="rounded-lg border border-info/30 bg-info/10 p-3 text-xs text-info"
             >
               Historical sync is not supported for this connector.
-              {#if selectedConnectorCapabilities.maxHistoricalDays}
-                Recent data only (last {selectedConnectorCapabilities.maxHistoricalDays}
-                days).
-              {/if}
             </div>
-          {:else if selectedConnectorCapabilities.maxHistoricalDays}
+          {:else if selectedConnectorCapabilities.supportsHistoricalSync}
             <div class="text-xs text-muted-foreground">
-              Historical sync limited to the last {selectedConnectorCapabilities.maxHistoricalDays}
-              days.
+              <HistoryReach reach={selectedConnectorCapabilities.historyReach} />
             </div>
           {/if}
         {/if}
@@ -261,6 +215,18 @@
               This connector is not currently enabled, but historical data from
               previous syncs is still stored. Enable the connector in your
               server configuration to resume syncing, or delete the data below.
+            </p>
+          </div>
+        {:else if selectedConnector.state === ConnectorState.Stalled}
+          <div class="rounded-lg border border-warning/30 bg-warning/10 p-4">
+            <div class="flex items-center gap-2 text-warning">
+              <TriangleAlert class="h-5 w-5" />
+              <span class="font-medium">No new readings</span>
+            </div>
+            <p class="text-sm text-muted-foreground mt-1">
+              The sync works, but the source sends no glucose readings. Make
+              sure that sharing is on in the app for your sensor, then sync
+              again. Nocturne gets the readings that the source still keeps.
             </p>
           </div>
         {:else if selectedConnector.state === ConnectorState.Offline}
@@ -309,7 +275,7 @@
                       </div>
                       {#each Object.entries(selectedConnector.totalItemsBreakdown) as [type, count] (type)}
                         <div class="flex justify-between gap-4 text-xs">
-                          <span>{getDataTypeLabel(type)}</span>
+                          <span>{dataTypeLabel(type)}</span>
                           <span class="font-mono">
                             {formatNumber(count)}
                           </span>
@@ -345,7 +311,7 @@
                       </div>
                       {#each Object.entries(selectedConnector.itemsLast24HoursBreakdown) as [type, count] (type)}
                         <div class="flex justify-between gap-4 text-xs">
-                          <span>{getDataTypeLabel(type)}</span>
+                          <span>{dataTypeLabel(type)}</span>
                           <span class="font-mono">
                             {formatNumber(count)}
                           </span>
@@ -404,8 +370,12 @@
           </div>
         {/if}
 
-        {#if canManage && (selectedConnector.isHealthy || selectedConnector.state === ConnectorState.Configured) && selectedConnector.state !== ConnectorState.Offline && (selectedConnectorCapabilities?.supportsManualSync ?? true)}
+        {#if canSync && (selectedConnector.isHealthy || selectedConnector.state === ConnectorState.Configured || selectedConnector.state === ConnectorState.Stalled) && selectedConnector.state !== ConnectorState.Offline && (selectedConnectorCapabilities?.supportsManualSync ?? true)}
           <Separator />
+
+          {#if syncBlocked}
+            <SyncRunningNote />
+          {/if}
 
           <div class="@container space-y-3">
             <div class="flex items-center gap-2">
@@ -448,48 +418,35 @@
                   />
                 </div>
               </div>
-            {/if}
-
-            {#if granularSyncResult}
-              <div
-                class="text-xs p-2 rounded {granularSyncResult.success
-                  ? 'bg-success/10 text-success'
-                  : 'bg-destructive/10 text-destructive'}"
-              >
-                {#if granularSyncResult.success}
-                  <CheckCircle class="inline h-3 w-3 mr-1" />
-                  Sync initiated successfully
-                  {@render syncedTotal(granularSyncResult.itemsSynced)}
-                {:else}
-                  <AlertCircle class="inline h-3 w-3 mr-1" />
-                  {granularSyncResult.message || "Sync failed"}
-                  {@render syncedTotal(granularSyncResult.itemsSynced)}
-                {/if}
-                <SkippedRecordsNote
-                  deleted={granularSyncResult.itemsSkipped}
-                  refused={granularSyncResult.itemsRefused}
-                  class="mt-1 text-muted-foreground"
-                />
-              </div>
+              {#if rangeInvalid}
+                <p
+                  id="granular-sync-range-error"
+                  class="text-xs text-destructive"
+                >
+                  {#if rangeMissing}
+                    Enter a start date and an end date.
+                  {:else}
+                    The start date must be before the end date.
+                  {/if}
+                </p>
+              {/if}
             {/if}
 
             <Button
               size="sm"
               variant="outline"
               class="w-full"
-              onclick={triggerGranularSync}
-              disabled={isGranularSyncing}
+              onclick={syncRange}
+              disabled={syncBlocked || rangeBlocks}
+              aria-describedby={rangeBlocks
+                ? "granular-sync-range-error"
+                : undefined}
             >
-              {#if isGranularSyncing}
-                <Loader2 class="h-3 w-3 animate-spin" />
-                Syncing...
+              <RefreshCw class="h-3 w-3" />
+              {#if selectedConnectorCapabilities?.supportsHistoricalSync === false}
+                Sync recent data
               {:else}
-                <RefreshCw class="h-3 w-3" />
-                {#if selectedConnectorCapabilities?.supportsHistoricalSync === false}
-                  Sync recent data
-                {:else}
-                  Sync a date range
-                {/if}
+                Sync a date range
               {/if}
             </Button>
           </div>
@@ -508,44 +465,18 @@
                 database.
               </p>
 
-              {#if foodOnlySyncResult}
-                <div
-                  class="text-xs p-2 rounded {foodOnlySyncResult.success
-                    ? 'bg-success/10 text-success'
-                    : 'bg-destructive/10 text-destructive'}"
-                >
-                  {#if foodOnlySyncResult.success}
-                    <CheckCircle class="inline h-3 w-3 mr-1" />
-                    Food sync completed
-                    {#if foodOnlySyncResult.itemsSynced?.Food}
-                      ({foodOnlySyncResult.itemsSynced.Food} foods imported)
-                    {/if}
-                  {:else}
-                    <AlertCircle class="inline h-3 w-3 mr-1" />
-                    {foodOnlySyncResult.message || "Food sync failed"}
-                  {/if}
-                  <SkippedRecordsNote
-                    deleted={foodOnlySyncResult.itemsSkipped}
-                    refused={foodOnlySyncResult.itemsRefused}
-                    class="mt-1 text-muted-foreground"
-                  />
-                </div>
-              {/if}
-
               <Button
                 size="sm"
                 variant="outline"
                 class="w-full"
-                onclick={triggerFoodOnlySync}
-                disabled={isFoodOnlySyncing}
+                onclick={syncFoodOnly}
+                disabled={syncBlocked || rangeInvalid}
+                aria-describedby={rangeInvalid
+                  ? "granular-sync-range-error"
+                  : undefined}
               >
-                {#if isFoodOnlySyncing}
-                  <Loader2 class="h-3 w-3 animate-spin" />
-                  Downloading...
-                {:else}
-                  <Download class="h-3 w-3" />
-                  Download food definitions
-                {/if}
+                <Download class="h-3 w-3" />
+                Download food definitions
               </Button>
             </div>
           {/if}

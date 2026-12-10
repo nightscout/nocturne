@@ -24,7 +24,7 @@ export const connectorPropertyMeta = {
   TimezoneOffset: {
     label: 'Timezone offset',
     description: 'Hours offset from UTC for timestamp adjustments',
-    category: 'General',
+    category: 'Advanced',
   },
   Enabled: {
     label: 'Enabled',
@@ -189,6 +189,9 @@ export const connectorPropertyMeta = {
     label: 'Server',
     description: 'Server region (US, EU, or other regional endpoint)',
     category: 'General',
+    optionLabels: {
+      Auto: 'Automatic',
+    },
   },
   Region: {
     label: 'Region',
@@ -203,8 +206,9 @@ export const connectorPropertyMeta = {
     category: 'Credentials',
   },
   UserId: {
-    label: 'User ID',
-    description: 'User identifier for the account',
+    label: 'Shared user ID (optional)',
+    description:
+      "Keep this empty to get your own data. To get the data of a different person who shares it with this account, enter that person's user ID. Do not enter an email address.",
     category: 'Credentials',
   },
   PatientUsername: {
@@ -215,6 +219,11 @@ export const connectorPropertyMeta = {
   RefreshToken: {
     label: 'Refresh token',
     description: 'Long-lived token used in place of the password once issued',
+    category: 'Credentials',
+  },
+  RefreshTokenUsername: {
+    label: 'Refresh token account',
+    description: 'Username the stored refresh token was issued for',
     category: 'Credentials',
   },
 
@@ -231,7 +240,7 @@ export const connectorPropertyMeta = {
   },
   ApiSecret: {
     label: 'API secret',
-    description: 'Nightscout API_SECRET for authentication',
+    description: 'The API_SECRET of the site',
     category: 'Credentials',
   },
   MaxCount: {
@@ -315,11 +324,6 @@ export const connectorPropertyMeta = {
     description: 'How many days back each sync reaches',
     category: 'Sync',
   },
-  LastFullWalkAt: {
-    label: 'Last full walk',
-    description: 'When the diary was last read back to its first entry',
-    category: 'Advanced',
-  },
 
   // CareLink-specific
   CountryCode: {
@@ -352,7 +356,7 @@ export const connectorPropertyMeta = {
   TimeZoneId: {
     label: 'Pump time zone',
     description:
-      'The IANA time zone of the pump clock, for example America/Los_Angeles. Daylight saving time changes apply automatically. If you leave this empty, the timezone offset applies.',
+      'The IANA time zone of the pump clock, for example America/Los_Angeles. Daylight saving time changes apply automatically. If you leave this empty, the timezone offset applies. If that is 0 too, your Timezone history applies. If you have no history, your Timezone setting applies.',
     category: 'General',
   },
   // OAuth and Webhooks
@@ -396,7 +400,7 @@ export const connectorPropertyMeta = {
   GlucoseProcessing: {
     label: 'Glucose processing',
     description: 'How the connector labels its glucose readings (smoothed or unsmoothed)',
-    category: 'General',
+    category: 'Advanced',
   },
 } satisfies Record<string, PropertyMeta>;
 

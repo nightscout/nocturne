@@ -47,7 +47,7 @@ describe("alerts", () => {
     rule = await tenant.api.ok<AlertRule>("POST", "/api/v4/alert-rules", {
       name: ruleName,
       conditionType: "threshold",
-      conditionParams: { value: 70, direction: "below" },
+      conditionParams: { schema_version: 2, operator: "<", value: 70 },
       severity: "critical",
       channels: [{ channelType: "in_app", destination: tenant.subjectId }],
     });
@@ -64,8 +64,8 @@ describe("alerts", () => {
 
     const [excursion] = await eventually(async () => {
       const list = await active();
-      return list.length > 0 ? list : undefined;
-    }, { what: "an active excursion" });
+      return list[0]?.activeInstances.length ? list : undefined;
+    }, { what: "an active excursion with its alert" });
     expect(excursion!.activeInstances).toHaveLength(1);
     expect(excursion!.activeInstances[0]!.status).toBe("triggered");
 

@@ -12,7 +12,6 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts;
@@ -27,7 +26,7 @@ public class AlertReferenceServiceTests
     };
 
     private readonly DbContextOptions<NocturneDbContext> _options;
-    private readonly TestDbContextFactory _factory;
+    private readonly IDbContextFactory<NocturneDbContext> _factory;
     private readonly AlertReferenceService _sut;
 
     private readonly Guid _tenantId = Guid.NewGuid();
@@ -41,17 +40,18 @@ public class AlertReferenceServiceTests
         {
             db.Database.EnsureCreated();
         }
-        _factory = new TestDbContextFactory(_options) { TenantOverride = _tenantId };
+        _factory = TestDbContextFactory.ForOptions(_options, _tenantId);
 
-        var tenantAccessor = MockTenantAccessor.Create(_tenantId);
+        var tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
         _sut = new AlertReferenceService(
             new AlertRepository(_factory.AsNocturneFactory()),
-            tenantAccessor.Object,
+            tenantAccessor,
             NullLogger<AlertReferenceService>.Instance);
     }
 
-    private async Task<Guid> SeedRuleAsync(AlertConditionType type, object conditionPayload)
+    private async Task<Guid> SeedRuleAsync(
+        AlertConditionType type, object conditionPayload, List<Guid>? supersedes = null)
     {
         await using var db = new NocturneDbContext(_options) { TenantId = _tenantId };
         var id = Guid.NewGuid();
@@ -61,14 +61,65 @@ public class AlertReferenceServiceTests
             TenantId = _tenantId,
             Name = "Test",
             ConditionType = type,
-            ConditionParams = JsonSerializer.Serialize(conditionPayload, JsonOptions),
+            ConditionParams = ConditionSchema.Stamp(JsonSerializer.Serialize(conditionPayload, JsonOptions)),
             ClientConfiguration = "{}",
             IsEnabled = true,
+            Supersedes = supersedes,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
         });
         await db.SaveChangesAsync();
         return id;
+    }
+
+    private Task<Guid> SeedThresholdAsync(params Guid[] supersedes) =>
+        SeedRuleAsync(AlertConditionType.Threshold, new ThresholdCondition("<", 70m), [.. supersedes]);
+
+    // ---- CheckSupersedesAsync ----
+
+    [NativeFact]
+    public async Task CheckSupersedes_TenantRules_AreAccepted()
+    {
+        var lower = await SeedThresholdAsync();
+        var higher = await SeedThresholdAsync();
+
+        (await _sut.CheckSupersedesAsync(higher, [lower], CancellationToken.None)).Should().BeNull();
+        (await _sut.CheckSupersedesAsync(null, [lower], CancellationToken.None)).Should().BeNull();
+    }
+
+    [NativeFact]
+    public async Task CheckSupersedes_ItsOwnId_IsRefused()
+    {
+        var rule = await SeedThresholdAsync();
+
+        (await _sut.CheckSupersedesAsync(rule, [rule], CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [NativeFact]
+    public async Task CheckSupersedes_AnIdThatIsNotTheTenantsRule_IsRefused()
+    {
+        var rule = await SeedThresholdAsync();
+
+        (await _sut.CheckSupersedesAsync(rule, [Guid.NewGuid()], CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [NativeFact]
+    public async Task CheckSupersedes_ACycleThroughAnotherRule_IsRefused()
+    {
+        var top = await SeedThresholdAsync();
+        var middle = await SeedThresholdAsync(top);
+
+        (await _sut.CheckSupersedesAsync(top, [middle], CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [NativeFact]
+    public async Task CheckSupersedes_TwoRulesSupersedingOneRule_IsNotACycle()
+    {
+        var lower = await SeedThresholdAsync();
+        await SeedThresholdAsync(lower);
+        var other = await SeedThresholdAsync();
+
+        (await _sut.CheckSupersedesAsync(other, [lower], CancellationToken.None)).Should().BeNull();
     }
 
     // ---- FindReferencingRulesAsync ----
@@ -77,7 +128,7 @@ public class AlertReferenceServiceTests
     public async Task FindReferencing_DirectAlertStateReference_ReturnsReferencingId()
     {
         var target = await SeedRuleAsync(AlertConditionType.Threshold,
-            new ThresholdCondition("below", 70m));
+            new ThresholdCondition("<", 70m));
         var referencingId = await SeedRuleAsync(AlertConditionType.AlertState,
             new AlertStateCondition(target, "firing", null));
 
@@ -90,10 +141,10 @@ public class AlertReferenceServiceTests
     public async Task FindReferencing_NestedInComposite_ReturnsReferencingId()
     {
         var target = await SeedRuleAsync(AlertConditionType.Threshold,
-            new ThresholdCondition("below", 70m));
+            new ThresholdCondition("<", 70m));
         var nested = new CompositeCondition("and", new List<ConditionNode>
         {
-            new("threshold", Threshold: new ThresholdCondition("above", 250m)),
+            new("threshold", Threshold: new ThresholdCondition(">", 250m)),
             new("alert_state", AlertState: new AlertStateCondition(target, "firing", null)),
         });
         var referencingId = await SeedRuleAsync(AlertConditionType.Composite, nested);
@@ -107,8 +158,8 @@ public class AlertReferenceServiceTests
     public async Task FindReferencing_NoReferences_ReturnsEmpty()
     {
         var target = await SeedRuleAsync(AlertConditionType.Threshold,
-            new ThresholdCondition("below", 70m));
-        await SeedRuleAsync(AlertConditionType.Threshold, new ThresholdCondition("above", 200m));
+            new ThresholdCondition("<", 70m));
+        await SeedRuleAsync(AlertConditionType.Threshold, new ThresholdCondition(">", 200m));
 
         var refs = await _sut.FindReferencingRulesAsync(target, CancellationToken.None);
 
@@ -145,7 +196,7 @@ public class AlertReferenceServiceTests
         // ruleA -> ruleB -> ruleC (terminates)
         var ruleA = Guid.NewGuid();
         var ruleC = await SeedRuleAsync(AlertConditionType.Threshold,
-            new ThresholdCondition("below", 70m));
+            new ThresholdCondition("<", 70m));
         var ruleB = await SeedRuleAsync(AlertConditionType.AlertState,
             new AlertStateCondition(ruleC, "firing", null));
 
@@ -161,21 +212,5 @@ public class AlertReferenceServiceTests
         var cycle = await _sut.DetectCycleAsync(ruleId: null, [Guid.NewGuid()], CancellationToken.None);
 
         cycle.Should().BeFalse();
-    }
-
-    private sealed class TestDbContextFactory(DbContextOptions<NocturneDbContext> options)
-        : IDbContextFactory<NocturneDbContext>
-    {
-        public Guid? TenantOverride { get; set; }
-
-        public NocturneDbContext CreateDbContext()
-        {
-            var ctx = new NocturneDbContext(options);
-            if (TenantOverride is { } t) ctx.TenantId = t;
-            return ctx;
-        }
-
-        public Task<NocturneDbContext> CreateDbContextAsync(CancellationToken ct = default)
-            => Task.FromResult(CreateDbContext());
     }
 }

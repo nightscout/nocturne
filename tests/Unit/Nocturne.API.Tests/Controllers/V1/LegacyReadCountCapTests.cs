@@ -103,7 +103,6 @@ public class LegacyReadCountCapTests
         var controller = new EntriesController(
             entryService.Object,
             Mock.Of<IDocumentProcessingService>(),
-            Mock.Of<ICanonicalAlertEvaluator>(),
             TimeProvider.System,
             Mock.Of<ILogger<EntriesController>>()
         )
@@ -153,40 +152,6 @@ public class LegacyReadCountCapTests
         await controller.GetTreatments(count: requested);
 
         observedCount.Should().Be(expected);
-    }
-
-    [Fact]
-    public async Task Treatments_NegativeCount_ReturnsEmptyWithoutQuerying()
-    {
-        var treatmentService = new Mock<ITreatmentService>(MockBehavior.Strict);
-        var controller = CreateTreatmentsController(treatmentService.Object, new DefaultHttpContext());
-
-        var result = await controller.GetTreatments(count: -1);
-
-        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeAssignableTo<Treatment[]>().Which.Should().BeEmpty();
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("?find[eventType]=Meal Bolus")]
-    public async Task Treatments_ZeroCount_PassesNullSoTheServiceAppliesItsDefault(string? query)
-    {
-        int? observedCount = -1;
-        var treatmentService = new Mock<ITreatmentService>();
-        treatmentService
-            .Setup(x => x.GetTreatmentsAsync(It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
-            .Callback((string? _, int? count, int? _, CancellationToken _) => observedCount = count)
-            .ReturnsAsync(Array.Empty<Treatment>());
-        var httpContext = new DefaultHttpContext();
-        if (query is not null)
-        {
-            httpContext.Request.QueryString = new QueryString(query);
-        }
-        var controller = CreateTreatmentsController(treatmentService.Object, httpContext);
-
-        await controller.GetTreatments(count: 0);
-
-        observedCount.Should().BeNull();
     }
 
     [Fact]
@@ -245,37 +210,6 @@ public class LegacyReadCountCapTests
         await controller.GetActivities(count: requested);
 
         observedCount.Should().Be(expected);
-    }
-
-    [Fact]
-    public async Task Activity_ZeroCount_ReadsTheSamePageAsAnAbsentCount()
-    {
-        var observed = new List<int?>();
-        var activityService = new Mock<IActivityService>();
-        activityService
-            .Setup(x => x.GetActivitiesAsync(It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .Callback((string? _, int? count, int? _, DateTime? _, DateTime? _, CancellationToken _) => observed.Add(count))
-            .ReturnsAsync(Array.Empty<Activity>());
-        var controller = NewActivityController(activityService.Object);
-
-        await controller.GetActivities(count: null);
-        await controller.GetActivities(count: 0);
-
-        observed.Should().Equal(AtMergedCap, AtMergedCap);
-    }
-
-    [Fact]
-    public async Task Activity_ReturnsEmptyWithoutReadingForANegativeCount()
-    {
-        var activityService = new Mock<IActivityService>(MockBehavior.Strict);
-        var controller = NewActivityController(activityService.Object);
-
-        var result = await controller.GetActivities(count: -1);
-
-        result.Result.Should().BeOfType<OkObjectResult>()
-            .Subject.Value.Should().BeAssignableTo<IEnumerable<Activity>>()
-            .Subject.Should().BeEmpty();
-        activityService.VerifyNoOtherCalls();
     }
 
     /// <summary>
@@ -374,7 +308,7 @@ public class LegacyReadCountCapTests
     }
 
     [Fact]
-    public async Task DeviceStatus_ZeroCount_ReadsTheDefaultPage()
+    public async Task DeviceStatus_AbsentCount_ReadsTheDefaultPage()
     {
         var deviceStatuses = new Mock<IDeviceStatusService>();
         int? observedLimit = null;
@@ -403,21 +337,15 @@ public class LegacyReadCountCapTests
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
 
-        await controller.GetDeviceStatus(count: 0);
+        await controller.GetDeviceStatus();
 
         observedLimit.Should().Be(10);
     }
 
     [Theory]
-    [InlineData(false, 0, 10)]
-    [InlineData(false, -1, 1)]
-    [InlineData(true, 0, 10)]
-    [InlineData(true, -1, 1)]
-    public async Task Profile_ReadsTheDefaultPageForZeroAndOneProfileForANegativeCount(
-        bool history,
-        int requested,
-        int expected
-    )
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Profile_AbsentCount_ReadsTheDefaultPage(bool history)
     {
         var projection = new Mock<IProfileProjectionService>();
         var observed = new List<int>();
@@ -436,18 +364,18 @@ public class LegacyReadCountCapTests
 
         if (history)
         {
-            var result = await controller.GetProfileHistory(count: requested);
-            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeAssignableTo<Profile[]>().Which.Should().HaveCount(expected);
+            var result = await controller.GetProfileHistory();
+            result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeAssignableTo<Profile[]>().Which.Should().HaveCount(10);
         }
         else
         {
-            await controller.GetProfiles(count: requested);
-            observed.Should().Equal(expected);
+            await controller.GetProfiles();
+            observed.Should().Equal(10);
         }
     }
 
     [Fact]
-    public async Task TimesAndSlice_ZeroCount_ReturnTheDefaultPage()
+    public async Task TimesAndSlice_AbsentCount_ReturnTheDefaultPage()
     {
         var entries = Enumerable.Range(0, 15)
             .Select(i => new Entry { Mills = 1_700_000_000_000 + i, Type = "sgv" })
@@ -466,8 +394,8 @@ public class LegacyReadCountCapTests
         controller.HttpContext.Items["GrantedScopes"] = (IReadOnlySet<string>)
             new HashSet<string> { Scope.GlucoseRead };
 
-        var times = await controller.GetTimeBasedEntriesWithPrefix("2023", count: 0);
-        var slice = await controller.GetSlicedData("entries", "dateString", count: 0);
+        var times = await controller.GetTimeBasedEntriesWithPrefix("2023");
+        var slice = await controller.GetSlicedData("entries", "dateString");
 
         times.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeAssignableTo<Entry[]>().Which.Should().HaveCount(10);
         slice.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeAssignableTo<Entry[]>().Which.Should().HaveCount(10);

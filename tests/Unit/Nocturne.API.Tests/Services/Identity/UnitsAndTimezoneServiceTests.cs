@@ -6,6 +6,7 @@ using Moq;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Migration;
 using Nocturne.API.Services.Profiles;
+using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
@@ -200,7 +201,7 @@ public class UnitsAndTimezoneServiceTests
     private UnitsAndTimezoneService Service()
     {
         return new UnitsAndTimezoneService(
-            new SubjectRepository(new TestNocturneDbContextFactory(Context())), _tenants.Object, _records.Object, _connectors.Object, _migrations.Object, _cache.Object,
+            new SubjectRepository(new TestNocturneDbContextFactory(Context()), AccountLinkRoutes.Off), _tenants.Object, _records.Object, _connectors.Object, _migrations.Object, _cache.Object,
 
             NullLogger<UnitsAndTimezoneService>.Instance);
     }
@@ -208,5 +209,5 @@ public class UnitsAndTimezoneServiceTests
     private NocturneDbContext Context() => new(_options) { TenantId = TenantId };
 
     private static UISettingsService UiSettings(NocturneDbContext db) =>
-        new(new TestNocturneDbContextFactory(db), TimeProvider.System, NullLogger<UISettingsService>.Instance);
+        UISettingsServices.New(new TestNocturneDbContextFactory(db));
 }

@@ -7,7 +7,6 @@ using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
-using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -23,13 +22,12 @@ namespace Nocturne.API.Controllers.V4.Glucose;
 /// each creation.
 /// </summary>
 /// <remarks>
-/// CRUD operations and bulk creation for <see cref="SensorGlucose"/> records. After creation, glucose alerts
-/// are evaluated against the canonical stream via <see cref="ICanonicalAlertEvaluator"/>.
+/// CRUD operations and bulk creation for <see cref="SensorGlucose"/> records. The repository announces
+/// every committed write, and alerts are evaluated from that (<see cref="AlertFactsChangedSubscriber"/>).
 /// </remarks>
 /// <seealso cref="ISensorGlucoseRepository"/>
 /// <seealso cref="SensorGlucose"/>
 /// <seealso cref="UpsertSensorGlucoseRequest"/>
-/// <seealso cref="ICanonicalAlertEvaluator"/>
 /// <seealso cref="PatientDeviceAttribution"/>
 /// <seealso cref="V4CrudControllerBase{TModel, TCreateRequest, TUpdateRequest, TRepository}"/>
 [ApiController]
@@ -41,7 +39,6 @@ namespace Nocturne.API.Controllers.V4.Glucose;
 public class SensorGlucoseController(
     ISensorGlucoseRepository repo,
     IGlucoseProcessingResolver glucoseResolver,
-    ICanonicalAlertEvaluator alertEvaluator,
     IPatientDeviceRepository patientDevices,
     IPatientDeviceStamper deviceStamper)
     : V4CrudControllerBase<SensorGlucose, UpsertSensorGlucoseRequest, UpsertSensorGlucoseRequest, ISensorGlucoseRepository>(repo)
@@ -51,7 +48,7 @@ public class SensorGlucoseController(
     public override string WriteScope => Scope.GlucoseReadWrite;
 
     /// <inheritdoc/>
-    protected override V4BulkNaming BulkNaming => new("Sensor glucose", "reading", "readings");
+    protected override V4BulkNaming BulkNaming => new("Sensor glucose", "readings");
 
     /// <summary>
     /// Lists sensor glucose readings. Adds an optional <c>patientDeviceId</c> query filter on top of the base
@@ -90,6 +87,35 @@ public class SensorGlucoseController(
         return Ok(new PaginatedResponse<SensorGlucose> { Data = data, Pagination = pagination });
     }
 
+    /// <summary>
+    /// Lists the sensor glucose readings that count: the canonical stream's readings except the ones
+    /// the sensor or uploader marked invalid. Use it for a current value, a delta or a list of recent readings,
+    /// which must not show an invalid reading as the patient's glucose.
+    /// </summary>
+    /// <remarks>
+    /// The invalid readings are left out before <paramref name="limit"/>, so a page is full while
+    /// enough trusted readings exist. Never cached, as <see cref="GetAll"/>. It reads every source of
+    /// the canonical stream, as the realtime feed delivers it, so demo readings beside real ones are
+    /// listed here though the People overview leaves them out.
+    /// </remarks>
+    [HttpGet("trusted")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<PaginatedResponse<SensorGlucose>>> GetTrusted(
+        [FromQuery] DateTime? from, [FromQuery] DateTime? to,
+        [FromQuery] int limit = 100, [FromQuery] int offset = 0,
+        [FromQuery] string sort = "timestamp_desc",
+        [FromQuery] bool includeTotal = false,
+        CancellationToken ct = default)
+    {
+        if (PrepareListQuery(from, to, sort, ref limit, ref offset, out var descending) is { } error)
+            return error;
+
+        var data = (await Repository.GetTrustedAsync(from, to, limit, offset, descending, ct)).ToList();
+        var pagination = await PaginationInfo.ForPageAsync(limit, offset, data.Count, includeTotal,
+            () => Repository.CountTrustedAsync(from, to, ct));
+        return Ok(new PaginatedResponse<SensorGlucose> { Data = data, Pagination = pagination });
+    }
+
     /// <inheritdoc/>
     /// <remarks>
     /// V4 REST writes bypass the connector/decomposer ingest paths, so attribution happens here —
@@ -111,13 +137,8 @@ public class SensorGlucoseController(
         return await ApplyAttributionAsync(model, request, existing.PatientDeviceId, ct);
     }
 
-    protected override SensorGlucose MapCreateToModel(UpsertSensorGlucoseRequest request) => new()
+    protected override SensorGlucose MapCreateToModel(UpsertSensorGlucoseRequest request) => new SensorGlucose
     {
-        Timestamp = request.Timestamp.UtcDateTime,
-        UtcOffset = request.UtcOffset,
-        Device = request.Device,
-        App = request.App,
-        DataSource = request.DataSource,
         SyncIdentifier = request.SyncIdentifier,
         Mgdl = request.Mgdl,
         Direction = request.Direction,
@@ -127,16 +148,13 @@ public class SensorGlucoseController(
         Unfiltered = request.Unfiltered,
         Delta = request.Delta,
         Rssi = request.Rssi,
-    };
+        Quality = request.Quality,
+        SensorStatus = request.SensorStatus,
+    }.WithHeaderFrom(request);
 
-    protected override SensorGlucose MapUpdateToModel(Guid id, UpsertSensorGlucoseRequest request, SensorGlucose existing) => new()
+    protected override SensorGlucose MapUpdateToModel(Guid id, UpsertSensorGlucoseRequest request, SensorGlucose existing) => new SensorGlucose
     {
         Id = id,
-        Timestamp = request.Timestamp.UtcDateTime,
-        UtcOffset = request.UtcOffset,
-        Device = request.Device,
-        App = request.App,
-        DataSource = request.DataSource,
         Mgdl = request.Mgdl,
         Direction = request.Direction,
         TrendRate = request.TrendRate,
@@ -145,12 +163,13 @@ public class SensorGlucoseController(
         Unfiltered = request.Unfiltered,
         Delta = request.Delta,
         Rssi = request.Rssi,
-        SyncIdentifier = existing.SyncIdentifier,
+        Quality = request.Quality,
+        SensorStatus = request.SensorStatus,
         CorrelationId = existing.CorrelationId,
         LegacyId = existing.LegacyId,
         CreatedAt = existing.CreatedAt,
-        AdditionalProperties = existing.AdditionalProperties,
-    };
+        AdditionalProperties = SensorGlucoseWireFields.Settled(existing.AdditionalProperties, request.Quality, request.SensorStatus),
+    }.WithHeaderFrom(request);
 
     /// <inheritdoc/>
     protected override async Task<ObjectResult?> OnBeforeBulkCreateAsync(
@@ -163,19 +182,7 @@ public class SensorGlucoseController(
             [.. models.Select((m, i) => ((IDeviceAttributed)m, requests[i].PatientDeviceId))],
             patientDevices, deviceStamper, DeviceAttributionCategories.SensorGlucose, batchSource: null, ct);
 
-        return error is null ? null : Problem(detail: error, statusCode: 400, title: "Bad Request");
-    }
-
-    /// <inheritdoc/>
-    /// <remarks>
-    /// One pass for the whole batch: alarms evaluate against the canonical stream rather than the
-    /// records just written, so a per-record pass would repeat the same evaluation.
-    /// </remarks>
-    protected override async Task<SensorGlucose[]> OnAfterBulkCreateAsync(SensorGlucose[] written, CancellationToken ct)
-    {
-        await alertEvaluator.EvaluateForReadingsAsync(written, ct);
-
-        return written;
+        return error is null ? null : this.BadRequestProblem(error);
     }
 
     private Task ResolveGlucoseAsync(SensorGlucose model, UpsertSensorGlucoseRequest request, CancellationToken ct) =>
@@ -191,13 +198,6 @@ public class SensorGlucoseController(
         var error = await PatientDeviceAttribution.ApplyAsync(
             model, request.PatientDeviceId, existing, patientDevices, deviceStamper, DeviceAttributionCategories.SensorGlucose, ct);
 
-        return error is null ? null : Problem(detail: error, statusCode: 400, title: "Bad Request");
-    }
-
-    protected override async Task<SensorGlucose> OnAfterCreateAsync(SensorGlucose created, CancellationToken ct)
-    {
-        await alertEvaluator.EvaluateForReadingsAsync([created], ct);
-
-        return created;
+        return error is null ? null : this.BadRequestProblem(error);
     }
 }

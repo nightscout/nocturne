@@ -6,6 +6,7 @@ using Moq;
 using Nocturne.API.Controllers.V1;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Notifications;
+using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.API.Tests.Controllers;
 
@@ -47,7 +48,7 @@ public class NotificationsControllerTests
     private void SetupAck(bool success = true) =>
         _mockAckHandler
             .Setup(h => h.AckAsync(
-                It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<AlertActor?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new NotificationAckResponse { Success = success, Message = "ack result" });
 
     [Fact]
@@ -58,7 +59,7 @@ public class NotificationsControllerTests
         var result = await _controller.AckNotification(2, "alarms", "1800000", CancellationToken.None);
 
         AssertPlainText(result, 200, "OK");
-        _mockAckHandler.Verify(h => h.AckAsync(2, "alarms", 1800000, It.IsAny<CancellationToken>()), Times.Once);
+        _mockAckHandler.Verify(h => h.AckAsync(2, "alarms", 1800000, It.IsAny<AlertActor?>(), It.IsAny<CancellationToken>()), Times.Once);
         _mockNotificationService.VerifyNoOtherCalls();
     }
 
@@ -72,7 +73,7 @@ public class NotificationsControllerTests
         await _controller.AckNotification(1, group, null, CancellationToken.None);
 
         _mockAckHandler.Verify(
-            h => h.AckAsync(1, "default", It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+            h => h.AckAsync(1, "default", It.IsAny<int>(), It.IsAny<AlertActor?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -95,7 +96,7 @@ public class NotificationsControllerTests
 
         AssertPlainText(result, 200, "OK");
         _mockAckHandler.Verify(
-            h => h.AckAsync(1, "default", expected, It.IsAny<CancellationToken>()), Times.Once);
+            h => h.AckAsync(1, "default", expected, It.IsAny<AlertActor?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]

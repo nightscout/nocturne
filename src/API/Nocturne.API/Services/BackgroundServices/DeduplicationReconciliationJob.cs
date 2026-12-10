@@ -12,8 +12,8 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// <remarks>
 /// Both cursors are kept in <c>dedup_reconcile_state</c>, not in the ledger, so the run's
 /// <see cref="JobCursor"/> stays empty. A tenant whose merge lock is held has its merges left to the
-/// next run, which is not a failure. An inactive tenant's row is parked for
-/// <see cref="IScheduledJob.InactiveTenantRecheck"/>. A failing run is retried after the scheduler's
+/// next run, which is not a failure. An inactive tenant's row is not claimed
+/// (<see cref="SkipsInactiveTenants"/>). A failing run is retried after the scheduler's
 /// backoff. A reconcile batch that fails <see cref="SkipBatchAfterFailures"/> passes in a row is
 /// skipped, so one batch that always fails cannot stop the tenant's reconcile. The reconciler counts
 /// those failures per batch, not the run's attempts, so a failed repair or prune never counts.
@@ -37,11 +37,10 @@ internal sealed class DeduplicationReconciliationJob(ILogger<DeduplicationReconc
 
     public TimeSpan Spread => Interval;
 
+    public bool SkipsInactiveTenants => true;
+
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        if (!run.Tenant!.IsActive)
-            return JobOutcome.Resume(null, run.StartedAt + IScheduledJob.InactiveTenantRecheck);
-
         var dedup = run.Services.GetRequiredService<IDuplicateReconciler>();
         var result = await dedup.ReconcileNewLinksAsync(BatchSize, MaxBatchesPerRun, SkipBatchAfterFailures, ct);
         var repaired = await dedup.RepairStateSpanPrimariesAsync(ct);

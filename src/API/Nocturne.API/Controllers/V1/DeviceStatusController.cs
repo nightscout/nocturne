@@ -71,15 +71,10 @@ public class DeviceStatusController : ControllerBase
             "Device status endpoint requested with count: {Count}, skip: {Skip} from {RemoteIpAddress}",
             count,
             skip,
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+            HttpContext?.GetClientAddress() ?? "unknown"
         );
 
-        var pageSize = LegacyReadLimits.ZeroAsAbsent(count) ?? 10;
-        if (pageSize < 0)
-        {
-            _logger.LogDebug("Returning empty array for count={Count}", count);
-            return Ok(Array.Empty<DeviceStatus>());
-        }
+        var pageSize = count ?? 10;
 
         // Normalize skip parameter (negative is not valid)
         if (skip < 0)
@@ -200,6 +195,7 @@ public class DeviceStatusController : ControllerBase
     [Authorize]
     [RequireScope(Scope.DevicesReadWrite)]
     [NightscoutEndpoint("/api/v1/devicestatus/:id")]
+    [ScopeDecidedBy(typeof(LegacyDeleteStatus), nameof(LegacyDeleteStatus.AnyId))]
     [ProducesResponseType(typeof(object), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(403)]
@@ -212,7 +208,7 @@ public class DeviceStatusController : ControllerBase
         _logger.LogDebug(
             "Device status deletion endpoint requested for ID: {Id} from {RemoteIpAddress}",
             id,
-            HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown"
+            HttpContext?.GetClientAddress() ?? "unknown"
         );
 
         if (string.IsNullOrWhiteSpace(id))

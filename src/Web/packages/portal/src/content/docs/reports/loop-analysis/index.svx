@@ -18,9 +18,12 @@ questions such as these:
 - _"What does my glucose do after breakfast?"_
 - _"How frequently does the loop not operate?"_
 
+Rockit uses the OpenAPS algorithm (oref). Where these pages name OpenAPS, this
+includes Rockit.
+
 To open it, go to **Reports > Loop Analysis**. Anyone whose access includes
 reports can open it. This includes members, guest links and apps that you
-authorise. A public share link shows the pages, but it cannot show the figures,
+authorize. A public share link shows the pages, but it cannot show the figures,
 because the share does not get the time zone.
 
 <Callout type="warning" title="Observations, not advice">
@@ -31,9 +34,9 @@ because the share does not get the time zone.
 
 </Callout>
 
-## The five pages
+## The six pages
 
-Loop Analysis has five pages. The page switcher under the report header links
+Loop Analysis has six pages. The page switcher under the report header links
 the pages. When you go to a different page, the range and the filters stay the
 same.
 
@@ -44,6 +47,7 @@ same.
 | [Prediction accuracy](/docs/reports/loop-analysis/prediction-accuracy) | How close are the predictions of the loop to the readings that followed them? |
 | [Loop health](/docs/reports/loop-analysis/loop-health) | How much of the time was the loop closed, and how frequently did it reach its limits? |
 | [Settings evidence](/docs/reports/loop-analysis/settings-evidence) | What does your data show about your basal rates, insulin sensitivity (ISF) and carb ratio? |
+| [Recurring events](/docs/reports/loop-analysis/recurring-events) | Which lows, highs and rises do eight fixed rules find in your data, and when did they occur? |
 
 ## The Filters panel
 
@@ -87,7 +91,7 @@ your data to do this. If it cannot get the time zone, each page shows
 
 - **The profile settings do not have a time zone.** The owner of this data can
   set a time zone in the profile settings.
-- **This server does not recognise the time zone in the profile settings.** The
+- **This server does not recognize the time zone in the profile settings.** The
   owner of this data can correct the time zone in the profile settings.
 - **The time zone of this data did not load.** To try again, reload the report
   later.
@@ -115,8 +119,8 @@ what the loop does.
 Some insulin changes are not decisions of the algorithm. Net loop correction
 does not include them. The Daily profile can show them as separate lines:
 
-- temp basals that you set manually;
-- pump suspends;
+- temp basals that you set manually,
+- pump suspends,
 - delivery that the report calculated from the schedule (**Inferred**).
 
 ### Which temp basals the loop set
@@ -125,7 +129,7 @@ Trio, AAPS and OpenAPS do not record whether a temp basal came from the loop or
 from you. Nocturne compares each temp with the decisions that your loop uploaded
 near it:
 
-- If the loop asked for the same rate within 5 minutes, the temp is from the
+- If the loop requested the same rate within 5 minutes, the temp is from the
   algorithm.
 - If the loop asked only for different rates, the temp is manual.
 - If the loop uploaded no decisions near the temp, the temp keeps the origin
@@ -146,7 +150,7 @@ The report calculates delivered basal from the temp basal records of the pump.
   example a loop and a Tidepool copy of it. The records of the loop are used
   first. The records of the other source fill only the time that the loop did
   not record.
-- **A cancelled temp.** When a temp is cancelled, basal goes back to the
+- **A canceled temp.** When a temp is canceled, basal goes back to the
   schedule. The report uses the schedule for this time only when the rule for
   missing records applies.
 - **Missing records.** If there is no record of delivery, the basal for that
@@ -185,12 +189,12 @@ Your access can include only some types of data. Then some parts of the report
 show **Hidden: your access does not include this data**. Each part needs access
 to the type of data that it uses: glucose, treatments (insulin and carbs),
 devices (the records of the loop and the pump) or therapy settings (your
-profile). Filters that you cannot use are grey, and they show the access that
+profile). Filters that you cannot use are gray, and they show the access that
 they need.
 
 If you can see only the **last 24 hours**, the report shows only those 24 hours
-for all ranges. It does not compare ranges. Settings evidence does not show. The
-report tells you this.
+for all ranges. It does not compare ranges. Settings evidence and Recurring
+events do not show. The report tells you this.
 
 ## How it is different from the Nightscout Loopalyzer
 

@@ -55,6 +55,7 @@ public class DataOverviewServiceDuplicateFlagSqlTests : IDisposable
                 new ShareClockDouble(therapySettings.Object),
                 NullLogger<TenantClockResolver>.Instance),
             new Mock<IStatisticsService>().WithRealTimeInRange().Object,
+            InsulinDeliveryReaders.OverFactory(new TestNocturneDbContextFactory(_context)),
             TestTenantCache.Create(),
             TimeProvider.System, NullLogger<DataOverviewService>.Instance);
     }
@@ -106,6 +107,32 @@ public class DataOverviewServiceDuplicateFlagSqlTests : IDisposable
         await _service.GetEHbA1cTimelineAsync(2025);
 
         AssertExclusionReadsTheFlag();
+    }
+
+    [Fact]
+    public async Task TheGlucoseStatistics_LeaveOutAReadingTheSensorMarkedInvalid()
+    {
+        await SeedPrimaryAndDuplicateAsync(primaryGlucoseReadings: 72);
+        _context.SensorGlucose.Add(new SensorGlucoseEntity
+        {
+            Id = Guid.NewGuid(),
+            TenantId = TenantId,
+            Timestamp = Nov10_2025_Noon.AddMinutes(1),
+            Mgdl = 40.0,
+            DataSource = "dexcom",
+            Quality = "Invalid",
+        });
+        await _context.SaveChangesAsync();
+
+        var gri = await _service.GetGriTimelineAsync(2025);
+        var daily = await _service.GetDailySummaryAsync(2025);
+        var a1c = await _service.GetEHbA1cTimelineAsync(2025);
+
+        var month = gri.Periods.Should().ContainSingle().Subject;
+        month.ReadingCount.Should().Be(72);
+        month.AverageGlucoseMgdl.Should().Be(100.0);
+        daily.Days.Should().ContainSingle().Which.AverageGlucoseMgdl.Should().Be(100.0);
+        a1c.Points.Should().NotBeEmpty().And.OnlyContain(p => p.WeightedAverageGlucoseMgdl == 100.0);
     }
 
     private void AssertExclusionReadsTheFlag()

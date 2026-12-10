@@ -10,6 +10,8 @@
   import BasalTrack from "./tracks/BasalTrack.svelte";
   import SwimLaneTrack from "./tracks/SwimLaneTrack.svelte";
   import ThresholdRules from "./tracks/ThresholdRules.svelte";
+  import TemporaryTargetTrack from "./tracks/TemporaryTargetTrack.svelte";
+  import DataExclusionTrack from "./tracks/DataExclusionTrack.svelte";
   import GlucoseTrack from "./tracks/GlucoseTrack.svelte";
   import PredictionTrack from "./tracks/PredictionTrack.svelte";
   import IobCobTrack from "./tracks/IobCobTrack.svelte";
@@ -29,6 +31,7 @@
   import type { ChartLabels } from "./labels.js";
   import type { GlucoseLineAppearance, PredictionOptions } from "./options.js";
   import type { GlucoseRangePalette } from "./colors.js";
+  import { forecastDotRadius, nightscoutTicks, sgvDotRadius } from "./view/nightscout-sizing.js";
 
   interface Props {
     view: ChartDataView;
@@ -63,6 +66,11 @@
     belowPlot?: Snippet;
     /** Extra tooltip rows for the hovered time. */
     tooltipExtras?: Snippet<[{ time: Date }]>;
+    /**
+     * "nightscout" draws cgm-remote-monitor's focus chart: the Nightscout layout and track
+     * variants, sized by its rules, and no legend.
+     */
+    variant?: "default" | "nightscout";
   }
 
   let {
@@ -88,6 +96,7 @@
     placeholder,
     belowPlot,
     tooltipExtras,
+    variant = "default",
   }: Props = $props();
 
   const ownLegend = createLegendState();
@@ -96,6 +105,13 @@
   const legendSystemEvents = $derived(
     view.displaySystemEvents.map((e) => ({ id: e.id, eventType: e.eventType, color: e.color })),
   );
+
+  // The focus range Nightscout sizes its dots by: the window shown, forecast excluded.
+  const focusMs = $derived.by(() => {
+    const from = brushDomain?.[0] ?? view.displayDateRange.from;
+    const to = brushDomain?.[1] ?? view.displayDateRange.to;
+    return new Date(to).getTime() - new Date(from).getTime();
+  });
 
   const hasUnreportedBasal = $derived(
     legend.basal &&
@@ -125,11 +141,43 @@
       {printing}
       {brushDomain}
       {padding}
+      layoutMode={variant}
+      timeAxisClass={variant === "nightscout" ? "fill-foreground" : undefined}
     >
       {#snippet tracks()}
+        {#if variant === "nightscout"}
+          <BasalTrack variant="nightscout" />
+          <DataExclusionTrack />
+          <ThresholdRules variant="nightscout" />
+          <GlucoseTrack
+            showLine={false}
+            showPoints={true}
+            lineColorMode="single"
+            pointColorMode="threshold"
+            pointRadius={sgvDotRadius(plotWidth, focusMs)}
+            pointClass=""
+            axisPlacement="inside-right"
+            axisTicks={nightscoutTicks(glucoseUnits, view.thresholds)}
+          />
+          {#if predictions?.show}
+            <!-- Nightscout has no cone: that mode draws the main forecast's dots. -->
+            <PredictionTrack
+              displayMode={predictions.displayMode === "cone" ? "main" : predictions.displayMode}
+              enabled={predictions.enabled}
+              markStyle="dots"
+              dotRadius={forecastDotRadius(plotWidth, focusMs)}
+            />
+          {/if}
+          <IobCobTrack variant="nightscout" {onMarkerClick} />
+          <DeviceEventMarkers {onMarkerClick} />
+          <BgCheckMarkers />
+          <ChartHighlight />
+        {:else}
         <BasalTrack />
         <SwimLaneTrack />
+        <DataExclusionTrack />
         <ThresholdRules />
+        <TemporaryTargetTrack />
         <GlucoseTrack {...appearance} />
         {#if predictions?.show}
           <PredictionTrack displayMode={predictions.displayMode} enabled={predictions.enabled} />
@@ -141,6 +189,7 @@
         <BasalInjectionMarkers />
         <BgCheckMarkers />
         <ChartHighlight />
+        {/if}
       {/snippet}
       {#snippet overlays()}
         <ChartTooltip {onTimeClick} {tooltipExtras} />
@@ -153,9 +202,11 @@
 
 {@render belowPlot?.()}
 
+{#if variant === "default"}
 <ChartLegend
   omitted={omittedTracks}
   {glucoseUnits}
+  locale={format.locale}
   {labels}
   {printing}
   glucoseData={view.glucoseData}
@@ -193,9 +244,12 @@
   uniquePumpModes={view.uniquePumpModes}
   expandedPumpModes={legend.expandedPumpModes}
   hasBgChecks={view.bgCheckMarkers.length > 0}
+  hasInvalidReadings={view.invalidGlucoseData.length > 0}
+  hasExcludedTime={view.displayDataExclusionSpans.length > 0}
   {hasUnreportedBasal}
-  hasScheduledBasal={legend.basal && view.scheduledBasalData.length > 0}
+  hasScheduledBasal={legend.basal && view.hasScheduledBasal}
   targetLow={view.thresholds.targetLow}
   targetHigh={view.thresholds.targetHigh}
   onToggleExpandedPumpModes={() => legend.toggle("expandedPumpModes")}
 />
+{/if}

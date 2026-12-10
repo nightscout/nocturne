@@ -1,3 +1,4 @@
+using Nocturne.API.Authorization;
 using Nocturne.API.Services.Health;
 using System.Reflection;
 using System.Text.Json;
@@ -110,7 +111,7 @@ public class ActivityV1WriteScopeTests
         var result = await controller.UpdateActivity(
             "a1", new Activity { Type = "heartrate" }, CancellationToken.None);
 
-        var forbidden = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        var forbidden = result.Result.Should().BeOfType<ScopeForbiddenResult>().Subject;
         forbidden.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         JsonSerializer.Serialize(forbidden.Value).Should().Contain(Scope.TreatmentsReadWrite);
         service.Verify(
@@ -138,8 +139,8 @@ public class ActivityV1WriteScopeTests
         var service = new Mock<IActivityService>();
         service.Setup(s => s.GetStoredActivitiesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        service.Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Activity> a, CancellationToken _) => a.ToList());
+        service.Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Activity> a, WriteOrigin _, CancellationToken _) => a.ToList());
         service.Setup(s => s.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, Activity a, CancellationToken _) => a);
         var decomposer = new Mock<IActivityDecomposer>();
@@ -170,6 +171,6 @@ public class ActivityV1WriteScopeTests
         if (allowed)
             result.Should().BeOfType<OkObjectResult>();
         else
-            result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+            result.Should().BeOfType<ScopeForbiddenResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
     }
 }

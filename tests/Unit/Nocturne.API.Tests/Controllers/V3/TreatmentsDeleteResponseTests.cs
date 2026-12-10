@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V3;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
 using Xunit;
@@ -33,7 +34,7 @@ public class TreatmentsDeleteResponseTests
             .Setup(s => s.DeleteTreatmentAsync("abc", It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        var result = await CreateController(treatmentService).DeleteTreatment("abc");
+        var result = await CreateController(treatmentService).DeleteTreatment("abc", null, TombstoneStoreDoubles.LiveOnly());
 
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
         ok.StatusCode.Should().Be(200);
@@ -48,7 +49,7 @@ public class TreatmentsDeleteResponseTests
             .Setup(s => s.DeleteTreatmentAsync("abc", It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
-        var result = await CreateController(treatmentService).DeleteTreatment("abc");
+        var result = await CreateController(treatmentService).DeleteTreatment("abc", null, TombstoneStoreDoubles.LiveOnly());
 
         result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(404);
     }

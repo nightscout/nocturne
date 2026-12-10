@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,10 +27,7 @@ public class TreatmentReadServiceFindWindowTests
     public async Task ReadService_PushesWindowDownToProjection()
     {
         var projection = new Mock<IV4ToLegacyProjectionService>();
-        projection
-            .Setup(p => p.GetProjectedTreatmentsAsync(
-                It.IsAny<long?>(), It.IsAny<long?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<Treatment>());
+        projection.SetupWindowRead(Array.Empty<Treatment>());
 
         await NewReadService(projection.Object, NullLogger<TreatmentReadService>.Instance).QueryAsync(
             new TreatmentQuery
@@ -38,8 +36,9 @@ public class TreatmentReadServiceFindWindowTests
                 Count = int.MaxValue,
             });
 
-        projection.Verify(p => p.GetProjectedTreatmentsAsync(
-            WindowStartMills, null, It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()));
+        projection.VerifyWindowRead(
+            range => range.From == WindowStartMills.ToUtcDateTime() && range.To is null,
+            Times.AtLeastOnce());
     }
 
     [Fact]
@@ -50,10 +49,7 @@ public class TreatmentReadServiceFindWindowTests
             .Select(i => new Treatment { EventType = "Note", Mills = i })
             .ToList();
         var projection = new Mock<IV4ToLegacyProjectionService>();
-        projection
-            .Setup(p => p.GetProjectedTreatmentsAsync(
-                It.IsAny<long?>(), It.IsAny<long?>(), maxFilterFetch, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(projected);
+        projection.SetupWindowRead(projected, range => range.Limit == maxFilterFetch);
         var logger = new Mock<ILogger<TreatmentReadService>>();
 
         var service = NewReadService(projection.Object, logger.Object);
@@ -71,5 +67,6 @@ public class TreatmentReadServiceFindWindowTests
         new(projection, Mock.Of<ITreatmentDecomposer>(),
             Mock.Of<ITempBasalRepository>(), Mock.Of<IBolusRepository>(), Mock.Of<ICarbIntakeRepository>(),
             Mock.Of<IBGCheckRepository>(), Mock.Of<INoteRepository>(), Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IBolusCalculationRepository>(), Mock.Of<IProfileActivationRepository>(), Mock.Of<IStateSpanService>(), logger);
+            Mock.Of<IBolusCalculationRepository>(), Mock.Of<IProfileActivationRepository>(), Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(), logger);
 }

@@ -78,12 +78,13 @@ public class ApsSnapshot : V4RecordBase, IPatientDeviceLinked
     public bool Enacted { get; set; }
 
     /// <summary>
-    /// Whether Loop was dosing (closed loop) at this cycle, from the <c>loopSettings.dosingEnabled</c>
-    /// of the Loop settings in force; null for other systems and before any Loop settings were stored.
+    /// Whether the loop was closed at this cycle. Loop: the <c>loopSettings.dosingEnabled</c> in force,
+    /// stamped by <c>IApsSnapshotRepository.StampLoopClosedLoopAsync</c>. Trio and AAPS: what the uploader
+    /// reports of its mode (<see cref="OrefClosedLoop"/>), set from each upload; a snapshot labelled
+    /// <c>OpenAps</c> reads the AAPS table too. Null where the system or mode is unknown.
     /// </summary>
     /// <remarks>
-    /// Loop reports <see cref="Enacted"/> in open loop too, so for Loop it alone cannot tell the two
-    /// apart. Stamped by <c>IApsSnapshotRepository.StampLoopClosedLoopAsync</c>, never by the uploader.
+    /// Loop reports <see cref="Enacted"/> in open loop too, so for Loop it alone cannot tell the two apart.
     /// </remarks>
     public bool? ClosedLoop { get; set; }
 
@@ -155,6 +156,9 @@ public class ApsSnapshot : V4RecordBase, IPatientDeviceLinked
 
     /// <summary>Full serialized Loop status object for round-trip fidelity.</summary>
     public string? LoopJson { get; set; }
+
+    /// <summary>The override object Loop uploaded with the status, as it sent it. Null when it sent none.</summary>
+    public string? OverrideJson { get; set; }
 
     /// <summary>Algorithm version string (e.g. Trio app version).</summary>
     public string? AidVersion { get; set; }

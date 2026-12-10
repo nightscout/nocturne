@@ -1,14 +1,13 @@
 using FluentAssertions;
 using Nocturne.Connectors.CareLink.Mappers;
 using Nocturne.Connectors.CareLink.Models;
+using Nocturne.Connectors.CareLink.Utilities;
 using Xunit;
 
 namespace Nocturne.Connectors.CareLink.Tests.Mappers;
 
 public class CareLinkDeviceStatusMapperTests
 {
-    private static readonly DateTime Now = new(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
-
     private static CareLinkData CreatePumpData() => new()
     {
         MedicalDeviceFamily = "BLE",
@@ -29,6 +28,44 @@ public class CareLinkDeviceStatusMapperTests
         CurrentServerTime = new DateTimeOffset(2024, 1, 15, 13, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(),
     };
 
+    [Fact]
+    public void Map_GivesTheSamePayloadTheSameId()
+    {
+        var first = CareLinkDeviceStatusMapper.Map(CreatePumpData(), 0)!;
+        var second = CareLinkDeviceStatusMapper.Map(CreatePumpData(), 0)!;
+
+        first.Id.Should().NotBeNullOrEmpty().And.Be(second.Id);
+    }
+
+    [Fact]
+    public void Map_GivesAnotherPumpAtTheSameTimeAnotherId()
+    {
+        var one = CreatePumpData();
+        one.MedicalDeviceSerialNumber = "NG1";
+        var other = CreatePumpData();
+        other.MedicalDeviceSerialNumber = "NG2";
+
+        CareLinkDeviceStatusMapper.Map(one, 0)!.Id
+            .Should().NotBe(CareLinkDeviceStatusMapper.Map(other, 0)!.Id);
+    }
+
+    [Fact]
+    public void Map_GivesAnotherStatusTimeAnotherId()
+    {
+        var later = CreatePumpData();
+        later.MedicalDeviceTime = "2024-01-15T14:35:00";
+
+        CareLinkDeviceStatusMapper.Map(CreatePumpData(), 0)!.Id
+            .Should().NotBe(CareLinkDeviceStatusMapper.Map(later, 0)!.Id);
+    }
+
+    [Fact]
+    public void Map_GivesAGuardianWithNoSerialAStableId()
+    {
+        CareLinkDeviceStatusMapper.Map(CreateGuardianData(), 0)!.Id
+            .Should().Be(CareLinkDeviceStatusMapper.Map(CreateGuardianData(), 0)!.Id);
+    }
+
     [Theory]
     [InlineData("AUTO_BASAL", "Automatic")]
     [InlineData("SAFE_BASAL", "Automatic")]
@@ -39,7 +76,7 @@ public class CareLinkDeviceStatusMapperTests
         var data = CreatePumpData();
         data.TherapyAlgorithmState = new CareLinkTherapyAlgorithmState { AutoModeShieldState = shieldState };
 
-        var result = CareLinkDeviceStatusMapper.Map(data, Now);
+        var result = MapStatus(data);
 
         result!.Pump!.PumpMode.Should().Be(expectedMode);
     }
@@ -49,16 +86,34 @@ public class CareLinkDeviceStatusMapperTests
     {
         var data = CreatePumpData();
 
-        var result = CareLinkDeviceStatusMapper.Map(data, Now);
+        var result = MapStatus(data);
 
         result!.Pump!.PumpMode.Should().BeNull();
+    }
+
+    [Fact]
+    public void Map_ActiveInsulinWithNoAmount_StoresNoIob()
+    {
+        var data = CreatePumpData();
+        data.ActiveInsulin = new CareLinkActiveInsulin { Amount = null, Datetime = "2024-01-15T14:30:00" };
+
+        MapStatus(data)!.Pump!.Iob?.Iob.Should().BeNull();
+    }
+
+    [Fact]
+    public void Map_ActiveInsulinWithAnAmountOfZero_StoresZeroIob()
+    {
+        var data = CreatePumpData();
+        data.ActiveInsulin = new CareLinkActiveInsulin { Amount = 0, Datetime = "2024-01-15T14:30:00" };
+
+        MapStatus(data)!.Pump!.Iob!.Iob.Should().Be(0);
     }
 
     [Fact]
     public void Map_NonGuardian_PopulatesPumpStatusWithBatteryReservoirAndIob()
     {
         var data = CreatePumpData();
-        var result = CareLinkDeviceStatusMapper.Map(data, Now);
+        var result = MapStatus(data);
 
         result.Should().NotBeNull();
         result!.Pump.Should().NotBeNull();
@@ -74,7 +129,7 @@ public class CareLinkDeviceStatusMapperTests
     public void Map_NonGuardian_SetsUploaderBatteryFromConduit()
     {
         var data = CreatePumpData();
-        var result = CareLinkDeviceStatusMapper.Map(data, Now);
+        var result = MapStatus(data);
 
         result!.Uploader.Should().NotBeNull();
         result.Uploader!.Battery.Should().Be(72);
@@ -84,7 +139,7 @@ public class CareLinkDeviceStatusMapperTests
     public void Map_Guardian_OmitsPumpStatus()
     {
         var data = CreateGuardianData();
-        var result = CareLinkDeviceStatusMapper.Map(data, Now);
+        var result = MapStatus(data);
 
         result.Should().NotBeNull();
         result!.Pump.Should().BeNull();
@@ -94,7 +149,7 @@ public class CareLinkDeviceStatusMapperTests
     public void Map_Guardian_SetsUploaderBatteryFromMedicalDevice()
     {
         var data = CreateGuardianData();
-        var result = CareLinkDeviceStatusMapper.Map(data, Now);
+        var result = MapStatus(data);
 
         result!.Uploader.Should().NotBeNull();
         result.Uploader!.Battery.Should().Be(90);
@@ -109,7 +164,7 @@ public class CareLinkDeviceStatusMapperTests
         data.CalibStatus = "LESS_THAN_TWELVE_HRS";
         data.GstBatteryLevel = 92;
 
-        var cgm = CareLinkDeviceStatusMapper.Map(data, Now)!.Cgm!;
+        var cgm = MapStatus(data)!.Cgm!;
 
         cgm.SessionTimeRemaining.Should().Be(6266);
         cgm.CalibrationStatus.Should().Be("LESS_THAN_TWELVE_HRS");
@@ -126,7 +181,7 @@ public class CareLinkDeviceStatusMapperTests
         data.CgmInfo = new CareLinkCgmInfo { SensorType = "DURABLE" };
         data.SensorDurationMinutes = minutes;
 
-        CareLinkDeviceStatusMapper.Map(data, Now)!.Cgm!.SessionTimeRemaining.Should().Be(expected);
+        MapStatus(data)!.Cgm!.SessionTimeRemaining.Should().Be(expected);
     }
 
     [Fact]
@@ -135,7 +190,7 @@ public class CareLinkDeviceStatusMapperTests
         var data = CreatePumpData();
         data.ReservoirLevelPercent = 33;
 
-        var extended = CareLinkDeviceStatusMapper.Map(data, Now)!.Pump!.Extended;
+        var extended = MapStatus(data)!.Pump!.Extended;
 
         extended.Should().ContainKey("reservoirLevelPercent").WhoseValue.Should().Be(33);
     }
@@ -148,18 +203,79 @@ public class CareLinkDeviceStatusMapperTests
         data.GstCommunicationState = false;
         data.ConduitBatteryStatus = "HIGH";
 
-        var connect = System.Text.Json.JsonSerializer.SerializeToElement(CareLinkDeviceStatusMapper.Map(data, Now)!.Connect);
+        var connect = System.Text.Json.JsonSerializer.SerializeToElement(MapStatus(data)!.Connect);
 
         connect.GetProperty("pumpCommunicationState").GetBoolean().Should().BeTrue();
         connect.GetProperty("gstCommunicationState").GetBoolean().Should().BeFalse();
         connect.GetProperty("conduitBatteryStatus").GetString().Should().Be("HIGH");
     }
 
+    /// <summary>
+    /// CareLink writes the pump's wall clock with a zero offset. The pump mode and suspend spans
+    /// start at the pump clock, so a clock read as it stands moved every one of them by the pump's
+    /// offset: an hour late in Central Europe in winter, as a captured 780G showed.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-11-30T18:59:00.418-00:00", 2026, 11, 30, 17, 59, "2026-11-30T18:59:00.418+01:00")]
+    [InlineData("2026-11-30T18:59:00.418", 2026, 11, 30, 17, 59, "2026-11-30T18:59:00.418+01:00")]
+    [InlineData("2026-07-01T09:15:00.000-00:00", 2026, 7, 1, 16, 15, "2026-07-01T09:15:00.000-07:00")]
+    [InlineData("2026-07-01T16:15:00.000Z", 2026, 7, 1, 16, 15, "2026-07-01T16:15:00.000+00:00")]
+    public void Map_WritesThePumpClockAndIobTimeAsTheInstantsTheyName(
+        string pumpTime, int year, int month, int day, int hour, int minute, string expected)
+    {
+        var data = CreatePumpData();
+        data.MedicalDeviceTime = pumpTime;
+        data.CurrentServerTime = new DateTimeOffset(year, month, day, hour, minute, 20, TimeSpan.Zero)
+            .ToUnixTimeMilliseconds();
+        data.ActiveInsulin = new CareLinkActiveInsulin { Amount = 1.2, Datetime = pumpTime };
+
+        var result = MapStatus(data)!;
+
+        result.Pump!.Clock.Should().Be(expected);
+        result.Pump.Iob!.Timestamp.Should().Be(expected);
+        DateTimeOffset.Parse(result.Pump.Clock!, System.Globalization.CultureInfo.InvariantCulture)
+            .ToUnixTimeMilliseconds().Should().Be(result.Mills, "the clock names the status's own instant");
+    }
+
+    /// <summary>
+    /// A pump whose date is a day out, or a response with no server time, gives an offset no
+    /// <see cref="DateTimeOffset"/> holds; the status is still mapped, its clock the instant it is dated.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-11-30T18:59:00.418-00:00", 2026, 11, 29, 17, 59)]
+    [InlineData("2026-11-30T18:59:00.418-00:00", 2026, 12, 1, 17, 59)]
+    [InlineData("2026-11-30T18:59:00.418-00:00", 2026, 11, 30, 2, 0)]
+    public void Map_WithAPumpOffsetBeyondFourteenHours_WritesThePumpClockInUtc(
+        string pumpTime, int year, int month, int day, int hour, int minute)
+    {
+        var data = CreatePumpData();
+        data.MedicalDeviceTime = pumpTime;
+        data.CurrentServerTime = new DateTimeOffset(year, month, day, hour, minute, 20, TimeSpan.Zero)
+            .ToUnixTimeMilliseconds();
+        data.ActiveInsulin = new CareLinkActiveInsulin { Amount = 1.2, Datetime = pumpTime };
+
+        var result = MapStatus(data)!;
+
+        result.Pump!.Clock.Should().EndWith("+00:00");
+        result.Pump.Iob!.Timestamp.Should().Be(result.Pump.Clock);
+        DateTimeOffset.Parse(result.Pump.Clock!, System.Globalization.CultureInfo.InvariantCulture)
+            .ToUnixTimeMilliseconds().Should().Be(result.Mills, "the clock names the status's own instant");
+    }
+
+    [Fact]
+    public void Map_WithAnUnreadablePumpTime_WritesNoPumpClock()
+    {
+        var data = CreatePumpData();
+        data.MedicalDeviceTime = "not a time";
+
+        MapStatus(data)!.Pump!.Clock.Should().BeNull();
+    }
+
     [Fact]
     public void Map_SetsDeviceNameCorrectly()
     {
         var data = CreatePumpData();
-        var result = CareLinkDeviceStatusMapper.Map(data, Now);
+        var result = MapStatus(data);
 
         result!.Device.Should().Be("CareLink BLE");
     }
@@ -167,7 +283,7 @@ public class CareLinkDeviceStatusMapperTests
     [Fact]
     public void Map_ReturnsNull_WhenDataIsNull()
     {
-        CareLinkDeviceStatusMapper.Map(null, Now).Should().BeNull();
+        MapStatus(null).Should().BeNull();
     }
 
     [Fact]
@@ -177,7 +293,7 @@ public class CareLinkDeviceStatusMapperTests
         data.PumpModelNumber = "MMT-1885";
         data.MedicalDeviceSerialNumber = "NG4304436H";
 
-        var result = CareLinkDeviceStatusMapper.Map(data, Now);
+        var result = MapStatus(data);
 
         result!.Pump!.Model.Should().Be("MMT-1885");
         result.Pump.Serial.Should().Be("NG4304436H");
@@ -190,7 +306,7 @@ public class CareLinkDeviceStatusMapperTests
         data.SensorState = "NO_ERROR_MESSAGE";
         data.CgmInfo = new CareLinkCgmInfo { SensorType = "DURABLE" };
 
-        var result = CareLinkDeviceStatusMapper.Map(data, Now);
+        var result = MapStatus(data);
 
         result!.Cgm.Should().NotBeNull();
         result.Cgm!.Manufacturer.Should().Be("Medtronic");
@@ -203,7 +319,7 @@ public class CareLinkDeviceStatusMapperTests
         var data = CreatePumpData();
         data.SensorState = "NO_ERROR_MESSAGE";
 
-        var result = CareLinkDeviceStatusMapper.Map(data, Now);
+        var result = MapStatus(data);
 
         result!.Cgm.Should().NotBeNull();
         result.Cgm!.Model.Should().Be("Guardian");
@@ -216,7 +332,7 @@ public class CareLinkDeviceStatusMapperTests
         data.SensorState = null;
         data.CgmInfo = null;
 
-        var result = CareLinkDeviceStatusMapper.Map(data, Now);
+        var result = MapStatus(data);
 
         result!.Cgm.Should().BeNull();
     }
@@ -227,7 +343,7 @@ public class CareLinkDeviceStatusMapperTests
         var data = CreatePumpData();
         data.MedicalDeviceSuspended = true;
 
-        var result = CareLinkDeviceStatusMapper.Map(data, Now);
+        var result = MapStatus(data);
 
         result!.Pump!.Status!.Suspended.Should().BeTrue();
     }
@@ -239,7 +355,7 @@ public class CareLinkDeviceStatusMapperTests
         data.SensorState = "NO_ERROR_MESSAGE";
         data.GstBatteryLevel = 71;
 
-        var result = CareLinkDeviceStatusMapper.Map(data, Now);
+        var result = MapStatus(data);
 
         result!.Cgm!.TransmitterBattery.Should().Be(71);
     }
@@ -256,10 +372,17 @@ public class CareLinkDeviceStatusMapperTests
             HardwareRevision = "A2.01",
         };
 
-        var result = CareLinkDeviceStatusMapper.Map(data, Now);
+        var result = MapStatus(data);
 
         result!.Pump!.Model.Should().Be("MMT-1885");
         result.Pump.Extended.Should().ContainKey("firmwareRevision");
         result.Pump.Extended!["firmwareRevision"].Should().Be("18.12.3");
     }
+
+    private static Nocturne.Core.Models.DeviceStatus? MapStatus(CareLinkData? data) =>
+        CareLinkDeviceStatusMapper.Map(
+            data,
+            data is null
+                ? 0
+                : CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, null)?.Ms ?? 0);
 }

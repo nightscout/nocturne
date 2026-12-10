@@ -59,7 +59,7 @@ public class WatchtowerProbe(
             history = await GetAsync<WatchtowerHistoryResponse>(client, "v1/history?limit=1", cancellationToken);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException
-                                       || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+                                       || CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             logger.LogDebug(ex, "Watchtower resolved but its HTTP API did not answer");
             return detected;

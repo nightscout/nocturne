@@ -2,6 +2,7 @@ using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 using FluentAssertions;
 using Nocturne.Aspire.Host.Publishing;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Aspire.Host.Tests.Publishing;
@@ -119,7 +120,7 @@ public class InstallScriptsTests
     [Fact]
     public void TheShippedOracleScriptHoldsTheShippedInstaller()
     {
-        var root = RepositoryRoot();
+        var root = RepoTree.Root;
         var install = File.ReadAllText(Path.Combine(root, "deploy", "install", "install.sh")).ReplaceLineEndings("\n");
         var oracle = File.ReadAllText(Path.Combine(root, "deploy", "oracle-cloud", "oracle-cloud-install.sh"))
             .ReplaceLineEndings("\n");
@@ -127,18 +128,5 @@ public class InstallScriptsTests
         oracle.Should().Contain(install);
         install.Should().NotContain("@@");
         install.Should().Contain("POSTGRES_APP_PASSWORD").And.Contain("INSTANCE_KEY");
-    }
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "deploy", "docker-compose")))
-                return directory.FullName;
-            directory = directory.Parent;
-        }
-
-        throw new InvalidOperationException("Repository root not found above " + AppContext.BaseDirectory);
     }
 }

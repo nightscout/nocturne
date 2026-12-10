@@ -1,13 +1,20 @@
 using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
+using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -17,21 +24,29 @@ namespace Nocturne.API.Services.Alerts;
 /// </summary>
 /// <remarks>
 /// <list type="number">
+///   <item>Finish the work an excursion's opening or close still owes (<see cref="ActOnOwedTransitionsAsync"/>).</item>
 ///   <item>Close excursions whose hysteresis window has elapsed.</item>
 ///   <item>Check snoozed instances for smart-snooze extension or re-fire.</item>
+///   <item>Check each enabled rule's condition for a version that cannot be evaluated, and its channels for a level 0 with none that sends (<see cref="IUnevaluableRuleNotice"/>).</item>
+///   <item>Close the excursion of a rule that cannot be read once its notice has stood for the hold bound (<see cref="CloseUnreadableRulesPastTheHoldBoundAsync"/>).</item>
+///   <item>Tell the owners of each channel of an enabled rule that does not send (<see cref="IAlertChannelNotice"/>).</item>
+///   <item>Archive a clock-anomaly notification once no stored reading is ahead of the clock (<see cref="IClockAnomalyNotice.NeedsReadingReport"/>).</item>
+///   <item>Evaluate every enabled rule against a newest reading no evaluation completed for (<see cref="EvaluateLostReadingAsync"/>).</item>
 ///   <item>Evaluate rules with a wall-clock-sensitive condition (<see cref="RuleTrees.ReferencesWallClock"/>).</item>
 ///   <item>Run periodic auto-resolve for excursions whose conditions don't depend on the latest reading.</item>
+///   <item>Fail chat deliveries still pending past <see cref="ChatBotProvider.ReportBound"/> (<see cref="FailUnreportedChatDeliveriesAsync"/>).</item>
 /// </list>
-/// The wall-clock pass evaluates every such rule of the tenant, so it runs after the two cheap,
+/// The wall-clock pass evaluates every such rule of the tenant, so it runs after the cheap,
 /// time-critical passes rather than delaying them. A pass that throws does not stop the passes
 /// after it; the run then fails with the first error, and is retried after <see cref="SweepMaxBackoff"/>.
 /// An inactive tenant's row is parked for <see cref="IScheduledJob.InactiveTenantRecheck"/>.
 /// <para>
-/// The job keeps two facts per tenant in memory, <see cref="_wallClock"/> and
-/// <see cref="_usableLookbacks"/>, and neither is a write or a notification. A restart, or a run in
-/// another replica, reads each again from the database: the same wall-clock verdict, and a look back
-/// that may find a usable reading backfilled behind an unchanged newest one sooner than a kept look
-/// back would.
+/// The job keeps three facts per tenant in memory, <see cref="_wallClock"/>,
+/// <see cref="_usableLookbacks"/> and <see cref="_lostReported"/>, and none is a write or a
+/// notification. A restart, or a run in another replica, reads the first two again from the
+/// database: the same wall-clock verdict, and a look back that may find a usable reading backfilled
+/// behind an unchanged newest one sooner than a kept look back would. The third only keeps a log line
+/// to once per reading, so such a run logs once more.
 /// </para>
 /// </remarks>
 /// <seealso cref="AlertOrchestrator"/>
@@ -49,25 +64,37 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     internal static readonly TimeSpan SweepMaxBackoff = Interval;
 
     /// <summary>
-    /// Per tenant, <see cref="RuleTrees.ReferencesWallClock"/> per enabled rule, kept while the rule's
-    /// body and auto-resolve configuration are unchanged, so a rule is asked about, and a failure
-    /// reported, once per version rather than every run.
+    /// Per tenant, <see cref="RuleTrees.ReferencesWallClock"/> and <see cref="RuleTrees.WaitsForNextChange"/>
+    /// per enabled rule, kept while the rule's body and auto-resolve configuration are unchanged, so a
+    /// rule is asked about, and a failure reported, once per version rather than every run.
     /// </summary>
     private readonly ConcurrentDictionary<Guid, IReadOnlyDictionary<Guid, WallClockVerdict>> _wallClock = new();
 
     private sealed record WallClockVerdict(
-        AlertConditionType Type, string Params, bool AutoResolveEnabled, string? AutoResolveParams, bool References);
+        AlertConditionType Type,
+        string Params,
+        bool AutoResolveEnabled,
+        string? AutoResolveParams,
+        string OnUnknown,
+        bool References,
+        bool WaitsForNextChange);
 
     /// <summary>
     /// Per tenant whose newest canonical reading has no glucose value, what
     /// <see cref="LastUsableReadingAsync"/> found looking back from it. The look back reads up to
-    /// <see cref="UsableReadingLookback"/> of readings, and each run would repeat it every
-    /// <see cref="Interval"/> for as long as the outage lasts; it is repeated only once a newer
+    /// <see cref="AlertReadings.UsableReadingLookback"/> of readings, and each run would repeat it
+    /// every <see cref="Interval"/> for as long as the outage lasts; it is repeated only once a newer
     /// reading arrives.
     /// </summary>
-    private readonly ConcurrentDictionary<Guid, UsableLookback> _usableLookbacks = new();
+    private readonly ConcurrentDictionary<Guid, KeptLookBack> _usableLookbacks = new();
 
-    private sealed record UsableLookback(Guid NewestId, DateTime NewestAt, UsableReading Found);
+    private sealed record KeptLookBack(Guid NewestId, DateTime NewestAt, UsableReading Found);
+
+    /// <summary>
+    /// Per tenant, the reading <see cref="EvaluateLostReadingAsync"/> last logged, so a reading
+    /// whose evaluation keeps failing is logged once rather than every run.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, EvaluatedReading> _lostReported = new();
 
     public string Name => JobName;
 
@@ -84,6 +111,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         {
             _wallClock.TryRemove(tenantId, out _);
             _usableLookbacks.TryRemove(tenantId, out _);
+            _lostReported.TryRemove(tenantId, out _);
             return JobOutcome.Resume(null, run.StartedAt + IScheduledJob.InactiveTenantRecheck);
         }
 
@@ -91,17 +119,27 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         Exception? failed = null;
         foreach (var (pass, what) in new (Func<Sweep, CancellationToken, Task>, string)[]
                  {
+                     (ActOnOwedTransitionsAsync, "finishing owed transitions"),
                      (CloseHysteresisWindowsAsync, "closing hysteresis windows"),
                      (CheckSnoozedInstancesAsync, "checking snoozed instances"),
+                     (CheckRuleConditionsAsync, "checking rule conditions"),
+                     (CloseUnreadableRulesPastTheHoldBoundAsync, "closing excursions of rules that cannot be read"),
+                     (CheckAlertChannelsAsync, "checking alert channels"),
+                     (CheckClockAnomaliesAsync, "checking clock-anomaly notifications"),
+                     (EvaluateLostReadingAsync, "evaluating a reading no evaluation completed for"),
                      (EvaluateWallClockRulesAsync, "evaluating wall-clock rules"),
+                     (CheckHeldRulesAsync, "checking held rules"),
                      (EvaluateAutoResolveAsync, "evaluating auto-resolve"),
+                     (CheckSupersessionAsync, "checking superseded alerts"),
+                     (CheckRepeatsAsync, "sending due repeats"),
+                     (FailUnreportedChatDeliveriesAsync, "failing chat deliveries the bot never reported"),
                  })
         {
             try
             {
                 await pass(sweep, ct);
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 logger.LogError(ex, "Error {Pass} for tenant {TenantId}", what, tenantId);
                 failed ??= ex;
@@ -118,6 +156,10 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     private sealed class Sweep(IServiceProvider services, IAlertRepository repository, Guid tenantId, DateTime now)
     {
         private TenantAlertContext? _tenant;
+        private EnabledAlertRules? _enabledRules;
+        private Task<RuleChannelStates>? _channelStates;
+        private AlertReadingSelection? _selection;
+        private bool _readingReported;
         private (Guid ReadingId, DateTime At, ReadingTrend Trend)? _trend;
 
         public IServiceProvider Services => services;
@@ -133,6 +175,54 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             _tenant ??= await repository.GetTenantAlertContextAsync(tenantId, ct)
                         ?? throw new InvalidOperationException($"Tenant {tenantId} has no alert context.");
 
+        /// <summary>The tenant's enabled rules and those it cannot read, read once per run.</summary>
+        public async Task<EnabledAlertRules> ReadEnabledRulesAsync(CancellationToken ct) =>
+            _enabledRules ??= await repository.ReadEnabledRulesAsync(ct);
+
+        /// <summary>
+        /// The channels of the tenant's readable enabled rules and whether each sends, read once per
+        /// run. A failed load of the channels is kept too, so the passes that need it fail alike
+        /// without reading again; a failed read of the rules is not, as <see cref="ReadEnabledRulesAsync"/> keeps none.
+        /// </summary>
+        public async Task<RuleChannelStates> ChannelStatesAsync(CancellationToken ct)
+        {
+            var rules = await EnabledRulesAsync(ct);
+            return await (_channelStates ??= LoadChannelStatesAsync(rules, ct));
+        }
+
+        private Task<RuleChannelStates> LoadChannelStatesAsync(IReadOnlyList<AlertRuleSnapshot> rules, CancellationToken ct) =>
+            RuleChannelStates.LoadAsync(
+                [.. rules.Select(r => r.Id)],
+                services.GetRequiredService<IAlertRuleRepository>(),
+                tenantId,
+                now,
+                services.GetRequiredService<ITenantMembershipRepository>(),
+                services.GetRequiredService<INocturneDbContextFactory>(),
+                ct);
+
+        /// <summary>The tenant's enabled rules that can be read, read once per run.</summary>
+        public async Task<IReadOnlyList<AlertRuleSnapshot>> EnabledRulesAsync(CancellationToken ct) =>
+            (await ReadEnabledRulesAsync(ct)).Rules;
+
+        /// <summary>The reading the tenant's alert contexts are built from (<see cref="AlertReadings"/>), read once per run.</summary>
+        public async Task<AlertReadingSelection> SelectionAsync(CancellationToken ct) =>
+            _selection ??= await AlertReadings.SelectAsync(services.GetRequiredService<ICanonicalGlucoseService>(), now, ct);
+
+        /// <summary>
+        /// Reports <see cref="SelectionAsync"/> to <see cref="IClockAnomalyNotice"/> the first time a
+        /// pass measures from it, and never again in the run.
+        /// </summary>
+        public async Task ReportReadingAsync(ILogger logger, CancellationToken ct)
+        {
+            if (_readingReported) return;
+            var selection = await SelectionAsync(ct);
+            _readingReported = true;
+            await services.GetRequiredService<IClockAnomalyNotice>().ReportReadingIsolatedAsync(selection, now, logger, ct);
+        }
+
+        /// <summary>The rules <see cref="EvaluateLostReadingAsync"/> evaluated in this run.</summary>
+        public HashSet<Guid> EvaluatedByBackstop { get; } = [];
+
         /// <summary>
         /// The trend of <paramref name="reading"/>, read once per run: the snooze and wall-clock
         /// contexts both measure the same usable reading.
@@ -147,6 +237,135 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             return trend;
         }
     }
+
+    /// <summary>
+    /// How long after the work of an opening or close was last taken up the sweep takes it up
+    /// again. The evaluation that made the transition takes it up as it commits it and normally
+    /// settles it within seconds, so only work whose taker died, or failed, is this old.
+    /// </summary>
+    internal static readonly TimeSpan OwedTransitionLease = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// Finishes the work each opening or close still owes once its <see cref="OwedTransitionLease"/>
+    /// has run out: a process that died, or a handler that threw, after the transition committed
+    /// (docs/alerts/engine-semantics.md §7). The first run after a start is the start's pass, since
+    /// the ledger finds the tenant's run overdue. Each is taken up first
+    /// (<see cref="IAlertRepository.TakeUpOwedTransitionAsync"/>), so of two sweeps one acts, and a
+    /// handler still running past the lease can be overlapped: its pending sends may then go twice.
+    /// </summary>
+    /// <remarks>
+    /// An opening is dispatched while its excursion is open, acknowledged or not: an acknowledgement
+    /// can be an acknowledge-all made for another alarm, and must not consume an alert nobody
+    /// received. Exactly two cutoffs settle it without a send, since an alert for a condition that
+    /// has ended misleads: the excursion has closed (checked again under the instance lock,
+    /// <see cref="IAlertRepository.EnsureInstanceAsync"/>), or the rule is disabled or deleted. An
+    /// enabled rule whose stored row cannot be read keeps its opening owed, taken up again each
+    /// lease, until one of the two applies. A close is finished whatever its age. A handler that
+    /// throws leaves its work owed and stops the pass; the work it took up waits out a new lease,
+    /// so the next run goes on with the rest.
+    /// </remarks>
+    private async Task ActOnOwedTransitionsAsync(Sweep sweep, CancellationToken ct)
+    {
+        var owed = await sweep.Repository.GetOwedTransitionsAsync(sweep.Now - OwedTransitionLease, ct);
+        if (owed.Count == 0) return;
+
+        var resolutionHandler = sweep.Services.GetRequiredService<IExcursionResolutionHandler>();
+        var openedHandler = sweep.Services.GetRequiredService<IExcursionOpenedHandler>();
+        var enabled = await sweep.ReadEnabledRulesAsync(ct);
+        var rules = enabled.Rules.ToDictionary(r => r.Id);
+        var unreadable = enabled.Unreadable.Select(r => r.Id).ToHashSet();
+        SensorContext? context = null;
+
+        foreach (var transition in owed)
+        {
+            if (!await sweep.Repository.TakeUpOwedTransitionAsync(
+                    transition.ExcursionId, transition.Kind, transition.TakenUpAt, sweep.Now, ct))
+                continue;
+
+            if (transition.Kind == ExcursionTransitionType.ExcursionClosed)
+            {
+                logger.LogWarning(
+                    "Finishing the close of excursion {ExcursionId}, which its evaluation left unfinished",
+                    transition.ExcursionId);
+                await resolutionHandler.HandleClosedAsync(
+                    new ExcursionTransition(ExcursionTransitionType.ExcursionClosed, transition.ExcursionId, OwedAt: sweep.Now),
+                    sweep.TenantId, ct);
+                continue;
+            }
+
+            if (transition.EndedAt is null && unreadable.Contains(transition.AlertRuleId))
+            {
+                logger.LogWarning(
+                    "Excursion {ExcursionId} opened without being dispatched, and its rule {AlertRuleId} cannot be read; it stays owed",
+                    transition.ExcursionId, transition.AlertRuleId);
+                continue;
+            }
+
+            if (transition.EndedAt is not null || !rules.TryGetValue(transition.AlertRuleId, out var rule))
+            {
+                logger.LogWarning(
+                    "Excursion {ExcursionId} opened without being dispatched and has since closed or lost its rule; it is not sent",
+                    transition.ExcursionId);
+                if (transition.EndedAt is not null)
+                    await resolutionHandler.CloseAgainIfEndedAsync(transition.ExcursionId, sweep.TenantId, ct);
+                await sweep.Repository.SettleTransitionAsync(transition.ExcursionId, transition.Kind, sweep.Now, ct);
+                continue;
+            }
+
+            logger.LogWarning(
+                "Dispatching excursion {ExcursionId} of rule {AlertRuleId}, which its evaluation opened without finishing its dispatch",
+                transition.ExcursionId, rule.Id);
+            context ??= await OwedDispatchContextAsync(sweep, owed, rules, ct);
+            await openedHandler.HandleOpenedAsync(
+                rule, transition.ExcursionId, sweep.Now, context, sweep.TenantId, late: true, metBy: [], callerCloses: false, ct);
+        }
+    }
+
+    /// <summary>
+    /// The context a late dispatch is built from: the last usable reading when it is at most
+    /// <see cref="AlertRuleGlucoseFreshness.Default"/> old, the bar a snooze's re-notification
+    /// sets, and otherwise no glucose value with the last reading's time, so the payload never
+    /// presents an old value or the dispatch time as a current reading. Enriched for the owed
+    /// rules, which gives the Do Not Disturb scopes active now.
+    /// </summary>
+    private async Task<SensorContext> OwedDispatchContextAsync(
+        Sweep sweep,
+        IReadOnlyList<OwedTransition> owed,
+        IReadOnlyDictionary<Guid, AlertRuleSnapshot> rules,
+        CancellationToken ct)
+    {
+        var last = await LastUsableReadingAsync(sweep, ct);
+        var context = last.Reading is { } usable && sweep.Now - usable.Timestamp <= AlertRuleGlucoseFreshness.Default
+            ? CanonicalAlertEvaluator.ContextFor(usable, await sweep.TrendOfAsync(usable, ct))
+            : new SensorContext
+            {
+                LatestValue = null,
+                LatestTimestamp = last.At,
+                TrendRate = null,
+                LastReadingAt = last.At,
+            };
+        var owedRules = owed
+            .Select(t => rules.GetValueOrDefault(t.AlertRuleId))
+            .OfType<AlertRuleSnapshot>()
+            .DistinctBy(r => r.Id)
+            .ToList();
+        return await sweep.Services.GetRequiredService<ISensorContextEnricher>().EnrichAsync(context, owedRules, ct);
+    }
+
+    /// <summary>
+    /// Runs <see cref="IAlertSupersessionCheck"/>, so a release the close of an alert did not finish,
+    /// or a silence an edit of the relation changed, is acted on within a run. It runs after every
+    /// pass that can close an excursion or resume one from hysteresis.
+    /// </summary>
+    private static Task CheckSupersessionAsync(Sweep sweep, CancellationToken ct) =>
+        sweep.Services.GetRequiredService<IAlertSupersessionCheck>().CheckAsync(ct);
+
+    /// <summary>
+    /// Runs <see cref="IAlertRepeatCheck"/> last, after the supersession check, so an alert that check
+    /// silences is not sent again.
+    /// </summary>
+    private static Task CheckRepeatsAsync(Sweep sweep, CancellationToken ct) =>
+        sweep.Services.GetRequiredService<IAlertRepeatCheck>().CheckAsync(ct);
 
     /// <summary>
     /// Closes excursions whose hysteresis window has elapsed, so a window still expires when no
@@ -176,7 +395,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                     closedCount++;
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 logger.LogError(ex,
                     "Error closing hysteresis excursion {ExcursionId} for rule {AlertRuleId}",
@@ -191,12 +410,14 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     }
 
     /// <summary>
-    /// Extends or clears each snoozed instance whose snooze has expired. Extension needs the rule's
-    /// <see cref="SmartSnoozeConfig"/> to enable it with count to spare, and then either its
-    /// <see cref="SmartSnoozeConfig.Conditions"/> to hold against a context built from the tenant's
-    /// fresh canonical reading, or, when it configures none, <see cref="SmartSnoozeTrendGate"/> to
-    /// pass. Anything else clears the snooze and hands the instance to
-    /// <see cref="IAlertSnoozeService.ResumeAsync"/>, which re-notifies if the alert still stands.
+    /// Decides each snoozed instance whose snooze has lapsed through the engine
+    /// (docs/alerts/engine-semantics.md §6.5): from the rule's snooze policy, the stored count, the
+    /// excursion's state and the tenant's recent readings, and, when the engine asks for them, the
+    /// rule's snooze conditions evaluated against a context built from the tenant's fresh canonical
+    /// reading. An extension is written only while the snooze still holds the lapse the sweep read.
+    /// Anything else hands the instance to <see cref="IAlertSnoozeService.ResumeAsync"/>, which ends
+    /// the snooze and re-notifies if the alert still stands. A resume that fails before it ends the
+    /// snooze leaves it lapsed for the next run, which decides it again.
     /// </summary>
     private async Task CheckSnoozedInstancesAsync(Sweep sweep, CancellationToken ct)
     {
@@ -206,93 +427,120 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
         logger.LogDebug("Processing {Count} expired snoozed instances", instances.Count);
 
-        var configsByInstance = instances.ToDictionary(i => i.InstanceId, ParseSnoozeConfig);
-        var tenantId = sweep.TenantId;
-
-        var readings = await LoadRecentReadingsAsync(sweep.Services, tenantId, now, ct);
-        var points = readings.Select(r => new GlucosePoint(r.Timestamp, r.Mgdl)).ToList();
-
-        SensorContext? enrichedContext = null;
-        if (instances.Any(i => configsByInstance[i.InstanceId].Conditions is not null))
-        {
-            enrichedContext = await BuildSnoozeContextAsync(sweep, instances, configsByInstance, ct);
-        }
+        var lifecycle = sweep.Services.GetRequiredService<ExcursionLifecycle>();
+        var readings = (await LoadRecentReadingsAsync(sweep.Services, sweep.TenantId, now, ct))
+            .Select(r => new RustTrendReading(
+                r.Timestamp, double.IsFinite(r.Mgdl) && AlertReadings.HasValue(r) ? r.Mgdl.ToDecimal() : null))
+            .ToList();
+        Lazy<Task<SensorContext?>> conditionsContext = new(() => BuildSnoozeContextAsync(sweep, instances, ct));
 
         foreach (var instance in instances)
         {
-            var cfg = configsByInstance[instance.InstanceId];
-
-            bool extend;
-            string reason;
-            if (!cfg.SmartSnooze)
+            bool extended;
+            try
             {
-                extend = false;
-                reason = "smart-snooze-off";
+                extended = await ExtendLapseAsync(sweep, lifecycle, instance, readings, conditionsContext, ct);
             }
-            else if (instance.SnoozeCount >= cfg.MaxCount)
+            catch (Exception ex) when (ex is RustAlertEngineException || StoreFailure.Is(ex))
             {
-                extend = false;
-                reason = "max-count";
-            }
-            else if (cfg.ConditionsUnreadable)
-            {
-                extend = false;
-                reason = "conditions-unreadable";
-            }
-            else if (cfg.Conditions is { } conditions)
-            {
-                extend = enrichedContext is not null
-                         && await EvaluateSnoozeConditionsAsync(
-                             sweep.Services, instance, conditions, enrichedContext, ct);
-                reason = extend ? "conditions" : "conditions-failed";
-            }
-            else
-            {
-                var outcome = SmartSnoozeTrendGate.Evaluate(
-                    instance.ConditionType, instance.ConditionParams, points, now);
-                extend = outcome == TrendGateOutcome.Favorable;
-                reason = outcome switch
-                {
-                    TrendGateOutcome.Favorable => "trend-favorable",
-                    TrendGateOutcome.NotFavorable => "trend-unfavorable",
-                    TrendGateOutcome.InsufficientData => "trend-insufficient-data",
-                    _ => "trend-not-applicable",
-                };
+                logger.LogError(
+                    ex, "Failed to decide the lapsed snooze on alert instance {InstanceId}; the next run decides it",
+                    instance.InstanceId);
+                continue;
             }
 
-            if (extend)
-            {
-                await sweep.Repository.UpdateInstanceAsync(new UpdateAlertInstanceRequest(
-                    tenantId,
-                    instance.InstanceId,
-                    SnoozedUntil: now.AddMinutes(cfg.ExtendMinutes),
-                    SnoozeCount: instance.SnoozeCount + 1), ct);
-
-                logger.LogInformation(
-                    "Smart snooze extended instance {InstanceId} by {Minutes}m (count: {Count}/{Max}, reason: {Reason})",
-                    instance.InstanceId, cfg.ExtendMinutes, instance.SnoozeCount + 1, cfg.MaxCount, reason);
-            }
-            else
-            {
-                await sweep.Repository.UpdateInstanceAsync(new UpdateAlertInstanceRequest(
-                    tenantId,
-                    instance.InstanceId,
-                    SnoozedUntil: DateTime.MinValue), ct);
-
-                logger.LogInformation(
-                    "Snooze cleared for instance {InstanceId} (count: {Count}/{Max}, reason: {Reason})",
-                    instance.InstanceId, instance.SnoozeCount, cfg.MaxCount, reason);
-
+            if (!extended)
                 await ResumeAsync(sweep.Services, instance.InstanceId, ct);
-            }
         }
 
         logger.LogInformation("Processed {Count} expired snoozed instances", instances.Count);
     }
 
     /// <summary>
-    /// Re-notifies a cleared snooze through <see cref="IAlertSnoozeService.ResumeAsync"/>. One
-    /// instance's failure is logged, not rethrown, so the rest of the tenant's pass still runs.
+    /// Whether the engine extends <paramref name="instance"/>'s lapsed snooze, writing the extension
+    /// when the snooze still holds the lapse the sweep read. One another run or a new snooze ended or
+    /// replaced first counts as decided, and is left as it is. An engine or store failure throws, and
+    /// the caller leaves the lapse for the next run rather than resume on a decision nobody made
+    /// (docs/alerts/engine-semantics.md §6.5.5).
+    /// </summary>
+    private async Task<bool> ExtendLapseAsync(
+        Sweep sweep,
+        ExcursionLifecycle lifecycle,
+        SnoozedInstanceSnapshot instance,
+        List<RustTrendReading> readings,
+        Lazy<Task<SensorContext?>> conditionsContext,
+        CancellationToken ct)
+    {
+        var now = sweep.Now;
+        var tracker = ExcursionLifecycle.Tracker(
+            open: instance.ExcursionEndedAt is null,
+            instance.HysteresisStartedAt,
+            instance.AcknowledgedAt,
+            instance.SnoozedUntil,
+            instance.SnoozeCount,
+            now);
+        var lapse = new RustLifecycleAction
+        {
+            Type = RustLifecycleActionType.SnoozeLapsed,
+            ClientConfiguration = instance.ClientConfiguration,
+            ConditionType = AlertConditionTypeNames.ToWireString(instance.ConditionType),
+            ConditionParams = PayloadOf(instance.ConditionParams),
+            Readings = readings,
+        };
+
+        var response = lifecycle.Act(tracker, lapse, now);
+        if (response.MalformedPolicy)
+        {
+            logger.LogWarning(
+                "Snooze configuration for rule {RuleId} is partly unreadable; unreadable fields use their defaults",
+                instance.AlertRuleId);
+        }
+        if (response.Transition!.Type == RustLifecycleOutcome.ConditionsNeeded)
+        {
+            var conditions = await EvaluateSnoozeConditionsAsync(
+                sweep.Services, instance, await conditionsContext.Value, ct);
+            response = lifecycle.Act(tracker, lapse with { Conditions = conditions }, now);
+        }
+
+        if (response.Transition!.Type == RustLifecycleOutcome.SnoozeExtended)
+        {
+            var post = response.Tracker!;
+            if (await sweep.Repository.ExtendLapsedSnoozeAsync(
+                    instance.InstanceId, instance.SnoozedUntil, post.SnoozedUntil!.Value, post.SnoozeCount, now, ct))
+                logger.LogInformation(
+                    "Smart snooze extended instance {InstanceId} until {SnoozedUntil} (count: {Count}, reason: {Reason})",
+                    instance.InstanceId, post.SnoozedUntil, post.SnoozeCount, response.Transition.Lapse);
+            else
+                logger.LogInformation(
+                    "The lapsed snooze on alert instance {InstanceId} was ended or replaced by another run or a new snooze; not extended",
+                    instance.InstanceId);
+            return true;
+        }
+
+        logger.LogInformation(
+            "Snooze lapsed for instance {InstanceId} (count: {Count}, outcome: {Outcome}, reason: {Reason})",
+            instance.InstanceId, instance.SnoozeCount, response.Transition.Type,
+            response.Transition.Lapse ?? response.Transition.Refusal?.ToString());
+        return false;
+    }
+
+    /// <summary>A stored body the engine reads; one that is not JSON goes as none, which no gate applies to.</summary>
+    private static JsonElement? PayloadOf(string conditionParams)
+    {
+        try
+        {
+            return RustEnvelopeMapper.ParseJson(conditionParams);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Ends a lapsed snooze through <see cref="IAlertSnoozeService.ResumeAsync"/>, which re-notifies
+    /// when the alert still stands. One instance's failure is logged, not rethrown, so the rest of the
+    /// tenant's pass still runs.
     /// </summary>
     private async Task ResumeAsync(IServiceProvider services, Guid instanceId, CancellationToken ct)
     {
@@ -300,7 +548,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         {
             await services.GetRequiredService<IAlertSnoozeService>().ResumeAsync(instanceId, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogError(ex, "Failed to resume alert instance {InstanceId} after its snooze lapsed", instanceId);
         }
@@ -312,9 +560,12 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         try
         {
             var canonical = services.GetRequiredService<ICanonicalGlucoseService>();
-            return await canonical.GetRecentAsync(now - SmartSnoozeTrendGate.RequiredHistory, ct);
+            var bound = AlertReadings.Bound(now);
+            return (await canonical.GetRecentAsync(now - RustAlertEngine.SnoozeTrendHistory(), ct))
+                .Where(r => r.Timestamp <= bound)
+                .ToList();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogError(ex, "Failed to load recent glucose for snooze evaluation on tenant {TenantId}", tenantId);
             return [];
@@ -322,16 +573,16 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     }
 
     /// <summary>
-    /// Context for snooze conditions, measured from <see cref="LastUsableReadingAsync"/>. Its
-    /// glucose facts are taken only when that reading is within
-    /// <see cref="SmartSnoozeTrendGate.MaxLatestAge"/>: a stale value would let a
-    /// <c>threshold</c> or <c>trend</c> condition hold a snooze on data that no longer describes
-    /// the patient, so it is left null and those conditions read false.
+    /// Context for snooze conditions, measured from <see cref="LastUsableReadingAsync"/> and
+    /// enriched for every lapsed instance's stored conditions. Its glucose facts are taken only when
+    /// that reading is within <see cref="AlertRuleGlucoseFreshness.Default"/>: a stale value would
+    /// let a <c>threshold</c> or <c>trend</c> condition hold a snooze on data that no longer
+    /// describes the patient, so it is left null and those conditions read unknown, which ends the
+    /// snooze.
     /// </summary>
     private async Task<SensorContext?> BuildSnoozeContextAsync(
         Sweep sweep,
         IEnumerable<SnoozedInstanceSnapshot> instances,
-        Dictionary<Guid, SmartSnoozeConfig> configsByInstance,
         CancellationToken ct)
     {
         var enricher = sweep.Services.GetRequiredService<ISensorContextEnricher>();
@@ -339,18 +590,17 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         // Each instance's conditions become a synthetic composite{and, conditions} rule so
         // RuleDataNeeds.Walk sees what to enrich; rule identity is not used during enrichment.
         var syntheticRules = new List<AlertRuleSnapshot>();
-        var withConditions = instances
-            .Select(i => (Instance: i, configsByInstance[i.InstanceId].Conditions))
-            .Where(x => x.Conditions is not null);
-        foreach (var (instance, conditions) in withConditions)
+        foreach (var instance in instances)
         {
-            var json = SmartSnoozeConfig.AndBody(conditions!.Value);
+            if (SmartSnoozeConditions.StoredConditions(instance.ClientConfiguration) is not { } conditions
+                || conditions.GetArrayLength() == 0)
+                continue;
             syntheticRules.Add(new AlertRuleSnapshot(
                 instance.AlertRuleId,
                 sweep.TenantId,
                 "<snooze>",
                 AlertConditionType.Composite,
-                json,
+                SmartSnoozeConditions.AndBody(conditions),
                 AlertRuleSeverity.Info,
                 "{}",
                 0,
@@ -361,7 +611,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         try
         {
             var last = await LastUsableReadingAsync(sweep, ct);
-            var fresh = last.Reading is { } usable && sweep.Now - usable.Timestamp <= SmartSnoozeTrendGate.MaxLatestAge
+            var fresh = last.Reading is { } usable && sweep.Now - usable.Timestamp <= AlertRuleGlucoseFreshness.Default
                 ? usable
                 : null;
             var trend = fresh is null ? default : await sweep.TrendOfAsync(fresh, ct);
@@ -372,46 +622,43 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                 TrendRate = trend.Rate,
                 TrendBucket = trend.Bucket,
                 LastReadingAt = last.At,
+                LatestSource = fresh is null ? null : ReadingSource.Of(fresh),
             };
             return await enricher.EnrichAsync(baseContext, syntheticRules, ct);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogError(ex, "Failed to enrich sensor context for snooze evaluation on tenant {TenantId}", sweep.TenantId);
             return null;
         }
     }
 
-    private async Task<bool> EvaluateSnoozeConditionsAsync(
+    /// <summary>
+    /// The rule's stored snooze conditions evaluated as one <c>composite{and}</c>: unknown when there
+    /// is no context or the evaluation fails, which the engine reads as not extending.
+    /// </summary>
+    private async Task<RustSnoozeConditionsResult> EvaluateSnoozeConditionsAsync(
         IServiceProvider services,
         SnoozedInstanceSnapshot instance,
-        JsonElement conditions,
-        SensorContext enrichedContext,
+        SensorContext? enrichedContext,
         CancellationToken ct)
     {
-        var engine = services.GetRequiredService<IAlertEvaluationEngine>();
+        if (enrichedContext is null
+            || SmartSnoozeConditions.StoredConditions(instance.ClientConfiguration) is not { } conditions)
+            return RustSnoozeConditionsResult.Unknown;
 
+        var engine = services.GetRequiredService<IAlertEvaluationEngine>();
         try
         {
-            return await engine.EvaluateSnoozeAsync(instance.AlertRuleId, conditions, enrichedContext, ct);
+            return await engine.EvaluateSnoozeAsync(instance.AlertRuleId, conditions, enrichedContext, ct)
+                ? RustSnoozeConditionsResult.Met
+                : RustSnoozeConditionsResult.NotMet;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger.LogError(ex, "Snooze conditions evaluation failed for instance {InstanceId}", instance.InstanceId);
-            return false;
+            return RustSnoozeConditionsResult.Unknown;
         }
-    }
-
-    private SmartSnoozeConfig ParseSnoozeConfig(SnoozedInstanceSnapshot instance)
-    {
-        var config = SmartSnoozeConfig.Parse(instance.ClientConfiguration);
-        if (config.Malformed)
-        {
-            logger.LogWarning(
-                "Snooze configuration for rule {RuleId} is partly unreadable; unreadable fields use their defaults",
-                instance.AlertRuleId);
-        }
-        return config;
     }
 
     /// <summary>
@@ -459,7 +706,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             {
                 transition = await engine.EvaluateAutoResolveAsync(entry.Rule, enriched, ct);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 logger.LogError(ex, "Auto-resolve evaluation failed for rule {AlertRuleId}", entry.Rule.Id);
                 continue;
@@ -473,6 +720,92 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     }
 
     /// <summary>
+    /// Hands every enabled rule to <see cref="IUnevaluableRuleNotice"/>, the only sender of the
+    /// notice, so a rule whose condition cannot be evaluated is told within one run of being stored
+    /// rather than at the next reading, and a notice whose dispatch did not finish is sent by the
+    /// next run. It runs with no enabled rule too: that is when every standing notice is one the
+    /// run must resolve, and then it costs one read and no validation.
+    /// </summary>
+    private async Task CheckRuleConditionsAsync(Sweep sweep, CancellationToken ct)
+    {
+        var enabled = await sweep.ReadEnabledRulesAsync(ct);
+        RuleChannelStates? channels = null;
+        try
+        {
+            channels = await sweep.ChannelStatesAsync(ct);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogError(ex,
+                "Reading the alert channels of tenant {TenantId} failed; their level 0 channels are checked again next run",
+                sweep.TenantId);
+        }
+
+        await sweep.Services.GetRequiredService<IUnevaluableRuleNotice>()
+            .CheckAsync(enabled, channels, ct);
+    }
+
+    /// <summary>
+    /// Closes the open excursion of each enabled rule that cannot be read with
+    /// <see cref="ExcursionCloseReason.HoldBound"/> once the rule's notice for that version has stood
+    /// for <see cref="RustAlertEngine.HoldBound"/> (docs/alerts/engine-semantics.md §6.4). Evaluation,
+    /// auto-resolve and the hysteresis close all leave such a rule out, so nothing else ends it.
+    /// </summary>
+    private static async Task CloseUnreadableRulesPastTheHoldBoundAsync(Sweep sweep, CancellationToken ct)
+    {
+        var unreadable = (await sweep.ReadEnabledRulesAsync(ct)).Unreadable;
+        if (unreadable.Count == 0) return;
+
+        var notices = (await sweep.Repository.GetStandingUnevaluableNoticesAsync(null, ct))
+            .Where(n => unreadable.Any(rule => rule.Id == n.AlertRuleId
+                                               && UnevaluableRuleNotice.VersionOf(rule) == n.ConditionVersion))
+            .ToList();
+        if (notices.Count == 0) return;
+
+        var heldUntil = sweep.Now - RustAlertEngine.HoldBound();
+        var due = notices.Where(n => n.StartedAt <= heldUntil).ToList();
+        if (due.Count == 0) return;
+
+        var open = await sweep.Repository.GetActiveAlertSnapshotsAsync(ct);
+        due = due.Where(n => open.ContainsKey(n.AlertRuleId)).ToList();
+        if (due.Count == 0) return;
+
+        var tracker = sweep.Services.GetRequiredService<IExcursionTracker>();
+        var resolutionHandler = sweep.Services.GetRequiredService<IExcursionResolutionHandler>();
+        foreach (var notice in due)
+        {
+            var transition = await tracker.ForceCloseAsync(notice.AlertRuleId, ExcursionCloseReason.HoldBound, ct);
+            await resolutionHandler.HandleClosedAsync(transition, sweep.TenantId, ct);
+        }
+    }
+
+    private static async Task CheckAlertChannelsAsync(Sweep sweep, CancellationToken ct) =>
+        await sweep.Services.GetRequiredService<IAlertChannelNotice>()
+            .CheckAsync(await sweep.EnabledRulesAsync(ct), await sweep.ChannelStatesAsync(ct), ct);
+
+    private async Task FailUnreportedChatDeliveriesAsync(Sweep sweep, CancellationToken ct)
+    {
+        var failed = await sweep.Repository.FailUnreportedDeliveriesAsync(
+            ChatBotProvider.SupportedChannelTypes, sweep.Now - ChatBotProvider.ReportBound, ChatBotProvider.NoReport, ct);
+        if (failed > 0)
+            logger.LogWarning("Failed {Count} chat deliveries the bot did not report on for tenant {TenantId}", failed, sweep.TenantId);
+    }
+
+    private async Task CheckClockAnomaliesAsync(Sweep sweep, CancellationToken ct)
+    {
+        if (sweep.Services.GetRequiredService<IClockAnomalyNotice>().NeedsReadingReport(sweep.Now))
+            await sweep.ReportReadingAsync(logger, ct);
+    }
+
+    /// <summary>
+    /// Hands every enabled rule to <see cref="IHeldRuleNotice"/>, after the evaluation pass has
+    /// evaluated each hold that reached its bound, so a reported hold is told within the run.
+    /// </summary>
+    private static async Task CheckHeldRulesAsync(Sweep sweep, CancellationToken ct) =>
+        await sweep.Services.GetRequiredService<IHeldRuleNotice>()
+            .CheckAsync(await sweep.EnabledRulesAsync(ct), ct);
+
+    /// <summary>
     /// Evaluates every enabled rule that <see cref="RuleTrees.ReferencesWallClock"/> selects
     /// through the orchestrator's full pipeline. Those conditions change truth with the clock
     /// alone, so between readings, or with no readings at all, only this pass moves them. The
@@ -481,50 +814,195 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// escalation's parent is usually reading-driven and so not in the swept set.
     /// </summary>
     /// <remarks>
-    /// The context is the one the per-reading path builds for <see cref="LastUsableReadingAsync"/>
-    /// (<see cref="CanonicalAlertEvaluator.ContextFor"/>), so reading-driven leaves in the same
-    /// tree judge exactly what its last pass judged. A context without the glucose facts would
-    /// read them false and close an excursion they hold open.
+    /// The context is the one the per-reading path builds for the selected reading
+    /// (<see cref="CanonicalAlertEvaluator.ContextFor"/>, or
+    /// <see cref="CanonicalAlertEvaluator.ContextForValueless"/> for one with no value), so reading-driven leaves in the same
+    /// tree judge what its last pass judged until the engine finds that reading stale
+    /// (docs/alerts/engine-semantics.md §3). A context without the glucose facts would read them
+    /// unknown before then, and a rule whose <c>on_unknown</c> is <c>not_met</c> would close an
+    /// excursion they hold open.
+    /// <para>
+    /// A rule that <see cref="RuleTrees.WaitsForNextChange"/> is skipped while the next change its
+    /// last evaluation recorded is still ahead, or it recorded none, and that evaluation read the
+    /// glucose facts this context carries (<see cref="NextChange.GlucoseOf"/>): every write that moves
+    /// a fact such a rule reads evaluates it (<see cref="ContextFactWrites"/>), so between them only
+    /// the clock moves it. That holds only while the newest canonical reading is usable, the one a
+    /// write's evaluation measures (<see cref="CanonicalAlertEvaluator"/>); with none, or with one
+    /// that has no value, every rule is evaluated: the context then rests on a reading found by
+    /// looking back, which a write behind it can change without moving the newest reading.
+    /// </para>
+    /// <para>
+    /// Every enabled rule whose hold has reached the engine's bound unreported is evaluated as well
+    /// (<see cref="IHeldRuleNotice.DueAsync"/>), wall-clock or not and whatever its next change, so
+    /// the bound is reached with no reading (docs/alerts/engine-semantics.md §6.4).
+    /// </para>
+    /// <para>
+    /// A rule <see cref="EvaluateLostReadingAsync"/> evaluated in the same run is skipped: it was just
+    /// decided against the same reading. One that threw there is not retried here but by the next
+    /// run's backstop, since its reading is neither recorded as evaluated nor kept claimed.
+    /// </para>
     /// </remarks>
     private async Task EvaluateWallClockRulesAsync(Sweep sweep, CancellationToken ct)
     {
-        var enabled = await sweep.Repository.GetEnabledRulesAsync(ct);
+        var enabled = await sweep.EnabledRulesAsync(ct);
         _wallClock.TryGetValue(sweep.TenantId, out var kept);
         var verdicts = new Dictionary<Guid, WallClockVerdict>(enabled.Count);
-        var wallClockRules = enabled.Where(rule => ReferencesWallClock(rule, kept, verdicts)).ToList();
+        var wallClockRules = enabled
+            .Where(rule => ReferencesWallClock(rule, kept, verdicts) && !sweep.EvaluatedByBackstop.Contains(rule.Id))
+            .ToList();
         _wallClock[sweep.TenantId] = verdicts;
-        if (wallClockRules.Count == 0) return;
+        var heldDue = (await sweep.Services.GetRequiredService<IHeldRuleNotice>().DueAsync(enabled, sweep.Now, ct))
+            .Where(rule => !sweep.EvaluatedByBackstop.Contains(rule.Id))
+            .ToList();
+        if (wallClockRules.Count == 0 && heldDue.Count == 0) return;
 
         var last = await LastUsableReadingAsync(sweep, ct);
-        var context = last.Reading is { } usable
-            ? CanonicalAlertEvaluator.ContextFor(usable, await sweep.TrendOfAsync(usable, ct))
-            : new SensorContext
+        var context = last switch
+        {
+            { Valueless: var (newest, back) } => CanonicalAlertEvaluator.ContextForValueless(newest, back),
+            { Reading: { } usable } => CanonicalAlertEvaluator.ContextFor(usable, await sweep.TrendOfAsync(usable, ct)),
+            _ => new SensorContext
             {
                 LatestValue = null,
                 LatestTimestamp = last.At,
                 TrendRate = null,
                 LastReadingAt = last.At,
-            };
+            },
+        };
+        if (last.Newest)
+            wallClockRules = await NotYetDueAsync(sweep, wallClockRules, verdicts, NextChange.GlucoseOf(context), ct);
+        wallClockRules.AddRange(heldDue.Where(rule => wallClockRules.All(r => r.Id != rule.Id)));
+        if (wallClockRules.Count == 0) return;
 
         var orchestrator = sweep.Services.GetRequiredService<IAlertOrchestrator>();
         await orchestrator.EvaluateRulesAsync(
             wallClockRules, enabled.Select(r => r.Id).ToHashSet(), context, ct);
     }
 
-    /// <summary>How far before an unusable newest reading the sweep looks for a usable one.</summary>
-    internal static readonly TimeSpan UsableReadingLookback = TimeSpan.FromHours(24);
+    /// <summary>
+    /// How long after a reading was stored the sweep takes its evaluation as lost. A glucose write's
+    /// evaluation starts at once, with no debounce (<see cref="AlertFactEvaluationScheduler"/>), and is
+    /// one canonical read, one enrichment and one engine call per rule, so it normally completes well
+    /// within a second; the rest leaves room for a slow delivery inside the pass. How late a lost
+    /// evaluation is then made good is bounded in docs/alerts/engine-semantics.md §5.2.
+    /// </summary>
+    internal static readonly TimeSpan LostEvaluationGrace = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The oldest arrival a reading the sweep makes good can have: the largest glucose freshness bound
+    /// a rule can have. A reading that arrived longer ago is stale to every glucose leaf, which ages a
+    /// reading from its arrival as the sweep does here (docs/alerts/engine-semantics.md §3), so its
+    /// evaluation could open nothing through glucose and would only start holds nothing started before.
+    /// </summary>
+    internal static readonly TimeSpan LostEvaluationReach = TimeSpan.FromMinutes(AlertRuleGlucoseFreshness.MaxMinutes);
+
+    /// <summary>
+    /// Evaluates every enabled rule, through <see cref="ICanonicalAlertEvaluator"/> as a glucose write
+    /// does, when the newest reading <see cref="AlertReadings"/> selects, with a value or not, is not the
+    /// one the tenant's last completed pass recorded (<see cref="IEvaluatedReadingStore"/>), was
+    /// stored at least <see cref="LostEvaluationGrace"/> ago and at most <see cref="LostEvaluationReach"/>
+    /// ago: its write's evaluation was dropped at shutdown, died with its process, threw, or left a rule
+    /// undecided (docs/alerts/engine-semantics.md §5.2).
+    /// </summary>
+    /// <remarks>
+    /// The evaluation claims the reading (<see cref="AlertEvaluationWatermark.TryClaim"/>), so in one
+    /// process it does not run while the write's own pass on the reading runs, or after one completed
+    /// within <see cref="AlertEvaluationWatermark.MaxSkipWindow"/>. A pass of another process on the
+    /// reading that outlasts the grace is evaluated twice; the transition lock re-reads the tracker and
+    /// drops the stale decision (<see cref="ExcursionTransitionWriter"/>), so an alert opens once.
+    /// <para>
+    /// The reading's stored time and <see cref="Sweep.Now"/> are both read from the API's clock. A
+    /// stored time ahead of the sweep's clock is another process's clock running ahead, which cannot
+    /// say how long the reading has been stored, so the reading is evaluated: a second evaluation is
+    /// harmless and a missed one is not.
+    /// </para>
+    /// <para>
+    /// A tenant with no record has had no evaluation recorded since the record began, which is no
+    /// sign of a loss, so its first is logged as information. A record that names another reading is
+    /// such a sign, so it is logged as a warning. Each is logged only once the pass has run, and once per
+    /// reading.
+    /// </para>
+    /// </remarks>
+    private async Task EvaluateLostReadingAsync(Sweep sweep, CancellationToken ct)
+    {
+        var enabled = await sweep.EnabledRulesAsync(ct);
+        if (enabled.Count == 0) return;
+        if ((await sweep.SelectionAsync(ct)).Selected is not { } newest) return;
+
+        var stored = sweep.Now - newest.CreatedAt;
+        if (stored > LostEvaluationReach) return;
+
+        var reading = EvaluatedReading.Of(newest);
+        var recorded = await sweep.Services.GetRequiredService<IEvaluatedReadingStore>().GetAsync(ct);
+        if (recorded == reading)
+        {
+            _lostReported.TryRemove(sweep.TenantId, out _);
+            return;
+        }
+
+        if (stored >= TimeSpan.Zero && stored < LostEvaluationGrace) return;
+
+        var ran = await sweep.Services.GetRequiredService<ICanonicalAlertEvaluator>().EvaluateAsync(
+            new MovedFacts(new HashSet<string>(StringComparer.Ordinal) { ContextFactWrites.Glucose }),
+            ReadingReport.ByCaller,
+            ct);
+        await sweep.ReportReadingAsync(logger, ct);
+        if (ran)
+            sweep.EvaluatedByBackstop.UnionWith(enabled.Select(rule => rule.Id));
+        if (!ran || (_lostReported.TryGetValue(sweep.TenantId, out var reported) && reported == reading)) return;
+
+        _lostReported[sweep.TenantId] = reading;
+        if (recorded is null)
+        {
+            logger.LogInformation(
+                "The sweep evaluated every enabled rule of tenant {TenantId} against its newest reading, the one at {ReadingTimestamp}: no evaluation was recorded for the tenant before",
+                sweep.TenantId, newest.Timestamp);
+        }
+        else
+        {
+            logger.LogWarning(
+                "No evaluation of the reading at {ReadingTimestamp} was recorded as complete for tenant {TenantId}; the sweep evaluated every enabled rule against it, and does so each run until one is",
+                newest.Timestamp, sweep.TenantId);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="rules"/> without each that waits for its next change and whose last
+    /// evaluation, from the <paramref name="glucose"/> facts of the run's context, recorded one
+    /// still ahead of the run, or none.
+    /// </summary>
+    private static async Task<List<AlertRuleSnapshot>> NotYetDueAsync(
+        Sweep sweep,
+        List<AlertRuleSnapshot> rules,
+        Dictionary<Guid, WallClockVerdict> verdicts,
+        string glucose,
+        CancellationToken ct)
+    {
+        var tracker = sweep.Services.GetRequiredService<IAlertTrackerRepository>();
+        var due = new List<AlertRuleSnapshot>(rules.Count);
+        foreach (var rule in rules)
+        {
+            if (verdicts[rule.Id].WaitsForNextChange
+                && await tracker.GetTrackerStateAsync(rule.Id, ct) is { NextChangeKnown: true } state
+                && state.NextChangeGlucose == glucose
+                && (state.NextChangeAt is not { } next || next > sweep.Now))
+                continue;
+            due.Add(rule);
+        }
+        return due;
+    }
 
     /// <summary>
     /// The reading every swept context measures <see cref="SensorContext.LastReadingAt"/> from:
-    /// the newest canonical reading with a glucose value, the only kind the per-reading path
-    /// evaluates, so <c>signal_loss</c> counts sensor-error and warm-up readings as no signal.
+    /// the newest canonical reading with a glucose value that <see cref="AlertReadings"/> selects,
+    /// so <c>signal_loss</c> counts readings with no value as no signal. When the selected reading
+    /// has none it is <see cref="UsableReading.Valueless"/>, and the reading with a value is looked
+    /// for behind it (<see cref="AlertReadings.LookBackAsync"/>).
     /// </summary>
     /// <remarks>
-    /// It is looked for at most <see cref="UsableReadingLookback"/> before the newest canonical
-    /// reading. With none there, <see cref="UsableReading.At"/> is the oldest reading looked at:
-    /// the outage is at least that old. With no canonical reading at all it is the tenant's
-    /// newest reading of any source, null for a tenant that has never had one, which
-    /// <c>signal_loss</c> and <c>staleness</c> treat as cold start.
+    /// With no canonical reading at all <see cref="UsableReading.At"/> is the tenant's newest
+    /// reading of any source, null for a tenant that has never had one, which <c>signal_loss</c>
+    /// and <c>staleness</c> treat as cold start.
     /// <para>
     /// The look back is kept per tenant (<see cref="_usableLookbacks"/>) until the newest
     /// canonical reading changes, so a usable reading backfilled behind an unchanged newest one
@@ -533,14 +1011,15 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// </remarks>
     private async Task<UsableReading> LastUsableReadingAsync(Sweep sweep, CancellationToken ct)
     {
-        var canonical = sweep.Services.GetRequiredService<ICanonicalGlucoseService>();
-        var latest = await canonical.GetLatestAsync(ct);
-        if (latest is null || latest.Mgdl > 0)
+        var selection = await sweep.SelectionAsync(ct);
+        await sweep.ReportReadingAsync(logger, ct);
+        var latest = selection.Selected;
+        if (latest is null || AlertReadings.HasValue(latest))
         {
             _usableLookbacks.TryRemove(sweep.TenantId, out _);
             return latest is null
                 ? new UsableReading(null, (await sweep.TenantAsync(ct)).LastReadingAt)
-                : new UsableReading(latest, latest.Timestamp);
+                : new UsableReading(latest, latest.Timestamp, Newest: true);
         }
 
         if (_usableLookbacks.TryGetValue(sweep.TenantId, out var kept)
@@ -549,17 +1028,21 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             return kept.Found;
         }
 
-        var recent = await canonical.GetRecentAsync(latest.Timestamp - UsableReadingLookback, ct);
-        var found = recent.Where(r => r.Mgdl > 0).MaxBy(r => r.Timestamp) is { } usable
-            ? new UsableReading(usable, usable.Timestamp)
-            : new UsableReading(null, recent.Count > 0 ? recent.Min(r => r.Timestamp) : latest.Timestamp);
-        _usableLookbacks[sweep.TenantId] = new UsableLookback(latest.Id, latest.Timestamp, found);
+        var back = await AlertReadings.LookBackAsync(sweep.Services.GetRequiredService<ICanonicalGlucoseService>(), latest, ct);
+        var found = new UsableReading(back.Usable, back.At, Valueless: (latest, back));
+        _usableLookbacks[sweep.TenantId] = new KeptLookBack(latest.Id, latest.Timestamp, found);
         return found;
     }
 
     /// <param name="Reading">The last usable reading, or null when none was found.</param>
     /// <param name="At">What <see cref="SensorContext.LastReadingAt"/> is.</param>
-    private sealed record UsableReading(SensorGlucose? Reading, DateTime? At);
+    /// <param name="Newest">Whether <paramref name="Reading"/> is the newest canonical reading selected, not one looked back for.</param>
+    /// <param name="Valueless">The selected reading when it has no glucose value, with what was found behind it.</param>
+    private sealed record UsableReading(
+        SensorGlucose? Reading,
+        DateTime? At,
+        bool Newest = false,
+        (SensorGlucose Newest, UsableLookBack Back)? Valueless = null);
 
     /// <summary>
     /// Whether <paramref name="rule"/> references the wall clock, reusing its verdict in
@@ -575,7 +1058,8 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             && cached.Type == rule.ConditionType
             && string.Equals(cached.Params, rule.ConditionParams, StringComparison.Ordinal)
             && cached.AutoResolveEnabled == rule.AutoResolveEnabled
-            && string.Equals(cached.AutoResolveParams, rule.AutoResolveParams, StringComparison.Ordinal))
+            && string.Equals(cached.AutoResolveParams, rule.AutoResolveParams, StringComparison.Ordinal)
+            && string.Equals(cached.OnUnknown, rule.OnUnknown, StringComparison.Ordinal))
         {
             verdicts[rule.Id] = cached;
             return cached.References;
@@ -586,7 +1070,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         {
             references = RuleTrees.ReferencesWallClock(rule);
         }
-        catch (Exception ex)
+        catch (RustAlertEngineException ex)
         {
             logger.LogWarning(ex,
                 "The engine could not read the condition trees of rule {AlertRuleId}; it evaluates per reading only",
@@ -594,8 +1078,21 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             references = false;
         }
 
+        var waits = false;
+        try
+        {
+            waits = references && RuleTrees.WaitsForNextChange(rule);
+        }
+        catch (RustAlertEngineException ex)
+        {
+            logger.LogWarning(ex,
+                "The engine could not read the facts rule {AlertRuleId} reads; the sweep evaluates it every run",
+                rule.Id);
+        }
+
         verdicts[rule.Id] = new WallClockVerdict(
-            rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled, rule.AutoResolveParams, references);
+            rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled, rule.AutoResolveParams, rule.OnUnknown,
+            references, waits);
         return references;
     }
 }

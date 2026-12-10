@@ -5,12 +5,13 @@ using Nocturne.Core.Models;
 namespace Nocturne.API.Services.DeviceStatuses;
 
 /// <summary>
-/// The keys an <c>openaps</c> or <c>pump</c> object holds beyond the ones the typed models name,
-/// kept in the snapshot's <c>additional_properties</c> because no typed column holds them. The
+/// The keys an <c>openaps</c>, <c>pump</c> or <c>uploader</c> object holds beyond the ones the typed
+/// models name, kept in the snapshot's <c>additional_properties</c> because no typed column holds them. The
 /// modelled fields no column holds either (<see cref="OpenApsIobData.Activity"/>, the pump's
-/// <see cref="PumpStatus.Serial"/>, ...) are stored the same way and restored to their properties. The
-/// stored object carries the top-level unknown keys, and the unknown keys of a nested object under
-/// that object's own (modelled) name, so the two cannot collide.
+/// <see cref="PumpStatus.Serial"/>, ...) are stored the same way and restored to their properties. For
+/// <c>openaps</c> and <c>pump</c> the stored object carries the top-level unknown keys, and the unknown keys
+/// of a nested object under that object's own (modelled) name, so the two cannot collide. The uploader's
+/// unknown keys are stored flat, beside a marker that records an uploader sent as a bare string.
 /// </summary>
 /// <remarks>
 /// <c>openaps.suggested</c> and <c>openaps.enacted</c> are not here: their JSON columns already
@@ -18,15 +19,16 @@ namespace Nocturne.API.Services.DeviceStatuses;
 /// </remarks>
 internal static class UploadedExtras
 {
-    private const string OpenApsKey = "uploaded:openaps";
+    private const string OpenApsKey = ApsStoredColumns.OpenApsExtrasKey;
     private const string PumpKey = "uploaded:pump";
-    private const string IobName = "iob";
+    private const string UploaderStringKey = "uploaded:uploader-string";
+    private const string IobName = ApsStoredColumns.IobName;
     private const string BatteryName = "battery";
     private const string StatusName = "status";
     private const string SerialName = "serial";
-    private const string ActivityName = "activity";
-    private const string TimeName = "time";
-    private const string TimestampName = "timestamp";
+    private const string ActivityName = ApsStoredColumns.ActivityName;
+    private const string TimeName = ApsStoredColumns.TimeName;
+    private const string TimestampName = ApsStoredColumns.TimestampName;
     private const string MillsName = "mills";
     private const string BasalIobName = "basaliob";
 
@@ -51,6 +53,27 @@ internal static class UploadedExtras
             openAps.Iob.Mills = TakeLong(iob, MillsName);
             openAps.Iob.ExtensionData = iob.Count > 0 ? iob : null;
         }
+    }
+
+    /// <summary>
+    /// The uploader's own keys, flat, plus a marker when it was sent as a bare string, which the
+    /// snapshot's name holds.
+    /// </summary>
+    public static Dictionary<string, object?>? OfUploader(UploaderStatus? uploader)
+    {
+        var stored = uploader?.ExtensionData?.ToDictionary(kvp => kvp.Key, kvp => (object?)kvp.Value) ?? [];
+        if (uploader?.SentAsName == true)
+            stored[UploaderStringKey] = true;
+        return stored.Count > 0 ? stored : null;
+    }
+
+    public static void RestoreUploader(UploaderStatus uploader, Dictionary<string, object?>? stored)
+    {
+        var extras = stored?
+            .Where(kvp => kvp.Key != UploaderStringKey)
+            .ToDictionary(kvp => kvp.Key, kvp => JsonSerializer.SerializeToElement(kvp.Value));
+        uploader.ExtensionData = extras is { Count: > 0 } ? extras : null;
+        uploader.SentAsName = stored?.ContainsKey(UploaderStringKey) == true;
     }
 
     /// <summary>
@@ -105,6 +128,25 @@ internal static class UploadedExtras
             .Where(kvp => kvp.Key != PumpKey)
             .ToDictionary(kvp => kvp.Key, kvp => kvp.Value ?? (object)string.Empty);
         pump.Extended = extended is { Count: > 0 } ? extended : null;
+    }
+
+    /// <summary>
+    /// <paramref name="stored"/>, the extras <see cref="OfPump"/> made, with the pump's IOB time replaced by
+    /// what <paramref name="rewrite"/> returns for it; <paramref name="stored"/> itself when it holds no IOB
+    /// time or <paramref name="rewrite"/> returns null.
+    /// </summary>
+    public static Dictionary<string, object?>? WithPumpIobTimestamp(
+        Dictionary<string, object?>? stored, Func<string, string?> rewrite)
+    {
+        if (stored is null || !stored.TryGetValue(PumpKey, out var value) || value is null
+            || JsonSerializer.SerializeToNode(value) is not JsonObject pump
+            || pump[IobName] is not JsonObject iob
+            || iob[TimestampName] is not JsonValue time || !time.TryGetValue<string>(out var timestamp)
+            || rewrite(timestamp) is not { } rewritten)
+            return stored;
+
+        iob[TimestampName] = rewritten;
+        return new Dictionary<string, object?>(stored) { [PumpKey] = pump };
     }
 
     private static Dictionary<string, JsonElement>? With(

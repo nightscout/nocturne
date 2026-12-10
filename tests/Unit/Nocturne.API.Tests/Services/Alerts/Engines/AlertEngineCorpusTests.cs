@@ -5,6 +5,8 @@ using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts.Engines;
@@ -19,11 +21,81 @@ namespace Nocturne.API.Tests.Services.Alerts.Engines;
 /// </summary>
 public class AlertEngineCorpusTests
 {
+    // The host derives these names from its own enums (the bucket of a rate, a referenced
+    // span category, a sensor state read through an allowlist), so it never sends one its enums lack and the seam has no context to
+    // build. Only the FFI corpus suite runs these scenarios. A pump mode is stored as free
+    // text and does reach the engine, so its scenario runs here.
+    private static readonly (string Scenario, Type Enum, string Name)[] NamesThisHostCannotSend =
+    [
+        ("state-span-unknown-enum-name", typeof(StateSpanCategory), "Hibernation"),
+        ("trend-unknown-enum-name", typeof(TrendBucket), "sideways"),
+        ("glucose-bucket-unknown-enum-name", typeof(GlucoseBucket), "off_the_chart"),
+        ("sensor-state-unknown-enum-name", typeof(SensorState), "rebooting"),
+    ];
+
+    // The host keys state spans, trackers and active alerts in dictionaries, so it sends one entry
+    // per key (docs/alerts/engine-semantics.md §4). The FFI and Rust corpus suites run these scenarios.
+    private static readonly string[] DuplicateKeysThisHostCannotSend = ["context-duplicate-keys-last-wins"];
+
+    // This host takes repeats from the sweep, which reads the lifecycle from its rows, so its
+    // evaluations send no repeat policy (RustEnvelopeMapper.BuildRule). The FFI and Rust corpus
+    // suites run these scenarios.
+    private static readonly string[] RepeatsThisHostTakesFromTheSweep = ["next-change-renotify-pending"];
+
     public static TheoryData<string> ScenarioNames()
     {
         var data = new TheoryData<string>();
-        foreach (var name in CorpusLocator.EnumerateScenarioNames())
+        var skipped = NamesThisHostCannotSend.Select(n => n.Scenario)
+            .Concat(DuplicateKeysThisHostCannotSend)
+            .Concat(RepeatsThisHostTakesFromTheSweep);
+        foreach (var name in CorpusLocator.EnumerateScenarioNames().Except(skipped))
             data.Add(name);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(UnsendableScenarios))]
+    public async Task A_name_this_host_cannot_send_has_no_context_here(string scenarioName, Type enumType, string name)
+    {
+        Enum.GetNames(enumType).Should().NotContain(name);
+        var (scenario, _) = await CorpusLocator.LoadScenarioAsync(scenarioName);
+        var wire = JsonSerializer.Serialize(scenario.Ticks.Select(t => t.Context), CorpusJson.Options);
+        wire.Should().Contain($"\"{name}\"");
+
+        var convert = () => scenario.Ticks.ForEach(t => ScenarioConversions.ToSensorContext(t.Context));
+
+        convert.Should().Throw<JsonException>();
+    }
+
+    [Theory]
+    [MemberData(nameof(DuplicateKeyScenarios))]
+    public async Task A_duplicate_key_this_host_cannot_send_has_no_context_here(string scenarioName)
+    {
+        var (scenario, _) = await CorpusLocator.LoadScenarioAsync(scenarioName);
+
+        var convert = () => scenario.Ticks.ForEach(t => ScenarioConversions.ToSensorContext(t.Context));
+
+        convert.Should().Throw<ArgumentException>();
+    }
+
+    public static TheoryData<string> DuplicateKeyScenarios() => new(DuplicateKeysThisHostCannotSend);
+
+    [Theory]
+    [MemberData(nameof(RepeatScenarios))]
+    public async Task A_scenario_left_to_the_sweep_declares_a_repeat_policy(string scenarioName)
+    {
+        var (scenario, _) = await CorpusLocator.LoadScenarioAsync(scenarioName);
+        scenario.Rules.Should().Contain(r => r.Renotify != null,
+            "only a scenario whose rule repeats is left to the sweep");
+    }
+
+    public static TheoryData<string> RepeatScenarios() => new(RepeatsThisHostTakesFromTheSweep);
+
+    public static TheoryData<string, Type, string> UnsendableScenarios()
+    {
+        var data = new TheoryData<string, Type, string>();
+        foreach (var (scenario, enumType, name) in NamesThisHostCannotSend)
+            data.Add(scenario, enumType, name);
         return data;
     }
 
@@ -74,7 +146,8 @@ public class AlertEngineCorpusTests
                 AlertEngineEvaluation evaluation;
                 try
                 {
-                    evaluation = await engine.EvaluateRuleAsync(snapshot, context, options, ct);
+                    evaluation = await engine.EvaluateRuleAsync(
+                        snapshot, context, options with { Supersession = SupersessionOf(tick.Supersession) }, ct);
                 }
                 catch (RustAlertEngineException)
                 {
@@ -91,6 +164,13 @@ public class AlertEngineCorpusTests
         var file = new ExpectedFile { Scenario = scenario.Name, Ticks = expectedTicks };
         return JsonSerializer.SerializeToNode(file, CorpusJson.Options)!;
     }
+
+    private static AlertSupersession? SupersessionOf(ScenarioSupersession? supersession) =>
+        supersession is null
+            ? null
+            : new AlertSupersession(
+                supersession.Supersedes.ToDictionary(r => r.Key, r => (IReadOnlyList<Guid>)r.Value),
+                supersession.Open.ToHashSet());
 
     private static void AssertMatches(JsonNode actual, JsonNode expected, string scenarioName)
     {

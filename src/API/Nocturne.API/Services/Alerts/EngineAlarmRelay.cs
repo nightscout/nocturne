@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Identity;
@@ -11,6 +12,8 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -65,9 +68,15 @@ internal sealed class EngineAlarmRelay(
     ILogger<EngineAlarmRelay> logger)
     : IEngineAlarmRelay
 {
+    /// <remarks>
+    /// A notice that a rule cannot be evaluated (<see cref="AlertPayloadKind.Unevaluable"/>) is not
+    /// raised: every <c>/alarm</c> client (AAPS, the web overlay) would sound it as a glucose alarm.
+    /// Its excursion has no null end, so it is never alarming, and the all-clear reads only
+    /// excursions of a condition.
+    /// </remarks>
     public async Task RaiseAsync(AlertPayload payload, CancellationToken ct)
     {
-        if (!RaisesAlarm(payload.Severity)) return;
+        if (payload.Kind != AlertPayloadKind.Excursion || !RaisesAlarm(payload.Severity)) return;
 
         try
         {
@@ -75,7 +84,7 @@ internal sealed class EngineAlarmRelay(
             var alarm = Map(payload, useMmol, timeProvider.GetUtcNow())!;
             await broadcastService.BroadcastEngineAlarmAsync(alarm.EventName, alarm.Notify);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             logger.LogError(ex, "Failed to raise the alarm for excursion {ExcursionId}", payload.ExcursionId);
         }
@@ -91,9 +100,9 @@ internal sealed class EngineAlarmRelay(
 
             var raisedAnAlarm = await db.AlertInstances
                 .AsNoTracking()
-                .AnyAsync(i => changedExcursionIds.Contains(i.AlertExcursionId)
-                               && !i.IsTest
-                               && i.AlertExcursion!.AlertRule!.Severity != AlertRuleSeverity.Info, ct);
+                .OfCondition()
+                .Where(i => changedExcursionIds.Contains(i.AlertExcursionId))
+                .AnyAsync(RaisesAlarmByRule, ct);
             if (!raisedAnAlarm) return;
 
             if (await Alarming(db, timeProvider.GetUtcNow().UtcDateTime).AnyAsync(ct)) return;
@@ -105,7 +114,7 @@ internal sealed class EngineAlarmRelay(
                 Timestamp = timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
             });
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             logger.LogError(ex, "Failed to decide the all-clear after excursions {ExcursionIds} changed",
                 string.Join(",", changedExcursionIds));
@@ -120,7 +129,7 @@ internal sealed class EngineAlarmRelay(
         await using (var db = await contextFactory.CreateAsync(ct))
         {
             top = await Alarming(db, now.UtcDateTime)
-                .OrderByDescending(i => i.AlertExcursion!.AlertRule!.Severity == AlertRuleSeverity.Critical)
+                .OrderByDescending(AlertRuleMapper.SeverityReadsAs(RuleSeverity, AlertRuleSeverity.Critical))
                 .ThenByDescending(i => i.TriggeredAt)
                 .Select(i => new AlarmingExcursion(
                     i.Id,
@@ -132,14 +141,15 @@ internal sealed class EngineAlarmRelay(
         }
         if (top is null) return null;
 
-        var latest = await canonicalGlucose.GetLatestAsync(ct);
-        var fresh = latest is not null && now.UtcDateTime - latest.Timestamp <= SmartSnoozeTrendGate.MaxLatestAge
+        var latest = (await AlertReadings.SelectAsync(canonicalGlucose, now.UtcDateTime, ct)).Selected;
+        var fresh = latest is not null && AlertReadings.HasValue(latest)
+                    && now.UtcDateTime - latest.Timestamp <= AlertRuleGlucoseFreshness.Default
             ? latest
             : null;
 
         var payload = new AlertPayload
         {
-            AlertType = top.ConditionType,
+            AlertType = AlertRuleMapper.Readable(top.ConditionType),
             RuleName = top.RuleName,
             GlucoseValue = fresh?.Mgdl.ToDecimal(),
             Trend = null,
@@ -150,7 +160,7 @@ internal sealed class EngineAlarmRelay(
             TenantId = tenantAccessor.TenantId,
             SubjectName = string.Empty,
             ActiveExcursionCount = 0,
-            Severity = top.Severity,
+            Severity = AlertRuleMapper.Readable(top.Severity),
         };
         return Map(payload, fresh is not null && await glucoseUnits.UsesMmolAsync(ct), now);
     }
@@ -158,25 +168,95 @@ internal sealed class EngineAlarmRelay(
     private sealed record AlarmingExcursion(
         Guid InstanceId, Guid ExcursionId, string RuleName, AlertConditionType ConditionType, AlertRuleSeverity Severity);
 
-    private static bool RaisesAlarm(AlertRuleSeverity severity) =>
-        severity is AlertRuleSeverity.Critical or AlertRuleSeverity.Warning;
+    private static readonly AlertRuleSeverity[] AlarmSeverities = [AlertRuleSeverity.Critical, AlertRuleSeverity.Warning];
+
+    private static bool RaisesAlarm(AlertRuleSeverity severity) => AlarmSeverities.Contains(severity);
+
+    private static readonly Expression<Func<AlertInstanceEntity, AlertRuleSeverity>> RuleSeverity =
+        i => i.AlertExcursion!.AlertRule!.Severity;
+
+    private static readonly Expression<Func<AlertInstanceEntity, bool>> RaisesAlarmByRule =
+        AlertRuleMapper.SeverityReadsAs(RuleSeverity, AlarmSeverities);
 
     /// <summary>
-    /// The unresolved instances that keep their excursion sounding. An excursion in hysteresis counts:
-    /// it is still open and returns to active without a new dispatch, so an all-clear sent then would
-    /// leave it silent if the condition returns. A lapsed snooze counts too, before the engine resumes it.
+    /// The unresolved instances that keep their excursion sounding, at a time. An excursion in
+    /// hysteresis counts: it is still open and returns to active without a new dispatch, so an
+    /// all-clear sent then would leave it silent if the condition returns. A lapsed snooze counts
+    /// too, before the engine resumes it. A silent excursion does not: nothing is sent for it until
+    /// its release re-notifies it.
     /// </summary>
+    /// <remarks>
+    /// The one definition of an alarm that sounds: <see cref="Alarming"/> runs it in the store and
+    /// <see cref="IsAlarming"/> in memory, so a clock face sounds exactly what the in-app alarm does.
+    /// It takes the excursion apart from the instance because a loaded excursion's instances need not
+    /// point back to it.
+    /// </remarks>
+    private static readonly Expression<Func<AlertExcursionEntity, AlertInstanceEntity, DateTime, bool>> Sounds =
+        WithAlarmSeverity((e, i, now) =>
+            e.UnevaluableConditionVersion == null
+            && e.EndedAt == null
+            && e.AcknowledgedAt == null
+            && e.SilencedAt == null
+            && e.AlertRule != null
+            && e.AlertRule.IsEnabled
+            && !i.IsTest
+            && i.ResolvedAt == null
+            && i.SuppressionReason == null
+            && (i.SnoozedUntil == null || i.SnoozedUntil <= now));
+
+    private static readonly Func<AlertExcursionEntity, AlertInstanceEntity, DateTime, bool> SoundsInMemory =
+        Sounds.Compile();
+
+    private static Expression<Func<AlertExcursionEntity, AlertInstanceEntity, DateTime, bool>> WithAlarmSeverity(
+        Expression<Func<AlertExcursionEntity, AlertInstanceEntity, DateTime, bool>> rule)
+    {
+        var severity = AlertRuleMapper.SeverityReadsAs<AlertExcursionEntity>(e => e.AlertRule!.Severity, AlarmSeverities);
+        var body = Expression.AndAlso(
+            rule.Body, Substitute.In(severity.Body, severity.Parameters[0], rule.Parameters[0]));
+        return Expression.Lambda<Func<AlertExcursionEntity, AlertInstanceEntity, DateTime, bool>>(body, rule.Parameters);
+    }
+
+    /// <summary>Whether <paramref name="excursion"/>, loaded with its rule and instances, is alarming.</summary>
+    internal static bool IsAlarming(AlertExcursionEntity excursion, DateTime now) =>
+        excursion.Instances.Any(i => SoundsInMemory(excursion, i, now));
+
+    /// <remarks>
+    /// <see cref="AlertExcursionQueries.OfCondition(IQueryable{AlertInstanceEntity}, bool)"/> repeats
+    /// part of <see cref="Sounds"/>; every query over <c>alert_instances</c> goes through it.
+    /// </remarks>
     private static IQueryable<AlertInstanceEntity> Alarming(NocturneDbContext db, DateTime now) =>
         db.AlertInstances
             .AsNoTracking()
-            .Where(i => i.ResolvedAt == null
-                        && !i.IsTest
-                        && i.SuppressionReason == null
-                        && (i.SnoozedUntil == null || i.SnoozedUntil <= now)
-                        && i.AlertExcursion!.EndedAt == null
-                        && i.AlertExcursion.AcknowledgedAt == null
-                        && i.AlertExcursion.AlertRule!.IsEnabled
-                        && i.AlertExcursion.AlertRule.Severity != AlertRuleSeverity.Info);
+            .OfCondition()
+            .Where(SoundsAt(now));
+
+    /// <summary>
+    /// <see cref="Sounds"/> of an instance and its own excursion. The time is read from a holder, as a
+    /// captured variable is, so the store sends it as a parameter and keeps one plan for every time.
+    /// </summary>
+    private static Expression<Func<AlertInstanceEntity, bool>> SoundsAt(DateTime now)
+    {
+        var instance = Sounds.Parameters[1];
+        var excursion = Expression.Property(instance, nameof(AlertInstanceEntity.AlertExcursion));
+        var at = Expression.Field(Expression.Constant(new Moment(now)), nameof(Moment.Value));
+        var body = Substitute.In(
+            Substitute.In(Sounds.Body, Sounds.Parameters[0], excursion), Sounds.Parameters[2], at);
+        return Expression.Lambda<Func<AlertInstanceEntity, bool>>(body, instance);
+    }
+
+    private sealed class Moment(DateTime value)
+    {
+        public readonly DateTime Value = value;
+    }
+
+    private sealed class Substitute(ParameterExpression parameter, Expression replacement) : ExpressionVisitor
+    {
+        public static Expression In(Expression body, ParameterExpression parameter, Expression replacement) =>
+            new Substitute(parameter, replacement).Visit(body);
+
+        protected override Expression VisitParameter(ParameterExpression node) =>
+            node == parameter ? replacement : node;
+    }
 
     /// <summary>
     /// The Nightscout notify for a dispatched excursion, or null for an info rule, which raises no
@@ -185,10 +265,10 @@ internal sealed class EngineAlarmRelay(
     /// </summary>
     internal static EngineAlarm? Map(AlertPayload payload, bool useMmol, DateTimeOffset now)
     {
-        if (!RaisesAlarm(payload.Severity)) return null;
+        if (payload.AlertType is not { } type || !RaisesAlarm(payload.Severity)) return null;
 
         var critical = payload.Severity == AlertRuleSeverity.Critical;
-        var condition = AlertConditionTypeNames.ToWireString(payload.AlertType);
+        var condition = AlertConditionTypeNames.ToWireString(type);
 
         // NIGHTSCOUT-COMPAT: Nightscout clients show an alarm's title and message as sent, so the
         // backend renders them, in the tenant's units.

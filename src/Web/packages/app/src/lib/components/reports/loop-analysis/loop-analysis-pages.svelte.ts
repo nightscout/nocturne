@@ -7,6 +7,7 @@ export const LOOP_ANALYSIS_PAGES = [
   "prediction-accuracy",
   "loop-health",
   "settings-evidence",
+  "recurring-events",
 ] as const;
 
 export type LoopAnalysisPage = (typeof LOOP_ANALYSIS_PAGES)[number];
@@ -29,6 +30,8 @@ export function loopAnalysisPageIntros(): Record<LoopAnalysisPage, string> {
       "This page shows how much of the time the loop was closed, why it stopped and how frequently it reached its limits.",
     "settings-evidence":
       "This page compares your profile settings with observations from your data. Speak to your diabetes care team before you change a setting.",
+    "recurring-events":
+      "This page counts the events that eight fixed rules find in your data, for example lows after a dose. It shows when each event occurred.",
   };
 }
 

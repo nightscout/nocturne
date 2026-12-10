@@ -26,7 +26,7 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="ApsSnapshot"/>
 /// <seealso cref="TempBasal"/>
 [JsonSchemaFlatten]
-public class Bolus : V4RecordBase, IDeviceAttributed
+public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder
 {
     /// <summary>
     /// Insulin units delivered
@@ -50,16 +50,33 @@ public class Bolus : V4RecordBase, IDeviceAttributed
     public BolusType? BolusType { get; set; }
 
     /// <summary>
-    /// Whether this bolus was auto-delivered by an APS system
+    /// Whether this bolus was auto-delivered by an APS system: the same fact as <see cref="Kind"/>.
     /// </summary>
-    public bool Automatic { get; set; }
+    /// <remarks>
+    /// Setting either this or <see cref="Kind"/> makes the bolus automatic, and both then read so, in
+    /// whichever order they were set. A source that knows only one of the two (a connector that sets
+    /// <see cref="Automatic"/>, a client that sends <see cref="Kind"/>) cannot store a bolus the two
+    /// disagree on, and readers that filter by <see cref="Kind"/> see every automatic bolus.
+    /// </remarks>
+    public bool Automatic
+    {
+        get => _automatic || _kind == BolusKind.Algorithm;
+        set => _automatic = value;
+    }
 
     /// <summary>
     /// How this bolus was initiated: <see cref="BolusKind.Manual"/> for user-initiated,
-    /// <see cref="BolusKind.Algorithm"/> for any bolus delivered automatically (SMBs, automatic boluses),
-    /// which is every bolus with <see cref="Automatic"/> set.
+    /// <see cref="BolusKind.Algorithm"/> for any bolus delivered automatically (SMBs, automatic boluses).
+    /// Algorithm whenever <see cref="Automatic"/> is set.
     /// </summary>
-    public BolusKind Kind { get; set; } = BolusKind.Manual;
+    public BolusKind Kind
+    {
+        get => _automatic ? BolusKind.Algorithm : _kind;
+        set => _kind = value;
+    }
+
+    private bool _automatic;
+    private BolusKind _kind = BolusKind.Manual;
 
     /// <summary>
     /// Duration in minutes for extended/square boluses

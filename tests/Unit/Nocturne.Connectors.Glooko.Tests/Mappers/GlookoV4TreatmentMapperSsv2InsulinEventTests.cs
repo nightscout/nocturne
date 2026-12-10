@@ -23,7 +23,7 @@ public class GlookoV4TreatmentMapperSsv2InsulinEventTests
     {
         var logger = Mock.Of<ILogger>();
         var timeMapper = new GlookoTimeMapper(new GlookoConnectorConfiguration(), logger);
-        _mapper = new GlookoV4TreatmentMapper("glooko-connector", timeMapper, logger, TimeProvider.System);
+        _mapper = new GlookoV4TreatmentMapper("glooko-connector", timeMapper, logger);
     }
 
     private static GlookoSsv2InsulinEvent Event(
@@ -43,7 +43,7 @@ public class GlookoV4TreatmentMapperSsv2InsulinEventTests
     };
 
     [Fact]
-    public void FastActing_MapsToRapidBolus()
+    public void FastActing_MapsToRapidBolus_WithNoInsulinContext()
     {
         var (basals, boluses) = _mapper.MapSsv2InsulinEvents([Event(4.5, "fast_acting")]);
 
@@ -53,8 +53,7 @@ public class GlookoV4TreatmentMapperSsv2InsulinEventTests
         b.Insulin.Should().Be(4.5);
         b.BolusType.Should().Be(BolusType.Normal);
         b.Automatic.Should().BeFalse();
-        b.DataSource.Should().Be("glooko-connector");
-        b.InsulinContext.Should().NotBeNull();
+        b.InsulinContext.Should().BeNull("an insulin event does not name its insulin");
     }
 
     [Theory]
@@ -68,7 +67,7 @@ public class GlookoV4TreatmentMapperSsv2InsulinEventTests
         boluses.Should().BeEmpty();
         basals.Should().ContainSingle();
         basals[0].Units.Should().Be(22);
-        basals[0].InsulinContext.Should().NotBeNull();
+        basals[0].InsulinContext.Should().BeNull("an insulin event does not name its insulin");
     }
 
     [Theory]

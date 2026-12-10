@@ -12,10 +12,9 @@ public class OrefModelsTests
     public void OrefProfile_DefaultValues_MatchLegacyDefaults()
     {
         // Arrange & Act
-        var profile = new OrefProfile();
+        var profile = new OrefProfile { Dia = 4.0 };
 
         // Assert - verify defaults match oref defaults
-        Assert.Equal(3.0, profile.Dia);
         Assert.Equal(10.0, profile.MaxIob);
         Assert.Equal(4.0, profile.MaxBasal);
         Assert.Equal(100.0, profile.MinBg);
@@ -155,7 +154,7 @@ public class OrefModelsTests
             GlucoseStatus = new OrefGlucoseStatus { Glucose = 120 },
             CurrentTemp = OrefCurrentTemp.None,
             IobData = new OrefIobResult { Iob = 2.5 },
-            Profile = new OrefProfile(),
+            Profile = new OrefProfile { Dia = 4.0 },
         };
 
         // Assert

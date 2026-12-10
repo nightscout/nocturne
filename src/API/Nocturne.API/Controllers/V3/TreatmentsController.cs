@@ -66,50 +66,43 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ErrorEnvelope]
     public async Task<ActionResult> GetTreatments(CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var parameters = ParseV3QueryParameters();
+        var parameters = ParseV3QueryParameters();
 
-            // Convert V3 filter criteria (field$op=value) to MongoDB-style JSON query
-            var findQuery =
-                ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
-                ?? ConvertV3FilterToV1Find(parameters.Filter);
+        // Convert V3 filter criteria (field$op=value) to MongoDB-style JSON query
+        var findQuery =
+            ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
+            ?? ConvertV3FilterToV1Find(parameters.Filter);
 
-            var treatments = await _treatmentService.QueryTreatmentsAsync(
-                new TreatmentQuery
-                {
-                    Find = findQuery,
-                    Count = parameters.Limit,
-                    Skip = parameters.Offset,
-                    ReverseResults = !parameters.Sort.Descending,
-                    SortField = ReadSortFieldOf(parameters.Sort),
-                },
-                cancellationToken
-            );
-
-            var treatmentsList = treatments.ToList();
-
-            // Check for conditional requests (304 Not Modified)
-            var lastModified = GetLastModified(treatmentsList);
-
-            if (ShouldReturn304(lastModified, parameters))
+        var treatments = await _treatmentService.QueryTreatmentsAsync(
+            new TreatmentQuery
             {
-                return StatusCode(304);
-            }
+                Find = findQuery,
+                IncludesDeletedWhenNamed = false,
+                Count = parameters.Limit,
+                Skip = parameters.Offset,
+                ReverseResults = !parameters.Sort.Descending,
+                SortField = ReadSortFieldOf(parameters.Sort),
+            },
+            cancellationToken
+        );
 
-            _logger.LogDebug(
-                "Successfully returned {Count} treatments with V3 format",
-                treatmentsList.Count
-            );
+        var treatmentsList = treatments.ToList();
 
-            // Return Nightscout V3-compatible response: {"status": 200, "result": [...]}
-            return CreateV3SuccessResponse(treatmentsList);
-        }
-        catch (ArgumentException ex)
+        // Check for conditional requests (304 Not Modified)
+        var lastModified = GetLastModified(treatmentsList);
+
+        if (ShouldReturn304(lastModified, parameters))
         {
-            _logger.LogWarning(ex, "Invalid V3 treatments request parameters");
-            return CreateV3ErrorResponse(400, "Invalid request parameters", ex.Message);
+            return StatusCode(304);
         }
+
+        _logger.LogDebug(
+            "Successfully returned {Count} treatments with V3 format",
+            treatmentsList.Count
+        );
+
+        // Return Nightscout V3-compatible response: {"status": 200, "result": [...]}
+        return CreateV3SuccessResponse(treatmentsList);
     }
 
     /// <summary>
@@ -117,15 +110,16 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// </summary>
     /// <param name="id">Treatment ID</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Single treatment in V3 format</returns>
+    /// <returns>The treatment in V3 format, in the V3 envelope</returns>
     [HttpGet("{id}")]
     [NightscoutEndpoint("/api/v3/treatments/:id")]
-    [ProducesResponseType(typeof(Treatment), 200)]
+    [ProducesResponseType(typeof(V3Envelope<Treatment>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.TreatmentsRead)]
     [ErrorEnvelope]
-    public async Task<ActionResult<Treatment>> GetTreatment(
+    public async Task<ActionResult<V3Envelope<Treatment>>> GetTreatment(
         string id,
         CancellationToken cancellationToken = default
     )
@@ -135,19 +129,13 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         var treatment = await _treatmentService.GetTreatmentByIdAsync(id, cancellationToken);
 
         if (treatment == null)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Treatment not found",
-                $"No treatment found with ID: {id}"
-            );
-        }
+            return await TreatmentMissingAsync(id, cancellationToken);
 
         // Set appropriate headers
         Response.Headers["ETag"] = FormatCursorETag(treatment.SrvModified ?? treatment.Mills);
         Response.Headers["Cache-Control"] = "private, max-age=60";
 
-        return Ok(treatment);
+        return CreateV3SuccessResponse(treatment);
     }
 
     /// <summary>
@@ -159,13 +147,13 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// <returns>The <see cref="V3CreateResponse"/> for the created or already stored treatment.</returns>
     /// <remarks>
     /// Supports AAPS deduplication: if a treatment with the same ID already exists,
-    /// returns 200 with <c>isDeduplication: true</c>.
+    /// returns 200 with <c>isDeduplication: true</c>. One sent with <c>isValid: false</c> deletes it first.
     /// Treatments are routed through <see cref="ITreatmentService"/> which handles
     /// StateSpan creation for temp basals and other event-type-specific processing.
     /// </remarks>
     /// <response code="201">Treatment created successfully.</response>
     /// <response code="200">Duplicate treatment detected (deduplication response for AAPS).</response>
-    /// <response code="400">Invalid treatment data.</response>
+    /// <response code="400">Invalid treatment data, or a value the store can never keep; the refusal is kept in the rejected uploads.</response>
     /// <response code="500">Internal server error.</response>
     [HttpPost]
     [Authorize]
@@ -183,54 +171,48 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     {
         _logger.LogDebug("V3 treatment creation requested");
 
-        try
+        if (treatment == null)
         {
-            if (treatment == null)
-            {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Treatment data is required",
-                    "Request body cannot be null"
-                );
-            }
+            return CreateV3ErrorResponse(400, "Treatment data is required");
+        }
 
-            // Check for duplicate treatment (AAPS expects isDeduplication response)
-            // Route through TreatmentService to check both treatments table and StateSpans
-            if (!string.IsNullOrEmpty(treatment.Id))
-            {
-                var existingTreatment = await _treatmentService.GetTreatmentByIdAsync(
-                    treatment.Id,
-                    cancellationToken
-                );
-                if (existingTreatment != null)
-                {
-                    return V3Deduplicated(existingTreatment.Id, existingTreatment.SrvModified);
-                }
-            }
-
-            // Process the treatment
-            var processedTreatment = _documentProcessingService.ProcessTreatment(treatment);
-
-            // Route through TreatmentService which handles StateSpan creation for temp basals
-            var created = await _treatmentService.CreateTreatmentsAsync(
-                [processedTreatment],
-                cancellationToken: cancellationToken
+        // Check for duplicate treatment (AAPS expects isDeduplication response)
+        // Route through TreatmentService to check both treatments table and StateSpans
+        Treatment? existingTreatment = null;
+        if (!string.IsNullOrEmpty(treatment.Id))
+        {
+            existingTreatment = await _treatmentService.GetTreatmentByIdAsync(
+                treatment.Id,
+                cancellationToken
             );
-
-            if (created.Rejected is [{ Reason: var reason }])
-                return CreateV3ErrorResponse(400, "Treatment cannot be stored", reason);
-
-            var createdTreatment = created[0];
-
-            _logger.LogDebug("Successfully created V3 treatment {Id}", createdTreatment.Id);
-
-            return V3Created(nameof(GetTreatment), createdTreatment.Id);
+            // A create with isValid: false is not a duplicate of the treatment its id names: it
+            // deletes it (InvalidUploads in Services/V4).
+            if (existingTreatment != null && treatment.IsValid != false)
+            {
+                return V3Deduplicated(existingTreatment.Id, existingTreatment.SrvModified);
+            }
         }
-        catch (ArgumentException ex)
-        {
-            _logger.LogWarning(ex, "Invalid V3 treatment data");
-            return CreateV3ErrorResponse(400, "Invalid treatment data", ex.Message);
-        }
+
+        // Process the treatment
+        var processedTreatment = _documentProcessingService.ProcessTreatment(treatment);
+
+        // Route through TreatmentService which handles StateSpan creation for temp basals
+        var created = await _treatmentService.CreateTreatmentsAsync(
+            [processedTreatment],
+            cancellationToken: cancellationToken
+        );
+
+        if (created.Rejected is [{ Reason: var reason }])
+            return TreatmentRefused(reason);
+
+        if (existingTreatment != null)
+            return V3Deduplicated(existingTreatment.Id, srvModified: null);
+
+        var createdTreatment = created[0];
+
+        _logger.LogDebug("Successfully created V3 treatment {Id}", createdTreatment.Id);
+
+        return V3Created(nameof(GetTreatment), createdTreatment.Id);
     }
 
     /// <summary>
@@ -257,51 +239,43 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             treatments?.Length ?? 0
         );
 
-        try
+        if (treatments == null || treatments.Length == 0)
         {
-            if (treatments == null || treatments.Length == 0)
-            {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Treatments data is required",
-                    "Request body must contain at least one treatment"
-                );
-            }
-
-            // Validate bulk limit
-            if (treatments.Length > 1000)
-            {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Too many treatments",
-                    "Bulk operations are limited to 1000 treatments per request"
-                );
-            }
-
-            // Process all treatments
-            var processedTreatments = treatments
-                .Select(treatment => _documentProcessingService.ProcessTreatment(treatment))
-                .ToList();
-
-            // Save to database
-            var createdTreatments = await _treatmentService.CreateTreatmentsAsync(
-                processedTreatments,
-                cancellationToken: cancellationToken
+            return CreateV3ErrorResponse(
+                400,
+                "Treatments data is required",
+                "Request body must contain at least one treatment"
             );
-
-            var createdArray = TreatmentEcho.InSubmittedOrder(createdTreatments);
-            _logger.LogDebug(
-                "Successfully created {Count} V3 treatments via bulk operation",
-                createdTreatments.Count
-            );
-
-            return StatusCode(201, createdArray);
         }
-        catch (ArgumentException ex)
+
+        // Validate bulk limit
+        if (treatments.Length > 1000)
         {
-            _logger.LogWarning(ex, "Invalid V3 bulk treatment data");
-            return CreateV3ErrorResponse(400, "Invalid treatments data", ex.Message);
+            return CreateV3ErrorResponse(
+                400,
+                "Too many treatments",
+                "Bulk operations are limited to 1000 treatments per request"
+            );
         }
+
+        // Process all treatments
+        var processedTreatments = treatments
+            .Select(treatment => _documentProcessingService.ProcessTreatment(treatment))
+            .ToList();
+
+        // Save to database
+        var createdTreatments = await _treatmentService.CreateTreatmentsAsync(
+            processedTreatments,
+            cancellationToken: cancellationToken
+        );
+
+        var createdArray = TreatmentEcho.InSubmittedOrder(createdTreatments);
+        _logger.LogDebug(
+            "Successfully created {Count} V3 treatments via bulk operation",
+            createdTreatments.Count
+        );
+
+        return StatusCode(201, createdArray);
     }
 
     /// <summary>
@@ -310,17 +284,23 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// <param name="id">Treatment ID</param>
     /// <param name="treatment">Updated treatment data</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Updated treatment</returns>
+    /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
+    /// <response code="200">Treatment replaced.</response>
+    /// <response code="400">The treatment is invalid, or holds a value the store can never keep; the refusal is kept in the rejected uploads.</response>
+    /// <response code="404">Treatment not found.</response>
+    /// <response code="410">The treatment was deleted.</response>
+    /// <response code="500">Internal server error.</response>
     [HttpPut("{id}")]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
     [NightscoutEndpoint("/api/v3/treatments/:id")]
-    [ProducesResponseType(typeof(Treatment), 200)]
+    [ProducesResponseType(200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
-    public async Task<ActionResult<Treatment>> UpdateTreatment(
+    public async Task<ActionResult> UpdateTreatment(
         string id,
         [FromBody] Treatment treatment,
         CancellationToken cancellationToken = default
@@ -332,12 +312,11 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         {
             if (treatment == null)
             {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Treatment data is required",
-                    "Request body cannot be null"
-                );
+                return CreateV3ErrorResponse(400, "Treatment data is required");
             }
+
+            if (treatment.IsValid == false)
+                return IsValidImmutable();
 
             // Ensure the ID matches
             treatment.Id = id;
@@ -353,22 +332,15 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             );
 
             if (updatedTreatment == null)
-            {
-                return CreateV3ErrorResponse(
-                    404,
-                    "Treatment not found",
-                    $"No treatment found with ID: {id}"
-                );
-            }
+                return await TreatmentMissingAsync(id, cancellationToken);
 
             _logger.LogDebug("Successfully updated V3 treatment {Id}", id);
 
-            return Ok(updatedTreatment);
+            return V3Replaced();
         }
-        catch (ArgumentException ex)
+        catch (TreatmentRefusedException ex)
         {
-            _logger.LogWarning(ex, "Invalid V3 treatment update data for {Id}", id);
-            return CreateV3ErrorResponse(400, "Invalid treatment data", ex.Message);
+            return TreatmentRefused(ex.Message);
         }
     }
 
@@ -376,8 +348,12 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// Delete a treatment via V3 API
     /// </summary>
     /// <param name="id">Treatment ID</param>
+    /// <param name="permanent"><c>true</c> to erase the treatment rather than keep it as deleted.</param>
+    /// <param name="tombstones">The tombstones of deleted documents.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="200">The treatment was deleted, deleted again, or erased.</response>
+    /// <response code="404">No treatment was stored under the id, or it was erased.</response>
     [HttpDelete("{id}")]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
@@ -386,28 +362,21 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
-    public async Task<ActionResult> DeleteTreatment(
+    public Task<ActionResult> DeleteTreatment(
         string id,
+        [FromQuery] string? permanent,
+        [FromServices] ITombstoneStore tombstones,
         CancellationToken cancellationToken = default
-    )
-    {
-        _logger.LogDebug("V3 treatment deletion requested for {Id}", id);
-
-        var deleted = await _treatmentService.DeleteTreatmentAsync(id, cancellationToken);
-
-        if (!deleted)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Treatment not found",
-                $"No treatment found with ID: {id}"
-            );
-        }
-
-        _logger.LogDebug("Successfully deleted V3 treatment {Id}", id);
-
-        return CreateV3DeleteResponse();
-    }
+    ) =>
+        V3DeleteAsync(
+            tombstones,
+            V3Collection.Treatments,
+            permanent,
+            ct => _treatmentService.DeleteTreatmentAsync(id, ct),
+            ct => _treatmentService.GetTreatmentTombstonesAsync(id, ct),
+            "Treatment not found",
+            $"No treatment found with ID: {id}",
+            cancellationToken);
 
     /// <summary>
     /// Get treatments modified since a given timestamp (for AAPS incremental sync).
@@ -447,20 +416,24 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// <param name="id">The treatment ID to patch.</param>
     /// <param name="patchData">JSON merge-patch data to apply to the existing <see cref="Treatment"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The patched <see cref="Treatment"/> with updated fields.</returns>
+    /// <returns><c>{"status": 200}</c> on success</returns>
     /// <remarks>
     /// Delegates to <see cref="ITreatmentService.PatchTreatmentAsync"/> which applies JSON merge-patch
     /// semantics. This is critical for AAPS which uses PATCH to update Temp Basal end times and durations.
     /// </remarks>
     /// <response code="200">Treatment patched successfully.</response>
+    /// <response code="400">The patch sets <c>isValid: false</c>, or leaves a value the store can never keep; the refusal is kept in the rejected uploads.</response>
     /// <response code="404">Treatment not found.</response>
+    /// <response code="410">The treatment was deleted.</response>
     /// <response code="500">Internal server error.</response>
     [HttpPatch("{id}")]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
     [NightscoutEndpoint("/api/v3/treatments/:id")]
-    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
     public async Task<ActionResult> PatchTreatment(
@@ -471,35 +444,37 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     {
         _logger.LogDebug("V3 treatment PATCH requested for {Id}", id);
 
-        var result = await _treatmentService.PatchTreatmentAsync(
-            id,
-            patchData,
-            cancellationToken
-        );
+        if (PatchSetsInvalid(patchData))
+            return IsValidImmutable();
+
+        Treatment? result;
+        try
+        {
+            result = await _treatmentService.PatchTreatmentAsync(id, patchData, cancellationToken);
+        }
+        catch (TreatmentRefusedException ex)
+        {
+            return TreatmentRefused(ex.Message);
+        }
 
         if (result == null)
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Treatment not found",
-                $"No treatment found with ID: {id}"
-            );
-        }
+            return await TreatmentMissingAsync(id, cancellationToken);
 
         _logger.LogDebug("Successfully patched V3 treatment {Id}", id);
 
-        return Ok(
-            new
-            {
-                status = 200,
-                result,
-                identifier = MongoObjectId.Coerce(result.Id),
-            }
-        );
+        return V3Patched();
     }
 
     #region Helper Methods
 
+    private Task<ActionResult> TreatmentMissingAsync(string id, CancellationToken ct) =>
+        V3MissingAsync(
+            _treatmentService.GetTreatmentTombstonesAsync(id, ct),
+            "Treatment not found",
+            $"No treatment found with ID: {id}");
+
+    private ActionResult TreatmentRefused(string reason) =>
+        CreateV3ErrorResponse(400, reason);
 
     private DateTimeOffset GetLastModified(List<Treatment> treatments)
     {

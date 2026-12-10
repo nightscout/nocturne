@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
@@ -16,12 +16,13 @@ namespace Nocturne.API.Services.Identity;
 /// <inheritdoc cref="IAccessRequestService"/>
 public class AccessRequestService(
     ISubjectRepository subjects,
-    ITenantMembershipRepository members,
     INocturneDbContextFactory contexts,
     ITenantRoleService tenantRoleService,
-    IInAppNotificationService notificationService,
     TimeProvider time,
-    ILogger<AccessRequestService> logger) : IAccessRequestService
+    ILogger<AccessRequestService> logger,
+    IAccountLinkRoute linkRoute,
+    GrantRevocationService grantRevocation,
+    TeamStaffAnnouncer teamStaff) : IAccessRequestService
 {
     /// <inheritdoc />
     public async Task<ApproveAccessRequestResult> ApproveAsync(
@@ -54,20 +55,24 @@ public class AccessRequestService(
 
         await using (var unit = await DbUnitOfWork.OpenForTenantAsync(contexts, tenant, ct))
         {
-            if (await new SubjectRepository(unit).UpdateAsync(subjectId, SubjectEdit.AccessApproved, ct) is SubjectChange.NotFound)
+            if (await new SubjectRepository(unit, linkRoute).UpdateAsync(subjectId, SubjectEdit.AccessApproved, ct) is SubjectChange.NotFound)
                 return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.NotFound);
 
-            var tenantMembers = new TenantMembershipRepository(unit);
-            if (!await tenantMembers.AddMemberAsync(
-                    new NewTenantMember(
-                        tenant, subjectId, roleIds, directPermissions, LimitTo24Hours: limitTo24Hours),
-                    ct))
-                return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.AlreadyMember);
-
+            var tenantMembers = new TenantMembershipRepository(unit, linkRoute);
+            IReadOnlyList<OAuthGrantRecord> lost = [];
             try
             {
-                await unit.CommitAsync(async token =>
+                var added = await unit.CommitAsync(async token =>
                 {
+                    await TenantMembershipRepository.LockOwnerChangeAsync(unit, tenant, subjectId, token);
+                    if (!await tenantMembers.AddDirectMemberAsync(
+                            new NewTenantMember(
+                                tenant, subjectId, roleIds, directPermissions, LimitTo24Hours: limitTo24Hours)
+                                { How = MembershipJoinHow.Request, By = decidedBySubjectId },
+                            time.GetUtcNow().UtcDateTime,
+                            token))
+                        return false;
+
                     if (await tenantMembers.FindLatestRequestAsync(tenant, subjectId, token) is { Status: MembershipRequestRecord.Pending } request)
                     {
                         await tenantMembers.DecideRequestAsync(
@@ -77,7 +82,14 @@ public class AccessRequestService(
                     }
 
                     await unit.Context.SaveChangesAsync(token);
-                }, ct);
+                    lost = await TeamReasonWrites.SyncOwnerChangeAsync(
+                        unit, grantRevocation, tenant, subjectId, time.GetUtcNow().UtcDateTime, token);
+                    return true;
+                }, ct: ct);
+                if (!added)
+                    return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.AlreadyMember);
+                grantRevocation.EvictSessions(lost);
+                await teamStaff.RecountOwnerChangeAsync(tenant, subjectId);
             }
             catch (DbUpdateConcurrencyException)
             {
@@ -90,16 +102,6 @@ public class AccessRequestService(
         }
 
         LogApproved(subjectId, subject.Name, roleIds.Count);
-
-        foreach (var ownerId in await members.GetOwnerSubjectIdsAsync(tenant, ct))
-        {
-            await notificationService.ArchiveBySourceAsync(
-                ownerId.ToString(),
-                "passkey.anonymous_login_request",
-                subjectId.ToString(),
-                NotificationArchiveReason.Completed,
-                ct);
-        }
 
         return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.Approved);
     }

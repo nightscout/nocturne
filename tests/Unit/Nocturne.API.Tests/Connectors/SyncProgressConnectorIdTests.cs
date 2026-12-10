@@ -1,21 +1,19 @@
-using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Moq;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.GoogleHealth.Configurations;
+using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Services;
-using Xunit;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Connectors;
 
@@ -129,13 +127,12 @@ public class SyncProgressConnectorIdTests
         services.AddHttpClient();
         services.AddSingleton(TimeProvider.System);
         services.AddBaseConnectorServices();
-        services.AddSingleton(Mock.Of<ITenantAccessor>());
-        services.AddSingleton(Mock.Of<IConnectorConfigurationService>());
+        services.AddSingleton<ITenantAccessor>(new SettableTenantAccessor());
+        services.AddKeyedSingleton(ConnectorServiceKeys.Configuration, Mock.Of<IConnectorConfigurationService>());
         services.AddSingleton(Mock.Of<IGoogleHealthGrantHolders>());
         services.AddSingleton(Mock.Of<IGoogleHealthPlatformSettings>());
-        services.AddSingleton(Mock.Of<IGoogleHealthReadingWriter>());
+        services.AddKeyedSingleton(GoogleHealthServiceKeys.Writer, Mock.Of<IGoogleHealthReadingWriter>());
         services.AddSingleton(Mock.Of<IGoogleHealthSyncCoordinator>());
-        services.AddSingleton(Mock.Of<IConnectorSyncCursorStore>());
         services.AddConnectors(new ConfigurationBuilder().Build());
         return services.BuildServiceProvider();
     }

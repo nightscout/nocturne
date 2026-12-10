@@ -1,5 +1,5 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
@@ -39,19 +39,17 @@ public class UndecryptableSecretScanner(
 {
     /// <summary>
     /// The connector configurations and alert channels of the scope's tenant whose secrets do not
-    /// decrypt.
+    /// decrypt, a connector's stored addresses (<see cref="ConnectorAddressStore"/>) among them.
     /// </summary>
     public async Task<TenantUndecryptableSecrets> ScanTenantAsync(CancellationToken cancellationToken)
     {
-        var connectors = (await connectorConfigurations.ListAsync(cancellationToken))
-            .Where(c => c.SecretsJson != "{}")
-            .ToList();
+        var connectors = await connectorConfigurations.ListAsync(cancellationToken);
 
         var channels = await alertRules.GetChannelSecretsAsync(cancellationToken);
 
         return new TenantUndecryptableSecrets(
             connectors
-                .Where(c => !AllDecrypt(c.SecretsJson))
+                .Where(c => !encryption.DecryptsEvery(c.SecretsJson) || !encryption.DecryptsEvery(c.EncryptedAddressesJson))
                 .Select(c => new UndecryptableConnector(
                     c.ConnectorName,
                     ConnectorMetadataService.GetByConnectorId(c.ConnectorName)?.DisplayName ?? c.ConnectorName))
@@ -74,14 +72,10 @@ public class UndecryptableSecretScanner(
             .ToListAsync(cancellationToken);
 
         return settings
-            .Where(s => !AllDecrypt(s.EncryptedJson))
+            .Where(s => !encryption.DecryptsEvery(s.EncryptedJson))
             .Select(s => new UndecryptablePlatformSetting(s.Category, s.Enabled))
             .ToList();
     }
-
-    private bool AllDecrypt(string secretsJson) =>
-        (JsonSerializer.Deserialize<Dictionary<string, string>>(secretsJson) ?? [])
-            .Values.All(encryption.CanDecrypt);
 
     /// <summary>
     /// The hosts only: a webhook URL can carry a token in its path. A destination that is not an

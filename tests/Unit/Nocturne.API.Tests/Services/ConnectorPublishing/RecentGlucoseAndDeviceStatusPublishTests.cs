@@ -1,10 +1,10 @@
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.API.Services.ConnectorPublishing;
-using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Services.DeviceStatuses;
 using Nocturne.API.Tests.Services.Entries;
 using Nocturne.Connectors.Core.Models;
@@ -27,8 +27,9 @@ using Xunit;
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
 /// <summary>
-/// The recent path a catch-up hands records below its cursor to: it writes what nothing stored holds
-/// under the record's id, and leaves the rest as stored.
+/// The recent path a catch-up hands records below its cursor to. Device statuses: it writes what nothing
+/// stored holds under the record's id, and leaves the rest as stored. Entries: it also writes again one
+/// the source changed since it was stored.
 /// </summary>
 [Trait("Category", "Unit")]
 public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
@@ -50,7 +51,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
     }
 
     [Fact]
-    public async Task Only_entries_nothing_stored_holds_are_written()
+    public async Task Entries_nothing_holds_and_entries_the_source_changed_are_written()
     {
         var publisher = RealGlucosePublisher();
         await publisher.PublishEntriesAsync(
@@ -69,10 +70,77 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
             ],
             Source, WriteOrigin.Live);
 
-        written.Should().Be(1);
+        written.Should().Be(2);
         _context.SensorGlucose.Select(e => e.LegacyId).Should().BeEquivalentTo(["sgv-stored", "sgv-backfilled"]);
-        _context.SensorGlucose.Single(e => e.LegacyId == "sgv-stored").Mgdl.Should().Be(120,
-            "a stored reading is left as it is");
+        _context.SensorGlucose.Single(e => e.LegacyId == "sgv-stored").Mgdl.Should().Be(999,
+            "the source changed the reading since it was stored");
+    }
+
+    [Fact]
+    public async Task A_reading_edited_in_nocturne_keeps_the_edit_while_the_source_copy_is_unchanged()
+    {
+        var publisher = RealGlucosePublisher();
+        await publisher.PublishEntriesAsync([Sgv("sgv-edited", 1700000000000, 120)], Source, WriteOrigin.Live);
+        _context.SensorGlucose.Single(e => e.LegacyId == "sgv-edited").Mgdl = 150;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var written = await publisher.PublishRecentEntriesAsync([Sgv("sgv-edited", 1700000000000, 120)], Source, WriteOrigin.Live);
+
+        written.Should().Be(0);
+        _context.SensorGlucose.Single(e => e.LegacyId == "sgv-edited").Mgdl.Should().Be(150);
+
+        written = await publisher.PublishRecentEntriesAsync([Sgv("sgv-edited", 1700000000000, 130)], Source, WriteOrigin.Live);
+
+        written.Should().Be(1);
+        _context.ChangeTracker.Clear();
+        _context.SensorGlucose.Single(e => e.LegacyId == "sgv-edited").Mgdl.Should().Be(130,
+            "once the source changes the reading, the source wins");
+    }
+
+    [Fact]
+    public async Task An_entry_only_another_source_holds_is_not_written()
+    {
+        var publisher = RealGlucosePublisher();
+        var other = Sgv("sgv-shared", 1700000000000, 120);
+        other.DataSource = "xdrip";
+        await publisher.PublishEntriesAsync([other], "xdrip", WriteOrigin.Live);
+        _context.ChangeTracker.Clear();
+
+        var written = await publisher.PublishRecentEntriesAsync([Sgv("sgv-shared", 1700000000000, 180)], Source, WriteOrigin.Live);
+
+        written.Should().Be(0);
+        _context.SensorGlucose.Single().Mgdl.Should().Be(120);
+    }
+
+    [Fact]
+    public async Task An_entry_the_user_deleted_stays_deleted_when_the_source_changes_it()
+    {
+        var publisher = RealGlucosePublisher();
+        await publisher.PublishEntriesAsync([Sgv("sgv-deleted", 1700000000000, 120)], Source, WriteOrigin.Live);
+        var deleted = _context.SensorGlucose.Single(e => e.LegacyId == "sgv-deleted");
+        deleted.DeletedAt = DateTime.UtcNow;
+        _context.Entry(deleted).Property("DeletedByUser").CurrentValue = true;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var written = await publisher.PublishRecentEntriesAsync([Sgv("sgv-deleted", 1700000000000, 180)], Source, WriteOrigin.Live);
+
+        written.Should().Be(0);
+        _context.SensorGlucose.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_invalid_entry_nothing_holds_is_not_written()
+    {
+        var publisher = RealGlucosePublisher();
+        var invalid = Sgv("sgv-invalid", 1700000000000, 120);
+        invalid.IsValid = false;
+
+        var written = await publisher.PublishRecentEntriesAsync([invalid], Source, WriteOrigin.Live);
+
+        written.Should().Be(0);
+        _context.SensorGlucose.IgnoreQueryFilters().Should().BeEmpty();
     }
 
     [Fact]
@@ -125,6 +193,25 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         _context.SensorGlucose.Select(e => e.LegacyId).Should().Equal("dexcom_7f3c2a91");
     }
 
+    /// <summary>
+    /// Write-back sends a uuid legacy id upstream as its 24-hex prefix, so a copy pulled back with no
+    /// identifier names the reading only by that prefix.
+    /// </summary>
+    [Fact]
+    public async Task A_written_back_entry_is_held_under_the_prefix_its_uuid_is_written_back_as()
+    {
+        var publisher = RealGlucosePublisher();
+        var uuid = Guid.Parse("7f3c2a91-4b5d-4e6f-8a9b-0c1d2e3f4a5b");
+        await publisher.PublishEntriesAsync([Sgv(uuid.ToString(), 1700000000000, 120)], Source, WriteOrigin.Live);
+        _context.ChangeTracker.Clear();
+
+        var written = await publisher.PublishRecentEntriesAsync(
+            [Sgv(MongoObjectId.FromGuid(uuid), 1700000000000, 120)], Source, WriteOrigin.Live);
+
+        written.Should().Be(0);
+        _context.SensorGlucose.Select(e => e.LegacyId).Should().Equal(uuid.ToString());
+    }
+
     [Fact]
     public async Task A_written_back_device_status_is_held_under_the_identifier_it_returns_with()
     {
@@ -160,14 +247,15 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         decomposed.Should().Equal("ds-late");
     }
 
-    [Fact]
-    public async Task A_failed_lookup_writes_nothing_and_reports_the_failure()
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
+    public async Task A_lookup_that_hits_a_store_failure_writes_nothing_and_reports_the_failure(Exception failure)
     {
         var deviceStatuses = new Mock<IDeviceStatusService>();
         deviceStatuses.Setup(d => d.HasLegacyKeyedSnapshot(It.IsAny<DeviceStatus>())).Returns(true);
         var aps = new Mock<IApsSnapshotRepository>();
         aps.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("synthetic"));
+            .ThrowsAsync(failure);
         var publisher = DevicePublisher(
             deviceStatuses.Object, aps.Object, Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>());
 
@@ -179,6 +267,26 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         deviceStatuses.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.Defects), MemberType = typeof(StoreFailureTests))]
+    public async Task A_lookup_that_hits_a_defect_propagates_it(Exception defect)
+    {
+        var deviceStatuses = new Mock<IDeviceStatusService>();
+        deviceStatuses.Setup(d => d.HasLegacyKeyedSnapshot(It.IsAny<DeviceStatus>())).Returns(true);
+        var aps = new Mock<IApsSnapshotRepository>();
+        aps.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(defect);
+        var publisher = DevicePublisher(
+            deviceStatuses.Object, aps.Object, Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>());
+
+        var act = () => publisher.PublishRecentDeviceStatusAsync(
+            [new DeviceStatus { Id = "ds-late" }], Source, WriteOrigin.Live);
+
+        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
+        deviceStatuses.Verify(d => d.HasLegacyKeyedSnapshot(It.IsAny<DeviceStatus>()));
+        deviceStatuses.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task A_device_status_that_yields_no_snapshot_is_not_decomposed()
     {
@@ -186,9 +294,8 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         var aps = new Mock<IApsSnapshotRepository>();
         var pump = new Mock<IPumpSnapshotRepository>();
         var uploader = new Mock<IUploaderSnapshotRepository>();
-        var decomposer = new DeviceStatusDecomposer(
-            aps.Object, pump.Object, uploader.Object, extras.Object, Mock.Of<IStateSpanService>(),
-            new UnresolvedDevices(), Mock.Of<IAuditContext>(), Mock.Of<ILoopClosedLoopStamper>(), TimeProvider.System, NullLogger<DeviceStatusDecomposer>.Instance);
+        var decomposer = DeviceStatusDecomposerDoubles.Build(
+            aps.Object, pump.Object, uploader.Object, extras.Object);
         var publisher = DevicePublisher(WritingDeviceStatusService.Over(decomposer), aps.Object, pump.Object, uploader.Object);
 
         var written = await publisher.PublishRecentDeviceStatusAsync(
@@ -212,7 +319,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         IUploaderSnapshotRepository uploader) =>
         new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), Mock.Of<IAuditContext>(),
             aps, Mock.Of<IPatientDeviceRepository>(), pump, uploader, new PublishSkipTally(),
-            Mock.Of<ITenantAccessor>(), NullLogger<DevicePublisher>.Instance);
+            new SettableTenantAccessor(), NullLogger<DevicePublisher>.Instance);
 
     private GlucosePublisher RealGlucosePublisher()
     {
@@ -226,7 +333,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         var entryService = WritingEntryService.Over(sensorGlucose, meterGlucose, calibration, audit);
 
         return new GlucosePublisher(
-            entryService, sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
-            Mock.Of<ICanonicalAlertEvaluator>(), audit, new PublishSkipTally(), Mock.Of<ITenantAccessor>(), NullLogger<GlucosePublisher>.Instance);
+            entryService, new DecomposedEntryKeys(ctxFactory), sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
+            audit, new PublishSkipTally(), new SettableTenantAccessor(), NullLogger<GlucosePublisher>.Instance);
     }
 }

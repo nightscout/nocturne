@@ -12,13 +12,12 @@ using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
@@ -54,7 +53,7 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
 
     public TreatmentServicePreBolusSplitTests()
     {
-        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, SqliteNpgsqlJson.Translate);
+        _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
         _context = _db.CreateContext();
 
         IAuditContext caller = new AuditContext
@@ -87,21 +86,13 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
                 It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid?)null);
 
-        var decomposer = new TreatmentDecomposer(
-            _context.AsFactory(), new DecomposedTreatmentKeys(_context.AsFactory()),
-            bolusRepo, tempBasalRepo,
-            carbRepo, bgCheckRepo, noteRepo, deviceEventRepo, bolusCalcRepo,
-            Mock.Of<IStateSpanService>(),
-            ProfileActivationTestDeps.Repository(_context),
-            ProfileActivationTestDeps.Writer(_context),
-            foods.Object,
-            devices.Object,
-            Mock.Of<IPatientDeviceStamper>(),
-            new Mock<IActiveProfileResolver>().AnswersInsulinContexts(_ => null).Object,
-            Mock.Of<IPatientInsulinRepository>(),
-            TempBasalTestDeps.Unscheduled(),
-            caller,
-            NullLogger<TreatmentDecomposer>.Instance);
+        var decomposer = TreatmentDecomposerDoubles.Build(
+            _context.AsFactory(),
+            bolus: bolusRepo, tempBasal: tempBasalRepo,
+            carbIntake: carbRepo, bgCheck: bgCheckRepo, note: noteRepo, deviceEvent: deviceEventRepo, bolusCalculation: bolusCalcRepo,
+            foods: foods.Object,
+            devices: devices.Object,
+            audit: caller);
 
         var projection = new V4ToLegacyProjectionService(
             bolusRepo, carbRepo, bgCheckRepo, noteRepo, deviceEventRepo,
@@ -117,11 +108,12 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
             tempBasalRepo, bolusRepo, carbRepo, bgCheckRepo, noteRepo, deviceEventRepo, bolusCalcRepo,
             ProfileActivationTestDeps.Repository(_context),
             Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(
             store, decomposer, Mock.Of<ITreatmentCache>(), _events.Object,
-            Mock.Of<IPatientInsulinRepository>(), NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance);
 
         _controller = new TreatmentsController(
             _service,
@@ -464,6 +456,16 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
     }
 
     [Fact]
+    public async Task A_v1_post_without_an_id_with_other_notes_replaces_a_meal_stored_whole()
+    {
+        await _service.CreateTreatmentsAsync([Parse(Repro)]);
+
+        await PostToV1Async(Repro.Replace("}", ""","notes":"second"}"""));
+
+        await OneSplitMealAsync();
+    }
+
+    [Fact]
     public async Task A_v1_post_re_sending_a_meal_stored_before_the_split_announces_the_meal_as_updated()
     {
         await _service.CreateTreatmentsAsync([Parse(MealWithId)]);
@@ -483,6 +485,86 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
         await PostToV1Async(Repro);
 
         await OneSplitMealAsync();
+    }
+
+    [Fact]
+    public async Task A_v1_post_without_an_id_does_not_replace_a_meal_stored_whole_with_other_amounts()
+    {
+        await _service.CreateTreatmentsAsync([Parse(Repro)]);
+
+        await PostToV1Async(Repro.Replace("\"insulin\":2", "\"insulin\":3"));
+
+        var (boluses, _) = await LiveRowsAsync();
+        boluses.Select(b => b.Insulin).Should().BeEquivalentTo([2.0, 3.0]);
+    }
+
+    [Fact]
+    public async Task A_meal_split_before_client_ids_were_hashed_holds_one_carb_intake_when_re_sent()
+    {
+        const string meal =
+            """{"id":"trio-meal-1","eventType":"Meal Bolus","created_at":"2026-09-30T10:00:00Z","carbs":30,"insulin":2,"preBolus":15}""";
+        await PostAsync(meal);
+        var contentId = TreatmentDecomposer.ContentId(Parse(meal));
+        await using (var ctx = _db.CreateContext())
+        {
+            ctx.Boluses.Single().LegacyId.Should().Be(TreatmentDecomposer.ComputeSyntheticId(Parse(meal)));
+            await ctx.Boluses.ExecuteUpdateAsync(s => s.SetProperty(b => b.LegacyId, contentId));
+            await ctx.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.LegacyId, PreBolusSplit.CarbsId(contentId)));
+        }
+
+        await PostAsync(meal);
+
+        await OneSplitMealAsync(contentId);
+    }
+
+    public static TheoryData<string> V1Writes => ["post", "batch", "put"];
+
+    private async Task WriteToV1Async(string how, string json)
+    {
+        switch (how)
+        {
+            case "post":
+                await PostToV1Async(json);
+                break;
+            case "batch":
+                await PostToV1Async($"[{json}]");
+                break;
+            default:
+                await PutAsync(json);
+                break;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(V1Writes))]
+    public async Task A_no_insulin_meal_re_sent_with_other_notes_holds_one_carb_intake(string how)
+    {
+        await PostToV1Async(NoInsulinMeal);
+
+        await WriteToV1Async(how, NoInsulinMeal.Replace("\"notes\":\"x\"", "\"notes\":\"y\""));
+
+        var (boluses, carbs) = await LiveRowsAsync();
+        boluses.Should().BeEmpty();
+        var carb = carbs.Should().ContainSingle("the re-send is the meal stored at the offset").Subject;
+        (carb.Timestamp, carb.Carbs).Should().Be((At.AddMinutes(15), 30.0));
+        await using var ctx = _db.CreateContext();
+        ctx.Notes.Should().ContainSingle().Which.Text.Should().Be("y");
+    }
+
+    [Theory]
+    [MemberData(nameof(V1Writes))]
+    public async Task A_no_insulin_meal_posted_where_another_meals_carbs_lie_leaves_them_there(string how)
+    {
+        await PostToV1Async(
+            """{"eventType":"Meal Bolus","created_at":"2026-09-30T09:45:00Z","carbs":30,"insulin":2,"preBolus":15}""");
+
+        await WriteToV1Async(how, NoInsulinMeal);
+
+        var (boluses, carbs) = await LiveRowsAsync();
+        boluses.Should().ContainSingle().Which.Timestamp.Should().Be(At.AddMinutes(-15));
+        carbs.Select(c => (c.Timestamp, c.Carbs)).Should().BeEquivalentTo(
+            [(At, 30.0), (At.AddMinutes(15), 30.0)],
+            "the earlier meal's carbs stay where it put them, and the new meal's go to its own offset");
     }
 
     [Theory]

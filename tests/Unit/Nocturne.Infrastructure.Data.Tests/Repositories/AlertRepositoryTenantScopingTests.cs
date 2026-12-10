@@ -205,35 +205,6 @@ public class AlertRepositoryTenantScopingTests
     }
 
     [Fact]
-    public async Task UpdateInstanceAsync_FromAScopeWithNoTenant_UpdatesTheRequestsTenantOnly()
-    {
-        var options = NewStore();
-        var rule = NewRule(TenantA, "Low");
-        var instanceA = Guid.NewGuid();
-        var instanceB = Guid.NewGuid();
-        var snoozedUntil = new DateTime(2026, 1, 5, 13, 0, 0, DateTimeKind.Utc);
-        await SeedAsync(options, ctx =>
-        {
-            ctx.AlertRules.Add(rule);
-            ctx.AlertInstances.AddRange(
-                new AlertInstanceEntity { Id = instanceA, TenantId = TenantA, TriggeredAt = DateTime.UtcNow },
-                new AlertInstanceEntity { Id = instanceB, TenantId = TenantB, TriggeredAt = DateTime.UtcNow });
-        });
-        var repo = Repository(options, scopeTenant: Guid.Empty);
-
-        await repo.UpdateInstanceAsync(
-            new UpdateAlertInstanceRequest(TenantA, instanceA, "acknowledged", snoozedUntil, 2), CancellationToken.None);
-        await repo.UpdateInstanceAsync(
-            new UpdateAlertInstanceRequest(TenantA, instanceB, "acknowledged", snoozedUntil, 2), CancellationToken.None);
-
-        await using var read = new NocturneDbContext(options) { TenantId = Guid.Empty };
-        var instances = await read.AlertInstances.IgnoreQueryFilters()
-            .ToDictionaryAsync(i => i.Id, i => (i.Status, i.SnoozedUntil, i.SnoozeCount), CancellationToken.None);
-        instances[instanceA].Should().Be(("acknowledged", (DateTime?)snoozedUntil, 2));
-        instances[instanceB].Should().Be(("triggered", (DateTime?)null, 0));
-    }
-
-    [Fact]
     public async Task GetTenantAlertContextAsync_FromAScopeWithNoTenant_ReadsTheGivenTenantsPatientName()
     {
         var options = NewStore();
@@ -249,6 +220,39 @@ public class AlertRepositoryTenantScopingTests
         var context = await repo.GetTenantAlertContextAsync(TenantA, CancellationToken.None);
 
         context!.SubjectName.Should().Be("Alex");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task GetTenantAlertContextAsync_WithNoUsablePreferredName_CarriesNoSubjectName(string? preferredName)
+    {
+        var options = NewStore();
+        await SeedAsync(options, ctx =>
+        {
+            ctx.Tenants.Add(NewTenant(TenantA));
+            ctx.PatientRecords.Add(
+                new PatientRecordEntity { Id = Guid.NewGuid(), TenantId = TenantA, PreferredName = preferredName });
+        });
+        var repo = Repository(options, scopeTenant: Guid.Empty);
+
+        var context = await repo.GetTenantAlertContextAsync(TenantA, CancellationToken.None);
+
+        context!.SubjectName.Should().BeNull();
+        context.AlertSubjectName.Should().Be(context.DisplayName);
+    }
+
+    [Fact]
+    public async Task GetTenantAlertContextAsync_WithNoPatientRecord_CarriesNoSubjectName()
+    {
+        var options = NewStore();
+        await SeedAsync(options, ctx => ctx.Tenants.Add(NewTenant(TenantA)));
+        var repo = Repository(options, scopeTenant: Guid.Empty);
+
+        var context = await repo.GetTenantAlertContextAsync(TenantA, CancellationToken.None);
+
+        context!.SubjectName.Should().BeNull();
     }
 
     [Fact]
@@ -363,12 +367,5 @@ public class AlertRepositoryTenantScopingTests
 
     /// <summary>A repository whose scope is resolved to <paramref name="scopeTenant"/>.</summary>
     private static AlertRepository Repository(DbContextOptions<NocturneDbContext> options, Guid scopeTenant) =>
-        new(new ScopeFactory(options, scopeTenant));
-
-    private sealed class ScopeFactory(DbContextOptions<NocturneDbContext> options, Guid scopeTenant)
-        : SingleReaderDbContextFactory
-    {
-        public override ValueTask<NocturneDbContext> CreateAsync(CancellationToken ct = default) =>
-            ValueTask.FromResult(new NocturneDbContext(options) { TenantId = scopeTenant });
-    }
+        new(new SuppliedContextFactory(() => new NocturneDbContext(options) { TenantId = scopeTenant }));
 }

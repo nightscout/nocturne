@@ -45,7 +45,7 @@ public static class PreBolusSplit
         }, CarbsId);
 
     /// <summary>
-    /// What Nightscout write-back sends for a stored treatment: <see cref="Split"/> of a copy of it,
+    /// What Nightscout write-back sends for a stored treatment: <see cref="Split(Treatment, Action{Treatment})"/> of a copy of it,
     /// keyed by its legacy id as a v1 POST keys the meal, so a meal stored as one record goes upstream
     /// as the two documents a v1 POST of it stores, and its carbs come back under an id the pull
     /// resolves to it (<see cref="WriteBackCarbsId"/> of that legacy id). Anything else goes as it
@@ -66,8 +66,18 @@ public static class PreBolusSplit
         || string.Equals(eventType, TreatmentTypes.SnackBolus, StringComparison.OrdinalIgnoreCase)
         || string.Equals(eventType, TreatmentTypes.ComboBolus, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Whether <see cref="Split"/> changes <paramref name="treatment"/> once it has an id.</summary>
+    /// <summary>Whether <see cref="Split(Treatment, Action{Treatment})"/> changes <paramref name="treatment"/> once it has an id.</summary>
     public static bool Applies(Treatment treatment) => CarbsAt(treatment) is not null;
+
+    /// <summary>
+    /// <paramref name="treatment"/> as <see cref="Split(Treatment, Action{Treatment})"/> stores the record
+    /// that keeps the treatment's id: a copy without carbs when the carbs become a treatment of their
+    /// own, a copy moved to the carbs' time when the meal has no insulin, else the treatment itself.
+    /// </summary>
+    public static Treatment AsStored(Treatment treatment) =>
+        Applies(treatment) ? Split(treatment.ShallowCopy(), _ => string.Empty, carbsIdOf: id => id)[0] : treatment;
+
+    private static bool KeepsBolus(Treatment treatment) => treatment.Insulin is > 0;
 
     private static long? CarbsAt(Treatment treatment)
     {
@@ -88,7 +98,7 @@ public static class PreBolusSplit
         if (CarbsAt(treatment) is not { } carbsAt || mealIdOf(treatment) is not { } mealId)
             return [treatment];
 
-        if (treatment.Insulin is not > 0)
+        if (!KeepsBolus(treatment))
         {
             treatment.Mills = carbsAt;
             treatment.CreatedAt = null;
@@ -139,6 +149,17 @@ public static class PreBolusSplit
     public static string WriteBackCarbsId(string legacyId) => Derived(WriteBackCarbsIdPrefix, legacyId);
 
     /// <summary>
+    /// Whether <paramref name="name"/> is an id the carbs <see cref="ForWriteBack"/> splits off the
+    /// meal <paramref name="legacyId"/> names go upstream or come back under: <see cref="WriteBackCarbsId"/>
+    /// of it, or that id's <see cref="MongoObjectId.Coerce"/>.
+    /// </summary>
+    public static bool NamesWriteBackCarbs(string name, string legacyId)
+    {
+        var carbsId = WriteBackCarbsId(legacyId);
+        return name == carbsId || name == MongoObjectId.Coerce(carbsId);
+    }
+
+    /// <summary>
     /// The key a carb intake keeps <see cref="Treatment.PreBolusMealId"/> under in its additional
     /// properties, so the carbs record is announced with it when read back.
     /// </summary>
@@ -148,24 +169,12 @@ public static class PreBolusSplit
     /// <paramref name="record"/> with the <see cref="Treatment.PreBolusMealId"/> of
     /// <paramref name="treatment"/> added, or unchanged when it carries none.
     /// </summary>
-    public static Dictionary<string, object?>? AddMealId(Dictionary<string, object?>? record, Treatment treatment)
-    {
-        if (treatment.PreBolusMealId is not { Length: > 0 } mealId)
-            return record;
-
-        record ??= new();
-        record[MealIdField] = mealId;
-        return record;
-    }
+    public static Dictionary<string, object?>? AddMealId(Dictionary<string, object?>? record, Treatment treatment) =>
+        KeptField.Add(record, MealIdField, treatment.PreBolusMealId is { Length: > 0 } mealId ? mealId : null);
 
     /// <summary>The meal's legacy id a record's additional properties hold, or null.</summary>
     public static string? MealIdOf(IReadOnlyDictionary<string, object?>? record) =>
-        record?.GetValueOrDefault(MealIdField) switch
-        {
-            string mealId => mealId,
-            JsonElement { ValueKind: JsonValueKind.String } mealId => mealId.GetString(),
-            _ => null,
-        };
+        KeptField.String(record, MealIdField);
 
     private static string Derived(string prefix, string id) =>
         prefix + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(id)))[..48];

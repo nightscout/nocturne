@@ -14,7 +14,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Tests the complete request/response cycle for v1 entries endpoints against
 /// the full distributed application stack.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 [Parity]
 public class EntriesIntegrationTests : ApiIntegrationTestBase

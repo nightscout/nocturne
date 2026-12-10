@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "name": "renotify-hysteresis-pauses-the-clock",
+  "description": "no repeat falls in hysteresis; after a resume the next is due one interval after the resume, which is after the last notification",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true,
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:05:00Z",
+      "condition_met": false,
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:15:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:18:00Z",
+      "condition_met": true,
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:27:59Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:28:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10
+      }
+    }
+  ]
+}

@@ -11,18 +11,18 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.API.Tests.Services.Alerts;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4;
 
 /// <summary>
-/// The snooze endpoint over a real <see cref="AlertSnoozeService"/>. Its cap is read from the same
-/// <see cref="SmartSnoozeConfig"/> the sweep extends against, so the two cannot disagree about a
-/// rule's <c>maxCount</c>; the active-alerts read exposes the snooze the endpoint wrote.
+/// The snooze endpoint over a real <see cref="AlertSnoozeService"/>. The engine decides its cap from
+/// the same policy the sweep extends against, so the two cannot disagree about a rule's
+/// <c>maxCount</c>; the active-alerts read exposes the snooze the endpoint wrote.
 /// </summary>
 [Trait("Category", "Unit")]
 public class AlertSnoozeEndpointTests
@@ -30,11 +30,6 @@ public class AlertSnoozeEndpointTests
     private readonly DbContextOptions<NocturneDbContext> _options;
     private readonly Mock<INocturneDbContextFactory> _contextFactory = new();
     private readonly Guid _tenantId = Guid.NewGuid();
-
-    private sealed class InMemoryFactory(DbContextOptions<NocturneDbContext> options) : IDbContextFactory<NocturneDbContext>
-    {
-        public NocturneDbContext CreateDbContext() => new(options);
-    }
 
     public AlertSnoozeEndpointTests()
     {
@@ -53,20 +48,25 @@ public class AlertSnoozeEndpointTests
 
     private AlertsController CreateController()
     {
-        var tenantAccessor = new Mock<ITenantAccessor>();
-        tenantAccessor.Setup(t => t.IsResolved).Returns(true);
-        tenantAccessor.Setup(t => t.TenantId).Returns(_tenantId);
+        var tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
         var snoozeService = new AlertSnoozeService(
-            (new InMemoryFactory(_options)).AsNocturneFactory(_tenantId),
-            tenantAccessor.Object,
-            Mock.Of<IAlertRepository>(),
-            Mock.Of<IAlertRuleRepository>(),
-            Mock.Of<IAlertDeliveryService>(),
-            Mock.Of<ISensorContextEnricher>(),
-            Mock.Of<ICanonicalGlucoseService>(),
+            TestDbContextFactory.ForOptions(_options, _tenantId),
+            tenantAccessor,
+            new Mock<IAlertRepository>().RecordingSnoozesIn(TestDbContextFactory.ForOptions(_options, _tenantId)).Object,
             Mock.Of<ISignalRBroadcastService>(),
             Mock.Of<IEngineAlarmRelay>(),
+            new AlertRenotifier(
+                tenantAccessor,
+                Mock.Of<IAlertRepository>(),
+                Mock.Of<IAlertRuleRepository>(),
+                Mock.Of<IAlertDeliveryService>(),
+                Mock.Of<ISensorContextEnricher>(),
+                Mock.Of<ICanonicalGlucoseService>(),
+                TimeProvider.System,
+                NullLogger<AlertRenotifier>.Instance),
+            Mock.Of<IExcursionResolutionHandler>(),
+            Lifecycles.Engine(),
             TimeProvider.System,
             NullLogger<AlertSnoozeService>.Instance);
 
@@ -75,7 +75,7 @@ public class AlertSnoozeEndpointTests
             Mock.Of<IAlertAcknowledgementService>(),
             Mock.Of<IAlertDeliveryService>(),
             snoozeService,
-            tenantAccessor.Object,
+            tenantAccessor,
             Mock.Of<ILogger<AlertsController>>())
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
@@ -176,8 +176,8 @@ public class AlertSnoozeEndpointTests
     [Fact]
     public async Task MaxCountOmitted_AllowsSnoozesUpToTheSharedDefault()
     {
-        var (_, belowCap) = await SeedInstanceAsync(snoozeCount: SmartSnoozeConfig.DefaultMaxCount - 1);
-        var (_, atCap) = await SeedInstanceAsync(snoozeCount: SmartSnoozeConfig.DefaultMaxCount);
+        var (_, belowCap) = await SeedInstanceAsync(snoozeCount: Lifecycles.DefaultPolicy.MaxCount - 1);
+        var (_, atCap) = await SeedInstanceAsync(snoozeCount: Lifecycles.DefaultPolicy.MaxCount);
 
         (await SnoozeAsync(belowCap)).Should().BeOfType<NoContentResult>();
         ShouldBeConflict(await SnoozeAsync(atCap), "Maximum snooze count reached");
@@ -194,7 +194,7 @@ public class AlertSnoozeEndpointTests
     [Fact]
     public async Task MaxCountOfTheWrongKind_FallsBackToTheDefault()
     {
-        var (_, instanceId) = await SeedInstanceAsync("""{"snooze":{"maxCount":"5"}}""", SmartSnoozeConfig.DefaultMaxCount);
+        var (_, instanceId) = await SeedInstanceAsync("""{"snooze":{"maxCount":"5"}}""", Lifecycles.DefaultPolicy.MaxCount);
 
         ShouldBeConflict(await SnoozeAsync(instanceId), "Maximum snooze count reached");
     }

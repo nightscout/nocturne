@@ -15,7 +15,8 @@ namespace Nocturne.API.Services.SetupHub;
 /// Settles the setup hub on every read: an item is listed once <see cref="ISetupHubItem.IsOfferedAsync"/>
 /// says so and stays listed, and turns <see cref="SetupHubItemState.Done"/> for good once
 /// <see cref="ISetupHubItem.WorksAsync"/> says so. Nothing a read or a revisit does can reopen an
-/// item; only the owner reopening one they set aside can.
+/// item; only the owner reopening one they set aside can. <see cref="SetupHubItemKey.TherapySettingsIncomplete"/>
+/// is the exception: it is read fresh each time from <see cref="ITherapySettingGapReader"/> and never stored.
 /// </summary>
 public class SetupHubService : ISetupHubService
 {
@@ -23,17 +24,20 @@ public class SetupHubService : ISetupHubService
     private readonly ITenantRepository _tenants;
     private readonly ITenantMembershipRepository _members;
     private readonly IReadOnlyList<ISetupHubItem> _items;
+    private readonly ITherapySettingGapReader _gaps;
 
     public SetupHubService(
         INocturneDbContextFactory contexts,
         ITenantRepository tenants,
         ITenantMembershipRepository members,
-        IEnumerable<ISetupHubItem> items)
+        IEnumerable<ISetupHubItem> items,
+        ITherapySettingGapReader gaps)
     {
         _contexts = contexts;
         _tenants = tenants;
         _members = members;
         _items = items.OrderBy(i => i.Key).ToList();
+        _gaps = gaps;
     }
 
     public async Task<SetupHubStatus> GetAsync(Guid? callerId, CancellationToken ct)
@@ -137,14 +141,18 @@ public class SetupHubService : ISetupHubService
     private async Task<SetupHubStatus> DescribeAsync(
         NocturneDbContext db, List<SetupHubItemEntity> rows, Guid? callerId, CancellationToken ct)
     {
-        var items = rows.Select(r => new SetupHubItem(r.ItemKey, r.State)).ToList();
+        var items = rows.Select(r => new SetupHubItem(r.ItemKey, r.State, CanSetAside: true)).ToList();
+        var gaps = await _gaps.ReadAsync(ct);
+        if (gaps.Count > 0)
+            items.Add(new SetupHubItem(
+                SetupHubItemKey.TherapySettingsIncomplete, SetupHubItemState.Open, CanSetAside: false, gaps));
         var resolved = items.Count(i => i.State != SetupHubItemState.Open);
         var revision = RevisionOf(items);
 
         var tenant = await _tenants.GetAsync(db.TenantId, ct)
             ?? throw new InvalidOperationException($"Tenant {db.TenantId} not found");
 
-        var showStrip = tenant.SetupHubEnrolledAt != null
+        var showStrip = (tenant.SetupHubEnrolledAt != null || gaps.Count > 0)
             && resolved < items.Count
             && tenant.SetupStripDismissedRevision != revision;
 
@@ -156,7 +164,9 @@ public class SetupHubService : ISetupHubService
 
     private static string RevisionOf(IEnumerable<SetupHubItem> items)
     {
-        var text = string.Join('|', items.Select(i => $"{i.Key}:{i.State}"));
+        var text = string.Join('|', items.Select(i => i.Gaps is null
+            ? $"{i.Key}:{i.State}"
+            : $"{i.Key}:{i.State}:{string.Join(',', i.Gaps.Select(g => g.Setting))}"));
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
     }
 }

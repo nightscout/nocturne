@@ -41,7 +41,7 @@ public class StatusResponse
     /// Computed from <see cref="ServerTime"/>.
     /// </summary>
     [JsonPropertyName("serverTimeEpoch")]
-    public long ServerTimeEpoch => ((DateTimeOffset)ServerTime).ToUnixTimeMilliseconds();
+    public long ServerTimeEpoch => ServerTime.ToMills();
 
     [JsonPropertyName("enabled")]
     public string[]? Enabled { get; set; }
@@ -101,6 +101,22 @@ public class StatusResponse
     [JsonPropertyName("nextResetAt")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? NextResetAt { get; set; }
+
+    /// <summary>
+    /// When the demo clinic persona's saved views and flag rules next go back to their seeds (null if those resets
+    /// are off or not a demo).
+    /// </summary>
+    [JsonPropertyName("nextVisitorResetAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? NextVisitorResetAt { get; set; }
+
+    /// <summary>
+    /// What this demo tenant is to the demo, a <see cref="Demo.DemoTenantKind"/> value: only the host serves demo sessions
+    /// (null if not a demo).
+    /// </summary>
+    [JsonPropertyName("demoKind")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DemoKind { get; set; }
 
     /// <summary>
     /// Whether this tenant grants read access to anonymous (unauthenticated) callers —

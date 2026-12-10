@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "range": {
+    "from": "2026-05-30T12:00:00.000Z",
+    "to": "2026-11-29T12:00:00.000Z"
+  },
+  "panels": [
+    {
+      "id": "trajectory",
+      "kind": "chart",
+      "tracks": [
+        {
+          "layers": [
+            {
+              "id": "measure",
+              "dataset": {
+                "name": "rolling_figures",
+                "source": "glucose_statistics",
+                "windowDays": 14,
+                "every": "week"
+              },
+              "mark": "line",
+              "bindings": {
+                "x": "time",
+                "y": [
+                  "timeInRangePercent"
+                ]
+              }
+            },
+            {
+              "id": "goal",
+              "dataset": {
+                "name": "goals",
+                "goal": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                "fact": {
+                  "dataset": "glucose_statistics",
+                  "field": "timeInRangePercent"
+                }
+              },
+              "mark": "steps",
+              "bindings": {
+                "start": "start",
+                "end": "end",
+                "y": [
+                  "timeInRangePercent"
+                ],
+                "reached": "reached"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

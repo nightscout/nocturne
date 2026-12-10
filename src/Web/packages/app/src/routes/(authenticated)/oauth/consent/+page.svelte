@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
-  import { resolve } from "$app/paths";
+  import { signInAddress } from "#lib/navigation/sign-in-address.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
@@ -21,12 +21,13 @@
   import { getOAuthScopeDescription } from "#lib/constants/oauth-scopes.js";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import DeletionDisclosure from "#lib/components/auth/DeletionDisclosure.svelte";
+  import SignInGate from "#lib/components/auth/SignInGate.svelte";
 
   // Auth guard: redirect to login if not authenticated
   $effect(() => {
     if (!page.data.isAuthenticated) {
-      const returnUrl = encodeURIComponent(page.url.pathname + page.url.search);
-      goto(resolve(`auth/login?returnUrl=${returnUrl}`), { replace: true });
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- the sign-in address is a same-origin path
+      goto(signInAddress(page.url.pathname + page.url.search), { replace: true });
     }
   });
 
@@ -295,6 +296,9 @@
 
         <FormError issues={submission.error} />
 
+        {#if page.data.isHandedOffSession}
+          <SignInGate reason="Sign in again to approve or deny this app." />
+        {:else}
         <div class="flex gap-3">
           <form
             {...denyForm.enhance(async ({ submit }) => {
@@ -346,6 +350,7 @@
             </Button>
           </form>
         </div>
+        {/if}
       </Card.Content>
     </Card.Root>
   {/if}

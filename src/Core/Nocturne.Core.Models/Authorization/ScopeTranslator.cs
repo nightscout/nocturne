@@ -45,7 +45,11 @@ public static class ScopeTranslator
     /// <param name="Resource">The middle segment of the permission string.</param>
     /// <param name="Read">The scopes the read verb carries; empty when the category has no read tier.</param>
     /// <param name="ReadWrite">The scopes any write verb carries; empty when the category is read-only.</param>
-    private sealed record Collection(string Resource, string[] Read, string[] ReadWrite);
+    private sealed record Collection(string Resource, string[] Read, string[] ReadWrite)
+    {
+        /// <summary>The scopes the <c>admin</c> verb carries; empty when the collection has no admin tier.</summary>
+        public string[] Admin { get; init; } = [];
+    }
 
     private static readonly string[] WriteVerbs = ["create", "update", "delete"];
 
@@ -72,8 +76,15 @@ public static class ScopeTranslator
         new("sleep", [Scope.SleepRead], [Scope.SleepReadWrite]),
         new("notifications", [Scope.AlertsRead], [Scope.AlertsReadWrite]),
         new("reports", [Scope.ReportsRead], []),
+        new("goals", [], [Scope.GoalsWrite]),
         new("identity", [Scope.IdentityRead], []),
         new("sharing", [], [Scope.SharingReadWrite]),
+        new("connectors", [Scope.ConnectorsRead], [Scope.ConnectorsReadWrite]),
+
+        // Nightscout lists the settings collection (search, history) only under its admin verb. Its
+        // read and write verbs share the therapy scopes with profile, which the v3 settings read by
+        // identifier and writes already require, so "api:settings:read" also reads profiles.
+        new("settings", [Scope.TherapyRead], [Scope.TherapyReadWrite]) { Admin = [Scope.SettingsAdmin] },
 
         // The legacy activity collection is the merged read plane over four Nocturne storages, so
         // it carries all three dedicated categories, and a grant holds it only when it holds all
@@ -85,6 +96,16 @@ public static class ScopeTranslator
             [Scope.HeartRateRead, Scope.StepCountRead, Scope.SleepRead],
             [Scope.HeartRateReadWrite, Scope.StepCountReadWrite, Scope.SleepReadWrite]),
     ];
+
+    /// <summary>
+    /// The seeded roles a permission list may name outright. Nightscout finds a role by its exact
+    /// name, so unlike the permission strings in <see cref="TrieToScopes"/> these match ordinally.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> NamedRoleScopes = new(StringComparer.Ordinal)
+    {
+        [GlobalRoles.Admin] = [Scope.FullAccess],
+        ["readable"] = ReadEverything,
+    };
 
     private static readonly Dictionary<string, string[]> TrieToScopes = BuildTrieToScopes();
 
@@ -106,10 +127,6 @@ public static class ScopeTranslator
 
             ["api:*"] = [Scope.FullAccess],
             ["*"] = [Scope.FullAccess],
-
-            // Named roles
-            ["admin"] = [Scope.FullAccess],
-            ["readable"] = ReadEverything,
         };
 
         foreach (var collection in Collections)
@@ -119,17 +136,31 @@ public static class ScopeTranslator
                 map[$"api:{collection.Resource}:read"] = collection.Read;
             }
 
-            if (collection.ReadWrite.Length == 0)
+            if (collection.ReadWrite.Length > 0)
             {
-                continue;
+                foreach (var verb in WriteVerbs)
+                {
+                    map[$"api:{collection.Resource}:{verb}"] = collection.ReadWrite;
+                }
+            }
+
+            if (collection.Admin.Length > 0)
+            {
+                map[$"api:{collection.Resource}:admin"] = collection.Admin;
             }
 
             // The verb wildcard is how Nightscout's own seeded roles are written.
-            foreach (var verb in WriteVerbs.Append("*"))
+            string[] everyVerb = [.. collection.ReadWrite, .. collection.Admin];
+            if (everyVerb.Length > 0)
             {
-                map[$"api:{collection.Resource}:{verb}"] = collection.ReadWrite;
+                map[$"api:{collection.Resource}:*"] = everyVerb;
             }
         }
+
+        // Nightscout's trie matches a wildcard resource, so these reach every collection's admin tier.
+        string[] everyAdmin = [.. Collections.SelectMany(collection => collection.Admin)];
+        map["api:*:admin"] = everyAdmin;
+        map["*:*:admin"] = everyAdmin;
 
         return map;
     }
@@ -147,6 +178,14 @@ public static class ScopeTranslator
         WriteEverything.All(required => Scope.Satisfies(grantedScopes, required));
 
     /// <summary>
+    /// Whether <paramref name="grantedScopes"/> write treatments, as the legacy
+    /// <c>api:treatments:create,update,delete</c> grants.
+    /// </summary>
+    public static bool GrantsWriteTreatments(IReadOnlySet<string> grantedScopes) =>
+        Collections.Single(collection => collection.Resource == "treatments").ReadWrite
+            .All(required => Scope.Satisfies(grantedScopes, required));
+
+    /// <summary>
     /// Translate a set of legacy Shiro-style permissions into OAuth scopes.
     /// This is used at the auth middleware level so controllers never see trie strings.
     /// </summary>
@@ -155,9 +194,10 @@ public static class ScopeTranslator
     public static IReadOnlySet<string> FromPermissions(IEnumerable<string> permissions)
     {
         var scopes = permissions
-            .SelectMany(permission => TrieToScopes.TryGetValue(permission, out var mapped)
-                ? mapped
-                : Array.Empty<string>())
+            .SelectMany(permission =>
+                NamedRoleScopes.TryGetValue(permission, out var role) ? role
+                : TrieToScopes.TryGetValue(permission, out var mapped) ? mapped
+                : [])
             .ToHashSet();
 
         // If full access is granted, normalize to include everything
@@ -191,6 +231,11 @@ public static class ScopeTranslator
             return new HashSet<string> { "*" };
         }
 
+        // The tenant-administration atoms are enforced against granted scopes only, and
+        // tenant.settings satisfies the connector scopes, so they are dropped here rather than
+        // reaching the trie through the satisfaction checks below.
+        granted.IntersectWith(Scope.ValidRequestScopes);
+
         var permissions = new HashSet<string>();
 
         foreach (var collection in Collections)
@@ -203,6 +248,11 @@ public static class ScopeTranslator
             if (collection.ReadWrite.Length > 0 && collection.ReadWrite.All(granted.Contains))
             {
                 permissions.UnionWith(WriteVerbs.Select(verb => $"api:{collection.Resource}:{verb}"));
+            }
+
+            if (collection.Admin.Length > 0 && collection.Admin.All(granted.Contains))
+            {
+                permissions.Add($"api:{collection.Resource}:admin");
             }
         }
 

@@ -3,6 +3,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
@@ -11,14 +12,139 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 /// <see cref="IDecomposedTreatmentKeys"/> over <see cref="DecomposedTreatmentTables"/> and the state
 /// spans of overrides and temporary targets, one context of the scope's reader per call.
 /// </summary>
-public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts) : IDecomposedTreatmentKeys
+public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, TimeProvider time) : IDecomposedTreatmentKeys
 {
+    /// <summary><see cref="StateSpanCategories.TreatmentSpans"/> by name, as the span rows store them.</summary>
+    public static IReadOnlyList<string> TreatmentSpanCategories { get; } =
+        [.. StateSpanCategories.TreatmentSpans.Select(category => category.ToString())];
+
     /// <inheritdoc />
+    /// <remarks>
+    /// Reads with the history clamp lifted, as <see cref="V4RepositoryBase{TModel,TEntity}.GetHeldLegacyIdsAsync"/> does.
+    /// </remarks>
     public async Task<HeldLegacyIds> GetHeldLegacyIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
-        return await HeldAsync(db, [.. legacyIds], ct);
+        HashSet<string> ids = [.. legacyIds];
+        return await db.WriteWithHistoryClampLiftedAsync(token => HeldAsync(db, ids, token), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StoredGroupRow>?> GetStoredGroupRowsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        if (!db.HistoryClamped)
+            return null;
+
+        if (legacyIds.Count == 0)
+            return [];
+
+        string[] ids = [.. legacyIds.Distinct(StringComparer.Ordinal)];
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                var rows = new List<StoredGroupRow>();
+                foreach (var table in DecomposedTreatmentTables.All)
+                    rows.AddRange(await table.LiveUnderAsync(db, ids, token));
+                return rows;
+            },
+            ct);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Reads with the history clamp lifted, as <see cref="GetHeldLegacyIdsAsync"/> does: the rows decide only
+    /// the id a re-send is written under, and whether a user delete of its own record skips it.
+    /// </remarks>
+    public async Task<IReadOnlyList<HeldClientIds>> GetHeldClientIdsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    {
+        if (legacyIds.Count == 0)
+            return [];
+
+        await using var db = await contexts.CreateAsync(ct);
+        HashSet<string> ids = [.. legacyIds];
+        return await db.WriteWithHistoryClampLiftedAsync(token => HeldClientIdsAsync(db, ids, token), ct);
+    }
+
+    private static async Task<List<HeldClientIds>> HeldClientIdsAsync(
+        NocturneDbContext db, HashSet<string> ids, CancellationToken ct)
+    {
+        var held = new List<HeldClientIds>();
+        foreach (var table in DecomposedTreatmentTables.All)
+            held.AddRange(await table.HeldClientIdsAsync(db, ids, ct));
+
+        held.AddRange((await db.StateSpans.IncludingDeleted().AsNoTracking()
+                .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
+                .WhereBlocksSpanRecreation()
+                .Select(s => new { Key = s.LegacyId!, Live = s.DeletedAt == null, s.MetadataJson })
+                .ToListAsync(ct))
+            .Select(s => new HeldClientIds(s.Key, s.Live, TreatmentClientId.AllOf(s.MetadataJson))));
+        held.AddRange((await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, ids, ct))
+            .Select(key => new HeldClientIds(key, false, SoftDeleteDedupExtensions.ErasedRecordClientIds)));
+        return held;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        HashSet<string> ids = [.. legacyIds];
+        var deleted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var table in DecomposedTreatmentTables.All)
+            deleted.UnionWith(await table.DeletedAsync(db, ids, ct));
+
+        deleted.UnionWith(await db.StateSpans.IncludingDeleted().AsNoTracking()
+            .WhereCategoryIsCurrent()
+            .Where(s => s.DeletedAt != null && s.LegacyId != null && ids.Contains(s.LegacyId))
+            .Select(s => s.LegacyId!)
+            .ToListAsync(ct));
+        deleted.UnionWith(await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, ids, ct));
+        return deleted;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Matches the jsonb boolean, so a string <c>"false"</c> is not taken for it.</remarks>
+    public async Task<IReadOnlyList<string>> GetLiveInvalidLegacyIdsAsync(CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.Database.SqlQuery<string>($"""
+            SELECT legacy_id AS "Value" FROM temp_basals
+            WHERE deleted_at IS NULL AND legacy_id IS NOT NULL AND (additional_properties -> 'isValid') = 'false'::jsonb
+            UNION
+            SELECT legacy_id FROM profile_activations
+            WHERE deleted_at IS NULL AND legacy_id IS NOT NULL AND (additional_properties -> 'isValid') = 'false'::jsonb
+            UNION
+            SELECT original_id FROM state_spans
+            WHERE deleted_at IS NULL AND original_id IS NOT NULL
+              AND category = ANY({TreatmentSpanCategories.ToArray()})
+              AND (metadata -> 'isValid') = 'false'::jsonb
+            """).OrderBy(id => id).ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task StoreDeletedAsync(
+        IReadOnlyCollection<Core.Models.V4.IV4Record> records, IReadOnlyCollection<StateSpan> spans,
+        CancellationToken ct = default)
+    {
+        if (records.Count == 0 && spans.Count == 0)
+            return;
+
+        await using var db = await contexts.CreateAsync(ct);
+        var deletedAt = DateTime.UtcNow;
+        foreach (var record in records)
+            DecomposedTreatmentTables.Of(record).AddDeleted(db, record, deletedAt);
+        foreach (var span in spans)
+        {
+            var row = StateSpanMapper.ToEntity(span);
+            row.DeletedAt = deletedAt;
+            db.StateSpans.Add(row);
+        }
+
+        await db.SaveChangesAsync(ct);
     }
 
     /// <inheritdoc />
@@ -110,37 +236,167 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts) 
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<string, IReadOnlyList<string?>>> GetFingerprintsFromSourceAsync(
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<StoredFingerprint>>> GetFingerprintsFromSourceAsync(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
         string[] ids = [.. legacyIds];
-        var stamped = new Dictionary<string, List<string?>>(StringComparer.Ordinal);
+        var stored = new List<(string LegacyId, StoredFingerprint Fingerprint)>();
         foreach (var table in DecomposedTreatmentTables.All)
         {
-            foreach (var (legacyId, fingerprint) in await table.FingerprintsFromSourceAsync(db, source, ids, ct))
-            {
-                if (!stamped.TryGetValue(legacyId, out var rowFingerprints))
-                    stamped[legacyId] = rowFingerprints = [];
-                rowFingerprints.Add(fingerprint);
-            }
+            stored.AddRange((await table.FingerprintsFromSourceAsync(db, source, ids, ct))
+                .Select(row => (row.LegacyId, new StoredFingerprint(row.Fingerprint, OnSpan: false))));
         }
 
-        return stamped.ToDictionary(p => p.Key, IReadOnlyList<string?> (p) => p.Value, StringComparer.Ordinal);
+        stored.AddRange((await TreatmentSpans(db).FingerprintsFromSourceAsync(SourcedLegacyRows.Spans, source, ids, ct))
+            .Select(span => (span.LegacyId, new StoredFingerprint(span.Fingerprint, OnSpan: true))));
+
+        return stored.GroupBy(r => r.LegacyId, StringComparer.Ordinal).ToDictionary(
+            g => g.Key, IReadOnlyList<StoredFingerprint> (g) => [.. g.Select(r => r.Fingerprint)], StringComparer.Ordinal);
     }
 
     /// <inheritdoc />
     public async Task StampUnfingerprintedAsync(
         string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct = default)
     {
+        if (fingerprints.Count == 0)
+            return;
+
+        string[] ids = [.. fingerprints.Keys];
+        string[] values = [.. ids.Select(id => fingerprints[id])];
         await using var db = await contexts.CreateAsync(ct);
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await db.PlanForEachArrayAsync(ids.Length, ct);
             foreach (var table in DecomposedTreatmentTables.All)
-                await table.StampUnfingerprintedAsync(db, source, fingerprints, ct);
+                await table.StampUnfingerprintedAsync(db, source, ids, values, ct);
+            await TreatmentSpans(db).StampUnfingerprintedAsync(SourcedLegacyRows.Spans, source, ids, values, ct);
             await transaction.CommitAsync(ct);
         });
+    }
+
+    /// <summary>Serialises the stamps of a tenant, each of which reads what its rows store and writes it on.</summary>
+    private const int SentStampLockClass = 0x4E57_4253;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Runs with the member history clamp lifted: the record was sent because its writer may write it,
+    /// and a clamped member's edit of a record dated before the window would otherwise stamp nothing,
+    /// leaving it reading as never sent.
+    /// </remarks>
+    public Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
+        => StampAsync(records, WriteBackFingerprint.Accepted, ct);
+
+    /// <inheritdoc />
+    /// <remarks>Runs with the member history clamp lifted, as <see cref="RecordSentAsync"/> does.</remarks>
+    public Task RecordSendingAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
+        => StampAsync(records, WriteBackFingerprint.Sending, ct);
+
+    /// <summary>
+    /// Sets each live row of <paramref name="records"/> to <paramref name="stamp"/> of what it stores
+    /// and its record's documents. Rows are read and written under a lock on the tenant, so two sends
+    /// of one record cannot each write over what the other added.
+    /// </summary>
+    private async Task StampAsync(
+        IReadOnlyList<WriteBackSentRecord> records,
+        Func<string?, IReadOnlyList<string>, DateTimeOffset, string?> stamp,
+        CancellationToken ct)
+    {
+        if (records.Count == 0)
+            return;
+
+        await using var db = await contexts.CreateAsync(ct);
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await db.WriteWithHistoryClampLiftedAsync(
+                async token =>
+                {
+                    await db.LockForTransactionAsync(SentStampLockClass, db.TenantId, token);
+                    var now = time.GetUtcNow();
+
+                    var byLegacyId = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+                    var byRow = new Dictionary<Guid, IReadOnlyList<string>>();
+                    foreach (var record in records)
+                    {
+                        if (record.LegacyId is { Length: > 0 } legacyId)
+                            byLegacyId[legacyId] = record.Documents;
+                        else if (record.RecordId is { } recordId)
+                            byRow[recordId] = record.Documents;
+                    }
+
+                    var byCorrelation = new Dictionary<Guid, IReadOnlyList<string>>();
+                    if (byRow.Count > 0)
+                    {
+                        Guid[] rowIds = [.. byRow.Keys];
+                        foreach (var table in DecomposedTreatmentTables.All)
+                        {
+                            foreach (var (id, correlationId) in await table.CorrelationsAsync(db, rowIds, token))
+                                byCorrelation[correlationId] = byRow[id];
+                        }
+                    }
+
+                    foreach (var table in DecomposedTreatmentTables.All)
+                    {
+                        var stamped = new Dictionary<Guid, string>();
+                        foreach (var row in await table.SentRowsAsync(db, byLegacyId, byRow, byCorrelation, token))
+                        {
+                            if (stamp(row.Stored, row.Documents, now) is { } value && value != row.Stored)
+                                stamped[row.Id] = value;
+                        }
+
+                        await table.StampSentAsync(db, stamped, token);
+                    }
+
+                    return true;
+                },
+                ct);
+            await transaction.CommitAsync(ct);
+        });
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Reads with the member history clamp lifted, so a clamped caller's record dated before the window
+    /// does not read as never sent. It returns only ids the caller named, and its answer only feeds a
+    /// decision made inside Nocturne: returned to a request, it would tell a clamped member of a record
+    /// dated before the window.
+    /// </remarks>
+    public async Task<IReadOnlySet<string>> GetSentUpstreamAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    {
+        var sent = new HashSet<string>(StringComparer.Ordinal);
+        if (legacyIds.Count == 0)
+            return sent;
+
+        await using var db = await contexts.CreateAsync(ct);
+        string[] ids = [.. legacyIds];
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                foreach (var table in DecomposedTreatmentTables.All)
+                    sent.UnionWith(await table.SentUpstreamAsync(db, ids, token));
+                return sent;
+            },
+            ct);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Reads under the caller's history clamp: the rows it is asked about are ones the caller has just
+    /// read.
+    /// </remarks>
+    public async Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        var sent = new HashSet<Guid>();
+        if (rowIds.Count == 0)
+            return sent;
+
+        await using var db = await contexts.CreateAsync(ct);
+        Guid[] ids = [.. rowIds];
+        foreach (var table in DecomposedTreatmentTables.All)
+            sent.UnionWith(await table.SentLiveRowsAsync(db, ids, ct));
+        return sent;
     }
 
     /// <summary>Stages a user tombstone like each of <paramref name="tombstones"/> under each of <paramref name="keys"/>.</summary>
@@ -172,6 +428,16 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts) 
 
         var blocks = RecreationBlocks<string>.From(rows);
         return new HeldLegacyIds(blocks.Held, blocks.DeletedByUser);
+    }
+
+    /// <summary>
+    /// The live spans of <see cref="TreatmentSpanCategories"/> that no activity wrote
+    /// (<see cref="StateSpanOrigin.NotWrittenFromActivity"/>).
+    /// </summary>
+    private static IQueryable<StateSpanEntity> TreatmentSpans(NocturneDbContext db)
+    {
+        string[] categories = [.. TreatmentSpanCategories];
+        return db.StateSpans.Where(s => categories.Contains(s.Category)).Where(StateSpanOrigin.NotWrittenFromActivity);
     }
 
     private static IQueryable<StateSpanEntity> StateSpansFromSource(

@@ -34,8 +34,12 @@
   import { relativeAge } from "#lib/utils/formatting.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import ProfileSchedules from "#lib/components/schedule/ProfileSchedules.svelte";
+  import TargetGroupCard from "#lib/components/patient/TargetGroupCard.svelte";
+  import { hoursText } from "#lib/utils/count-phrases.svelte.js";
   import ProfileSwitchDialog from "#lib/components/profile/ProfileSwitchDialog.svelte";
   import ActiveProfileActivation from "#lib/components/profile/ActiveProfileActivation.svelte";
+  import RawMmolSchedulesAlert from "#lib/components/profile/RawMmolSchedulesAlert.svelte";
+  import { plural } from "#lib/utils/plural.js";
 
   type Summary = Awaited<ReturnType<typeof getProfileSummary>>;
 
@@ -150,6 +154,20 @@
 
 </script>
 
+{#snippet carbsHr(value: number | null | undefined)}
+  {#if value == null}
+    <p class="font-medium">Not set</p>
+    <a
+      class="text-xs underline underline-offset-2"
+      href="{resolve('/(authenticated)/settings/patient')}#carb-absorption-rate"
+    >
+      Set the carbs absorbed per hour
+    </a>
+  {:else}
+    <p class="font-medium">{value} g/hr</p>
+  {/if}
+{/snippet}
+
 <svelte:head>
   <title>Profile - Nocturne</title>
   <meta
@@ -207,9 +225,11 @@
       </div>
       <Badge variant="secondary">
         <Clock class="h-3 w-3" />
-        {profileNames.length} profile{profileNames.length !== 1 ? "s" : ""}
+        {plural(profileNames.length, ["# profile", "# profiles"])}
       </Badge>
     </div>
+
+    <RawMmolSchedulesAlert />
 
     {#if profileNames.length === 0}
       <EmptyState
@@ -417,14 +437,12 @@
               <div class="space-y-1">
                 <span class="text-xs text-muted-foreground">DIA</span>
                 <p class="font-medium">
-                  {therapy.dia ?? "-"} hours
+                  {therapy.dia == null ? "-" : hoursText(therapy.dia)}
                 </p>
               </div>
               <div class="space-y-1">
                 <span class="text-xs text-muted-foreground">Carbs/hr</span>
-                <p class="font-medium">
-                  {therapy.carbsHr ?? "-"} g/hr
-                </p>
+                {@render carbsHr(therapy.carbsHr)}
               </div>
             </div>
           </CardContent>
@@ -436,6 +454,11 @@
           carbRatio={carbRatio}
           sensitivity={sensitivity}
           targetRange={targetRange}
+          readOnly={!!therapy.isExternallyManaged}
+        />
+
+        <TargetGroupCard
+          profileName={selectedProfileName}
           readOnly={!!therapy.isExternallyManaged}
         />
 
@@ -496,11 +519,13 @@
             <div class="grid grid-cols-2 @xl:grid-cols-4 gap-4 text-sm">
               <div>
                 <span class="text-muted-foreground">DIA</span>
-                <p class="font-medium">{therapy.dia ?? "-"} hours</p>
+                <p class="font-medium">
+                  {therapy.dia == null ? "-" : hoursText(therapy.dia)}
+                </p>
               </div>
               <div>
                 <span class="text-muted-foreground">Carbs/hr</span>
-                <p class="font-medium">{therapy.carbsHr ?? "-"} g/hr</p>
+                {@render carbsHr(therapy.carbsHr)}
               </div>
               <div>
                 <span class="text-muted-foreground">Delay</span>

@@ -357,6 +357,20 @@ public class AidMetricsServiceTests
             TempBasals = tempBasals
         });
 
+    [Theory]
+    [InlineData(TempBasalOrigin.ExtendedBolus)]
+    [InlineData(TempBasalOrigin.Superbolus)]
+    public void TbrBasedStrategy_AnExtendedBolusAndASuperbolusAreNoAlgorithmActivity(TempBasalOrigin origin)
+    {
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        var metrics = TbrMetrics(start, start.AddHours(1),
+            new TempBasal { StartTimestamp = start, EndTimestamp = start.AddMinutes(20), Origin = TempBasalOrigin.Algorithm, Rate = 0.5 },
+            new TempBasal { StartTimestamp = start.AddMinutes(20), EndTimestamp = start.AddMinutes(60), Origin = origin, Rate = 2.0 });
+
+        metrics.AidActivePercent.Should().BeApproximately(20 / 60.0 * 100, 0.001);
+    }
+
     [Fact]
     public void TbrBasedStrategy_LongTempReplacedEarly_CountsOnlyTheTimeItRan()
     {

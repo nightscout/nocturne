@@ -82,9 +82,7 @@ internal static class ActiveSchedule
         where TRecord : class, IV4Record, IProfileScoped
     {
         var timestamp = timeMills.ToUtcDateTime();
-        var entries = snapshot is not null
-            ? snapshotEntries(snapshot)
-            : await versions.GetActiveAtAsync(repo, profileName, timestamp, ct) is { } stored ? storedEntries(stored) : null;
+        var entries = await EntriesAsync(timestamp, profileName, snapshot, repo, versions, storedEntries, snapshotEntries, ct);
         if (entries is null)
             return null;
 
@@ -98,4 +96,24 @@ internal static class ActiveSchedule
 
         return new At<TEntry>(entries, secondsFromMidnight, adjustment);
     }
+
+    /// <summary>
+    /// The entries of the schedule in force at <paramref name="timestamp"/>: the <paramref name="snapshot"/>'s
+    /// when it carries one, else <paramref name="profileName"/>'s stored version then. Stored schedules
+    /// stand without a therapy settings record.
+    /// </summary>
+    /// <returns>Null when the snapshot carries none of this kind, or no stored version exists.</returns>
+    public static async Task<List<TEntry>?> EntriesAsync<TRecord, TEntry>(
+        DateTime timestamp,
+        string profileName,
+        ProfileActivationSnapshot? snapshot,
+        IProfileScopedRepository<TRecord> repo,
+        ProfileVersionCache versions,
+        Func<TRecord, List<TEntry>> storedEntries,
+        Func<ProfileActivationSnapshot, List<TEntry>?> snapshotEntries,
+        CancellationToken ct)
+        where TRecord : class, IV4Record, IProfileScoped =>
+        snapshot is not null
+            ? snapshotEntries(snapshot)
+            : await versions.GetActiveAtAsync(repo, profileName, timestamp, ct) is { } stored ? storedEntries(stored) : null;
 }

@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Services.Deduplication;
@@ -13,12 +14,11 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// </summary>
 internal static class DuplicateMatching
 {
-
-    internal static readonly TimeSpan MatchingWindow = TimeSpan.FromSeconds(30);
-    internal static readonly long MatchingWindowMillis = (long)MatchingWindow.TotalMilliseconds;
+    /// <summary><see cref="DuplicateMatchingWindow.Width"/> in milliseconds.</summary>
+    internal static readonly long MatchingWindowMillis = (long)DuplicateMatchingWindow.Width.TotalMilliseconds;
 
     /// <summary>
-    /// Second-chance window used only when <see cref="MatchingWindow"/> found no match. Two
+    /// Second-chance window used only when <see cref="MatchingWindowMillis"/> found no match. Two
     /// connectors reporting the same pump can disagree by minutes when one carries the raw pump
     /// clock and the other a corrected one, and that offset drifts without bound. The wide path
     /// buys the extra reach by dropping the tight path's value tolerances for exact equality and
@@ -79,13 +79,32 @@ internal static class DuplicateMatching
     internal const int DedupChunkSize = 500;
 
     /// <summary>
-    /// A record's match criteria paired with its soft-deleted status, and for a state span its
-    /// <see cref="SpanEnd"/>, keyed by record id when returned from <see cref="LinkedRecordTypes.LoadRecordInfoAsync"/>.
+    /// A record's match criteria paired with its soft-deleted status, for a state span its
+    /// <see cref="SpanEnd"/>, the ids its source keys it by, and the <see cref="UpstreamFingerprint"/>
+    /// of the document it was written from, keyed by record id when returned from
+    /// <see cref="LinkedRecordTypes.LoadRecordInfoAsync"/>.
     /// </summary>
-    internal sealed record RecordInfo(MatchCriteria Criteria, bool IsDeleted, SpanEnd Span = default);
+    internal sealed record RecordInfo(
+        MatchCriteria Criteria, bool IsDeleted, SpanEnd Span = default, string? LegacyId = null,
+        string? SyncIdentifier = null, string? UpstreamFingerprint = null)
+    {
+        /// <summary>
+        /// Whether <paramref name="other"/> is this record written again: the two share a legacy id or a
+        /// sync identifier, or both carry the same upstream fingerprint. A connector publish stamps the
+        /// fingerprint, and it hashes what the document says (its time, amount and type among them) but
+        /// not its id, so a rewrite under a fresh id has the same one. A record with none (a table that
+        /// carries no fingerprint, or a row written through the v1 API or created through v4) is never
+        /// written again by that route.
+        /// </summary>
+        internal bool IsWrittenAgainAs(RecordInfo other) =>
+            (LegacyId is not null && string.Equals(LegacyId, other.LegacyId, StringComparison.Ordinal))
+            || (SyncIdentifier is not null && string.Equals(SyncIdentifier, other.SyncIdentifier, StringComparison.Ordinal))
+            || (UpstreamFingerprint is not null
+                && string.Equals(UpstreamFingerprint, other.UpstreamFingerprint, StringComparison.Ordinal));
+    }
 
     /// <summary>
-    /// How a state span ended, as <see cref="PickSurvivor(IEnumerable{LinkedRecordEntity}, Func{Guid, bool}, Func{Guid, SpanEnd})"/>
+    /// How a state span ended, as <see cref="PickSurvivor(IEnumerable{LinkedRecordEntity}, Func{Guid, bool}, Func{Guid, SpanEnd}, Func{LinkedRecordEntity, int})"/>
     /// reads it. Every other record type reads as the default: open, superseded by nothing.
     /// </summary>
     internal readonly record struct SpanEnd(Guid? SupersededById, DateTime? EndTimestamp);
@@ -144,35 +163,96 @@ internal static class DuplicateMatching
     }
 
     /// <summary>
-    /// True when a data source can establish cross-source provenance: it is present and is not
-    /// <see cref="DeduplicationInput.UnknownDataSource"/>, which names no connector and so cannot
+    /// True when a data source can establish cross-source provenance: it is present and is neither
+    /// <see cref="DeduplicationInput.UnknownDataSource"/> nor one of
+    /// <see cref="DataSources.NamesNoSingleUploader"/>. Those name no single uploader, so they cannot
     /// distinguish a second connector's copy of a dose from a manually entered second dose.
     /// </summary>
     internal static bool CanEstablishCrossSource([NotNullWhen(true)] string? dataSource) =>
-        !string.IsNullOrEmpty(dataSource)
-        && !string.Equals(dataSource, DeduplicationInput.UnknownDataSource, StringComparison.OrdinalIgnoreCase);
+        !string.IsNullOrEmpty(dataSource) && !NamesNoUploader(dataSource);
+
+    private static bool NamesNoUploader(string dataSource) =>
+        string.Equals(dataSource, DeduplicationInput.UnknownDataSource, StringComparison.OrdinalIgnoreCase)
+        || DataSources.NamesNoSingleUploader.Contains(dataSource);
 
     /// <summary>
     /// True when a canonical group's data sources can establish cross-source provenance: the group
-    /// has at least one source and none of them is the unknown sentinel.
+    /// has at least one source and none of them is the unknown sentinel or a source that
+    /// <see cref="CanEstablishCrossSource(string?)"/> refuses.
     /// </summary>
     internal static bool CanEstablishCrossSource(HashSet<string> sources) =>
-        sources.Count > 0 && !sources.Contains(DeduplicationInput.UnknownDataSource);
+        sources.Count > 0 && sources.All(CanEstablishCrossSource);
 
     /// <summary>
-    /// Whether the tight path refuses to put a record from <paramref name="source"/> into a group
-    /// already holding <paramref name="groupSources"/>. Two same-amount records from one source
-    /// seconds apart are two doses, and the tight window's tolerances cannot tell them from one, so
-    /// a group takes at most one record per source. The exception is a source and record type that
+    /// Whether the tight path refuses to put <paramref name="record"/> into a group of
+    /// <paramref name="members"/>. Two same-amount records from one source seconds apart are two doses,
+    /// and the tight window's tolerances cannot tell them from one, so a group takes at most one record
+    /// per source (<see cref="HoldsSourceAgainst"/>). The exception is a source and record type that
     /// <see cref="EmitsDuplicateEvents"/>, whose twins must still merge.
     /// <see cref="DeduplicationInput.UnknownDataSource"/> counts as one source like any other.
     /// Only dose-like record types are guarded; see <see cref="TracksTightSources"/>.
     /// </summary>
-    internal static bool RefusesTightJoin(RecordType recordType, string source, IReadOnlySet<string>? groupSources) =>
+    internal static bool RefusesTightJoin(
+        RecordType recordType,
+        LinkedRecordTypes.GroupMember record,
+        IReadOnlyList<LinkedRecordTypes.GroupMember>? members,
+        IReadOnlyDictionary<Guid, RecordInfo> info) =>
         TracksTightSources(recordType)
-        && !EmitsDuplicateEvents(recordType, source)
-        && groupSources is not null
-        && groupSources.Contains(source);
+        && !EmitsDuplicateEvents(recordType, record.DataSource)
+        && members is not null
+        && HoldsSourceAgainst(members, record, info);
+
+    /// <summary>
+    /// Whether one of <paramref name="members"/> holds <paramref name="record"/>'s source against it: it
+    /// comes from that source and is not the record written again (<see cref="IsWrittenAgain"/>). A
+    /// source that withdrew its copy of a linked dose and writes it again rejoins the group rather than
+    /// standing beside the surviving copy as a second dose, and a distinct dose of that source stays
+    /// apart.
+    /// </summary>
+    /// <remarks>
+    /// Allocates nothing: the merge asks it of every pair of matching groups, and a source that
+    /// re-inserts its records on every sync makes those pairs by the hundred thousand.
+    /// </remarks>
+    internal static bool HoldsSourceAgainst(
+        IReadOnlyList<LinkedRecordTypes.GroupMember> members,
+        LinkedRecordTypes.GroupMember record,
+        IReadOnlyDictionary<Guid, RecordInfo> info)
+    {
+        for (var i = 0; i < members.Count; i++)
+        {
+            if (string.Equals(members[i].DataSource, record.DataSource, StringComparison.OrdinalIgnoreCase)
+                && !IsWrittenAgain(members[i], record, info))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The sources of the <paramref name="members"/> that hold their source against
+    /// <paramref name="record"/>: every source but the record's own, and that one when
+    /// <see cref="HoldsSourceAgainst"/>.
+    /// </summary>
+    internal static HashSet<string> SourcesHeldAgainst(
+        IEnumerable<LinkedRecordTypes.GroupMember> members,
+        LinkedRecordTypes.GroupMember record,
+        IReadOnlyDictionary<Guid, RecordInfo> info) =>
+        members.Where(m => !IsWrittenAgain(m, record, info))
+            .Select(m => m.DataSource)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether one of two records is the other written again: one source wrote both, one of them is
+    /// deleted, and <see cref="RecordInfo.IsWrittenAgainAs"/> holds. A record not in
+    /// <paramref name="info"/> is never written again.
+    /// </summary>
+    private static bool IsWrittenAgain(
+        LinkedRecordTypes.GroupMember a, LinkedRecordTypes.GroupMember b, IReadOnlyDictionary<Guid, RecordInfo> info) =>
+        string.Equals(a.DataSource, b.DataSource, StringComparison.OrdinalIgnoreCase)
+        && info.TryGetValue(a.RecordId, out var first)
+        && info.TryGetValue(b.RecordId, out var second)
+        && (first.IsDeleted || second.IsDeleted)
+        && first.IsWrittenAgainAs(second);
 
     /// <summary>
     /// True for a source and record type known to report one event twice under two ids. Tidepool
@@ -242,25 +322,33 @@ internal static class DuplicateMatching
     /// Between closed copies the earliest still wins, so an observed end is not traded for a
     /// planned one.
     /// </para>
+    /// <para>
+    /// Among device events the record of highest <see cref="DeviceEventPrecedence"/> comes first, and
+    /// the earliest only among records of one rank.
+    /// </para>
     /// </summary>
     internal static LinkedRecordEntity PickSurvivor(
+        RecordType recordType,
         IEnumerable<LinkedRecordEntity> rows,
         IReadOnlyDictionary<Guid, RecordInfo> rowInfo)
         => PickSurvivor(
             rows,
             id => rowInfo.TryGetValue(id, out var ri) && !ri.IsDeleted,
-            id => rowInfo.TryGetValue(id, out var ri) ? ri.Span : default);
+            id => rowInfo.TryGetValue(id, out var ri) ? ri.Span : default,
+            RankOf(recordType, rowInfo));
 
-    /// <inheritdoc cref="PickSurvivor(IEnumerable{LinkedRecordEntity}, IReadOnlyDictionary{Guid, RecordInfo})"/>
+    /// <inheritdoc cref="PickSurvivor(RecordType, IEnumerable{LinkedRecordEntity}, IReadOnlyDictionary{Guid, RecordInfo})"/>
     /// <param name="rows">The group's links.</param>
     /// <param name="isPromotable">Whether a record id names a live record.</param>
     /// <param name="spanEnd">How a record id ended, when it is a state span.</param>
+    /// <param name="rank">A link's rank (<see cref="RankOf(RecordType, IReadOnlyDictionary{Guid, RecordInfo})"/>); the lowest comes first.</param>
     internal static LinkedRecordEntity PickSurvivor(
         IEnumerable<LinkedRecordEntity> rows,
         Func<Guid, bool> isPromotable,
-        Func<Guid, SpanEnd> spanEnd)
+        Func<Guid, SpanEnd> spanEnd,
+        Func<LinkedRecordEntity, int> rank)
     {
-        var ordered = rows.OrderBy(r => r.SourceTimestamp).ThenBy(r => r.RecordId).ToList();
+        var ordered = rows.OrderBy(rank).ThenBy(r => r.SourceTimestamp).ThenBy(r => r.RecordId).ToList();
         var live = ordered.Select(r => r.RecordId).Where(isPromotable).ToHashSet();
 
         var unsuperseded = ordered
@@ -272,6 +360,51 @@ internal static class DuplicateMatching
                ?? unsuperseded.FirstOrDefault()
                ?? ordered.FirstOrDefault(r => live.Contains(r.RecordId))
                ?? ordered[0];
+    }
+
+    /// <summary>
+    /// How <see cref="PickSurvivor(IEnumerable{LinkedRecordEntity}, Func{Guid, bool}, Func{Guid, SpanEnd}, Func{LinkedRecordEntity, int})"/>
+    /// ranks the links of <paramref name="recordType"/>, by <see cref="RankOf(RecordType, MatchCriteria?, string?)"/>.
+    /// </summary>
+    /// <param name="recordType">The record type the links are under.</param>
+    /// <param name="info">The records behind the links; a record not in it ranks as a person's entry.</param>
+    internal static Func<LinkedRecordEntity, int> RankOf(RecordType recordType, IReadOnlyDictionary<Guid, RecordInfo> info) =>
+        link => RankOf(recordType, info.TryGetValue(link.RecordId, out var ri) ? ri.Criteria : null, link.DataSource);
+
+    /// <summary>
+    /// The rank of a record of <paramref name="recordType"/> in its duplicate group; the lowest survives.
+    /// Device events rank by <see cref="DeviceEventPrecedence"/>, and every other type ranks alike.
+    /// </summary>
+    /// <param name="recordType">The record's type.</param>
+    /// <param name="criteria">The record's criteria, or null when it is not known.</param>
+    /// <param name="dataSource">The record's source.</param>
+    internal static int RankOf(RecordType recordType, MatchCriteria? criteria, string? dataSource) =>
+        recordType == RecordType.DeviceEvent && criteria is not null && TryKind(criteria, out var eventType)
+            ? DeviceEventPrecedence.Rank(eventType, dataSource, criteria.Inferred)
+            : DeviceEventPrecedence.PersonsEntry;
+
+    private static bool TryKind(MatchCriteria criteria, out DeviceEventType kind) =>
+        Enum.TryParse(criteria.EventType, ignoreCase: true, out kind);
+
+    /// <summary>How far apart an inferred change and a recorded record of it can lie (<see cref="InferredDeviceChanges.Reach"/>).</summary>
+    internal static readonly long InferenceWindowMillis = (long)InferredDeviceChanges.Reach.TotalMilliseconds;
+
+    /// <summary>
+    /// Whether two device events, one inferred and one not, are one change: the recorded one is of a
+    /// kind the inferred one can stand for (<see cref="InferredDeviceChanges.IsSameChange"/>) and lies in
+    /// its span (<see cref="InferredDeviceChanges.IsWithinSpan"/>). Two recorded events, or two inferred
+    /// ones, never match here.
+    /// </summary>
+    internal static bool InferenceMatch(MatchCriteria a, long aMills, MatchCriteria b, long bMills)
+    {
+        if (a.Inferred == b.Inferred)
+            return false;
+
+        var (inferred, inferredAt, recorded, recordedAt) = a.Inferred ? (a, aMills, b, bMills) : (b, bMills, a, aMills);
+        return TryKind(inferred, out var inferredType)
+               && TryKind(recorded, out var recordedType)
+               && InferredDeviceChanges.IsSameChange(inferredType, recordedType)
+               && InferredDeviceChanges.IsWithinSpan(inferredAt, inferred.LatestPossibleMills, recordedAt);
     }
 
     internal static int LowerBoundTimestamp(long[] sortedTimestamps, long value)

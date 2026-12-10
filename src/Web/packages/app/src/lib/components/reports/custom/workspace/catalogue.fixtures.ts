@@ -2,7 +2,7 @@ import type {
   CustomReportCatalogue,
   CustomReportDataset,
   CustomReportField,
-} from "#lib/api/generated/nocturne-api-client.js";
+} from "@nocturne/api-client";
 import live from "./catalogue.fixture.json";
 
 /**
@@ -34,6 +34,7 @@ export const CATALOGUE_MEMBERS = {
   ops: true,
   datasets: true,
   workspace: true,
+  flagFacts: true,
 } satisfies Record<keyof CustomReportCatalogue, boolean>;
 
 export const DATASET_MEMBERS = {

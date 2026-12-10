@@ -35,9 +35,10 @@
   import Activity from "@lucide/svelte/icons/activity";
   import { untrack } from "svelte";
   import { goto } from "$app/navigation";
-  import { resolve } from "$app/paths";
+  import { signInAddress } from "#lib/navigation/sign-in-address.js";
   import { page } from "$app/state";
   import * as trackersRemote from "#lib/api/generated/trackers.generated.remote.js";
+  import { refreshHistoryOnTrackerChange } from "#lib/components/trackers/refresh-history-on-tracker-change.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { toast } from "svelte-sonner";
@@ -66,6 +67,7 @@
   const activeInstancesQuery = trackersRemote.getActiveInstances();
   const historyInstancesQuery = trackersRemote.getInstanceHistory(undefined);
   const presetsQuery = trackersRemote.getPresets();
+  refreshHistoryOnTrackerChange(historyInstancesQuery);
 
   // Mirrors via `.current` for event handlers (which run outside the boundary's
   // template scope and can't see {@const} bindings).
@@ -229,8 +231,8 @@
   // Redirect to login if not authenticated
   function requireAuth(): boolean {
     if (!isAuthenticated) {
-      const returnUrl = encodeURIComponent(window.location.pathname);
-      goto(resolve(`auth/login?returnUrl=${returnUrl}`));
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- the sign-in address is a same-origin path
+      goto(signInAddress(window.location.pathname + window.location.search));
       return false;
     }
     return true;

@@ -3,7 +3,7 @@
   import { resolve } from "$app/paths";
   import { getAlertHistory } from "#lib/api/generated/alerts.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
-  import type { HistoryExcursionResponse } from "#lib/api/generated/nocturne-api-client.js";
+  import type { HistoryExcursionResponse } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import {
@@ -16,10 +16,11 @@
   import HistoryIcon from "@lucide/svelte/icons/history";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { formatElapsedDuration } from "#lib/utils/duration.js";
+  import { formatElapsedDuration } from "#lib/utils/duration.svelte.js";
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
   import { severity } from "#lib/components/alerts/severity.js";
   import { severityLabel } from "#lib/components/alerts/severityLabel.svelte.js";
+  import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
 
   let page = $state(1);
   const historyQuery = $derived(getAlertHistory({ page, pageSize: 25 }));
@@ -138,6 +139,7 @@
       <div class="text-xs text-muted-foreground">
         {formatDateTimeCompact(h.startedAt) || "—"}{#if h.endedAt} → {formatDateTimeCompact(h.endedAt) || "—"}{/if} · {formatElapsedDuration(h.startedAt, h.endedAt, "—")}
       </div>
+      <AlertTimeline timeline={h.timeline} startedAt={h.startedAt} endedAt={h.endedAt} class="mt-1" />
     </div>
   </div>
 {/snippet}

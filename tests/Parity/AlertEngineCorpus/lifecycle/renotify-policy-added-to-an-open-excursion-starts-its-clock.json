@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "name": "renotify-policy-added-to-an-open-excursion-starts-its-clock",
+  "description": "an excursion that opened under no renotify has no clock; the first repeat action with a policy finds it able to repeat and starts the clock then, sending nothing, so the first repeat is due one interval later and not at once for an alert open for hours",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T15:00:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T15:09:59Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T15:10:00Z",
+      "action": {
+        "type": "repeat"
+      },
+      "renotify": {
+        "interval_minutes": 10
+      }
+    }
+  ]
+}

@@ -9,6 +9,8 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import ScrollText from "@lucide/svelte/icons/scroll-text";
+  import History from "@lucide/svelte/icons/history";
+  import SettingsLinkCard from "#lib/components/settings/SettingsLinkCard.svelte";
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import X from "@lucide/svelte/icons/x";
@@ -23,10 +25,15 @@
   import AuditReadsTable from "#lib/components/audit/AuditReadsTable.svelte";
   import { localDayStart, localDayEnd } from "#lib/utils/timezone.js";
   import { toIsoString } from "#lib/utils/api-date.js";
+  import { plural } from "#lib/utils/plural.js";
 
   // Permissions
   const canManageAudit = $derived(
     satisfiesScope(page.data.effectivePermissions ?? [], "audit.manage"),
+  );
+
+  const canViewMemberHistory = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "members.manage"),
   );
 
   // --- Config ---
@@ -165,6 +172,17 @@
     </div>
   </div>
 
+  {#if canViewMemberHistory}
+    <SettingsLinkCard
+      link={{
+        title: "Member history",
+        description: "Review who gave or took access to your data, and when.",
+        href: "/settings/members/history",
+        icon: History,
+      }}
+    />
+  {/if}
+
   <!-- Config Card (audit.manage only) -->
   {#if canManageAudit}
     <Card.Root>
@@ -285,7 +303,10 @@
         </Card.Content>
         {#if mutationsTotal > mutations.length}
           <Card.Footer variant="muted" class="border-t pt-4">
-            Showing the {mutations.length} most recent of {mutationsTotal} entries in
+            Showing the {mutations.length} most recent of {plural(mutationsTotal, [
+              "# entry",
+              "# entries",
+            ])} in
             this range. Narrow the dates to see the rest.
           </Card.Footer>
         {/if}
@@ -365,7 +386,10 @@
           </Card.Content>
           {#if readsTotal > reads.length}
             <Card.Footer variant="muted" class="border-t pt-4">
-              Showing the {reads.length} most recent of {readsTotal} entries in this
+              Showing the {reads.length} most recent of {plural(readsTotal, [
+                "# entry",
+                "# entries",
+              ])} in this
               range. Narrow the dates to see the rest.
             </Card.Footer>
           {/if}

@@ -86,7 +86,7 @@ function createTenantClient(
   confirmReconnect: () => Promise<boolean>,
 ): SignalRClient {
   const tenantHost = `${tenantSlug}.${baseDomain}`;
-  const messageTranslator = new MessageTranslator(socketIOServer, tenantSlug);
+  const messageTranslator = new MessageTranslator(socketIOServer, tenantSlug, tenantId);
 
   return new SignalRClient(messageTranslator, {
     hubUrl: config.signalr.hubUrl,
@@ -179,6 +179,7 @@ export async function setupBridge(
   });
 
   socketIOServer.onTenantAdmitted = (slug) => registry.ensure(slug);
+  socketIOServer.onOverviewAdmitted = (ids) => registry.ensureIds(ids);
   socketIOServer.isCurrentTenant = (slug, id) => registry.holds(slug, id);
   socketIOServer.holdsTenantNow = (slug, id) => registry.holdsNow(slug, id);
   socketIOServer.onApexUnresolved = async () => {
@@ -187,10 +188,10 @@ export async function setupBridge(
 
   // Forward v3 `/alarm` ack events (AAPS silencing an alarm) to the API's
   // AlarmHub via the matching tenant's SignalR client.
-  socketIOServer.onAlarmAck = (tenantSlug, level, group, silenceTime) => {
+  socketIOServer.onAlarmAck = (tenantSlug, level, group, silenceTime, subscriber) => {
     const client = registry.get(tenantSlug);
     if (client) {
-      void client.invokeAlarmAck(level, group, silenceTime);
+      void client.invokeAlarmAck(level, group, silenceTime, subscriber);
     } else {
       logger.warn(
         `/alarm ack for tenant ${tenantSlug} has no connected SignalR client`,

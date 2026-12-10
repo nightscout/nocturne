@@ -210,7 +210,7 @@ public class ResponseComparer
             var childPath = string.IsNullOrEmpty(path) ? key : $"{path}.{key}";
 
             // Check if key should be skipped entirely (dynamic field)
-            if (_options.DynamicFields.Contains(key))
+            if (_options.DynamicFields.Contains(key) || _options.IgnoredPaths.Contains(childPath))
                 continue;
 
             var expectedHasKey = expected.ContainsKey(key);
@@ -302,52 +302,30 @@ public class ResponseComparer
         var actualJson = actual.ToJsonString();
 
         if (expectedJson != actualJson
-            && !(ReloadLagToleranceFor(path) is { } tolerance && IsWithinTolerance(expectedJson, actualJson, tolerance)))
+            && !(ReloadLagToleranceFor(path) is { } rule && IsWithinTolerance(expectedJson, actualJson, rule)))
         {
             result.AddDifference(path, expectedJson, actualJson);
         }
     }
 
-    private static readonly Regex NumberToken = new(@"-?\d+(?:\.\d+)?", RegexOptions.Compiled);
-
-    private decimal? ReloadLagToleranceFor(string path)
+    private ReloadLagTolerance? ReloadLagToleranceFor(string path)
     {
         var segments = path.Split('.');
-        foreach (var (pattern, tolerance) in _options.ReloadLagTolerances)
+        foreach (var rule in _options.ReloadLagTolerances)
         {
-            var patternSegments = pattern.Split('.');
+            var patternSegments = rule.Path.Split('.');
             if (patternSegments.Length == segments.Length
                 && patternSegments.Zip(segments).All(pair => pair.First == "*" || pair.First == pair.Second))
-                return tolerance;
+                return rule;
         }
 
         return null;
     }
 
-    private static bool IsWithinTolerance(string expected, string actual, decimal tolerance)
-    {
-        var expectedNumbers = NumberToken.Matches(expected);
-        var actualNumbers = NumberToken.Matches(actual);
-        if (expectedNumbers.Count != 1 || actualNumbers.Count != 1)
-            return false;
-
-        if (NumberToken.Replace(expected, "#") != NumberToken.Replace(actual, "#"))
-            return false;
-
-        // A display string is formatted text, so "0" against "0.00" is a difference in itself.
-        if (expected.StartsWith('"') && FractionDigits(expectedNumbers[0].Value) != FractionDigits(actualNumbers[0].Value))
-            return false;
-
-        var difference = decimal.Parse(expectedNumbers[0].Value, CultureInfo.InvariantCulture)
-            - decimal.Parse(actualNumbers[0].Value, CultureInfo.InvariantCulture);
-        return Math.Abs(difference) <= tolerance;
-    }
-
-    private static int FractionDigits(string number)
-    {
-        var point = number.IndexOf('.');
-        return point < 0 ? 0 : number.Length - point - 1;
-    }
+    private static bool IsWithinTolerance(string expected, string actual, ReloadLagTolerance rule) =>
+        decimal.TryParse(expected, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var expectedNumber)
+        && decimal.TryParse(actual, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var actualNumber)
+        && Math.Abs(expectedNumber - actualNumber) <= rule.Tolerance;
 
     private static bool IsValidTimestamp(string value)
     {
@@ -419,6 +397,11 @@ public record Difference(string Path, string? Expected, string? Actual);
 public record ValueNormaliser(Regex Pattern, string Replacement, IReadOnlySet<string> Fields);
 
 /// <summary>
+/// A body path whose integer value may differ by <paramref name="Tolerance"/>.
+/// </summary>
+public record ReloadLagTolerance(string Path, decimal Tolerance);
+
+/// <summary>
 /// Options for response comparison
 /// </summary>
 public class ComparisonOptions
@@ -433,6 +416,12 @@ public class ComparisonOptions
         "modifiedBy",
         "subject"
     };
+
+    /// <summary>
+    /// Body paths to skip entirely, from the root as <c>Body.a.b</c>, for a field that differs only
+    /// where it sits and not wherever else its name appears (<see cref="DynamicFields"/>)
+    /// </summary>
+    public HashSet<string> IgnoredPaths { get; init; } = new();
 
     /// <summary>
     /// ID fields - verify presence but not exact value
@@ -466,34 +455,25 @@ public class ComparisonOptions
     /// any one key. Nightscout serves the properties it computed when its last reload finished, and
     /// Nocturne computes them at the request. The parity wait reads at least a second after that
     /// reload started, by design (<see cref="Parity.ParityTestBase.WaitForNightscoutBodyAsync"/>),
-    /// so the two are a second or two apart. A value derived from now therefore lands one tick
-    /// apart: an IOB near a rounding boundary a hundredth, a displayed COB a tenth, and the minutes
-    /// within the hour of a device age one minute, whenever a minute ticks in that lag. The
-    /// unrounded COB moves by what the carbs absorb in that lag: 0.02 g is 3.6 seconds at the test
-    /// profile's 20 g/h. The age, days and hours of a device change only at an hour boundary, which
-    /// a lag of a second or two crosses about once in 2,000 tests, so they compare exactly. Every
-    /// other path compares exactly.
+    /// so the two are a second or two apart, and the minutes within the hour of a device age land
+    /// one minute apart whenever a minute ticks in that lag. The age, days and hours of a device
+    /// change only at an hour boundary, which a lag of a second or two crosses about once in 2,000
+    /// tests, so they compare exactly. A value that decays, such as insulin or carbs on board, is
+    /// seeded where it holds still over the lag (<see cref="Parity.ParityTestBase.FreshBolus"/>), so
+    /// every other path compares exactly.
     /// </summary>
-    public static readonly IReadOnlyList<(string Path, decimal Tolerance)> ReloadLagToleranceTable =
+    public static readonly IReadOnlyList<ReloadLagTolerance> ReloadLagToleranceTable =
     [
-        ("Body.state.iob", 0.01m),
-        ("Body.state.bwp", 0.01m),
-        ("Body.iob.display", 0.01m),
-        ("Body.iob.displayLine", 0.01m),
-        ("Body.cob.cob", 0.02m),
-        ("Body.cob.treatmentCOB.cob", 0.02m),
-        ("Body.cob.display", 0.1m),
-        ("Body.cob.displayLine", 0.1m),
-        ("Body.cage.minFractions", 1m),
-        ("Body.iage.minFractions", 1m),
-        ("Body.bage.minFractions", 1m),
-        ("Body.sage.*.minFractions", 1m)
+        new("Body.cage.minFractions", 1m),
+        new("Body.iage.minFractions", 1m),
+        new("Body.bage.minFractions", 1m),
+        new("Body.sage.*.minFractions", 1m)
     ];
 
     /// <summary>
     /// Body paths compared with a tolerance, empty unless <see cref="WithReloadLagTolerance"/>
     /// </summary>
-    public IReadOnlyList<(string Path, decimal Tolerance)> ReloadLagTolerances { get; init; } = [];
+    public IReadOnlyList<ReloadLagTolerance> ReloadLagTolerances { get; init; } = [];
 
     /// <summary>
     /// HTTP headers to compare
@@ -542,6 +522,7 @@ public class ComparisonOptions
     private ComparisonOptions(ComparisonOptions source)
     {
         DynamicFields = new HashSet<string>(source.DynamicFields);
+        IgnoredPaths = new HashSet<string>(source.IgnoredPaths);
         IdFields = new HashSet<string>(source.IdFields);
         TimestampFields = new HashSet<string>(source.TimestampFields);
         HeadersToCompare = new HashSet<string>(source.HeadersToCompare);
@@ -562,6 +543,26 @@ public class ComparisonOptions
     }
 
     /// <summary>
+    /// Create options that compare <paramref name="fields"/> by value, though they are timestamp fields by default
+    /// </summary>
+    public ComparisonOptions WithExactFields(params string[] fields)
+    {
+        var options = new ComparisonOptions(this);
+        options.TimestampFields.ExceptWith(fields);
+        return options;
+    }
+
+    /// <summary>
+    /// Create options that compare <paramref name="fields"/> by value, though they are compared by presence by default
+    /// </summary>
+    public ComparisonOptions WithValueFields(params string[] fields)
+    {
+        var options = new ComparisonOptions(this);
+        options.IdFields.ExceptWith(fields);
+        return options;
+    }
+
+    /// <summary>
     /// Create options that compare the paths of <see cref="ReloadLagToleranceTable"/> to within their tolerance
     /// </summary>
     public ComparisonOptions WithReloadLagTolerance() => new(this) { ReloadLagTolerances = ReloadLagToleranceTable };
@@ -573,6 +574,26 @@ public class ComparisonOptions
     {
         var options = new ComparisonOptions(this);
         options.DynamicFields.UnionWith(fields);
+        return options;
+    }
+
+    /// <summary>
+    /// Create options that also compare the response headers <paramref name="headers"/>
+    /// </summary>
+    public ComparisonOptions WithComparedHeaders(params string[] headers)
+    {
+        var options = new ComparisonOptions(this);
+        options.HeadersToCompare.UnionWith(headers);
+        return options;
+    }
+
+    /// <summary>
+    /// Create options that skip the body paths <paramref name="paths"/>, each from the root as <c>Body.a.b</c>
+    /// </summary>
+    public ComparisonOptions WithIgnoredPaths(IEnumerable<string> paths)
+    {
+        var options = new ComparisonOptions(this);
+        options.IgnoredPaths.UnionWith(paths);
         return options;
     }
 

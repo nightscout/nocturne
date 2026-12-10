@@ -50,7 +50,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
         var entity = DeviceStatusExtrasMapper.ToEntity(model);
-        if ((await ctx.GetBlockingCorrelationIdsAsync([entity.CorrelationId], ct)).Held.Count > 0)
+        if ((await BlockingCorrelationIdsAsync(ctx, [entity.CorrelationId], ct)).Held.Count > 0)
             throw new RecreationBlockedException(nameof(DeviceStatusExtras), $"correlation id '{entity.CorrelationId}'");
 
         ctx.DeviceStatusExtras.Add(entity);
@@ -64,6 +64,24 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
         await using var ctx = await _contextFactory.CreateAsync(ct);
         var entity = await ctx.DeviceStatusExtras.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id, ct);
         return entity is null ? null : DeviceStatusExtrasMapper.ToDomainModel(entity);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Core.Models.StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default)
+    {
+        Guid low, high;
+        if (Guid.TryParse(id, out var guid))
+            (low, high) = (guid, guid);
+        else if (!Core.Models.MongoObjectId.TryGetGuidPrefixRange(id, out low, out high))
+            return [];
+
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var table = ctx.Model.FindEntityType(typeof(Entities.V4.DeviceStatusExtrasEntity))!.GetTableName()!;
+        return await ctx.DeviceStatusExtras.IncludingDeleted().AsNoTracking()
+            .Where(e => e.DeletedAt != null && e.Id >= low && e.Id <= high)
+            .Select(e => new Core.Models.StoredTombstone(
+                table, e.Id, e.CorrelationId, EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)))
+            .ToListAsync(ct);
     }
 
     /// <inheritdoc />
@@ -107,11 +125,15 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
         return await ctx.AuditedSoftDeleteAsync(
-            ctx.DeviceStatusExtras.Where(e => e.CorrelationId == correlationId),
-            _auditContext, $"correlation_id={correlationId}", ct);
+            ctx.DeviceStatusExtras.Where(e => e.CorrelationId == correlationId), _auditContext,
+            $"correlation_id={correlationId}", ct: ct);
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Reads with the history clamp lifted, as <see cref="BlockingCorrelationIdsAsync"/> does: a stored row
+    /// the clamp hides holds its re-send off as a shown one does.
+    /// </remarks>
     public async Task<IReadOnlyList<DeviceStatusExtras?>> FindStoredAsync(
         IReadOnlyList<DeviceStatusExtras> candidates, CancellationToken ct = default)
     {
@@ -120,9 +142,11 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
 
         var timestamps = candidates.Select(c => c.Timestamp).Distinct().ToList();
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        var stored = (await ctx.DeviceStatusExtras.AsNoTracking()
-                .Where(e => timestamps.Contains(e.Timestamp))
-                .ToListAsync(ct))
+        var stored = (await ctx.WriteWithHistoryClampLiftedAsync(
+                token => ctx.DeviceStatusExtras.AsNoTracking()
+                    .Where(e => timestamps.Contains(e.Timestamp))
+                    .ToListAsync(token),
+                ct))
             .ToLookup(e => e.Timestamp);
 
         return [.. candidates.Select(candidate =>
@@ -149,7 +173,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             token => ctx.InsertUnblockedAsync(
                 entities,
                 e => e.CorrelationId,
-                (correlationIds, t) => ctx.GetBlockingCorrelationIdsAsync(correlationIds, t),
+                (correlationIds, t) => BlockingCorrelationIdsAsync(ctx, correlationIds, t),
                 token),
             (attempt, token) => ctx.AnyLandedAsync(attempt.Inserted, token),
             ct: ct);
@@ -158,4 +182,13 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
         return new BulkWrite<DeviceStatusExtras>(
             inserted.Select(DeviceStatusExtrasMapper.ToDomainModel).ToList(), skippedDeleted);
     }
+
+    /// <summary>
+    /// <see cref="SoftDeleteDedupExtensions.GetBlockingCorrelationIdsAsync(NocturneDbContext, HashSet{Guid}, CancellationToken)"/>
+    /// with the history clamp lifted: a stored row the clamp hides holds its group's extras off a re-send as
+    /// a shown one does. The check only decides whether to insert, and returns no row.
+    /// </summary>
+    private static Task<RecreationBlocks<Guid>> BlockingCorrelationIdsAsync(
+        NocturneDbContext ctx, HashSet<Guid> correlationIds, CancellationToken ct) =>
+        ctx.WriteWithHistoryClampLiftedAsync(token => ctx.GetBlockingCorrelationIdsAsync(correlationIds, token), ct);
 }

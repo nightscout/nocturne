@@ -5,8 +5,9 @@
 -->
 <script lang="ts">
   import { StackedBar, type StackedBarSegment } from "@nocturne/charts";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { bgRange } from "#lib/utils/formatting.js";
-  import type { TimeInRangePercentages } from "#lib/api/generated/nocturne-api-client.js";
+  import type { TimeInRangePercentages } from "@nocturne/api-client";
 
   interface Props {
     /** Pre-computed percentages - required to avoid reactive API calls */
@@ -24,6 +25,10 @@
     keyOnScreen?: boolean;
     /** Compact mode - smaller text and tighter spacing */
     compact?: boolean;
+    /** Add the screen reader summary; off where the caller already names the bar (default: true) */
+    summary?: boolean;
+    /** Draw the tight range inside in-range (default: true) */
+    tightRange?: boolean;
     /**
      * Overlay marking where the tenant's personal target range falls, alongside the clinical
      * bands. Unlike tightTarget, a personal range isn't a subset of any single clinical band
@@ -36,7 +41,10 @@
       belowPercent?: number;
       /** % of time above the personal range (0-100); marker drawn at 100 minus this offset */
       abovePercent?: number;
-      /** Caption shown under the chart, e.g. "Your range: 80-160 - 74% of time" */
+      /**
+       * Caption shown under the chart, e.g. "Personal range: 80-160 - 74% of
+       * time"
+       */
       label: string;
     };
   }
@@ -48,6 +56,8 @@
     showLabels = true,
     keyOnScreen = false,
     compact = false,
+    summary = true,
+    tightRange = true,
     personalRange,
   }: Props = $props();
 
@@ -63,14 +73,18 @@
   ]);
 
   // Tight range (70-140 mg/dL) is a subset of in-range, not a sibling band.
-  const inset = $derived({
-    within: "target",
-    value: percentages?.tightTarget ?? 0,
-    label: "Tight range",
-    keyText: (value: number) => `${Math.round(value)}% in tight range`,
-    color: "var(--glucose-tight-range)",
-    pattern: "tight-range" as const,
-  });
+  const inset = $derived(
+    tightRange
+      ? {
+          within: "target",
+          value: percentages?.tightTarget ?? 0,
+          label: "Tight range",
+          keyText: (value: number) => `${Math.round(value)}% in tight range`,
+          color: "var(--glucose-tight-range)",
+          pattern: "tight-range" as const,
+        }
+      : null
+  );
 
   const markers = $derived(
     personalRange?.belowPercent === undefined || personalRange.abovePercent === undefined
@@ -80,6 +94,11 @@
 </script>
 
 <div class={vertical ? "flex h-full w-full flex-col" : "w-full"}>
+  {#if summary}
+    <ChartSummary
+      text={`Time in each glucose range: ${segments.map((s) => `${s.label} ${Math.round(s.value)}%`).join(", ")}.`}
+    />
+  {/if}
   <StackedBar
     {segments}
     {orientation}

@@ -10,15 +10,18 @@ using Moq;
 using Nocturne.API.Middleware;
 using Nocturne.API.Services.Health;
 using Nocturne.API.Tests.Infrastructure;
-using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -102,6 +105,37 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
         );
     }
 
+    /// <summary>
+    /// <c>/api/versions</c> carries no version segment, so the envelope is the ProblemDetails body
+    /// of an unversioned path.
+    /// </summary>
+    [Fact]
+    public async Task V1_VersionsController_AnswersProblemDetailsWithoutTheExceptionMessage()
+    {
+        var response = await _client.GetAsync("/api/versions");
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+
+        var raw = await response.Content.ReadAsStringAsync();
+        using var body = JsonDocument.Parse(raw);
+        var root = body.RootElement;
+        Assert.Equal("Internal Server Error", root.GetProperty("title").GetString());
+        Assert.Equal("Internal server error", root.GetProperty("detail").GetString());
+        Assert.Equal(500, root.GetProperty("status").GetInt32());
+        Assert.DoesNotContain(BoomMessage, raw);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/verifyauth", """{"status":200,"message":{"canRead":true""")]
+    [InlineData("/api/v1/experiments/test", """{"status":"ok"}""")]
+    public async Task V1_AttributedActionThatCannotThrow_KeepsItsSuccessBody(string route, string expectedStart)
+    {
+        var response = await _client.GetAsync(route);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.StartsWith(expectedStart, await response.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task V1_ActivityPutOfADeletedId_Answers409WithTheV1Envelope()
     {
@@ -132,7 +166,54 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
         Assert.Equal(
-            """{"status":500,"message":"Internal server error"}""",
+            """{"status":500,"message":"Database error"}""",
+            await response.Content.ReadAsStringAsync()
+        );
+    }
+
+    /// <summary>Nightscout v15.0.9 answers a storage error on these three with 500 and <c>STORAGE_ERROR</c>.</summary>
+    [Theory]
+    [InlineData("/api/v3/lastModified")]
+    [InlineData("/api/v3/status")]
+    [InlineData("/api/v3/version")]
+    public async Task V3_StatusFamilyStorageError_Answers500WithTheStorageErrorEnvelope(string route)
+    {
+        var response = await _client.GetAsync(route);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(
+            """{"status":500,"message":"Database error"}""",
+            await response.Content.ReadAsStringAsync()
+        );
+    }
+
+    [Fact]
+    public async Task V1_StatusBuildFailure_Answers500WithTheV1Envelope()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/status");
+        request.Headers.Add("Accept", "application/json");
+
+        var response = await _client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(
+            $$"""{"status":500,"message":"Internal server error","type":"internal","error":"{{BoomMessage}}"}""",
+            await response.Content.ReadAsStringAsync()
+        );
+    }
+
+    [Fact]
+    public async Task V3_EntryCreateThatStoresNothing_AnswersTheStorageErrorEnvelope()
+    {
+        var response = await _client.PostAsJsonAsync(
+            "/api/v3/entries",
+            new { type = "sgv", sgv = 100, date = 1727654400000L, device = "test" }
+        );
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(
+            """{"status":500,"message":"Database error"}""",
             await response.Content.ReadAsStringAsync()
         );
     }
@@ -189,6 +270,7 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
     [InlineData("/api/v2/authorization/subjects")]
     [InlineData("/api/v2/authorization/roles")]
     [InlineData("/api/v2/summary")]
+    [InlineData("/api/v2/loop/status")]
     public async Task V2_ThrowingAction_AnswersProblemDetailsWithoutTheExceptionMessage(string route)
     {
         var response = await _client.GetAsync(route);
@@ -243,9 +325,12 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
                         s.GetEntryByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())
                     )
                     .ThrowsAsync(new InvalidOperationException(BoomMessage));
+                entries
+                    .Setup(s => s.CreateEntriesAsync(
+                        It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new BulkWrite<Entry>([], 0));
                 services.AddSingleton(entries.Object);
                 services.AddSingleton(new Mock<IDocumentProcessingService>().Object);
-                services.AddSingleton(new Mock<ICanonicalAlertEvaluator>().Object);
 
                 var bodyWeight = new Mock<IBodyWeightService>();
                 bodyWeight
@@ -262,6 +347,9 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
                 var uiSettings = new Mock<IUISettingsService>();
                 uiSettings
                     .Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
+                    .ThrowsAsync(new InvalidOperationException(BoomMessage));
+                uiSettings
+                    .Setup(s => s.GetSectionAsync<object>(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                     .ThrowsAsync(new InvalidOperationException(BoomMessage));
                 services.AddSingleton(uiSettings.Object);
 
@@ -302,6 +390,29 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
                     )
                     .ThrowsAsync(new InvalidOperationException(BoomMessage));
                 services.AddSingleton(summary.Object);
+
+                var versions = new Mock<IVersionService>();
+                versions
+                    .Setup(s => s.GetSupportedVersionsAsync())
+                    .ThrowsAsync(new InvalidOperationException(BoomMessage));
+                services.AddSingleton(versions.Object);
+
+                var status = new Mock<IStatusService>();
+                status
+                    .Setup(s => s.GetLastModifiedAsync())
+                    .ThrowsAsync(new InvalidOperationException(BoomMessage));
+                status
+                    .Setup(s => s.GetSystemStatusAsync())
+                    .ThrowsAsync(new InvalidOperationException(BoomMessage));
+                status
+                    .Setup(s => s.GetV3SystemStatusAsync())
+                    .ThrowsAsync(new InvalidOperationException(BoomMessage));
+                services.AddSingleton(status.Object);
+
+                var loop = new Mock<ILoopService>();
+                loop.Setup(s => s.GetConfigurationStatus())
+                    .Throws(new InvalidOperationException(BoomMessage));
+                services.AddSingleton(loop.Object);
 
                 var activities = new Mock<IActivityService>();
                 activities

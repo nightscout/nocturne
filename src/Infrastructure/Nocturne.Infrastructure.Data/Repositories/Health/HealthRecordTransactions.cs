@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -5,9 +6,11 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 
 /// <summary>
 /// <see cref="IHealthRecordTransactions"/> over one <see cref="DbUnitOfWork"/> per call, whose
-/// repositories run on the unit's context.
+/// repositories run on the unit's context, announcing what they recorded on it
+/// (<see cref="DbUnitOfWork.AnnounceAsync"/>) once it has committed.
 /// </summary>
-public sealed class HealthRecordTransactions(INocturneDbContextFactory contexts, TimeProvider time)
+public sealed class HealthRecordTransactions(
+    INocturneDbContextFactory contexts, TimeProvider time, IRecordChangePublisher? changes = null)
     : IHealthRecordTransactions
 {
     /// <inheritdoc />
@@ -21,5 +24,6 @@ public sealed class HealthRecordTransactions(INocturneDbContextFactory contexts,
             new BodyWeightRepository(unit, time),
             new SleepSessionRepository(unit, time));
         await unit.CommitAsync(token => work(repositories, token), ct);
+        await unit.AnnounceAsync(changes);
     }
 }

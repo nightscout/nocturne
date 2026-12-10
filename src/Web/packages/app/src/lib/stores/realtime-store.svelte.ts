@@ -12,6 +12,7 @@ import {
 } from "./initial-reads";
 import { relativeAge, toDate } from "#lib/utils/formatting.js";
 import { afterNextPaint } from "#lib/utils/after-next-paint.js";
+import type { MissingTherapySetting } from "@nocturne/charts";
 import type {
   Entry,
   WebSocketConfig,
@@ -50,7 +51,11 @@ export interface DeviceStatus extends PillsDeviceStatus {
   _id?: string;
   uploader?: Record<string, unknown>;
 }
-import { NotificationUrgency, TrackerRealtimeAction } from "#lib/api/index.js";
+import {
+  AlarmUrgency,
+  NotificationUrgency,
+  TrackerRealtimeAction,
+} from "#lib/api/index.js";
 import { reachedStep } from "#lib/components/trackers/schedule.js";
 import {
   mergeEntryRecords,
@@ -65,11 +70,11 @@ import {
   apsSnapshotClient,
   bgCheckClient,
   bolusClient,
+  carbIntakeClient,
   currentTherapyStateClient,
   deviceEventClient,
   noteClient,
   notificationsClient,
-  nutritionClient,
   profileClient,
   sensorGlucoseClient,
   trackerLegacyFallbacksClient,
@@ -85,7 +90,7 @@ import { isRecord } from "#lib/utils/type-guards.js";
 import {
   SyncPhase,
   type V4BasalInjectionStatus,
-} from "#lib/api/generated/nocturne-api-client.js";
+} from "@nocturne/api-client";
 import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
 import { toIsoString } from "#lib/utils/api-date.js";
 import {
@@ -102,9 +107,8 @@ const TRACKER_NOTIFICATION_LEVELS: Partial<Record<NotificationUrgency, "warn" | 
 
 /**
  * Normalize a V4 SensorGlucose DTO (REST shape: `id` + `mgdl`, no `_id`/`sgv`) into the Entry
- * shape the store uses. `_id` is the reading's uuid, which is not the ObjectId-form `_id` the
- * realtime broadcast carries, so REST-backfilled and live-pushed copies pair up through
- * {@link isSameEntry}.
+ * shape the store uses. `_id` is the id the reading is served under on the legacy surfaces, which
+ * is the one the realtime broadcast carries, so REST-backfilled and live-pushed copies pair by id.
  */
 export function sensorGlucoseToEntry(sg: SensorGlucose): Entry {
   // `trend` is dropped: SensorGlucose names it (GlucoseTrend) where Entry holds
@@ -113,7 +117,7 @@ export function sensorGlucoseToEntry(sg: SensorGlucose): Entry {
   return {
     ...rest,
     createdAt: toIsoString(createdAt) ?? undefined,
-    _id: sg.id,
+    _id: sg.legacyApiId,
     type: "sgv",
     sgv: sg.mgdl,
     data_source: sg.dataSource,
@@ -135,11 +139,11 @@ export async function loadInitialGlucose(
   from: string
 ): Promise<Entry[]> {
   try {
-    const recent = ((await sensorGlucose.getAll(from, undefined, 1000)).data ?? []).map(
+    const recent = ((await sensorGlucose.getTrusted(from, undefined, 1000)).data ?? []).map(
       sensorGlucoseToEntry
     );
     if (recent.length >= RECENT_READINGS) return recent;
-    const latest = ((await sensorGlucose.getAll(undefined, undefined, RECENT_READINGS)).data ?? []).map(
+    const latest = ((await sensorGlucose.getTrusted(undefined, undefined, RECENT_READINGS)).data ?? []).map(
       sensorGlucoseToEntry
     );
     return [...recent, ...unseenEntries(recent, latest)];
@@ -272,6 +276,8 @@ export class RealtimeStore {
   deviceStatuses = $state.raw<DeviceStatus[]>([]);
   profile = $state<ProfileSummary | null>(null);
   trackerInstances = $state.raw<TrackerInstanceDto[]>([]);
+  /** Bumped when a realtime tracker Complete or Delete changes what the history lists. */
+  trackerHistoryRevision = $state(0);
   trackerDefinitions = $state.raw<TrackerDefinitionDto[]>([]);
   /** The legacy consumable ages no tracker covers; empty for a reader the server shows none. */
   legacyFallbacks = $state.raw<LegacyFallbackDto[]>([]);
@@ -303,6 +309,16 @@ export class RealtimeStore {
   apsSnapshots = $state.raw<ApsSnapshot[]>([]);
   /** Server-calculated IOB for the IOB pill's fallback, set by the authenticated layout. */
   calculatedIob = $state<number | undefined>();
+  /**
+   * Whether the server has no IOB because no insulin action time is set, set by
+   * the authenticated layout.
+   */
+  noInsulinActionTime = $state(false);
+  /**
+   * The settings whose absence leaves the server with no COB, set by the
+   * authenticated layout.
+   */
+  cobMissingSettings = $state<readonly MissingTherapySetting[]>([]);
   /** Server-calculated COB for the COB pill's fallback, set by the authenticated layout. */
   calculatedCob = $state<number | undefined>();
   /** Server-read last long-acting dose for the Basal pill, set by the authenticated layout. */
@@ -535,7 +551,7 @@ export class RealtimeStore {
         trackersClient().getActiveInstances().catch(() => null),
         notificationsClient().getNotifications().catch(() => []),
         bolusClient().getAll(oneDayAgo, now, CARE_RECORD_CAP).then((r) => r.data ?? []).catch((e) => { console.error("Failed to load boluses:", e); return []; }),
-        nutritionClient().getCarbIntakes(oneDayAgo, now, CARE_RECORD_CAP).then((r) => r.data ?? []).catch((e) => { console.error("Failed to load carbIntakes:", e); return []; }),
+        carbIntakeClient().getAll(oneDayAgo, now, CARE_RECORD_CAP).then((r) => r.data ?? []).catch((e) => { console.error("Failed to load carbIntakes:", e); return []; }),
         bgCheckClient().getAll(oneDayAgo, now, CARE_RECORD_CAP).then((r) => r.data ?? []).catch((e) => { console.error("Failed to load bgChecks:", e); return []; }),
         noteClient().getAll(oneDayAgo, now, CARE_RECORD_CAP).then((r) => r.data ?? []).catch((e) => { console.error("Failed to load notes:", e); return []; }),
         deviceEventClient().getAll(oneDayAgo, now, CARE_RECORD_CAP).then((r) => r.data ?? []).catch((e) => { console.error("Failed to load deviceEvents:", e); return []; }),
@@ -828,7 +844,7 @@ export class RealtimeStore {
     if (colName === "treatments") this.treatmentRevision++;
 
     if (colName === "entries" && this.isEntry(doc)) {
-      const index = this.entries.findIndex(namedEntry(this.entries, doc));
+      const index = this.entries.findIndex(namedEntry(doc));
       if (index !== -1) {
         this.entries = [
           ...this.entries.slice(0, index),
@@ -854,7 +870,7 @@ export class RealtimeStore {
 
     if (colName === "entries" && isEntryDocument(doc)) {
       this.pendingEntryCreates.delete(entryIdentity(doc));
-      const named = namedEntry(this.entries, doc);
+      const named = namedEntry(doc);
       this.entries = this.entries.filter((entry) => !named(entry));
     }
   }
@@ -875,11 +891,11 @@ export class RealtimeStore {
 
   /** Handle alarms */
   private handleAlarm(event: AlarmEvent): void {
-    const isUrgent = event.level === "urgent";
+    const isUrgent = alarmState.urgencyOf(event) === AlarmUrgency.Urgent;
     const toastMethod = isUrgent ? "error" : "warning";
 
     // Trigger full-screen alarm overlay and sound
-    alarmState.trigger(event);
+    void alarmState.trigger(event);
 
     // Keep toast as secondary notification
     toast[toastMethod](event.message || "Glucose alarm", {
@@ -941,6 +957,7 @@ export class RealtimeStore {
     this.trackersApplied = read;
     this.trackerDefinitions = definitions;
     this.trackerInstances = instances;
+    this.trackerHistoryRevision++;
   }
 
   /**
@@ -1011,6 +1028,7 @@ export class RealtimeStore {
       case TrackerRealtimeAction.Delete:
         // Remove from active instances
         this.trackerInstances = this.trackerInstances.filter((i) => i.id !== instance.id);
+        this.trackerHistoryRevision++;
         if (action === TrackerRealtimeAction.Complete) {
           toast.success(`Tracker completed: ${instance.definitionName}`);
         }
@@ -1400,10 +1418,10 @@ export class RealtimeStore {
       // Fetch all data types since last received using existing API methods
       const reservoirRefresh = this.refreshCurrentTherapyState();
       const [entries, deviceStatuses, boluses, carbIntakes, bgChecks, notes, devEvents, newApsSnapshots] = await Promise.all([
-        sensorGlucoseClient().getAll(backfillFromDate, nowDate, 1000).then((r) => (r.data ?? []).map(sensorGlucoseToEntry)).catch((): Entry[] => []),
+        sensorGlucoseClient().getTrusted(backfillFromDate, nowDate, 1000).then((r) => (r.data ?? []).map(sensorGlucoseToEntry)).catch((): Entry[] => []),
         Promise.resolve<DeviceStatus[]>([]),
         bolusClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP).then((r) => r.data ?? []).catch(() => []),
-        nutritionClient().getCarbIntakes(backfillFromDate, nowDate, CARE_RECORD_CAP).then((r) => r.data ?? []).catch(() => []),
+        carbIntakeClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP).then((r) => r.data ?? []).catch(() => []),
         bgCheckClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP).then((r) => r.data ?? []).catch(() => []),
         noteClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP).then((r) => r.data ?? []).catch(() => []),
         deviceEventClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP).then((r) => r.data ?? []).catch(() => []),

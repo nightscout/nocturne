@@ -107,6 +107,28 @@ public class LegacyIdOnlyGoldenTests
     }
 
     [Fact]
+    public async Task UploaderSnapshot_LatestWithUploaderBlock_SkipsLegacyOnlyAndOldRows()
+    {
+        var tenant = Guid.NewGuid();
+        using var scope = await _fx.BeginTenantScopeAsync(tenant);
+        var repo = scope.ServiceProvider.GetRequiredService<IUploaderSnapshotRepository>();
+        await repo.BulkCreateAsync(new[]
+        {
+            new UploaderSnapshot { Timestamp = T0.AddMinutes(-10), DataSource = "x", LegacyId = "u-old", Battery = 10 },
+            new UploaderSnapshot { Timestamp = T0.AddMinutes(-2), DataSource = "x", LegacyId = "u-keyed", Battery = 60 },
+            new UploaderSnapshot { Timestamp = T0.AddMinutes(-3), DataSource = "x", LegacyId = "u-older-keyed", Battery = 70 },
+            new UploaderSnapshot { Timestamp = T0, DataSource = "x", LegacyId = "u-legacy", Battery = 90, HasUploaderBlock = false },
+        }, WriteOrigin.Live, CancellationToken.None);
+
+        var newest = await repo.GetLatestWithUploaderBlockAsync(T0.AddMinutes(-5), CancellationToken.None);
+        var none = await repo.GetLatestWithUploaderBlockAsync(T0.AddMinutes(1), CancellationToken.None);
+
+        newest.Should().NotBeNull();
+        newest!.Battery.Should().Be(60);
+        none.Should().BeNull();
+    }
+
+    [Fact]
     public async Task BasalSchedule_LegacyIdDedup_NoCanonicalLinks()
     {
         var tenant = Guid.NewGuid();

@@ -94,6 +94,21 @@ export class CoachMarkContext {
   activeKey = $derived(this._activeSelection?.key ?? null);
   activeStep = $derived(this._activeSelection?.step ?? null);
 
+  private _tipShown = $state(false);
+
+  /**
+   * Whether a tip is on screen. A step can be active with its target out of view, as on a phone
+   * where the target is collapsed away, and then shows nothing.
+   */
+  get tipShown(): boolean {
+    return this._tipShown;
+  }
+
+  /** Called by the popover as its tip comes on screen and goes. */
+  setTipShown(shown: boolean): void {
+    this._tipShown = shown;
+  }
+
   constructor(
     adapter: CoachMarkAdapter,
     labels: CoachLabels,

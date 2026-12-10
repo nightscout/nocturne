@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Authorization;
@@ -63,8 +64,11 @@ public class AlertInvitesController : ControllerBase
     public async Task<ActionResult<AlertInviteResponse>> CreateInvite(
         [FromBody] CreateAlertInviteRequest request, CancellationToken ct)
     {
+        if (await HttpContext.IsCallerInactiveAsync(ct))
+            return Challenge();
+
         if (!await _alertRules.ChannelExistsAsync(request.AlertRuleChannelId, ct))
-            return Problem(detail: "Channel not found", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Channel not found");
 
         var subjectId = HttpContext.GetSubjectId();
         if (subjectId is null)

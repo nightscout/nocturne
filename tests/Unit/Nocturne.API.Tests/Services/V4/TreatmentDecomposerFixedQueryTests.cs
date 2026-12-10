@@ -1,11 +1,8 @@
-using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
-using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -13,11 +10,8 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 using V4Models = Nocturne.Core.Models.V4;
 
@@ -53,7 +47,7 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
     public static TheoryData<string> Kinds() =>
     [
         "Bolus Wizard", "Meal Bolus", "Carb Correction", "BG Check", "Note", "Temp Basal", "Percent Temp Basal",
-        "Profile Switch", "Temporary Override", "Temporary Target", "Pump Suspend", "Site Change", "Mixed",
+        "Profile Switch", "Temporary Override", "Temporary Target", "Pump Suspend", "Site Change", "Client Id", "Mixed",
     ];
 
     [Theory]
@@ -124,6 +118,10 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
             case "Site Change":
                 treatment.EventType = "Site Change";
                 break;
+            case "Client Id":
+                (treatment.Id, treatment.EventType, treatment.Carbs) = (null, "Carb Correction", 20);
+                treatment.AdditionalProperties = new() { [TreatmentClientId.Field] = $"client-{i}" };
+                break;
         }
 
         return treatment;
@@ -166,6 +164,16 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
         return record;
     }
 
+    private Mock<IDecomposedTreatmentKeys> Keys()
+    {
+        var keys = Double<IDecomposedTreatmentKeys>();
+        keys.Setup(k => k.GetHeldClientIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        keys.Setup(k => k.GetStoredGroupRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<StoredGroupRow>?)null);
+        return keys;
+    }
+
     private TreatmentDecomposer Decomposer()
     {
         var activations = Table<IProfileActivationRepository, V4Models.ProfileActivation>();
@@ -205,30 +213,33 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
         var basal = Double<IBasalRateResolver>();
         basal.Setup(r => r.FindBasalRatesAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<long> times, CancellationToken _) => [.. times.Select(_ => (double?)1.0)]);
+        var deviceEvents = Table<IDeviceEventRepository, V4Models.DeviceEvent>();
+        deviceEvents.Setup(r => r.GetDecomposedTimelineAsync(
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<DeviceEventType>>(),
+                It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         var carbs = Table<ICarbIntakeRepository, V4Models.CarbIntake>();
-        carbs.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+        carbs.Setup(r => r.GetGroupCarbsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
-        return new TreatmentDecomposer(
+        return TreatmentDecomposerDoubles.Build(
             new CountingContexts(new TestNocturneDbContextFactory(_context), () => _contextOpens++),
-            Double<IDecomposedTreatmentKeys>().Object,
-            Table<IBolusRepository, V4Models.Bolus>().Object,
-            Table<ITempBasalRepository, V4Models.TempBasal>().Object,
-            carbs.Object,
-            Table<IBGCheckRepository, V4Models.BGCheck>().Object,
-            Table<INoteRepository, V4Models.Note>().Object,
-            Table<IDeviceEventRepository, V4Models.DeviceEvent>().Object,
-            Table<IBolusCalculationRepository, V4Models.BolusCalculation>().Object,
-            spans.Object,
-            activations.Object,
-            new ProfileActivationWriter(activations.Object, Double<ITempBasalRateReresolver>().Object),
-            foods.Object,
-            devices.Object,
-            Double<IPatientDeviceStamper>().Object,
-            profiles.Object,
-            Double<IPatientInsulinRepository>().Object,
-            new RelativeTempBasalRates(basal.Object),
-            Mock.Of<IAuditContext>(),
-            NullLogger<TreatmentDecomposer>.Instance);
+            keys: Keys().Object,
+            bolus: Table<IBolusRepository, V4Models.Bolus>().Object,
+            tempBasal: Table<ITempBasalRepository, V4Models.TempBasal>().Object,
+            carbIntake: carbs.Object,
+            bgCheck: Table<IBGCheckRepository, V4Models.BGCheck>().Object,
+            note: Table<INoteRepository, V4Models.Note>().Object,
+            deviceEvent: deviceEvents.Object,
+            bolusCalculation: Table<IBolusCalculationRepository, V4Models.BolusCalculation>().Object,
+            stateSpans: spans.Object,
+            profileActivations: activations.Object,
+            profileActivationWriter: new ProfileActivationWriter(activations.Object, Double<ITempBasalRateReresolver>().Object),
+            foods: foods.Object,
+            devices: devices.Object,
+            stamper: Double<IPatientDeviceStamper>().Object,
+            activeProfiles: profiles.Object,
+            insulin: Double<IPatientInsulinRepository>().Object,
+            relativeTempBasalRates: new RelativeTempBasalRates(basal.Object));
     }
 }

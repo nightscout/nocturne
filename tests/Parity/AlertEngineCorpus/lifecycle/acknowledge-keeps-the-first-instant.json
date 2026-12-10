@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "name": "acknowledge-keeps-the-first-instant",
+  "description": "an open excursion takes its first acknowledgement; a second keeps the first instant, and hysteresis and its resume keep it",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "condition_met": true
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:02:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:03:00Z",
+      "condition_met": false
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:04:00Z",
+      "action": {
+        "type": "acknowledge"
+      }
+    },
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:05:00Z",
+      "condition_met": true
+    }
+  ]
+}

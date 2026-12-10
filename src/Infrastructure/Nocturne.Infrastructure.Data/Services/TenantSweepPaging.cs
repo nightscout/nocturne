@@ -1,9 +1,7 @@
 namespace Nocturne.Infrastructure.Data.Services;
 
 /// <summary>
-/// The page size and pauses of the per-tenant paged sweeps:
-/// <see cref="ApsSnapshotCurvesRewriter.RewriteTenantAsync"/> and
-/// <see cref="TempBasalOriginCorroborator.CorroborateTenantAsync"/>.
+/// The page size and pauses of the per-tenant paged sweeps.
 /// </summary>
 public static class TenantSweepPaging
 {

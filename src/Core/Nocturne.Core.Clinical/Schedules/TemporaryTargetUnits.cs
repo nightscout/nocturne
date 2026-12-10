@@ -9,6 +9,11 @@ namespace Nocturne.Core.Clinical.Schedules;
 /// target labelled "mmol/L" with a bound of 20 or more is a mislabelled mg/dL value and stays
 /// unconverted, as Nightscout serves it.
 /// </summary>
+/// <remarks>
+/// A deliberate exception to <see cref="Nocturne.Core.Models.V4.GlucoseUnits.Parse"/>, which a stored
+/// profile's units go through: a temporary target is read as Nightscout reads it, so "mmol/L" or
+/// " mmol" does not make a bound of 20 or more mmol/L.
+/// </remarks>
 public static class TemporaryTargetUnits
 {
     private const double MmolCeiling = 20;

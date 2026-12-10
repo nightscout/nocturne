@@ -62,8 +62,8 @@ public class UnclampedDuplicateGroupStatementTests : IAsyncLifetime
         await store.Context.RestoreDeletedGroupAsync<NoteEntity>(recent, nameof(Note));
 
         store.Recorder.All.Should().HaveCount(
-            11,
-            "the row, the group lock, two reads of links, the deleted copies, the key check, one batch of updates, "
+            12,
+            "the row, the group read and lock, two reads of links, the deleted copies, the key check, one batch of updates, "
             + "then the repick's link read, lock, primaries and live rows");
         store.ShouldNotTouchTheClamp();
     }
@@ -79,7 +79,8 @@ public class UnclampedDuplicateGroupStatementTests : IAsyncLifetime
             duplicates: DuplicateDelete.EveryCopy);
 
         store.Recorder.All.Should().HaveCount(
-            8, "the stamp, the matched ids, two reads of links, the rows, their audit rows, the ids to write, one update");
+            9, "the stamp, the matched ids, two reads of links, the rows, their audit rows, the ids to write, one update, "
+            + "then the transaction id the commit is judged by");
         store.ShouldNotTouchTheClamp();
     }
 
@@ -107,12 +108,7 @@ public class UnclampedDuplicateGroupStatementTests : IAsyncLifetime
     private async Task<Store> OpenAsync()
     {
         var conn = await _fx.OpenAppConnectionAsync();
-        await using (var cmd = conn.CreateCommand())
-        {
-            cmd.CommandText = "SELECT set_config('app.current_tenant_id', @tid, false), set_config('app.is_share', 'false', false)";
-            cmd.Parameters.AddWithValue("tid", _tenant.ToString());
-            await cmd.ExecuteNonQueryAsync();
-        }
+        await conn.PinTenantAsync(_tenant);
 
         var recorder = new StatementRecorder();
         var context = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()

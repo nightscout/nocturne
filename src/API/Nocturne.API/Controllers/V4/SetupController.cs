@@ -1,8 +1,9 @@
-using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Contracts;
@@ -41,7 +42,7 @@ public partial class SetupController : ControllerBase
     private readonly ITenantService _tenantService;
     private readonly IPasskeyService _passkeyService;
     private readonly IRecoveryCodeService _recoveryCodeService;
-    private readonly ISessionService _sessionService;
+    private readonly SignInCompletion _signIn;
     private readonly ISubjectService _subjectService;
     private readonly ISubjectRepository _subjects;
     private readonly ITenantRepository _tenants;
@@ -58,7 +59,7 @@ public partial class SetupController : ControllerBase
         ITenantService tenantService,
         IPasskeyService passkeyService,
         IRecoveryCodeService recoveryCodeService,
-        ISessionService sessionService,
+        SignInCompletion signIn,
         ISubjectService subjectService,
         ISubjectRepository subjects,
         ITenantRepository tenants,
@@ -74,7 +75,7 @@ public partial class SetupController : ControllerBase
         _tenantService = tenantService;
         _passkeyService = passkeyService;
         _recoveryCodeService = recoveryCodeService;
-        _sessionService = sessionService;
+        _signIn = signIn;
         _subjectService = subjectService;
         _subjects = subjects;
         _tenants = tenants;
@@ -106,14 +107,14 @@ public partial class SetupController : ControllerBase
         [FromBody] SetupTenantRequest request, CancellationToken ct)
     {
         if (await _setupState.IsSetupCompleteAsync(ct))
-            return Conflict(new { error = "setup_already_complete" });
+            return SetupAlreadyComplete();
 
         if (string.IsNullOrWhiteSpace(request.Slug) || string.IsNullOrWhiteSpace(request.DisplayName))
-            return Problem(detail: "Slug and display name are required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Slug and display name are required");
 
         var validation = await _tenantService.ValidateSlugAsync(request.Slug, ct);
         if (!validation.IsValid)
-            return Problem(detail: validation.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(validation.Message);
 
         var result = await _tenantService.CreateWithoutOwnerAsync(
             request.Slug, request.DisplayName, ct: ct);
@@ -158,7 +159,7 @@ public partial class SetupController : ControllerBase
 
     /// <summary>
     /// Generate passkey registration options for the first owner account.
-    /// Guard: exactly one tenant must exist with zero non-system members.
+    /// Guard: <see cref="GetSoleTenantWithoutOwnerAsync"/>.
     /// </summary>
     [HttpPost("owner/options")]
     [EnableRateLimiting("setup")]
@@ -166,6 +167,7 @@ public partial class SetupController : ControllerBase
     [ProducesResponseType(typeof(SetupOwnerOptionsResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> OwnerOptions(
         [FromBody] SetupOwnerOptionsRequest request, CancellationToken ct)
     {
@@ -177,17 +179,19 @@ public partial class SetupController : ControllerBase
             return error;
 
         if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrWhiteSpace(request.DisplayName))
-            return Problem(detail: "Username and display name are required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Username and display name are required");
 
         var normalizedUsername = UsernameRules.Normalize(request.Username);
         if (UsernameRules.Refusal(normalizedUsername) is { } usernameRefusal)
-            return Problem(detail: usernameRefusal, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(usernameRefusal);
 
-        var subjectId = await EnsureOwnerSubjectAsync(
-            tenant!, request.DisplayName.Trim(), normalizedUsername, ct);
+        var (subjectId, ownerRefusal) =
+            await EnsureOwnerSubjectAsync(tenant!, request.DisplayName.Trim(), normalizedUsername, ct);
+        if (ownerRefusal != null)
+            return ownerRefusal;
 
         var result = await _passkeyService.GenerateRegistrationOptionsAsync(
-            subjectId, normalizedUsername);
+            subjectId, normalizedUsername, PasskeyRegistrationFlow.SetupOwner);
 
         return Ok(new SetupOwnerOptionsResponse
         {
@@ -199,8 +203,16 @@ public partial class SetupController : ControllerBase
 
     /// <summary>
     /// Complete passkey registration for the first owner account.
-    /// Verifies attestation, generates recovery codes, issues a full JWT session.
+    /// Verifies attestation, ends setup, signs the owner in, and generates recovery codes.
     /// </summary>
+    /// <remarks>
+    /// Setup closes when the passkey is stored (<see cref="IInstanceSetupState.TenantHasCredentialedMemberAsync"/>),
+    /// and the store claims the setup (<see cref="IPasskeyCredentialRepository.CreateForSetupOwnerAsync"/>), so
+    /// of two completions under way at once only one stores a passkey; the other is answered as a
+    /// completion that arrives after setup closed. A failure after the store leaves an owner who
+    /// signs in with the passkey on the login page, and that sign-in gives them their codes
+    /// (<see cref="IRecoveryCodeService.GenerateFirstCodesAsync"/>).
+    /// </remarks>
     [HttpPost("owner/complete")]
     [EnableRateLimiting("setup")]
     [RemoteCommand]
@@ -215,52 +227,64 @@ public partial class SetupController : ControllerBase
             return error;
 
         if (string.IsNullOrEmpty(request.ChallengeToken))
-            return Problem(detail: "Challenge token is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Challenge token is required");
 
-        // The enrolling subject is looked up here rather than taken from the challenge token, so a
-        // registration challenge minted by another flow cannot be redeemed as the first owner.
+        // The enrolling subject is looked up here rather than taken from the challenge token, and
+        // the challenge must have been minted by OwnerOptions (PasskeyRegistrationFlow.SetupOwner).
         var ownerSubjectId = await FindSetupOwnerSubjectIdAsync(tenant!, ct);
         if (ownerSubjectId == null)
-            return Problem(detail: "Start setup again to create the owner account",
-                statusCode: 400, title: "Bad Request");
+            return StartSetupAgain();
 
+        PasskeyCredentialResult credResult;
         try
         {
-            var credResult = await _passkeyService.CompleteRegistrationAsync(
-                request.AttestationResponseJson, request.ChallengeToken, tenant!.Id,
+            credResult = await _passkeyService.CompleteRegistrationAsync(
+                request.AttestationResponseJson, request.ChallengeToken, PasskeyRegistrationFlow.SetupOwner, tenant!.Id,
                 expectedSubjectId: ownerSubjectId.Value);
-
-            await GrantFirstOwnerPlatformAdminAsync(credResult.SubjectId);
-
-            // Generate recovery codes
-            var recoveryCodes = await _recoveryCodeService.GenerateCodesAsync(credResult.SubjectId);
-
-            var session = await _sessionService.IssueSessionAsync(
-                credResult.SubjectId,
-                new SessionContext(
-                    DeviceDescription: "Setup Passkey",
-                    IpAddress: HttpContext.Connection.RemoteIpAddress?.ToString(),
-                    UserAgent: Request.Headers.UserAgent.ToString()));
-
-            Response.SetSessionCookies(session, _oidcOptions);
-
-            _logger.LogInformation(
-                "Setup complete: first owner {SubjectId} registered with passkey for tenant {TenantId}",
-                credResult.SubjectId, tenant!.Id);
-
-            return Ok(new SetupOwnerCompleteResponse
-            {
-                Success = true,
-                RecoveryCodes = recoveryCodes,
-                AccessToken = session.AccessToken,
-                RefreshToken = session.RefreshToken,
-                ExpiresIn = session.ExpiresInSeconds,
-            });
         }
-        catch (Exception ex)
+        catch (InvalidOperationException ex)
         {
-            _logger.LogWarning(ex, "Setup owner passkey registration failed");
-            return Problem(detail: "Passkey registration failed during setup", statusCode: 400, title: "Registration Failed");
+            return RegistrationFailed(ex);
+        }
+        catch (JsonException ex)
+        {
+            return RegistrationFailed(ex);
+        }
+        catch (PasskeyRegistrationRefusedException ex)
+        {
+            return RegistrationFailed(ex);
+        }
+        catch (SetupOwnerTakenException)
+        {
+            return OwnerAlreadyExists();
+        }
+
+        await GrantFirstOwnerPlatformAdminAsync(credResult.SubjectId);
+
+        var outcome = await SignInOwnerAsync(
+            credResult.SubjectId, tenant!, SignInMethod.Passkey, "Setup Passkey");
+
+        switch (outcome)
+        {
+            case SignInOutcome.SignedIn signedIn:
+                var recoveryCodes = await _recoveryCodeService.GenerateCodesAsync(credResult.SubjectId);
+                _logger.LogInformation(
+                    "Setup complete: first owner {SubjectId} registered with passkey for tenant {TenantId}",
+                    credResult.SubjectId, tenant!.Id);
+                return Ok(new SetupOwnerCompleteResponse
+                {
+                    Success = true,
+                    RecoveryCodes = recoveryCodes,
+                    AccessToken = signedIn.Session.AccessToken,
+                    RefreshToken = signedIn.Session.RefreshToken,
+                    ExpiresIn = signedIn.Session.ExpiresInSeconds,
+                });
+            case SignInOutcome.SecondFactorRequired:
+                return OwnerAlreadyExists();
+            case SignInOutcome.Refused:
+                return StartSetupAgain();
+            default:
+                throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null);
         }
     }
 
@@ -274,6 +298,7 @@ public partial class SetupController : ControllerBase
     [ProducesResponseType(typeof(SetupOwnerOidcResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> OwnerOidc(
         [FromBody] SetupOwnerOidcRequest request, CancellationToken ct)
     {
@@ -282,17 +307,19 @@ public partial class SetupController : ControllerBase
             return error;
 
         if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrWhiteSpace(request.DisplayName))
-            return Problem(detail: "Username and display name are required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Username and display name are required");
 
         var normalizedUsername = UsernameRules.Normalize(request.Username);
         if (UsernameRules.Refusal(normalizedUsername) is { } usernameRefusal)
-            return Problem(detail: usernameRefusal, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(usernameRefusal);
 
         if (request.ProviderId == Guid.Empty)
-            return Problem(detail: "Provider ID is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Provider ID is required");
 
-        var subjectId = await EnsureOwnerSubjectAsync(
-            tenant!, request.DisplayName.Trim(), normalizedUsername, ct);
+        var (subjectId, ownerRefusal) =
+            await EnsureOwnerSubjectAsync(tenant!, request.DisplayName.Trim(), normalizedUsername, ct);
+        if (ownerRefusal != null)
+            return ownerRefusal;
 
         try
         {
@@ -309,15 +336,13 @@ public partial class SetupController : ControllerBase
         catch (InvalidOperationException ex)
         {
             _logger.LogWarning(ex, "Failed to generate setup OIDC authorization URL");
-            return Problem(
-                detail: "We couldn't reach that sign-in provider. Try another one, or check the provider settings.",
-                statusCode: 400);
+            return this.BadRequestProblem("We couldn't reach that sign-in provider. Try another one, or check the provider settings.");
         }
     }
 
     /// <summary>
     /// OIDC callback for setup owner creation. Called by the OIDC provider after authentication.
-    /// Links the identity, issues session cookies, and redirects to /setup.
+    /// Links the identity, ends setup, signs the owner in, and redirects to /setup.
     /// </summary>
     [HttpGet("oidc/callback")]
     [AllowAnonymous]
@@ -347,7 +372,7 @@ public partial class SetupController : ControllerBase
         // The sibling setup endpoints all gate on this; without it the callback is the one
         // setup route that stays live on an established instance, and it both links an
         // identity and issues a session for whatever subject the state names.
-        var (_, setupClosed) = await GetSoleTenantWithoutOwnerAsync(ct);
+        var (tenant, setupClosed) = await GetSoleTenantWithoutOwnerAsync(ct);
         if (setupClosed != null)
         {
             ClearOidcStateCookie();
@@ -360,12 +385,9 @@ public partial class SetupController : ControllerBase
         if (string.IsNullOrEmpty(expectedState))
             return Redirect("/setup?error=missing_state");
 
-        var result = await _oidcAuthService.HandleSetupCallbackAsync(
-            code, state, expectedState,
-            ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString(),
-            userAgent: Request.Headers.UserAgent.ToString());
+        var result = await _oidcAuthService.HandleSetupCallbackAsync(code, state, expectedState, tenant!.Id);
 
-        if (!result.Success)
+        if (!result.Success || result.SubjectId is not { } ownerSubjectId)
         {
             _logger.LogWarning(
                 "Setup OIDC callback failed: {Error} - {Description}",
@@ -373,19 +395,18 @@ public partial class SetupController : ControllerBase
             return Redirect($"/setup?error={Uri.EscapeDataString(result.Error ?? "unknown")}");
         }
 
-        if (result.SubjectId is { } oidcOwnerSubjectId)
-            await GrantFirstOwnerPlatformAdminAsync(oidcOwnerSubjectId);
+        await GrantFirstOwnerPlatformAdminAsync(ownerSubjectId);
 
-        // Temporary bridge: construct SessionTokenPair from OidcTokenResponse until
-        // OidcAuthService is migrated to ISessionService.
-        var sessionPair = new SessionTokenPair(
-            result.Tokens!.AccessToken,
-            result.Tokens.RefreshToken,
-            result.Tokens.ExpiresIn,
-            result.Tokens.SubjectId);
-        Response.SetSessionCookies(sessionPair, _oidcOptions);
+        var outcome = await SignInOwnerAsync(
+            ownerSubjectId, tenant!, SignInMethod.Oidc, "Setup OIDC", result.OidcSessionId, result.ProviderId);
 
-        return Redirect(result.ReturnUrl ?? "/setup");
+        return outcome switch
+        {
+            SignInOutcome.SignedIn => Redirect(result.ReturnUrl ?? "/setup"),
+            SignInOutcome.SecondFactorRequired => Redirect("/setup?error=setup_already_complete"),
+            SignInOutcome.Refused => Redirect("/setup?error=not_a_member"),
+            _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
+        };
     }
 
     #region Private Helpers
@@ -410,46 +431,32 @@ public partial class SetupController : ControllerBase
         if (string.IsNullOrEmpty(_operatorConfig.UsernameValidationWebhookUrl))
             return null;
 
-        Exception? failure = null;
-        int? statusCode = null;
+        var answer = await OperatorWebhook.PostAsync<SlugValidationResult>(
+            _httpClientFactory.CreateClient(OperatorWebhook.UsernameValidationClient),
+            _operatorConfig.UsernameValidationWebhookUrl,
+            new { username },
+            ct);
 
-        try
+        if (answer.Outcome == OperatorWebhookOutcome.Answered)
         {
-            var client = _httpClientFactory.CreateClient("username-validation");
-            var response = await client.PostAsJsonAsync(
-                _operatorConfig.UsernameValidationWebhookUrl,
-                new { username },
-                ct);
-
-            if (response.IsSuccessStatusCode)
-            {
-                Interlocked.Exchange(ref _usernameWebhookOutageReported, 0);
-                return await response.Content.ReadFromJsonAsync<SlugValidationResult>(ct);
-            }
-
-            statusCode = (int)response.StatusCode;
-        }
-        catch (Exception ex)
-        {
-            if (ct.IsCancellationRequested)
-                return null;
-
-            failure = ex;
+            Interlocked.Exchange(ref _usernameWebhookOutageReported, 0);
+            return answer.Value;
         }
 
         if (Interlocked.Exchange(ref _usernameWebhookOutageReported, 1) == 0)
         {
             _logger.LogWarning(
-                failure,
-                "Username validation webhook did not answer ({Outcome}); usernames are being accepted without it",
-                statusCode?.ToString() ?? "unreachable");
+                "Username validation webhook did not answer ({Outcome}, {Detail}); usernames are being accepted without it",
+                answer.StatusCode?.ToString() ?? answer.Outcome.ToString(),
+                answer.Detail);
         }
 
         return null;
     }
 
     /// <summary>
-    /// Returns the sole tenant if exactly one exists and it has no non-system members,
+    /// Returns the sole non-demo tenant if exactly one exists and no member of it holds a passkey
+    /// or an identity at any provider (<see cref="IInstanceSetupState.TenantHasCredentialedMemberAsync"/>),
     /// or an error result if the preconditions are not met.
     /// </summary>
     /// <remarks>
@@ -463,20 +470,17 @@ public partial class SetupController : ControllerBase
         var tenants = await _tenants.ListNonDemoAsync(2, ct);
 
         if (tenants.Count == 0)
-            return (null, Conflict(new { error = "no_tenant_exists" }));
+            return (null, NoTenantExists());
 
         if (tenants.Count > 1)
-            return (null, Conflict(new { error = "setup_already_complete" }));
+            return (null, SetupAlreadyComplete());
 
         var tenant = tenants[0];
 
-        // A credential-less member is a half-finished setup left behind by an abandoned or failed
-        // WebAuthn/OIDC ceremony — EnsureOwnerSubjectAsync reuses that subject idempotently, so
-        // let the flow resume instead of dead-ending on owner_already_exists.
         var hasOwnerWithCredentials = await _setupState.TenantHasCredentialedMemberAsync(tenant.Id, ct);
 
         if (hasOwnerWithCredentials)
-            return (null, Conflict(new { error = "owner_already_exists" }));
+            return (null, OwnerAlreadyExists());
 
         return (tenant, null);
     }
@@ -490,15 +494,30 @@ public partial class SetupController : ControllerBase
         (await _subjects.FindSetupOwnerCandidateAsync(tenant.Id, ct))?.Id;
 
     /// <summary>
-    /// Find or create the first non-system subject, ensure it is a member of the
-    /// given tenant with the owner role, and assign the global admin role.
-    /// Idempotent: safe to call on retries after a failed WebAuthn/OIDC ceremony,
-    /// and when reusing a subject created for a previously deleted tenant.
+    /// Find (<see cref="ISubjectRepository.FindSetupOwnerCandidateAsync"/>) or create the owner
+    /// subject, ensure it is a member of the given tenant with the owner role, and assign the
+    /// global admin role. Idempotent: safe to call on retries after a failed WebAuthn/OIDC ceremony.
     /// </summary>
-    private async Task<Guid> EnsureOwnerSubjectAsync(
+    /// <returns>
+    /// The subject, or a refusal with nothing written: <see cref="UsernameTaken"/> when another member
+    /// of the tenant holds <paramref name="username"/> (setup reopens while former members still hold
+    /// their usernames), or <see cref="OwnerRoleMissing"/> when the tenant has no owner role.
+    /// </returns>
+    private async Task<(Guid SubjectId, ObjectResult? Refusal)> EnsureOwnerSubjectAsync(
         TenantRecord tenant, string displayName, string username, CancellationToken ct)
     {
+        if (await _members.FindRoleIdBySlugAsync(tenant.Id, RoleSeeds.Owner, ct) is not { } roleId)
+        {
+            _logger.LogError("Setup: tenant {TenantId} has no owner role, so no owner can be created", tenant.Id);
+            return (default, OwnerRoleMissing());
+        }
+
         var existingSubject = await _subjects.FindSetupOwnerCandidateAsync(tenant.Id, ct);
+
+        if (await _members.UsernameExistsAsync(tenant.Id, username, ct)
+            && (existingSubject is null
+                || (await _members.FindMemberAsync(tenant.Id, existingSubject.Id, ct))?.Username != username))
+            return (default, UsernameTaken());
 
         Guid subjectId;
         if (existingSubject != null)
@@ -508,36 +527,32 @@ public partial class SetupController : ControllerBase
         }
         else
         {
-            subjectId = await _subjects.CreateAsync(new NewSubject(displayName, Username: username), ct);
+            subjectId = await _subjects.CreateSetupOwnerAsync(
+                tenant.Id, new NewSubject(displayName, Username: username), ct);
 
             _logger.LogInformation(
                 "Setup: created owner {SubjectId} ({Username}) for tenant {TenantId}",
                 subjectId, username, tenant.Id);
         }
 
-        // Ensure tenant membership with owner role — required when reusing a
-        // subject from a previously deleted tenant.
-        var ownerRoleId = await _members.FindRoleIdBySlugAsync(tenant.Id, RoleSeeds.Owner, ct);
-        if (ownerRoleId is { } roleId)
-        {
-            // Setup retries, so a subject that is already a member is the state it wants, and the
-            // result of the add is not read.
-            _ = await _members.AddMemberAsync(
-                new NewTenantMember(tenant.Id, subjectId, [roleId], MadeBy: MembershipMadeBy.Member), ct);
-        }
+        // False means the subject is already a member, which a retry wants; any other failed add throws.
+        _ = await _members.AddMemberAsync(
+            new NewTenantMember(
+                tenant.Id, subjectId, [roleId], MadeBy: MembershipMadeBy.Member) { How = MembershipJoinHow.Setup, By = null },
+            ct);
 
         // Set per-tenant username on the membership
         if (await _members.FindMemberAsync(tenant.Id, subjectId, ct) is { } membership)
             await _members.SetUsernameAsync(tenant.Id, membership.Id, username, ct);
 
-        await _subjectService.AssignRoleAsync(subjectId, "admin");
+        await _subjectService.AssignRoleAsync(subjectId, GlobalRoles.Admin);
 
-        return subjectId;
+        return (subjectId, null);
     }
 
     /// <summary>
     /// Grants the new owner platform admin now that it holds a credential. The startup
-    /// bootstrap pass ran against an empty database on a fresh install, so without this
+    /// bootstrap pass ran against an empty database on a fresh install, so without the grant
     /// the owner cannot reach /settings/admin until the API restarts.
     /// </summary>
     /// <remarks>
@@ -553,6 +568,76 @@ public partial class SetupController : ControllerBase
         await _platformAdminBootstrap.EnsureFirstOwnerIsPlatformAdminAsync(
             subjectId, CancellationToken.None);
     }
+
+    /// <summary>
+    /// Signs in the owner setup has just completed, and writes the cookies the outcome calls for.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="SignInAdmission.Member"/>: the owner step made the membership before the
+    /// ceremony, so it exists here and the sign-in checks it.
+    /// <para>
+    /// The gate answers <see cref="SecondFactorRequirement.NotEnrolled"/>: the owner candidate and an
+    /// adopted subject hold no authenticator, and one is added only from a session. Were a code
+    /// owed, no session is issued and setup still ends: the owner holds a credential and signs in
+    /// on the login page, so the caller answers as setup answers once an owner exists.
+    /// </para>
+    /// </remarks>
+    private async Task<SignInOutcome> SignInOwnerAsync(
+        Guid subjectId, TenantRecord tenant, SignInMethod method, string deviceDescription,
+        string? oidcSessionId = null, Guid? providerId = null)
+    {
+        var outcome = await _signIn.CompleteAsync(new SignInAttempt(
+            subjectId,
+            method,
+            new SignInAdmission.Member(tenant.Id),
+            new SecondFactorProof.Primary(Request.Cookies[SessionCookieExtensions.TrustedDeviceCookieName]),
+            new SessionContext(
+                OidcSessionId: oidcSessionId,
+                DeviceDescription: deviceDescription,
+                IpAddress: HttpContext.GetClientAddress(),
+                UserAgent: Request.Headers.UserAgent.ToString()),
+            providerId,
+            Enrolment: SignInEnrolment.Setup));
+
+        await HttpContext.ApplySignInAsync(outcome, _oidcOptions);
+
+        if (outcome is not SignInOutcome.SignedIn)
+            _logger.LogWarning(
+                "Setup: owner {SubjectId} completed setup but was not signed in ({Outcome})",
+                subjectId, outcome.GetType().Name);
+
+        return outcome;
+    }
+
+    /// <summary>
+    /// The answer to a refused setup registration. The refusal types are the ones
+    /// <see cref="IPasskeyService.CompleteRegistrationAsync"/> names.
+    /// </summary>
+    private ObjectResult RegistrationFailed(Exception ex)
+    {
+        _logger.LogWarning(ex, "Setup owner passkey registration failed");
+        return Problem(detail: "Passkey registration failed during setup", statusCode: 400, title: "Registration Failed");
+    }
+
+    private ObjectResult SetupAlreadyComplete() =>
+        this.ProblemWithCode("setup_already_complete", "Setup is already complete.", StatusCodes.Status409Conflict, "Conflict");
+
+    private ObjectResult NoTenantExists() =>
+        this.ProblemWithCode("no_tenant_exists", "No tenant exists yet. Create one first.", StatusCodes.Status409Conflict, "Conflict");
+
+    private ObjectResult OwnerAlreadyExists() =>
+        this.ProblemWithCode("owner_already_exists", "This tenant already has an owner.", StatusCodes.Status409Conflict, "Conflict");
+
+    private ObjectResult StartSetupAgain() =>
+        this.BadRequestProblem("Start setup again to create the owner account");
+
+    private ObjectResult UsernameTaken() =>
+        this.BadRequestProblem("This username is already taken");
+
+    private ObjectResult OwnerRoleMissing() =>
+        Problem(
+            detail: "This tenant has no owner role, so setup cannot create the owner account.",
+            statusCode: 500, title: "Internal Server Error");
 
     // Through the shared writer: the setup flow reuses the login flow's state-cookie name, so a
     // scope of its own would leave two same-named cookies the callback cannot tell apart.

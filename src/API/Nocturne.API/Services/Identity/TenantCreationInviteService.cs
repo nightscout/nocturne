@@ -1,4 +1,6 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Multitenancy;
 using Nocturne.Connectors.Core.Utilities;
@@ -185,8 +187,23 @@ public class TenantCreationInviteService(
                 await ReleaseAsync(claimedInviteId);
         }
 
-        await invites.RecordUseAsync(
-            claimedInviteId, created.Id, time.GetUtcNow().UtcDateTime, CancellationToken.None);
+        try
+        {
+            await invites.RecordUseAsync(
+                claimedInviteId, created.Id, time.GetUtcNow().UtcDateTime, CancellationToken.None);
+        }
+        catch (DbUpdateException ex)
+        {
+            LogUnrecordedUse(ex, claimedInviteId, created.Id);
+        }
+        catch (RetryLimitExceededException ex)
+        {
+            LogUnrecordedUse(ex, claimedInviteId, created.Id);
+        }
+        catch (DbException ex)
+        {
+            LogUnrecordedUse(ex, claimedInviteId, created.Id);
+        }
 
         logger.LogInformation(
             "TenantCreationInviteAudit: {Event} invite_id={InviteId} tenant_id={TenantId} owner={SubjectId}",
@@ -196,6 +213,18 @@ public class TenantCreationInviteService(
             new TenantCreationInviteRedeemed(
                 created.Id, created.Slug, created.DisplayName, Domain.TenantOrigin(created.Slug) ?? ""));
     }
+
+    /// <summary>
+    /// The tenant and its owner are committed by now, so a failed record is not a refused tenant. The
+    /// use stays taken, so the link still cannot be used past its cap; only the overview's list of the
+    /// tenants it made misses this one. The store already retries a transient failure
+    /// (<c>EnableRetryOnFailure</c>), so this does not retry again.
+    /// </summary>
+    private void LogUnrecordedUse(Exception ex, Guid inviteId, Guid tenantId) =>
+        logger.LogError(
+            ex,
+            "TenantCreationInviteAudit: {Event} invite_id={InviteId} tenant_id={TenantId}",
+            "invite_use_unrecorded", inviteId, tenantId);
 
     private async Task<(TenantCreationInviteRecord? Invite, TenantInviteRefusal? Refusal)> FindUsableAsync(
         string token, CancellationToken ct)

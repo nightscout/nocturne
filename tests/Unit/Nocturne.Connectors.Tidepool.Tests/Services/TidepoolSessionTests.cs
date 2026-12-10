@@ -1,0 +1,175 @@
+using System.Net;
+using System.Text;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Tidepool.Configurations;
+using Nocturne.Connectors.Tidepool.Services;
+using Nocturne.Tests.Shared.Connectors;
+using Xunit;
+
+namespace Nocturne.Connectors.Tidepool.Tests.Services;
+
+/// <summary>
+/// The fake answers as api.tidepool.org does: <c>/data/{userId}</c> refuses a session it no longer
+/// honours, and a user id the session may not read, with 403 <c>data_cant_view</c>, never 401.
+/// </summary>
+public class TidepoolSessionTests
+{
+    private const string AccountUserId = "f7f335c9f2";
+    private const string SharedUserId = "0123456789";
+
+    [Fact]
+    public async Task ASessionTidepoolHasDropped_IsReplacedBySigningInOnce()
+    {
+        var tidepool = new FakeTidepool();
+        var (service, config) = Build(tidepool, Config());
+
+        var first = await GlucoseSync(service, config);
+        first.Success.Should().BeTrue(string.Join("; ", first.Errors));
+
+        tidepool.DropSessions();
+
+        var second = await GlucoseSync(service, config);
+
+        second.Success.Should().BeTrue(string.Join("; ", second.Errors));
+        tidepool.Logins.Should().Be(2, "the first sync signs in, and the refusal on the second signs in once more");
+        tidepool.DataPaths.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task ARefusalOfTheNewSessionToo_IsReportedAsNoAccess_AfterOneMoreSignIn()
+    {
+        var tidepool = new FakeTidepool { Readable = [] };
+        var (service, config) = Build(tidepool, Config());
+
+        var result = await GlucoseSync(service, config);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should()
+            .Contain("Tidepool accepted the sign-in but refused access to the data");
+        tidepool.Logins.Should().Be(2, "one sign-in for the run and one for the refusal, and no more");
+        tidepool.DataPaths.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task ARefusalOfTheTreatmentFetches_IsReportedAsNoAccess()
+    {
+        var tidepool = new FakeTidepool { Readable = [] };
+        var (service, config) = Build(tidepool, Config());
+
+        var result = await service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake] },
+            config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("refused access to the data");
+    }
+
+    [Theory]
+    [InlineData("person@example.com")]
+    [InlineData("Person Name")]
+    [InlineData("person")]
+    public async Task AUserIdSettingThatIsNotATidepoolId_IsIgnored(string configured)
+    {
+        var tidepool = new FakeTidepool();
+        var (service, config) = Build(tidepool, Config(configured));
+
+        var result = await GlucoseSync(service, config);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        tidepool.DataPaths.Should().OnlyContain(p => p == $"/data/{AccountUserId}");
+    }
+
+    [Fact]
+    public async Task ASharedUserIdOfAnotherPerson_IsRead()
+    {
+        var tidepool = new FakeTidepool { Readable = [AccountUserId, SharedUserId] };
+        var (service, config) = Build(tidepool, Config($" {SharedUserId} "));
+
+        var result = await GlucoseSync(service, config);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        tidepool.DataPaths.Should().OnlyContain(p => p == $"/data/{SharedUserId}");
+    }
+
+    private static TidepoolConnectorConfiguration Config(string userId = "") => new()
+    {
+        Username = "person@example.com",
+        Password = "secret",
+        UserId = userId,
+    };
+
+    private static Task<SyncResult> GlucoseSync(TidepoolConnectorService service, TidepoolConnectorConfiguration config) =>
+        service.SyncDataAsync(new SyncRequest { DataTypes = [SyncDataType.Glucose] }, config, CancellationToken.None);
+
+    private static (TidepoolConnectorService, TidepoolConnectorConfiguration) Build(
+        FakeTidepool tidepool, TidepoolConnectorConfiguration config)
+    {
+        var resolver = new ConnectorServerResolver<TidepoolConnectorConfiguration>(null, null, FakeTidepool.Host);
+        var tokens = new TidepoolAuthTokenProvider(
+            new HttpClient(tidepool),
+            new ConnectorTokenCache(),
+            resolver,
+            ResolvedTenant.Accessor(),
+            NullLogger<TidepoolAuthTokenProvider>.Instance,
+            Mock.Of<IRetryDelayStrategy>());
+        var service = new TidepoolConnectorService(
+            new HttpClient(tidepool),
+            resolver,
+            NullLogger<TidepoolConnectorService>.Instance,
+            Mock.Of<IRetryDelayStrategy>(),
+            tokens);
+        return (service, config);
+    }
+
+    private sealed class FakeTidepool : HttpMessageHandler
+    {
+        internal const string Host = "api.tidepool.example";
+        private string? _live;
+
+        /// <summary>The user ids a live session may read.</summary>
+        internal string[] Readable { get; init; } = [AccountUserId];
+
+        internal int Logins { get; private set; }
+        internal List<string> DataPaths { get; } = [];
+
+        internal void DropSessions() => _live = null;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/auth/login")
+            {
+                Logins++;
+                _live = $"session-{Logins}";
+                var login = Json($$"""{"userid":"{{AccountUserId}}"}""", HttpStatusCode.OK);
+                login.Headers.Add(TidepoolConstants.Headers.SessionToken, _live);
+                return Task.FromResult(login);
+            }
+
+            if (path.StartsWith("/data/", StringComparison.Ordinal))
+            {
+                lock (DataPaths)
+                    DataPaths.Add(path);
+                var token = request.Headers.TryGetValues(TidepoolConstants.Headers.SessionToken, out var v)
+                    ? v.FirstOrDefault()
+                    : null;
+                var userId = path["/data/".Length..];
+                if (token is null || token != _live || !Readable.Contains(userId))
+                    return Task.FromResult(Json(
+                        """{"status":403,"code":"data_cant_view","message":"user is not authorized to view data"}""",
+                        HttpStatusCode.Forbidden));
+                return Task.FromResult(Json("[]", HttpStatusCode.OK));
+            }
+
+            throw new InvalidOperationException($"The fake serves no {path}.");
+        }
+
+        private static HttpResponseMessage Json(string body, HttpStatusCode status) =>
+            new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+    }
+}

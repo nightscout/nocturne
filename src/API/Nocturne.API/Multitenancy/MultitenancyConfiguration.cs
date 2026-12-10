@@ -45,6 +45,15 @@ public class BaseDomainOptions
     /// </remarks>
     public (string? Host, int? Port) SplitHostPort() => SplitHostPort(BaseDomain);
 
+    /// <summary>Whether <paramref name="requestHost"/> is the public year-in-review host, <c>wrapped.{BaseDomain}</c>.</summary>
+    public bool IsWrappedHost(HostString requestHost)
+    {
+        var (baseHost, _) = SplitHostPort();
+        if (baseHost is null || string.IsNullOrEmpty(requestHost.Host))
+            return false;
+        return SubdomainParser.Extract(requestHost.Host, baseHost) is { } slug && SubdomainParser.IsWrappedHost(slug);
+    }
+
     /// <inheritdoc cref="SplitHostPort()"/>
     public static (string? Host, int? Port) SplitHostPort(string value)
     {

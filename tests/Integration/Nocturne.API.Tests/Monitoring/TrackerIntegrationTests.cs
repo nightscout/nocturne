@@ -13,7 +13,7 @@ namespace Nocturne.API.Tests.Integration.Monitoring;
 /// Integration tests for the v4 tracker endpoints at
 /// <c>/api/v4/trackers</c>.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class TrackerIntegrationTests : ApiIntegrationTestBase
 {
@@ -35,9 +35,7 @@ public class TrackerIntegrationTests : ApiIntegrationTestBase
         response.StatusCode.Should().Be(HttpStatusCode.OK, "tenant provisioning request should succeed");
 
         // Seed a subject
-        var connStr = await GetPostgresConnectionStringAsync();
-        await using var conn = new NpgsqlConnection(connStr);
-        await conn.OpenAsync();
+        await using var conn = await OpenPostgresAsync();
 
         _tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
         (_, _accessToken) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, _tenantId, "Tracker Test User");

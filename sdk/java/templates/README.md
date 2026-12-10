@@ -2,7 +2,7 @@
 
 These files are the stock templates from openapi-generator **v7.21.0**
 (`modules/openapi-generator/src/main/resources/Java/libraries/okhttp-gson/`)
-with minimal, documented changes. Together with `../.openapi-generator-ignore`
+with documented changes. Together with `../.openapi-generator-ignore`
 they replace all post-generation shell edits — the generated project under
 `sdk/java/out` needs no mutation before building.
 
@@ -80,7 +80,7 @@ fails `compileOkhttp3Floor`. A missed removal of `jakarta.ws.rs-api` or
 `commons-lang3` fails nothing; the publish overlay guard only affects
 publishing config.
 
-## `libraries/okhttp-gson/pojo.mustache` and `additional_properties.mustache`
+## Unknown fields: `libraries/okhttp-gson/pojo.mustache` and `additional_properties.mustache`
 
 `disallowAdditionalPropertiesIfNotPresent: false` makes every model keep unknown response fields
 in a holder instead of throwing. Stock names the holder `additionalProperties`, but some models
@@ -89,12 +89,47 @@ declare a real property of that name, so the templates name the holder `unknownP
 
 1. `additional_properties.mustache` renames the holder and declares it `transient`, so Gson does not
    bind it as a field.
-2. `pojo.mustache` uses the renamed holder in `equals`, `hashCode`, `toString` and both type adapter
-   halves. It drops `obj.remove("additionalProperties")` from the write adapter: the holder is
-   already excluded, and the line would delete the real property from the request body.
+2. `pojo.mustache` uses the renamed holder in `equals`, `hashCode` and `toString`, and the shared
+   adapter in `JSON.mustache` (below) uses it to read and write. The shared adapter has no
+   `obj.remove("additionalProperties")`, which stock's write adapter has: the holder is already
+   excluded, and the line would delete the real property from the request body.
 
 `../../verify-tolerant-java-models.sh` fails the build when a model throws on an unknown field, an
 enum throws on an unknown value, or a template change drops the holder or the enum fallback.
+
+## One shared model adapter: `JSON.mustache`, `pojo.mustache`, `additional_properties.mustache`
+
+Stock gives every model a nested `CustomTypeAdapterFactory` with an anonymous `TypeAdapter`, holding
+the unknown-field read and write code, and a `validateJsonElement` that checks the JSON type of every
+field. `JSON.java` registers all the factories. With 1,019 models, the factories, the adapters and the
+per-field checks were about 45% of the SDK's classes by size, and because `JSON.java` names every
+model, a shrinker could drop none of them. That put xDrip's release APK over its size limit
+(NightscoutFoundation/xDrip#4896).
+
+1. `JSON.mustache` registers one `JSON.ModelTypeAdapterFactory` for every class that implements
+   `JSON.Model`. It checks the required fields, keeps undeclared fields in the model's
+   `unknownProperties`, and writes them back out. `JSON.java` names no model.
+2. `pojo.mustache` makes each model implement `JSON.Model` (`openapiFields()`,
+   `openapiRequiredFields()`) and drops `CustomTypeAdapterFactory`. `validateJsonElement` keeps its
+   signature and checks only the required fields. A field of the wrong JSON type still fails, in
+   Gson, when the field is read. It no longer validates against a discriminator's subtypes; the spec
+   has no discriminators.
+3. `additional_properties.mustache` marks `putUnknownProperty` and `getUnknownProperties` as
+   `@Override`.
+
+A model that is not `isAdditionalPropertiesTrue` would not implement `JSON.Model`, so it would get
+Gson's plain reflective adapter. `../../verify-slim-java-models.sh` fails the build when that
+happens, when a model declares its own type adapter factory again, or when `JSON.java` names a model.
+`../tests/SharedModelAdapterTest.java`, which `sdk-publish.yml` and `tests.yml` copy into the
+generated project, pins what the shared adapter does with a response.
+
+### Consumer R8 rules: `../nocturne-java.pro`
+
+`../publish.gradle` puts `../nocturne-java.pro` in the jar at `META-INF/proguard/`, where R8 and
+ProGuard read a dependency's rules. It keeps the fields and no-arg constructor of each model the app
+uses; Gson's own rules (2.11 and later) keep the rest of what Gson needs. With them, an app needs no
+`-keep class org.nightscoutfoundation.nocturne.model.** { *; }`, and that rule keeps every model with
+every method, which costs xDrip about 0.45 MiB of APK.
 
 ## Refreshing after a generator upgrade
 

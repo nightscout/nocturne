@@ -5,11 +5,12 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Castle.DynamicProxy;
+using Npgsql;
 using Nocturne.API.Helpers;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.API.Services.Treatments;
-using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.API.Tests.Services.V4;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -28,7 +29,7 @@ namespace Nocturne.API.Tests.Integration;
 /// answered and skipped, one that fails for the store's state stops the batch with what came
 /// before it committed.
 /// </summary>
-[Collection(ApiIntegrationShards.One)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
@@ -160,8 +161,8 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
         await using var scope = TenantJobScope.Open(
             Fixture.Services, new TenantContext(Fixture.TenantId, "", "", true, false), "test:treatment-batch");
         var notes = new ProxyGenerator().CreateInterfaceProxyWithTarget(
-            scope.ServiceProvider.GetRequiredService<INoteRepository>(), new TimesOutWritingNotes());
-        var decomposer = ActivatorUtilities.CreateInstance<TreatmentDecomposer>(scope.ServiceProvider, notes);
+            scope.ServiceProvider.GetRequiredService<INoteRepository>(), new FailsWritingNotes());
+        var decomposer = TreatmentDecomposerDoubles.Resolved(scope.ServiceProvider, notes);
         var store = ActivatorUtilities.CreateInstance<TreatmentReadService>(scope.ServiceProvider, decomposer);
 
         var act = () => store.CreateAsync(
@@ -180,13 +181,13 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
         (await db.Set<NoteEntity>().CountAsync()).Should().Be(0);
     }
 
-    /// <summary>Times out every note write.</summary>
-    private sealed class TimesOutWritingNotes : IInterceptor
+    /// <summary>Fails every note write as a lost connection does.</summary>
+    private sealed class FailsWritingNotes : IInterceptor
     {
         public void Intercept(IInvocation invocation)
         {
             if (invocation.Method.Name == nameof(INoteRepository.BulkUpsertAsync))
-                throw new TimeoutException();
+                throw new NpgsqlException("connection broken");
 
             invocation.Proceed();
         }

@@ -3,8 +3,9 @@
   the events are, a chip for each narrowing, and the count of events from the last preview.
 -->
 <script lang="ts">
+  import { formatList } from "#lib/utils/formatting.js";
   import { before, removeThenFocus } from "./refocus.js";
-  import { anchorGroupLabel, anchorLabel, anchorPhrase } from "./vocabulary-words.svelte.js";
+  import { anchorGroupLabel, anchorLabel, anchorPhrase, scopeWord } from "./vocabulary-words.svelte.js";
   import type { ReportResult } from "@nocturne/charts/core";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -35,8 +36,7 @@
     boundsText,
     fromDisplay,
     toDisplay,
-    sinceMealText,
-    upperFirst,
+    sinceMealHeading,
     weekdaysText,
     type ConditionKind,
     type Moment,
@@ -62,29 +62,66 @@
   const NARROWINGS: {
     kind: Narrowing;
     label: string;
+    phrase: string;
     meal: boolean;
     condition?: ConditionKind;
   }[] = [
-    { kind: "timeOfDay", label: "Time of day", meal: false },
-    { kind: "weekdays", label: "Weekdays", meal: false },
-    { kind: "foods", label: "Food", meal: true },
-    { kind: "foodCategory", label: "Food category", meal: true },
-    { kind: "grams", label: "Meal size", meal: true },
+    {
+      kind: "timeOfDay",
+      label: "Time of day",
+      // @wc-include
+      phrase: "time of day",
+      meal: false,
+    },
+    {
+      kind: "weekdays",
+      label: "Weekdays",
+      // @wc-include
+      phrase: "days of the week",
+      meal: false,
+    },
+    {
+      kind: "foods",
+      label: "Food",
+      // @wc-include
+      phrase: "food",
+      meal: true,
+    },
+    {
+      kind: "foodCategory",
+      label: "Food category",
+      // @wc-include
+      phrase: "food category",
+      meal: true,
+    },
+    {
+      kind: "grams",
+      label: "Meal size",
+      // @wc-include
+      phrase: "meal size",
+      meal: true,
+    },
     {
       kind: "minutesSinceMeal",
       label: "Time since the last carbs",
+      // @wc-include
+      phrase: "time since the last carbs",
       meal: false,
       condition: "minutesSinceMeal",
     },
     {
       kind: "startGlucose",
       label: "Glucose at the event",
+      // @wc-include
+      phrase: "glucose at the event",
       meal: false,
       condition: "startGlucose",
     },
     {
       kind: "insulinOnBoard",
       label: "Insulin on board at the event",
+      // @wc-include
+      phrase: "insulin on board at the event",
       meal: false,
       condition: "insulinOnBoard",
     },
@@ -131,18 +168,6 @@
     }));
   }
 
-  /** The access scopes a group of events can be left out for, in words. */
-  const SCOPE_WORDS: Record<string, string> = {
-    "food.read": "food",
-    "treatments.read": "treatments",
-    "glucose.read": "glucose",
-    "therapy.read": "therapy settings",
-    "devices.read": "devices",
-    "heartrate.read": "heart rate",
-    "sleep.read": "sleep",
-    "stepcount.read": "steps",
-  };
-
   /** Why the run left out group `index`'s events, once for each reason, from the run's cohorts. */
   function leftOut(index: number): string[] {
     const lines: string[] = [];
@@ -151,7 +176,7 @@
       if (!omitted) continue;
       const line =
         omitted.reason === "scope"
-          ? `Not shown: your access does not include ${SCOPE_WORDS[omitted.scope] ?? omitted.scope}.`
+          ? `Not shown: your access does not include ${scopeWord(omitted.scope)}.`
           : `Not shown: group ${LETTERS[omitted.group - 1] ?? omitted.group} is not shown.`;
       if (!lines.includes(line)) lines.push(line);
     }
@@ -222,12 +247,11 @@
           ? windowLabel(moment.timeOfDay.fromMinute, moment.timeOfDay.toMinute)
           : "";
       case "weekdays": {
-        const text = weekdaysText(moment.weekdays ?? [], ws.vocab.weekdays);
-        return text.charAt(0).toUpperCase() + text.slice(1);
+        return weekdaysText(moment.weekdays ?? [], ws.vocab.weekdays, "heading");
       }
       case "foods":
         return moment.foods && moment.foods.length > 0
-          ? moment.foods.map((f) => f.name).join(" or ")
+          ? formatList(moment.foods.map((f) => f.name), "disjunction")
           : "Pick a food";
       case "foodCategory":
         return moment.foodCategory?.trim()
@@ -242,9 +266,9 @@
         return "Any size";
       }
       case "minutesSinceMeal":
-        return upperFirst(
-          sinceMealText(moment.minutesSinceMeal) ??
-            "Time since the last carbs: not set"
+        return (
+          sinceMealHeading(moment.minutesSinceMeal) ??
+          "Time since the last carbs: not set"
         );
       case "startGlucose": {
         const text = boundsText(
@@ -264,6 +288,10 @@
 
   function label(kind: Narrowing): string {
     return NARROWINGS.find((n) => n.kind === kind)!.label;
+  }
+
+  function phrase(kind: Narrowing): string {
+    return NARROWINGS.find((n) => n.kind === kind)!.phrase;
   }
 </script>
 
@@ -469,9 +497,7 @@
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label="Remove {label(
-                    kind
-                  ).toLowerCase()} from group {LETTERS[i]}"
+                  aria-label="Remove {phrase(kind)} from group {LETTERS[i]}"
                   onclick={() => removeNarrowing(i, moment, kind)}
                 >
                   <X aria-hidden="true" />

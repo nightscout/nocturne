@@ -31,13 +31,18 @@ public class PublicSubjectFilterTests
             SubjectIsActive: true,
             IsSystemSubject: system,
             IsDemoSubject: false,
+            SubjectKind: Nocturne.Core.Models.Authorization.SubjectKind.Local,
+            HomeServer: null,
             IsPlatformAdmin: false,
+            HasConfirmedEmail: false,
             Roles: [],
             DirectPermissions: null,
             Label: null,
             Username: null,
             LimitTo24Hours: false,
+            AccessEndsAt: null,
             LastUsedAt: null,
             CreatedFromInviteId: null,
-            SysCreatedAt: DateTime.UtcNow);
+            SysCreatedAt: DateTime.UtcNow,
+            Reasons: []);
 }

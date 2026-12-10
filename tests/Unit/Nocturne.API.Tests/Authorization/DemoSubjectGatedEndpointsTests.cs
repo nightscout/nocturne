@@ -5,6 +5,7 @@ using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Controllers.V2;
 using Nocturne.API.Controllers.V4;
 using Nocturne.API.Controllers.V4.Account;
+using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Controllers.V4.Profiles;
@@ -47,6 +48,29 @@ public class DemoSubjectGatedEndpointsTests
         { typeof(MembershipRequestController), nameof(MembershipRequestController.CreateRequest) },
         { typeof(AuthorizationController), nameof(AuthorizationController.CreateSubject) },
 
+        // Teams. The shared subject would be a manager of every team any visitor made or joined,
+        // and every later visitor could run them. What is open is in DemoSubjectTeamSurfaceTests.
+        { typeof(TeamsController), nameof(TeamsController.CreateTeam) },
+        { typeof(TeamsController), nameof(TeamsController.GetTeamPersonStaff) },
+        { typeof(TeamsController), nameof(TeamsController.RenameTeam) },
+        { typeof(TeamsController), nameof(TeamsController.RemoveManager) },
+        { typeof(TeamsController), nameof(TeamsController.CreateManagerInvite) },
+        { typeof(TeamsController), nameof(TeamsController.RevokeManagerInvite) },
+        { typeof(TeamsController), nameof(TeamsController.GetInviteInfo) },
+        { typeof(TeamsController), nameof(TeamsController.AcceptInvite) },
+        { typeof(TeamsController), nameof(TeamsController.DeleteTeam) },
+        { typeof(TeamsController), nameof(TeamsController.CreateAccessLink) },
+        { typeof(TeamsController), nameof(TeamsController.RevokeAccessLink) },
+        { typeof(TeamsController), nameof(TeamsController.CreateStaffInvite) },
+        { typeof(TeamsController), nameof(TeamsController.RevokeStaffInvite) },
+        { typeof(TeamsController), nameof(TeamsController.GetStaffInviteInfo) },
+        { typeof(TeamsController), nameof(TeamsController.AcceptStaffInvite) },
+        { typeof(TeamsController), nameof(TeamsController.UpdateStaff) },
+        { typeof(TeamsController), nameof(TeamsController.RemoveStaff) },
+        // The demo subject owns the demo site, so it could give any team access to it.
+        { typeof(TeamsController), nameof(TeamsController.GetAccessLinkInfo) },
+        { typeof(TeamsController), nameof(TeamsController.ApproveAccessLink) },
+
         // Accumulating an external identity on the shared subject.
         { typeof(OidcController), nameof(OidcController.Link) },
         { typeof(OidcController), nameof(OidcController.LinkCallback) },
@@ -74,6 +98,13 @@ public class DemoSubjectGatedEndpointsTests
         { typeof(ConfigurationController), nameof(ConfigurationController.SaveConfiguration) },
         { typeof(ConfigurationController), nameof(ConfigurationController.SaveSecrets) },
         { typeof(ConnectorStatusController), nameof(ConnectorStatusController.GetStatus) },
+
+        // Tenant administration. tenant.settings is in the demo role, so the scope admits the
+        // visitor, and the setting would follow every later one.
+        { typeof(GlucoseProcessingSettingsController), nameof(GlucoseProcessingSettingsController.SetPreference) },
+        { typeof(GlucoseProcessingSettingsController), nameof(GlucoseProcessingSettingsController.SetSourceDefaults) },
+        { typeof(ExerciseAdjustmentsController), nameof(ExerciseAdjustmentsController.SaveExerciseAdjustments) },
+        { typeof(PasskeyController), nameof(PasskeyController.CompleteOnboarding) },
 
         // Completing the CareLink flow writes the signed-in Medtronic username and country into
         // the tenant's connector configuration, which GET returns in the clear. The service also
@@ -127,10 +158,7 @@ public class DemoSubjectGatedEndpointsTests
             "otherwise drop the gate silently",
             controller.Name, action);
 
-        var gated = method!.GetCustomAttribute<DenyDemoSubjectAttribute>() is not null
-            || controller.GetCustomAttribute<DenyDemoSubjectAttribute>() is not null;
-
-        gated.Should().BeTrue(
+        ControllerActionReflection.DeniesTheDemoSubject(method!, controller).Should().BeTrue(
             "{0}.{1} is reachable with a demo session, which any anonymous caller can " +
             "obtain, and it either acts as a platform user or writes state onto the shared " +
             "subject that later visitors can read",

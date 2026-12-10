@@ -20,10 +20,12 @@
   import { toDayString } from "#lib/utils/date-range.js";
   import { firstDayOfWeek } from "#lib/components/calendar/calendar-date.js";
   import type { GlucoseUnits } from "#lib/utils/formatting.js";
-  import { getDataTypeLabel } from "#lib/utils/data-type-labels.js";
+  import { plural } from "#lib/utils/plural.js";
+  import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
   import { yearCalendarBounds } from "./year-bounds";
   import { layoutYear, monthOutlinePath } from "./week-layout";
   import VisibleChart from "./VisibleChart.svelte";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { patternClass, type TextureKey } from "@nocturne/charts/core";
   import type { DailySummaryDay, YearCalendarDatum } from "./calendar-datum";
@@ -178,7 +180,10 @@
     {/if}
     {#if days}
       <span class="text-sm text-muted-foreground">
-        {days.filter((d) => (d.totalCount ?? 0) > 0).length} days with data
+        {plural(days.filter((d) => (d.totalCount ?? 0) > 0).length, [
+          "# day with data",
+          "# days with data",
+        ])}
       </span>
     {/if}
   </div>
@@ -207,6 +212,9 @@
         </Button>
       </div>
     {/if}
+    <ChartSummary
+      text={`Heatmap of ${year} with one cell for each day, colored by the day's glucose band. Select a cell to open that day.`}
+    />
     <div
       bind:this={scroller}
       bind:clientWidth={scrollerWidth}
@@ -425,7 +433,7 @@
                           {#each visibleCounts as [key, count] (key)}
                             <div class="flex justify-between gap-4">
                               <span class="text-muted-foreground">
-                                {getDataTypeLabel(key)}
+                                {dataTypeLabel(key)}
                               </span>
                               <span class="font-medium tabular-nums">
                                 {count}

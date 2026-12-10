@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "montserrat",
+        "createdAt": "2026-12-08T00:00:00.000Z",
+        "reason": "Montserrat is Nocturne's brand font (src/Web/DESIGN.md, Typography). The design hook reads this file from the session's working directory, so the repository root, src/Web, packages/app and packages/portal each carry a copy."
+      }
+    ]
+  }
+}

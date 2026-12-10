@@ -29,16 +29,14 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     /// <param name="linker">Links committed inserts into their duplicate groups.</param>
     /// <param name="auditContext">The audit context for tracking mutations.</param>
     /// <param name="logger">The logger instance.</param>
-    /// <param name="broadcaster">Optional native V4 broadcaster; null disables broadcasting.</param>
-    /// <param name="legacyReads">Optional; null clears no legacy read cache.</param>
+    /// <param name="changes">Optional; null tells no one of a write.</param>
     public TempBasalRepository(
         INocturneDbContextFactory contextFactory,
         IDuplicateLinker linker,
         IAuditContext auditContext,
         ILogger<TempBasalRepository> logger,
-        IV4RecordBroadcaster<TempBasal>? broadcaster = null,
-        ILegacyReadCacheInvalidation? legacyReads = null)
-        : base(contextFactory, auditContext, logger, broadcaster, legacyReads: legacyReads, linker: linker)
+        IRecordChangePublisher? changes = null)
+        : base(contextFactory, auditContext, logger, changes, linker: linker)
     {
     }
 
@@ -94,7 +92,7 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         // a row with no legacy id can't be matched against the incoming set, so treat it as absent.
         var deleted = await ctx.AuditedSoftDeleteAsync(
             AbsentFromSource(ctx, source, from, to, keepLegacyIds),
-            AuditContext, $"data_source={source}", ct);
+            AuditContext, $"data_source={source}", ct: ct);
         if (deleted > 0)
             await ReportWrittenAsync();
         return deleted;
@@ -189,7 +187,7 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entity = await ctx.TempBasals
             .AsNoTracking()
-            .Where(t => t.Timestamp <= at && (t.EndTimestamp == null || t.EndTimestamp > at))
+            .ActiveAt(t => t.Timestamp, t => t.EndTimestamp, at)
             .ExcludeDuplicates()
             .OrderByDescending(t => t.Timestamp)
             .FirstOrDefaultAsync(ct);

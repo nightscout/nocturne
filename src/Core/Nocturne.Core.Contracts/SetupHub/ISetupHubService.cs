@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.SetupHub;
 
 namespace Nocturne.Core.Contracts.SetupHub;
@@ -21,6 +22,18 @@ public interface ISetupHubItem
     /// the item <see cref="SetupHubItemState.Done"/> for good.
     /// </summary>
     Task<bool> WorksAsync(CancellationToken ct);
+}
+
+/// <summary>
+/// The therapy settings the current tenant lacks that turn a calculation off for it: insulin action
+/// time while it has recorded insulin in the last <see cref="Window"/>, carb ratio and absorption rate
+/// while it has recorded carbs in it. In <see cref="MissingTherapySetting"/> order.
+/// </summary>
+public interface ITherapySettingGapReader
+{
+    static readonly TimeSpan Window = TimeSpan.FromDays(30);
+
+    Task<IReadOnlyList<TherapySettingGap>> ReadAsync(CancellationToken ct);
 }
 
 /// <summary>

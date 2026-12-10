@@ -80,7 +80,7 @@ export function givenSource(report: Report, block: GivenBlock): CatalogueSource 
     glucoseUnit: unitLabel(unit === "mmol/L" ? "mmol" : "mg/dl"),
     get entries() {
       const lens = report.givenLens(block);
-      const most = report.catalogue.maxRangeHours;
+      const most = report.catalogue.workspace.maxRangeHours;
       return vocab.signals.flatMap((s): CatalogueEntry[] => {
         const cell = vocab.cellOf(lens, s.id);
         if (!cell) return [];

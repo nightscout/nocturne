@@ -24,6 +24,7 @@ const DATA_SOURCE_DISPLAY_NAMES: Record<string, string> = {
   aaps: "AndroidAPS",
   iaps: "iAPS",
   trio: "Trio",
+  rockit: "Rockit",
 
   // Manual entry
   manual: "Manual entry",
@@ -38,6 +39,7 @@ const DATA_SOURCE_DISPLAY_NAMES: Record<string, string> = {
 
   // Import / migration
   "mongodb-import": "MongoDB import",
+  "nightscout-api-import": "Nightscout import",
   "csv-import": "CSV import",
   "tidepool-import": "Tidepool import",
 

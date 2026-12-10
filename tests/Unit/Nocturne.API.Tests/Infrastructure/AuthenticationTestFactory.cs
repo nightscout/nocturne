@@ -31,9 +31,6 @@ public class AuthenticationTestFactory : SqliteWebAppFactoryBase<Nocturne.API.Pr
 
         var mockCacheService = new Mock<ICacheService>();
         mockCacheService
-            .Setup(x => x.GetAsync<object>(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((object?)null);
-        mockCacheService
             .Setup(x =>
                 x.SetAsync(
                     It.IsAny<string>(),

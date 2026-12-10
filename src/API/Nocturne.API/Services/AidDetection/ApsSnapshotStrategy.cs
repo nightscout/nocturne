@@ -58,8 +58,8 @@ public class ApsSnapshotStrategy : IAidDetectionStrategy
                 end = snapshots[i + 1].Timestamp;
 
             var cycle = (
-                start < context.StartDate ? context.StartDate : start,
-                end > context.EndDate ? context.EndDate : end);
+                TimeBounds.Later(start, context.StartDate),
+                TimeBounds.Earlier(end, context.EndDate));
 
             cycles.Add(cycle);
             if (snapshots[i].Enacted)

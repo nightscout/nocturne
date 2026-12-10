@@ -2,6 +2,7 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.Health;
@@ -43,8 +44,9 @@ public class HeartRateService(
 
     public Task<DateTime?> GetLatestTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default
-    ) => repository.GetLatestTimestampAsync(source, cancellationToken);
+    ) => repository.GetLatestTimestampAsync(source, notAfter, cancellationToken);
 
     public Task<HeartRate?> GetHeartRateByIdAsync(
         string id,
@@ -53,8 +55,9 @@ public class HeartRateService(
 
     public Task<IEnumerable<HeartRate>> CreateHeartRatesAsync(
         IEnumerable<HeartRate> heartRates,
+        WriteOrigin origin,
         CancellationToken cancellationToken = default
-    ) => _series.CreateAsync(heartRates, cancellationToken);
+    ) => _series.CreateAsync(heartRates, origin, cancellationToken);
 
     public Task<HeartRate?> UpdateHeartRateAsync(
         string id,

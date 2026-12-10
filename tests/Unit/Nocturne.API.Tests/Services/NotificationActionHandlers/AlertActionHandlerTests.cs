@@ -8,7 +8,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
-using Nocturne.Tests.Shared.Mocks;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.NotificationActionHandlers;
 
@@ -27,7 +27,7 @@ public class AlertActionHandlerTests
 
     private AlertActionHandler CreateHandler() => new(
         _acknowledgement.Object,
-        MockTenantAccessor.Create(Tenant).Object,
+        SettableTenantAccessor.Resolved(Tenant),
         _httpContextAccessor.Object,
         NullLogger<AlertActionHandler>.Instance);
 
@@ -79,6 +79,23 @@ public class AlertActionHandlerTests
             Guid.NewGuid(), InAppProvider.AckActionId, Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), null);
 
         result.Should().Be(NotificationActionResult.NotHandled);
+        _acknowledgement.Verify(
+            s => s.AcknowledgeExcursionAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task Dismiss_archives_without_acknowledging()
+    {
+        var subjectId = Guid.NewGuid();
+        CallerIs(subjectId, Scope.AlertsReadWrite);
+
+        var result = await CreateHandler().HandleAsync(
+            Guid.NewGuid(), InAppProvider.DismissActionId, subjectId.ToString(), Guid.NewGuid().ToString(), null);
+
+        result.Should().Be(NotificationActionResult.Dismissed);
         _acknowledgement.Verify(
             s => s.AcknowledgeExcursionAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(),

@@ -34,6 +34,7 @@ public static class FoodMapper
             HideAfterUse = food.HideAfterUse,
             Hidden = food.Hidden,
             Position = food.Position,
+            ExternalSource = food.DataSource,
         };
     }
 
@@ -60,8 +61,9 @@ public static class FoodMapper
             HideAfterUse = entity.HideAfterUse,
             Hidden = entity.Hidden,
             Position = entity.Position,
+            DataSource = entity.ExternalSource,
             // Map SysCreatedAt to created_at for Nightscout parity
-            CreatedAt = entity.SysCreatedAt.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            CreatedAt = IsoTimestamp.Format(entity.SysCreatedAt),
             SrvModified = entity.SysUpdatedAt.ToMills(),
             SrvCreated = entity.SysCreatedAt.ToMills(),
         };
@@ -70,6 +72,7 @@ public static class FoodMapper
     /// <summary>
     /// Update entity with values from domain model
     /// </summary>
+    /// <remarks>The row keeps the source it was stored under: no edit, from a client or a pull, changes its owner.</remarks>
     public static void UpdateEntity(FoodEntity entity, Food food)
     {
         entity.Type = food.Type;

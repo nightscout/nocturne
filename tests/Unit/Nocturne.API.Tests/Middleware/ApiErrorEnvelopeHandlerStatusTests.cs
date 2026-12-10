@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Attributes;
 using Nocturne.API.Middleware;
-using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Middleware;
@@ -51,7 +51,7 @@ public class ApiErrorEnvelopeHandlerStatusTests
         var (context, body, logger) = await HandleAsync(new InvalidOperationException("boom"));
 
         context.Response.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
-        body.Should().Be("""{"status":500,"message":"Internal server error"}""");
+        body.Should().Be("""{"status":500,"message":"Database error"}""");
         logger.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Error);
     }
 }

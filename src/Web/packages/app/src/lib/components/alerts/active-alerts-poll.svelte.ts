@@ -1,5 +1,5 @@
 import { getActiveAlerts } from "#lib/api/generated/alerts.generated.remote.js";
-import { pollWhileVisible } from "#lib/utils/poll-while-visible.svelte.js";
+import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 
 /** How often to re-read the active-alert surface while the tab is visible. */
 const POLL_MS = 10_000;
@@ -14,5 +14,5 @@ const POLL_MS = 10_000;
  * timer at different cadences.
  */
 export function pollActiveAlerts(): void {
-  pollWhileVisible(() => getActiveAlerts().refresh(), POLL_MS);
+  refreshOnVisible(() => getActiveAlerts().refresh(), POLL_MS);
 }

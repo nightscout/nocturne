@@ -24,13 +24,14 @@
   /* Day-of-week series (week-to-week comparison). Qualitative: the hues separate
      one weekday from another and say nothing about the readings. Okabe-Ito
      derived, so the seven stay distinguishable under common colour vision
-     deficiencies. */
+     deficiencies. Wednesday, Thursday and Friday are darker here so each reaches 3:1
+     on the light background; the dark theme restates the Okabe-Ito values. */
   --weekday-sun: #808080;
   --weekday-mon: #1e90ff;
   --weekday-tue: #009e73;
-  --weekday-wed: #ff9a00;
-  --weekday-thu: #f0e442;
-  --weekday-fri: #ec7892;
+  --weekday-wed: #b36b00;
+  --weekday-thu: #8f7d00;
+  --weekday-fri: #c44f73;
   --weekday-sat: #d55e00;
 
   /* Sensor-integrity cluster confidence (noise detection annotation bands) */
@@ -118,6 +119,9 @@
   /* Prediction bias: a prediction that ran high or low, as the Loop Analysis heatmap tints it. */
   --bias-high: #5b97e0;
   --bias-low: #e0665a;
+  --weekday-wed: #ff9a00;
+  --weekday-thu: #f0e442;
+  --weekday-fri: #ec7892;
   --glucose-heatmap-1: #ffffff;
   --severity-urgent: oklch(0.704 0.191 22.216);
   --severity-urgent-foreground: oklch(0.21 0.034 264.665);

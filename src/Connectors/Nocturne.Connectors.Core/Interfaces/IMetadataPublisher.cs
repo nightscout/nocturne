@@ -41,14 +41,35 @@ public interface IMetadataPublisher
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Publishes the activities a source may already have delivered that nothing stored holds yet
-    /// under their id. A held activity is left as it is stored, and one the user deleted does not come back.
+    /// Publishes activities a source may already have delivered: one never stored is created, and one the
+    /// source has changed since it was stored is written again. An edit made in Nocturne stays until the
+    /// source changes the activity, and nothing the user deleted comes back.
     /// </summary>
     /// <returns>How many were written, or null when the write failed.</returns>
     Task<int?> PublishRecentActivityAsync(
         IEnumerable<Activity> activities,
         string source,
         WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The ids of the activities <paramref name="source"/> has stored with a time in
+    /// [<paramref name="from"/>, <paramref name="to"/>], each with that time.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, DateTime>> GetStoredActivityIdsAsync(
+        string source,
+        DateTime from,
+        DateTime to,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes <paramref name="source"/>'s activities under <paramref name="ids"/> as a system sweep, so
+    /// the source can publish them again should they reappear. Other sources' activities are left alone.
+    /// </summary>
+    /// <returns>How many activities were deleted.</returns>
+    Task<int> DeleteActivityAsync(
+        string source,
+        IReadOnlySet<string> ids,
         CancellationToken cancellationToken = default);
 
     Task<bool> PublishStateSpansAsync(
@@ -76,70 +97,64 @@ public interface IMetadataPublisher
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Upserts body-weight measurements, keyed by the connector's deterministic <see cref="BodyWeight.Id"/>
-    /// (a GUID) so re-syncs update in place rather than duplicating.
+    /// Upserts body-weight measurements. A record matches a stored one by its sync identifier, else by
+    /// its <see cref="BodyWeight.Id"/>, so re-syncs update in place rather than duplicating.
     /// </summary>
     Task<bool> PublishBodyWeightsAsync(
         IEnumerable<BodyWeight> records,
         string source,
-        CancellationToken cancellationToken = default);
+        WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Upserts step-count records, keyed by the connector's deterministic <see cref="StepCount.Id"/> (a GUID)
-    /// so re-syncs update in place rather than duplicating.
+    /// Upserts step-count records. A record matches a stored one by its sync identifier, else by its
+    /// <see cref="StepCount.Id"/>, so re-syncs update in place rather than duplicating.
     /// </summary>
     Task<bool> PublishStepCountsAsync(
         IEnumerable<StepCount> records,
         string source,
-        CancellationToken cancellationToken = default);
+        WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Upserts heart-rate records, keyed by the connector's deterministic <see cref="HeartRate.Id"/> (a GUID)
-    /// so re-syncs update in place rather than duplicating.
+    /// Upserts heart-rate records. A record matches a stored one by its sync identifier, else by its
+    /// <see cref="HeartRate.Id"/>, so re-syncs update in place rather than duplicating.
     /// </summary>
     Task<bool> PublishHeartRatesAsync(
         IEnumerable<HeartRate> records,
+        string source,
+        WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Upserts sleep sessions, keyed by <see cref="SleepSession.Source"/> and
+    /// <see cref="SleepSession.OriginalId"/> so re-syncs replace a session in place rather than
+    /// duplicating it. A session the user deleted is left out.
+    /// </summary>
+    Task<bool> PublishSleepSessionsAsync(
+        IEnumerable<SleepSession> records,
         string source,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns the timestamp of the most recent activity record written by
     /// <paramref name="source"/>, used by connectors to resume catch-up from where they left off,
-    /// or <c>null</c> when this source has written none.
+    /// or <c>null</c> when this source has written none at or before <paramref name="notAfter"/>.
     /// </summary>
     /// <param name="source">The connector data source (e.g. <c>nightscout-connector</c>).</param>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns the start of the most recent state span <paramref name="source"/> published through
-    /// <see cref="PublishStateSpansAsync"/>, or <c>null</c> when it has published none. Activity
-    /// spans share the table but not this watermark; see <see cref="GetLatestActivityTimestampAsync"/>.
+    /// <see cref="PublishStateSpansAsync"/>, or <c>null</c> when it has published none at or before
+    /// <paramref name="notAfter"/>. Activity spans share the table but not this watermark; see
+    /// <see cref="GetLatestActivityTimestampAsync"/>.
     /// </summary>
     /// <param name="source">The connector data source (e.g. <c>nocturne-remote-connector</c>).</param>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestStateSpanTimestampAsync(
         string source,
-        CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Reads <paramref name="source"/>'s persisted crawl state: a map of named times that a
-    /// connector's crawls keep across runs (see
-    /// <see cref="Services.BaseConnectorService{TConfig}.CrawlAndPublishAsync{T}"/>). Empty when
-    /// none is held.
-    /// </summary>
-    /// <param name="source">The connector data source (e.g. <c>nightscout-connector</c>).</param>
-    Task<IReadOnlyDictionary<string, DateTime>> GetBackfillLowWaterMarksAsync(
-        string source,
-        CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Applies <paramref name="changes"/> to <paramref name="source"/>'s crawl state in one write:
-    /// a key with a time is stored, a key with <c>null</c> removed, and every other key kept.
-    /// </summary>
-    /// <param name="source">The connector data source (e.g. <c>nightscout-connector</c>).</param>
-    Task SetBackfillLowWaterMarksAsync(
-        string source,
-        IReadOnlyDictionary<string, DateTime?> changes,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 }

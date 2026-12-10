@@ -57,8 +57,8 @@ public interface ISleepSessionRepository
     Task<bool> AnySessionOverlappingAsync(DateTime from, DateTime to, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Whether any stage of a session overlaps <c>[from, to)</c>, as <see cref="AnySessionOverlappingAsync"/> reads
-    /// sessions. Reads one row at most.
+    /// Whether any stage of a session overlaps <c>[from, to)</c>: starts before <paramref name="to"/> and ends after
+    /// <paramref name="from"/>. Reads one row at most.
     /// </summary>
     Task<bool> AnyStageOverlappingAsync(DateTime from, DateTime to, CancellationToken cancellationToken = default);
 
@@ -98,12 +98,14 @@ public interface ISleepSessionRepository
         SleepSession session,
         CancellationToken cancellationToken = default);
 
-    /// <param name="session">The updated <see cref="SleepSession"/> data.</param>
+    /// <param name="id">The session row id.</param>
+    /// <param name="session">
+    /// The updated <see cref="SleepSession"/> data. Its <see cref="SleepSession.Source"/>,
+    /// <see cref="SleepSession.SourceApp"/> and <see cref="SleepSession.OriginalId"/> are ignored: the
+    /// stored ones are kept, as a source-keyed reconcile finds the session by them.
+    /// </param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The updated <see cref="SleepSession"/>, or <c>null</c> if not found.</returns>
-    /// <exception cref="V4.Repositories.RecreationBlockedException">
-    /// The update moves the session onto a source and original ID that another live session, or one
-    /// the user deleted, holds.
-    /// </exception>
     Task<SleepSession?> UpdateSessionAsync(
         Guid id,
         SleepSession session,

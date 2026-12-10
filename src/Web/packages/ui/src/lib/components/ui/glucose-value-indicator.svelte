@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { on } from "svelte/events";
   import * as Tooltip from "./tooltip";
   import { Skeleton } from "./skeleton";
   import { glucoseTileFill, type GlucoseTileVariant } from "../../glucose";
@@ -33,6 +34,13 @@
      * when `glucoseTileFill` says the tile is painted.
      */
     background?: Snippet;
+    /** Range of the reading as text, shown beside the value (e.g. "In range"), so colour is not the only cue */
+    rangeLabel?: string;
+    /**
+     * What a screen reader speaks, politely, when it changes: the value, its direction and its range.
+     * Empty while there is no current reading to speak. Without it the indicator holds no live region.
+     */
+    announcement?: string;
     /** Set after the value inside the tile, in the tile's own foreground, e.g. a trend arrow */
     trailing?: Snippet;
     /** Additional CSS classes for the container */
@@ -51,26 +59,35 @@
     onSyncClick,
     size = "lg",
     background,
+    rangeLabel,
+    announcement,
     trailing,
     class: className = "",
   }: Props = $props();
 
-  // Pulse the tile once whenever the value changes (skipping the initial load). Tracked with a
-  // plain previous-value field rather than a dependency, so the design system stays standalone.
+  // Pulse the tile once whenever the value changes (skipping the initial load); the pulse ends with
+  // its animation. Tracked with a plain previous-value field rather than a dependency, so the design
+  // system stays standalone. The skeleton replaces the tile and the animation that would end the pulse.
   let isPulsing = $state(false);
+  let tile: HTMLElement | undefined = $state();
   let previousValue: string | number | null = null;
   $effect(() => {
     const value = displayValue;
-    if (previousValue !== null && previousValue !== value && !isLoading) {
-      previousValue = value;
-      isPulsing = true;
-      const timeout = setTimeout(() => {
-        isPulsing = false;
-      }, 600);
-      return () => clearTimeout(timeout);
+    if (isLoading) {
+      isPulsing = false;
+    } else if (previousValue !== null && previousValue !== value) {
+      // A tile the browser does not render (a host's content-visibility:auto, display:none) runs no
+      // animation, so nothing would end its pulse.
+      isPulsing = tile ? (tile.checkVisibility?.({ contentVisibilityAuto: true }) ?? true) : false;
     }
     previousValue = value;
   });
+
+  function endPulse(event: AnimationEvent) {
+    if (event.target === event.currentTarget && event.animationName.endsWith("pulse-once")) {
+      isPulsing = false;
+    }
+  }
 
   const variantClasses: Record<GlucoseTileVariant, string> = {
     "very-low": "bg-glucose-very-low text-glucose-very-low-foreground",
@@ -124,6 +141,10 @@
   data-slot="glucose-value-indicator"
   class="items-center gap-2 {size === 'xl' ? 'flex @container w-full min-w-0' : 'inline-flex'} {className}"
 >
+  {#if announcement !== undefined}
+    <!-- Kept mounted through loading: a live region added with its text already in it is not spoken. -->
+    <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">{announcement}</span>
+  {/if}
   {#if isLoading}
     <!-- Loading skeleton -->
     <Skeleton class="rounded-lg {skeletonSizeClasses}" />
@@ -136,6 +157,9 @@
   {:else}
     <!-- Actual value display -->
     <div
+      bind:this={tile}
+      onanimationend={endPulse}
+      {@attach (node) => on(node, "animationcancel", endPulse)}
       class="font-bold rounded-lg {showBackground ? 'relative isolate overflow-hidden' : ''} {sizeClasses} {fillClasses} {getBorderStyle(
         isDisconnected,
         isStale
@@ -151,6 +175,9 @@
         <span class="relative">{displayValue}</span>
       {:else}
         {displayValue}
+      {/if}
+      {#if rangeLabel}
+        <span class="relative text-xs font-semibold">{rangeLabel}</span>
       {/if}
       {#if trailing}
         <span class="relative inline-flex">{@render trailing()}</span>
@@ -182,7 +209,7 @@
                 </span>
                 <!-- Syncing state text (invisible when not syncing) -->
                 <span
-                  class="col-start-1 row-start-1 animate-pulse text-primary font-medium {isSyncing
+                  class="col-start-1 row-start-1 animate-pulse motion-reduce:animate-none text-primary font-medium {isSyncing
                     ? ''
                     : 'invisible'}"
                 >
@@ -243,5 +270,25 @@
 
   .pulse-once {
     animation: pulse-once 0.6s ease-in-out;
+  }
+
+  @keyframes reduced-pulse-once {
+    0%,
+    100% {
+      filter: brightness(1);
+    }
+    50% {
+      filter: brightness(1.15);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animate-flash-border {
+      animation-name: none;
+    }
+
+    .pulse-once {
+      animation-name: reduced-pulse-once;
+    }
   }
 </style>

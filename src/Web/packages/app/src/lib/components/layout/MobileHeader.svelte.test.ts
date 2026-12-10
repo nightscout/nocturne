@@ -1,6 +1,8 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GlucoseStatus } from "@nocturne/api-client";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const store = vi.hoisted(() => {
   const now = Date.now();
@@ -20,6 +22,14 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   tryGetRealtimeStore: () => store,
 }));
 
+const summary = vi.hoisted(() => ({
+  current: undefined as { mills: number; status: string } | undefined,
+}));
+
+vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
+  getSummary: () => remoteQuery(() => ({ current: summary.current })),
+}));
+
 import Harness from "./MobileHeaderHarness.test.svelte";
 
 describe("MobileHeader", () => {
@@ -27,13 +37,35 @@ describe("MobileHeader", () => {
     // The header shows only below the md breakpoint.
     await page.viewport(400, 800);
     store.connectionUnavailable = false;
+    store.currentBG = 123;
+    store.currentEntry = { mills: store.now, sgv: 123 };
+    summary.current = undefined;
+  });
+
+  it("shows no reading, not 0 or a skeleton, when the newest reading has no value", async () => {
+    store.currentBG = 0;
+    store.currentEntry = { mills: store.now, sgv: 0 };
+
+    render(Harness);
+
+    await expect.element(page.getByText("No glucose reading")).toBeInTheDocument();
+    await expect.element(page.getByText("—", { exact: true })).toBeVisible();
+    expect(page.getByText("0", { exact: true }).elements()).toHaveLength(0);
   });
 
   it("shows the current reading", async () => {
     render(Harness);
 
-    await expect.element(page.getByText("123")).toBeVisible();
+    await expect.element(page.getByText("123", { exact: true })).toBeVisible();
     expect(page.getByText("Connection error").elements()).toHaveLength(0);
+  });
+
+  it("speaks the reading, its direction in words and its range, and shows the range as text", async () => {
+    summary.current = { mills: store.now, status: GlucoseStatus.Low };
+    render(Harness);
+
+    await expect.element(page.getByRole("status")).toHaveTextContent("123 mg/dL, trend stable, Low");
+    await expect.element(page.getByText("Low", { exact: true })).toBeVisible();
   });
 
   it("says the connection failed in place of the reading age", async () => {

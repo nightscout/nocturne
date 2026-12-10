@@ -1,5 +1,4 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 
@@ -257,7 +256,7 @@ public class LoopHealthCalculatorTests
             Rate = rate, Origin = TempBasalOrigin.Algorithm, Device = "pump",
         };
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(
-            [Temp(from, from + 30 * Minute, 2.4), Temp(from + 30 * Minute, to, 1.0)], to);
+            [Temp(from, from + 30 * Minute, 2.4), Temp(from + 30 * Minute, to, 1.0)], PumpSuspensions.None, to);
         var delivered = NetInsulinAboveSchedule.DeliveredFromSeries(
             clipped.Select(t => new BasalPoint { Timestamp = t.StartMills, Rate = t.Rate!.Value, Origin = BasalDeliveryOrigin.Algorithm }),
             to, evidence);
@@ -687,6 +686,34 @@ public class LoopHealthCalculatorTests
             30 * Minute => Cycle(t, enacted: false),
             _ => Cycle(t, enacted: false, suggestedChange: false),
         }));
+
+        result.Activity.ClosedLoop!.Percent.Should().Be(50);
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.Trio, false, 0)]
+    [InlineData(AidAlgorithm.AndroidAps, false, 0)]
+    [InlineData(AidAlgorithm.Trio, true, 100)]
+    [InlineData(AidAlgorithm.Trio, null, 100)]
+    public void Activity_CountsAnEnactingOrefCycleAsClosedUnlessItReportsTheLoopOpen(
+        AidAlgorithm algorithm, bool? closedLoop, int closed)
+    {
+        var from = Day0;
+        var to = Day0 + Hour;
+        var result = Calculate(from, to, cycles: EveryFiveMinutes(from, to,
+            t => Cycle(t, algorithm, rate: 1.0, closedLoop: closedLoop)));
+
+        result.Activity.ClosedLoop!.Percent.Should().Be(closed);
+    }
+
+    [Fact]
+    public void Activity_CountsAnOrefLoopOpenAgainAfterACycleThatReportsItOpen()
+    {
+        var from = Day0;
+        var to = Day0 + Hour;
+        var result = Calculate(from, to, cycles: EveryFiveMinutes(from, to, t => t - from < 30 * Minute
+            ? Cycle(t, rate: 1.0, closedLoop: true)
+            : Cycle(t, enacted: false, suggestedChange: false, closedLoop: false)));
 
         result.Activity.ClosedLoop!.Percent.Should().Be(50);
     }

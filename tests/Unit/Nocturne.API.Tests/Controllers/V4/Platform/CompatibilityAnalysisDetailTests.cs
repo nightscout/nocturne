@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -127,7 +128,7 @@ public class CompatibilityAnalysisDetailTests : IDisposable
 
         var result = await controller.GetDiscrepancyAnalysis(OtherTenantAnalysisId);
 
-        result.Result.Should().BeOfType<NotFoundObjectResult>();
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(StatusCodes.Status404NotFound);
     }
 
     private async Task<AnalysisDetailDto> DetailAsync(Guid id)
@@ -142,6 +143,8 @@ public class CompatibilityAnalysisDetailTests : IDisposable
         new(
             Mock.Of<IDiscrepancyPersistenceService>(),
             CreateRepository(),
+            Mock.Of<IHttpClientFactory>(),
+            new CredentialPathRedactor(),
             Options.Create(new CompatibilityProxyConfiguration()),
             Mock.Of<ILogger<CompatibilityController>>());
 

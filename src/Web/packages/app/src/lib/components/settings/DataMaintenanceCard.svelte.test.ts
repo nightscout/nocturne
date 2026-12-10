@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page as browser } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { tick } from "svelte";
 import { page } from "$app/state";
 
 // The dialogs each open a remote command on mount; the card under test only owns whether they
@@ -12,12 +13,68 @@ vi.mock("#lib/components/connectors/DemoDataSection.svelte", () => ({
   default: () => {},
 }));
 
+type Presence = { current: { hasDemoData: boolean } | undefined };
+const presence = vi.hoisted(() => ({ query: undefined as unknown as Presence }));
+vi.mock("#lib/api/generated/services.generated.remote.js", async () => {
+  const { reactiveFields } = await import("#lib/test-stubs/reactive-fields.svelte.js");
+  presence.query = reactiveFields<Presence>({ current: undefined });
+  return { getDemoDataPresence: () => presence.query };
+});
+
+type CurrentRun = { current: { run: { state: string } | null } | undefined };
+const deduplication = vi.hoisted(() => ({
+  query: undefined as unknown as CurrentRun,
+}));
+vi.mock("#lib/api/generated/deduplications.generated.remote.js", async () => {
+  const { reactiveFields } =
+    await import("#lib/test-stubs/reactive-fields.svelte.js");
+  deduplication.query = reactiveFields<CurrentRun>({ current: undefined });
+  return { getCurrentJobStatus: () => deduplication.query };
+});
+
 import DataMaintenanceCard from "./DataMaintenanceCard.svelte";
 
 describe("DataMaintenanceCard", () => {
   beforeEach(() => {
     page.data = { effectivePermissions: [], isPlatformAdmin: false };
+    presence.query.current = { hasDemoData: true };
+    deduplication.query.current = { run: null };
   });
+
+  it.each(["Pending", "Running"])(
+    "says deduplication is running while the tenant's current run is %s, before the dialog is opened",
+    async (state) => {
+      page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
+      deduplication.query.current = { run: { state } };
+      render(DataMaintenanceCard);
+
+      await expect
+        .element(browser.getByText("Deduplication running..."))
+        .toBeVisible();
+      expect(document.body.textContent).not.toContain("Run deduplication");
+    }
+  );
+
+  it.each([
+    null,
+    { state: "Completed" },
+    { state: "Failed" },
+    { state: "Cancelled" },
+  ])(
+    "offers to run deduplication when the tenant's current run is %j",
+    async (run) => {
+      page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
+      deduplication.query.current = { run };
+      render(DataMaintenanceCard);
+
+      await expect
+        .element(browser.getByText("Run deduplication"))
+        .toBeVisible();
+      expect(document.body.textContent).not.toContain(
+        "Deduplication running..."
+      );
+    }
+  );
 
   it("offers nothing to someone the API would refuse", async () => {
     // Both tools are RequireSuperuser server-side. An ordinary member opens Data Quality to set a
@@ -57,5 +114,33 @@ describe("DataMaintenanceCard", () => {
       document.querySelector('[data-testid="deduplicate-records"]')
     ).toBeNull();
     expect(document.body.textContent).toContain("Remove demo data");
+  });
+
+  it("offers no demo data deletion when the tenant holds no demo data", async () => {
+    presence.query.current = { hasDemoData: false };
+    page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
+    render(DataMaintenanceCard);
+
+    await expect
+      .element(browser.getByTestId("deduplicate-records"))
+      .toBeVisible();
+    expect(document.body.textContent).not.toContain("Remove demo data");
+  });
+
+  it("shows no card to a tenant administrator when there is no demo data", async () => {
+    presence.query.current = undefined;
+    page.data = {
+      effectivePermissions: ["tenant.settings"],
+      isPlatformAdmin: false,
+    };
+    render(DataMaintenanceCard);
+
+    presence.query.current = { hasDemoData: false };
+    await tick();
+    expect(document.body.textContent).not.toContain("Data maintenance");
+
+    // The card follows the answer, so the absence above is the settled state, not a first frame.
+    presence.query.current = { hasDemoData: true };
+    await expect.element(browser.getByText("Data maintenance")).toBeVisible();
   });
 });

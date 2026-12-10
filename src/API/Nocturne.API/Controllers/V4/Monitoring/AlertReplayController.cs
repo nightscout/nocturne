@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Alerts;
@@ -50,7 +51,11 @@ public class AlertReplayController : ControllerBase
         }
         catch (ReplayWindowTooLargeException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
+        }
+        catch (ReplayStepLimitException ex)
+        {
+            return StepLimit(ex);
         }
     }
 
@@ -66,6 +71,8 @@ public class AlertReplayController : ControllerBase
     public async Task<ActionResult<AlertReplayResult>> ReplayDryRun(
         [FromBody] AlertReplayDryRunRequest request, CancellationToken ct)
     {
+        if (Invalid(request.Rule) is { } invalid)
+            return invalid;
         try
         {
             var result = await _replayService.ReplayDryRunAsync(
@@ -74,7 +81,11 @@ public class AlertReplayController : ControllerBase
         }
         catch (ReplayWindowTooLargeException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
+        }
+        catch (ReplayStepLimitException ex)
+        {
+            return StepLimit(ex);
         }
     }
 
@@ -85,9 +96,37 @@ public class AlertReplayController : ControllerBase
     [HttpPost("dry-run/firings")]
     [RemoteCommand]
     [ProducesResponseType(typeof(AlertFiringSearchResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<AlertFiringSearchResult>> FindFirings(
-        [FromBody] AlertFiringSearchRequest request, CancellationToken ct) =>
-        Ok(await _replayService.FindFiringsAsync(ToOverride(request.Rule), HttpContext.IsCallerHistoryClamped(), ct));
+        [FromBody] AlertFiringSearchRequest request, CancellationToken ct)
+    {
+        if (Invalid(request.Rule) is { } invalid)
+            return invalid;
+        try
+        {
+            return Ok(await _replayService.FindFiringsAsync(ToOverride(request.Rule), HttpContext.IsCallerHistoryClamped(), ct));
+        }
+        catch (ReplayStepLimitException ex)
+        {
+            return StepLimit(ex);
+        }
+    }
+
+    /// <summary>A 400 naming the rule the replay stopped at.</summary>
+    private ObjectResult StepLimit(ReplayStepLimitException ex) => this.BadRequestProblem(ex.Message);
+
+    /// <summary>
+    /// A 400 for an <c>on_unknown</c> naming none of <see cref="AlertRuleOnUnknown"/>, or a
+    /// glucose freshness bound outside <see cref="AlertRuleGlucoseFreshness"/>'s range, else null.
+    /// </summary>
+    private ObjectResult? Invalid(ReplayRuleDefinition rule)
+    {
+        if (rule.OnUnknown is not null && !AlertRuleOnUnknown.IsKnown(rule.OnUnknown))
+            return this.BadRequestProblem(AlertRuleOnUnknown.InvalidMessage);
+        if (!AlertRuleGlucoseFreshness.IsValid(rule.GlucoseFreshnessMinutes))
+            return this.BadRequestProblem(AlertRuleGlucoseFreshness.InvalidMessage);
+        return null;
+    }
 
     private static ReplayRuleOverride ToOverride(ReplayRuleDefinition rule) => new(
         Id: rule.Id,
@@ -97,7 +136,9 @@ public class AlertReplayController : ControllerBase
         Severity: rule.Severity,
         AllowThroughDnd: rule.AllowThroughDnd,
         AutoResolveEnabled: rule.AutoResolveEnabled,
-        AutoResolveParams: rule.AutoResolveParams);
+        AutoResolveParams: rule.AutoResolveParams,
+        OnUnknown: rule.OnUnknown,
+        GlucoseFreshnessMinutes: rule.GlucoseFreshnessMinutes);
 }
 
 /// <summary>Request body for the firing search.</summary>
@@ -132,6 +173,10 @@ public record AlertReplayDryRunRequest(
 /// In-memory rule definition used by the dry-run endpoint. Mirrors the editor's pre-save
 /// shape — the controller doesn't deserialise the condition tree itself, just the
 /// <see cref="ConditionParams"/> JSON blob the rule body would have stored.
+/// <see cref="OnUnknown"/> is one of <see cref="AlertRuleOnUnknown"/>; null is the stored rule's
+/// word when <see cref="Id"/> names one, else <c>hold</c>. <see cref="GlucoseFreshnessMinutes"/> is
+/// in <see cref="AlertRuleGlucoseFreshness"/>'s range; null is the stored rule's bound in the same
+/// way, else the engine's default.
 /// </summary>
 public record ReplayRuleDefinition(
     Guid? Id,
@@ -141,4 +186,6 @@ public record ReplayRuleDefinition(
     AlertRuleSeverity Severity,
     bool AllowThroughDnd,
     bool AutoResolveEnabled,
-    string? AutoResolveParams);
+    string? AutoResolveParams,
+    string? OnUnknown = null,
+    int? GlucoseFreshnessMinutes = null);

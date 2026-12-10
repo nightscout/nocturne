@@ -16,7 +16,7 @@ namespace Nocturne.API.Tests.Integration;
 /// units it was uploaded in, so a client that reads it and uploads it again stores the same values,
 /// on real PostgreSQL.
 /// </summary>
-[Collection(ApiIntegrationShards.One)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
 {
@@ -167,6 +167,7 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
         var v3 = (await GetAsync(client, "/api/v3/profile?limit=10")).AsArray().Single()!;
         ShouldBeAsUploaded(v3, "v3 search");
         ShouldBeAsUploaded(await GetAsync(client, $"/api/v3/profile/{v3["identifier"]!.GetValue<string>()}"), "v3 by id");
+        await SettleHistoryAsync();
         ShouldBeAsUploaded((await GetAsync(client, "/api/v3/profile/history/0?limit=10")).AsArray().Single()!, "v3 history");
 
         ShouldBeAsUploaded((await GetAsync(client, "/api/v2/ddata"))["profiles"]!.AsArray().Single()!, "v2 ddata");
@@ -206,8 +207,8 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
             var sensitivity = services.GetRequiredService<ISensitivityResolver>();
             var targets = services.GetRequiredService<ITargetRangeResolver>();
             return (
-                Early: (await sensitivity.GetSensitivityAsync(At(3)), await targets.GetBGTargetRangeAsync(At(3))),
-                Late: (await sensitivity.GetSensitivityAsync(At(7)), await targets.GetBGTargetRangeAsync(At(7))));
+                Early: (await sensitivity.FindSensitivityAsync(At(3)), await targets.GetBGTargetRangeAsync(At(3))),
+                Late: (await sensitivity.FindSensitivityAsync(At(7)), await targets.GetBGTargetRangeAsync(At(7))));
         });
 
         answers.Early.Should().Be((63, (90, 99)));
@@ -278,7 +279,7 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var (sensitivity, targets) = await WithTenantScopeAsync(async services => (
-            await services.GetRequiredService<ISensitivityResolver>().GetSensitivityAsync(now),
+            await services.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(now),
             await services.GetRequiredService<ITargetRangeResolver>().GetBGTargetRangeAsync(now)));
         sensitivity.Should().Be(63);
         targets.Should().Be((90, 99));

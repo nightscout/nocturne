@@ -1,9 +1,17 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 
 vi.mock("#lib/api/chart-data.remote.js", () => ({
-  getChartData: vi.fn(async () => (await import("@nocturne/charts/core")).transformChartData({})),
+  getChartData: vi.fn(async () =>
+    (await import("@nocturne/charts/core")).transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      thresholds: { glucoseYMax: 300 },
+    })
+  ),
 }));
 vi.mock("#lib/api/predictions.remote.js", () => ({
   getPredictions: vi.fn(async () => null),
@@ -11,7 +19,7 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
 }));
 
 import { MealPeriod } from "#lib/api/index.js";
-import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+import { colorTheme, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import Harness from "./DeferredPlotHarness.test.svelte";
 
 describe("GlucoseChartCard inspection dialogs", () => {
@@ -110,5 +118,126 @@ describe("GlucoseChartCard inspection dialogs", () => {
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText("6.7").first()).toBeVisible();
     expect(dialog.element().textContent).not.toMatch(/(?<!\d)120(?!\d)/);
+  });
+});
+
+describe("GlucoseChartCard tooltip BG check row", () => {
+  // Within the proximity of either reading, so the hovered one does not matter.
+  const NEAR_MINUTES_AGO = 8;
+
+  function renderWithCheck(
+    units: "mg/dl" | "mmol",
+    minutesAgo: number,
+    glucose: number
+  ) {
+    render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        glucoseUnits: units,
+        bgCheckMarkers: [
+          { time: Date.now() - minutesAgo * 60 * 1000, glucose },
+        ],
+        onready: () => {},
+      },
+    });
+  }
+
+  async function hoverLatestTooltip() {
+    const plot = page.getByTestId("glucose-plot");
+    await vi.waitFor(() =>
+      expect(plot.element().querySelector("svg")).not.toBeNull()
+    );
+    const box = plot.element().getBoundingClientRect();
+    await userEvent.hover(plot, {
+      position: { x: box.width - 60, y: box.height / 2 },
+    });
+    return vi.waitFor(() => {
+      const tooltip = document.querySelector<HTMLElement>(".lc-tooltip-root");
+      expect(tooltip).not.toBeNull();
+      return tooltip!;
+    });
+  }
+
+  it("shows a nearby BG check in mg/dL", async () => {
+    renderWithCheck("mg/dl", NEAR_MINUTES_AGO, 126);
+    const tooltip = await hoverLatestTooltip();
+
+    expect(tooltip.textContent).toContain("Fingerstick BG");
+    expect(tooltip.textContent).toContain("126 mg/dL");
+  });
+
+  it("shows a nearby BG check in mmol/L", async () => {
+    renderWithCheck("mmol", NEAR_MINUTES_AGO, 140);
+    const tooltip = await hoverLatestTooltip();
+
+    expect(tooltip.textContent).toContain("Fingerstick BG");
+    expect(tooltip.textContent).toContain("7.8 mmol/L");
+  });
+
+  it("shows no row for a BG check far from the reading", async () => {
+    renderWithCheck("mg/dl", 40, 126);
+    const tooltip = await hoverLatestTooltip();
+
+    expect(tooltip.textContent).toContain("Glucose");
+    expect(tooltip.textContent).not.toContain("Fingerstick BG");
+  });
+});
+
+describe("GlucoseChartCard in the Nightscout theme", () => {
+  afterEach(() => {
+    colorTheme.current = "nocturne";
+  });
+
+  function chartHeights(frame: HTMLElement) {
+    return [
+      frame.style.getPropertyValue("--ns-focus-height"),
+      frame.style.getPropertyValue("--ns-context-height"),
+    ];
+  }
+
+  /** index.js: the window below the chart's top, less a 10px margin. */
+  function expectedHeights(frame: HTMLElement) {
+    const available = Math.max(
+      360,
+      window.innerHeight - (frame.getBoundingClientRect().top + window.scrollY) - 10
+    );
+    return [`${Math.round(available * 0.7)}px`, `${Math.round(available * 0.3)}px`];
+  }
+
+  async function renderNightscoutChart() {
+    colorTheme.current = "nightscout";
+    render(Harness, { props: { initiallyDeferred: false, onready: () => {} } });
+    return vi.waitFor(() => {
+      const el = page.getByTestId("nightscout-chart").element() as HTMLElement;
+      expect(el).not.toBeNull();
+      return el;
+    });
+  }
+
+  it("gives the window below the chart's top 70% to the focus chart and 30% to the context chart", async () => {
+    const frame = await renderNightscoutChart();
+
+    await vi.waitFor(() => expect(chartHeights(frame)).toEqual(expectedHeights(frame)));
+    const plot = page.getByTestId("glucose-plot").element();
+    expect(plot.closest('[data-slot="card"]')).toBeNull();
+  });
+
+  it("measures again when the content above the chart changes height", async () => {
+    const spacer = document.createElement("div");
+    document.body.prepend(spacer);
+    try {
+      const frame = await renderNightscoutChart();
+      await vi.waitFor(() => expect(chartHeights(frame)).toEqual(expectedHeights(frame)));
+      const before = chartHeights(frame);
+
+      spacer.style.height = "100px";
+
+      await vi.waitFor(() => {
+        expect(chartHeights(frame)).toEqual(expectedHeights(frame));
+        expect(chartHeights(frame)).not.toEqual(before);
+      });
+    } finally {
+      spacer.remove();
+    }
   });
 });

@@ -1,11 +1,17 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { describe, expect, it } from "vitest";
-import { LoopAnalysisSeries, TimeZoneUnavailableReason } from "#lib/api/index.js";
+import { describe, expect, it, vi } from "vitest";
+import { DayOfWeek, LoopAnalysisSeries, TimeZoneUnavailableReason } from "#lib/api/index.js";
 import EventResponseBody from "./EventResponseBody.svelte";
 import { eventResponse, TREATMENT_SERIES } from "./event-response.test-fixtures";
 import { time } from "#lib/utils/formatting.js";
 import { atMinute } from "./daily-profile-view";
+
+vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
+  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(
+    await importOriginal()
+  )
+);
 
 const PANELS = [
   "Glucose change from the event",
@@ -57,7 +63,7 @@ describe("EventResponseBody", () => {
     await expect.element(page.getByRole("list", { name: "Cohorts" })).toHaveTextContent(MEALS);
     await expect.element(page.getByRole("columnheader", { name: new RegExp(MEALS) })).toBeVisible();
     await expect.element(page.getByRole("columnheader", { name: new RegExp(RISES) })).toBeVisible();
-    await expect.element(page.getByRole("row", { name: /in Cohort 2: Unannounced rises/ })).toBeVisible();
+    await expect.element(page.getByRole("row", { name: /In Cohort 2: Unannounced rises\./ })).toBeVisible();
   });
 
   it("is one tab stop, and reads each cohort's median and n at the slot", async () => {
@@ -73,12 +79,27 @@ describe("EventResponseBody", () => {
       .element(slider)
       .toHaveAttribute(
         "aria-valuetext",
-        `Event to +5 min: ${MEALS}: median 0, 12 events; ${RISES}: median +5, 3 events`
+        `Event to +5 min: ${MEALS}: median 0, 12 events. ${RISES}: median +5, 3 events.`
       );
     await userEvent.keyboard("{End}");
     await expect.element(slider).toHaveAttribute("aria-valuenow", "71");
     await userEvent.keyboard("{ArrowDown}");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Glucose");
+  });
+
+  it("reads the cohorts at a slot as consecutive sentences, whatever lists their labels hold", async () => {
+    const response = eventResponse({ fall: true });
+    response.definition!.cohorts![0].daysOfWeek = [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday];
+    render(EventResponseBody, { props: { response } });
+
+    const slider = focusSlider("Glucose change from the event");
+    await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    await expect
+      .element(slider)
+      .toHaveAttribute(
+        "aria-valuetext",
+        `Event to +5 min: ${MEALS}, Mon, Tue, and Wed: median 0, 12 events. ${RISES}: median +5, 3 events. Cohort 3: Correction boluses: median 0, 4 events.`
+      );
   });
 
   it("lists the events behind a picked slot, each opening Day in Review", async () => {
@@ -193,7 +214,7 @@ describe("EventResponseBody", () => {
     render(EventResponseBody, { props: { response } });
 
     await expect.element(page.getByText(/This page uses only the data from the last 24 hours/)).toBeVisible();
-    await expect.element(page.getByText(/Cohort 2, Isolated events only\./)).toBeVisible();
+    await expect.element(page.getByText(/Cohort 2 and Isolated events only\./)).toBeVisible();
   });
 
   it("says a cohort with a food filter the access does not include shows no events", async () => {
@@ -220,7 +241,7 @@ describe("EventResponseBody", () => {
     render(EventResponseBody, { props: { response } });
 
     await expect.element(page.getByText("The report did not use some filters")).toBeVisible();
-    await expect.element(page.getByText(/outside the limits of the report, so the report used its default values:\s+After the event, Cohort 1, at most \(g\)\./)).toBeVisible();
+    await expect.element(page.getByText(/outside the limits of the report, so the report used its default values:\s+After the event and Cohort 1, at most \(g\)\./)).toBeVisible();
     await expect.element(page.getByText(/so the report did not use them:\s+Isolated events only\./)).toBeVisible();
   });
 
@@ -240,5 +261,46 @@ describe("EventResponseBody", () => {
     render(EventResponseBody, { props: { response } });
 
     expect(Math.min(...(await iobTickValues()))).toBeLessThanOrEqual(-1.5);
+  });
+
+  it("states the meals logged, the rises with no carbs logged and the CGM coverage above the cohorts", async () => {
+    render(EventResponseBody, { props: { response: eventResponse({ facts: true }) } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-meal-announcement"))
+      .toHaveTextContent(
+        /In the analyzed time \(7 days\):\s+1 logged meal and\s+1 rise with no logged carbs\.\s+The rise has no manual bolus near its start\./,
+      );
+    await expect.element(page.getByTestId("loop-analysis-cgm-coverage")).toHaveTextContent("CGM readings cover 61% of this range.");
+    await expect.element(page.getByTestId("loop-analysis-dia")).not.toBeInTheDocument();
+  });
+
+  it("states that the rises count only those with extra loop insulin when the page asks for that", async () => {
+    const response = eventResponse({ facts: true });
+    response.definition = { ...response.definition, requireCorroboration: true };
+    response.mealAnnouncementRules = {
+      mealMergeMs: 30 * 60_000,
+      minimumMealGrams: 10,
+      bolusBeforeRiseMs: 60 * 60_000,
+      bolusAfterRiseMs: 15 * 60_000,
+      minimumAnalysedMs: 24 * 60 * 60_000,
+      stableMs: 30 * 60_000,
+      riseMgdl: 30,
+      riseWindowMs: 60 * 60_000,
+      carbsBeforeMs: 180 * 60_000,
+      carbsAfterMs: 30 * 60_000,
+    };
+    render(EventResponseBody, { props: { response } });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-meal-announcement"))
+      .toHaveTextContent(/The page counts only rises with extra loop insulin\./);
+  });
+
+  it("states only the CGM coverage when the access does not include treatments", async () => {
+    render(EventResponseBody, { props: { response: eventResponse({ facts: true, withheld: TREATMENT_SERIES }) } });
+
+    await expect.element(page.getByTestId("loop-analysis-cgm-coverage")).toBeVisible();
+    await expect.element(page.getByTestId("loop-analysis-meal-announcement")).not.toBeInTheDocument();
   });
 });

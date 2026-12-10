@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Reports;
 using Nocturne.Core.Models.Authorization;
@@ -54,7 +56,7 @@ public class CustomReportsController(
 
     /// <summary>
     /// Whether each signal of the workspace has data in the last <paramref name="hours"/> hours (up to the longest
-    /// range a report covers): one existence read for each source of data the signals draw, not the data itself.
+    /// range a signal covers): one existence read for each source of data the signals draw, not the data itself.
     /// </summary>
     [HttpGet("catalogue/availability")]
     [RemoteQuery]
@@ -91,9 +93,10 @@ public class CustomReportsController(
     /// <summary>
     /// Runs a spec for the caller. An invalid spec is not an error status: the response lists what
     /// to change, so a page can show it. A command, so the spec travels in the body: a spec up to
-    /// its 16 kB limit would not fit in a request line.
+    /// its 16 kB limit would not fit in a request line. A run past the tenant's limit of runs in flight waits its turn, and one past the wait is refused with a 429.
     /// </summary>
     [HttpPost("run")]
+    [EnableRateLimiting(ServiceRegistrationExtensions.CustomReportRunRateLimitPolicy)]
     [RemoteCommand]
     [RequestSizeLimit(MaxBodyBytes)]
     [ProducesResponseType(typeof(CustomReportRunResponse), StatusCodes.Status200OK)]
@@ -181,18 +184,19 @@ public class CustomReportsController(
         CustomReportWriteStatus.Saved => Ok(write.Report),
         CustomReportWriteStatus.NotFound => NotFound(),
         CustomReportWriteStatus.Forbidden => Forbid(),
-        CustomReportWriteStatus.Invalid => Refused(write.Errors, StatusCodes.Status400BadRequest),
-        CustomReportWriteStatus.NameTaken => Refused(write.Errors, StatusCodes.Status409Conflict),
+        CustomReportWriteStatus.Invalid => this.BadRequestValidationProblem(ErrorsByPath(write.Errors), "Bad Request"),
+        CustomReportWriteStatus.NameTaken => NameTaken(write.Errors),
         CustomReportWriteStatus.Changed => this.ProblemWithCode(CustomReportProblemCodes.Changed,
             "The report was changed after you opened it. Open it again to see the changes.", StatusCodes.Status409Conflict),
         _ => throw new ArgumentOutOfRangeException(nameof(write), write.Status, null),
     };
 
-    private static ObjectResult Refused(IReadOnlyList<CustomReportSpecError> errors, int status) =>
-        new(new ValidationProblemDetails(errors.GroupBy(e => e.Path).ToDictionary(g => g.Key, g => g.Select(e => e.Message).ToArray()))
+    private static ObjectResult NameTaken(IReadOnlyList<CustomReportSpecError> errors) =>
+        new(new ValidationProblemDetails(ErrorsByPath(errors)) { Status = StatusCodes.Status409Conflict, Title = "Conflict" })
         {
-            Status = status,
-            Title = status == StatusCodes.Status409Conflict ? "Conflict" : "Bad Request",
-        })
-        { StatusCode = status };
+            StatusCode = StatusCodes.Status409Conflict,
+        };
+
+    private static Dictionary<string, string[]> ErrorsByPath(IReadOnlyList<CustomReportSpecError> errors) =>
+        errors.GroupBy(e => e.Path).ToDictionary(g => g.Key, g => g.Select(e => e.Message).ToArray());
 }

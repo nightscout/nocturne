@@ -89,6 +89,24 @@ public class PublicDocsMiddlewareTests : IDisposable
         continued.Should().BeTrue();
     }
 
+    /// <summary>The public year-in-review host has no documentation: tenant resolution answers its 404.</summary>
+    [Theory]
+    [InlineData("/scalar")]
+    [InlineData("/openapi/nocturne.json")]
+    public async Task InvokeAsync_PassesADocumentationPathOnTheWrappedHostDownThePipeline(string path)
+    {
+        var context = DocsTenantFixture.BuildContext($"wrapped.{DocsTenantFixture.BaseDomain}", path: path);
+        var served = false;
+        SetEndpoint(context, _ => { served = true; return Task.CompletedTask; });
+
+        var continued = false;
+        await new PublicDocsMiddleware(_ => { continued = true; return Task.CompletedTask; })
+            .InvokeAsync(context, _fixture.BuildProvider());
+
+        continued.Should().BeTrue();
+        served.Should().BeFalse();
+    }
+
     private async Task<(HttpContext Context, bool Served)> InvokeAsync(string path, string host)
     {
         var context = DocsTenantFixture.BuildContext(host, path: path);

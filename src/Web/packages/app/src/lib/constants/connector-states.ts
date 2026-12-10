@@ -3,6 +3,7 @@ export const ConnectorState = {
   BackingOff: "BackingOff",
   Error: "Error",
   Configured: "Configured",
+  Stalled: "Stalled",
   Disabled: "Disabled",
   Offline: "Offline",
 } as const;

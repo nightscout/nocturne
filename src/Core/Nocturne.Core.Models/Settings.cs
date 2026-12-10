@@ -16,10 +16,45 @@ public class Settings : ProcessableDocumentBase
     [JsonPropertyName("_id")]
     public override string? Id { get; set; }
 
-    [JsonPropertyName("key")]
+    /// <summary>
+    /// The settings key, which is also the document's V3 identifier.
+    /// </summary>
+    [JsonIgnore]
     [Required]
     [Sanitizable]
     public string Key { get; set; } = string.Empty;
+
+    /// <summary>
+    /// A document's own <c>key</c> field when it is not a string, such as the answer AAPS writes
+    /// to a client-control key exchange (<c>aaps_clientcontrol_key_&lt;clientId&gt;</c>). Such a
+    /// document is addressed by its identifier, and its <c>key</c> field holds data.
+    /// </summary>
+    [JsonIgnore]
+    public JsonElement? DocumentKey { get; set; }
+
+    /// <summary>
+    /// The <c>key</c> field on the wire: the document's own <see cref="DocumentKey"/> when it has
+    /// one, otherwise the settings <see cref="Key"/>. A string read here is the settings key; an
+    /// object or array is kept as the document's own field.
+    /// </summary>
+    [JsonPropertyName("key")]
+    public JsonElement KeyField
+    {
+        get => DocumentKey ?? JsonSerializer.SerializeToElement(Key);
+        set
+        {
+            switch (value.ValueKind)
+            {
+                case JsonValueKind.String:
+                    Key = value.GetString() ?? string.Empty;
+                    DocumentKey = null;
+                    break;
+                case JsonValueKind.Object or JsonValueKind.Array:
+                    DocumentKey = value.Clone();
+                    break;
+            }
+        }
+    }
 
     /// <summary>
     /// The setting value (can be any JSON value)
@@ -53,7 +88,8 @@ public class Settings : ProcessableDocumentBase
     public long? SrvCreated { get; set; }
 
     /// <summary>
-    /// Server timestamp when the setting was last modified (Unix timestamp in milliseconds)
+    /// The server's time of the document's latest write or delete (Unix milliseconds), which the v3
+    /// settings history pages on.
     /// </summary>
     [JsonPropertyName("srvModified")]
     [JsonConverter(typeof(FlexibleNullableLongConverter))]
@@ -90,6 +126,14 @@ public class Settings : ProcessableDocumentBase
     [JsonPropertyName("notes")]
     [Sanitizable]
     public string? Notes { get; set; }
+
+    /// <summary>
+    /// <c>false</c> on a deleted document, which a v3 history read still returns so a syncing client
+    /// learns of the delete; unset on a live one, as Nightscout leaves it.
+    /// </summary>
+    [JsonPropertyName("isValid")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsValid { get; set; }
 
     /// <summary>
     /// The V3 identifier, which addresses a settings document by its key.

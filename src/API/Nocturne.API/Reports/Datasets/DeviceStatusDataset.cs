@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -7,28 +8,30 @@ using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Reports.Datasets;
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record DeviceStatusParameters : ReportDatasetParameters
+{
+    public const string Name = "device_status";
+}
+
 /// <summary>
 /// The device status the v4 device-status endpoints serve: pump snapshots
 /// (<c>GET /api/v4/device-status/pump</c>, <see cref="IPumpSnapshotRepository"/>) and uploader
 /// snapshots (<c>GET /api/v4/device-status/uploader</c>, <see cref="IUploaderSnapshotRepository"/>),
 /// both behind devices.read, and for the tiles the sensor age (<c>GET /api/v4/deviceage/sensor</c>).
 /// </summary>
-internal sealed class DeviceStatusDataset : IReportDataset
+internal sealed class DeviceStatusDataset : ReportDataset<DeviceStatusParameters>, ILiveFactDataset
 {
     public const int Budget = 2000;
 
     /// <summary>The most snapshots of each kind read for a panel.</summary>
     internal const int RecordLimit = 50_000;
 
-    public string Name => DeviceStatusParameters.Name;
+    public override string Label => "Device status";
 
-    public string Label => "Device status";
+    public override string Description => "The pump reservoir and the batteries over time, and the sensor age.";
 
-    public string Description => "The pump reservoir and the batteries over time, and the sensor age.";
-
-    public Type ParametersType => typeof(DeviceStatusParameters);
-
-    public string RequiredScope => Scope.DevicesRead;
+    public override string RequiredScope => Scope.DevicesRead;
 
     private static readonly IReadOnlyList<ReportField> SeriesFields =
     [
@@ -42,38 +45,38 @@ internal sealed class DeviceStatusDataset : IReportDataset
 
     private static readonly IReadOnlyList<ReportField> TileFields =
     [
-        new("reservoir", "Reservoir", ReportFieldKind.Number, "U", "The latest reservoir in the range."),
-        new("pumpBattery", "Pump battery", ReportFieldKind.Percent, "%", "The latest pump battery in the range."),
-        new("uploaderBattery", "Uploader battery", ReportFieldKind.Percent, "%", "The latest uploader battery in the range."),
-        new("sensorAgeHours", "Sensor age now", ReportFieldKind.Number, "h", "Hours since the latest sensor start or change, now."),
+        new("reservoir", "Reservoir", ReportFieldKind.Number, "U", "The latest reservoir in the range.") { FlagFact = ReportFlagFact.Live },
+        new("pumpBattery", "Pump battery", ReportFieldKind.Percent, "%", "The latest pump battery in the range.") { FlagFact = ReportFlagFact.Live },
+        new("uploaderBattery", "Uploader battery", ReportFieldKind.Percent, "%", "The latest uploader battery in the range.")
+            { FlagFact = ReportFlagFact.Live },
+        new("sensorAgeHours", "Sensor age now", ReportFieldKind.Number, "h", "Hours since the latest sensor start or change, now.")
+            { FlagFact = ReportFlagFact.Live },
     ];
 
-    public IReadOnlyList<ReportField> Fields { get; } = [.. SeriesFields, TileFields[^1]];
+    public override IReadOnlyList<ReportField> Fields { get; } = [.. SeriesFields, TileFields[^1]];
 
-    public IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
+    public override IReadOnlyList<ReportField> FieldsFor(ReportPanelKind kind) =>
         kind == ReportPanelKind.StatTiles ? TileFields : SeriesFields;
 
-    public ReportLayerBindings? DefaultBindings(ReportMark mark) => mark is ReportMark.Line or ReportMark.Points
+    public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark is ReportMark.Line or ReportMark.Points
         ? new ReportLayerBindings { X = "time", Y = ["pumpBattery", "uploaderBattery"] }
         : null;
 
-    public IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles];
+    public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.StatTiles];
 
-    public IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Line, ReportMark.Points];
+    public override IReadOnlyList<ReportMark> Marks { get; } = [ReportMark.Line, ReportMark.Points];
 
-    public TimeSpan DefaultRange => TimeSpan.FromHours(24);
+    public override TimeSpan DefaultRange => TimeSpan.FromHours(24);
 
-    public TimeSpan MaxRange => TimeSpan.FromDays(30);
+    public override TimeSpan MaxRange => TimeSpan.FromDays(30);
 
-    public int PointBudget => Budget;
+    public override int PointBudget => Budget;
 
-    public IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters) => [];
+    public override string? ReadVariant(ReportReadShape shape) => shape.Whole ? "whole" : null;
 
-    public string? ReadVariant(ReportReadShape shape) => shape.Whole ? "whole" : null;
+    public override bool FoldsWhole => true;
 
-    public bool FoldsWhole => true;
-
-    public async Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
+    public override async Task<ReportDatasetOutput> RunAsync(DeviceStatusParameters parameters, ReportDatasetRequest request, CancellationToken cancellationToken)
     {
         var services = request.Services;
         var from = request.From.UtcDateTime;
@@ -83,7 +86,7 @@ internal sealed class DeviceStatusDataset : IReportDataset
         var uploader = (await services.GetRequiredService<IUploaderSnapshotRepository>()
             .GetAsync(from, to, null, null, RecordLimit, 0, descending: false, cancellationToken)).OrderBy(u => u.Mills).ToList();
         if (pump.Count + uploader.Count > 0)
-            request.ReadLog.Record("device_status", pump.Count + uploader.Count);
+            request.ReadLog.Record(ReportReadCategory.DeviceStatus, pump.Count + uploader.Count);
 
         var latestPump = pump.LastOrDefault(p => p.Reservoir is not null || p.BatteryPercent is not null);
         var latestUploader = uploader.LastOrDefault(u => u.Battery is not null);
@@ -93,7 +96,7 @@ internal sealed class DeviceStatusDataset : IReportDataset
             var age = await services.GetRequiredService<IDeviceAgeService>().GetSensorAgeAsync(new DeviceAgePreferences(), null, cancellationToken);
             var latest = age.Min == "Sensor Change" ? age.SensorChange : age.SensorStart;
             sensor = latest.Found ? latest : null;
-            request.ReadLog.Record("device_events", sensor is null ? 0 : 1);
+            request.ReadLog.Record(ReportReadCategory.DeviceEvents, sensor is null ? 0 : 1);
         }
 
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows;
@@ -102,10 +105,8 @@ internal sealed class DeviceStatusDataset : IReportDataset
         {
             rows =
             [
-                new Dictionary<string, object?>
+                new Dictionary<string, object?>(PumpTiles(latestPump))
                 {
-                    ["reservoir"] = latestPump?.Reservoir is { } r ? Math.Round(r, 1) : null,
-                    ["pumpBattery"] = latestPump?.BatteryPercent,
                     ["uploaderBattery"] = latestUploader?.Battery,
                     ["sensorAgeHours"] = sensor?.Age,
                 },
@@ -121,7 +122,7 @@ internal sealed class DeviceStatusDataset : IReportDataset
                 .Select(p => (p.Mills, Row: (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
                 {
                     ["time"] = p.Mills,
-                    ["reservoir"] = p.Reservoir is { } r ? Math.Round(r, 1) : null,
+                    ["reservoir"] = p.Reservoir is { } r ? ScaledRounding.Round(r, 1) : null,
                     ["pumpBattery"] = p.BatteryPercent,
                     ["uploaderBattery"] = null,
                 }));
@@ -150,6 +151,38 @@ internal sealed class DeviceStatusDataset : IReportDataset
             Resolution = new ReportResolution(1, interval, sourceRows, rows.Count, rows.Count < sourceRows),
         };
     }
+
+    /// <summary>The stat tiles' fields a pump snapshot holds.</summary>
+    internal static readonly IReadOnlySet<string> PumpFields = new HashSet<string>(StringComparer.Ordinal) { "reservoir", "pumpBattery" };
+
+    /// <summary>
+    /// The stat tiles' <see cref="PumpFields"/> for a range from <paramref name="from"/> to <paramref name="now"/>, from
+    /// the newest pump snapshot read with no range, or null when that snapshot cannot say what the tiles hold: it is
+    /// dated after <paramref name="now"/>, or it holds neither figure, so an older one in the range may. The People
+    /// overview reads that snapshot for each person, so it judges these facts on its own read.
+    /// </summary>
+    internal static Dictionary<string, object?>? PumpRowOf(PumpSnapshot? newest, DateTimeOffset from, DateTimeOffset now, ReportReadLog readLog)
+    {
+        if (newest is null || newest.Timestamp < from.UtcDateTime)
+            return PumpTiles(null);
+        if (newest.Timestamp > now.UtcDateTime || (newest.Reservoir is null && newest.BatteryPercent is null))
+            return null;
+
+        readLog.Record(ReportReadCategory.DeviceStatus, 1);
+        return PumpTiles(newest);
+    }
+
+    public bool JudgedOnLiveReads(ReportField fact) => PumpFields.Contains(fact.Name);
+
+    public Dictionary<string, object?>? LiveRowOf(
+        FlagLiveReads live, IReadOnlyList<ReportField> facts, DateTimeOffset from, DateTimeOffset now, ReportReadLog readLog) =>
+        PumpRowOf(live.Pump, from, now, readLog);
+
+    private static Dictionary<string, object?> PumpTiles(PumpSnapshot? latest) => new()
+    {
+        ["reservoir"] = latest?.Reservoir is { } r ? ScaledRounding.Round(r, 1) : null,
+        ["pumpBattery"] = latest?.BatteryPercent,
+    };
 
     /// <summary>The first snapshot in each slot of <paramref name="intervalMinutes"/>: real reports, none averaged.</summary>
     internal static IEnumerable<T> Thin<T>(IReadOnlyList<T> snapshots, Func<T, long> mills, long fromMills, int intervalMinutes)

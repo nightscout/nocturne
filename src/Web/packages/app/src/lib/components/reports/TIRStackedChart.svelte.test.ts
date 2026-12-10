@@ -26,6 +26,26 @@ describe("TIRStackedChart", () => {
     await expect.element(page.getByTestId("tight-range-inset")).not.toBeInTheDocument();
   });
 
+  it("draws no tight range when told not to, though the API gives one", async () => {
+    render(TIRStackedChart, {
+      props: {
+        percentages: {
+          veryLow: 2,
+          low: 3,
+          target: 70,
+          tightTarget: 40,
+          high: 15,
+          veryHigh: 10,
+        },
+        orientation: "horizontal",
+        tightRange: false,
+      },
+    });
+
+    await expect.element(page.getByText("70%").first()).toBeInTheDocument();
+    expect(page.getByTestId("tight-range-inset").query()).toBeNull();
+  });
+
   it("renders a tight-range inset within the target segment (vertical)", async () => {
     render(TIRStackedChart, {
       props: {

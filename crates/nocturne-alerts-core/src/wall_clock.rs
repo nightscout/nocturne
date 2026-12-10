@@ -3,6 +3,10 @@
 //! still. A host must evaluate a rule that contains one on a timer as well as
 //! per reading, or it can stay unfired for as long as no reading arrives.
 
+use crate::engine::OnUnknown;
+use crate::enums::LimitFact;
+use crate::eval::glucose::judges_freshness;
+use crate::eval::judges_determination_freshness;
 use crate::facts::RuleConditions;
 use crate::model::ConditionKind;
 
@@ -27,6 +31,7 @@ pub fn is_wall_clock(kind: ConditionKind) -> bool {
         | ConditionKind::TimeSinceLastBolus
         | ConditionKind::PumpState
         | ConditionKind::StateSpanActive
+        | ConditionKind::SensorState
         | ConditionKind::TrackerAge => true,
         ConditionKind::Threshold
         | ConditionKind::RateOfChange
@@ -46,31 +51,52 @@ pub fn is_wall_clock(kind: ConditionKind) -> bool {
         | ConditionKind::SensitivityRatio
         | ConditionKind::GlucoseBucket
         | ConditionKind::DayOfWeek
-        | ConditionKind::SleepSessionActive => false,
+        | ConditionKind::SleepSessionActive
+        | ConditionKind::EventualGlucose
+        | ConditionKind::CarbsRequired
+        | ConditionKind::GlucoseChange
+        | ConditionKind::GlucoseCount
+        | ConditionKind::GlucoseExtreme => false,
     }
 }
 
-/// Whether any kind of `rule` ([`RuleConditions`]) is wall-clock sensitive.
-/// A wall-clock root is true whatever its body.
+/// Whether any kind of `rule` ([`RuleConditions`]) is wall-clock sensitive,
+/// or the rule reads an unknown root as known and has a kind, or a limit
+/// naming `latest_glucose`, whose glucose fact goes stale with the clock
+/// (engine-semantics.md §5.1). A wall-clock root is true whatever its body.
 #[must_use]
 pub fn references_wall_clock(rule: &RuleConditions<'_>) -> bool {
-    rule.kinds().into_iter().any(is_wall_clock)
+    let reads_unknown = rule.on_unknown != OnUnknown::Hold;
+    rule.kinds().into_iter().any(|kind| {
+        is_wall_clock(kind)
+            || (reads_unknown && (judges_freshness(kind) || judges_determination_freshness(kind)))
+    }) || (reads_unknown && rule.limit_facts().contains(&LimitFact::LatestGlucose))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::enums::WireEnum;
     use serde_json::{Value, json};
 
+    /// `doc` as a stored tree's root, which names its schema; anything but
+    /// an object as it is.
+    fn rooted(mut doc: Value) -> Value {
+        if let Value::Object(fields) = &mut doc {
+            fields.insert("schema_version".into(), json!(2));
+        }
+        doc
+    }
+
     fn body_references_wall_clock(condition_type: &str, condition_params: &Value) -> bool {
-        references_wall_clock(&RuleConditions::body(condition_type, condition_params))
+        let params = rooted(condition_params.clone());
+        references_wall_clock(&RuleConditions::body(condition_type, &params))
     }
 
     /// The §5.1 table. A kind dropped from it would only re-evaluate on the next
     /// reading, which during a CGM outage may never come.
     #[test]
     fn the_wall_clock_kinds_are_the_spec_table() {
-        use crate::enums::WireEnum;
         let mut ours: Vec<&str> = ConditionKind::ALL
             .iter()
             .copied()
@@ -89,6 +115,7 @@ mod tests {
                 "pump_state",
                 "pump_suspended",
                 "sensor_age",
+                "sensor_state",
                 "signal_loss",
                 "site_age",
                 "staleness",
@@ -116,7 +143,7 @@ mod tests {
     fn reading_driven_root_is_not_selected() {
         assert!(!body_references_wall_clock(
             "threshold",
-            &json!({"direction": "below", "value": 70})
+            &json!({"operator": "<", "value": 70})
         ));
         assert!(!body_references_wall_clock("no_such_kind", &json!({})));
     }
@@ -142,7 +169,7 @@ mod tests {
         let tree = json!({
             "operator": "and",
             "conditions": [
-                { "type": "threshold", "threshold": { "direction": "below", "value": 70 } },
+                { "type": "threshold", "threshold": { "operator": "<", "value": 70 } },
                 { "type": "not", "not": { "child": {
                     "type": "sustained",
                     "sustained": { "minutes": 10, "child": {
@@ -154,12 +181,54 @@ mod tests {
         assert!(body_references_wall_clock("composite", &tree));
     }
 
+    /// A rule that reads an unknown root as known moves when its reading goes
+    /// stale, so the staleness instant must be evaluated; under `hold` a
+    /// missed evaluation there changes nothing (§5.1).
+    #[test]
+    fn a_freshness_leaf_is_selected_only_when_unknown_is_read_as_known() {
+        let low = json!({"operator": "<", "value": 70});
+        let iob = rooted(json!({"operator": ">", "value": 2}));
+        for (kind, params) in [
+            ("threshold", low.clone()),
+            ("rate_of_change", json!({"operator": "<=", "value": -2})),
+            ("trend", json!({"bucket": "falling_fast"})),
+            ("glucose_bucket", json!({"buckets": ["low"]})),
+        ] {
+            let params = rooted(params);
+            for on_unknown in OnUnknown::ALL {
+                let rule = RuleConditions {
+                    on_unknown: *on_unknown,
+                    ..RuleConditions::body(kind, &params)
+                };
+                assert_eq!(
+                    references_wall_clock(&rule),
+                    *on_unknown != OnUnknown::Hold,
+                    "{kind} {on_unknown:?}"
+                );
+            }
+        }
+        let not_glucose = RuleConditions {
+            on_unknown: OnUnknown::NotMet,
+            ..RuleConditions::body("iob", &iob)
+        };
+        assert!(!references_wall_clock(&not_glucose));
+        let resolve = rooted(json!({"type": "threshold", "threshold": low}));
+        let in_resolve = RuleConditions {
+            condition_type: "iob",
+            condition_params: &iob,
+            auto_resolve_enabled: true,
+            auto_resolve_params: Some(&resolve),
+            on_unknown: OnUnknown::Met,
+        };
+        assert!(references_wall_clock(&in_resolve));
+    }
+
     #[test]
     fn reading_driven_tree_with_calendar_gates_is_not_selected() {
         let tree = json!({
             "operator": "and",
             "conditions": [
-                { "type": "threshold", "threshold": { "direction": "below", "value": 70 } },
+                { "type": "threshold", "threshold": { "operator": "<", "value": 70 } },
                 { "type": "time_of_day", "time_of_day": { "from": "22:00", "to": "06:00" } },
                 { "type": "sustained", "sustained": { "minutes": 15, "child":
                     { "type": "iob", "iob": { "operator": ">", "value": 2 } } } }

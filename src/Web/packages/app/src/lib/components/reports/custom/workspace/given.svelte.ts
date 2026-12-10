@@ -8,9 +8,11 @@ import type {
   CustomReportCatalogue,
   CustomReportDataset,
   CustomReportDatasetMark,
-} from "#lib/api/generated/nocturne-api-client.js";
+} from "@nocturne/api-client";
+import { formatList } from "#lib/utils/formatting.js";
+import { minutesText } from "#lib/utils/count-phrases.svelte.js";
 import { bindingsOf, type Cell } from "./catalogue-vocabulary.js";
-import type { Reason } from "./workspace.svelte.js";
+import { againstText, dividedByText, minusText, type Reason } from "./workspace.svelte.js";
 
 export type Json = Record<string, unknown>;
 
@@ -38,6 +40,18 @@ export interface GivenLayer {
   axis: string | null;
   /** Its own range in hours, or null for the chart's; undefined when its axis takes none. */
   rangeHours: number | null | undefined;
+  /**
+   * Whether it is a goals layer with no fact and no field of its own to draw,
+   * so it draws nothing.
+   */
+  needsFact: boolean;
+}
+
+function needsFact(layer: Json): boolean {
+  const dataset = asObject(layer.dataset);
+  if (dataset?.name !== "goals" || asObject(dataset.fact)) return false;
+  const y = asObject(layer.bindings)?.y;
+  return !Array.isArray(y) || y.length === 0;
 }
 
 /** A calculated signal the member can add to a given chart. */
@@ -156,7 +170,8 @@ export function axisOf(catalogue: CustomReportCatalogue, layer: Json): string | 
     const x = asString(ds?.marks[0]?.defaultBindings.x);
     return fieldKind(catalogue, a.dataset, x);
   }
-  if (markOf(catalogue, layer) === "spans") return "time";
+  const mark = markOf(catalogue, layer);
+  if (mark === "spans" || mark === "steps") return "time";
   return fieldKind(catalogue, layer.dataset, asString(effectiveBindings(catalogue, layer).x));
 }
 
@@ -187,14 +202,14 @@ function derivedName(catalogue: CustomReportCatalogue, derived: Json): string {
 
 /** What a calculated signal shows, from the names of its sources: each one whole message to translate. */
 function opPhrase(op: CalculatedOp, a: string, b: string, minutes: number | null): string {
-  const window = minutes === null ? null : windowWords(minutes);
+  const window = minutes === null ? null : minutesText(minutes);
   switch (op) {
     case "difference":
-      return `${a} minus ${b}`;
+      return minusText(a, b);
     case "ratio":
-      return `${a} divided by ${b}`;
+      return dividedByText(a, b);
     case "scatter":
-      return `${b} against ${a}`;
+      return againstText(b, a);
     case "lag_correlation":
       return `How ${a} and ${b} move together when one is shifted`;
     case "rolling_mean":
@@ -238,12 +253,6 @@ export function withTrimmedTitle(panel: Json): Json {
   return copy;
 }
 
-export function windowWords(minutes: number): string {
-  if (minutes % 1440 === 0) return minutes === 1440 ? "1 day" : `${minutes / 1440} days`;
-  if (minutes % 60 === 0) return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
-  return `${minutes} minutes`;
-}
-
 /** A layer's name: the one the member gave it, else what it shows. */
 function layerName(catalogue: CustomReportCatalogue, layer: Json): string {
   const title = asString(layer.title)?.trim();
@@ -255,7 +264,7 @@ function layerName(catalogue: CustomReportCatalogue, layer: Json): string {
   const fields = [...strings(bindings.y), ...(strings(bindings.y).length === 0 ? strings(bindings.edges) : [])];
   const labels = fields.map((f) => fieldLabel(catalogue, layer.dataset, f));
   if (labels.length === 0) return ds?.label ?? String(asObject(layer.dataset)?.name ?? "");
-  return labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+  return labels.length === 1 ? labels[0] : formatList(labels);
 }
 
 function rangeHoursOf(range: unknown): number | null {
@@ -301,6 +310,7 @@ export function givenLayers(catalogue: CustomReportCatalogue, panel: Json): Give
         derived: Boolean(layer.derived),
         axis,
         rangeHours: ranged || rangeHoursOf(layer.range) !== null ? rangeHoursOf(layer.range) : undefined,
+        needsFact: needsFact(layer),
       };
     });
   });
@@ -343,13 +353,18 @@ function validValue(value: unknown, fields: string[], counts: number[]): boolean
   return typeof value === "boolean";
 }
 
-/** The layer drawn as `mark`: bindings that still fit kept, and the mark's defaults for the rest it needs. */
+/**
+ * The layer drawn as `mark`: bindings that still fit kept, and the mark's defaults for the rest it needs. A layer with
+ * no bindings of its own keeps none, so the API gives it the defaults of its parameters (a goals layer of one fact
+ * draws that fact), which the catalogue's defaults do not know.
+ */
 export function setLayerMark(catalogue: CustomReportCatalogue, panel: Json, t: number, l: number, mark: string): Json {
   return edit(panel, (tracks) => {
     const layers = layersOf(tracks[t]);
     const layer = layers[l];
     layer.mark = mark;
-    if (!layer.derived) {
+    const own = Object.values(asObject(layer.bindings) ?? {}).some((v) => v !== null && v !== undefined);
+    if (!layer.derived && own) {
       const target = datasetOf(catalogue, layer.dataset)?.marks.find((m) => m.name === mark);
       if (target) {
         const current = effectiveBindings(catalogue, layer);
@@ -546,7 +561,7 @@ export function givenReads(panel: Json): string[] {
 
 /** The longest range every dataset the panel reads can cover, in hours. */
 export function givenMaxHours(catalogue: CustomReportCatalogue, panel: Json): number {
-  const limits = givenReads(panel).map((r) => datasetOf(catalogue, JSON.parse(r))?.maxRangeHours ?? catalogue.maxRangeHours);
+  const limits = givenReads(panel).map((r) => datasetOf(catalogue, JSON.parse(r))?.maxRangeHours ?? catalogue.workspace.maxRangeHours);
   return Math.min(catalogue.maxRangeHours, ...limits);
 }
 
@@ -555,7 +570,7 @@ export function givenCaption(catalogue: CustomReportCatalogue, panel: Json): str
   switch (givenKind(panel)) {
     case "chart": {
       const names = allLayers(panel).map((l) => layerName(catalogue, l));
-      return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+      return names.length <= 1 ? (names[0] ?? "") : formatList(names);
     }
     case "comparison":
       return "Two periods side by side";

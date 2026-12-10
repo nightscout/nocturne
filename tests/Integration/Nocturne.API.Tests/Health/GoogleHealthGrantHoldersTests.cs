@@ -32,6 +32,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
 
@@ -108,7 +109,7 @@ public sealed class GoogleHealthGrantHoldersTests(GoogleHealthPostgresFixture fi
         {
             await using var scope = TenantJobScope.Open(real, new TenantContext(tenant, "", "", true, false), "test:google-health");
             await scope.ServiceProvider.GetRequiredService<IConnectorConfigurationService>()
-                .SaveSecretsAsync("GoogleHealth", stored);
+                .SaveSecretsAsync("GoogleHealth", stored, modifiedBy: null, saver: null);
         }
         await using (var db = SuperuserContext())
             Assert.DoesNotContain("encrypted-account", await db.ConnectorConfigurations.IgnoreQueryFilters()
@@ -159,9 +160,7 @@ public sealed class GoogleHealthGrantHoldersTests(GoogleHealthPostgresFixture fi
     /// <summary>A tenant's session store over its own secrets, recording what it revokes at Google.</summary>
     private GoogleHealthSessionStore Sessions(Guid tenant, PostgresGoogleHealthGrantHolders holders)
     {
-        var accessor = new Mock<ITenantAccessor>();
-        accessor.SetupGet(value => value.IsResolved).Returns(true);
-        accessor.SetupGet(value => value.TenantId).Returns(tenant);
+        var accessor = SettableTenantAccessor.Resolved(tenant);
         var platform = new Mock<IGoogleHealthPlatformSettings>();
         platform.Setup(value => value.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new GoogleHealthPlatformOptions
         {
@@ -173,10 +172,10 @@ public sealed class GoogleHealthGrantHoldersTests(GoogleHealthPostgresFixture fi
         disposables.Add(http);
         var oauth = new GoogleHealthAuthTokenProvider(http, new ConnectorTokenCache(),
             new ConnectorServerResolver<GoogleHealthConnectorConfiguration>(null, null, null),
-            accessor.Object, platform.Object, NullLogger<GoogleHealthAuthTokenProvider>.Instance,
+            accessor, platform.Object, NullLogger<GoogleHealthAuthTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>());
-        return new GoogleHealthSessionStore(SecretsOf(tenant), oauth, holders, accessor.Object, platform.Object,
-            NullLogger<GoogleHealthSessionStore>.Instance);
+        return new GoogleHealthSessionStore(SecretsOf(tenant), oauth, holders, accessor, platform.Object,
+            NullLogger<GoogleHealthSessionStore>.Instance, TimeProvider.System);
     }
 
     private IConnectorConfigurationService SecretsOf(Guid tenant)
@@ -186,10 +185,11 @@ public sealed class GoogleHealthGrantHoldersTests(GoogleHealthPostgresFixture fi
             .ReturnsAsync(() => new Dictionary<string, string>(
                 secrets.GetValueOrDefault(tenant) ?? [], StringComparer.OrdinalIgnoreCase));
         configurations.Setup(value => value.SaveSecretsAsync(
-                "GoogleHealth", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Callback<string, Dictionary<string, string>, string?, CancellationToken>(
-                (_, values, _, _) => secrets[tenant] = new(values, StringComparer.OrdinalIgnoreCase))
-            .Returns(Task.CompletedTask);
+                "GoogleHealth", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(),
+                It.IsAny<Nocturne.Core.Contracts.Connectors.ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()))
+            .Callback<string, Dictionary<string, string>, string?, Nocturne.Core.Contracts.Connectors.ConnectorSecretSaver?, CancellationToken>(
+                (_, values, _, _, _) => secrets[tenant] = new(values, StringComparer.OrdinalIgnoreCase))
+            .ReturnsAsync(new Nocturne.Core.Contracts.Connectors.ConnectorSecretsSaveResult());
         configurations.Setup(value => value.SaveRuntimeSecretsAsync(
                 "GoogleHealth", It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
             .Callback<string, Dictionary<string, string>, CancellationToken>(
@@ -229,15 +229,16 @@ public sealed class GoogleHealthGrantHoldersTests(GoogleHealthPostgresFixture fi
     {
         var services = new ServiceCollection();
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
-        services.AddSingleton<NpgsqlDataSource>(_ => NpgsqlDataSource.Create(fixture.Database.AppConnectionString));
+        services.AddSingleton<NpgsqlDataSource>(_ => NpgsqlDataSource.Create(fixture.AppConnectionString));
         services.AddDbContextFactory<NocturneDbContext>((provider, options) => options
-            .UseNpgsql(provider.GetRequiredService<NpgsqlDataSource>()).AddInterceptors(new TenantConnectionInterceptor()));
+            .UseTenantInterceptor(provider.GetRequiredService<NpgsqlDataSource>()));
         services.AddDataServices();
+        services.AddSingleton(AccountLinkRoutes.Off);
         return services;
     }
 
     private NocturneDbContext SuperuserContext() => new(new DbContextOptionsBuilder<NocturneDbContext>()
-        .UseNpgsql(fixture.Database.SuperuserConnectionString).Options);
+        .UseNpgsql(fixture.SuperuserConnectionString).Options);
 
     private sealed class RevokeRecorder(List<string> revoked) : HttpMessageHandler
     {

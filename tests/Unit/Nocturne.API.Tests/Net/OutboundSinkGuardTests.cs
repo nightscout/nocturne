@@ -7,13 +7,15 @@ using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.TenantAdmin;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Migration;
+using Nocturne.API.Services.Peers;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Auth;
-using Nocturne.Core.Models.Net;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 
@@ -52,18 +54,60 @@ public class OutboundSinkGuardTests
             "the guard follows them instead, so every hop is checked");
     }
 
-    [Fact]
-    public void TheWebhookClient_IsPinnedToPubliclyRoutableAddresses()
+    [Theory]
+    [InlineData(null, OutboundAddressPolicy.PubliclyRoutable)]
+    [InlineData("false", OutboundAddressPolicy.PubliclyRoutable)]
+    [InlineData("true", OutboundAddressPolicy.NotLinkLocal)]
+    public void TheWebhookClient_PinsConnectionsUsingTheConfiguredPolicy(
+        string? setting, OutboundAddressPolicy expectedPolicy)
     {
         var client = Registered(
-            services => services.AddAlertingAndMonitoring(EmptyConfiguration()),
+            services => services.AddAlertingAndMonitoring(WebhookConfiguration(setting)),
             WebhookRequestSender.HttpClientName);
 
+        using var handler = client.Primary.Should().BeOfType<SocketsHttpHandler>().Subject;
         client.Pin.Should().NotBeNull();
-        client.Pin!.Policy.Should().Be(OutboundAddressPolicy.PubliclyRoutable,
-            "a webhook notifies a third-party service on the internet; nothing private is a " +
-            "legitimate target");
+        client.Pin!.Policy.Should().Be(expectedPolicy);
+        OutboundDestination.IsAllowed(IPAddress.Parse("169.254.169.254"), client.Pin.Policy)
+            .Should().BeFalse();
         client.FollowsRedirects.Should().BeFalse();
+        handler.UseProxy.Should().BeTrue();
+        handler.SslOptions.RemoteCertificateValidationCallback.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("false", false)]
+    [InlineData("true", true)]
+    public async Task TheWebhookSender_RequiresOptInForPrivateDestinationsAndAlwaysRefusesMetadata(
+        string? setting, bool allowsPrivate)
+    {
+        const string privateIp = "http://192.168.1.10/hook";
+        const string privateName = "https://receiver.example/hook";
+        const string ipv4Metadata = "http://169.254.169.254/";
+        const string ipv6Metadata = "http://[fd00:ec2::254]/";
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<OutboundDestination.AddressResolver>((_, _) =>
+            ValueTask.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Parse("192.168.1.10")]));
+        services.AddAlertingAndMonitoring(WebhookConfiguration(setting));
+        var clientFactory = new RecordingClientFactory();
+        services.AddSingleton<IHttpClientFactory>(clientFactory);
+
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var sender = scope.ServiceProvider.GetRequiredService<WebhookRequestSender>();
+        var failed = await sender.SendAsync(
+            [privateIp, privateName, ipv4Metadata, ipv6Metadata, "https://203.0.113.10/hook"],
+            "{}", secret: null);
+
+        string[] expectedFailures = allowsPrivate
+            ? [ipv4Metadata, ipv6Metadata]
+            : [privateIp, privateName, ipv4Metadata, ipv6Metadata];
+        failed.Should().Equal(expectedFailures);
+        clientFactory.Requested.Should().Equal(WebhookRequestSender.HttpClientName);
     }
 
     [Fact]
@@ -81,6 +125,30 @@ public class OutboundSinkGuardTests
             "requiring public routability would break the login path and not just the test button");
     }
 
+    [Theory]
+    [InlineData(null, OutboundAddressPolicy.PubliclyRoutable)]
+    [InlineData("false", OutboundAddressPolicy.PubliclyRoutable)]
+    [InlineData("true", OutboundAddressPolicy.NotLinkLocal)]
+    public void ThePeerClient_IsPinnedToPublicAddressesUnlessTheOperatorAllowsPrivateOnes(
+        string? allowPrivateAddresses, OutboundAddressPolicy expected)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Peers:AllowPrivateAddresses"] = allowPrivateAddresses })
+            .Build();
+
+        var client = Registered(services => services.AddPeers(configuration), PeerHttpClient.Name);
+
+        client.Pin.Should().NotBeNull(
+            "a peer's address is whatever a site owner typed or another server sent, and this client " +
+            "reads what answers there");
+        client.Pin!.Policy.Should().Be(expected,
+            "another Nocturne server is on the internet unless the operator said the two share a network");
+        client.FollowsRedirects.Should().BeFalse(
+            "a peer is its address; one that answers from elsewhere is not the server that was pinned");
+        ((SocketsHttpHandler)client.Primary).UseCookies.Should().BeFalse(
+            "the handler is shared by every peer");
+    }
+
     [Fact]
     public async Task TheMigrationConnectionTest_AsksForTheGuardedClientByName()
     {
@@ -91,12 +159,7 @@ public class OutboundSinkGuardTests
         services.AddSingleton<IHttpClientFactory>(factory);
 
         using var provider = services.BuildServiceProvider();
-        var migration = new MigrationJobService(
-            NullLogger<MigrationJobService>.Instance,
-            provider,
-            EmptyConfiguration(),
-            new Nocturne.API.Services.TenantRunGuard(),
-            TimeProvider.System);
+        var migration = Nocturne.API.Tests.Migration.MigrationJobHarness.CreateService(provider, EmptyConfiguration());
 
         await migration.TestConnectionAsync(new TestMigrationConnectionRequest
         {
@@ -187,6 +250,13 @@ public class OutboundSinkGuardTests
 
     private static IConfiguration EmptyConfiguration() =>
         new ConfigurationBuilder().AddInMemoryCollection([]).Build();
+
+    private static IConfiguration WebhookConfiguration(string? setting) => setting is null
+        ? EmptyConfiguration()
+        : new ConfigurationBuilder().AddInMemoryCollection(
+            [new(
+                $"{WebhookDeliveryOptions.SectionName}:{nameof(WebhookDeliveryOptions.AllowPrivateDestinations)}",
+                setting)]).Build();
 
     private sealed class HandlerBuilder(IServiceProvider services) : HttpMessageHandlerBuilder
     {
