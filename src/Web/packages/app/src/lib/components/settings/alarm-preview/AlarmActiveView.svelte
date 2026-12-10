@@ -32,12 +32,12 @@
   oncancel={(e) => e.preventDefault()}
   role="alertdialog"
   aria-labelledby="alarm-title"
-  class="m-0 hidden open:flex h-dvh max-h-none w-screen max-w-none flex-col border-0 p-0 text-foreground relative bg-black/80 backdrop-blur-sm animate-in fade-in duration-300"
+  class="m-0 hidden open:flex h-dvh max-h-none w-screen max-w-none flex-col border-0 p-0 text-foreground bg-black/80 backdrop-blur-sm animate-in fade-in duration-300"
 >
   {#if isFlashing && profile?.visual?.screenFlash}
     <div
       data-testid="alarm-flash"
-      class="absolute inset-0 pointer-events-none bg-(--flash-color) opacity-30 transition-opacity duration-100"
+      class="absolute inset-0 pointer-events-none bg-(--flash-color)"
       style:--flash-color={profile?.visual?.flashColor}
     ></div>
   {/if}

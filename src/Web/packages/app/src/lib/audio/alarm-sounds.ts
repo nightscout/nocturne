@@ -235,7 +235,7 @@ function isRunning(ctx: AudioContext): boolean {
 /**
  * Check if the Notifications API is available and permission is granted
  */
-export function canShowNotifications(): boolean {
+function canShowNotifications(): boolean {
   return 'Notification' in window && Notification.permission === 'granted';
 }
 
@@ -280,7 +280,7 @@ function triggerVibration(pattern: number[] = [200, 100, 200]): boolean {
 /**
  * Stop any ongoing vibration
  */
-export function stopVibration(): void {
+function stopVibration(): void {
   if (canVibrate()) {
     navigator.vibrate(0);
   }
@@ -767,10 +767,10 @@ function openDatabase(): Promise<IDBDatabase> {
       const db = request.result;
       db.onversionchange = () => {
         db.close();
-        if (database === opening) database = null;
+        database = null;
       };
       db.onclose = () => {
-        if (database === opening) database = null;
+        database = null;
       };
       resolve(db);
     };
@@ -784,7 +784,7 @@ function openDatabase(): Promise<IDBDatabase> {
   });
   database = opening;
   opening.catch(() => {
-    if (database === opening) database = null;
+    database = null;
   });
   return opening;
 }
@@ -792,7 +792,7 @@ function openDatabase(): Promise<IDBDatabase> {
 async function loadFromIndexedDB(): Promise<CustomAlarmSound[] | null> {
   try {
     const db = await openDatabase();
-    return new Promise((resolve, reject) => {
+    return await new Promise((resolve, reject) => {
       const transaction = db.transaction(STORE_NAME, 'readonly');
       const store = transaction.objectStore(STORE_NAME);
       const request = store.getAll();

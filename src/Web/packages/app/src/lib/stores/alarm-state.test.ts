@@ -449,6 +449,51 @@ describe("alarm-state", () => {
         expect(alarmState.getActiveAlarm()?.event).toEqual(warnEvent);
       });
 
+      it("shows a held urgent alarm, not a later warning, when the snooze time has passed but its timer has not fired", async () => {
+        await snoozeUrgent();
+        await alarmState.trigger(urgentEvent);
+        vi.setSystemTime(Date.now() + 10 * 60 * 1000 + 1);
+        mocks.read.mockResolvedValue(answer());
+
+        await alarmState.trigger(warnEvent);
+
+        expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
+        mocks.read.mockClear();
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+        expect(mocks.read).not.toHaveBeenCalled();
+        expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
+      });
+
+      it("forgets a held warning when a warning shows after the snooze time has passed", async () => {
+        mocks.read.mockResolvedValue(answer());
+        await alarmState.trigger(warnEvent);
+        alarmState.snooze(10);
+        await alarmState.trigger({ level: "warn", title: "Held" });
+        vi.setSystemTime(Date.now() + 10 * 60 * 1000 + 1);
+        await alarmState.trigger({ level: "warn", title: "Shown" });
+        expect(alarmState.getActiveAlarm()?.event.title).toBe("Shown");
+        alarmState.snooze(5);
+
+        await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+
+        expect(alarmState.getActiveAlarm()).toBeNull();
+      });
+
+      it("shows nothing when an urgent alarm that broke through is snoozed and the old held warning is forgotten", async () => {
+        mocks.read.mockResolvedValue(answer());
+        await alarmState.trigger(warnEvent);
+        alarmState.snooze(10);
+        await alarmState.trigger(warnEvent);
+        await alarmState.trigger(urgentEvent);
+        alarmState.snooze(5);
+        mocks.read.mockClear();
+
+        await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+
+        expect(mocks.read).not.toHaveBeenCalled();
+        expect(alarmState.getActiveAlarm()).toBeNull();
+      });
+
       it("keeps the held alarm when it is snoozed again", async () => {
         await snoozeUrgent();
         await alarmState.trigger(warnEvent);

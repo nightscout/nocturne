@@ -78,7 +78,9 @@ describe("AlarmActiveView", () => {
       ) as HTMLElement;
       expect(dialog.open).toBe(true);
       expect(flash).not.toBeNull();
+      expect(getComputedStyle(dialog).position).toBe("fixed");
       expect(getComputedStyle(flash).backgroundColor).toBe("rgb(255, 0, 0)");
+      expect(getComputedStyle(flash).opacity).toBe("1");
       expect(getComputedStyle(flash).position).toBe("absolute");
       expect(getComputedStyle(flash).pointerEvents).toBe("none");
       const content = [...dialog.children].filter((child) => child !== flash);

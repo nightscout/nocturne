@@ -364,7 +364,10 @@ describe("the custom sound database connection", () => {
     transaction: () => unknown;
   };
 
-  const stubIndexedDb = (outcomes: ("open" | "fail")[] = []) => {
+  const stubIndexedDb = (
+    outcomes: ("open" | "fail")[] = [],
+    transactionFails = false
+  ) => {
     const databases: FakeDb[] = [];
     const open = vi.fn(() => {
       const request: {
@@ -384,6 +387,7 @@ describe("the custom sound database connection", () => {
           close: vi.fn(),
           objectStoreNames: { contains: () => true },
           transaction: () => {
+            if (transactionFails) throw new Error("the connection is closing");
             return {
               set oncomplete(handler: () => void) {
                 queueMicrotask(handler);
@@ -421,12 +425,14 @@ describe("the custom sound database connection", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens one connection for a read and a write", async () => {
+  it("opens one connection for a read and a write made together", async () => {
     const idb = stubIndexedDb();
     const sounds = await load();
 
-    await sounds.loadCustomSounds();
-    await sounds.deleteCustomSound("a");
+    await Promise.all([
+      sounds.loadCustomSounds(),
+      sounds.deleteCustomSound("a"),
+    ]);
 
     expect(idb.open).toHaveBeenCalledTimes(1);
   });
@@ -465,5 +471,20 @@ describe("the custom sound database connection", () => {
     await expect(sounds.deleteCustomSound("a")).resolves.toBe(true);
 
     expect(idb.open).toHaveBeenCalledTimes(3);
+  });
+
+  it("falls back to local storage when a read cannot start its transaction", async () => {
+    stubIndexedDb([], true);
+    vi.stubGlobal("localStorage", {
+      getItem: () =>
+        JSON.stringify([
+          { id: "stored", name: "S", fileName: "s.wav", dataUrl: "data:," },
+        ]),
+    });
+    const sounds = await load();
+
+    const loaded = await sounds.loadCustomSounds();
+
+    expect(loaded.map((sound) => sound.id)).toEqual(["stored"]);
   });
 });

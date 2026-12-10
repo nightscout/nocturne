@@ -141,10 +141,12 @@ export async function trigger(event: AlarmEvent) {
     return;
   }
 
-  if (
-    heldEvent &&
-    URGENCY_RANK[urgencyOf(heldEvent)] <= URGENCY_RANK[urgency]
-  ) {
+  if (heldEvent) {
+    const held = heldEvent;
+    if (URGENCY_RANK[urgencyOf(held)] > URGENCY_RANK[urgency]) {
+      heldEvent = null;
+      return trigger(held);
+    }
     heldEvent = null;
   }
   cancelSnoozeTimer();
