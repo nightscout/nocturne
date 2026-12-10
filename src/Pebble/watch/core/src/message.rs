@@ -28,10 +28,14 @@ pub enum Key {
     AuthCode,
     AuthUrl,
     Notice,
+    /// Phone to watch, a `Source`: drop the held reading and graph if that feeder sent them. It
+    /// now reads another person, or none, and a newer-wins merge would keep the last one's glucose
+    /// up until theirs went stale. 10019 to 10021 are PebbleKit JS's settings keys.
+    Forget = 22,
 }
 
 impl Key {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::JsReady,
         Self::Refresh,
         Self::Source,
@@ -51,6 +55,7 @@ impl Key {
         Self::AuthCode,
         Self::AuthUrl,
         Self::Notice,
+        Self::Forget,
     ];
 
     /// The key's number on the wire. Variants are named as in `package.json`.

@@ -82,6 +82,33 @@ test('a rejected access token is refreshed once, then the read is retried', asyn
   assert.deepEqual(reads.map((r) => r.headers.Authorization), ['Bearer old', 'Bearer at-1']);
 });
 
+test('reads that find the token expired together share one refresh', async () => {
+  const store = memoryStore({
+    'nocturne.session': { server: SERVER, clientId: 'client-1', accessToken: 'old', refreshToken: 'rt-0', expiresAt: 0 }
+  });
+  const { server, client: nocturne } = client({
+    'GET /api/v4/summary': { status: 200, json: { current: null } },
+    'GET /api/v1/status': { status: 200, json: { settings: { units: 'mmol' } } },
+    'POST /api/oauth/token': tokens
+  }, store);
+  await Promise.all([nocturne.summary(SERVER, 3), nocturne.units(SERVER), nocturne.summary(SERVER, 3)]);
+  const refreshes = server.requests.filter((r) => r.route === 'POST /api/oauth/token');
+  assert.equal(refreshes.length, 1, 'a second use of rt-0 would revoke the grant');
+});
+
+test('a token refused after another read replaced it is not refreshed again', async () => {
+  const store = memoryStore({
+    'nocturne.session': { server: SERVER, clientId: 'client-1', accessToken: 'old', refreshToken: 'rt-0', expiresAt: NOW + 3_600_000 }
+  });
+  const { server, client: nocturne } = client({
+    'GET /api/v4/summary': [{ status: 401, json: null }, { status: 401, json: null }, { status: 200, json: {} }],
+    'POST /api/oauth/token': tokens
+  }, store);
+  await Promise.all([nocturne.summary(SERVER, 3), nocturne.summary(SERVER, 3)]);
+  const refreshes = server.requests.filter((r) => r.route === 'POST /api/oauth/token');
+  assert.equal(refreshes.length, 1);
+});
+
 test('a refused refresh signs the person out', async () => {
   const store = memoryStore({
     'nocturne.session': { server: SERVER, clientId: 'client-1', accessToken: 'old', refreshToken: 'rt-0', expiresAt: 0 }

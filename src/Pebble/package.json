@@ -56,7 +56,8 @@
       "Notice": 10018,
       "ServerUrl": 10019,
       "Units": 10020,
-      "SignOut": 10021
+      "SignOut": 10021,
+      "Forget": 10022
     },
     "usesPermissions": [
       {

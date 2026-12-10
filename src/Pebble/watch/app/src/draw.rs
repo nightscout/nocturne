@@ -263,7 +263,7 @@ pub(crate) fn draw(
     draw_time(canvas, &fonts, layout.time, now);
     let stale = state.is_stale(now);
 
-    match face::body(state, phone_connected) {
+    match face::body(state, now, phone_connected) {
         Body::SignIn { url, code } => draw_sign_in(canvas, &fonts, &layout, url, code),
         Body::Waiting(waiting) => draw_waiting(canvas, &fonts, layout.body, waiting.text()),
         Body::Reading => draw_reading(canvas, &fonts, &layout, state, stale, now),
@@ -339,7 +339,7 @@ fn draw_reading(
 
     if let Some(plot) = layout
         .graph
-        .and_then(|rect| Plot::new(&state.graph, rect).map(|plot| (plot, rect)))
+        .and_then(|rect| Plot::new(&state.graph, rect, now).map(|plot| (plot, rect)))
     {
         draw_graph(
             canvas,
@@ -463,7 +463,7 @@ fn draw_dotted_bounds(canvas: &Canvas, rect: Rect, top: i16, bottom: i16) {
 fn draw_dotted_bounds(_canvas: &Canvas, _rect: Rect, _top: i16, _bottom: i16) {}
 
 #[inline(never)]
-fn draw_sign_in(canvas: &Canvas, fonts: &Fonts, layout: &Layout, url: &Text<48>, code: &Text<16>) {
+fn draw_sign_in(canvas: &Canvas, fonts: &Fonts, layout: &Layout, url: &Text<96>, code: &Text<16>) {
     let m = &layout.metrics;
     let area = layout.body;
     let mut y = area.y;
@@ -477,11 +477,11 @@ fn draw_sign_in(canvas: &Canvas, fonts: &Fonts, layout: &Layout, url: &Text<48>,
     );
     y += m.small_h;
     let (host, path) = face::address_lines(url);
-    for line in [&host, &path] {
+    for line in [host.as_c_str(), path] {
         let row = Rect::new(area.x, y, area.w, m.small_h);
         canvas.text(
-            line.as_c_str(),
-            fonts.fitting(line.as_c_str(), row),
+            line,
+            fonts.fitting(line, row),
             row,
             GTextOverflowMode::TrailingEllipsis,
             GTextAlignment::Center,

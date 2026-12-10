@@ -2,7 +2,7 @@
 
 use core::ffi::CStr;
 
-use crate::state::{AlertLevel, GlucoseState};
+use crate::state::{AlertLevel, GlucoseState, Source};
 use crate::text::Text;
 
 /// The area between the time and the footer.
@@ -10,7 +10,7 @@ use crate::text::Text;
 pub enum Body<'a> {
     /// The phone is signing in to a Nocturne server: go to `url`, enter `code`.
     SignIn {
-        url: &'a Text<48>,
+        url: &'a Text<96>,
         code: &'a Text<16>,
     },
     /// No reading has ever arrived.
@@ -58,9 +58,13 @@ pub enum FooterLeft<'a> {
     Date,
 }
 
+/// A sign-in code comes from PebbleKit JS, so it gives way only to a fresh reading from another
+/// feeder: Prelude's glucose is not hidden behind a sign-in the person may not want.
 #[must_use]
-pub fn body(state: &GlucoseState, phone_connected: bool) -> Body<'_> {
-    if !state.auth_code.is_empty() {
+pub fn body(state: &GlucoseState, now: i64, phone_connected: bool) -> Body<'_> {
+    let fed_by_another =
+        state.reading.source != Source::Nocturne && state.has_reading() && !state.is_stale(now);
+    if !state.auth_code.is_empty() && !fed_by_another {
         return Body::SignIn {
             url: &state.auth_url,
             code: &state.auth_code,
@@ -94,24 +98,31 @@ pub fn footer(state: &GlucoseState, now: i64, phone_connected: bool) -> Footer<'
         FooterLeft::Date
     };
     let loop_text = &state.reading.loop_text;
-    let right = (matches!(left, FooterLeft::Date) && !loop_text.is_empty()).then_some(loop_text);
+    let right = (matches!(left, FooterLeft::Date) && !state.is_stale(now) && !loop_text.is_empty())
+        .then_some(loop_text);
     Footer::Line { left, right }
 }
 
 /// The sign-in address as the host and the rest, one line each: wrapping it would break the host
-/// at a hyphen the address does not have.
+/// at a hyphen the address does not have. The rest is borrowed from `url`, which already ends in a
+/// NUL, so the sign-in screen holds one copy of the address on the 2 KB stack, not two.
 #[must_use]
-pub fn address_lines(url: &Text<48>) -> (Text<48>, Text<48>) {
+pub fn address_lines(url: &Text<96>) -> (Text<96>, &CStr) {
     let bytes = url.as_bytes();
     let split = bytes.iter().position(|&b| b == b'/').unwrap_or(bytes.len());
-    let (host, path) = bytes.split_at(split);
-    (Text::from_bytes(host), Text::from_bytes(path))
+    let host = Text::from_bytes(bytes.get(..split).unwrap_or_default());
+    let path = url
+        .raw()
+        .get(split..)
+        .and_then(|rest| CStr::from_bytes_until_nul(rest).ok())
+        .unwrap_or(c"");
+    (host, path)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{Alert, Reading};
+    use crate::state::{Alert, Reading, Source};
 
     fn with_reading(time: u32) -> GlucoseState {
         GlucoseState {
@@ -126,20 +137,33 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_in_takes_the_body_even_over_a_reading() {
+    fn a_sign_in_takes_the_body_over_the_servers_own_reading() {
         let mut state = with_reading(100);
+        state.reading.source = Source::Nocturne;
         state.auth_code.set(b"ABCD-EFGH");
-        assert!(matches!(body(&state, true), Body::SignIn { .. }));
+        assert!(matches!(body(&state, 100, true), Body::SignIn { .. }));
+    }
+
+    #[test]
+    fn a_fresh_prelude_reading_is_not_hidden_by_a_sign_in() {
+        let mut state = with_reading(100);
+        state.reading.source = Source::Prelude;
+        state.auth_code.set(b"ABCD-EFGH");
+        assert_eq!(body(&state, 100, true), Body::Reading);
+        assert!(
+            matches!(body(&state, 100 + 601, true), Body::SignIn { .. }),
+            "once Prelude's reading is stale, the sign-in shows"
+        );
     }
 
     #[test]
     fn waiting_says_why() {
         let mut state = GlucoseState::new();
-        assert_eq!(body(&state, false), Body::Waiting(Waiting::NoPhone));
-        assert_eq!(body(&state, true), Body::Waiting(Waiting::ForPhone));
+        assert_eq!(body(&state, 0, false), Body::Waiting(Waiting::NoPhone));
+        assert_eq!(body(&state, 0, true), Body::Waiting(Waiting::ForPhone));
         state.notice.set(b"Cannot reach the server");
         assert_eq!(
-            body(&state, true),
+            body(&state, 0, true),
             Body::Waiting(Waiting::Notice(&state.notice))
         );
     }
@@ -164,6 +188,18 @@ mod tests {
             Footer::Line {
                 left: FooterLeft::Date,
                 right: Some(&state.reading.loop_text)
+            }
+        );
+    }
+
+    #[test]
+    fn a_stale_reading_hides_iob_and_cob() {
+        let state = with_reading(100);
+        assert_eq!(
+            footer(&state, 100 + 601, true),
+            Footer::Line {
+                left: FooterLeft::Date,
+                right: None
             }
         );
     }
@@ -200,15 +236,25 @@ mod tests {
 
     #[test]
     fn the_address_splits_at_its_path() {
-        let (host, path) = address_lines(&Text::from_bytes(b"you.nocturne.run/oauth/device"));
+        let url = Text::from_bytes(b"you.nocturne.run/oauth/device");
+        let (host, path) = address_lines(&url);
         assert_eq!(host.as_bytes(), b"you.nocturne.run");
-        assert_eq!(path.as_bytes(), b"/oauth/device");
+        assert_eq!(path.to_bytes(), b"/oauth/device");
     }
 
     #[test]
     fn an_address_without_a_path_is_all_host() {
-        let (host, path) = address_lines(&Text::from_bytes(b"localhost:1612"));
+        let url = Text::from_bytes(b"localhost:1612");
+        let (host, path) = address_lines(&url);
         assert_eq!(host.as_bytes(), b"localhost:1612");
         assert!(path.is_empty());
+    }
+
+    #[test]
+    fn a_long_address_keeps_its_path() {
+        let url = Text::from_bytes(b"nocturne.a-long-family-name.duckdns.org/oauth/device");
+        let (host, path) = address_lines(&url);
+        assert_eq!(host.as_bytes(), b"nocturne.a-long-family-name.duckdns.org");
+        assert_eq!(path.to_bytes(), b"/oauth/device");
     }
 }

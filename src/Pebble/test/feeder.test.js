@@ -5,7 +5,7 @@ const { Feeder, Phase, Notice, displayUrl } = require('../src/pkjs/feeder');
 const { NocturneClient } = require('../src/pkjs/nocturne');
 const { NetworkError } = require('../src/pkjs/http');
 const { SettingKey, UnitsSetting } = require('../src/pkjs/settings');
-const { Key } = require('../src/pkjs/wire');
+const { Key, Source } = require('../src/pkjs/wire');
 const { memoryStore, scriptedServer, manualTimers, recordingOutbox, settle } = require('./fakes');
 
 const SERVER = 'https://you.nocturne.run';
@@ -115,6 +115,42 @@ test('saving with sign-out revokes the session and starts a new sign-in', async 
   assert.ok(server.requests.some((r) => r.route === 'POST /api/oauth/revoke'));
   assert.equal(store.get('clay-settings')[SettingKey.SignOut], false);
   assert.equal(feeder.phase(), Phase.SigningIn);
+});
+
+const signedIn = { 'nocturne.session': { server: SERVER, clientId: 'c', accessToken: 'at', refreshToken: 'rt', expiresAt: NOW + 3_600_000 } };
+
+test('a refresh while a read is under way starts no second read', async () => {
+  const { feeder, server } = setup({ settings: configured, store: signedIn });
+  feeder.start();
+  feeder.refresh();
+  await settle();
+  assert.equal(server.requests.filter((r) => r.route === 'GET /api/v4/summary').length, 1);
+  feeder.refresh();
+  await settle();
+  assert.equal(server.requests.filter((r) => r.route === 'GET /api/v4/summary').length, 2);
+});
+
+test('every reading repeats the clear of the sign-in code', async () => {
+  const { feeder, outbox } = setup({ settings: configured, store: signedIn });
+  feeder.start();
+  await settle();
+  assert.equal(outbox.sent[outbox.sent.length - 1][Key.AuthCode], '');
+});
+
+test('a new server or a sign-out makes the watch forget the server reading', async () => {
+  const forgets = (outbox) => outbox.sent.filter((m) => m[Key.Forget] === Source.Nocturne).length;
+
+  const moved = setup({ settings: configured, store: signedIn });
+  await moved.feeder.settingsSaved('https://old.nocturne.run');
+  assert.equal(forgets(moved.outbox), 1);
+
+  const same = setup({ settings: configured, store: signedIn });
+  await same.feeder.settingsSaved(SERVER);
+  assert.equal(forgets(same.outbox), 0, 'saving the same server keeps the reading');
+
+  const signedOut = setup({ settings: Object.assign({}, configured, { [SettingKey.SignOut]: true }), store: signedIn });
+  await signedOut.feeder.settingsSaved(SERVER);
+  assert.equal(forgets(signedOut.outbox), 1);
 });
 
 test('the sign-in address drops its scheme to fit the watch', () => {

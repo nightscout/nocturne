@@ -185,7 +185,25 @@ NocturneClient.prototype._saveTokens = function (server, body) {
   this._save(session);
 };
 
+// One refresh per server at a time. The server rotates the refresh token on each use and revokes
+// the whole grant when an old one comes back after its short grace window, so requests that find
+// the access token expired together must share one refresh.
 NocturneClient.prototype._refresh = function (server) {
+  var self = this;
+  this._refreshing = this._refreshing || {};
+  if (!this._refreshing[server]) {
+    this._refreshing[server] = this._rotate(server).then(function (token) {
+      delete self._refreshing[server];
+      return token;
+    }, function (error) {
+      delete self._refreshing[server];
+      throw error;
+    });
+  }
+  return this._refreshing[server];
+};
+
+NocturneClient.prototype._rotate = function (server) {
   var self = this;
   var session = this._session(server);
   if (!session.refreshToken) {
@@ -210,9 +228,12 @@ NocturneClient.prototype._refresh = function (server) {
   });
 };
 
-NocturneClient.prototype._accessToken = function (server, force) {
+// The access token to use, refreshed when it is about to expire or is the one the server just
+// refused. A token another request has already replaced is used as it is.
+NocturneClient.prototype._accessToken = function (server, refused) {
   var session = this._session(server);
-  if (!force && session.accessToken && session.expiresAt - REFRESH_MARGIN_MS > this._now()) {
+  if (session.accessToken && session.accessToken !== refused &&
+      session.expiresAt - REFRESH_MARGIN_MS > this._now()) {
     return Promise.resolve(session.accessToken);
   }
   return this._refresh(server);
@@ -220,17 +241,20 @@ NocturneClient.prototype._accessToken = function (server, force) {
 
 NocturneClient.prototype._get = function (server, path) {
   var self = this;
-  function attempt(force) {
-    return self._accessToken(server, force).then(function (token) {
+  function attempt(refused) {
+    return self._accessToken(server, refused).then(function (token) {
       return self._request({
         url: server + path,
         headers: { Authorization: 'Bearer ' + token }
+      }).then(function (response) {
+        return { token: token, response: response };
       });
     });
   }
-  return attempt(false).then(function (response) {
-    return response.status === 401 ? attempt(true) : response;
-  }).then(function (response) {
+  return attempt(null).then(function (first) {
+    return first.response.status === 401 ? attempt(first.token) : first;
+  }).then(function (result) {
+    var response = result.response;
     if (response.status === 401) {
       throw new SignedOutError('unauthorized');
     }

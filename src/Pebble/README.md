@@ -18,11 +18,15 @@ The watch has no network, so the phone feeds it with AppMessages. Two feeders se
 message:
 
 - **Prelude** (Android) sends glucose and alerts over PebbleKit Android 2, as `Source = 2`. Prelude
-  keeps the armed alarm; the watch's buzz is extra.
+  keeps the armed alarm; the watch's buzz is extra. Without Prelude the watch gets no alerts: the
+  summary carries none for glucose.
 - **PebbleKit JS** (`src/pkjs`, in the Pebble phone app on Android and iOS) reads a Nocturne server's
   `GET /api/v4/summary`, as `Source = 1`. The person signs in with the OAuth device flow: the watch
   shows a code, and they enter it on the server's `/oauth/device` page. The client registers as the
   known client `dev.nocturne.pebble` (`KnownOAuthClients`) with `glucose.read treatments.read`.
+  `package.json` declares only `nocturne.run` for Internet access. The Pebble app asks the person
+  the first time the face reaches any other server, and the request fails until they answer, so
+  the feeder keeps retrying and shows "Cannot connect to Nocturne" meanwhile.
 
 When both run, the watch keeps the newer reading.
 
@@ -95,25 +99,26 @@ sides check the numbers.
 | 10000 | JsReady   | phone > watch | PebbleKit JS has started |
 | 10001 | Refresh   | watch > phone | Send the current data now. The watch sends it on start, when the phone link comes back, and on `JsReady` |
 | 10002 | Source    | phone > watch | `0` none, `1` Nocturne (PebbleKit JS), `2` Prelude |
-| 10003 | ReadingTime | phone > watch | Unix seconds of the reading. A message without it carries no reading; an older reading than the one held is ignored |
+| 10003 | ReadingTime | phone > watch | Unix seconds of the reading. A message without it carries no reading. An older reading than the one held is ignored, and one more than 5 minutes ahead of the watch clock is refused |
 | 10004 | ValueText | phone > watch | cstring, the value in the reader's units ("6.4", "117") |
 | 10005 | DeltaText | phone > watch | cstring, signed change ("+0.2", "-4"), or empty |
 | 10006 | Trend     | phone > watch | `0` none, `1` TripleUp, `2` DoubleUp, `3` SingleUp, `4` FortyFiveUp, `5` Flat, `6` FortyFiveDown, `7` SingleDown, `8` DoubleDown, `9` TripleDown |
 | 10007 | Status    | phone > watch | `0` unknown, `1` UrgentLow, `2` Low, `3` InRange, `4` High, `5` UrgentHigh |
 | 10008 | StaleAfter | phone > watch | Seconds after which the reading is stale (default 1500) |
-| 10009 | Graph     | phone > watch | bytes, up to 36: one per five-minute slot, oldest first, the last at GraphEnd. mg/dL halved (1..255 is 2..510 mg/dL); 0 is no reading |
+| 10009 | Graph     | phone > watch | bytes, up to 36: one per five-minute slot, oldest first, the last at GraphEnd. mg/dL halved (1..255 is 2..510 mg/dL); 0 is no reading. The watch moves the slots left as GraphEnd ages |
 | 10010 | GraphEnd  | phone > watch | Unix seconds of the last slot |
 | 10011 | RangeLow  | phone > watch | mg/dL, the low bound; 0 draws no target band |
 | 10012 | RangeHigh | phone > watch | mg/dL, the high bound |
-| 10013 | LoopText  | phone > watch | cstring, IOB and COB ("IOB 1.35U  COB 18g"), or empty |
+| 10013 | LoopText  | phone > watch | cstring, IOB and COB ("IOB 1.35U  COB 18g"), or empty. Hidden while the reading is stale |
 | 10014 | AlertLevel | phone > watch | `0` none (clears), `1` info, `2` warning (double pulse, not in Quiet Time), `3` urgent (long pattern). The footer shows the alert for 10 minutes |
 | 10015 | AlertText | phone > watch | cstring, the alert's title |
-| 10016 | AuthCode  | phone > watch | cstring, the device sign-in code; empty ends the sign-in screen |
-| 10017 | AuthUrl   | phone > watch | cstring, where to enter it, without the scheme |
+| 10016 | AuthCode  | phone > watch | cstring, the device sign-in code; empty ends the sign-in screen. PebbleKit JS repeats the empty code with every reading. The code does not cover a fresh reading from another feeder |
+| 10017 | AuthUrl   | phone > watch | cstring, where to enter it, without the scheme; up to 95 bytes |
 | 10018 | Notice    | phone > watch | cstring, why there is no reading or it is not updating; empty clears it |
 | 10019 | ServerUrl | settings only | The Nocturne server (Clay) |
 | 10020 | Units     | settings only | `Server`, `Mmol` or `MgDl` |
 | 10021 | SignOut   | settings only | Sign out when the settings are saved |
+| 10022 | Forget    | phone > watch | A Source: drop the held reading and graph if that feeder sent them. PebbleKit JS sends it on a new server or a sign-out |
 
 The watch persists the last reading and graph, so the face shows them, aged, after a restart.
 

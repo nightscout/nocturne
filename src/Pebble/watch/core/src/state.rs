@@ -10,6 +10,10 @@ pub const GRAPH_SLOTS: usize = 36;
 /// Used only until a phone has said: the server's default stale window.
 pub const DEFAULT_STALE_AFTER: u16 = 25 * 60;
 
+/// A reading dated further ahead of the watch clock than this is refused: a wrong uploader clock
+/// would otherwise hold the face on a reading that never ages, since an older one never replaces it.
+pub const FUTURE_TOLERANCE_SECONDS: i64 = 5 * 60;
+
 /// The phone sends no alert end (Prelude's alert sink is fire-and-forget), so a banner lapses.
 pub const ALERT_SHOW_SECONDS: i64 = 10 * 60;
 
@@ -337,7 +341,7 @@ pub struct GlucoseState {
     pub graph: Graph,
     pub alert: Alert,
     pub auth_code: Text<16>,
-    pub auth_url: Text<48>,
+    pub auth_url: Text<96>,
     pub notice: Text<64>,
 }
 
@@ -399,7 +403,15 @@ impl GlucoseState {
             ..Applied::default()
         };
 
-        if self.apply_reading(message) {
+        let forgotten = message.uint(Key::Forget).map(Source::from_wire);
+        if forgotten.is_some_and(|source| source == self.reading.source) && self.has_reading() {
+            self.reading = Reading::new();
+            self.graph = Graph::new();
+            applied.redraw = true;
+            applied.persist = true;
+        }
+
+        if self.apply_reading(message, now) {
             applied.redraw = true;
             applied.persist = true;
         }
@@ -432,14 +444,21 @@ impl GlucoseState {
         applied
     }
 
-    fn apply_reading(&mut self, message: &impl Message) -> bool {
+    /// True when the reading or graph changed. A reading dated in the future is refused, and one
+    /// held from the future gives way to any reading.
+    fn apply_reading(&mut self, message: &impl Message, now: i64) -> bool {
         let Some(time) = message.uint(Key::ReadingTime).filter(|&t| t != 0) else {
             return false;
         };
-        if time < self.reading.time {
+        let horizon = now.saturating_add(FUTURE_TOLERANCE_SECONDS);
+        if i64::from(time) > horizon {
+            return false;
+        }
+        if time < self.reading.time && i64::from(self.reading.time) <= horizon {
             return false;
         }
 
+        let before = (self.reading, self.graph);
         self.reading = Reading {
             time,
             trend: Trend::from_wire(message.uint(Key::Trend).unwrap_or(0)),
@@ -466,7 +485,7 @@ impl GlucoseState {
         if let Some(high) = message.uint(Key::RangeHigh) {
             self.graph.range_high = u16::try_from(high).unwrap_or(0);
         }
-        true
+        (self.reading, self.graph) != before
     }
 }
 
@@ -563,6 +582,58 @@ mod tests {
 
         assert!(!applied.persist);
         assert_eq!(state.reading.time, 2_000);
+    }
+
+    #[test]
+    fn the_same_reading_again_is_neither_redrawn_nor_persisted() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&reading_message(1_000)), 1_000);
+        let applied = state.apply(&Fake(&reading_message(1_000)), 1_060);
+
+        assert!(!applied.persist && !applied.redraw);
+    }
+
+    #[test]
+    fn a_reading_from_the_future_is_refused() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&reading_message(1_000)), 1_000);
+        let ahead = 1_000 + u32::try_from(FUTURE_TOLERANCE_SECONDS).unwrap_or(0) + 1;
+        let applied = state.apply(&Fake(&reading_message(ahead)), 1_000);
+
+        assert!(!applied.persist);
+        assert_eq!(state.reading.time, 1_000);
+    }
+
+    #[test]
+    fn a_reading_held_from_the_future_gives_way_to_an_older_one() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&reading_message(10_000)), 10_000);
+        let applied = state.apply(&Fake(&reading_message(2_000)), 2_000);
+
+        assert!(applied.persist);
+        assert_eq!(state.reading.time, 2_000);
+    }
+
+    #[test]
+    fn forget_drops_the_reading_and_graph_its_feeder_sent() {
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&reading_message(1_000)), 1_000);
+        let other = state.apply(&Fake(&[(Key::Forget, Value::Int(2))]), 1_000);
+        assert!(
+            !other.persist,
+            "Prelude forgetting leaves the server's reading"
+        );
+
+        let applied = state.apply(&Fake(&[(Key::Forget, Value::Int(1))]), 1_000);
+        assert!(applied.persist && applied.redraw);
+        assert!(!state.has_reading());
+        assert_eq!(state.graph, Graph::new());
+
+        let older = state.apply(&Fake(&reading_message(900)), 1_000);
+        assert!(
+            older.persist,
+            "after forgetting, the next feeder's reading is taken even if older"
+        );
     }
 
     #[test]

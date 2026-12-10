@@ -7,6 +7,8 @@ use crate::state::{GRAPH_SLOTS, Graph};
 pub const FLOOR_MGDL: i32 = 40;
 /// The top of the scale unless a reading is higher, mg/dL.
 pub const MIN_TOP_MGDL: i32 = 300;
+/// One graph slot.
+pub const SLOT_SECONDS: i64 = 5 * 60;
 
 /// A graph fitted to a rectangle.
 pub struct Plot<'a> {
@@ -14,13 +16,26 @@ pub struct Plot<'a> {
     rect: Rect,
     top: i32,
     newest: usize,
+    /// Slots the graph has aged since `end_time`: the right edge is now, not the last reading.
+    shift: usize,
 }
 
 impl<'a> Plot<'a> {
-    /// None when the graph has no readings.
+    /// None when the graph has no readings, or all of them have aged off its left edge.
     #[must_use]
-    pub fn new(graph: &'a Graph, rect: Rect) -> Option<Self> {
+    pub fn new(graph: &'a Graph, rect: Rect, now: i64) -> Option<Self> {
         let newest = graph.values.iter().rposition(|&v| v != 0)?;
+        let aged = if graph.end_time == 0 {
+            0
+        } else {
+            now.saturating_sub(i64::from(graph.end_time)).max(0) / SLOT_SECONDS
+        };
+        let shift = usize::try_from(aged)
+            .unwrap_or(GRAPH_SLOTS)
+            .min(GRAPH_SLOTS);
+        if newest < shift {
+            return None;
+        }
         let highest = graph
             .values
             .iter()
@@ -38,6 +53,7 @@ impl<'a> Plot<'a> {
             rect,
             top,
             newest,
+            shift,
         })
     }
 
@@ -56,11 +72,12 @@ impl<'a> Plot<'a> {
         to_i16(i32::from(self.rect.x) + slot * span / last)
     }
 
-    /// The dot for `slot`, or None when the slot has no reading.
+    /// The dot for `slot`, or None when the slot has no reading or has aged off the graph.
     #[must_use]
     pub fn point(&self, slot: usize) -> Option<Point> {
         let value = *self.graph.values.get(slot).filter(|&&v| v != 0)?;
-        Some(Point::new(self.x(slot), self.y(i32::from(value) * 2)))
+        let shown = slot.checked_sub(self.shift)?;
+        Some(Point::new(self.x(shown), self.y(i32::from(value) * 2)))
     }
 
     /// The slot of the newest reading.
@@ -93,13 +110,13 @@ mod tests {
 
     #[test]
     fn an_empty_graph_has_no_plot() {
-        assert!(Plot::new(&Graph::new(), Rect::new(0, 0, 100, 50)).is_none());
+        assert!(Plot::new(&Graph::new(), Rect::new(0, 0, 100, 50), 0).is_none());
     }
 
     #[test]
     fn the_scale_runs_from_the_floor_at_the_bottom_to_the_top() {
         let graph = graph_with(&[(0, 20), (35, 150)]);
-        let plot = Plot::new(&graph, Rect::new(0, 10, 100, 51));
+        let plot = Plot::new(&graph, Rect::new(0, 10, 100, 51), 0);
         let plot = plot.as_ref();
         assert_eq!(plot.map(|p| p.y(FLOOR_MGDL)), Some(60));
         assert_eq!(plot.map(|p| p.y(MIN_TOP_MGDL)), Some(10));
@@ -119,7 +136,7 @@ mod tests {
     #[test]
     fn a_reading_above_the_default_top_raises_it_in_steps() {
         let graph = graph_with(&[(35, 170)]); // 340 mg/dL
-        let plot = Plot::new(&graph, Rect::new(0, 0, 10, 101));
+        let plot = Plot::new(&graph, Rect::new(0, 0, 10, 101), 0);
         assert_eq!(plot.map(|p| p.y(350)), Some(0));
     }
 
@@ -128,12 +145,46 @@ mod tests {
         let mut graph = graph_with(&[(35, 60)]);
         graph.range_low = 70;
         assert!(
-            Plot::new(&graph, Rect::new(0, 0, 10, 10))
+            Plot::new(&graph, Rect::new(0, 0, 10, 10), 0)
                 .and_then(|p| p.range())
                 .is_none()
         );
         graph.range_high = 180;
-        let band = Plot::new(&graph, Rect::new(0, 0, 10, 261)).and_then(|p| p.range());
+        let band = Plot::new(&graph, Rect::new(0, 0, 10, 261), 0).and_then(|p| p.range());
         assert_eq!(band, Some((120, 230)));
+    }
+
+    #[test]
+    fn the_graph_ages_toward_its_left_edge() {
+        let mut graph = graph_with(&[(0, 60), (35, 60)]);
+        graph.end_time = 10_000;
+        let rect = Rect::new(0, 0, 36, 50);
+
+        let fresh = Plot::new(&graph, rect, 10_000 + SLOT_SECONDS - 1);
+        assert_eq!(
+            fresh.as_ref().and_then(|p| p.point(35)).map(|p| p.x),
+            Some(35)
+        );
+
+        let aged = Plot::new(&graph, rect, 10_000 + 4 * SLOT_SECONDS);
+        let aged = aged.as_ref();
+        assert_eq!(
+            aged.and_then(|p| p.point(35)).map(|p| p.x),
+            Some(31),
+            "20 minutes old: the last reading sits four slots from now"
+        );
+        assert_eq!(
+            aged.and_then(|p| p.point(0)),
+            None,
+            "the oldest slot has aged off"
+        );
+    }
+
+    #[test]
+    fn a_graph_older_than_its_window_has_no_plot() {
+        let mut graph = graph_with(&[(35, 60)]);
+        graph.end_time = 10_000;
+        let window = i64::try_from(GRAPH_SLOTS).unwrap_or(0) * SLOT_SECONDS;
+        assert!(Plot::new(&graph, Rect::new(0, 0, 36, 50), 10_000 + window).is_none());
     }
 }

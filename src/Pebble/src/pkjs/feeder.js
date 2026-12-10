@@ -57,6 +57,8 @@ function Feeder(deps) {
   this._generation = 0;
   this._phase = Phase.NoServer;
   this._auth = null;
+  // The generation whose read is in flight, if any.
+  this._polling = null;
 }
 
 Feeder.prototype.phase = function () {
@@ -126,7 +128,10 @@ Feeder.prototype.start = function () {
 Feeder.prototype.refresh = function () {
   switch (this._phase) {
     case Phase.Reading:
-      this._poll(this._generation);
+      // A read under way sends anyway; a second one would only double the token refreshes.
+      if (this._polling !== this._generation) {
+        this._poll(this._generation);
+      }
       break;
     case Phase.SigningIn:
       if (this._auth) {
@@ -148,8 +153,14 @@ Feeder.prototype.settingsSaved = function (previousServer) {
   var values = settings.read(this._store);
   var server = this._server();
   var signOuts = [];
+  var forget = values.signOut || Boolean(previousServer && previousServer !== server);
   if (previousServer && previousServer !== server) {
     signOuts.push(this._client.signOut(previousServer));
+  }
+  if (forget) {
+    var message = {};
+    message[Key.Forget] = wire.Source.Nocturne;
+    this._send(message);
   }
   if (values.signOut) {
     settings.clearSignOut(this._store);
@@ -255,14 +266,25 @@ Feeder.prototype._poll = function (generation) {
   this._phase = Phase.Reading;
   this._cancel(this._timer);
   this._timer = null;
+  this._polling = generation;
+
+  function settled() {
+    if (self._polling === generation) {
+      self._polling = null;
+    }
+  }
 
   Promise.all([this._client.summary(server, SUMMARY_HOURS), this._unit(server)]).then(function (results) {
+    settled();
     if (generation !== self._generation) return;
     var message = summary.toWatchMessage(results[0], results[1]) || {};
     message[Key.Notice] = message[Key.ReadingTime] ? Notice.None : Notice.NoReadings;
+    // Signed in: repeat the clear of the sign-in code, in case the one that ended it was dropped.
+    message[Key.AuthCode] = '';
     self._send(message);
     self._later(generation, summary.nextPollDelay(results[0], self._now()), self._poll);
   }, function (error) {
+    settled();
     if (generation !== self._generation) return;
     if (error instanceof nocturne.SignedOutError) {
       self._signIn(generation);
