@@ -2,11 +2,10 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
-using Nocturne.API.Services.Alerts;
+using Nocturne.API.Tests.Services.Alerts;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
@@ -255,6 +254,32 @@ public class TenantAlertSettingsControllerTests
     }
 
     [Fact]
+    public async Task ToggleOn_whenTheClockAdvancesDuringTheWrite_answersTheNewMuteAsOn()
+    {
+        var (controller, _) = NewController(autoAdvance: TimeSpan.FromMilliseconds(1));
+
+        var resp = OkValue(await controller.Update(
+            new UpdateTenantAlertSettingsRequest { DndManualActive = true }, CancellationToken.None));
+
+        resp.DndManualActive.Should().BeTrue();
+        resp.DndManualStartedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task WithNoSchedule_aFailedZoneReadStopsNeitherTheGetNorTheManualToggle()
+    {
+        var (controller, options) = NewController(timezoneFailure: new InvalidOperationException("no profile"));
+
+        OkValue(await controller.Get(CancellationToken.None)).DndManualActive.Should().BeFalse();
+        var resp = OkValue(await controller.Update(
+            new UpdateTenantAlertSettingsRequest { DndManualActive = true }, CancellationToken.None));
+
+        resp.DndManualActive.Should().BeTrue();
+        await using var db = new NocturneDbContext(options) { TenantId = Tenant };
+        (await db.DndWindows.CountAsync(w => w.Scope == DndScope.All && w.ClearedAt == null)).Should().Be(1);
+    }
+
+    [Fact]
     public async Task ManualMute_doesNotMakeTheScheduleActive()
     {
         var (controller, _) = NewController(DateTimeOffset.Parse("2026-03-10T12:00:00Z"), "UTC");
@@ -277,7 +302,8 @@ public class TenantAlertSettingsControllerTests
     };
 
     private static (TenantAlertSettingsController Controller, DbContextOptions<NocturneDbContext> Options) NewController(
-        DateTimeOffset? now = null, string? timezoneId = null, Exception? timezoneFailure = null)
+        DateTimeOffset? now = null, string? timezoneId = null, Exception? timezoneFailure = null,
+        TimeSpan? autoAdvance = null)
     {
         var options = new DbContextOptionsBuilder<NocturneDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -288,14 +314,13 @@ public class TenantAlertSettingsControllerTests
         var timezone = therapy.Setup(t => t.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()));
         if (timezoneFailure is null) timezone.ReturnsAsync(timezoneId);
         else timezone.ThrowsAsync(timezoneFailure);
-        var time = new FakeTimeProvider(now ?? DateTimeOffset.UtcNow);
+        var time = new FakeTimeProvider(now ?? DateTimeOffset.UtcNow) { AutoAdvanceAmount = autoAdvance ?? TimeSpan.Zero };
         var controller = new TenantAlertSettingsController(
             new TenantAlertSettingsRepository(factory, time),
-            new DoNotDisturbNow(
+            DoNotDisturbNows.Over(
                 new TenantAlertSettingsRepository(factory, time),
                 new DndWindowRepository(factory, time),
-                therapy.Object,
-                NullLogger<DoNotDisturbNow>.Instance),
+                therapy.Object),
             time);
         return (controller, options);
     }

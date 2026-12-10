@@ -44,7 +44,7 @@ public interface IDoNotDisturbNow
     /// <param name="nowUtc">The instant to resolve.</param>
     /// <param name="settings">Settings to use in place of the stored ones, for a save not yet stored.</param>
     /// <param name="knownZone">A zone the caller already read.</param>
-    /// <param name="zoneFailure">What a failed zone read does.</param>
+    /// <param name="zoneFailure">What a failed zone read does. The zone is read only when the schedule is enabled.</param>
     /// <param name="ct">Cancellation token.</param>
     Task<DoNotDisturbState> ReadAsync(
         DateTime nowUtc,
@@ -68,8 +68,10 @@ public sealed class DoNotDisturbNow(
         ZoneFailure zoneFailure = ZoneFailure.FallBackToUtc,
         CancellationToken ct = default)
     {
-        var zoneId = knownZone is { } known ? known.Id : await ReadZoneAsync(zoneFailure, ct);
         settings ??= await alertSettings.GetAsync(ct);
+        var zoneId = knownZone is { } known ? known.Id
+            : settings.DndScheduleEnabled ? await ReadZoneAsync(zoneFailure, ct)
+            : null;
 
         var scheduled = settings.Resolve(nowUtc, zoneId);
         var snapshots = await windows.GetUnexpiredSnapshotsAsync(nowUtc, ct);

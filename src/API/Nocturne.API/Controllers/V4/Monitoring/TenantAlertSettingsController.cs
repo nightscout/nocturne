@@ -115,7 +115,8 @@ public class TenantAlertSettingsController : ControllerBase
 
         await _settings.UpdateAsync(settings, manual, ct);
 
-        var saved = await _doNotDisturb.ReadAsync(now, settings, new KnownZone(proposed.ZoneId), ct: ct);
+        var saved = await _doNotDisturb.ReadAsync(
+            _timeProvider.GetUtcNow().UtcDateTime, settings, new KnownZone(proposed.ZoneId), ct: ct);
         return Ok(MapToResponse(settings, saved));
     }
 

@@ -79,7 +79,7 @@ public class AlertReplayServicePagingTests
             _uploaderSnapshotRepository.Object,
             _stateSpanService.Object,
             _alertRepository.Object,
-            new Nocturne.API.Services.Alerts.DoNotDisturbNow(_alertSettings.Object, _dndWindows.Object, new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.ITherapySettingsResolver>().Object, Microsoft.Extensions.Logging.Abstractions.NullLogger<Nocturne.API.Services.Alerts.DoNotDisturbNow>.Instance),
+            DoNotDisturbNows.Over(_alertSettings.Object, _dndWindows.Object),
             new Mock<ITargetRangeScheduleRepository>().Object,
             new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.IActiveProfileResolver>().Object,
             new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.IProfileActivationResolver>().Object,

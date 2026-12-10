@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -25,7 +24,7 @@ public class DoNotDisturbNowTests
         _windows.Setup(w => w.GetUnexpiredSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _snapshots);
         _therapy.Setup(t => t.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(zone);
-        return new DoNotDisturbNow(_settings.Object, _windows.Object, _therapy.Object, NullLogger<DoNotDisturbNow>.Instance);
+        return DoNotDisturbNows.Over(_settings.Object, _windows.Object, _therapy.Object);
     }
 
     private static DateTime Utc(string iso) => DateTime.Parse(iso, null, System.Globalization.DateTimeStyles.AdjustToUniversal);
@@ -197,5 +196,16 @@ public class DoNotDisturbNowTests
             LogLevel.Warning, It.IsAny<EventId>(),
             It.Is<It.IsAnyType>((message, _) => message.ToString()!.Contains("timezone")),
             It.IsAny<InvalidOperationException>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task NoZoneIsReadWhileTheScheduleIsDisabled()
+    {
+        var service = Service("UTC", Overnight with { DndScheduleEnabled = false });
+
+        var state = await service.ReadAsync(Utc("2026-03-10T23:30:00Z"), zoneFailure: ZoneFailure.Throw);
+
+        state.ZoneId.Should().BeNull();
+        _therapy.Verify(t => t.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

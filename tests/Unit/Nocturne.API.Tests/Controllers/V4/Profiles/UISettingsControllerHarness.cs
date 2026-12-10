@@ -8,11 +8,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.Profiles;
-using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
+using Nocturne.API.Tests.Services.Alerts;
 using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Profiles;
@@ -168,11 +168,7 @@ internal static class UISettingsControllerHarness
                 Mock.Of<IShareClockReader>(),
                 NullLogger<TenantClockResolver>.Instance
             ),
-            new DoNotDisturbNow(
-                alertSettings.Object,
-                dndWindows.Object,
-                therapy.Object,
-                NullLogger<DoNotDisturbNow>.Instance),
+            DoNotDisturbNows.Over(alertSettings.Object, dndWindows.Object, therapy.Object),
             time
         )
         {
