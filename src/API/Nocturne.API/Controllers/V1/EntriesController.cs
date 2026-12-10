@@ -565,9 +565,6 @@ public class EntriesController : ControllerBase
             return true;
         if (entry.Date.HasValue)
             return true;
-        if (!string.IsNullOrEmpty(entry.DateString)
-            && entry.DateString != "1970-01-01T00:00:00.000Z")
-            return true;
 
         // Non-sgv types with just a type specified (like calibrations)
         if (!string.IsNullOrEmpty(entry.Type) && entry.Type != "sgv")

@@ -71,4 +71,34 @@ public class EntryLegacyStringKeyTests
 
         JsonDocument.Parse(json).RootElement.GetProperty(key).GetString().Should().Be(value);
     }
+
+    [Theory]
+    [InlineData("5")]
+    [InlineData("true")]
+    [InlineData("""{"code":2}""")]
+    [InlineData("""["cal"]""")]
+    [InlineData("null")]
+    public void ATypeThatIsNotAString_ReadsAsSgv_AndLeavesTheRestOfTheEntry(string json)
+    {
+        var entry = JsonSerializer.Deserialize<Entry>($$"""{"type":{{json}},"sgv":100,"date":1768563315863}""")!;
+
+        entry.Type.Should().Be("sgv");
+        entry.Sgv.Should().Be(100);
+    }
+
+    [Fact]
+    public void AMissingType_ReadsAsSgv()
+    {
+        JsonSerializer.Deserialize<Entry>("""{"sgv":100}""")!.Type.Should().Be("sgv");
+        new Entry().Type.Should().Be("sgv");
+    }
+
+    [Theory]
+    [InlineData("mbg")]
+    [InlineData("cal")]
+    [InlineData("")]
+    public void AStringType_ReadsUnchanged(string type)
+    {
+        JsonSerializer.Deserialize<Entry>($$"""{"type":"{{type}}"}""")!.Type.Should().Be(type);
+    }
 }
