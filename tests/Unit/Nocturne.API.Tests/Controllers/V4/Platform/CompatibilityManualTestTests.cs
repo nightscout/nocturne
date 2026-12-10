@@ -12,6 +12,7 @@ using Nocturne.API.Services.Compatibility;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
+using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
 using Nocturne.Infrastructure.Data.Abstractions;
 using Xunit;
@@ -32,40 +33,75 @@ public class CompatibilityManualTestTests
     private sealed class RecordingHandler : HttpMessageHandler
     {
         public List<HttpRequestMessage> Requests { get; } = [];
+        public List<string?> Sent { get; } = [];
+        public string Body { get; init; } = "{}";
+        public bool Unreachable { get; init; }
 
-        protected override Task<HttpResponseMessage> SendAsync(
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests.Add(request);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+            Sent.Add(request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken));
+            if (Unreachable)
+            {
+                throw new HttpRequestException("unreachable");
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Body) };
         }
     }
 
-    private static CompatibilityController Controller(
+    private static (CompatibilityController Controller, IRequestForwardingService Forwarding) Rig(
         ListLogger<CompatibilityController> logger,
         NightscoutConnectorConfiguration? nightscoutConfig = null,
-        RecordingHandler? nightscout = null)
+        RecordingHandler? nightscout = null,
+        RecordingHandler? nocturne = null)
     {
         var factory = new Mock<IHttpClientFactory>();
         factory
             .Setup(f => f.CreateClient(CompatibilityProxyServiceExtensions.ManualTestHttpClientName))
             .Returns(() => new HttpClient(nightscout ?? new RecordingHandler(), disposeHandler: false));
+        factory
+            .Setup(f => f.CreateClient(CompatibilityProxyServiceExtensions.ManualTestNocturneHttpClientName))
+            .Returns(() => new HttpClient(nocturne ?? new RecordingHandler(), disposeHandler: false));
 
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Scheme = "http";
         httpContext.Request.Host = new HostString(Unanswered);
 
-        return new CompatibilityController(
+        var controller = new CompatibilityController(
             Mock.Of<IDiscrepancyPersistenceService>(),
             Mock.Of<IDiscrepancyAnalysisRepository>(),
             factory.Object,
-            CredentialRouteRedactor.Create(),
             Options.Create(new CompatibilityProxyConfiguration()),
             logger,
             nightscoutConfig)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
+        var forwarding = new RequestForwardingService(
+            factory.Object,
+            Options.Create(new CompatibilityProxyConfiguration()),
+            nightscoutConfig ?? new NightscoutConnectorConfiguration(),
+            new NightscoutCircuitBreaker(),
+            Mock.Of<ICorrelationService>(),
+            CredentialRouteRedactor.Create(),
+            new ListLogger<RequestForwardingService>());
+        return (controller, forwarding);
+    }
+
+    private static CompatibilityController Controller(
+        ListLogger<CompatibilityController> logger,
+        NightscoutConnectorConfiguration? nightscoutConfig = null) => Rig(logger, nightscoutConfig).Controller;
+
+    private static Task<ActionResult<ManualTestResult>> Test(
+        ListLogger<CompatibilityController> logger,
+        ManualTestRequest request,
+        RecordingHandler? nightscout = null,
+        RecordingHandler? nocturne = null)
+    {
+        var (controller, forwarding) = Rig(logger, nightscout: nightscout, nocturne: nocturne);
+        return controller.TestApiComparison(request, forwarding);
     }
 
     [Theory]
@@ -78,11 +114,11 @@ public class CompatibilityManualTestTests
     {
         var nightscout = new RecordingHandler();
 
-        var response = await Controller(new ListLogger<CompatibilityController>(), nightscout: nightscout).TestApiComparison(new ManualTestRequest
+        var response = await Test(new ListLogger<CompatibilityController>(), new ManualTestRequest
         {
             NightscoutUrl = nightscoutUrl,
             QueryPath = queryPath,
-        }, CredentialRouteRedactor.Create());
+        }, nightscout: nightscout);
 
         response.Result.Should().BeOfType<OkObjectResult>();
         nightscout.Requests.Should().ContainSingle().Which.RequestUri!.AbsoluteUri.Should().Be(expected);
@@ -95,11 +131,11 @@ public class CompatibilityManualTestTests
     {
         var nightscout = new RecordingHandler();
 
-        await Controller(new ListLogger<CompatibilityController>(), nightscout: nightscout).TestApiComparison(new ManualTestRequest
+        await Test(new ListLogger<CompatibilityController>(), new ManualTestRequest
         {
             NightscoutUrl = $"http://{Unanswered}/api/v2/s3cr3t?token=synthetic-token",
             QueryPath = queryPath,
-        }, CredentialRouteRedactor.Create());
+        }, nightscout: nightscout);
 
         nightscout.Requests.Should().ContainSingle().Subject.Options
             .TryGetValue(OutboundTelemetry.DisplayUrl, out var url).Should().BeTrue();
@@ -113,11 +149,11 @@ public class CompatibilityManualTestTests
     {
         var logger = new ListLogger<CompatibilityController>();
 
-        var response = await Controller(logger).TestApiComparison(new ManualTestRequest
+        var response = await Test(logger, new ManualTestRequest
         {
             NightscoutUrl = nightscoutUrl,
             QueryPath = queryPath,
-        }, CredentialRouteRedactor.Create());
+        });
 
         response.Result.Should().BeOfType<OkObjectResult>();
         logger.Properties.Should().Contain(p => p.ContainsKey("NightscoutOrigin"))
@@ -129,11 +165,11 @@ public class CompatibilityManualTestTests
     [Fact]
     public async Task An_address_that_is_not_http_is_refused()
     {
-        var response = await Controller(new ListLogger<CompatibilityController>()).TestApiComparison(new ManualTestRequest
+        var response = await Test(new ListLogger<CompatibilityController>(), new ManualTestRequest
         {
             NightscoutUrl = "ftp://ns.example/nightscout",
             QueryPath = "/api/v1/status",
-        }, CredentialRouteRedactor.Create());
+        });
 
         var problem = response.Result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(400);
@@ -163,11 +199,11 @@ public class CompatibilityManualTestTests
         var logger = new ListLogger<CompatibilityController>();
         var nightscout = new RecordingHandler();
 
-        var response = await Controller(logger, nightscout: nightscout).TestApiComparison(new ManualTestRequest
+        var response = await Test(logger, new ManualTestRequest
         {
             NightscoutUrl = $"http://{Unanswered}/nightscout",
             QueryPath = queryPath,
-        }, CredentialRouteRedactor.Create());
+        }, nightscout: nightscout);
 
         var problem = response.Result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(400);
@@ -188,11 +224,11 @@ public class CompatibilityManualTestTests
         var logger = new ListLogger<CompatibilityController>();
         var nightscout = new RecordingHandler();
 
-        var response = await Controller(logger, nightscout: nightscout).TestApiComparison(new ManualTestRequest
+        var response = await Test(logger, new ManualTestRequest
         {
             NightscoutUrl = $"{scheme}://{Unanswered}/nightscout",
             QueryPath = queryPath,
-        }, CredentialRouteRedactor.Create());
+        }, nightscout: nightscout);
 
         var problem = response.Result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(400);
@@ -200,5 +236,147 @@ public class CompatibilityManualTestTests
             .Which.Detail.Should().Be(CredentialPathRedactor.CredentialRouteMessage);
         logger.Entries.Should().BeEmpty("nothing is fetched");
         nightscout.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_typed_api_secret_is_sent_as_typed_and_the_configured_one_is_never_added()
+    {
+        var nightscout = new RecordingHandler();
+        var configured = new NightscoutConnectorConfiguration { Url = "https://configured.example", ApiSecret = "configured-secret" };
+        var (controller, forwarding) = Rig(new ListLogger<CompatibilityController>(), configured, nightscout);
+
+        await controller.TestApiComparison(new ManualTestRequest
+        {
+            NightscoutUrl = $"http://{Unanswered}",
+            QueryPath = "/api/v1/status",
+            ApiSecret = "typed-secret",
+        }, forwarding);
+
+        nightscout.Requests.Should().ContainSingle().Which.Headers.GetValues("api-secret")
+            .Should().Equal("typed-secret");
+    }
+
+    [Fact]
+    public async Task A_post_sends_its_body_as_json_and_a_get_sends_none()
+    {
+        var nightscout = new RecordingHandler();
+        var (controller, forwarding) = Rig(new ListLogger<CompatibilityController>(), nightscout: nightscout);
+
+        await controller.TestApiComparison(new ManualTestRequest
+        {
+            NightscoutUrl = $"http://{Unanswered}",
+            QueryPath = "/api/v1/treatments",
+            Method = "POST",
+            RequestBody = "{\"eventType\":\"Note\"}",
+        }, forwarding);
+        await controller.TestApiComparison(new ManualTestRequest
+        {
+            NightscoutUrl = $"http://{Unanswered}",
+            QueryPath = "/api/v1/treatments",
+            RequestBody = "{\"eventType\":\"Note\"}",
+        }, forwarding);
+
+        nightscout.Requests.Should().HaveCount(2);
+        nightscout.Requests[0].Method.Should().Be(HttpMethod.Post);
+        nightscout.Requests[0].Content!.Headers.ContentType!.MediaType.Should().Be("application/json");
+        nightscout.Requests[1].Method.Should().Be(HttpMethod.Get);
+        nightscout.Requests[1].Content.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("{\"a\":1}", "{|  \"a\": 1|}")]
+    [InlineData("not json", "not json")]
+    public async Task Both_bodies_are_shown_indented_when_they_are_json_and_as_received_when_they_are_not(
+        string body, string expected)
+    {
+        var (controller, forwarding) = Rig(
+            new ListLogger<CompatibilityController>(), nightscout: new RecordingHandler { Body = body });
+
+        var response = await controller.TestApiComparison(new ManualTestRequest
+        {
+            NightscoutUrl = $"http://{Unanswered}",
+            QueryPath = "/api/v1/status",
+        }, forwarding);
+
+        var result = response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<ManualTestResult>().Subject;
+        result.NightscoutResponse.Should().Be(expected.Replace("|", Environment.NewLine));
+        result.NocturneResponse.Should().Be("{}");
+    }
+
+    [Fact]
+    public async Task The_nocturne_side_gets_the_same_method_body_and_api_secret()
+    {
+        var nocturne = new RecordingHandler();
+
+        await Test(new ListLogger<CompatibilityController>(), new ManualTestRequest
+        {
+            NightscoutUrl = $"http://{Unanswered}",
+            QueryPath = "/api/v1/treatments",
+            Method = "POST",
+            RequestBody = "{\"eventType\":\"Note\"}",
+            ApiSecret = "typed-secret",
+        }, nocturne: nocturne);
+        await Test(new ListLogger<CompatibilityController>(), new ManualTestRequest
+        {
+            NightscoutUrl = $"http://{Unanswered}",
+            QueryPath = "/api/v1/treatments",
+            RequestBody = "{\"eventType\":\"Note\"}",
+        }, nocturne: nocturne);
+
+        nocturne.Requests.Should().HaveCount(2);
+        nocturne.Requests[0].Method.Should().Be(HttpMethod.Post);
+        nocturne.Sent[0].Should().Be("{\"eventType\":\"Note\"}");
+        nocturne.Requests[0].Headers.GetValues("api-secret").Should().Equal("typed-secret");
+        nocturne.Requests[1].Method.Should().Be(HttpMethod.Get);
+        nocturne.Sent[1].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_nightscout_that_cannot_be_reached_is_reported_and_nocturne_is_still_read()
+    {
+        var nocturne = new RecordingHandler();
+
+        var response = await Test(new ListLogger<CompatibilityController>(), new ManualTestRequest
+        {
+            NightscoutUrl = $"http://{Unanswered}",
+            QueryPath = "/api/v1/status",
+        }, nightscout: new RecordingHandler { Unreachable = true }, nocturne: nocturne);
+
+        var result = response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<ManualTestResult>().Subject;
+        result.NightscoutError.Should().StartWith("Failed to connect: ");
+        result.NightscoutStatusCode.Should().BeNull();
+        result.NocturneStatusCode.Should().Be(200);
+        nocturne.Requests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_nocturne_that_cannot_be_reached_is_reported_and_the_nightscout_result_is_kept()
+    {
+        var response = await Test(new ListLogger<CompatibilityController>(), new ManualTestRequest
+        {
+            NightscoutUrl = $"http://{Unanswered}",
+            QueryPath = "/api/v1/status",
+        }, nocturne: new RecordingHandler { Unreachable = true });
+
+        var result = response.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<ManualTestResult>().Subject;
+        result.NocturneError.Should().StartWith("Failed to connect: ");
+        result.NightscoutStatusCode.Should().Be(200);
+        result.NightscoutError.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_credential_in_the_query_is_sent_to_nocturne_and_not_to_nightscout()
+    {
+        var nightscout = new RecordingHandler();
+        var nocturne = new RecordingHandler();
+
+        await Test(new ListLogger<CompatibilityController>(), new ManualTestRequest
+        {
+            NightscoutUrl = $"http://{Unanswered}",
+            QueryPath = "/api/v1/entries?count=1&token=x",
+        }, nightscout: nightscout, nocturne: nocturne);
+
+        nightscout.Requests.Should().ContainSingle().Which.RequestUri!.Query.Should().NotContain("token");
+        nocturne.Requests.Should().ContainSingle().Which.RequestUri!.Query.Should().Contain("token=x");
     }
 }

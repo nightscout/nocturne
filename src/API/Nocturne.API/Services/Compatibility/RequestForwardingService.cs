@@ -3,11 +3,13 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
+using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 using Nocturne.API.Models.Compatibility;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
+using Polly;
 
 namespace Nocturne.API.Services.Compatibility;
 
@@ -25,6 +27,16 @@ public interface IRequestForwardingService
     /// <see cref="CredentialPathRedactor.CredentialRouteMessage"/>.
     /// </summary>
     Task<TargetResponse?> ForwardToNightscoutAsync(
+        ClonedRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Forwards a manual test request to <paramref name="address"/> on the client that never retries.
+    /// The circuit breaker and the configured <c>api-secret</c> belong to the configured Nightscout
+    /// and are not used. A refused request has <see cref="TargetResponse.Refused"/> set.
+    /// </summary>
+    Task<TargetResponse> ForwardManualTestAsync(
+        NightscoutAddress address,
         ClonedRequest request,
         CancellationToken cancellationToken = default);
 }
@@ -87,11 +99,6 @@ public class RequestForwardingService : IRequestForwardingService
         ClonedRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (_pathRedactor.CarriesCredentialRoute(request.Path))
-        {
-            return new TargetResponse { Target = "Nightscout", ErrorMessage = CredentialPathRedactor.CredentialRouteMessage };
-        }
-
         if (_circuitBreaker.IsOpen)
         {
             _logger.LogWarning(
@@ -101,54 +108,87 @@ public class RequestForwardingService : IRequestForwardingService
             return null;
         }
 
+        var nightscoutUrl = _nightscoutConfig.Url;
+        if (string.IsNullOrEmpty(nightscoutUrl))
+        {
+            _logger.LogWarning(
+                "Nightscout URL not configured [CorrelationId: {CorrelationId}]",
+                _correlationService.GetCurrentCorrelationId());
+            return new TargetResponse { Target = "Nightscout", ErrorMessage = "Nightscout URL not configured" };
+        }
+
+        if (!NightscoutAddress.TryResolve(nightscoutUrl, out var address))
+        {
+            return new TargetResponse
+            {
+                Target = "Nightscout",
+                ErrorMessage = NightscoutAddress.InvalidUrlMessage,
+                StatusCode = 500,
+            };
+        }
+
+        return await SendAsync(address, request, configured: true, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<TargetResponse> ForwardManualTestAsync(
+        NightscoutAddress address,
+        ClonedRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(address, request, configured: false, cancellationToken);
+
+    private async Task<TargetResponse> SendAsync(
+        NightscoutAddress address,
+        ClonedRequest request,
+        bool configured,
+        CancellationToken cancellationToken)
+    {
+        if (_pathRedactor.CarriesCredentialRoute(request.Path))
+        {
+            return new TargetResponse
+            {
+                Target = "Nightscout",
+                ErrorMessage = CredentialPathRedactor.CredentialRouteMessage,
+                Refused = true,
+            };
+        }
+
         var correlationId = _correlationService.GetCurrentCorrelationId();
         var stopwatch = Stopwatch.StartNew();
         var response = new TargetResponse { Target = "Nightscout" };
+        var timeout = TimeSpan.Zero;
 
         try
         {
-            var nightscoutUrl = _nightscoutConfig.Url;
-            if (string.IsNullOrEmpty(nightscoutUrl))
-            {
-                _logger.LogWarning(
-                    "Nightscout URL not configured [CorrelationId: {CorrelationId}]",
-                    correlationId);
-                response.ErrorMessage = "Nightscout URL not configured";
-                return response;
-            }
-
-            using var httpClient = _httpClientFactory.CreateClient("NightscoutClient");
-
-            if (!NightscoutAddress.TryResolve(nightscoutUrl, out var address))
-            {
-                response.ErrorMessage = NightscoutAddress.InvalidUrlMessage;
-                response.StatusCode = 500;
-                return response;
-            }
-
             var forwardedPath = CredentialPathRedactor.WithoutCredentialQuery(request.Path);
             if (!address.TryFor(forwardedPath, out var requestUri))
             {
                 response.ErrorMessage = NightscoutAddress.OutsideBaseMessage;
                 response.StatusCode = 500;
+                response.Refused = true;
                 return response;
             }
+
+            using var httpClient = _httpClientFactory.CreateClient(
+                configured ? "NightscoutClient" : CompatibilityProxyServiceExtensions.ManualTestHttpClientName);
+
+            timeout = httpClient.Timeout;
 
             using var httpRequest = new HttpRequestMessage(
                 new HttpMethod(request.Method),
                 requestUri);
             httpRequest.ShowRedacted(address, forwardedPath, _pathRedactor);
 
-            // Add correlation ID header for tracking
             if (!string.IsNullOrEmpty(correlationId))
             {
                 httpRequest.Headers.Add("X-Correlation-ID", correlationId);
             }
 
-            // Add Nightscout authentication
-            AddNightscoutAuth(httpRequest);
+            if (configured)
+            {
+                AddNightscoutAuth(httpRequest);
+            }
 
-            // Add headers (excluding content headers which are handled separately)
             foreach (var header in request.Headers)
             {
                 if (header.Key.StartsWith("Content-", StringComparison.OrdinalIgnoreCase))
@@ -156,7 +196,6 @@ public class RequestForwardingService : IRequestForwardingService
                 httpRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
             }
 
-            // Add content if present
             if (request.Body?.Length > 0)
             {
                 httpRequest.Content = new ByteArrayContent(request.Body);
@@ -182,7 +221,6 @@ public class RequestForwardingService : IRequestForwardingService
             response.ContentType = httpResponse.Content.Headers.ContentType?.ToString();
             response.Body = await httpResponse.Content.ReadAsByteArrayAsync(cancellationToken);
 
-            // Copy response headers
             foreach (var header in httpResponse.Headers)
             {
                 response.Headers[header.Key] = header.Value.ToArray();
@@ -192,7 +230,10 @@ public class RequestForwardingService : IRequestForwardingService
                 response.Headers[header.Key] = header.Value.ToArray();
             }
 
-            _circuitBreaker.RecordSuccess();
+            if (configured)
+            {
+                _circuitBreaker.RecordSuccess();
+            }
 
             _logger.LogDebug(
                 "Received response from Nightscout: {StatusCode} in {ResponseTime}ms [CorrelationId: {CorrelationId}]",
@@ -202,17 +243,28 @@ public class RequestForwardingService : IRequestForwardingService
         }
         catch (TaskCanceledException ex) when (ex.InnerException is TimeoutException)
         {
-            _circuitBreaker.RecordFailure();
+            if (configured)
+            {
+                _circuitBreaker.RecordFailure();
+            }
             _logger.LogWarning(
                 "Request to Nightscout timed out after {Timeout}s [CorrelationId: {CorrelationId}]",
-                _configuration.Value.TimeoutSeconds,
+                timeout.TotalSeconds,
                 correlationId);
             response.ErrorMessage = "Request timed out";
             response.StatusCode = 408;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException
+            or OperationCanceledException
+            or ExecutionRejectedException
+            or IOException
+            or InvalidOperationException
+            or ArgumentException)
         {
-            _circuitBreaker.RecordFailure();
+            if (configured)
+            {
+                _circuitBreaker.RecordFailure();
+            }
             _logger.LogError(
                 ex,
                 "Error forwarding request to Nightscout [CorrelationId: {CorrelationId}]",
