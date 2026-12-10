@@ -45,6 +45,7 @@ let isSnoozed = $state(false);
 let snoozeUntil = $state<number | null>(null);
 let snoozedUrgency: AlarmUrgency = AlarmUrgency.Warning;
 let snoozeTimer = $state<ReturnType<typeof setTimeout> | null>(null);
+let heldEvent: AlarmEvent | null = null;
 let isFlashing = $state(false);
 let flashInterval = $state<ReturnType<typeof setInterval> | null>(null);
 let triggerSequence = 0;
@@ -107,17 +108,46 @@ function isHeld(urgency: AlarmUrgency): boolean {
 }
 
 /**
+ * Keeps the most urgent alarm a snooze held; a later one of the same urgency
+ * replaces it.
+ */
+function hold(event: AlarmEvent) {
+  if (
+    !heldEvent ||
+    URGENCY_RANK[urgencyOf(event)] >= URGENCY_RANK[urgencyOf(heldEvent)]
+  ) {
+    heldEvent = event;
+  }
+}
+
+function cancelSnoozeTimer() {
+  if (snoozeTimer) clearTimeout(snoozeTimer);
+  snoozeTimer = null;
+}
+
+/**
  * Show the overlay for a SignalR alarm event at once, unless the last answer
- * said alarms are off. The sound and flash start when the server has answered,
- * and only as it says. If the read fails, the alarm shows and sounds with the
- * profile an alarm of the same urgency still on screen carried, else with the
- * generic sound.
+ * said alarms are off. An alarm a snooze holds is kept and shown when the
+ * snooze ends, unless it was cleared or an alarm at least as urgent showed
+ * first. The sound and flash start when the server has answered, and only as it
+ * says. If the read fails, the alarm shows and sounds with the profile an alarm
+ * of the same urgency still on screen carried, else with the generic sound.
  */
 export async function trigger(event: AlarmEvent) {
   if (!browser) return;
   const urgency = urgencyOf(event);
-  if (isHeld(urgency)) return;
+  if (isHeld(urgency)) {
+    hold(event);
+    return;
+  }
 
+  if (
+    heldEvent &&
+    URGENCY_RANK[urgencyOf(heldEvent)] <= URGENCY_RANK[urgency]
+  ) {
+    heldEvent = null;
+  }
+  cancelSnoozeTimer();
   isSnoozed = false;
   snoozeUntil = null;
   emergencyView = null;
@@ -222,12 +252,15 @@ export function snooze(minutes?: number) {
   isSnoozed = true;
   snoozeUntil = Date.now() + snoozeMinutes * 60 * 1000;
 
-  if (snoozeTimer) clearTimeout(snoozeTimer);
+  cancelSnoozeTimer();
   snoozeTimer = setTimeout(
     () => {
       isSnoozed = false;
       snoozeUntil = null;
       snoozeTimer = null;
+      const held = heldEvent;
+      heldEvent = null;
+      if (held) void trigger(held);
     },
     snoozeMinutes * 60 * 1000
   );
@@ -261,10 +294,8 @@ export function clear() {
   alarmsOff = false;
   isSnoozed = false;
   snoozeUntil = null;
-  if (snoozeTimer) {
-    clearTimeout(snoozeTimer);
-    snoozeTimer = null;
-  }
+  heldEvent = null;
+  cancelSnoozeTimer();
 }
 
 function startFlashing(profile: AlarmProfileConfiguration) {
