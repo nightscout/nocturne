@@ -211,6 +211,7 @@ person's sign-in.
 - **PostgreSQL** via Entity Framework Core: a squashed baseline plus every migration since the last release (see [Migration baseline](#migration-baseline))
 - Domain models → Database entities via mappers in `Infrastructure.Data/Mappers/`
 - EF migrations live in `Nocturne.Infrastructure.Data.Migrations`, which no project references at compile time; the API loads it at runtime from its output directory (so `dotnet watch` never loads the migration Designer files). `dotnet watch` does not see that directory, so after adding a migration restart the API: `aspire resource nocturne-api restart`
+- Database work before the API serves lives in `DatabaseStartup` (`Services/Database/`). `ApplyAsync` is what brings the database up to a build: migrations, the reconcilers derived from code, and the data passes that rewrite rows into the format the build reads. The `migrate` verb runs it alone, and a start skips it under `PostgreSql:StartupMigrations=Verify`. `StartAsync` adds what belongs to the process (interrupted jobs, validation, OIDC sync). New work that changes the database for a build goes in `ApplyAsync`
 - Tables use snake_case (`entries`, `treatments`)
 - UUID v7 for new records; `OriginalId` preserved for MongoDB migration compatibility
 - Row Level Security for multitenancy

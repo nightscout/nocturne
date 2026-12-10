@@ -14,6 +14,7 @@ using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Connectors.Tandem;
+using Nocturne.API.Services.Database;
 using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.DevOnly;
 using Nocturne.API.Services.Docs;
@@ -332,6 +333,13 @@ if (operatorCommand)
     return;
 }
 
+if (MigrateCommand.IsInvoked(args))
+{
+    Environment.ExitCode = await MigrateCommand.RunAsync(
+        app.Services, aspirePostgreSqlConnection, migratorConnectionString, args, CancellationToken.None);
+    return;
+}
+
 var docsSiteOrigins = DocsSiteCorsPolicy.Origins(app.Configuration);
 
 var loopApnsKeyId = app.Services.GetRequiredService<IOptions<LoopConfiguration>>().Value.ApnsKeyId;
@@ -646,46 +654,8 @@ if (!isNSwagGeneration && !app.Environment.IsEnvironment("Testing"))
 
     DatabaseInitializationExtensions.ValidateRoleSeparation(aspirePostgreSqlConnection, migratorConnectionString);
 
-    // Run migrations under the dedicated migrator role using a throwaway data source.
-    {
-        using var scope = app.Services.CreateScope();
-        var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
-        var interceptor = scope.ServiceProvider.GetRequiredService<TenantConnectionInterceptor>();
-        await DatabaseInitializationExtensions.RunMigrationsAsync(migratorConnectionString, logger, interceptor);
-
-        // Apply the per-category public-share RLS policies, derived from the C# category map,
-        // so they cannot drift from the code. Runs under the migrator role like migrations.
-        await DatabaseInitializationExtensions.ReconcileShareRlsPoliciesAsync(migratorConnectionString, logger);
-
-        // Apply the tenant-table storage parameters; see TenantTableStorageParameters for why.
-        await DatabaseInitializationExtensions.ReconcileTenantTableStorageParametersAsync(migratorConnectionString, logger);
-
-        var startedAt = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
-        var grantRevocation = scope.ServiceProvider.GetRequiredService<GrantRevocationService>();
-        await DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(
-            migratorConnectionString,
-            startedAt,
-            (unit, changes, token) => TeamReasonWrites.ApplyAsync(unit, changes, grantRevocation, startedAt, token),
-            logger);
-
-        // Background job records left Pending/Running by a previous process are orphans —
-        // the detached tasks died with it. Mark them Interrupted so polls report the truth.
-        await DatabaseInitializationExtensions.MarkInterruptedJobsAsync(
-            migratorConnectionString, Nocturne.API.Services.BackgroundJobLiveStates.ByTable, logger);
-    }
-
-    // Validate RLS, ownership, default privileges, and the context pool's isolation under the app role.
-    await app.Services.ValidateDatabaseConfigurationAsync();
-
-    // Sync config-managed OIDC providers to the database (satisfies FK constraints)
-    await OidcProviderService.SyncConfigProvidersAsync(app.Services);
-
-    // Bring pre-existing credential columns onto their at-rest storage format. Runs after
-    // migrations (it depends on the widened share_token column) and before the server accepts
-    // requests, so no request can read a column in the old format.
-    await CredentialAtRestStartupTask.RunAsync(app.Services);
-
-    await Nocturne.API.Services.Alerts.ConditionSchemaMigration.RunAsync(app.Services);
+    await DatabaseStartup.StartAsync(
+        app.Services, migratorConnectionString, postgreSqlOptions.StartupMigrations, CancellationToken.None);
 
     app.Lifetime.ApplicationStarted.Register(() => _ = app.Services
         .GetRequiredService<Nocturne.API.Services.V4.RawMmolProfileNotifier>()

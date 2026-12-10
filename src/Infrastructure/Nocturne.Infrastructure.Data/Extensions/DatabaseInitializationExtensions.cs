@@ -109,24 +109,93 @@ public static class DatabaseInitializationExtensions
     /// The runtime connection interceptor is attached so the role-attribute
     /// guard runs on the migrator connection too.
     /// </summary>
-    public static async Task RunMigrationsAsync(
+    public static Task RunMigrationsAsync(
         string migratorConnectionString,
         ILogger logger,
         TenantConnectionInterceptor interceptor,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        WithMigratorAsync(migratorConnectionString, logger, async dataSource =>
+        {
+            logger.LogInformation("Running PostgreSQL database migrations under migrator role...");
+
+            List<string> pending;
+            using (var context = CreateMigratorContext(dataSource, interceptor, logger))
+            {
+                pending = await PendingMigrationsAsync(context, cancellationToken);
+            }
+
+            foreach (var ceiling in MigrationCeilings(pending))
+            {
+                using var context = CreateMigratorContext(dataSource, interceptor, logger, ceiling);
+                await context.Database.MigrateAsync(cancellationToken);
+            }
+
+            logger.LogInformation("PostgreSQL database migrations completed");
+            return true;
+        }, cancellationToken);
+
+    /// <summary>
+    /// Refuses a database that lacks any migration this build knows, and applies nothing. For an
+    /// instance whose migrations run as their own step (<see cref="StartupMigrations.Verify"/>): it
+    /// must not start on a schema older than its code.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A migration is pending, or the database predates
+    /// the baseline.</exception>
+    public static Task VerifyMigratedAsync(
+        string migratorConnectionString,
+        ILogger logger,
+        TenantConnectionInterceptor interceptor,
+        CancellationToken cancellationToken = default) =>
+        WithMigratorAsync(migratorConnectionString, logger, async dataSource =>
+        {
+            using var context = CreateMigratorContext(dataSource, interceptor, logger);
+            var pending = await PendingMigrationsAsync(context, cancellationToken);
+            if (pending.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"PostgreSql:StartupMigrations is {StartupMigrations.Verify}, and the database lacks " +
+                    $"{pending.Count} migration(s) this build needs ({pending[0]} to {pending[^1]}). " +
+                    "Run this build's `migrate` command against the database first, then start it. " +
+                    "Nothing was changed.");
+            }
+
+            logger.LogInformation(
+                "The database has every migration this build knows; startup applies none (PostgreSql:StartupMigrations={Mode})",
+                StartupMigrations.Verify);
+            return true;
+        }, cancellationToken);
+
+    /// <summary>
+    /// The pending migrations of <paramref name="context"/>, after
+    /// <see cref="EnsureReachesBaselineAsync"/> has accepted its database.
+    /// </summary>
+    internal static async Task<List<string>> PendingMigrationsAsync(DbContext context, CancellationToken cancellationToken)
+    {
+        await EnsureReachesBaselineAsync(context, cancellationToken);
+        return (await context.Database.GetPendingMigrationsAsync(cancellationToken)).ToList();
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> on a throwaway data source for the migrator role once the
+    /// database accepts connections, and turns a missing role or database into the setup step that
+    /// fixes it.
+    /// </summary>
+    internal static async Task<T> WithMigratorAsync<T>(
+        string migratorConnectionString,
+        ILogger logger,
+        Func<NpgsqlDataSource, Task<T>> work,
+        CancellationToken cancellationToken)
     {
         NpgsqlDataSource? dataSource = null;
         try
         {
-            logger.LogInformation("Running PostgreSQL database migrations under migrator role...");
-
             dataSource = new NpgsqlDataSourceBuilder(migratorConnectionString).Build();
 
             // On a cold start (e.g. `docker compose up -d` with a fresh volume) the
             // database container may not be accepting TCP connections yet when the
             // API starts — the Compose dependency only waits for the container to
             // start, not for Postgres to finish initializing. Wait for the database
-            // to become connectable before migrating. Only transient connection
+            // to become connectable first. Only transient connection
             // failures are retried; server-side errors (auth/role/missing-db) fall
             // through to the diagnostic handlers below on the first attempt.
             await WaitForConnectableAsync(
@@ -141,20 +210,7 @@ public static class DatabaseInitializationExtensions
                 logger,
                 cancellationToken);
 
-            List<string> pending;
-            using (var context = CreateMigratorContext(dataSource, interceptor, logger))
-            {
-                await EnsureReachesBaselineAsync(context, cancellationToken);
-                pending = (await context.Database.GetPendingMigrationsAsync(cancellationToken)).ToList();
-            }
-
-            foreach (var ceiling in MigrationCeilings(pending))
-            {
-                using var context = CreateMigratorContext(dataSource, interceptor, logger, ceiling);
-                await context.Database.MigrateAsync(cancellationToken);
-            }
-
-            logger.LogInformation("PostgreSQL database migrations completed");
+            return await work(dataSource);
         }
         catch (PostgresException ex) when (
             ex.SqlState is "28000" or "28P01" ||
