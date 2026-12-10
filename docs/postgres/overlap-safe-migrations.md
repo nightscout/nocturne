@@ -9,7 +9,7 @@ Every migration says whether that is safe. The operator asks before an update wi
 `migration-plan`, which lists the pending migrations with their declarations. If any pending
 migration is not declared safe, the operator stops the old version before migrating, as a
 single-instance install always does. See the operator page, "Database updates as a separate step",
-in the portal docs (`src/Web/packages/portal/src/content/docs/installation/updates.svx`).
+in the portal docs (`src/Web/packages/portal/src/content/docs/updates.svx`).
 
 ## The declaration
 
