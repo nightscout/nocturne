@@ -1,14 +1,16 @@
 // A .svelte.ts module so wuchale extracts its strings.
 import { getContext, setContext } from "svelte";
 import {
-  NotificationUrgency,
   type ClockElement,
   type ClockFaceConfig,
   type ClockFaceData,
   type ClockPartAccessDto,
   type ClockTrackerDto,
 } from "@nocturne/api-client";
-import { compareUrgency } from "#lib/utils/notification-urgency.js";
+import {
+  readDashboardVisibility,
+  shownAtVisibility,
+} from "#lib/utils/dashboard-visibility.js";
 import { scopeLabels } from "#lib/constants/scope-labels.svelte.js";
 import type { PredictionData, TransformedChartData } from "@nocturne/charts/core";
 
@@ -58,14 +60,6 @@ export function inRangeLabel(percent: number): string {
   return `${Math.round(percent)}% in range`;
 }
 
-const THRESHOLD_URGENCY: Record<string, NotificationUrgency | null> = {
-  always: null,
-  info: NotificationUrgency.Info,
-  warn: NotificationUrgency.Warn,
-  hazard: NotificationUrgency.Hazard,
-  urgent: NotificationUrgency.Urgent,
-};
-
 /**
  * The trackers a tracker element shows: the one it names, or every one in its categories (all of
  * them when it names none), at or above its visibility threshold.
@@ -74,7 +68,7 @@ export function visibleTrackers(
   element: ClockElement,
   data: ClockFaceData | null
 ): ClockTrackerDto[] {
-  const threshold = THRESHOLD_URGENCY[element.visibilityThreshold ?? "always"];
+  const visibility = readDashboardVisibility(element.visibilityThreshold);
   const categories = element.categories ?? [];
   return (data?.trackers ?? []).filter((tracker) => {
     if (element.type === "tracker" && tracker.definitionId !== element.definitionId) return false;
@@ -84,7 +78,7 @@ export function visibleTrackers(
       !categories.includes(tracker.category ?? "")
     )
       return false;
-    return compareUrgency(tracker.urgency, threshold) >= 0;
+    return shownAtVisibility(tracker.urgency, visibility);
   });
 }
 

@@ -74,6 +74,24 @@ describe("visibleTrackers", () => {
     ).toEqual([]);
   });
 
+  it("reads the stored threshold in any letter case, and an unknown one as always", () => {
+    expect(names({ type: "trackers", visibilityThreshold: "Hazard" })).toEqual([
+      "Sensor",
+    ]);
+    expect(names({ type: "trackers", visibilityThreshold: "" })).toEqual([
+      "Site",
+      "Sensor",
+    ]);
+    expect(names({ type: "trackers", visibilityThreshold: "severe" })).toEqual([
+      "Site",
+      "Sensor",
+    ]);
+  });
+
+  it("shows nothing at an off threshold", () => {
+    expect(names({ type: "trackers", visibilityThreshold: "off" })).toEqual([]);
+  });
+
   it("shows nothing before the face's values are read", () => {
     expect(visibleTrackers({ type: "trackers" }, null)).toEqual([]);
   });
