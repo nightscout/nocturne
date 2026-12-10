@@ -22,6 +22,7 @@ import {
   decodeColumns,
   encodeColumns,
   isDefaultColumns,
+  lensSortColumns,
 } from "./people-columns.js";
 import { groupOf, withTab, type PeopleTab } from "./people-tab.js";
 import { DEFAULT_REVIEW_DAYS, parseDays, type Lens, type ReviewDays } from "./review-lens.js";
@@ -75,29 +76,8 @@ export const PLAIN: Shown = {
 
 /** The columns each lens can sort by: the columns it shows. */
 export const SORT_COLUMNS: Record<Lens, readonly PeopleSortColumn[]> = {
-  now: [
-    PeopleSortColumn.Name,
-    PeopleSortColumn.Glucose,
-    PeopleSortColumn.ReadingAge,
-    PeopleSortColumn.Alerts,
-    PeopleSortColumn.Reservoir,
-    PeopleSortColumn.PumpBattery,
-    PeopleSortColumn.Iob,
-    PeopleSortColumn.Cob,
-  ],
-  review: [
-    PeopleSortColumn.Name,
-    PeopleSortColumn.TimeInRange,
-    PeopleSortColumn.TimeInRangeChange,
-    PeopleSortColumn.Gmi,
-    PeopleSortColumn.Cv,
-    PeopleSortColumn.Wear,
-    PeopleSortColumn.TimeBelow,
-    PeopleSortColumn.TimeVeryLow,
-    PeopleSortColumn.TimeAbove,
-    PeopleSortColumn.TimeVeryHigh,
-    PeopleSortColumn.Gri,
-  ],
+  now: lensSortColumns("now"),
+  review: lensSortColumns("review"),
 };
 
 /** A sort the Review lens's own figures decide, under which its rows take the review's order. */

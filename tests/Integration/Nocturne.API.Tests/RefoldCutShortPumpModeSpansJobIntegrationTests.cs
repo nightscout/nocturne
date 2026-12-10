@@ -3,6 +3,7 @@ using System.Runtime.ExceptionServices;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -15,7 +16,6 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Npgsql;
 using Xunit;
 using Xunit.Abstractions;
 using V4Models = Nocturne.Core.Models.V4;
@@ -31,7 +31,7 @@ namespace Nocturne.API.Tests.Integration;
 /// </summary>
 [Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
-public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTestBase
+public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldIntegrationTestBase
 {
     private const string JobName = RefoldCutShortPumpModeSpansJob.JobName;
     private const string Suspended = nameof(PumpModeState.Suspended);
@@ -66,11 +66,6 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         /// <summary>A open when S3 arrived, so S3 opened nothing, and R3 ended A.</summary>
         AheadAbsorbingTheNextSuspension,
     }
-
-    [Fact]
-    public void The_job_is_registered_for_every_tenant() =>
-        Fixture.Services.GetServices<IScheduledJob>().Should().ContainSingle(j => j.Name == JobName)
-            .Which.Enrolment.Should().Be(JobEnrolment.PerTenant);
 
     [Theory]
     [InlineData(Stored.AheadEndingAtItsStart)]
@@ -498,7 +493,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         var before = await AllSpansAsync(tenant);
         before.Should().HaveCount(2);
 
-        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}"))
+        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName)))
         {
             var statuses = scope.ServiceProvider.GetRequiredService<IDeviceStatusService>();
             var treatments = scope.ServiceProvider.GetRequiredService<ITreatmentService>();
@@ -636,24 +631,16 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         DateTimeOffset? at = null;
         while (true)
         {
-            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
+            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName));
             var outcome = await PumpModeSpanRefold.RunAsync(
                 new JobRun(tenant, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), startMinute, at,
-                PumpFoldSpans.Suspensions, moveEndsWithStarts: false, RefoldCutShortPumpModeSpansJob.InputsPerRun,
+                PumpFoldSpans.Suspensions, moveEndsWithStarts: false, PumpModeSpanRefold.InputsPerRun,
                 NullLogger.Instance, default);
             if (outcome is not JobOutcome.Resumed resumed)
                 break;
             at = resumed.Cursor!.At;
         }
     }
-
-    private sealed record SpanRow(
-        Guid Id, string Category, string State, DateTime Start, DateTime? End, Guid? SupersededBy, DateTime UpdatedAt,
-        string? Key, DateTime CreatedAt);
-
-    /// <summary>What a span says apart from its row: a rebuilt span is a new row under the same key.</summary>
-    private static (string? Key, DateTime Start, DateTime? End, bool Superseded) Content(SpanRow row) =>
-        (row.Key, row.Start, row.End, row.SupersededBy is not null);
 
     /// <summary>What a span says apart from its row, with when it arrived.</summary>
     private static (string Category, string State, (string? Key, DateTime Start, DateTime? End, bool Superseded) Content,
@@ -723,28 +710,6 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         spans.Values.Should().NotContain(s => s.End == null);
     }
 
-    private static DateTime AtMillisecond(DateTime at) => new(at.Ticks - at.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
-
-    private static string Iso(DateTime at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
-
-    private static DeviceStatus Status(string id, DateTime clock, bool suspended, DateTime? sent = null, string? mode = null)
-    {
-        var at = sent ?? clock;
-        return new DeviceStatus
-        {
-            Id = (id + Guid.NewGuid().ToString("N"))[..24],
-            CreatedAt = Iso(at),
-            Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
-            Device = "openaps://AndroidAPS",
-            Pump = new PumpStatus
-            {
-                Clock = Iso(clock),
-                Status = new PumpStatusDetails { Suspended = suspended, Status = suspended ? "suspended" : "normal" },
-                PumpMode = mode,
-            },
-        };
-    }
-
     private static Treatment PumpEvent(string id, string eventType, DateTime at) => new()
     {
         Id = id + Guid.NewGuid().ToString("N")[..12],
@@ -771,20 +736,6 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         Device = "tandem-connector",
     };
 
-    private async Task<TenantContext> NewTenantAsync()
-    {
-        var slug = "refold-" + Guid.NewGuid().ToString("N")[..8];
-        var id = await AuthTestHelpers.SeedTenantAsync(Fixture, slug, "Refold");
-        return new TenantContext(id, slug, "Refold", true, false);
-    }
-
-    private async Task StoreStatusesAsync(TenantContext tenant, params DeviceStatus[] statuses)
-    {
-        using var scope = Fixture.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(tenant);
-        await scope.ServiceProvider.GetRequiredService<IDeviceStatusService>().CreateDeviceStatusesAsync(statuses);
-    }
-
     private async Task StoreTreatmentsAsync(TenantContext tenant, params Treatment[] treatments)
     {
         using var scope = Fixture.Services.CreateScope();
@@ -793,30 +744,10 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
             .CreateTreatmentsAsync(treatments, WriteOrigin.Live, default);
     }
 
-    /// <summary>
-    /// The job as the scheduler runs it, from <paramref name="cursor"/>, each run resuming from the cursor the
-    /// last one left.
-    /// </summary>
-    /// <returns>How many runs it took, and the cursor of the window the first run found.</returns>
-    private async Task<(int Runs, JobCursor? Window)> RunJobAsync(
-        TenantContext tenant, int inputsPerRun = RefoldCutShortPumpModeSpansJob.InputsPerRun, JobCursor? cursor = null)
-    {
-        var job = new RefoldCutShortPumpModeSpansJob(NullLogger<RefoldCutShortPumpModeSpansJob>.Instance, inputsPerRun);
-        JobCursor? window = null;
-        for (var runs = 1; ; runs++)
-        {
-            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
-            var outcome = await job.RunAsync(new JobRun(tenant, cursor, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
-            if (outcome is not JobOutcome.Resumed resumed)
-            {
-                outcome.Should().Be(JobOutcome.Done);
-                return (runs, window);
-            }
-
-            cursor = resumed.Cursor;
-            window ??= cursor;
-        }
-    }
+    private Task<(int Runs, JobCursor? Window)> RunJobAsync(
+        TenantContext tenant, int inputsPerRun = PumpModeSpanRefold.InputsPerRun, JobCursor? cursor = null) =>
+        RunToDoneAsync(
+            new RefoldCutShortPumpModeSpansJob(NullLogger<RefoldCutShortPumpModeSpansJob>.Instance, inputsPerRun), tenant, cursor);
 
     /// <summary>
     /// The job as the scheduler runs it, with the first call <paramref name="failsAt"/> picks out of the span
@@ -824,7 +755,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
     /// </summary>
     /// <returns>How many resets were made, and the cursor of the run that threw.</returns>
     private async Task<(int Resets, JobCursor? FailedFrom)> RunJobFailingOnceAsync(
-        TenantContext tenant, Func<MethodInfo, bool> failsAt, int inputsPerRun = RefoldCutShortPumpModeSpansJob.InputsPerRun)
+        TenantContext tenant, Func<MethodInfo, bool> failsAt, int inputsPerRun = PumpModeSpanRefold.InputsPerRun)
     {
         var job = new RefoldCutShortPumpModeSpansJob(NullLogger<RefoldCutShortPumpModeSpansJob>.Instance, inputsPerRun);
         var (resets, thrown) = (0, false);
@@ -832,7 +763,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         JobCursor? failedFrom = null;
         while (true)
         {
-            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
+            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName));
             var services = new Intercepting(scope.ServiceProvider, method =>
             {
                 if (method.Name == nameof(IStateSpanRepository.ResetPumpModeSpansAsync))
@@ -953,27 +884,9 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
             .ToDictionary(s => s.Start);
 
     private Task<List<SpanRow>> OtherCategoriesAsync(TenantContext tenant) =>
-        SpansAsync(tenant, "AND category <> 'PumpMode'");
+        ReadSpansAsync(tenant, liveOnly: true, "AND category <> 'PumpMode'");
 
-    private Task<List<SpanRow>> AllSpansAsync(TenantContext tenant) => SpansAsync(tenant, "");
-
-    private async Task<List<SpanRow>> SpansAsync(TenantContext tenant, string filter)
-    {
-        await using var conn = await OpenPostgresAsync();
-        return await conn.QueryAsync(
-            $"""
-            SELECT id, category, state, start_timestamp, end_timestamp, superseded_by_id, updated_at, original_id, created_at
-            FROM state_spans WHERE tenant_id = @tenant AND deleted_at IS NULL {filter}
-            ORDER BY start_timestamp, id
-            """,
-            r => new SpanRow(
-                r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetDateTime(3), Nullable(r, 4),
-                r.IsDBNull(5) ? null : r.GetGuid(5), r.GetDateTime(6), r.IsDBNull(7) ? null : r.GetString(7), r.GetDateTime(8)),
-            ("tenant", tenant.TenantId));
-    }
-
-    private static DateTime? Nullable(NpgsqlDataReader reader, int ordinal) =>
-        reader.IsDBNull(ordinal) ? null : reader.GetDateTime(ordinal);
+    private Task<List<SpanRow>> AllSpansAsync(TenantContext tenant) => ReadSpansAsync(tenant, liveOnly: true);
 
     /// <summary>
     /// A run's services, whose span store and status service tell <paramref name="fail"/> of each call first

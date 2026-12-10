@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -327,8 +328,11 @@ public class ConnectorConfigurationAddressTests : IDisposable
                 {"properties":{"first":{"type":"string","x-address":true},"second":{"type":"string","x-address":true}},
                  "required":["first","second"]}
                 """));
-        service.Setup(s => s.GetUnreadableAddressesAsync("Twin", It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new UnreadableAddress("first", "previous-key:a"), new UnreadableAddress("second", "previous-key:b")]);
+        service.Setup(s => s.GetStoredAsync("Twin", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StoredConnectorConfiguration(
+                new ConnectorConfigurationResponse(),
+                [new UnreadableAddress("first", "previous-key:a"), new UnreadableAddress("second", "previous-key:b")],
+                false));
 
         var saved = await Controller(AuthType.SessionCookie, RoleSeeds.Owner, service.Object)
             .SaveConfiguration("Twin", JsonDocument.Parse("{}"), default);
@@ -356,6 +360,70 @@ public class ConnectorConfigurationAddressTests : IDisposable
         read.Configuration.RootElement.GetProperty("maxCount").GetInt32().Should().Be(500);
         read.Configuration.RootElement.GetProperty("url").GetString().Should().Be(StoredUrl);
         _logger.WarningEvents.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_save_that_carries_an_unreadable_address_checks_a_number_and_runs_the_guard_reads_the_row_once()
+    {
+        await SeedUnreadableRealtimeUrlAsync();
+        var row = await _dbContext.ConnectorConfigurations.SingleAsync();
+        row.ConfigurationJson = JsonSerializer.Serialize(new { url = StoredUrl, syncIntervalMinutes = 10 });
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+        var reads = CountingReads(out var service);
+
+        var saved = await Controller(AuthType.OAuthAccessToken, RoleSeeds.Owner, service)
+            .SaveConfiguration(Nightscout, JsonDocument.Parse("""{"syncIntervalMinutes":10}"""), default);
+
+        SecretMap.Parse((await RowAsync()).EncryptedAddressesJson)["realtimeUrl"].Should().Be("previous-key:" + StoredRealtimeUrl);
+        reads.Value.Should().Be(1);
+        saved.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ConnectorConfigurationResponse>()
+            .Which.UnreadableAddresses.Should().Equal("realtimeUrl");
+    }
+
+    [Fact]
+    public async Task A_guarded_read_reads_the_row_once()
+    {
+        await SeedUnreadableRealtimeUrlAsync();
+        var reads = CountingReads(out var service);
+
+        var read = await Controller(AuthType.OAuthAccessToken, RoleSeeds.Owner, service).GetConfiguration(Nightscout, default);
+
+        read.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ConnectorConfigurationResponse>()
+            .Which.LockedKeys.Should().Contain("writeBackEnabled");
+        reads.Value.Should().Be(1);
+    }
+
+    private StrongBox<int> CountingReads(out IConnectorConfigurationService service)
+    {
+        var real = new ConnectorConfigurationRepository(_dbContext.AsFactory());
+        var reads = new StrongBox<int>();
+        var repository = new Mock<IConnectorConfigurationRepository>();
+        repository.Setup(r => r.FindAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, CancellationToken ct) =>
+            {
+                reads.Value++;
+                return real.FindAsync(name, ct);
+            });
+        repository.Setup(r => r.SaveConfigurationAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, string json, string? addresses, string? by, CancellationToken ct) =>
+                real.SaveConfigurationAsync(name, json, addresses, by, ct));
+        service = new ConnectorConfigurationService(
+            repository.Object,
+            new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new OAuthGrantRepository(_dbContext.AsFactory()),
+            new MarkingSecrets(),
+            Mock.Of<ISignalRBroadcastService>(),
+            Mock.Of<IAuditContext>(),
+            new ConfigurationBuilder().Build(),
+            Mock.Of<IHostEnvironment>(),
+            [],
+            TimeProvider.System,
+            NullLogger<ConnectorConfigurationService>.Instance);
+        return reads;
     }
 
     [Fact]
@@ -396,7 +464,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
         await SeedUnreadableUrlAsync();
 
         (await StoredAsync()).GetProperty("url").GetString().Should().BeEmpty();
-        (await _service.GetUnreadableAddressesAsync(Nightscout)).Should()
+        (await _service.GetStoredAsync(Nightscout))!.Unreadable.Should()
             .Equal(new UnreadableAddress("url", "previous-key:" + StoredUrl));
     }
 
@@ -584,7 +652,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
         httpContext.Items["GrantedScopes"] = MemberScopeResolver.Resolve(
             new HashSet<string>(RoleSeeds.Permissions[role]), AuthType.SessionCookie, new HashSet<string>());
 
-        return new ConfigurationController(service ?? _service, _logger)
+        return new ConfigurationController(service ?? _service, (service ?? _service) as IConnectorConfigurationGuard ?? Mock.Of<IConnectorConfigurationGuard>(), _logger)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),

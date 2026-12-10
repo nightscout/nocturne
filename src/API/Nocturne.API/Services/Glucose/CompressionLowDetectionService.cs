@@ -81,17 +81,10 @@ public class CompressionLowDetectionService
         var uiSettingsService = scopedProvider.GetRequiredService<IUISettingsService>();
         var tenantAccessor = scopedProvider.GetRequiredService<ITenantAccessor>();
 
-        // The enable flag and the sleep hours are the tenant's own, so a read that failed leaves
+        // The enable flag and the sleep hours are the tenant's own, so a read that fails leaves
         // nothing to run against: the defaults would both override a tenant who turned detection
         // off and judge the night by hours they never chose.
         var settings = await uiSettingsService.GetSettingsAsync(cancellationToken);
-        if (settings == null)
-        {
-            _logger.LogWarning(
-                "Could not read UI settings; skipping compression low detection for night of {NightOf}",
-                nightOf);
-            return 0;
-        }
 
         if (!settings.DataQuality.CompressionLowDetection.Enabled)
         {

@@ -126,6 +126,22 @@ public class RejectedUploadRecorderTests
             .Should().HaveLength(RejectedUploadRecorder.MaxStringLength + 1).And.EndWith("…");
     }
 
+    [Fact]
+    public async Task A_record_still_too_long_after_its_strings_are_cut_is_kept_as_an_excerpt()
+    {
+        var treatment = new Treatment
+        {
+            Id = "t-1",
+            EventType = "Note",
+            AdditionalProperties = Enumerable.Range(0, 4000).ToDictionary(i => $"key{i}", i => (object)"value"),
+        };
+
+        await _recorder.RecordTreatmentsAsync([Refused(treatment)]);
+
+        var excerpt = JsonDocument.Parse(_kept.Single().Payload).RootElement.GetProperty("excerpt").GetString();
+        excerpt.Should().HaveLength(RejectedUploadRecorder.MaxPayloadLength);
+    }
+
     public static TheoryData<Exception> StoreFailures => new()
     {
         new DbUpdateException("store refused"),

@@ -95,9 +95,12 @@ internal sealed class SettingsEvidenceDataset : ReportDataset<SettingsEvidencePa
                 ? SettingsEvidenceWithheldReason.ReadScopes
                 : resolved.HistoryClamped ? SettingsEvidenceWithheldReason.HistoryClamped : null;
 
-        var report = withheld is null && resolved.Filter is { } filter && resolved.Zone is { } zone
-            ? await request.Services.GetRequiredService<ILoopAnalysisService>().GetSettingsEvidenceAsync(filter, zone, cancellationToken)
-            : new SettingsEvidenceReport { WithheldReason = withheld };
+        var report = await CallServiceAsync(
+            request,
+            resolved,
+            (filter, zone) => request.Services.GetRequiredService<ILoopAnalysisService>().GetSettingsEvidenceAsync(filter, zone, cancellationToken),
+            () => new SettingsEvidenceReport { WithheldReason = withheld },
+            when: withheld is null);
         report = Serve(resolved, report, request);
 
         var rows = report.Primary is { } primary ? Rows(primary, parameters.Setting, request.UseMmol) : [];

@@ -5,6 +5,7 @@
   import { TrackerCategoryIcon } from "#lib/components/icons/index.js";
   import DayStackedBar from "#lib/components/calendar/DayStackedBar.svelte";
   import DayGlucoseProfile from "#lib/components/calendar/DayGlucoseProfile.svelte";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import TrackerPopoverContent from "#lib/components/calendar/TrackerPopoverContent.svelte";
   import { TrackerCategory } from "#lib/api/index.js";
   import type { TrackerInstanceDto, TrackerDefinitionDto, PunchCardDay } from "#lib/api/index.js";
@@ -100,6 +101,8 @@
           ? { startMills: day.timestamp, endMills: day.endTimestamp }
           : undefined,
       totalReadings: day.totalReadings ?? 0,
+      lowCoverage: day.isLowCoverage ?? false,
+      coveragePercent: day.coveragePercent ?? 0,
       veryLowPercent: day.veryLowPercent ?? 0,
       lowPercent: day.lowPercent ?? 0,
       inRangePercent: day.inRangePercent ?? 0,
@@ -114,7 +117,25 @@
       ),
     };
   });
+  const lowCoverageText = (percent: number) =>
+    `Not much data: the readings cover ${Math.floor(percent)}% of the day, so the figures for this day are less certain.`;
+
+  const dateLabel = $derived(
+    stats ? formatCalendarDate(stats.date, formatLocale(), { weekday: "long", month: "short", day: "numeric" }) : ""
+  );
 </script>
+
+{#snippet lowCoverageNote(percent: number)}
+  <div class="text-xs text-muted-foreground" data-testid="low-coverage">
+    {lowCoverageText(percent)}
+  </div>
+{/snippet}
+
+{#snippet daySummary(figures: NonNullable<typeof stats>)}
+  <ChartSummary
+    text={`${dateLabel}: very high ${figures.veryHighPercent.toFixed(1)}%, high ${figures.highPercent.toFixed(1)}%, in range ${figures.inRangePercent.toFixed(1)}%, low ${figures.lowPercent.toFixed(1)}%, very low ${figures.veryLowPercent.toFixed(1)}% of readings. Average glucose ${formatGlucoseValue(figures.averageGlucose, units)} ${unitLabel}.${figures.lowCoverage ? ` ${lowCoverageText(figures.coveragePercent)}` : ""}`}
+  />
+{/snippet}
 
 {#snippet dayNumber(value: number | string | undefined, strong: boolean)}
   <span
@@ -175,6 +196,7 @@
 <div class={getCellClasses(day)}>
   {#if stats && stats.totalReadings > 0}
     {@render dayNumber(getCalendarDayNumber(stats.date), true)}
+    {@render daySummary(stats)}
     {@render trackerIcons()}
 
     <!-- Show chart based on view mode -->
@@ -189,14 +211,21 @@
                 dayTrackerEvents.length > 0 && "@max-md:pb-5"
               )}
             >
-              <DayStackedBar
-                veryLowPercent={stats.veryLowPercent}
-                lowPercent={stats.lowPercent}
-                inRangePercent={stats.inRangePercent}
-                highPercent={stats.highPercent}
-                veryHighPercent={stats.veryHighPercent}
-                onclick={() => handleDayClick(stats.source)}
-              />
+              <!-- Only the bar washes out: the in-range figure over it keeps its contrast. -->
+              <div
+                class={cn("h-full w-full", stats.lowCoverage && "opacity-40 saturate-50")}
+                data-low-coverage={stats.lowCoverage || undefined}
+              >
+                <DayStackedBar
+                  veryLowPercent={stats.veryLowPercent}
+                  lowPercent={stats.lowPercent}
+                  inRangePercent={stats.inRangePercent}
+                  highPercent={stats.highPercent}
+                  veryHighPercent={stats.veryHighPercent}
+                  date={dateLabel}
+                  onclick={() => handleDayClick(stats.source)}
+                />
+              </div>
               {#if showTirPercent}
                 <span
                   data-testid="tir-percent"
@@ -207,10 +236,18 @@
               {/if}
             </div>
           {:else}
-            <div {...props} class="absolute inset-0">
+            <div
+              {...props}
+              class={cn(
+                "absolute inset-0",
+                stats.lowCoverage && "opacity-40 saturate-50"
+              )}
+              data-low-coverage={stats.lowCoverage || undefined}
+            >
               <DayGlucoseProfile
                 entries={stats.entries}
                 day={stats.day}
+                date={dateLabel}
                 onclick={() => handleDayClick(stats.source)}
               />
             </div>
@@ -223,12 +260,11 @@
       >
         <div class="space-y-1.5">
           <div class="font-medium text-sm">
-            {formatCalendarDate(stats.date, formatLocale(), {
-              weekday: "long",
-              month: "short",
-              day: "numeric",
-            })}
+            {dateLabel}
           </div>
+          {#if stats.lowCoverage}
+            {@render lowCoverageNote(stats.coveragePercent)}
+          {/if}
           <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
             <div class="flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-glucose-very-high"></span>

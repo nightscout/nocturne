@@ -13,6 +13,8 @@
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
   import { confidenceKey } from "./format.svelte";
   import HypoMarker from "./HypoMarker.svelte";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     bucket: DayBucket;
@@ -45,6 +47,9 @@
 </script>
 
 {#if yMax !== null}
+<ChartSummary
+  text={`Glucose trace for ${bucket.label}, with ${plural(bucket.clusterCount, ["# noise cluster", "# noise clusters"])}.`}
+/>
 <Chart
   data={bucket.points}
   x={(d) => d.x}

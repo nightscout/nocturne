@@ -38,6 +38,7 @@ const TEST_FILES = [
   "**/*.test-stub.svelte",
   "**/*-test-wrapper.svelte",
   "src/lib/test-stubs/**",
+  "src/lib/test-utils/**",
   "src/lib/test-fixtures/**",
   "e2e/**",
   "vitest.browser.setup.ts"

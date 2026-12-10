@@ -1,4 +1,4 @@
-import locales from '../../../../supportedLocales.json'
+import locales from "@nocturne/locales";
 import { browser } from '$app/env'
 import { loadLocale } from 'wuchale/load-utils'
 import {
@@ -16,8 +16,8 @@ import {
 import { updateDisplayPreferences } from '#lib/api/user-preferences.remote.js'
 import { authInterceptorState } from '#lib/api/auth-interceptor.js'
 // so that the loaders are registered, only here, not required in nested ones (below)
-import '../../../../locales/main.loader.svelte.js'
-import '../../../../locales/js.loader.js'
+import "@nocturne/translations/main.loader.svelte.js";
+import "@nocturne/translations/js.loader.js";
 
 import type { LayoutLoad } from './$types'
 

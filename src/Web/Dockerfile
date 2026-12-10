@@ -16,7 +16,10 @@ COPY src/Web/packages/app/package.json packages/app/
 COPY src/Web/packages/bridge/package.json packages/bridge/
 COPY src/Web/packages/bot/package.json packages/bot/
 COPY src/Web/packages/api-client/package.json packages/api-client/
+COPY src/Web/packages/locales/package.json packages/locales/
+COPY src/Web/locales/package.json locales/
 COPY src/Web/packages/portal/package.json packages/portal/
+COPY src/Web/packages/web-test-sources/package.json packages/web-test-sources/
 COPY src/Web/vendor/water-ui/packages/water-ui/package.json vendor/water-ui/packages/water-ui/
 RUN pnpm install --frozen-lockfile
 

@@ -86,6 +86,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
     private sealed class Harness
     {
         private int _glucoseReads;
+        private int _requestTargetGroupReads;
         private int _requestGlucoseReads;
         private readonly AsyncLocal<bool> _onRequest = new();
         private int _pumpReads;
@@ -105,6 +106,15 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         public ReportSpecValidator Validator { get; }
 
         public int GlucoseReads => _glucoseReads;
+
+        /// <summary>
+        /// The target group reads made on the call path of a pass that <see cref="CountReadsAsRequest"/> marks, each one
+        /// database round trip. The background reads a pass starts are not counted.
+        /// </summary>
+        public int TargetGroupReads => _requestTargetGroupReads;
+
+        /// <summary>When set, reading a person's target group fails as the database fails.</summary>
+        public bool TargetGroupFails { get; set; }
 
         /// <summary>The glucose reads made on the call path of a pass that <see cref="CountReadsAsRequest"/> marks.</summary>
         public int RequestGlucoseReads => _requestGlucoseReads;
@@ -207,8 +217,20 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
             services.AddScoped(sp => DoublesOf(sp).Glucose);
             services.AddScoped(sp => DoublesOf(sp).Latest);
             services.AddScoped(sp => DoublesOf(sp).TargetRanges);
-            services.AddScoped(sp => PatientRecords.Judging(
-                Data.GetValueOrDefault(sp.GetRequiredService<ITenantAccessor>().TenantId)?.Group ?? TargetGroups.Default));
+            services.AddScoped(sp =>
+            {
+                var group = Data.GetValueOrDefault(sp.GetRequiredService<ITenantAccessor>().TenantId)?.Group ?? TargetGroups.Default;
+                var records = new Mock<IPatientRecordRepository>();
+                records.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).Returns(() =>
+                {
+                    if (_onRequest.Value)
+                        Interlocked.Increment(ref _requestTargetGroupReads);
+                    return TargetGroupFails
+                        ? Task.FromException<DiabetesPopulation>(new NpgsqlException("connection refused"))
+                        : Task.FromResult(group);
+                });
+                return records.Object;
+            });
             services.AddAnalyticsReaders();
 
             var root = services.BuildServiceProvider();

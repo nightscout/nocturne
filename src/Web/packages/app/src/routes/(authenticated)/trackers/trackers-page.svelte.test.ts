@@ -1,7 +1,9 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { toast } from "svelte-sonner";
+import { flushSync } from "svelte";
+import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { page as pageState } from "$app/state";
 import type {
   TrackerDefinitionDto,
@@ -30,12 +32,17 @@ const presets: TrackerPresetDto[] = [
 
 const server = vi.hoisted(() => ({
   deleteAnswer: (): Promise<unknown> => Promise.resolve(),
+  refresh: undefined as MockInstance | undefined,
 }));
 
 vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getDefinitions: () => remoteQuery(() => definitions),
   getActiveInstances: () => remoteQuery(() => active),
-  getInstanceHistory: () => remoteQuery(() => history),
+  getInstanceHistory: () => {
+    const query = remoteQuery(() => history);
+    server.refresh = vi.spyOn(query, "refresh");
+    return query;
+  },
   getPresets: () => remoteQuery(() => presets),
   getEndEventTypes: () => remoteQuery(() => []),
   getTriggerEventTypes: () => remoteQuery(() => []),
@@ -51,6 +58,7 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
 
 vi.mock("@nocturne/coach", () => ({ coachmark: () => () => {} }));
 
+import Harness from "#lib/stores/RealtimePageHarness.test.svelte";
 import TrackersPage from "./+page.svelte";
 
 const tab = (name: string) => page.getByRole("tab", { name });
@@ -89,6 +97,24 @@ describe("trackers settings page", () => {
     await tab("Presets").click();
     await expect.element(page.getByText("Sensor preset")).toBeVisible();
     expect(page.getByText("Pod preset").elements()).toHaveLength(0);
+  });
+
+  it("re-reads the history when a tracker completes", async () => {
+    let store!: RealtimeStore;
+    render(Harness, {
+      Page: TrackersPage,
+      onstore: (s: RealtimeStore) => {
+        store = s;
+        s.trackerHistoryRevision = 0;
+      },
+    });
+    await expect.element(page.getByText("Pod active")).toBeVisible();
+    expect(server.refresh).not.toHaveBeenCalled();
+
+    store.trackerHistoryRevision++;
+    flushSync();
+
+    await vi.waitFor(() => expect(server.refresh).toHaveBeenCalledOnce());
   });
 
   it("puts the definition and what went with it back when the server refuses", async () => {

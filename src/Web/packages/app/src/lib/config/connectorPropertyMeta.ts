@@ -221,6 +221,11 @@ export const connectorPropertyMeta = {
     description: 'Long-lived token used in place of the password once issued',
     category: 'Credentials',
   },
+  RefreshTokenUsername: {
+    label: 'Refresh token account',
+    description: 'Username the stored refresh token was issued for',
+    category: 'Credentials',
+  },
 
   // Nightscout-specific
   Url: {

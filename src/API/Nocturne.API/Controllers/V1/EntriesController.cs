@@ -265,12 +265,6 @@ public class EntriesController : ControllerBase
         CancellationToken cancellationToken
     )
     {
-        count = LegacyReadLimits.ZeroAsAbsent(count);
-        if (count is < 0)
-        {
-            return [];
-        }
-
         // The raw query string keeps every find[...] parameter, which model binding would collapse.
         var queryString = (HttpContext?.Request?.QueryString.ToString() ?? string.Empty).TrimStart('?');
         if (type is not null)
@@ -564,13 +558,10 @@ public class EntriesController : ControllerBase
         if (entry.Mgdl > 0)
             return true;
 
-        // Meaningful timestamp
+        // NIGHTSCOUT-COMPAT: Nightscout stores an entry whose only data is a time at or before the
+        // epoch, or a dateString that does not parse, at the time of the upload. Mills reads the date
+        // and the dateString too, and neither gives a reading's time.
         if (entry.Mills > 0)
-            return true;
-        if (entry.Date.HasValue)
-            return true;
-        if (!string.IsNullOrEmpty(entry.DateString)
-            && entry.DateString != "1970-01-01T00:00:00.000Z")
             return true;
 
         // Non-sgv types with just a type specified (like calibrations)

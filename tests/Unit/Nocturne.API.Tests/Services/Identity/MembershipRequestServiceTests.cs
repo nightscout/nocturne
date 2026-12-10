@@ -58,6 +58,12 @@ public class MembershipRequestServiceTests : IDisposable
                 It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new InAppNotificationDto());
+        _notificationService
+            .Setup(n => n.CreateNotificationUnlessActiveAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<NotificationCategory?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
 
         _service = new MembershipRequestService(
             new TenantRepository(_dbContext.AsFactory()),
@@ -185,15 +191,15 @@ public class MembershipRequestServiceTests : IDisposable
     {
         await _service.CreateRequestAsync(_tenantId, _subjectId, "Hello");
 
-        _notificationService.Verify(n => n.CreateNotificationAsync(
+        var request = await _dbContext.MembershipRequests.AsNoTracking().SingleAsync();
+        _notificationService.Verify(n => n.CreateNotificationUnlessActiveAsync(
             _adminSubjectId.ToString(),
             "membership.requested",
             It.Is<string>(s => s.Contains("Requester User")),
-            It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
-            It.IsAny<string?>(), It.IsAny<string?>(),
+            request.Id.ToString(),
+            It.IsAny<NotificationCategory?>(), It.IsAny<string?>(),
             "Hello",
-            It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(),
-            It.IsAny<ResolutionConditions?>(), It.IsAny<Dictionary<string, object>?>(),
+            It.IsAny<Dictionary<string, object>?>(),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -269,7 +275,7 @@ public class MembershipRequestServiceTests : IDisposable
 
     private IReadOnlyList<string> NotifiedSubjectIds() =>
         _notificationService.Invocations
-            .Where(i => i.Method.Name == nameof(IInAppNotificationService.CreateNotificationAsync)
+            .Where(i => i.Method.Name == nameof(IInAppNotificationService.CreateNotificationUnlessActiveAsync)
                 && (string)i.Arguments[1]! == "membership.requested")
             .Select(i => (string)i.Arguments[0]!)
             .ToList();

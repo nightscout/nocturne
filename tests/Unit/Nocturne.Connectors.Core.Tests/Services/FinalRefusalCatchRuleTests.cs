@@ -38,8 +38,6 @@ public partial class FinalRefusalCatchRuleTests
         new("GlookoConnectorService.cs", 13,
             "every vendor request is sent by FetchFromGlookoEndpoint, which records a final refusal before it "
             + "throws; the rest of these catches send no vendor request"),
-        new("GlookoAuthTokenProvider.cs", 2,
-            "the region lookup and the V3 profile read are sign-in, whose refusal handling waits on the owner (#5008)"),
         new("GoogleHealthSessionStore.cs", 1,
             "a revocation is best effort and answers that it failed; no run carries its message"),
         new("NightscoutConnectorService.cs", 1,

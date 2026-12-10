@@ -25,7 +25,7 @@ public class SensorGlucoseQueryExtensionsTests
         var (query, model) = rule switch
         {
             "trusted" => (Rows.AsQueryable().Trusted(), (Func<SensorGlucose, bool>)(r => r.IsTrusted())),
-            "counted" => (Rows.AsQueryable().CountedInStatistics(), r => r.CountsInStatistics()),
+            "counted" => (Rows.AsQueryable().CountedInStatistics(StatisticsExclusions.Over(Array.Empty<StateSpanEntity>().AsQueryable())), r => r.CountsInStatistics()),
             _ => (Rows.AsQueryable().WithUsableValue(), r => r.HasUsableValue()),
         };
 

@@ -10,7 +10,7 @@ namespace Nocturne.API.Services.Analytics;
 
 /// <summary>
 /// Default <see cref="IErroneousReadingsService"/>: reads the canonical stream, invalid readings
-/// included, the sensor-error spans, the notes and the finger sticks, and hands them to
+/// included, the sensor-error and marked spans, the notes and the finger sticks, and hands them to
 /// <see cref="ErroneousReadingEpisodes"/>, with the patient's zone to cut the days in, the one the
 /// page cuts the report's window in.
 /// </summary>
@@ -20,7 +20,8 @@ public class ErroneousReadingsService(
     INoteRepository noteRepository,
     IMeterGlucoseRepository meterGlucoseRepository,
     IBGCheckRepository bgCheckRepository,
-    TenantClockResolver tenantClock) : IErroneousReadingsService
+    TenantClockResolver tenantClock,
+    TimeProvider time) : IErroneousReadingsService
 {
     public async Task<ErroneousReadingsReport> GetAsync(
         DateTime from, DateTime to, ErroneousReadingsCategories categories, CancellationToken ct = default)
@@ -34,7 +35,7 @@ public class ErroneousReadingsService(
             fromUtc, toUtc, device: null, source: null, limit: int.MaxValue, descending: false, ct: ct,
             streams: GlucoseStreams.Canonical));
         var spansTask = ReadIf(categories.Glucose, () => stateSpanService.GetStateSpansAsync(
-            StateSpanCategory.DataExclusion, nameof(DataExclusionState.SensorError),
+            StateSpanCategory.DataExclusion,
             from: fromUtc, to: toUtc, count: int.MaxValue, descending: false, cancellationToken: ct));
         var notesTask = ReadIf(categories.Notes, () => noteRepository.GetAsync(
             fromUtc, toUtc, device: null, source: null, limit: int.MaxValue, descending: false, ct: ct));
@@ -61,6 +62,17 @@ public class ErroneousReadingsService(
         report.ReadingsIncluded = categories.Glucose;
         report.NotesIncluded = categories.Notes;
         return report;
+    }
+
+    public async Task<ErroneousReadingsDay> GetDayAsync(
+        DateOnly? date, ErroneousReadingsCategories categories, CancellationToken ct = default)
+    {
+        var zone = (await tenantClock.ResolveAsync(ct)).Zone ?? TimeZoneInfo.Utc;
+        var day = date ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone).DateTime);
+        var empty = ErroneousReadingEpisodes.EmptyDay(day, zone);
+        var report = await GetAsync(
+            empty.FromMills.ToUtcDateTime(), empty.ToMills.ToUtcDateTime(), categories, ct);
+        return report.Days.SingleOrDefault(d => d.Date == empty.Date) ?? empty;
     }
 
     private static async Task<IEnumerable<T>> ReadIf<T>(bool allowed, Func<Task<IEnumerable<T>>> read) =>

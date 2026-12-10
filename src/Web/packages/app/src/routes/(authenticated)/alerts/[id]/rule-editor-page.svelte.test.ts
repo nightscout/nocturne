@@ -3,10 +3,14 @@ import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import type { AlertRuleResponse } from "@nocturne/api-client";
-import { ALERT_SETTING_OPTIONS } from "#lib/test-stubs/alert-setting-options.js";
+import {
+  ALERT_SETTING_OPTIONS,
+  TIGHT_ALERT_SETTING_OPTIONS,
+} from "#lib/test-stubs/alert-setting-options.js";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const RULE_ID = "11111111-1111-1111-1111-111111111111";
+const OTHER_RULE_ID = "22222222-2222-2222-2222-222222222222";
 
 // Module-level so every read hands back the same object; a fresh value per access
 // would re-run the effects that derive from it.
@@ -19,9 +23,18 @@ let rule = {
   conditionParams: { operator: "<", value: 70 },
   channels: [],
 } as unknown as AlertRuleResponse;
-const lastCover = { ...rule, coversLow: true, isLastLowCover: true } as unknown as AlertRuleResponse;
+let otherRule = {
+  ...rule,
+  id: OTHER_RULE_ID,
+  name: "Other rule",
+} as unknown as AlertRuleResponse;
+const lastCover = {
+  ...rule,
+  coversLow: true,
+  isLastLowCover: true,
+} as unknown as AlertRuleResponse;
 const rules = [rule];
-const settingOptions = ALERT_SETTING_OPTIONS;
+let settingOptions = ALERT_SETTING_OPTIONS;
 const history = { items: [], totalCount: 0 };
 
 const refusal = vi.hoisted(() => ({
@@ -37,7 +50,8 @@ const refusal = vi.hoisted(() => ({
 
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getRules: () => remoteQuery(() => rules),
-  getRule: () => remoteQuery(() => rule),
+  getRule: (id: string) =>
+    remoteQuery(() => (id === OTHER_RULE_ID ? otherRule : rule)),
   getSettingOptions: () => remoteQuery(() => settingOptions),
   updateRule: remoteCommand(() => refusal.update()),
   deleteRule: remoteCommand(() => refusal.remove()),
@@ -77,6 +91,11 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getDefinitions: () => remoteQuery(() => []),
 }));
 
+vi.mock(
+  "$app/state",
+  () => import("#lib/test-stubs/alert-editor-route.svelte.js")
+);
+
 import RuleEditorPage from "./+page.svelte";
 
 function openRule(id: string) {
@@ -85,6 +104,7 @@ function openRule(id: string) {
 }
 
 const original = rule;
+const originalOther = otherRule;
 
 describe("alert rule editor", () => {
   beforeEach(async () => {
@@ -96,6 +116,8 @@ describe("alert rule editor", () => {
     refusal.update = () => Promise.reject(refusal.error);
     refusal.remove = () => Promise.reject(refusal.error);
     rule = original;
+    otherRule = originalOther;
+    settingOptions = ALERT_SETTING_OPTIONS;
   });
 
   afterEach(() => {
@@ -128,6 +150,26 @@ describe("alert rule editor", () => {
     await expect
       .element(page.getByText("Failed to send a test alert. Try again."))
       .toBeVisible();
+  });
+
+  it("does not show one rule's error on another rule", async () => {
+    openRule(RULE_ID);
+
+    render(RuleEditorPage, {});
+
+    const fire = page.getByRole("button", { name: "Send a test alert" });
+    await expect.element(fire).toBeEnabled();
+    await fire.click();
+    await expect
+      .element(page.getByText("Failed to send a test alert. Try again."))
+      .toBeVisible();
+
+    openRule(OTHER_RULE_ID);
+
+    await expect.element(page.getByLabelText("Name")).toHaveValue("Other rule");
+    await expect
+      .element(page.getByText("Failed to send a test alert. Try again."))
+      .not.toBeInTheDocument();
   });
 
   it("says that the test alert was sent", async () => {
@@ -205,6 +247,92 @@ describe("alert rule editor", () => {
 
     const row = page.getByTestId("alert-condition-card").getByTestId("alert-condition-row");
     await expect.element(row.getByRole("button", { name: "Comparison" })).toHaveTextContent("less than");
+  });
+
+  describe("a save refused over the repeat interval", () => {
+    const sentence = () =>
+      "The minutes between alerts must be a whole number from 3 to 30.";
+
+    it("shows the sentence beside the interval field until the interval changes", async () => {
+      settingOptions = TIGHT_ALERT_SETTING_OPTIONS;
+      rule = {
+        ...original,
+        renotify: { intervalMinutes: 10, steps: [] },
+      } as unknown as AlertRuleResponse;
+      refusal.update = () =>
+        Promise.reject({
+          status: 400,
+          body: {
+            message: "The rule cannot be saved.",
+            issues: [
+              {
+                scope: "renotify",
+                path: "renotify",
+                reason: "out_of_range",
+                field: "interval_minutes",
+              },
+            ],
+          },
+        });
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      const interval = page.getByLabelText("Minutes between alerts");
+      await expect.element(interval).toBeVisible();
+      await expect
+        .element(interval)
+        .not.toHaveAttribute("aria-invalid", "true");
+      await page.getByLabelText("Name").fill("Night low");
+      await page.getByRole("button", { name: "Save" }).click();
+
+      await expect.element(interval).toHaveAttribute("aria-invalid", "true");
+      await expect.element(interval).toHaveAccessibleDescription(sentence());
+
+      await interval.fill("11");
+      await expect.element(interval).toHaveAttribute("aria-invalid", "false");
+    });
+
+    it("is not shown beside another rule that has the same interval", async () => {
+      settingOptions = TIGHT_ALERT_SETTING_OPTIONS;
+      const renotify = { intervalMinutes: 10, steps: [] };
+      rule = { ...original, renotify } as unknown as AlertRuleResponse;
+      otherRule = {
+        ...originalOther,
+        renotify,
+      } as unknown as AlertRuleResponse;
+      refusal.update = () =>
+        Promise.reject({
+          status: 400,
+          body: {
+            message: "The rule cannot be saved.",
+            issues: [
+              {
+                scope: "renotify",
+                path: "renotify",
+                reason: "out_of_range",
+                field: "interval_minutes",
+              },
+            ],
+          },
+        });
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      const interval = page.getByLabelText("Minutes between alerts");
+      await expect.element(interval).toBeVisible();
+      await page.getByLabelText("Name").fill("Night low");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.element(interval).toHaveAttribute("aria-invalid", "true");
+
+      openRule(OTHER_RULE_ID);
+
+      await expect
+        .element(page.getByLabelText("Name"))
+        .toHaveValue("Other rule");
+      await expect.element(interval).toHaveAttribute("aria-invalid", "false");
+    });
   });
 
   describe("the last rule that covers low glucose", () => {

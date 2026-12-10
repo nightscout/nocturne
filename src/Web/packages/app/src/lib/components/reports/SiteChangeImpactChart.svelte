@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { AreaChart, Rule } from "layerchart";
   import { patternClass } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
@@ -122,6 +123,9 @@
 
 <div class="@container w-full">
   {#if analysis && analysis.hasSufficientData && chartData.length > 0}
+    <ChartSummary
+      text="Area chart of glucose around a site change: the median with bands for the 10th to 90th percentiles, from before to after the change."
+    />
     <div class="h-[400px] w-full" bind:clientWidth={chartWidth}>
       <AreaChart
         data={chartData}

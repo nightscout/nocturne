@@ -42,13 +42,14 @@ internal static class StateSpanServiceMockExtensions
         mock
             .Setup(s => s.GetStateSpansKeyedOrEndingAsync(
                 It.IsAny<StateSpanCategory>(), It.IsAny<IReadOnlyCollection<string>>(),
-                It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((StateSpanCategory category, IReadOnlyCollection<string> originalIds,
-                IReadOnlyCollection<DateTime> endingAt, CancellationToken _) =>
+                IReadOnlyCollection<DateTime> endingAt, IReadOnlyCollection<DateTime> firstSuspensionAfter, CancellationToken _) =>
             {
                 var (entities, rowsById) = Mapped(rows);
                 return (IReadOnlyList<StateSpan>)[.. StateSpanRepository.KeyedOrEnding(
-                        [.. entities.Values.Where(e => e.Category == category.ToString())], entities, originalIds, endingAt)
+                        [.. entities.Values.Where(e => e.Category == category.ToString())], entities, originalIds, endingAt,
+                        firstSuspensionAfter)
                     .Select(e => Copy(rowsById[e.Id]))];
             });
         mock

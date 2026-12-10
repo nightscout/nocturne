@@ -2805,7 +2805,7 @@ public class TreatmentDecomposerTests : IDisposable
             EventType = "Profile Switch",
             Mills = 1700000000000,
             Profile = "Night",
-            Duration = 120, // 120 minutes
+            DurationOnWire = 120, // 120 minutes
             EnteredBy = "AAPS"
         };
 
@@ -3498,6 +3498,34 @@ public class TreatmentDecomposerTests : IDisposable
             Times.Once);
     }
 
+    [Theory]
+    [InlineData(60.0, true)]
+    [InlineData(null, false)]
+    public async Task DecomposeAsync_TemporaryTarget_KeepsOnlyADurationTheUploadSent(double? sent, bool kept)
+    {
+        var treatment = new Treatment
+        {
+            Id = "temptarget-duration",
+            EventType = "Temporary Target",
+            Mills = 1700000000000,
+            DurationOnWire = sent,
+            TargetTop = 80,
+            TargetBottom = 80,
+            EnteredBy = "AAPS"
+        };
+        StateSpan? written = null;
+        _stateSpanServiceMock
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
+            .Callback<StateSpan, CancellationToken>((span, _) => written = span)
+            .ReturnsAsync(new StateSpan { Id = "state-span-tt-2", Category = StateSpanCategory.TemporaryTarget });
+
+        await _decomposer.DecomposeOneAsync(treatment, WriteOrigin.Live);
+
+        written!.Metadata!.ContainsKey(StateSpanMetadataExtensions.UploadedDurationKey).Should().Be(kept);
+        if (kept)
+            written.Metadata![StateSpanMetadataExtensions.UploadedDurationKey].Should().Be(60.0);
+    }
+
     [Fact]
     public async Task DecomposeAsync_TemporaryTargetCancel_CreatesSpanWithCancelledState()
     {
@@ -4003,6 +4031,75 @@ public class TreatmentDecomposerTests : IDisposable
         _insulinRepoMock.Verify(r => r.GetAllAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    private static Treatment AapsProfileSwitch(string id, string label, long mills = 1700000000000) => new()
+    {
+        Id = id,
+        EventType = "Profile Switch",
+        Mills = mills,
+        Profile = "Default",
+        EnteredBy = "openaps://AndroidAPS",
+        AdditionalProperties = new Dictionary<string, object>
+        {
+            ["app"] = "AAPS",
+            ["icfg"] = JsonSerializer.SerializeToElement(new
+            {
+                insulinLabel = label,
+                insulinEndTime = 18000000L,
+                insulinPeakTime = 3000000L,
+                concentration = 1.0,
+            }),
+        },
+    };
+
+    [Fact]
+    public async Task DecomposeAsync_AnAapsProfileSwitchWhoseIcfgNamesABasalInsulinThePersonHasIsStoredLinkedToIt()
+    {
+        var insulinId = Guid.NewGuid();
+        _insulinRepoMock
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new V4Models.PatientInsulin { Id = insulinId, Name = "Fiasp", Role = V4Models.InsulinRole.Both, Dia = 5, Peak = 55 }]);
+
+        var result = await _decomposer.DecomposeOneAsync(AapsProfileSwitch("aaps-ps-linked", "Fiasp"), WriteOrigin.Live);
+
+        var context = result.CreatedRecords.OfType<V4Models.ProfileActivation>().Single().Snapshot!.Insulin!;
+        context.PatientInsulinId.Should().Be(insulinId);
+        context.InsulinName.Should().Be("Fiasp");
+        context.Curve.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task DecomposeAsync_AnAapsProfileSwitchWhoseIcfgNamesNoBasalInsulinThePersonHasStaysUnlinkedAndCreatesNone()
+    {
+        _insulinRepoMock
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new V4Models.PatientInsulin { Id = Guid.NewGuid(), Name = "Lantus", Role = V4Models.InsulinRole.Basal },
+                new V4Models.PatientInsulin { Id = Guid.NewGuid(), Name = "Fiasp", Role = V4Models.InsulinRole.Bolus },
+            ]);
+
+        var result = await _decomposer.DecomposeOneAsync(AapsProfileSwitch("aaps-ps-unlinked", "Fiasp"), WriteOrigin.Live);
+
+        var context = result.CreatedRecords.OfType<V4Models.ProfileActivation>().Single().Snapshot!.Insulin!;
+        context.PatientInsulinId.Should().Be(Guid.Empty);
+        context.InsulinName.Should().Be("Fiasp");
+        _insulinRepoMock.Verify(
+            r => r.CreateAsync(It.IsAny<V4Models.PatientInsulin>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task DecomposeBatch_ReadsThePersonsInsulinsOnceForAnAapsBolusAndAnAapsProfileSwitch()
+    {
+        _insulinRepoMock
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new V4Models.PatientInsulin { Id = Guid.NewGuid(), Name = "Fiasp", Role = V4Models.InsulinRole.Both }]);
+
+        await _decomposer.DecomposeBatchAsync(
+            [AapsBolus("aaps-mixed-bolus", "Fiasp"), AapsProfileSwitch("aaps-mixed-ps", "Fiasp")], WriteOrigin.Live);
+
+        _insulinRepoMock.Verify(r => r.GetAllAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public void MapToBolus_WithAapsIcfg_ExtractsInsulinContext()
     {
@@ -4250,6 +4347,40 @@ public class TreatmentDecomposerTests : IDisposable
         tempBasal.InsulinContext.Peak.Should().Be(45);
         tempBasal.InsulinContext.Concentration.Should().Be(200);
         tempBasal.InsulinContext.Curve.Should().BeNull("AAPS sends no curve");
+    }
+
+    [Fact]
+    public async Task DecomposeBatch_TempBasalAfterAnAapsProfileSwitchWhoseIcfgMatchesAnInsulin_CarriesThatInsulinsId()
+    {
+        var insulinId = Guid.NewGuid();
+        _insulinRepoMock
+            .Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new V4Models.PatientInsulin { Id = insulinId, Name = "Fiasp", Role = V4Models.InsulinRole.Both, Dia = 5, Peak = 55 }]);
+        _stateSpanServiceMock
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpan ss, CancellationToken _) => ss);
+        _tempBasalRepoMock
+            .Setup(r => r.BulkUpsertAsync(It.IsAny<IEnumerable<V4Models.TempBasal>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<V4Models.TempBasal> list, WriteOrigin origin, CancellationToken _) => [.. list]);
+        var activations = ProfileActivationTestDeps.Repository(_context);
+        _activeProfileResolverMock.AnswersInsulinContexts(mills =>
+        {
+            var at = DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime;
+            return activations.GetOverlappingAsync(at, at, 10).GetAwaiter().GetResult().LastOrDefault()?.Snapshot?.Insulin;
+        });
+        var tempBasal = new Treatment
+        {
+            Id = "tb-linked-1",
+            EventType = "Temp Basal",
+            Mills = 1700000000000 + (5 * 60 * 1000),
+            Rate = 1.5,
+            Duration = 30,
+        };
+
+        var result = await _decomposer.DecomposeBatchAsync(
+            [AapsProfileSwitch("ps-linked-1", "Fiasp"), tempBasal], WriteOrigin.Live);
+
+        result.CreatedRecords.OfType<V4Models.TempBasal>().Single().InsulinContext!.PatientInsulinId.Should().Be(insulinId);
     }
 
     #endregion

@@ -24,7 +24,7 @@ public class ConfigurationControllerNotFoundTests
     private readonly Mock<IConnectorConfigurationService> _configService = new();
 
     private ConfigurationController BuildController() =>
-        new(_configService.Object, NullLogger<ConfigurationController>.Instance)
+        new(_configService.Object, Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
@@ -33,8 +33,8 @@ public class ConfigurationControllerNotFoundTests
     public async Task GetConfiguration_NothingStored_AnswersANotFoundTheWebAppCanRead()
     {
         _configService
-            .Setup(s => s.GetConfigurationAsync(Connector, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ConnectorConfigurationResponse?)null);
+            .Setup(s => s.GetStoredAsync(Connector, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StoredConnectorConfiguration?)null);
 
         var result = await BuildController().GetConfiguration(Connector, CancellationToken.None);
 

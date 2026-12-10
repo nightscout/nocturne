@@ -11,7 +11,8 @@ namespace Nocturne.Core.Contracts.Alerts;
 /// <remarks>
 /// Every method runs as the scope's reader on its tenant, except <see cref="SetScopeClassAsync"/>,
 /// which pins the tenant it is given. A write that returns <c>false</c> or null found no such rule
-/// of the tenant and changed nothing.
+/// of the tenant and changed nothing, including a rule deleted since a caller's unit of work read it
+/// (the implementation's unit constructor says what the unit does with it).
 /// </remarks>
 public interface IAlertRuleRepository
 {
@@ -23,6 +24,13 @@ public interface IAlertRuleRepository
     /// rule's tags and channels are left as they are.
     /// </summary>
     Task<bool> UpdateAsync(Guid ruleId, AlertRuleWrite rule, CancellationToken ct);
+
+    /// <summary>
+    /// Sets the fields of <paramref name="fields"/> that are not null on the stored rule and stamps it
+    /// updated, and writes no other column, so a change another writer made to the rest since the
+    /// caller read the rule is kept. False when the rule is not of the tenant.
+    /// </summary>
+    Task<bool> SetManagedFieldsAsync(Guid ruleId, AlertRuleManagedFields fields, CancellationToken ct);
 
     /// <summary>
     /// Replaces the rule's channels with <paramref name="channels"/>, stored in the order given,

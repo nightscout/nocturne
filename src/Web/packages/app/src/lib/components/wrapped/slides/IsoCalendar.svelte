@@ -78,7 +78,7 @@
     yScale={scaleBand().paddingInner(0.18)}
     z="tir"
     zDomain={[0, 1]}
-    zRange={[0, Math.max(0.01, 90 * grow.current)]}
+    zRange={[0, 90]}
     view={isometric({
       rotate: tilted ? -22 : 0,
       tilt: tilted ? 58 : 0,
@@ -89,6 +89,7 @@
       <Cell
         x="week"
         y="weekday"
+        z={(d: Column) => d.tir * grow.current}
         fill={(d: Column) => (d.full ? paints.accent : paints.range)}
         fillOpacity={(d: Column) => (d.full ? 1 : 0.2 + d.tir * 0.55)}
       />

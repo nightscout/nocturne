@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -9,8 +10,9 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 public sealed class StepCountRepository
     : ObservedHealthSeriesRepository<StepCount, StepCountEntity>
 {
-    public StepCountRepository(INocturneDbContextFactory contexts, TimeProvider time)
-        : base(contexts, time)
+    public StepCountRepository(
+        INocturneDbContextFactory contexts, TimeProvider time, IRecordChangePublisher? changes = null)
+        : base(contexts, time, changes)
     {
     }
 

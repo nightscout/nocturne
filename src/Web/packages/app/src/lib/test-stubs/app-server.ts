@@ -1,5 +1,5 @@
 /**
- * Stub for $app/server in browser test environment.
+ * Stub for $app/server in the test environment.
  *
  * `query`, `command` and `form` return what the framework returns — a wrapper
  * whose call yields a query resource, a promise carrying `updates()`, and a
@@ -24,12 +24,12 @@ import {
 } from "./remote-resource";
 
 export function getRequestEvent(): never {
-  throw new Error("getRequestEvent is not available in browser tests");
+  throw new Error("getRequestEvent is not available in tests");
 }
 
-/** Reached only from inside a command's `refreshes`, which no browser test runs. */
+/** Reached only from inside a command's `refreshes`, which no test runs. */
 export function requested(): never {
-  throw new Error("requested is not available in browser tests");
+  throw new Error("requested is not available in tests");
 }
 
 type Implementation = (arg?: unknown) => unknown;

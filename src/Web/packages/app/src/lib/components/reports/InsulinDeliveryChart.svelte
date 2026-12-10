@@ -9,6 +9,7 @@
     type TextureKey,
   } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
   interface Props {
     /** Backend-computed hourly delivery averages (24 entries, hour 0-23) and period totals */
@@ -125,10 +126,18 @@
           },
         ]
   );
+
+  const seriesNames = $derived(series.map((s) => s.label).join(", "));
+  const summary = $derived(
+    showStacked
+      ? `Stacked area chart of the average insulin delivered in each hour of the day, in units. Series: ${seriesNames}.`
+      : "Area chart of the average basal insulin delivered in each hour of the day, in units."
+  );
 </script>
 
 <div class="w-full">
   {#if chartData.length > 0 && chartData.some((d) => displayValue(d) > 0)}
+    <ChartSummary text={summary} />
     <div class="h-[350px] w-full">
       <AreaChart
         data={chartData}

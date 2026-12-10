@@ -6,8 +6,8 @@
   import { whenIdle } from "#lib/utils/when-idle.js";
 
   /**
-   * An `Artwork` that reveals on load on a page outside the authenticated layout, which is the only
-   * host that warms the engine.
+   * An `Artwork` that reveals on load, for a page's own artwork, which mounts before a layout's
+   * delayed warm-up (`warmEngineWhenDue`) and on pages whose layout does not warm the engine.
    *
    * Under `animated`, a player created while the engine is cold draws its still and keeps it (the
    * library's `stillUntilReady`), so a page's own artwork mounted at hydration never plays. This one

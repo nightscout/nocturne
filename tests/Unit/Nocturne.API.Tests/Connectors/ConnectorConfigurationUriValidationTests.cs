@@ -64,9 +64,6 @@ public class ConnectorConfigurationUriValidationTests
             .Setup(s => s.GetBoundKeysAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, Type> { ["baseUrl"] = typeof(string) });
         configService
-            .Setup(s => s.GetUnreadableAddressesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        configService
             .Setup(s => s.GetSchemaAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(JsonDocument.Parse(
                 """{"properties":{"baseUrl":{"type":"string","format":"uri"}},"required":["baseUrl"]}"""));
@@ -77,7 +74,7 @@ public class ConnectorConfigurationUriValidationTests
             .ReturnsAsync(new ConnectorConfigurationResponse());
 
         var controller = new ConfigurationController(
-            configService.Object, NullLogger<ConfigurationController>.Instance)
+            configService.Object, Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

@@ -1,3 +1,5 @@
+using Nocturne.Core.Models;
+
 namespace Nocturne.API.Reports;
 
 /// <summary>
@@ -34,6 +36,18 @@ internal static class ReportReadCategory
     public const string AlertExcursions = "alert_excursions";
     public const string AlertInstances = "alert_instances";
     public const string DndWindow = "dnd_windows";
+
+    /// <summary>The category a read of state spans of <paramref name="category"/> is audited under.</summary>
+    public static string Of(StateSpanCategory category) => category switch
+    {
+        StateSpanCategory.PumpMode => PumpModes,
+        StateSpanCategory.PumpConnectivity => PumpConnectivity,
+        StateSpanCategory.Profile => Profiles,
+        StateSpanCategory.DataExclusion => DataExclusions,
+        StateSpanCategory.Exercise or StateSpanCategory.Illness or StateSpanCategory.Travel => StateSpans,
+        StateSpanCategory.Override or StateSpanCategory.TemporaryTarget or StateSpanCategory.Motion => Treatments,
+        _ => throw new ArgumentOutOfRangeException(nameof(category), category, null),
+    };
 }
 
 /// <summary>

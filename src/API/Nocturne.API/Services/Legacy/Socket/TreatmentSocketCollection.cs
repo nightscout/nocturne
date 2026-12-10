@@ -35,7 +35,20 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
 
     public override string Name => LegacySocketConditions.Treatments;
 
-    protected override Treatment Read(JsonObject document) => processing.ProcessTreatment(base.Read(document));
+    protected override Treatment Prepare(Treatment record) => processing.ProcessTreatment(record);
+
+    protected override void PrepareChange(Treatment record, IReadOnlyCollection<string> named, bool retimed)
+    {
+        if (retimed)
+            processing.ProcessTimestamp(record);
+        SanitizeNamed(record, named, processing);
+    }
+
+    protected override void Retime(Treatment record)
+    {
+        record.Created_at = record.Created_at;
+        record.Mills = 0;
+    }
 
     protected override Task<Treatment?> GetAsync(string id, CancellationToken cancellationToken) =>
         treatments.GetTreatmentByIdAsync(id, cancellationToken);

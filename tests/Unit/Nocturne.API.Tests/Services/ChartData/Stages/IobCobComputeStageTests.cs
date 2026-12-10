@@ -339,8 +339,8 @@ public class IobCobComputeStageTests
         var snapshots = new List<ApsIobCobPoint>();
         for (var t = startTime; t <= endTime; t += 5 * 60 * 1000)
         {
-            snapshots.Add(new ApsIobCobPoint(
-                DateTimeOffset.FromUnixTimeMilliseconds(t).UtcDateTime, 1.25, 18.0, null));
+            snapshots.Add(SeriesPoints.Aps(
+                DateTimeOffset.FromUnixTimeMilliseconds(t).UtcDateTime, 1.25, 18.0));
         }
 
         var context = new ChartDataContext
@@ -410,8 +410,8 @@ public class IobCobComputeStageTests
                 Carbs = 45.0,
             }],
             TempBasalList = [],
-            ApsSnapshotList = [new ApsIobCobPoint(
-                DateTimeOffset.FromUnixTimeMilliseconds(startTime - 45 * 60 * 1000).UtcDateTime, 9.99, 99.0, null)],
+            ApsSnapshotList = [SeriesPoints.Aps(
+                DateTimeOffset.FromUnixTimeMilliseconds(startTime - 45 * 60 * 1000).UtcDateTime, 9.99, 99.0)],
         };
 
         var result = await _stage.ExecuteAsync(context, CancellationToken.None);
@@ -446,8 +446,8 @@ public class IobCobComputeStageTests
                 Carbs = 45.0,
             }],
             TempBasalList = [],
-            ApsSnapshotList = [new ApsIobCobPoint(
-                DateTimeOffset.FromUnixTimeMilliseconds(startTime - 60 * 1000).UtcDateTime, 1.5, null, null)],
+            ApsSnapshotList = [SeriesPoints.Aps(
+                DateTimeOffset.FromUnixTimeMilliseconds(startTime - 60 * 1000).UtcDateTime, 1.5)],
         };
 
         var result = await _stage.ExecuteAsync(context, CancellationToken.None);
@@ -489,11 +489,101 @@ public class IobCobComputeStageTests
 
         var second = await _stage.ExecuteAsync(baseContext with
         {
-            ApsSnapshotList = [new ApsIobCobPoint(
-                DateTimeOffset.FromUnixTimeMilliseconds(startTime - 60 * 1000).UtcDateTime, 1.5, null, null)],
+            ApsSnapshotList = [SeriesPoints.Aps(
+                DateTimeOffset.FromUnixTimeMilliseconds(startTime - 60 * 1000).UtcDateTime, 1.5)],
         }, CancellationToken.None);
 
         second.IobSeries.Should().ContainSingle().Which.Value.Should().Be(1.5);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ACommandCobChangedUnderTheSameStatus_InvalidatesCachedSeries()
+    {
+        var startTime = TestMills;
+        var stamp = DateTimeOffset.FromUnixTimeMilliseconds(startTime - 60 * 1000).UtcDateTime;
+        var context = new ChartDataContext
+        {
+            StartTime = startTime,
+            EndTime = startTime,
+            IntervalMinutes = 5,
+            DefaultBasalRate = 1.0,
+            BolusList = [],
+            CarbIntakeList = [],
+            TempBasalList = [],
+        };
+
+        ChartDataContext WithCommandCob(double cob) => context with
+        {
+            ApsSnapshotList = [SeriesPoints.Aps(stamp, 1.5, null, null, new ApsCobFacts(EnactedCob: cob))],
+        };
+
+        var first = await _stage.ExecuteAsync(WithCommandCob(18), CancellationToken.None);
+        var second = await _stage.ExecuteAsync(WithCommandCob(25), CancellationToken.None);
+
+        first.CobSeries.Should().ContainSingle().Which.Value.Should().Be(18);
+        second.CobSeries.Should().ContainSingle().Which.Value.Should().Be(25);
+    }
+
+    private ChartDataContext DeviceOnlyContext(IReadOnlyList<ApsIobCobPoint> aps, IReadOnlyList<PumpIobPoint>? pump = null) => new()
+    {
+        StartTime = TestMills,
+        EndTime = TestMills,
+        IntervalMinutes = 5,
+        DefaultBasalRate = 1.0,
+        BolusList = [],
+        CarbIntakeList = [],
+        TempBasalList = [],
+        ApsSnapshotList = aps,
+        PumpIobPointList = pump ?? [],
+    };
+
+    private static DateTime MinutesFromTest(int minutes) =>
+        DateTimeOffset.FromUnixTimeMilliseconds(TestMills + minutes * 60_000L).UtcDateTime;
+
+    private static ApsIobCobPoint ApsIobAt(int statusMinutes, double iob, int iobMinutes) =>
+        SeriesPoints.Aps(MinutesFromTest(statusMinutes), iob) with { IobMills = TestMills + iobMinutes * 60_000L };
+
+    private async Task<double?> DeviceIobAsync(ChartDataContext context) =>
+        (await _stage.ExecuteAsync(context, CancellationToken.None)).IobSeries.Should().ContainSingle().Subject.Value;
+
+    [Fact]
+    public async Task ExecuteAsync_AnIobTimeChangedUnderTheSameStatus_InvalidatesCachedSeries()
+    {
+        var first = await DeviceIobAsync(DeviceOnlyContext([ApsIobAt(-5, 2.2, -5), ApsIobAt(-1, 1.1, -8)]));
+        var second = await DeviceIobAsync(DeviceOnlyContext([ApsIobAt(-5, 2.2, -5), ApsIobAt(-1, 1.1, -2)]));
+
+        first.Should().Be(2.2);
+        second.Should().Be(1.1);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AnAlgorithmChangedUnderTheSameStatus_InvalidatesCachedSeries()
+    {
+        ApsIobCobPoint Older(AidAlgorithm algorithm) =>
+            ApsIobAt(-5, 2.2, -5) with { CobFacts = new ApsCobFacts(algorithm) };
+
+        var first = await DeviceIobAsync(DeviceOnlyContext([Older(AidAlgorithm.OpenAps), ApsIobAt(-1, 1.1, -1)]));
+        var second = await DeviceIobAsync(DeviceOnlyContext([Older(AidAlgorithm.Loop), ApsIobAt(-1, 1.1, -1)]));
+
+        first.Should().Be(1.1);
+        second.Should().Be(2.2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_ACorrelationIdChangedUnderTheSameStatus_InvalidatesCachedSeries(bool onTheAps)
+    {
+        var status = Guid.NewGuid();
+        ChartDataContext Context(Guid aps, Guid pump) => DeviceOnlyContext(
+            [ApsIobAt(-1, 1.5, -6) with { CorrelationId = aps }],
+            [SeriesPoints.Pump(MinutesFromTest(-1), 0.7) with { CorrelationId = pump }]);
+
+        var first = await DeviceIobAsync(Context(status, status));
+        var second = await DeviceIobAsync(onTheAps ? Context(Guid.NewGuid(), status) : Context(status, Guid.NewGuid()));
+
+        first.Should().Be(1.5);
+        second.Should().Be(0.7);
     }
 
     [Fact]
@@ -512,8 +602,8 @@ public class IobCobComputeStageTests
             Insulin = 3.0,
         }];
         // Stamped two minutes after the second tick, so only that tick, while live, takes it.
-        IReadOnlyList<ApsIobCobPoint> aps = [new ApsIobCobPoint(
-            DateTimeOffset.FromUnixTimeMilliseconds(start + 7 * minute).UtcDateTime, 1.5, null, null)];
+        IReadOnlyList<ApsIobCobPoint> aps = [SeriesPoints.Aps(
+            DateTimeOffset.FromUnixTimeMilliseconds(start + 7 * minute).UtcDateTime, 1.5)];
         var calculated = 2.0;
         _mockIobCalculator
             .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
@@ -606,8 +696,8 @@ public class IobCobComputeStageTests
         var first = await _stage.ExecuteAsync(baseContext, CancellationToken.None);
         var second = await _stage.ExecuteAsync(baseContext with
         {
-            PumpIobPointList = [new PumpIobPoint(
-                DateTimeOffset.FromUnixTimeMilliseconds(TestMills - 60 * 1000).UtcDateTime, 1.1, null)],
+            PumpIobPointList = [SeriesPoints.Pump(
+                DateTimeOffset.FromUnixTimeMilliseconds(TestMills - 60 * 1000).UtcDateTime, 1.1)],
         }, CancellationToken.None);
 
         first.IobSeries.Should().ContainSingle().Which.Value.Should().Be(2.0);

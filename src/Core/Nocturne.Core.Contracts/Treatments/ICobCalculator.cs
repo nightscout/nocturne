@@ -30,6 +30,19 @@ public interface ICobCalculator
         CancellationToken ct = default);
 
     /// <summary>
+    /// The calculation <see cref="CalculateTotalAsync"/> falls back to, run even where a device reports its
+    /// own COB. Null as for <see cref="CalculateTotalAsync"/>.
+    /// </summary>
+    Task<CobResult?> CalculateFromTreatmentsAsync(
+        List<CarbIntake> carbIntakes,
+        List<Bolus>? boluses,
+        List<TempBasal>? tempBasals,
+        PumpSuspensions suspensions,
+        long time,
+        Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Async-free overload for the chart COB tick loop. Resolves carb absorption, sensitivity and
     /// carb ratio from the in-memory <paramref name="snapshot"/>, and derives insulin activity for
     /// the dynamic carb-delay calculation from the boluses and net basal via the snapshot-based IOB

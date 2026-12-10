@@ -51,6 +51,7 @@ import * as appState from "$app/state";
 import { SHELL_DATA_KEY, SHELL_REVALIDATE_INTERVAL_MS } from "#lib/constants/shell-data.js";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
+import { IDLE_TIMEOUT_MS } from "#lib/utils/when-idle.js";
 
 const BASE = new Date("2026-09-21T12:00:00Z").getTime();
 
@@ -507,9 +508,18 @@ describe("authenticated layout", () => {
   });
 
   it("reloads the auth store's session when a revalidation finds a different user", async () => {
-    const screen = render(AuthenticatedLayoutHarness, { props: { data: layoutData() } });
+    const loadSession = vi
+      .spyOn(AuthStore.prototype, "loadSession")
+      .mockResolvedValue();
+    const screen = render(AuthenticatedLayoutHarness, {
+      props: { data: layoutData() },
+    });
     await expect.element(page.getByText("page content")).toBeVisible();
-    const loadSession = vi.spyOn(AuthStore.prototype, "loadSession").mockResolvedValue();
+    // The store loads within whenIdle's cap, which is longer than waitFor's default.
+    await vi.waitFor(() => expect(loadSession).toHaveBeenCalledTimes(1), {
+      timeout: IDLE_TIMEOUT_MS + 1_000,
+    });
+    loadSession.mockClear();
 
     await screen.rerender({ data: layoutData() });
     expect(loadSession).not.toHaveBeenCalled();

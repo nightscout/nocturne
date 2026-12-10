@@ -595,6 +595,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
         Jsonb.Register(modelBuilder);
         LocalAccountFilter.Register(modelBuilder);
+        StatisticsExclusions.Register(modelBuilder);
 
         // EF Core's default convention emits the C# property name verbatim for the column, which
         // would leave case-sensitive quoted "Id" columns in an otherwise snake_case schema. The
@@ -840,11 +841,12 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     /// <summary>
     /// Tables a v3 history endpoint pages through <see cref="HistoryPage"/> on <c>sys_updated_at</c>:
-    /// the V4 record tables the legacy treatment projection reads (its state
-    /// spans page on <c>ix_state_spans_tenant_category_updated_at</c>), the four tables a device
-    /// status is decomposed into, the three glucose types the entry projection reads and the five
-    /// profile-decomposition tables; and <see cref="BasalInjectionEntity"/>, which no history
-    /// endpoint pages but whose newest <c>sys_updated_at</c> the treatments last-modified read takes.
+    /// the V4 record tables the legacy treatment projection pages, the four tables a device status is
+    /// decomposed into, the three glucose types the entry projection reads and the five
+    /// profile-decomposition tables; and <see cref="BasalInjectionEntity"/> and
+    /// <see cref="StateSpanEntity"/>, whose newest <c>sys_updated_at</c> the treatments last-modified
+    /// read takes. State span history pages by category on
+    /// <c>ix_state_spans_tenant_category_sys_updated_at</c>, not on this index.
     /// </summary>
     internal static readonly Type[] V4HistoryPagedEntities =
     [
@@ -856,6 +858,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         typeof(DeviceEventEntity),
         typeof(TempBasalEntity),
         typeof(ProfileActivationEntity),
+        typeof(StateSpanEntity),
         typeof(BolusCalculationEntity),
         typeof(ApsSnapshotEntity),
         typeof(PumpSnapshotEntity),

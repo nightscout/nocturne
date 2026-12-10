@@ -25,6 +25,7 @@ char* nocturne_alerts_tzdb_version(void);
 int64_t nocturne_alerts_clock_tolerance_ms(void);
 int64_t nocturne_alerts_hold_bound_ms(void);
 int64_t nocturne_alerts_snooze_trend_history_ms(void);
+char* nocturne_alerts_renotify_limits(void);
 char* nocturne_alerts_evaluate(const char* request_json);
 char* nocturne_alerts_evaluate_node(const char* request_json);
 char* nocturne_alerts_leaf_paths(const char* condition_node_json);
@@ -58,7 +59,10 @@ void  nocturne_alerts_free_string(char* ptr);
   that evaluates on a timer evaluates a held rule once its hold has lasted that
   long. `nocturne_alerts_snooze_trend_history_ms` returns how far before `now`
   a host fetches readings for a lapsed snooze's trend gate (§6.5.4), likewise a
-  plain integer. Everything else returns a JSON envelope.
+  plain integer. `nocturne_alerts_renotify_limits` returns the limits a rule's
+  `renotify` is held to as one JSON object, not an envelope:
+  `min_interval_minutes`, `max_interval_minutes`, `max_steps`, `min_step_after`,
+  `min_level` and `max_level`. Everything else returns a JSON envelope.
 - The library never panics across the boundary and never crashes on bad
   input: panics, null pointers, invalid UTF-8 and malformed JSON all come
   back as the error envelope:
@@ -1196,6 +1200,7 @@ fun replay(requestJson: String): String               // nocturne_alerts_replay
 fun version(): String                                 // plain string, not JSON
 fun tzdbVersion(): String                             // plain string, not JSON
 fun snoozeTrendHistoryMs(): Long                      // nocturne_alerts_snooze_trend_history_ms
+fun renotifyLimits(): String                          // nocturne_alerts_renotify_limits
 ```
 
 Memory is managed by the generated bindings (no `free` counterpart needed).

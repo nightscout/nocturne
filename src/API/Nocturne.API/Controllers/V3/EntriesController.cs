@@ -197,7 +197,7 @@ public class EntriesController : BaseV3Controller<Entry>
         {
             existingEntry = await _entryService.CheckForDuplicateEntryAsync(
                 entry.Device,
-                entry.Type ?? "sgv",
+                entry.Type,
                 entry.Mills,
                 cancellationToken
             );

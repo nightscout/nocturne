@@ -57,6 +57,7 @@ public partial class AnalyticsReadScopeGuardTests
         InvalidGlucoseData = [new GlucosePointDto { Time = 2, Sgv = 40 }],
         Thresholds = new ChartThresholdsDto { Low = 70, High = 180, TargetLow = 100, TargetHigh = 120 },
         BgCheckMarkers = [new BgCheckMarkerDto { Time = 1, Glucose = 110 }],
+        DataExclusionSpans = [new ChartStateSpanDto { Id = "dx", Category = StateSpanCategory.DataExclusion }],
         IobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = 2 }],
         NoInsulinActionTime = true,
         CobMissingSettings = [MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate],
@@ -96,6 +97,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.GlucoseData.Should().HaveCount(1);
         data.InvalidGlucoseData.Should().HaveCount(1);
         data.BgCheckMarkers.Should().HaveCount(1);
+        data.DataExclusionSpans.Should().HaveCount(1);
         data.Thresholds.Low.Should().Be(70);
         data.IobSeries.Should().BeEmpty();
         data.CobSeries.Should().BeEmpty();
@@ -149,6 +151,7 @@ public partial class AnalyticsReadScopeGuardTests
         var data = ChartDataReadScopeGuard.Redact(OneRecordPerCategory(), Granted(Scope.DevicesRead));
 
         data.Thresholds.Should().BeEquivalentTo(new ChartThresholdsDto());
+        data.DataExclusionSpans.Should().BeEmpty("the spans are glucose data");
         data.DeviceEventMarkers.Should().HaveCount(1);
         data.SystemEventMarkers.Should().HaveCount(1);
         data.PumpModeSpans.Should().HaveCount(1);
@@ -199,6 +202,7 @@ public partial class AnalyticsReadScopeGuardTests
         var data = ChartDataReadScopeGuard.Redact(OneRecordPerCategory(), Granted(Scope.FullAccess));
 
         data.GlucoseData.Should().HaveCount(1);
+        data.DataExclusionSpans.Should().HaveCount(1);
         data.IobSeries.Should().HaveCount(1);
         data.DeviceEventMarkers.Should().HaveCount(1);
         data.ProfileSpans.Should().HaveCount(1);
@@ -228,6 +232,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         data.GlucoseData.Should().BeEmpty();
         data.InvalidGlucoseData.Should().BeEmpty();
+        data.DataExclusionSpans.Should().BeEmpty();
         data.IobSeries.Should().BeEmpty();
         data.DeviceEventMarkers.Should().BeEmpty();
         data.ProfileSpans.Should().BeEmpty();
@@ -257,7 +262,7 @@ public partial class AnalyticsReadScopeGuardTests
             .Setup(s => s.GetAsync(
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ErroneousReadingsCategories>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ErroneousReadingsReport());
-        var controller = new ErroneousReadingsController(service.Object)
+        var controller = new ErroneousReadingsController(service.Object, Mock.Of<Nocturne.Core.Contracts.Glucose.IDataExclusionService>(), TimeProvider.System)
         {
             ControllerContext = ContextWith(Granted(Scope.TreatmentsRead)),
         };

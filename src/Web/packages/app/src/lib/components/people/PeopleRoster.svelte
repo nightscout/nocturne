@@ -14,8 +14,6 @@
   } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
-  import { Label } from "#lib/components/ui/label/index.js";
-  import * as Select from "#lib/components/ui/select/index.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
   import { bgLabel } from "#lib/utils/formatting.js";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
@@ -27,9 +25,9 @@
   import { setPersonSelection } from "./person-selection.js";
   import { Reveal, setReveal } from "./reveal.js";
   import { keepUnchanged, splitFlagged } from "./person.js";
-  import { DEFAULT_COLUMNS, rowGrid } from "./people-columns.js";
+  import { DEFAULT_COLUMNS, NAME_SORT, columnSort, rowGrid, type ColumnSort } from "./people-columns.js";
   import { decodeSort, encodeSort, nextSort } from "./people-query.js";
-  import { RANGE_SORTS, SORT_CHOICES, sortChoiceLabel } from "./people-sort-text.svelte.js";
+  import { RANGE_SORTS, sortLabel } from "./people-sort-text.svelte.js";
   import { reviewCell, type ReviewCell, type ReviewState } from "./review-lens.js";
   import { hourOfDay, wholePercent } from "./review-format.js";
   import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
@@ -52,8 +50,6 @@
     onSort?: (sort: PeopleSort | null) => void;
     /** Lists the flagged people under a heading of their own, then the rest: only where the API lists the flagged first. */
     split?: boolean;
-    /** Whether the API's own order, with no sort, lists the flagged first; a data or flagged filter orders by name. */
-    flaggedFirst?: boolean;
     /** The id of the heading that names the roster, which takes focus when the row to focus is not mounted yet. */
     labelledby?: string;
   }
@@ -68,15 +64,10 @@
     sort = null,
     onSort,
     split = false,
-    flaggedFirst = true,
     labelledby,
   }: Props = $props();
 
-  const ASCENDING = PeopleSortDirection.Ascending;
   const DESCENDING = PeopleSortDirection.Descending;
-
-  const BELOW_COLUMNS = [PeopleSortColumn.TimeBelow, PeopleSortColumn.TimeVeryLow];
-  const ABOVE_COLUMNS = [PeopleSortColumn.TimeAbove, PeopleSortColumn.TimeVeryHigh];
 
   const thresholds = $derived(
     review?.status === "ready" ? review.response.thresholds : undefined
@@ -85,30 +76,17 @@
     review?.status === "ready" ? review.response.sufficientWear : undefined
   );
 
-  const sortLabel = (choice: PeopleSort | null) => sortChoiceLabel(choice, flaggedFirst, thresholds);
-
   const lens = $derived(review ? "review" : "now");
   const columns = $derived(chosenColumns ?? DEFAULT_COLUMNS[lens]);
   const grid = $derived(rowGrid(columns, false));
   const wideGrid = $derived(rowGrid(columns, true));
-  /** The sorts the Time in ranges heading marks as its own: each that no column shown has a heading for. */
-  const RANGE_COLUMNS = $derived([
-    PeopleSortColumn.TimeInRange,
-    ...(columns.includes(PeopleColumn.Gri) ? [] : [PeopleSortColumn.Gri]),
-    ...(columns.includes(PeopleColumn.TimeAbove) ? [] : ABOVE_COLUMNS),
-  ]);
-  const choices = $derived.by(() => {
-    const listed = SORT_CHOICES[lens];
-    const shown = sort && !listed.some((choice) => encodeSort(choice) === encodeSort(sort)) ? [sort] : [];
-    return [null, ...shown, ...listed];
-  });
 
-  function ariaSort(columns: PeopleSortColumn[]) {
-    if (!onSort || !sort || !columns.includes(sort.column)) return undefined;
+  function ariaSort(owns: readonly PeopleSortColumn[]) {
+    if (!onSort || !sort || !owns.includes(sort.column)) return undefined;
     return sort.direction === DESCENDING ? "descending" : "ascending";
   }
 
-  function sortBy(column: PeopleSortColumn, first: PeopleSortDirection = ASCENDING) {
+  function sortBy({ column, first }: ColumnSort) {
     onSort?.(nextSort(sort, column, first));
   }
 
@@ -234,31 +212,29 @@
 
 {#snippet heading(
   label: string,
-  column: PeopleSortColumn,
+  columnSort: ColumnSort | undefined,
   options: {
     align?: string;
-    first?: PeopleSortDirection;
     name?: string;
-    columns?: PeopleSortColumn[];
     sub?: string;
     /** For a label wider than its column: it takes two lines, as a heading with a `sub` does. */
     wrap?: boolean;
   } = {}
 )}
-  {@const columns = options.columns ?? [column]}
-  <div role="columnheader" class="flex min-w-0 items-center {options.align ?? ''}" aria-sort={ariaSort(columns)}>
-    {#if onSort}
+  {@const owns = columnSort?.owns ?? []}
+  <div role="columnheader" class="flex min-w-0 items-center {options.align ?? ''}" aria-sort={ariaSort(owns)}>
+    {#if onSort && columnSort}
       <Button
         variant="subtle"
         size="inline-xs"
         class={options.wrap ? "shrink text-right whitespace-normal" : undefined}
         aria-label={options.name}
-        onclick={() => sortBy(column, options.first)}
+        onclick={() => sortBy(columnSort)}
       >
         <span class="flex flex-col {options.sub ? 'items-end' : ''} {options.wrap ? 'leading-tight' : ''}">
           <span class="inline-flex items-center gap-1">
             {label}
-            {@render arrow(!!sort && columns.includes(sort.column))}
+            {@render arrow(!!sort && owns.includes(sort.column))}
           </span>
           {#if options.sub}
             <span class="text-2xs">{options.sub}</span>
@@ -277,16 +253,16 @@
   </div>
 {/snippet}
 
-{#snippet rangesHeading()}
-  {@const active = !!sort && RANGE_COLUMNS.includes(sort.column)}
-  <div role="columnheader" class="flex items-center gap-0.5" aria-sort={ariaSort(RANGE_COLUMNS)}>
+{#snippet rangesHeading(columnSort: ColumnSort)}
+  {@const active = !!sort && columnSort.owns.includes(sort.column)}
+  <div role="columnheader" class="flex items-center gap-0.5" aria-sort={ariaSort(columnSort.owns)}>
     {#if onSort}
       <Button
         variant="subtle"
         size="inline-xs"
         aria-label="Time in ranges, sort by Glycemia Risk Index"
         title="Sort by Glycemia Risk Index"
-        onclick={() => sortBy(PeopleSortColumn.Gri, DESCENDING)}
+        onclick={() => sortBy(columnSort)}
       >
         Time in ranges
         {@render arrow(active)}
@@ -314,7 +290,7 @@
             }
           >
             {#each RANGE_SORTS as choice (encodeSort(choice))}
-              <DropdownMenu.RadioItem value={encodeSort(choice)}>{sortLabel(choice)}</DropdownMenu.RadioItem>
+              <DropdownMenu.RadioItem value={encodeSort(choice)}>{sortLabel(choice, thresholds)}</DropdownMenu.RadioItem>
             {/each}
           </DropdownMenu.RadioGroup>
           {#if active}
@@ -336,52 +312,49 @@
       class="{ROW_GRID} border-b text-xs text-muted-foreground"
       data-testid="people-column-labels"
     >
-      {@render heading("Person", PeopleSortColumn.Name)}
+      {@render heading("Person", NAME_SORT)}
       {#each columns as column (column)}
+        {@const sorts = columnSort(column, columns)}
         {#if column === PeopleColumn.Glucose}
-          {@render heading(`Glucose, ${bgLabel()}`, PeopleSortColumn.Glucose)}
+          {@render heading(`Glucose, ${bgLabel()}`, sorts)}
         {:else if column === PeopleColumn.ReadingAge}
-          {@render heading("Reading age", PeopleSortColumn.ReadingAge)}
+          {@render heading("Reading age", sorts)}
         {:else if column === PeopleColumn.RecentGlucose}
           <div role="columnheader" class="hidden @4xl:block">Last 3 hours</div>
         {:else if column === PeopleColumn.Alerts}
-          {@render heading("Alerts", PeopleSortColumn.Alerts, { align: "justify-end" })}
+          {@render heading("Alerts", sorts, { align: "justify-end" })}
         {:else if column === PeopleColumn.Iob}
-          {@render heading("IOB", PeopleSortColumn.Iob, { first: DESCENDING, name: "IOB, insulin on board" })}
+          {@render heading("IOB", sorts, { name: "IOB, insulin on board" })}
         {:else if column === PeopleColumn.Cob}
-          {@render heading("COB", PeopleSortColumn.Cob, { first: DESCENDING, name: "COB, carbs on board" })}
+          {@render heading("COB", sorts, { name: "COB, carbs on board" })}
         {:else if column === PeopleColumn.Reservoir}
-          {@render heading("Reservoir", PeopleSortColumn.Reservoir)}
+          {@render heading("Reservoir", sorts)}
         {:else if column === PeopleColumn.PumpBattery}
-          {@render heading("Pump battery", PeopleSortColumn.PumpBattery)}
+          {@render heading("Pump battery", sorts)}
         {:else if column === PeopleColumn.Trackers}
           <div role="columnheader">Trackers</div>
-        {:else if column === PeopleColumn.TimeInRanges}
-          {@render rangesHeading()}
+        {:else if column === PeopleColumn.TimeInRanges && sorts}
+          {@render rangesHeading(sorts)}
         {:else if column === PeopleColumn.TimeBelow}
           {@render heading(
             thresholds?.low != null ? belowLabel(thresholds.low) : "Below range",
-            PeopleSortColumn.TimeBelow,
+            sorts,
             {
               align: "justify-end",
-              first: DESCENDING,
-              columns: BELOW_COLUMNS,
               sub: thresholds?.veryLow != null ? belowLabel(thresholds.veryLow) : "Very low",
             }
           )}
         {:else if column === PeopleColumn.TimeAbove}
           {@render heading(
             thresholds?.high != null ? aboveLabel(thresholds.high) : "Above range",
-            PeopleSortColumn.TimeAbove,
+            sorts,
             {
               align: "justify-end",
-              first: DESCENDING,
-              columns: ABOVE_COLUMNS,
               sub: thresholds?.veryHigh != null ? aboveLabel(thresholds.veryHigh) : "Very high",
             }
           )}
         {:else if column === PeopleColumn.TimeInRangeChange}
-          {@render heading("TIR change", PeopleSortColumn.TimeInRangeChange, {
+          {@render heading("TIR change", sorts, {
             align: "justify-end",
             name: "TIR change: the change in time in range from the previous period, in points",
           })}
@@ -395,23 +368,22 @@
             </span>
           </div>
         {:else if column === PeopleColumn.Gmi}
-          {@render heading("GMI", PeopleSortColumn.Gmi, {
+          {@render heading("GMI", sorts, {
             align: "justify-end",
             name: "GMI, glucose management indicator",
           })}
         {:else if column === PeopleColumn.Cv}
-          {@render heading("CV", PeopleSortColumn.Cv, {
+          {@render heading("CV", sorts, {
             align: "justify-end",
             name: "CV, coefficient of variation",
           })}
         {:else if column === PeopleColumn.Gri}
-          {@render heading("GRI", PeopleSortColumn.Gri, {
+          {@render heading("GRI", sorts, {
             align: "justify-end",
-            first: DESCENDING,
             name: "GRI, Glycemia Risk Index",
           })}
         {:else if column === PeopleColumn.Wear}
-          {@render heading("Sensor wear", PeopleSortColumn.Wear, {
+          {@render heading("Sensor wear", sorts, {
             align: "justify-end",
             wrap: true,
             name:
@@ -426,31 +398,12 @@
 {/snippet}
 
 <div
-  class="@container space-y-3 outline-none"
+  class="@container outline-none"
   role="region"
   aria-labelledby={labelledby}
   tabindex="-1"
   bind:this={root}
 >
-  {#if onSort}
-    <div class="flex items-center gap-2 @2xl:hidden">
-      <Label for="people-sort" class="shrink-0">Sort</Label>
-      <Select.Root
-        type="single"
-        value={encodeSort(sort)}
-        onValueChange={(value) => onSort(decodeSort(value) ?? null)}
-      >
-        <Select.Trigger id="people-sort" class="w-full max-w-80" data-testid="people-sort">
-          {sortLabel(sort)}
-        </Select.Trigger>
-        <Select.Content>
-          {#each choices as choice (encodeSort(choice))}
-            <Select.Item value={encodeSort(choice)} label={sortLabel(choice)} />
-          {/each}
-        </Select.Content>
-      </Select.Root>
-    </div>
-  {/if}
   <!-- Columns the roster is too narrow for scroll sideways, each row at the grid's full width. -->
   <div class="overflow-x-auto">
   <div

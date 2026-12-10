@@ -6,6 +6,17 @@ namespace Nocturne.API.Tests.Services.Legacy.Socket;
 [Trait("Category", "Unit")]
 public class LegacySocketUpdateTests
 {
+    [Fact]
+    public void A_set_of_a_server_field_is_named_as_any_other_field()
+    {
+        var updated = JsonNode.Parse("""{"_id":"a","srvModified":5,"a":{"b":1}}""")!.AsObject();
+
+        var (set, unset) = LegacySocketUpdate.NamedBy(updated, ["srvModified", "a.b", "gone"]);
+
+        set.ToJsonString().Should().Be("""{"srvModified":5,"a":{"b":1}}""");
+        unset.Should().Equal("gone");
+    }
+
     private static JsonObject Doc(string json) => JsonNode.Parse(json)!.AsObject();
 
     [Fact]

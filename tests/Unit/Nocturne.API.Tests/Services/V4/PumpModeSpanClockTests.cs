@@ -238,6 +238,188 @@ public class PumpModeSpanClockTests
         PumpModeSpanClock.CutEnd(suspension, resume, opener).Should().BeNull();
     }
 
+    /// <summary>
+    /// A suspend dated inside an ended suspension, past the duplicate window from its start up to its end, is inside
+    /// it whichever of the two the source sent first, and with no order at all. One at the end or before the start
+    /// is not, nor one within the window of the start, which is a copy of the suspend that opened it.
+    /// </summary>
+    [Fact]
+    public void ASuspendDatedInsideAnEndedSuspension_IsInsideItInAnyOrder()
+    {
+        var suspension = Ended(Suspended);
+        var sentAfter = new PumpModeSpanClock.Transition(Arrived.AddMinutes(10), Arrived.AddHours(2), Arrived.AddHours(1));
+        var sentBefore = new PumpModeSpanClock.Transition(Arrived.AddMinutes(10), Arrived.AddHours(2), Arrived.AddHours(-2));
+
+        PumpModeSpanClock.Inside(suspension, Arrived.AddMinutes(10), sentAfter, FirstOpener).Should().BeTrue();
+        PumpModeSpanClock.Inside(suspension, Arrived.AddMinutes(10), sentBefore, FirstOpener).Should().BeTrue();
+        PumpModeSpanClock.Inside(suspension, Arrived.AddMinutes(10), sentAfter, opener: null).Should().BeTrue();
+        PumpModeSpanClock.Inside(suspension, Arrived, sentAfter, opener: null).Should().BeFalse();
+        PumpModeSpanClock.Inside(suspension, Arrived + DuplicateMatchingWindow.Width, sentAfter, opener: null)
+            .Should().BeFalse();
+        PumpModeSpanClock.Inside(suspension, Arrived + DuplicateMatchingWindow.Width + TimeSpan.FromMilliseconds(1), sentAfter, opener: null)
+            .Should().BeTrue();
+        PumpModeSpanClock.Inside(suspension, Arrived, sentBefore, FirstOpener).Should().BeTrue();
+        PumpModeSpanClock.Inside(suspension, Arrived.AddMinutes(30), sentAfter, opener: null).Should().BeFalse();
+        PumpModeSpanClock.Inside(suspension, Arrived.AddMinutes(-1), sentAfter, opener: null).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// An open suspension, and an ended span of a loop mode, hold only a transition sent before their opener:
+    /// a later suspend opens its own suspension and the store ends the open one there, and a mode switch cuts a mode.
+    /// </summary>
+    [Fact]
+    public void AnOpenSuspensionOrAnEndedMode_HoldsOnlyATransitionSentBeforeItsOpener()
+    {
+        var open = Span(Arrived, Arrived);
+        var mode = Ended(nameof(PumpModeState.Automatic));
+        var later = new PumpModeSpanClock.Transition(Arrived.AddMinutes(10), Arrived.AddHours(2), Arrived.AddHours(1));
+        var earlier = new PumpModeSpanClock.Transition(Arrived.AddMinutes(10), Arrived.AddHours(2), Arrived.AddHours(-2));
+
+        PumpModeSpanClock.Inside(open, Arrived.AddMinutes(10), later, FirstOpener).Should().BeFalse();
+        PumpModeSpanClock.Inside(open, Arrived.AddMinutes(10), later, opener: null).Should().BeFalse();
+        PumpModeSpanClock.Inside(mode, Arrived.AddMinutes(10), later, FirstOpener).Should().BeFalse();
+        PumpModeSpanClock.Inside(open, Arrived.AddMinutes(10), earlier, FirstOpener).Should().BeTrue();
+        PumpModeSpanClock.Inside(mode, Arrived.AddMinutes(10), earlier, FirstOpener).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A record ended a suspension when the store ended it at a later one, or a resume read gave it its end. Any
+    /// other end is one a person set, and a resume dated inside it cuts nothing.
+    /// </summary>
+    [Fact]
+    public void ASuspensionEndedByARecord_IsCut_AndOneEndedByHandIsNot()
+    {
+        var resume = new PumpModeSpanClock.Transition(Arrived.AddMinutes(30), Arrived.AddMinutes(30));
+        var late = new PumpModeSpanClock.Transition(Arrived.AddMinutes(10), Arrived.AddHours(2));
+        var byResume = Ended(Suspended);
+        var byStore = Ended(Suspended);
+        byStore.SupersededById = "next";
+        var byHand = Ended(Suspended);
+        var ends = new PumpSuspensionEnds([byResume, byStore], [resume], []);
+        var byHandOnly = new PumpSuspensionEnds([byHand], [], []);
+
+        ends.EndedByARecord(byResume).Should().BeTrue();
+        ends.EndedByARecord(byStore).Should().BeTrue();
+        byHandOnly.EndedByARecord(byHand).Should().BeFalse();
+        ends.Cut(byResume, late).Should().Be(Arrived.AddMinutes(10));
+        ends.Cut(byStore, late).Should().Be(Arrived.AddMinutes(10));
+        byHandOnly.Cut(byHand, late).Should().BeNull();
+        byHandOnly.CarriedEnd(Arrived.AddMinutes(15)).Should().BeNull();
+    }
+
+    /// <summary>
+    /// A suspension opened inside a cut takes the end the record gave the cut one, from the cut's start up to
+    /// that end, and the earliest of overlapping cuts.
+    /// </summary>
+    [Fact]
+    public void ASuspensionOpenedInsideACut_TakesTheEarliestEndTheRecordsGave()
+    {
+        var resume = new PumpModeSpanClock.Transition(Arrived.AddMinutes(30), Arrived.AddMinutes(30));
+        var outer = Ended(Suspended);
+        var inner = Ended(Suspended);
+        inner.StartTimestamp = Arrived.AddMinutes(5);
+        inner.EndTimestamp = Arrived.AddMinutes(20);
+        inner.SupersededById = "next";
+        var ends = new PumpSuspensionEnds([outer, inner], [resume], []);
+        var late = new PumpModeSpanClock.Transition(Arrived.AddMinutes(10), Arrived.AddHours(2));
+
+        ends.Cut(outer, late);
+        ends.Cut(inner, late);
+
+        ends.CarriedEnd(Arrived.AddMinutes(10)).Should().Be(Arrived.AddMinutes(20));
+        ends.CarriedEnd(Arrived.AddMinutes(25)).Should().Be(Arrived.AddMinutes(30));
+        ends.CarriedEnd(Arrived.AddMinutes(9)).Should().BeNull();
+        ends.CarriedEnd(Arrived.AddMinutes(30)).Should().BeNull();
+    }
+
+    /// <summary>
+    /// A late suspend moved past a suspension a resume ended, whose own resume is dated a day ahead. Where that resume
+    /// ends what the suspend opens is measured against the suspension the suspend would open: it ends nothing that
+    /// arrived after it, and it ends a suspension no earlier than its start.
+    /// </summary>
+    [Theory]
+    [InlineData(30, 10)]
+    [InlineData(65, 70)]
+    public void ALateSuspend_WhoseResumeIsDatedADayAhead_OpensNothingThatResumeCannotEndAfterItsStart(int resumeArrivedMinute, int heldEndMinute)
+    {
+        var held = Span(Arrived, Arrived);
+        held.EndTimestamp = Arrived.AddMinutes(heldEndMinute);
+        var ended = new PumpModeSpanClock.Transition(Arrived.AddMinutes(heldEndMinute), Arrived.AddMinutes(heldEndMinute));
+        var ahead = new PumpModeSpanClock.Transition(Arrived.AddDays(1), Arrived.AddMinutes(resumeArrivedMinute));
+        var ends = new PumpSuspensionEnds([held], [ended, ahead], []);
+
+        ends.StartPastEnded(
+                Arrived.AddMinutes(5), new PumpModeSpanClock.Transition(Arrived.AddMinutes(5), Arrived.AddMinutes(60)), _ => null)
+            .Should().BeNull();
+    }
+
+    /// <summary>
+    /// A suspension the fold opens ends where the store ends it, at the first suspension after it that ends
+    /// something, ended by hand or by anyone: a resume after that reaches it no more. It takes a carried end only
+    /// when no such suspension starts first, and the store ends the open suspensions before it at its start.
+    /// </summary>
+    [Fact]
+    public void AnOpenedSuspension_EndsAtTheFirstSuspensionAfterIt_BeforeACarriedEnd()
+    {
+        var resume = new PumpModeSpanClock.Transition(Arrived.AddMinutes(60), Arrived.AddMinutes(60));
+        var cutOne = Ended(Suspended);
+        cutOne.EndTimestamp = Arrived.AddMinutes(60);
+        var before = Span(Arrived.AddMinutes(-30), Arrived);
+        var byHand = Ended(Suspended);
+        byHand.StartTimestamp = Arrived.AddMinutes(40);
+        byHand.EndTimestamp = Arrived.AddMinutes(50);
+        var atItsStart = Span(Arrived.AddMinutes(35), Arrived);
+        atItsStart.EndTimestamp = atItsStart.StartTimestamp;
+        var pumpModes = new List<StateSpan> { cutOne, before, byHand, atItsStart };
+        var ends = new PumpSuspensionEnds(pumpModes, [resume], []);
+        ends.Cut(cutOne, new PumpModeSpanClock.Transition(Arrived.AddMinutes(10), Arrived.AddHours(2)));
+
+        var opened = Span(Arrived.AddMinutes(20), Arrived.AddHours(2));
+        ends.Open(opened, new(opened.StartTimestamp, Arrived.AddHours(2)));
+
+        opened.EndTimestamp.Should().BeNull();
+        ends.EndOf(opened).Should().Be(Arrived.AddMinutes(40));
+        ends.OpenAt(opened, Arrived.AddMinutes(39)).Should().BeTrue();
+        ends.OpenAt(opened, Arrived.AddMinutes(60)).Should().BeFalse();
+        ends.EndOf(before).Should().Be(Arrived.AddMinutes(20));
+        ends.OpenAt(byHand, Arrived.AddMinutes(45)).Should().BeFalse();
+
+        var carried = Span(Arrived.AddMinutes(52), Arrived.AddHours(2));
+        ends.Open(carried, new(carried.StartTimestamp, Arrived.AddHours(2)));
+
+        carried.EndTimestamp.Should().Be(Arrived.AddMinutes(60));
+        ends.OpenAt(carried, Arrived.AddMinutes(55)).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A suspension the fold ends at its own start ends nothing: the store releases a suspension it ended there,
+    /// and ends one it was to end there at the next suspension after it instead.
+    /// </summary>
+    [Fact]
+    public void ASuspensionEndedAtItsOwnStart_ReleasesWhatTheStoreEndedThere()
+    {
+        var next = Ended(Suspended);
+        next.StartTimestamp = Arrived.AddMinutes(40);
+        next.EndTimestamp = Arrived.AddMinutes(50);
+        var ahead = Span(Arrived.AddMinutes(30), Arrived);
+        var released = Span(Arrived.AddMinutes(-60), Arrived);
+        released.EndTimestamp = ahead.StartTimestamp;
+        released.SupersededById = "ahead";
+        var pumpModes = new List<StateSpan> { next, ahead, released };
+        var ends = new PumpSuspensionEnds(pumpModes, [], []);
+        var opened = Span(Arrived.AddMinutes(20), Arrived.AddHours(2));
+        ends.Open(opened, new(opened.StartTimestamp, Arrived.AddHours(2)));
+        ends.EndOf(opened).Should().Be(Arrived.AddMinutes(30));
+
+        ahead.EndTimestamp = ahead.StartTimestamp;
+        ends.Ended(ahead);
+
+        ends.EndOf(opened).Should().Be(Arrived.AddMinutes(40));
+        released.EndTimestamp.Should().BeNull();
+        released.SupersededById.Should().BeNull();
+        ends.EndOf(ahead).Should().Be(ahead.StartTimestamp);
+    }
+
     /// <summary>A transition the pump dated <paramref name="at"/>, sent then too, arriving 45 minutes after <see cref="Arrived"/>.</summary>
     private static PumpModeSpanClock.Transition Next(DateTime at) => new(at, Arrived.AddMinutes(45), at);
 

@@ -391,7 +391,7 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var spans = BuildFilteredQuery(db, category, null, null, null, null, null);
+        var spans = FoldRows(db, category);
         var query = spans.OverlapsWindow(
             s => s.StartTimestamp, s => s.EndTimestamp, from, through, open: OpenSpanRule.AlwaysRead);
         foreach (var source in followingSources.Select(s => string.IsNullOrEmpty(s) ? null : s).Distinct())
@@ -409,79 +409,117 @@ public class StateSpanRepository : IStateSpanRepository
     /// <remarks>
     /// One recursive statement on PostgreSQL. Each link is found through the span that starts where the last
     /// one read starts and the pointer to it, both indexed equalities, where a link found by its end would
-    /// scan every span of the category per link. Its arrays are a batch's keys and ends, never as long as
-    /// the data, so it needs no <see cref="ArrayFilterPlans"/>. Elsewhere it reads every candidate and picks
-    /// them out by <see cref="KeyedOrEnding"/>.
+    /// scan every span of the category per link. The first suspension after each time is the first visible
+    /// span after it that is one, read in start order through <c>ix_state_spans_tenant_visible_start_id</c>.
+    /// Its arrays are a batch's keys, ends and times, never as long as the data, so it needs no
+    /// <see cref="ArrayFilterPlans"/>. Elsewhere it reads every candidate and picks them out by
+    /// <see cref="KeyedOrEnding"/>.
     /// </remarks>
     public async Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
         StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,
         IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
         CancellationToken cancellationToken = default)
     {
-        if (originalIds.Count == 0 && endingAt.Count == 0)
+        if (originalIds.Count == 0 && endingAt.Count == 0 && firstSuspensionAfter.Count == 0)
             return [];
 
         DateTime? first = endingAt.Count == 0 ? null : endingAt.Min();
         DateTime? last = endingAt.Count == 0 ? null : endingAt.Max();
+        DateTime? from = endingAt.Concat(firstSuspensionAfter).Select(t => (DateTime?)t).Min();
         await using var db = await _contexts.CreateAsync(cancellationToken);
         if (!db.Database.IsNpgsql())
         {
-            var candidates = await BuildFilteredQuery(db, category, null, null, null, null, null)
-                .Where(s => (s.LegacyId != null && originalIds.Contains(s.LegacyId)) || s.StartTimestamp >= first)
+            var candidates = await FoldRows(db, category)
+                .Where(s => (s.LegacyId != null && originalIds.Contains(s.LegacyId)) || s.StartTimestamp >= from)
                 .ToListAsync(cancellationToken);
             var superseders = await db.SupersedersAsync(candidates, cancellationToken);
-            return [.. KeyedOrEnding(candidates, superseders, originalIds, endingAt).Select(StateSpanMapper.ToDomainModel)];
+            return [.. KeyedOrEnding(candidates, superseders, originalIds, endingAt, firstSuspensionAfter)
+                .Select(StateSpanMapper.ToDomainModel)];
         }
 
         var keys = originalIds.Distinct().ToArray();
         var ends = endingAt.Distinct().ToArray();
+        var after = firstSuspensionAfter.Distinct().ToArray();
         var tenant = db.TenantId;
         var categoryName = category.ToString();
         var chain = db.StateSpans.FromSql($"""
             SELECT * FROM state_spans WHERE id IN (
-                WITH RECURSIVE chain AS (
+                WITH RECURSIVE seed AS (
                     SELECT s.id, s.start_timestamp FROM state_spans s
-                    WHERE s.tenant_id = {tenant} AND s.category = {categoryName} AND s.deleted_at IS NULL AND NOT s.is_duplicate
+                    WHERE s.tenant_id = {tenant} AND s.category = {categoryName} AND s.deleted_at IS NULL
                       AND (s.original_id = ANY({keys})
                         OR (s.end_timestamp = ANY({ends})
                           AND s.start_timestamp >= {first}::timestamptz AND s.start_timestamp <= {last}::timestamptz))
                     UNION
+                    SELECT f.id, f.start_timestamp FROM unnest({after}::timestamptz[]) a(at)
+                    CROSS JOIN LATERAL (
+                        SELECT s.id, s.start_timestamp FROM state_spans s
+                        WHERE s.tenant_id = {tenant} AND s.deleted_at IS NULL AND NOT s.is_duplicate
+                          AND s.start_timestamp > a.at AND s.category = {categoryName} AND lower(s.state) = {PumpModeLines.Suspended}
+                        ORDER BY s.start_timestamp, s.id
+                        LIMIT 1) f),
+                chain AS (
+                    SELECT id, start_timestamp FROM seed
+                    UNION
                     SELECT s.id, s.start_timestamp FROM chain c
                     JOIN state_spans x ON x.tenant_id = {tenant} AND x.start_timestamp = c.start_timestamp
                     JOIN state_spans s ON s.tenant_id = {tenant} AND s.superseded_by_id = x.id AND s.end_timestamp = c.start_timestamp
-                    WHERE s.category = {categoryName} AND s.deleted_at IS NULL AND NOT s.is_duplicate
-                      AND s.start_timestamp >= {first}::timestamptz)
+                    WHERE s.category = {categoryName} AND s.deleted_at IS NULL
+                      AND s.start_timestamp >= {from}::timestamptz)
                 SELECT id FROM chain)
             """);
-        var rows = await BuildFilteredQuery(db, category, null, null, null, null, null, chain).ToListAsync(cancellationToken);
+        var rows = await FoldRows(db, category, chain).ToListAsync(cancellationToken);
         return [.. rows.Select(StateSpanMapper.ToDomainModel)];
     }
 
     /// <summary>
+    /// The live spans of <paramref name="category"/> a fold reads, those <see cref="ReadVisibilityFilter"/> hides
+    /// included. A duplicate-flagged span still holds its original id in <c>ix_state_spans_tenant_legacy_id</c>
+    /// and is still the span its observation folded into, so a fold that could not see it would key another
+    /// span with that id, or open a second span for an observation already folded.
+    /// </summary>
+    private static IQueryable<StateSpanEntity> FoldRows(
+        NocturneDbContext db, StateSpanCategory category, IQueryable<StateSpanEntity>? rows = null)
+    {
+        var name = category.ToString();
+        return (rows ?? db.StateSpans).AsNoTracking().Where(s => s.Category == name);
+    }
+
+    /// <summary>
     /// The spans of <paramref name="spans"/> that <see cref="GetStateSpansKeyedOrEndingAsync"/> reads, from
-    /// the live spans of its category: the keyed and ending ones, and in turn each one the store ended
-    /// where one of those starts (<see cref="StateSpanSupersessionExtensions.SupersededEnd(StateSpanEntity, IReadOnlyDictionary{Guid, StateSpanEntity})"/>).
+    /// the live spans of its category: the keyed and ending ones, the first suspension after each time asked
+    /// that is not duplicate-flagged, and in turn each one the store ended where one of those starts
+    /// (<see cref="StateSpanSupersessionExtensions.SupersededEnd(StateSpanEntity, IReadOnlyDictionary{Guid, StateSpanEntity})"/>).
     /// </summary>
     /// <param name="spans">The live spans of the category.</param>
     /// <param name="superseders">The spans those name, deleted or not, by id.</param>
     /// <param name="originalIds">The keys asked.</param>
     /// <param name="endingAt">The ends asked.</param>
+    /// <param name="firstSuspensionAfter">The times after each of which the first suspension is asked.</param>
     internal static List<StateSpanEntity> KeyedOrEnding(
         IReadOnlyCollection<StateSpanEntity> spans, IReadOnlyDictionary<Guid, StateSpanEntity> superseders,
-        IReadOnlyCollection<string> originalIds, IReadOnlyCollection<DateTime> endingAt)
+        IReadOnlyCollection<string> originalIds, IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter)
     {
         DateTime? first = endingAt.Count == 0 ? null : endingAt.Min();
         DateTime? last = endingAt.Count == 0 ? null : endingAt.Max();
+        DateTime? from = endingAt.Concat(firstSuspensionAfter).Select(t => (DateTime?)t).Min();
+        var suspensions = spans.Where(s => !s.IsDuplicate && PumpModeLines.IsSuspension(s.State))
+            .OrderBy(s => s.StartTimestamp).ThenBy(s => s.Id)
+            .ToList();
         var read = spans
             .Where(s => (s.LegacyId is { } key && originalIds.Contains(key))
                 || (s.EndTimestamp is { } end && endingAt.Contains(end) && s.StartTimestamp >= first && s.StartTimestamp <= last))
+            .Concat(firstSuspensionAfter.Select(at => suspensions.FirstOrDefault(s => s.StartTimestamp > at)).OfType<StateSpanEntity>())
+            .Distinct()
             .ToList();
         for (var i = 0; i < read.Count; i++)
         {
             var start = read[i].StartTimestamp;
             read.AddRange(spans.Where(s => StateSpanSupersessionExtensions.SupersededEnd(s, superseders) == start
-                && s.StartTimestamp >= first && !read.Contains(s)));
+                && s.StartTimestamp >= from && !read.Contains(s)));
         }
 
         return read;
@@ -865,6 +903,139 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// In the suspensions' order by start then id, a span overlaps one before it when it starts before the
+    /// latest end before it, and one after it when the next starts before it ends, so one ordered pass finds
+    /// every span in an overlap.
+    /// </remarks>
+    public async Task<OverlappingPumpSuspension?> GetFirstOverlappingPumpSuspensionAsync(
+        CancellationToken cancellationToken = default)
+    {
+        const string category = nameof(StateSpanCategory.PumpMode);
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var tenant = db.TenantId;
+        var overlapping = db.StateSpans.FromSql($"""
+            SELECT * FROM state_spans WHERE id IN (
+                SELECT id FROM (
+                    SELECT s.id, s.start_timestamp, s.end_timestamp,
+                        max(coalesce(s.end_timestamp, 'infinity')) OVER (
+                            ORDER BY s.start_timestamp, s.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS reached,
+                        lead(s.start_timestamp) OVER (ORDER BY s.start_timestamp, s.id) AS next_start
+                    FROM state_spans s
+                    WHERE s.tenant_id = {tenant} AND s.category = {category} AND s.deleted_at IS NULL
+                      AND NOT s.is_duplicate AND lower(s.state) = {PumpModeLines.Suspended}
+                      AND (s.end_timestamp IS NULL OR s.end_timestamp > s.start_timestamp)) line
+                WHERE line.start_timestamp < line.reached
+                   OR line.next_start < coalesce(line.end_timestamp, 'infinity'))
+            """);
+        return await PumpSuspensions(overlapping.AsNoTracking())
+            .OrderBy(s => s.StartTimestamp)
+            .ThenBy(s => s.Id)
+            .Select(s => new OverlappingPumpSuspension(s.Id, s.StartTimestamp))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<CutTreatmentOverridePage> RestoreCutTreatmentOverridesAsync(
+        Guid after,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var page = await TreatmentOverrides(db.StateSpans.AsNoTracking())
+            .Where(s => s.Id > after)
+            .OrderBy(s => s.Id)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+        if (page.Count == 0)
+            return new CutTreatmentOverridePage(null, 0, 0);
+
+        var cut = page
+            .Where(s => s.SupersededById == null && s.EndTimestamp is not null)
+            .Select(s => (Span: s, Declared: DeclaredOverrideEnd(s)))
+            .Where(s => s.Declared > s.Span.EndTimestamp)
+            .ToList();
+        var statusTimes = await DeviceStatusTimesAsync(
+            db, [.. cut.Select(s => s.Span.EndTimestamp!.Value).Distinct()], cancellationToken);
+
+        var targets = new Dictionary<Guid, (DateTime? Was, DateTime End)>();
+        foreach (var (span, declared) in cut.Where(s => statusTimes.Contains(s.Span.EndTimestamp!.Value)))
+        {
+            var next = await TreatmentOverrides(db.StateSpans.AsNoTracking())
+                .Where(s => s.StartTimestamp > span.StartTimestamp && s.StartTimestamp < declared)
+                .MinAsync(s => (DateTime?)s.StartTimestamp, cancellationToken);
+            var end = next ?? declared!.Value;
+            if (end > span.EndTimestamp)
+                targets[span.Id] = (span.EndTimestamp, end);
+        }
+
+        var unproven = cut.Count(s => !statusTimes.Contains(s.Span.EndTimestamp!.Value));
+        if (targets.Count == 0)
+            return new CutTreatmentOverridePage(page[^1].Id, 0, unproven);
+
+        Guid[] ids = [.. targets.Keys];
+        var restored = await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                var locked = await db.StateSpans
+                    .FromSql($"SELECT * FROM state_spans WHERE id = ANY ({ids}) FOR UPDATE")
+                    .ToListAsync(token);
+                var written = 0;
+                foreach (var span in locked.Where(s => s.SupersededById == null
+                             && s.EndTimestamp == targets[s.Id].Was
+                             && DeclaredOverrideEnd(s) >= targets[s.Id].End))
+                {
+                    span.EndTimestamp = targets[span.Id].End;
+                    written++;
+                }
+
+                await db.SaveChangesAsync(token);
+                return written;
+            },
+            detachBeforeEachAttempt: _ => true,
+            ct: cancellationToken);
+        if (restored > 0)
+            await ReportWrittenAsync();
+        return new CutTreatmentOverridePage(page[^1].Id, restored, unproven);
+    }
+
+    /// <summary>The <see cref="StateSpanCategory.Override"/> spans of <paramref name="spans"/> from a "Temporary Override" treatment.</summary>
+    private static IQueryable<StateSpanEntity> TreatmentOverrides(IQueryable<StateSpanEntity> spans)
+    {
+        const string category = nameof(StateSpanCategory.Override);
+        return spans.Where(s => s.Category == category
+            && EF.Functions.JsonContains(s.MetadataJson!, StateSpanMetadataExtensions.TreatmentsCollectionJson));
+    }
+
+    /// <summary>
+    /// The end the treatment decomposer gives an override span from its uploaded duration, or null for an
+    /// indefinite one (no duration, or zero).
+    /// </summary>
+    private static DateTime? DeclaredOverrideEnd(StateSpanEntity span) =>
+        span.MetadataJson is { } json
+        && JsonNode.Parse(json)?[StateSpanMetadataExtensions.UploadedDurationKey] is JsonValue duration
+        && duration.TryGetValue<double>(out var minutes)
+        && minutes > 0
+            ? RecordTime.AtMillisecond(span.StartTimestamp.AddMilliseconds((long)(minutes * 60 * 1000)))
+            : null;
+
+    /// <summary>The ones of <paramref name="times"/> that a stored device status is dated at.</summary>
+    private static async Task<HashSet<DateTime>> DeviceStatusTimesAsync(
+        NocturneDbContext db, DateTime[] times, CancellationToken ct)
+    {
+        if (times.Length == 0)
+            return [];
+
+        var found = await db.ApsSnapshots.Where(r => times.Contains(r.Timestamp)).Select(r => r.Timestamp)
+            .Concat(db.PumpSnapshots.Where(r => times.Contains(r.Timestamp)).Select(r => r.Timestamp))
+            .Concat(db.UploaderSnapshots.Where(r => times.Contains(r.Timestamp)).Select(r => r.Timestamp))
+            .Concat(db.DeviceStatusExtras.Where(r => times.Contains(r.Timestamp)).Select(r => r.Timestamp))
+            .Distinct()
+            .ToListAsync(ct);
+        return [.. found];
+    }
+
+    /// <inheritdoc />
     public async Task<DateTime> GetPumpModeWindowStartAsync(
         DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default)
     {
@@ -1225,6 +1396,18 @@ public class StateSpanRepository : IStateSpanRepository
             .AsNoTracking()
             .Where(s => s.Category == categoryString)
             .OverlapsWindow(s => s.StartTimestamp, s => s.EndTimestamp, from, to)
+            .OrderBy(s => s.StartTimestamp)
+            .ToListAsync(cancellationToken);
+        return [.. entities.Select(StateSpanMapper.ToDomainModel)];
+    }
+
+    /// <inheritdoc />
+    public virtual async Task<IReadOnlyList<StateSpan>> GetDataExclusionsAsync(
+        DateTime from, DateTime to, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var entities = await StatisticsExclusions.Live(db.StateSpans.AsNoTracking())
+            .Where(s => s.StartTimestamp <= to && (s.EndTimestamp == null || s.EndTimestamp > from))
             .OrderBy(s => s.StartTimestamp)
             .ToListAsync(cancellationToken);
         return [.. entities.Select(StateSpanMapper.ToDomainModel)];

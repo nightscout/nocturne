@@ -124,7 +124,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             records, _bolusRepository, source, origin, cancellationToken,
             beforeWrite: async recordList =>
             {
-                await ResolvePatientInsulinsForBolusesAsync(recordList, origin, cancellationToken);
+                await ResolvePatientInsulinsAsync(recordList, InsulinRole.Bolus, origin, cancellationToken);
                 await _patientDeviceStamper.StampAsync(
                     recordList, DeviceAttributionCategories.Bolus, source, cancellationToken);
             });
@@ -210,7 +210,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             records, _basalInjectionRepository, source, origin, cancellationToken,
             beforeWrite: async recordList =>
             {
-                await ResolvePatientInsulinsForBasalInjectionsAsync(recordList, origin, cancellationToken);
+                await ResolvePatientInsulinsAsync(recordList, InsulinRole.Basal, origin, cancellationToken);
                 await _patientDeviceStamper.StampAsync(
                     recordList, DeviceAttributionCategories.BasalInjection, source, cancellationToken);
             });
@@ -339,12 +339,14 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     // ── Patient Insulin resolution helpers ──────────────────────────────
 
     /// <summary>
-    /// For boluses that carry an <see cref="TreatmentInsulinContext"/> with a placeholder
+    /// For records that carry a <see cref="TreatmentInsulinContext"/> with a placeholder
     /// <c>PatientInsulinId</c> (Guid.Empty), resolves or auto-creates the corresponding
-    /// <see cref="PatientInsulin"/> record and updates the context in place.
+    /// <see cref="PatientInsulin"/> record and updates the context in place. A null context is the
+    /// uploader shape (no insulin catalog knowledge) and stays null.
     /// </summary>
-    private async Task ResolvePatientInsulinsForBolusesAsync(
-        List<Bolus> records, WriteOrigin origin, CancellationToken ct)
+    private async Task ResolvePatientInsulinsAsync<TRecord>(
+        List<TRecord> records, InsulinRole role, WriteOrigin origin, CancellationToken ct)
+        where TRecord : IInsulinContextHolder
     {
         var needsResolution = records
             .Where(r => r.InsulinContext is { PatientInsulinId: var id } && id == Guid.Empty)
@@ -354,37 +356,10 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
         var cache = (await _patientInsulinRepository.GetAllAsync(ct)).ToList();
 
-        foreach (var bolus in needsResolution)
+        foreach (var record in needsResolution)
         {
-            var resolved = await ResolveOrCreatePatientInsulinAsync(
-                bolus.InsulinContext!, InsulinRole.Bolus, cache, origin, ct);
-            bolus.InsulinContext = resolved;
-        }
-    }
-
-    /// <summary>
-    /// For basal injections that carry an <see cref="TreatmentInsulinContext"/> with a placeholder
-    /// <c>PatientInsulinId</c> (Guid.Empty), resolves or auto-creates the corresponding
-    /// <see cref="PatientInsulin"/> record and updates the context in place.
-    /// </summary>
-    private async Task ResolvePatientInsulinsForBasalInjectionsAsync(
-        List<BasalInjection> records, WriteOrigin origin, CancellationToken ct)
-    {
-        // A null context is the uploader shape (no insulin catalog knowledge) and stays null;
-        // only the placeholder Guid.Empty context is resolved. Mirrors the bolus path above.
-        var needsResolution = records
-            .Where(r => r.InsulinContext is { PatientInsulinId: var id } && id == Guid.Empty)
-            .ToList();
-
-        if (needsResolution.Count == 0) return;
-
-        var cache = (await _patientInsulinRepository.GetAllAsync(ct)).ToList();
-
-        foreach (var injection in needsResolution)
-        {
-            var resolved = await ResolveOrCreatePatientInsulinAsync(
-                injection.InsulinContext!, InsulinRole.Basal, cache, origin, ct);
-            injection.InsulinContext = resolved;
+            record.InsulinContext = await ResolveOrCreatePatientInsulinAsync(
+                record.InsulinContext!, role, cache, origin, ct);
         }
     }
 

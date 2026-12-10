@@ -271,6 +271,9 @@ public interface ITreatmentService
     /// </summary>
     /// <param name="patchData">JSON merge-patch data</param>
     /// <returns>Patched treatment if successful, null otherwise</returns>
+    /// <exception cref="System.Text.Json.JsonException">
+    /// The patch is not an object, or a field it names cannot be read as that field.
+    /// </exception>
     Task<Treatment?> PatchTreatmentAsync(
         string id,
         JsonElement patchData,

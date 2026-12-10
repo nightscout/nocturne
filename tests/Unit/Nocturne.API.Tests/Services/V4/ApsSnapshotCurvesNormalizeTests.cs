@@ -277,4 +277,30 @@ public class ApsSnapshotCurvesNormalizeTests
         uploaded.EnactedJson.Should().Be("[]");
         uploaded.LoopJson.Should().BeNull();
     }
+
+    [Fact]
+    public async Task Post_OfASnapshotReportingAnOpenLoop_StoresItOpenAndReadsAsOpen()
+    {
+        var stored = await ThroughController(new UpsertApsSnapshotRequest { Timestamp = DateTimeOffset.UnixEpoch, ClosedLoop = false });
+
+        stored.ClosedLoop.Should().BeFalse();
+        V4Models.ApsLoopCycle.IsLoopClosed(stored.ClosedLoop).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Post_OfASnapshotReportingAClosedLoop_StoresItClosed()
+    {
+        var stored = await ThroughController(new UpsertApsSnapshotRequest { Timestamp = DateTimeOffset.UnixEpoch, ClosedLoop = true });
+
+        stored.ClosedLoop.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Post_OfASnapshotThatDoesNotSay_LeavesTheModeUnknownForTheRowToKeepOrReadAsClosed()
+    {
+        var stored = await ThroughController(new UpsertApsSnapshotRequest { Timestamp = DateTimeOffset.UnixEpoch });
+
+        stored.ClosedLoop.Should().BeNull();
+        V4Models.ApsLoopCycle.IsLoopClosed(stored.ClosedLoop).Should().BeTrue();
+    }
 }

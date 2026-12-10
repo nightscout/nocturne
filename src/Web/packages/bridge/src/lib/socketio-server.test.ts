@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createServer } from 'http';
 import type { AddressInfo } from 'node:net';
-import { io as connectClient, type Socket as ClientSocket } from 'socket.io-client';
+import type { Socket as ClientSocket } from 'socket.io-client';
 import SocketIOServer, {
   isShareHost,
   isWrappedHost,
@@ -14,8 +14,7 @@ import SocketIOServer, {
 } from './socketio-server.js';
 import { signHandshakeTicket, signOverviewTicket, type RealtimeGrant } from './handshake-ticket.js';
 import MessageTranslator from './message-translator.js';
-import { LEGACY_DELTA_WINDOW_MS } from './legacy-delta.js';
-import { socketDisconnected, socketEvent } from '../test-stubs/socket-events.js';
+import { connectClient, socketDisconnected, socketEvent } from '../test-stubs/socket-events.js';
 
 const SECRET = 'test-instance-key-0123456789';
 const TENANT_ID = '0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b';
@@ -567,7 +566,7 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
 
   async function listening() {
     const http = createServer();
-    const server = servingTenant(new SocketIOServer(http, {}, 'nocturne.run', null, SECRET, 'http://api.internal'));
+    const server = servingTenant(new SocketIOServer(http, { legacyDeltaWindowMs: 20 }, 'nocturne.run', null, SECRET, 'http://api.internal'));
     await server.start();
     await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
     return { server, port: (http.address() as AddressInfo).port };
@@ -596,18 +595,29 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     const authorized: unknown = await client.emitWithAck('authorize', { client: 'LoopFollow', history: 1, ...authorize });
     events.push('ack');
     received = updates;
-    return { client, initialUpdates, updates, events, authorized, disconnected };
+    /** Resolves once `count` deltas have arrived, in the order the server sent them. */
+    const deltasArrived = async (count: number) => {
+      while (updates.length < count) await socketEvent(client, 'dataUpdate');
+    };
+    return { client, initialUpdates, updates, events, authorized, disconnected, deltasArrived };
   }
-
-  const settle = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms));
-  const pastDeltaWindow = () => settle(LEGACY_DELTA_WINDOW_MS + 150);
 
   const DDATA = { sgvs: [{ _id: 'e1', sgv: 120, mills: 1000 }], treatments: [], devicestatus: [], food: [] };
 
-  /** Answers the admission with `grant`, and each other API path from `reads` (a status alone for a refusal). */
-  function admitting(grant: Record<string, unknown>, reads: Record<string, unknown> = { '/api/v2/ddata': DDATA }) {
+  /**
+   * Answers the admission with `grant` (or `grantsByToken` for the token that has one), and each other API path
+   * from `reads` (a status alone for a refusal).
+   */
+  function admitting(
+    grant: Record<string, unknown>,
+    reads: Record<string, unknown> = { '/api/v2/ddata': DDATA },
+    grantsByToken: Record<string, Record<string, unknown>> = {},
+  ) {
     const fetchMock = vi.fn((url: URL) => {
-      const body = url.pathname === '/api/v4/me/realtime-admission' ? grant : reads[url.pathname];
+      const body =
+        url.pathname === '/api/v4/me/realtime-admission'
+          ? (grantsByToken[url.searchParams.get('token') ?? ''] ?? grant)
+          : reads[url.pathname];
       if (typeof body === 'number') return Promise.resolve({ ok: false, status: body });
       if (body === undefined) return Promise.resolve({ ok: false, status: 404 });
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(structuredClone(body)) });
@@ -636,7 +646,6 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     server.setRelayState('rhys', true);
 
     const { events, authorized } = await loopFollow(port, TOKEN);
-    await settle();
 
     expect(authorized).toEqual({ read: true, write: true, write_treatment: true });
     expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('token')).toBe(TOKEN);
@@ -650,13 +659,13 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     server.setRelayState('rhys', true);
     const relay = new MessageTranslator(server, 'rhys');
 
-    const { updates } = await loopFollow(port, TOKEN);
+    const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     relay.handleStorageCreate({ colName: 'entries', doc: { _id: 'e2', type: 'sgv', sgv: 124, date: 2000 } });
     relay.handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', type: 'sgv', sgv: 120, date: 1000 } });
     relay.handleStorageCreate({ colName: 'glucose', recordType: 'sensorGlucose', doc: { id: 'g1' } });
     relay.handleStorageCreate({ colName: 'devicestatus', doc: { _id: 'd1', mills: 2000 } });
     relay.handleStorageUpdate({ colName: 'treatments', doc: { _id: 't1', eventType: 'Carb Correction', mills: 2000 } });
-    await pastDeltaWindow();
+    await deltasArrived(3);
 
     expect(updates).toEqual([
       {
@@ -678,10 +687,10 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     server.setRelayState('rhys', true);
     const relay = new MessageTranslator(server, 'rhys');
 
-    const { updates } = await loopFollow(port, TOKEN);
+    const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     relay.handleStorageCreate({ colName: 'care', recordType: 'bolus', doc: { id: 'b1' } });
     relay.handleStorageCreate({ colName: 'device', recordType: 'apsSnapshot', doc: { id: 'a1' } });
-    await pastDeltaWindow();
+    await deltasArrived(2);
 
     expect(updates).toEqual([
       { delta: true, treatments: [] },
@@ -695,11 +704,15 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     const { server, port } = await listening();
     server.setRelayState('rhys', true);
 
-    const { updates } = await loopFollow(port, TOKEN);
-    new MessageTranslator(server, 'rhys').handleDataUpdate([{ _id: 'e1', sgv: 120, date: 1000 }]);
-    await settle();
+    const { updates, deltasArrived } = await loopFollow(port, TOKEN);
+    const relay = new MessageTranslator(server, 'rhys');
+    relay.handleDataUpdate([{ _id: 'e1', sgv: 120, date: 1000 }]);
+    relay.handleStorageCreate({ colName: 'entries', doc: { _id: 'e2', type: 'sgv', sgv: 124, date: 2000 } });
+    await deltasArrived(1);
 
-    expect(updates).toEqual([]);
+    expect(updates).toEqual([
+      { delta: true, sgvs: [{ _id: 'e2', type: 'sgv', sgv: 124, date: 2000, mills: 2000, mgdl: 124 }] },
+    ]);
     await server.stop();
   });
 
@@ -707,12 +720,14 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     admitting(FULL_GRANT);
     const { server, port } = await listening();
 
-    const { events } = await loopFollow(port, TOKEN);
-    await settle();
+    const { client, events, deltasArrived } = await loopFollow(port, TOKEN);
     expect(events).not.toContain('connected');
 
+    const connected = socketEvent(client, 'connected');
     server.setRelayState('rhys', true);
-    await settle();
+    await connected;
+    new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', sgv: 120, date: 1000 } });
+    await deltasArrived(1);
     expect(events.filter((event) => event === 'connected')).toHaveLength(1);
     await server.stop();
   });
@@ -731,13 +746,17 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
   });
 
   it('is not told a history-clamped credential is connected, and sends it no delta', async () => {
-    admitting({ ...FULL_GRANT, historyClamped: true });
+    const READER = 'loopfollow-b1b2b3b4b5b6b7b8';
+    admitting({ ...FULL_GRANT, historyClamped: true }, undefined, { [READER]: FULL_GRANT });
     const { server, port } = await listening();
     server.setRelayState('rhys', true);
 
-    const { events, updates, authorized } = await loopFollow(port, TOKEN);
+    const { events, updates, authorized, disconnected } = await loopFollow(port, TOKEN);
+    const reader = await loopFollow(port, READER);
     new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', sgv: 120, date: 1000 } });
-    await pastDeltaWindow();
+    await reader.deltasArrived(1);
+    server.disconnectTenant('rhys');
+    await disconnected;
 
     expect(authorized).toEqual(expect.objectContaining({ read: true }));
     expect(events).not.toContain('connected');
@@ -751,10 +770,10 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     server.setRelayState('rhys', true);
     const relay = new MessageTranslator(server, 'rhys');
 
-    const { updates } = await loopFollow(port, TOKEN);
+    const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     relay.handleStorageCreate({ colName: 'treatments', doc: { _id: 't1', mills: 1000 } });
     relay.handleStorageCreate({ colName: 'entries', doc: { _id: 'm1', type: 'mbg', mbg: 99, date: 1000 } });
-    await pastDeltaWindow();
+    await deltasArrived(1);
 
     expect(updates).toEqual([
       { delta: true, mbgs: [{ _id: 'm1', type: 'mbg', mbg: 99, date: 1000, mills: 1000, mgdl: 99 }] },
@@ -780,8 +799,6 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
 
     client.emit('authorize', { client: 'LoopFollow', history: 1 }, ack);
     await disconnected;
-    new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', sgv: 120, date: 1000 } });
-    await pastDeltaWindow();
 
     expect(ack).not.toHaveBeenCalled();
     expect(client.connected).toBe(false);
@@ -794,9 +811,9 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     const { server, port } = await listening();
     server.setRelayState('rhys', true);
 
-    const { authorized, initialUpdates, updates } = await loopFollow(port, TOKEN);
+    const { authorized, initialUpdates, updates, deltasArrived } = await loopFollow(port, TOKEN);
     new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', type: 'sgv', sgv: 120, date: 1000 } });
-    await pastDeltaWindow();
+    await deltasArrived(1);
 
     expect(authorized).toEqual({ read: false, write: false, write_treatment: false });
     expect(initialUpdates).toEqual([]);
@@ -876,11 +893,11 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     server.setRelayState('rhys', true);
     const relay = new MessageTranslator(server, 'rhys');
 
-    const { updates } = await loopFollow(port, TOKEN);
+    const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     relay.handleStorageCreate({ colName: 'food', doc: { _id: 'f1', name: 'Toast', carbs: 15 } });
     relay.handleStorageUpdate({ colName: 'food', doc: { _id: 'f2', name: 'Rice', carbs: 40 } });
     relay.handleStorageDelete({ colName: 'food', identifier: 'f3', doc: { _id: 'f3' } });
-    await pastDeltaWindow();
+    await deltasArrived(1);
 
     expect(updates).toEqual([
       {
@@ -900,11 +917,15 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     const { server, port } = await listening();
     server.setRelayState('rhys', true);
 
-    const { updates } = await loopFollow(port, TOKEN);
-    new MessageTranslator(server, 'rhys').handleStorageCreate({ colName: 'food', doc: { _id: 'f1' } });
-    await pastDeltaWindow();
+    const { updates, deltasArrived } = await loopFollow(port, TOKEN);
+    const relay = new MessageTranslator(server, 'rhys');
+    relay.handleStorageCreate({ colName: 'food', doc: { _id: 'f1' } });
+    relay.handleStorageCreate({ colName: 'entries', doc: { _id: 'e1', type: 'sgv', sgv: 120, date: 1000 } });
+    await deltasArrived(1);
 
-    expect(updates).toEqual([]);
+    expect(updates).toEqual([
+      { delta: true, sgvs: [{ _id: 'e1', type: 'sgv', sgv: 120, date: 1000, mills: 1000, mgdl: 120 }] },
+    ]);
     await server.stop();
   });
 });
@@ -1001,7 +1022,9 @@ describe('SocketIOServer loadRetro', () => {
     const { server, client, retro } = await connected({ client: 'AndroidAPS', token: TOKEN });
 
     const ack = await client.emitWithAck('loadRetro', {});
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const [serverSocket] = server.getIO()!.of('/').sockets.values();
+    serverSocket.emit('sentinel');
+    await socketEvent(client, 'sentinel');
 
     expect(ack).toEqual({ result: 'Not permitted' });
     expect(retro).toEqual([]);
@@ -1048,7 +1071,7 @@ describe('SocketIOServer loadRetro', () => {
     const { server, client } = await connected({ client: 'AndroidAPS', token: TOKEN });
 
     client.emit('loadRetro', {}, 1);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await client.emitWithAck('loadRetro', {});
 
     expect(client.connected).toBe(true);
     await server.stop();
@@ -2056,8 +2079,11 @@ describe('SocketIOServer storage category fan-out', () => {
     return received;
   }
 
-  /** Lets in-flight emits land, so an absent event is absent rather than late. */
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const status = { status: 'ok' };
+
+  /** Waits until the socket's latest event is `payload`: it has then received everything emitted to it before. */
+  const latestIs = (received: { event: string; payload: unknown }[], event: string, payload: unknown) =>
+    vi.waitFor(() => expect(received.at(-1)).toEqual({ event, payload }));
 
   const bolus = { colName: 'care', recordType: 'bolus', doc: { id: 'b1', insulin: 2 } };
 
@@ -2068,10 +2094,15 @@ describe('SocketIOServer storage category fan-out', () => {
       const glucoseOnly = await browser(port, grant(true, { categories: ['entries', 'glucose'] }));
 
       server.broadcastStorageEvent('create', bolus, 'rhys');
+      server.broadcastStatusUpdate(status, 'rhys');
 
-      await vi.waitFor(() => expect(treatmentsReader).toEqual([{ event: 'create', payload: bolus }]));
-      await settle();
-      expect(glucoseOnly).toEqual([]);
+      await latestIs(glucoseOnly, 'status', status);
+      expect(glucoseOnly).toEqual([{ event: 'status', payload: status }]);
+      await latestIs(treatmentsReader, 'status', status);
+      expect(treatmentsReader).toEqual([
+        { event: 'create', payload: bolus },
+        { event: 'status', payload: status },
+      ]);
     } finally {
       await server.stop();
     }
@@ -2106,8 +2137,7 @@ describe('SocketIOServer storage category fan-out', () => {
       server.broadcastStorageEvent('create', entry, 'rhys');
       server.broadcastStorageEvent('update', sensorGlucose, 'rhys');
 
-      await vi.waitFor(() => expect(guest).toHaveLength(2));
-      await settle();
+      await latestIs(guest, 'update', sensorGlucose);
       expect(guest).toEqual([
         { event: 'create', payload: entry },
         { event: 'update', payload: sensorGlucose },
@@ -2124,14 +2154,19 @@ describe('SocketIOServer storage category fan-out', () => {
       const guest = await browser(port, grant(false, { categories: ['entries', 'care'] }));
 
       broadcastEverything(server);
+      const closing = { colName: 'care', recordType: 'bolus', doc: { id: 'b2', insulin: 1 } };
+      server.broadcastStorageEvent('create', closing, 'rhys');
 
       const tenantWide = ['dataUpdate', 'trackerUpdate', 'trackerDefinitionUpdate', 'status', 'announcement',
         'alarm', 'notification', 'syncProgress', 'configChanged'];
-      await vi.waitFor(() => expect(member).toHaveLength(tenantWide.length + 1));
-      await settle();
-      expect(member.map(({ event }) => event).sort()).toEqual([...tenantWide, 'create'].sort());
+      await latestIs(member, 'create', closing);
+      await latestIs(guest, 'create', closing);
+      expect(member.map(({ event }) => event).sort()).toEqual([...tenantWide, 'create', 'create'].sort());
       expect(member.find(({ event }) => event === 'create')?.payload).toEqual(bolus);
-      expect(guest).toEqual([{ event: 'create', payload: bolus }]);
+      expect(guest).toEqual([
+        { event: 'create', payload: bolus },
+        { event: 'create', payload: closing },
+      ]);
     } finally {
       await server.stop();
     }
@@ -2142,13 +2177,17 @@ describe('SocketIOServer storage category fan-out', () => {
     try {
       const clampedGuest = await browser(port, grant(false, { categories: ['entries', 'care'], historyClamped: true }));
       const clamped = await browser(port, grant(true, { categories: ['entries', 'care'], historyClamped: true }));
+      const [guestSocket] = server.getIO()!.of('/').sockets.values();
 
       server.broadcastStorageEvent('create', bolus, 'rhys');
       server.broadcastStorageEvent('create', { colName: 'entries', doc: { sgv: 120 } }, 'rhys');
+      server.broadcastStatusUpdate(status, 'rhys');
+      guestSocket.emit('sentinel', status);
 
-      await settle();
-      expect(clampedGuest).toEqual([]);
-      expect(clamped).toEqual([]);
+      await latestIs(clamped, 'status', status);
+      await latestIs(clampedGuest, 'sentinel', status);
+      expect(clamped).toEqual([{ event: 'status', payload: status }]);
+      expect(clampedGuest).toEqual([{ event: 'sentinel', payload: status }]);
     } finally {
       await server.stop();
     }
@@ -2164,8 +2203,7 @@ describe('SocketIOServer storage category fan-out', () => {
       server.broadcastStorageEvent('create', { colName: 'device', recordType: 'apsSnapshot', doc: { id: 'a1' } }, 'rhys');
       server.broadcastStorageEvent('create', entry, 'rhys');
 
-      await vi.waitFor(() => expect(glucoseOnly).toEqual([{ event: 'create', payload: entry }]));
-      await settle();
+      await latestIs(glucoseOnly, 'create', entry);
       expect(glucoseOnly).toHaveLength(1);
     } finally {
       await server.stop();
@@ -2178,9 +2216,10 @@ describe('SocketIOServer storage category fan-out', () => {
       const member = await browser(port, grant(true, { categories: ['entries', 'care'] }));
 
       server.broadcastStorageEvent('create', { doc: { id: 'x' } }, 'rhys');
+      server.broadcastStatusUpdate(status, 'rhys');
 
-      await settle();
-      expect(member).toEqual([]);
+      await latestIs(member, 'status', status);
+      expect(member).toEqual([{ event: 'status', payload: status }]);
     } finally {
       await server.stop();
     }
@@ -2190,7 +2229,6 @@ describe('SocketIOServer storage category fan-out', () => {
   async function overviewBrowser(port: number, tenantIds: string[]) {
     const client = connectClient(`http://127.0.0.1:${port}/overview`, {
       transports: ['websocket'],
-      forceNew: true,
       extraHeaders: { 'X-Forwarded-Host': 'nocturne.run' },
       auth: { token: signOverviewTicket(SECRET, 'nocturne.run', { subjectId: OVERVIEW_SUBJECT, tenantIds }) },
     });
@@ -2216,7 +2254,6 @@ describe('SocketIOServer storage category fan-out', () => {
       server.broadcastOverviewUpdate(TENANT_ID);
 
       await vi.waitFor(() => expect(overview).toHaveLength(1));
-      await settle();
       expect(overview).toEqual([{ event: 'overviewUpdate', payload: { tenantId: TENANT_ID } }]);
     } finally {
       await server.stop();
@@ -2232,11 +2269,12 @@ describe('SocketIOServer storage category fan-out', () => {
         const otherFollower = await overviewBrowser(port, [OTHER_TENANT_ID]);
 
         relayEvent(new MessageTranslator(server, 'rhys', TENANT_ID));
+        server.broadcastOverviewUpdate(OTHER_TENANT_ID);
 
-        await vi.waitFor(() => expect(follower).toHaveLength(1));
-        await settle();
-        expect(follower).toEqual([{ event: 'overviewUpdate', payload: { tenantId: TENANT_ID } }]);
-        expect(otherFollower).toEqual([]);
+        await latestIs(otherFollower, 'overviewUpdate', { tenantId: OTHER_TENANT_ID });
+        await latestIs(follower, 'overviewUpdate', { tenantId: TENANT_ID });
+        expect(follower).toHaveLength(1);
+        expect(otherFollower).toHaveLength(1);
       } finally {
         await server.stop();
       }
@@ -2247,7 +2285,7 @@ describe('SocketIOServer storage category fan-out', () => {
     const { server, port } = await listening();
     try {
       const member = await browser(port, grant(true, { subjectId: OVERVIEW_SUBJECT, categories: ['entries'] }));
-      const overview = await overviewBrowser(port, [TENANT_ID]);
+      const overview = await overviewBrowser(port, [TENANT_ID, OTHER_TENANT_ID]);
       const relay = new MessageTranslator(server, 'rhys', TENANT_ID);
 
       relay.handleDataUpdate([{ _id: 'e1', sgv: 120, date: 1000 }]);
@@ -2256,13 +2294,14 @@ describe('SocketIOServer storage category fan-out', () => {
       relay.handleStorageDelete({ colName: 'entries', doc: { _id: 'e1' } });
       relay.handleStorageCreate({ colName: 'settings', doc: { _id: 's1' } });
       relay.handleStatusUpdate({ status: 'ok' });
+      server.broadcastOverviewUpdate(OTHER_TENANT_ID);
 
-      await vi.waitFor(() => expect(overview).toHaveLength(4));
+      await latestIs(overview, 'overviewUpdate', { tenantId: OTHER_TENANT_ID });
       await vi.waitFor(() => expect(member.map(({ event }) => event)).toContain('status'));
-      await settle();
-      expect(overview.every(({ event, payload }) =>
+      const pings = overview.slice(0, -1);
+      expect(pings.every(({ event, payload }) =>
         event === 'overviewUpdate' && JSON.stringify(payload) === JSON.stringify({ tenantId: TENANT_ID }))).toBe(true);
-      expect(overview).toHaveLength(4);
+      expect(pings).toHaveLength(4);
       expect(member.map(({ event }) => event)).not.toContain('overviewUpdate');
     } finally {
       await server.stop();
@@ -2859,6 +2898,49 @@ describe.each([
   );
 });
 
+describe('a client on a port an earlier client connected to', () => {
+  const clients: ClientSocket[] = [];
+
+  afterEach(() => {
+    for (const client of clients.splice(0)) client.disconnect();
+  });
+
+  async function serverOn(port: number) {
+    const http = createServer();
+    const server = new SocketIOServer(http, {}, 'nocturne.run', null, SECRET);
+    await server.start();
+    await new Promise<void>((resolve) => http.listen(port, '127.0.0.1', resolve));
+    return { server, port: (http.address() as AddressInfo).port };
+  }
+
+  it('sends its own host, not the host of the earlier client', async () => {
+    const first = await serverOn(0);
+    const earlier = connectClient(`http://127.0.0.1:${first.port}/`, {
+      transports: ['websocket'],
+      reconnection: false,
+      extraHeaders: { 'X-Forwarded-Host': 'rhys.nocturne.run' },
+    });
+    clients.push(earlier);
+    await socketEvent(earlier, 'connect', 'connect_error');
+    earlier.disconnect();
+    await first.server.stop();
+
+    const second = await serverOn(first.port);
+    try {
+      const client = connectClient(`http://127.0.0.1:${second.port}/storage`, {
+        transports: ['websocket'],
+        reconnection: false,
+        extraHeaders: { 'X-Forwarded-Host': 'abc123.share.nocturne.run' },
+      });
+      clients.push(client);
+
+      expect(await refusal(client)).toBe(SHARE_REALTIME_UNSUPPORTED);
+    } finally {
+      await second.server.stop();
+    }
+  });
+});
+
 describe('SocketIOServer /overview namespace', () => {
   const clients: ClientSocket[] = [];
 
@@ -2882,7 +2964,6 @@ describe('SocketIOServer /overview namespace', () => {
     const client = connectClient(`http://127.0.0.1:${port}${namespace}`, {
       transports: ['websocket'],
       reconnection: false,
-      forceNew: true,
       extraHeaders: { 'X-Forwarded-Host': host },
       auth: { token },
     });
@@ -2897,8 +2978,6 @@ describe('SocketIOServer /overview namespace', () => {
     const [socket] = server.getIO()!.of('/overview').sockets.values();
     return [...socket.rooms].filter((room) => room !== socket.id).sort();
   }
-
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
   it('joins exactly one overview room per tenant its ticket names, and no tenant, subject or category room', async () => {
     const { server, port } = await listening();
@@ -2996,17 +3075,22 @@ describe('SocketIOServer /overview namespace', () => {
     const { server, port } = await listening();
     try {
       const client = open(port, '/overview', overviewTicket([TENANT_ID]));
-      const received: string[] = [];
-      client.onAny((event: string) => received.push(event));
+      const received: { event: string; payload: unknown }[] = [];
+      client.onAny((event: string, payload: unknown) => received.push({ event, payload }));
       await connected(client);
 
+      const [serverSocket] = server.getIO()!.of('/overview').sockets.values();
+      const subscribed = new Promise<void>((resolve) =>
+        serverSocket.onAny((event) => event === 'subscribe' && resolve()));
       client.emit('join', `overview:${OTHER_TENANT_ID}`);
       client.emit('subscribe', { tenantIds: [OTHER_TENANT_ID] });
-      await settle();
+      await subscribed;
       server.broadcastOverviewUpdate(OTHER_TENANT_ID);
-      await settle();
+      server.broadcastOverviewUpdate(TENANT_ID);
 
-      expect(received).toEqual([]);
+      await vi.waitFor(() =>
+        expect(received.at(-1)).toEqual({ event: 'overviewUpdate', payload: { tenantId: TENANT_ID } }));
+      expect(received).toHaveLength(1);
       expect(overviewRooms(server)).toEqual([`overview:${TENANT_ID}`]);
     } finally {
       await server.stop();

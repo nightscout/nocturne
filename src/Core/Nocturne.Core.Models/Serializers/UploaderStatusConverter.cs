@@ -29,7 +29,7 @@ public class UploaderStatusConverter : JsonConverter<UploaderStatus?>
                 return null;
 
             case JsonTokenType.StartArray:
-                reader.Skip();
+                reader.TrySkip();
                 return null;
 
             case JsonTokenType.String:
