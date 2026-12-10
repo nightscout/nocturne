@@ -51,75 +51,71 @@ namespace Nocturne.API.Tests.Integration;
 public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
 {
-    private static readonly DateTime TandemEpoch = new(2008, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-
     private const string Source = "tconnectsync-connector";
 
-    private const string PumperJson = """
-        {"pumps": [{"assignmentId": "redate-assignment", "serialNumber": "1111111", "modelNumber": "0", "modelName": "Tandem Mobi", "softwareVersion": "1.0", "maxDateOfEvents": "2026-11-03T10:30:00", "availableDataRange": {"start": "2026-11-03T06:00:00", "end": "2026-11-03T10:30:00"}}]}
-        """;
+    private static readonly TandemPumpLogJson Logs = new(sequenceGroup: 7);
 
-    private const string AheadPumperJson = """
-        {"pumps": [{"assignmentId": "redate-assignment", "serialNumber": "1111111", "modelNumber": "0", "modelName": "Tandem Mobi", "softwareVersion": "1.0", "maxDateOfEvents": "2026-12-04T08:00:00", "availableDataRange": {"start": "2026-11-03T06:00:00", "end": "2026-12-04T08:00:00"}}]}
-        """;
+    private const string PumpAssignment = "redate-assignment";
 
-    private static readonly string ClockChange = Event(13, 104, "2026-11-03T09:00:00",
+    private static readonly string PumperJson = TandemPumpLogJson.Pumper(PumpAssignment, "2026-11-03T10:30:00", "2026-11-03T06:00:00", "2026-11-03T10:30:00");
+
+    private static readonly string AheadPumperJson = TandemPumpLogJson.Pumper(PumpAssignment, "2026-12-04T08:00:00", "2026-11-03T06:00:00", "2026-12-04T08:00:00");
+
+    private static readonly string ClockChange = Logs.Event(13, 104, "2026-11-03T09:00:00",
         """{"timePrior": 32400000, "timeAfter": 28800000, "rawRtcTime": 0}""");
 
     private static readonly string[] Events =
     [
-        DailyBasal(99, "2026-11-03T06:00:00"),
-        Basal(100, "2026-11-03T07:00:00"),
-        Cgm(101, "2026-11-03T07:01:31", "2026-11-03T07:01:28", 140),
-        Basal(102, "2026-11-03T08:30:00"),
-        Event(33, 103, "2026-11-03T08:40:00", """{"insulinVolume": 180, "v2Volume": 0}"""),
-        Basal(105, "2026-11-03T08:10:00"),
-        Cgm(106, "2026-11-03T08:11:31", "2026-11-03T08:11:28", 150),
-        Basal(107, "2026-11-03T09:00:00"),
-        Basal(108, "2026-11-03T10:00:00"),
+        Logs.DailyBasal(99, "2026-11-03T06:00:00"),
+        Logs.Basal(100, "2026-11-03T07:00:00"),
+        Logs.Cgm(101, "2026-11-03T07:01:31", "2026-11-03T07:01:28", 140),
+        Logs.Basal(102, "2026-11-03T08:30:00"),
+        Logs.Event(33, 103, "2026-11-03T08:40:00", """{"insulinVolume": 180, "v2Volume": 0}"""),
+        Logs.Basal(105, "2026-11-03T08:10:00"),
+        Logs.Cgm(106, "2026-11-03T08:11:31", "2026-11-03T08:11:28", 150),
+        Logs.Basal(107, "2026-11-03T09:00:00"),
+        Logs.Basal(108, "2026-11-03T10:00:00"),
     ];
 
     private static readonly string[] DateSets =
     [
-        Event(14, 302, "2026-11-03T07:30:00", """{"datePrior": 6881, "dateAfter": 6912}"""),
-        Event(14, 306, "2026-12-04T08:00:00", """{"datePrior": 6912, "dateAfter": 6881}"""),
+        Logs.Event(14, 302, "2026-11-03T07:30:00", """{"datePrior": 6881, "dateAfter": 6912}"""),
+        Logs.Event(14, 306, "2026-12-04T08:00:00", """{"datePrior": 6912, "dateAfter": 6881}"""),
     ];
 
     private static readonly string[] AheadEvents =
     [
-        DailyBasal(300, "2026-11-03T06:00:00"),
-        Basal(301, "2026-11-03T07:00:00"),
-        Basal(303, "2026-12-04T07:40:00"),
-        Cgm(304, "2026-12-04T07:41:31", "2026-12-04T07:41:28", 150),
-        DailyBasal(305, "2026-12-04T07:50:00"),
-        Basal(307, "2026-11-03T08:01:00"),
-        Basal(308, "2026-11-03T09:00:00"),
+        Logs.DailyBasal(300, "2026-11-03T06:00:00"),
+        Logs.Basal(301, "2026-11-03T07:00:00"),
+        Logs.Basal(303, "2026-12-04T07:40:00"),
+        Logs.Cgm(304, "2026-12-04T07:41:31", "2026-12-04T07:41:28", 150),
+        Logs.DailyBasal(305, "2026-12-04T07:50:00"),
+        Logs.Basal(307, "2026-11-03T08:01:00"),
+        Logs.Basal(308, "2026-11-03T09:00:00"),
     ];
 
-    private static readonly string StrayCgm = Cgm(320, "2026-11-03T10:00:31", "2026-11-03T10:00:28", 160);
+    private static readonly string StrayCgm = Logs.Cgm(320, "2026-11-03T10:00:31", "2026-11-03T10:00:28", 160);
 
-    private const string SixtyFourDaysPumperJson = """
-        {"pumps": [{"assignmentId": "redate-assignment", "serialNumber": "1111111", "modelNumber": "0", "modelName": "Tandem Mobi", "softwareVersion": "1.0", "maxDateOfEvents": "2027-01-04T20:00:00", "availableDataRange": {"start": "2026-10-28T00:00:00", "end": "2027-01-04T20:00:00"}}]}
-        """;
+    private static readonly string SixtyFourDaysPumperJson = TandemPumpLogJson.Pumper(PumpAssignment, "2027-01-04T20:00:00", "2026-10-28T00:00:00", "2027-01-04T20:00:00");
 
     private static readonly string[] SixtyFourDaySets =
     [
-        Event(14, 251212, "2026-10-28T21:53:10", DateSet(new DateOnly(2026, 10, 28), new DateOnly(2026, 12, 31))),
-        Event(13, 251213, "2026-12-31T21:53:28", TimeSet(new TimeSpan(0, 21, 53, 28, 75), new TimeSpan(21, 51, 0))),
-        Event(14, 265385, "2027-01-04T19:52:00", DateSet(new DateOnly(2027, 1, 4), new DateOnly(2026, 11, 1))),
-        Event(13, 265386, "2026-11-01T19:52:00", TimeSet(new TimeSpan(19, 52, 0), new TimeSpan(0, 18, 55, 5, 73))),
+        Logs.Event(14, 251212, "2026-10-28T21:53:10", DateSet(new DateOnly(2026, 10, 28), new DateOnly(2026, 12, 31))),
+        Logs.Event(13, 251213, "2026-12-31T21:53:28", TimeSet(new TimeSpan(0, 21, 53, 28, 75), new TimeSpan(21, 51, 0))),
+        Logs.Event(14, 265385, "2027-01-04T19:52:00", DateSet(new DateOnly(2027, 1, 4), new DateOnly(2026, 11, 1))),
+        Logs.Event(13, 265386, "2026-11-01T19:52:00", TimeSet(new TimeSpan(19, 52, 0), new TimeSpan(0, 18, 55, 5, 73))),
     ];
 
     private static readonly string[] SixtyFourDayEvents =
     [
-        Basal(236029, "2026-10-28T20:00:00"),
-        Cgm(251197, "2026-10-28T21:51:31", "2026-10-28T21:51:28", 120),
-        Basal(251230, "2026-12-31T21:56:00"),
-        Cgm(251240, "2026-12-31T22:01:31", "2026-12-31T22:01:28", 140),
-        Cgm(265374, "2027-01-04T19:48:31", "2027-01-04T19:48:28", 150),
-        Basal(265389, "2026-11-01T18:56:00"),
-        Cgm(265409, "2026-11-01T19:05:31", "2026-11-01T19:05:28", 130),
-        Basal(391600, "2026-12-04T06:00:00"),
+        Logs.Basal(236029, "2026-10-28T20:00:00"),
+        Logs.Cgm(251197, "2026-10-28T21:51:31", "2026-10-28T21:51:28", 120),
+        Logs.Basal(251230, "2026-12-31T21:56:00"),
+        Logs.Cgm(251240, "2026-12-31T22:01:31", "2026-12-31T22:01:28", 140),
+        Logs.Cgm(265374, "2027-01-04T19:48:31", "2027-01-04T19:48:28", 150),
+        Logs.Basal(265389, "2026-11-01T18:56:00"),
+        Logs.Cgm(265409, "2026-11-01T19:05:31", "2026-11-01T19:05:28", 130),
+        Logs.Basal(391600, "2026-12-04T06:00:00"),
     ];
 
     private static readonly FakeTimeProvider AfterTheSixtyFourDays = new(new DateTimeOffset(2027, 1, 10, 0, 0, 0, TimeSpan.Zero));
@@ -140,33 +136,14 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         TimeZoneId = "America/New_York",
     };
 
-    private static string Event(int code, uint seq, string wall, string properties) =>
-        $$"""{"eventCode": {{code}}, "sequenceGroup": 7, "sequenceNumber": {{seq}}, "pumpDateTime": "{{wall}}", "eventProperties": {{properties}}}""";
-
     private static string DateSet(DateOnly prior, DateOnly after) =>
-        $$"""{"datePrior": {{prior.DayNumber - DateOnly.FromDateTime(TandemEpoch).DayNumber}}, "dateAfter": {{after.DayNumber - DateOnly.FromDateTime(TandemEpoch).DayNumber}}}""";
+        $$"""{"datePrior": {{prior.DayNumber - DateOnly.FromDateTime(TandemPumpLogJson.TandemEpoch).DayNumber}}, "dateAfter": {{after.DayNumber - DateOnly.FromDateTime(TandemPumpLogJson.TandemEpoch).DayNumber}}}""";
 
     private static string TimeSet(TimeSpan prior, TimeSpan after) =>
         $$"""{"timePrior": {{(long)prior.TotalMilliseconds}}, "timeAfter": {{(long)after.TotalMilliseconds}}}""";
 
-    private static string DailyBasal(uint seq, string wall) =>
-        Event(81, seq, wall,
-            """{"dailyTotalBasal": 10.5, "lastBasalRate": 0.8, "iob": 1.5, "batteryChargePercentMSBRaw": 15, "batteryChargePercentLSBRaw": 0, "batteryLipoMilliVolts": 4000}""");
 
-    private static string Basal(uint seq, string wall) =>
-        Event(279, seq, wall, """{"commandedRateSource": 3, "commandedRate": 800, "profileBasalRate": 800, "algorithmRate": 800, "tempRate": 65535}""");
-
-    private static string Cgm(uint seq, string wall, string egvWall, int mgdl)
-    {
-        var egv = (long)(DateTime.SpecifyKind(DateTime.Parse(egvWall), DateTimeKind.Utc) - TandemEpoch).TotalSeconds;
-        return Event(399, seq, wall,
-            $$"""{"glucoseValueStatus": 0, "cgmDataType": [0], "rate": 0, "algorithmState": 32, "rssi": -78, "currentGlucoseDisplayValue": {{mgdl}}, "egvTimeStamp": {{egv}}, "egvInfoBitmask": [0], "interval": 0}""");
-    }
-
-    private static string PumpLogs(IEnumerable<string> events, IEnumerable<string> clockChanges) =>
-        $$"""{"events": [{{string.Join(",", events)}}], "clockChanges": [{{string.Join(",", clockChanges)}}]}""";
-
-    private static string SetBackLog(bool withClockChange) => PumpLogs(Events, withClockChange ? [ClockChange] : []);
+    private static string SetBackLog(bool withClockChange) => TandemPumpLogJson.PumpLogs(Events, withClockChange ? [ClockChange] : []);
 
     private static DateTime Utc(int hour, int minute, int second = 0) =>
         new(2026, 11, 3, hour, minute, second, DateTimeKind.Utc);
@@ -222,7 +199,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     private async Task SyncTheBlockAheadAsync(bool stray = false, List<DeviceStatus>? statuses = null)
     {
         await SyncAsync(
-            new TandemSource(AheadPumperJson, PumpLogs([.. AheadEvents, .. stray ? [StrayCgm] : Array.Empty<string>()], [])),
+            new TandemSource(AheadPumperJson, TandemPumpLogJson.PumpLogs([.. AheadEvents, .. stray ? [StrayCgm] : Array.Empty<string>()], [])),
             new DateOnly(2026, 11, 2), new DateOnly(2026, 12, 6), AfterTheBlock, statuses);
 
         await using var scope = OpenScope();
@@ -239,12 +216,12 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     }
 
     private static string AheadLog(bool stray = false) =>
-        PumpLogs([.. AheadEvents, .. stray ? [StrayCgm] : Array.Empty<string>(), .. DateSets], DateSets);
+        TandemPumpLogJson.PumpLogs([.. AheadEvents, .. stray ? [StrayCgm] : Array.Empty<string>(), .. DateSets], DateSets);
 
     private async Task<TandemRedateOutcome> RunRedateAsync(
         TandemRedateOptions options,
         string? pumpLogs = null,
-        string pumper = PumperJson,
+        string? pumper = null,
         TimeProvider? clock = null,
         Func<ITempBasalRepository, ITempBasalRepository>? tempBasals = null,
         HttpMessageHandler? source = null,
@@ -258,7 +235,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         var basals = services.GetRequiredService<ITempBasalRepository>();
 
         var redate = new TandemRedate(
-            Connector(source ?? new TandemSource(pumper, pumpLogs ?? SetBackLog(withClockChange: true)), clock, publisher),
+            Connector(source ?? new TandemSource(pumper ?? PumperJson, pumpLogs ?? SetBackLog(withClockChange: true)), clock, publisher),
             configurations.Object,
             services.GetRequiredService<ISensorGlucoseRepository>(),
             services.GetRequiredService<IBolusRepository>(),
@@ -431,26 +408,26 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
     private static readonly string[] BolusBeforeTheSet =
     [
-        Basal(100, "2026-11-03T07:00:00"),
-        Event(64, 101, "2026-11-03T08:00:00",
+        Logs.Basal(100, "2026-11-03T07:00:00"),
+        Logs.Event(64, 101, "2026-11-03T08:00:00",
             """{"bolusId": 50, "bolusType": 3, "correctionBolusIncluded": 0, "carbAmount": 20, "bg": 120, "iob": 0, "carbRatio": 0}"""),
-        Event(20, 102, "2026-11-03T08:00:30",
+        Logs.Event(20, 102, "2026-11-03T08:00:30",
             """{"completionStatus": 3, "bolusId": 50, "iob": 2, "insulinDelivered": 2, "insulinRequested": 2}"""),
-        Basal(105, "2026-11-03T08:10:00"),
-        Basal(107, "2026-11-03T09:00:00"),
-        Basal(108, "2026-11-03T10:00:00"),
+        Logs.Basal(105, "2026-11-03T08:10:00"),
+        Logs.Basal(107, "2026-11-03T09:00:00"),
+        Logs.Basal(108, "2026-11-03T10:00:00"),
     ];
 
     [Fact]
     public async Task A_sync_that_reads_the_set_moves_the_temp_basal_and_bolus_calculation_stored_before_it_and_leaves_a_zone_only_difference()
     {
-        await SyncAsync(PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To);
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, []), PumperJson, From, To);
         (await RowsAsync("bolus_calculations")).Should().ContainSingle().Which.At.Should().Be(Utc(13, 0, 30));
         var offTheZone = (await RowsAsync("temp_basals")).Single(b => b.PumpRecordId == "108");
         await ExecuteAsync("UPDATE temp_basals SET start_timestamp = @at WHERE id = @id", ("at", Utc(15, 5)), ("id", offTheZone.Id));
         var before = await AllRowsAsync();
 
-        await SyncAsync(PumpLogs(BolusBeforeTheSet, [ClockChange]), PumperJson, From, To);
+        await SyncAsync(TandemPumpLogJson.PumpLogs(BolusBeforeTheSet, [ClockChange]), PumperJson, From, To);
 
         var basals = await RowsAsync("temp_basals");
         basals.Select(b => b.Id).Should().BeEquivalentTo(before["temp_basals"].Select(b => b.Id));
@@ -529,7 +506,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
         var outcome = await RunRedateAsync(
             new TandemRedateOptions(null, From, To, Apply: false),
-            PumpLogs([.. Events, Basal(109, "2026-11-03T11:00:00")], [ClockChange]));
+            TandemPumpLogJson.PumpLogs([.. Events, Logs.Basal(109, "2026-11-03T11:00:00")], [ClockChange]));
 
         outcome.Problem.Should().BeNull();
         Table(outcome.Report!, "temp_basals").Should().Match<TandemRedateTable>(t =>
@@ -1094,7 +1071,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
     /// <summary>Stores the 64-day log as a sync that read no clock change did: every time in the zone, the stretch 64 days ahead.</summary>
     private Task SyncSixtyFourDaysAheadAsync() =>
-        SyncAsync(PumpLogs(SixtyFourDayEvents, []), SixtyFourDaysPumperJson,
+        SyncAsync(TandemPumpLogJson.PumpLogs(SixtyFourDayEvents, []), SixtyFourDaysPumperJson,
             new DateOnly(2026, 10, 27), new DateOnly(2027, 1, 6), AfterTheSixtyFourDays);
 
     private Task<TandemRedateOutcome> RedateTheSixtyFourDaysAsync(bool apply, DateOnly? to = null) =>
@@ -1241,7 +1218,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
                     is var day && day >= from && day <= to);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent(PumpLogs(inside, clockChanges), Encoding.UTF8, "application/json"),
+                Content = new StringContent(TandemPumpLogJson.PumpLogs(inside, clockChanges), Encoding.UTF8, "application/json"),
             });
         }
     }

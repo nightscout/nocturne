@@ -1,4 +1,5 @@
 import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
 import type { PunchCardDay } from "#lib/api/index.js";
 import CalendarDayCellHarness from "./CalendarDayCellHarness.test.svelte";
@@ -133,4 +134,99 @@ describe("CalendarDayCell profile day domain", () => {
 
 		expect(right).toBeCloseTo(plotWidth * (2 / 24), 0);
 	});
+});
+
+describe("CalendarDayCell summary", () => {
+  it("gives a day with data a text summary of its figures, for a screen reader", () => {
+    const { container } = renderCell(dayWithData(72.4), false);
+
+    const summary = container.querySelector("[data-testid='chart-summary']");
+    expect(summary?.className).toContain("sr-only");
+    expect(summary?.textContent).toContain("in range 72.4%");
+    expect(summary?.textContent).toContain("low 4.0%");
+    expect(summary?.textContent).toContain("mg/dL");
+  });
+
+  it("states the day's percentages once in the bar view", () => {
+    const { container } = renderCell(dayWithData(72.4), false);
+
+    expect(container.querySelectorAll("[data-testid='chart-summary']")).toHaveLength(2);
+    expect(container.textContent?.match(/in range/g)).toHaveLength(1);
+  });
+
+  it("gives a day without data no summary", () => {
+    const { container } = renderCell({ empty: true, dayNumber: 3 }, false);
+
+    expect(container.querySelector("[data-testid='chart-summary']")).toBeNull();
+  });
+});
+
+describe("CalendarDayCell day buttons", () => {
+  it.each(["tir", "profile"] as const)("names each %s day button for its own day", async (viewMode) => {
+    renderCell({ ...dayWithData(72), entries: [{ mills: 1749513600000, mgdl: 120 }] }, false, viewMode);
+    renderCell(
+      {
+        ...dayWithData(60),
+        date: "2025-06-11",
+        timestamp: 1749600000000,
+        entries: [{ mills: 1749600000000, mgdl: 130 }],
+      },
+      false,
+      viewMode
+    );
+
+    await expect.element(page.getByRole("button", { name: /^Open the report for Tuesday, Jun 10\./ })).toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: /^Open the report for Wednesday, Jun 11\./ })).toBeInTheDocument();
+    expect(page.getByRole("button", { name: /^Open the report for / }).elements()).toHaveLength(2);
+  });
+});
+
+describe("CalendarDayCell coverage", () => {
+  it.each(["tir", "profile"] as const)(
+    "washes out a %s day the server marks low coverage, and says why",
+    (viewMode) => {
+      const { container } = renderCell(
+        { ...dayWithData(72), isLowCoverage: true, coveragePercent: 33.3 },
+        false,
+        viewMode
+      );
+
+      expect(container.querySelector("[data-low-coverage]")).not.toBeNull();
+      expect(
+        container.querySelector("[data-testid='chart-summary']")?.textContent
+      ).toContain("the readings cover 33% of the day");
+    }
+  );
+
+  it("does not wash out a day with enough data", () => {
+    const { container } = renderCell(
+      { ...dayWithData(72), isLowCoverage: false, coveragePercent: 95 },
+      false
+    );
+
+    expect(container.querySelector("[data-low-coverage]")).toBeNull();
+    expect(
+      container.querySelector("[data-testid='chart-summary']")?.textContent
+    ).not.toContain("readings cover");
+  });
+});
+
+describe("CalendarDayCell coverage figures", () => {
+  it("does not round a low day up to the 70% it falls short of", () => {
+    const { container } = renderCell({ ...dayWithData(72), isLowCoverage: true, coveragePercent: 69.6 }, false);
+
+    expect(container.querySelector("[data-testid='chart-summary']")?.textContent).toContain(
+      "the readings cover 69% of the day"
+    );
+  });
+
+  it("keeps the in-range figure out of the wash-out", () => {
+    const { container } = renderCell({ ...dayWithData(72), isLowCoverage: true, coveragePercent: 33.3 }, true);
+
+    const washed = container.querySelector("[data-low-coverage]");
+    const label = container.querySelector("[data-testid='tir-percent']");
+    expect(washed).not.toBeNull();
+    expect(label).not.toBeNull();
+    expect(washed!.contains(label)).toBe(false);
+  });
 });

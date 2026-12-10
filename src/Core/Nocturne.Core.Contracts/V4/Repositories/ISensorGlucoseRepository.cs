@@ -93,8 +93,9 @@ public interface ISensorGlucoseRepository
     /// <summary>
     /// Partial readings for statistics only; these must not be returned as raw records or projected
     /// into legacy entries. Includes the per-reading UTC offset. Leaves out, before the limit, the readings
-    /// statistics do not use (<see cref="SensorGlucoseQualityRules.CountsInStatistics"/>) for every
-    /// <see cref="GlucoseStreams"/>, one device's own series included.
+    /// statistics do not use (<see cref="SensorGlucoseQualityRules.CountsInStatistics"/>) and those under a
+    /// <see cref="StateSpanCategory.DataExclusion"/> span, for every <see cref="GlucoseStreams"/>, one
+    /// device's own series included.
     /// </summary>
     Task<IEnumerable<SensorGlucose>> GetForAnalyticsAsync(
         DateTime? from, DateTime? to, string? device, string? source,
@@ -137,7 +138,7 @@ public interface ISensorGlucoseRepository
 
     /// <summary>
     /// The visible readings in [<paramref name="from"/>, <paramref name="to"/>] of every stream that
-    /// statistics use (<see cref="SensorGlucoseQualityRules.CountsInStatistics"/>), counted per registered
+    /// statistics use (<see cref="GetForAnalyticsAsync"/>), counted per registered
     /// device, a null device counting the unattributed ones.
     /// </summary>
     Task<IReadOnlyList<(Guid? PatientDeviceId, int Count)>> CountByPatientDeviceAsync(

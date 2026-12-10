@@ -10,7 +10,7 @@ namespace Nocturne.API.Tests.Services.Analytics;
 /// <summary>
 /// <see cref="LoopAnalysisMaskSources.Exercise"/>, which the exercise mask, the exercise start anchor and
 /// the Settings evidence exercise rejection all read: the Exercise spans and the marked temporary targets
-/// and overrides.
+/// and overrides, and the overrides named like exercise.
 /// </summary>
 [Trait("Category", "Unit")]
 public class LoopAnalysisExerciseSeamTests
@@ -39,15 +39,19 @@ public class LoopAnalysisExerciseSeamTests
         ],
         [StateSpanCategory.Override] =
         [
-            Span(StateSpanCategory.Override, 12 * Hour, 13 * Hour, new() { ["name"] = "Running", ["multiplier"] = 0.7 }),
-            Span(StateSpanCategory.Override, 1 * Hour + 1_800_000, 3 * Hour, new() { ["name"] = "Running", ["multiplier"] = 0.7 }),
+            Span(StateSpanCategory.Override, 12 * Hour, 13 * Hour, new() { ["name"] = "Basal Cut", ["multiplier"] = 0.7 }),
+            Span(StateSpanCategory.Override, 1 * Hour + 1_800_000, 3 * Hour, new() { ["name"] = "Basal Cut", ["multiplier"] = 0.7 }),
         ],
     };
 
-    private static async Task<LoopAnalysisMaskSources> SourcesAsync(params AdjustmentIdentity[] marked) =>
+    private static Task<LoopAnalysisMaskSources> SourcesAsync(params AdjustmentIdentity[] marked) =>
+        SourcesAsync(Spans(), ExerciseMarks.Of(marked, []));
+
+    private static async Task<LoopAnalysisMaskSources> SourcesAsync(
+        Dictionary<StateSpanCategory, List<StateSpan>> spans, ExerciseMarks marks) =>
         LoopAnalysisService.MaskSources(
-            Spans(),
-            marked.ToHashSet(),
+            spans,
+            marks,
             [],
             await DeviceDateClockDoubles.Utc().ResolveAsync(CancellationToken.None),
             [],
@@ -67,7 +71,7 @@ public class LoopAnalysisExerciseSeamTests
     {
         var sources = await SourcesAsync(
             AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Activity", null, null, null),
-            AdjustmentIdentity.Create(AdjustmentKind.Override, "Running", null, null, null));
+            AdjustmentIdentity.Create(AdjustmentKind.Override, "Basal Cut", null, null, null));
 
         sources.Exercise.Should().Equal(
             new MillsInterval(1 * Hour, 3 * Hour),
@@ -85,6 +89,58 @@ public class LoopAnalysisExerciseSeamTests
         sources.Exercise.Should().Equal(new MillsInterval(1 * Hour, 2 * Hour));
     }
 
+    private static Dictionary<StateSpanCategory, List<StateSpan>> NamedSpans(string overrideName, string targetName) => new()
+    {
+        [StateSpanCategory.TemporaryTarget] =
+        [
+            Span(StateSpanCategory.TemporaryTarget, 5 * Hour, 6 * Hour, new() { ["reason"] = targetName, ["targetTop"] = 140.0, ["targetBottom"] = 140.0 }),
+        ],
+        [StateSpanCategory.Override] =
+        [
+            Span(StateSpanCategory.Override, 12 * Hour, 13 * Hour, new() { ["name"] = overrideName, ["multiplier"] = 0.7 }),
+        ],
+    };
+
+    private static readonly AdjustmentIdentity RunningOverride = AdjustmentIdentity.Create(AdjustmentKind.Override, "Running", null, null, null);
+
+    [Fact]
+    public async Task AnOverrideNamedLikeExercise_IsExerciseWithNothingSaved_AndStaysInTheOverrideMask()
+    {
+        var sources = await SourcesAsync(NamedSpans("Running", "Eating Soon"), ExerciseMarks.None);
+
+        sources.Exercise.Should().Equal(new MillsInterval(12 * Hour, 13 * Hour));
+        sources.Overrides.Should().Equal(new MillsInterval(12 * Hour, 13 * Hour));
+    }
+
+    [Fact]
+    public async Task ANotExerciseMark_WinsOverTheKeyword()
+    {
+        var sources = await SourcesAsync(NamedSpans("Running", "Eating Soon"), ExerciseMarks.Of([], [RunningOverride]));
+
+        sources.Exercise.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ASavedChoiceThatDoesNotTickAKeywordOverride_StillCountsIt()
+    {
+        var sources = await SourcesAsync(
+            NamedSpans("Running", "Eating Soon"),
+            ExerciseMarks.Of([AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Eating Soon", null, null, null)], []));
+
+        sources.Exercise.Should().Equal(new MillsInterval(5 * Hour, 6 * Hour), new MillsInterval(12 * Hour, 13 * Hour));
+    }
+
+    [Fact]
+    public async Task ATemporaryTargetNamedLikeExercise_IsNotExerciseUnlessTicked()
+    {
+        var spans = NamedSpans("Basal Cut", "Running");
+
+        (await SourcesAsync(spans, ExerciseMarks.None)).Exercise.Should().BeEmpty();
+        (await SourcesAsync(spans, ExerciseMarks.Of(
+            [AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Running", null, null, null)], [])))
+            .Exercise.Should().Equal(new MillsInterval(5 * Hour, 6 * Hour));
+    }
+
     [Fact]
     public async Task TheExerciseStartAnchor_FindsAMarkedTargetsStart()
     {
@@ -98,8 +154,8 @@ public class LoopAnalysisExerciseSeamTests
     public async Task TheMarksAreReadOnceForTheRequest_WithoutTheFirstCallersToken()
     {
         var repository = new Mock<IExerciseAdjustmentRepository>();
-        var read = new TaskCompletionSource<IReadOnlyList<AdjustmentIdentity>?>();
-        repository.Setup(r => r.GetMarkedAsync(It.IsAny<CancellationToken>())).Returns(read.Task);
+        var read = new TaskCompletionSource<ExerciseMarks?>();
+        repository.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).Returns(read.Task);
         var service = new LoopAnalysisService(
             glucoseRepository: null!,
             bolusRepository: null!,
@@ -128,15 +184,19 @@ public class LoopAnalysisExerciseSeamTests
         var first = service.GetAppliedExerciseAsync(cancelled.Token);
         var second = service.GetAppliedExerciseAsync(CancellationToken.None);
         await cancelled.CancelAsync();
-        read.SetResult(
+        read.SetResult(ExerciseMarks.Of(
         [
             AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Activity", null, null, null),
-            AdjustmentIdentity.Create(AdjustmentKind.Override, "Running", null, null, null),
-        ]);
+            AdjustmentIdentity.Create(AdjustmentKind.Override, "Basal Cut", null, null, null),
+        ],
+        [
+            AdjustmentIdentity.Create(AdjustmentKind.Override, "Gym", null, null, null),
+            AdjustmentIdentity.Create(AdjustmentKind.Override, "Pre-meal", null, null, null),
+        ]));
 
         await FluentActions.Awaiting(() => first).Should().ThrowAsync<OperationCanceledException>();
-        (await second).Should().BeEquivalentTo(new AppliedExerciseAdjustments { MarkedTemporaryTargets = 1, MarkedOverrides = 1 });
-        repository.Verify(r => r.GetMarkedAsync(CancellationToken.None), Times.Once);
+        (await second).Should().BeEquivalentTo(new AppliedExerciseAdjustments { MarkedTemporaryTargets = 1, MarkedOverrides = 1, ClearedOverrides = 1 });
+        repository.Verify(r => r.GetAsync(CancellationToken.None), Times.Once);
         repository.VerifyNoOtherCalls();
     }
 }

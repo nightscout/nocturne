@@ -37,6 +37,7 @@ internal sealed class DashboardChartDataAssembler : IChartDataAssembler
             OverrideSpans = context.OverrideSpans,
             TemporaryTargetSpans = context.TemporaryTargetSpans,
             ActivitySpans = context.ActivitySpans,
+            DataExclusionSpans = context.DataExclusionSpans,
             TempBasalSpans = context.TempBasalSpans,
             BasalDeliverySpans = context.BasalDeliverySpans,
             LastPumpSyncMills = context.LastPumpSyncMills,

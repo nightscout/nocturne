@@ -5,6 +5,7 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import { dashClass, patternClass } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import type { DailyBasalBolusRatioData, DailyBasalBolusRatioResponse } from "#lib/api/index.js";
 
   interface Props {
@@ -62,6 +63,9 @@
       </div>
     </div>
   {:else if chartData.length > 0 && chartData.some((d) => (d.total ?? 0) > 0)}
+    <ChartSummary
+      text="Stacked bar chart of the insulin delivered each day, in units, split into basal, manual bolus and automatic bolus."
+    />
     <div class="h-75 w-full">
       <BarChart
         data={chartData}

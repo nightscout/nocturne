@@ -128,6 +128,24 @@ public class PeopleOverviewScaleTests(ApiIntegrationTestFixture fixture, ITestOu
         results.Should().AllSatisfy(r => r.MedianMs.Should().BeLessThan(Budget.TotalMilliseconds));
     }
 
+    [Fact]
+    public async Task A_cold_review_of_300_people_reads_each_person_on_one_connection()
+    {
+        var owner = await SeedOwnerAsync();
+        var staff = await SeedBareSubjectAsync("Crowd Reviewer");
+        using var staffClient = await SessionAtApexAsync(staff);
+        var sites = await SeedSitesAsync(owner);
+        await FollowDirectlyAsync(staff, sites);
+        await SeedReadingsAsync(sites, readingsEach: 36);
+        ((MemoryCache)Fixture.Services.GetRequiredService<IMemoryCache>()).Clear();
+
+        var id = await TaggedReviewAsync(staffClient, TenantReviewPeriods.Days[0]);
+
+        var opens = Fixture.Services.GetRequiredService<ContextOpenLog>().ConnectionOpensOf(id).CountBy(t => t).ToDictionary();
+        sites.Select(site => opens.GetValueOrDefault(site)).Should().AllSatisfy(count =>
+            count.Should().Be(1, "each person's review reads run in turn on the one connection their scope holds"));
+    }
+
     [TimingFact]
     public async Task The_review_of_300_people_reads_warm_within_a_second_in_every_period()
     {

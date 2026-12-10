@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Profiles;
@@ -9,7 +8,6 @@ using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 
 namespace Nocturne.API.Tests.Services.Profiles;
 
@@ -608,6 +606,27 @@ public class UISettingsServiceTests
     }
 
     [Fact]
+    public async Task GetSettingsAsync_ignoresAKeyTheDevicesSectionDoesNotDeclare()
+    {
+        var context = NewContext();
+        Seed(
+            context,
+            DevicesKey,
+            new
+            {
+                autoConnect = false,
+                cgmConfiguration = new { dataSourcePriority = "meter", sensorWarmupHours = 2 },
+            }
+        );
+        await context.SaveChangesAsync();
+
+        var stored = (await NewService(context).GetSettingsAsync())!;
+
+        stored.Devices!.AutoConnect.Should().BeFalse();
+        stored.Devices.CgmConfiguration.DataSourcePriority.Should().Be("meter");
+    }
+
+    [Fact]
     public void OmittedProperties_nameJsonPropertiesTheirSectionDeclares()
     {
         foreach (var section in UISettingsSections.All)
@@ -624,19 +643,83 @@ public class UISettingsServiceTests
         }
     }
 
+    public static TheoryData<string> Reads => new()
+    {
+        nameof(IUISettingsService.GetSettingsAsync),
+        nameof(IUISettingsService.GetSectionAsync),
+        "alarms",
+        nameof(IUISettingsService.GetAlarmConfigurationAsync),
+    };
+
     /// <summary>
-    /// A failed read and a tenant that has saved nothing are different answers, as
-    /// <see cref="IUISettingsService.GetAlarmConfigurationAsync"/> already has them: a caller that
-    /// cannot run on defaults has to be able to tell the two apart.
+    /// A failed read and a tenant that has saved nothing are different answers: a caller that cannot
+    /// run on defaults has to be able to tell the two apart, so the failure reaches it.
     /// </summary>
-    [Fact]
-    public async Task GetSettingsAsync_returnsNullWhenTheReadFails()
+    [Theory]
+    [MemberData(nameof(Reads))]
+    public async Task EveryReadLetsAFailureReachTheCaller(string read)
     {
         var context = NewContext();
         var service = NewService(context);
         await context.DisposeAsync();
 
-        (await service.GetSettingsAsync()).Should().BeNull();
+        Func<Task> act = read switch
+        {
+            nameof(IUISettingsService.GetSettingsAsync) => () => service.GetSettingsAsync(),
+            nameof(IUISettingsService.GetSectionAsync) => () => service.GetSectionAsync<FeatureSettings>(UISettingsSections.Features),
+            "alarms" => () => service.GetSectionAsync<UserAlarmConfiguration>("alarms"),
+            _ => () => service.GetAlarmConfigurationAsync(),
+        };
+
+        await act.Should().ThrowAsync<ObjectDisposedException>();
+    }
+
+    [Fact]
+    public async Task GetSectionAsync_returnsItsSectionWhenAnotherColumnIsUnreadable()
+    {
+        var context = NewContext();
+        Seed(context, FeaturesKey, new FeatureSettings { Display = new DisplaySettings { FocusHours = 7 } });
+        Seed(context, DevicesKey, "not a devices section");
+        Seed(context, AlarmsKey, "not an alarm configuration");
+        await context.SaveChangesAsync();
+        var service = NewService(context);
+
+        (await service.GetSectionAsync<FeatureSettings>(UISettingsSections.Features))!
+            .Display.FocusHours.Should().Be(7);
+        await service.Invoking(s => s.GetSectionAsync<DeviceSettings>("devices")).Should().ThrowAsync<JsonException>();
+        await service.Invoking(s => s.GetSettingsAsync()).Should().ThrowAsync<JsonException>();
+    }
+
+    [Fact]
+    public async Task GetSectionAsync_dropsTheTopGridRowsAnEarlierVersionStoredAsGetSettingsDoes()
+    {
+        var context = NewContext();
+        Seed(
+            context,
+            FeaturesKey,
+            new FeatureSettings
+            {
+                Widgets =
+                [
+                    new() { Id = WidgetId.BgDelta, Enabled = true, Placement = WidgetPlacement.Top },
+                    new() { Id = WidgetId.Statistics, Enabled = false, Placement = WidgetPlacement.Main },
+                ],
+            }
+        );
+        await context.SaveChangesAsync();
+
+        var section = await NewService(context).GetSectionAsync<FeatureSettings>(UISettingsSections.Features);
+
+        section!.Widgets.Should().ContainSingle().Which.Id.Should().Be(WidgetId.Statistics);
+    }
+
+    [Fact]
+    public async Task GetSectionAsync_returnsNullForASectionItDoesNotKnowOrOfAnotherType()
+    {
+        var service = NewService(NewContext());
+
+        (await service.GetSectionAsync<FeatureSettings>("nothing")).Should().BeNull();
+        (await service.GetSectionAsync<DeviceSettings>(UISettingsSections.Features)).Should().BeNull();
     }
 
     // ----- helpers -----
@@ -664,7 +747,6 @@ public class UISettingsServiceTests
         [
             (await service.GetAlarmConfigurationAsync())!,
             (await service.GetSettingsAsync())!.Notifications!.AlarmConfiguration,
-            (await service.GetNotificationSettingsAsync()).AlarmConfiguration,
             (await service.GetSectionAsync<NotificationSettings>("notifications"))!
                 .AlarmConfiguration,
             (await service.GetSectionAsync<UserAlarmConfiguration>("alarms"))!,

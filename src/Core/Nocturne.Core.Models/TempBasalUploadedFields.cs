@@ -25,7 +25,7 @@ public static class TempBasalUploadedFields
         return KeptField.Add(
             record,
             StateSpanMetadataExtensions.UploadedDurationKey,
-            treatment.HasSetDuration ? treatment.Duration : null);
+            StateSpanMetadataExtensions.UploadedDurationOf(treatment));
     }
 
     public static void Restore(Treatment treatment, TempBasal tempBasal)

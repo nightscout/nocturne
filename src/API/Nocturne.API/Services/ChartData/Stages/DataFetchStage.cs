@@ -201,6 +201,7 @@ internal sealed class DataFetchStage(
                 StateSpanCategory.PumpMode,
                 StateSpanCategory.Override,
                 StateSpanCategory.TemporaryTarget,
+                StateSpanCategory.DataExclusion,
                 .. StateSpanCategories.DrawnActivities,
             ];
 

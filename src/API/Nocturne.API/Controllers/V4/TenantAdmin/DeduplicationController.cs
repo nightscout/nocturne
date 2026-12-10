@@ -39,16 +39,16 @@ public class DeduplicationController : ControllerBase
 
     /// <inheritdoc cref="IDeduplicationAdmin.StartRunAsync"/>
     [HttpPost("run")]
-    [RemoteCommand]
+    [RemoteCommand(Invalidates = ["GetCurrentJobStatus"])]
     [ProducesResponseType(typeof(DeduplicationJobResponse), 202)]
+    [ProducesResponseType(403)]
     [ProducesResponseType(500)]
-    public async Task<ActionResult<DeduplicationJobResponse>> StartDeduplicationJob(
-        CancellationToken cancellationToken = default)
-    {
-        _logger.LogInformation("Starting deduplication job");
-
-        try
+    public Task<ActionResult<DeduplicationJobResponse>> StartDeduplicationJob(
+        CancellationToken cancellationToken = default) =>
+        RefusingHistoryLimitedAsync<DeduplicationJobResponse>(async () =>
         {
+            _logger.LogInformation("Starting deduplication job");
+
             var jobId = await _deduplication.StartRunAsync(cancellationToken);
 
             return Accepted(new DeduplicationJobResponse
@@ -57,6 +57,52 @@ public class DeduplicationController : ControllerBase
                 Message = "Deduplication job started",
                 StatusUrl = $"/api/v4/admin/deduplication/status/{jobId}"
             });
+        });
+
+    /// <summary>
+    /// The tenant's current deduplication run, with a null run when it has had none, so a reopened
+    /// dialog can follow a run it did not start.
+    /// </summary>
+    [HttpGet("status")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(CurrentDeduplicationRunResponse), 200)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(500)]
+    public Task<ActionResult<CurrentDeduplicationRunResponse>> GetCurrentJobStatus(
+        CancellationToken cancellationToken = default) =>
+        RefusingHistoryLimitedAsync<CurrentDeduplicationRunResponse>(async () =>
+        {
+            var status = await _deduplication.GetCurrentRunStatusAsync(cancellationToken);
+
+            return Ok(new CurrentDeduplicationRunResponse { Run = status });
+        });
+
+    /// <inheritdoc cref="IDeduplicationAdmin.GetRunStatusAsync"/>
+    [HttpGet("status/{jobId:guid}")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(DeduplicationJobStatus), 200)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    [ProducesResponseType(500)]
+    public Task<ActionResult<DeduplicationJobStatus>> GetJobStatus(
+        Guid jobId,
+        CancellationToken cancellationToken = default) =>
+        RefusingHistoryLimitedAsync<DeduplicationJobStatus>(async () =>
+        {
+            _logger.LogDebug("Getting status for deduplication job {JobId}", jobId);
+
+            var status = await _deduplication.GetRunStatusAsync(jobId, cancellationToken);
+
+            return status == null
+                ? Problem(detail: "Job not found", statusCode: 404, title: "Not Found")
+                : Ok(status);
+        });
+
+    private async Task<ActionResult<T>> RefusingHistoryLimitedAsync<T>(Func<Task<ActionResult<T>>> action)
+    {
+        try
+        {
+            return await action();
         }
         catch (UnauthorizedAccessException ex)
         {
@@ -64,31 +110,9 @@ public class DeduplicationController : ControllerBase
         }
     }
 
-    /// <inheritdoc cref="IDeduplicationAdmin.GetRunStatusAsync"/>
-    [HttpGet("status/{jobId:guid}")]
-    [RemoteQuery]
-    [ProducesResponseType(typeof(DeduplicationJobStatus), 200)]
-    [ProducesResponseType(404)]
-    [ProducesResponseType(500)]
-    public async Task<ActionResult<DeduplicationJobStatus>> GetJobStatus(
-        Guid jobId,
-        CancellationToken cancellationToken = default)
-    {
-        _logger.LogDebug("Getting status for deduplication job {JobId}", jobId);
-
-        var status = await _deduplication.GetRunStatusAsync(jobId, cancellationToken);
-
-        if (status == null)
-        {
-            return Problem(detail: "Job not found", statusCode: 404, title: "Not Found");
-        }
-
-        return Ok(status);
-    }
-
     /// <inheritdoc cref="IDeduplicationAdmin.CancelRunAsync"/>
     [HttpPost("cancel/{jobId:guid}")]
-    [RemoteCommand(Invalidates = ["GetJobStatus"])]
+    [RemoteCommand(Invalidates = ["GetJobStatus", "GetCurrentJobStatus"])]
     [ProducesResponseType(typeof(CancelJobResponse), 200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]
@@ -160,6 +184,15 @@ public class DeduplicationJobResponse
     public string Message { get; set; } = string.Empty;
     /// <summary>Gets or sets the relative URL to poll for job status.</summary>
     public string StatusUrl { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Response carrying the tenant's latest deduplication run, which a tenant that has never run one lacks.
+/// </summary>
+public class CurrentDeduplicationRunResponse
+{
+    /// <summary>Gets or sets the status of the latest run, or null when the tenant has had none.</summary>
+    public DeduplicationJobStatus? Run { get; set; }
 }
 
 /// <summary>

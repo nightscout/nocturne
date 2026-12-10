@@ -49,14 +49,14 @@ public sealed class ExerciseAdjustmentsControllerTests
             Marking(AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Activity", null, null, null)), CancellationToken.None);
 
         result.Result.Should().BeOfType<ForbidResult>();
-        _service.Verify(s => s.SaveAsync(It.IsAny<IReadOnlyList<AdjustmentIdentity>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _service.Verify(s => s.SaveAsync(It.IsAny<ExerciseMarks>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task AnUnclampedMember_SavesTheChoice()
     {
         var saved = new ExerciseAdjustmentList { Saved = true, MarkedTemporaryTargets = 1 };
-        _service.Setup(s => s.SaveAsync(It.IsAny<IReadOnlyList<AdjustmentIdentity>>(), It.IsAny<CancellationToken>())).ReturnsAsync(saved);
+        _service.Setup(s => s.SaveAsync(It.IsAny<ExerciseMarks>(), It.IsAny<CancellationToken>())).ReturnsAsync(saved);
 
         var result = await Controller(clamped: false).SaveExerciseAdjustments(
             Marking(AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Activity", null, null, null)), CancellationToken.None);
@@ -78,6 +78,57 @@ public sealed class ExerciseAdjustmentsControllerTests
         validator.Validate(Marking(longName)).IsValid.Should().BeFalse();
         validator.Validate(Marking(unknownKind)).IsValid.Should().BeFalse();
         validator.Validate(Marking(many[..ExerciseAdjustmentsUpdateValidator.MaxMarked])).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TheUpdate_SavesBothLists()
+    {
+        ExerciseMarks? sent = null;
+        _service.Setup(s => s.SaveAsync(It.IsAny<ExerciseMarks>(), It.IsAny<CancellationToken>()))
+            .Callback((ExerciseMarks marks, CancellationToken _) => sent = marks)
+            .ReturnsAsync(new ExerciseAdjustmentList());
+        var activity = AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Activity", null, null, null);
+        var running = AdjustmentIdentity.Create(AdjustmentKind.Override, "Running", null, null, null);
+
+        await Controller(clamped: false).SaveExerciseAdjustments(
+            new ExerciseAdjustmentsUpdate { Marked = [activity], NotExercise = [running] }, CancellationToken.None);
+
+        sent!.Marked.Should().BeEquivalentTo([activity]);
+        sent.NotExercise.Should().BeEquivalentTo([running]);
+    }
+
+    [Fact]
+    public void AnIdentityInBothLists_OrANotExerciseThatIsNotAnOverride_IsRefused()
+    {
+        var validator = new ExerciseAdjustmentsUpdateValidator();
+        var running = AdjustmentIdentity.Create(AdjustmentKind.Override, "Running", null, null, null);
+        var prefixed = AdjustmentIdentity.Create(AdjustmentKind.Override, "\U0001F3C3 Running", null, null, null);
+        var gym = AdjustmentIdentity.Create(AdjustmentKind.Override, "Gym", null, null, null);
+        var target = AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Running", null, null, null);
+
+        validator.Validate(new ExerciseAdjustmentsUpdate { Marked = [running], NotExercise = [running] }).IsValid.Should().BeFalse();
+        validator.Validate(new ExerciseAdjustmentsUpdate { Marked = [running], NotExercise = [prefixed] }).IsValid.Should().BeFalse();
+        validator.Validate(new ExerciseAdjustmentsUpdate { NotExercise = [target] }).IsValid.Should().BeFalse();
+        validator.Validate(new ExerciseAdjustmentsUpdate { Marked = [target, running], NotExercise = [gym] }).IsValid.Should().BeTrue();
+        var tooMany = Enumerable.Range(0, ExerciseAdjustmentsUpdateValidator.MaxMarked + 1)
+            .Select(i => AdjustmentIdentity.Create(AdjustmentKind.Override, $"Preset {i}", null, null, null))
+            .ToList();
+        validator.Validate(new ExerciseAdjustmentsUpdate { NotExercise = tooMany }).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void TheMostOptOuts_AreAllowed_AndAMissingListIsRefusedNotThrown()
+    {
+        var validator = new ExerciseAdjustmentsUpdateValidator();
+        var atMost = Enumerable.Range(0, ExerciseAdjustmentsUpdateValidator.MaxMarked)
+            .Select(i => AdjustmentIdentity.Create(AdjustmentKind.Override, $"Preset {i}", null, null, null))
+            .ToList();
+
+        validator.Validate(new ExerciseAdjustmentsUpdate { NotExercise = atMost }).IsValid.Should().BeTrue();
+        validator.Validate(new ExerciseAdjustmentsUpdate { Marked = null! }).IsValid.Should().BeFalse();
+        validator.Validate(new ExerciseAdjustmentsUpdate { NotExercise = null! }).IsValid.Should().BeFalse();
+        validator.Validate(new ExerciseAdjustmentsUpdate { Marked = [null!] }).IsValid.Should().BeFalse();
+        validator.Validate(new ExerciseAdjustmentsUpdate { NotExercise = [null!] }).IsValid.Should().BeFalse();
     }
 
     [Fact]

@@ -329,9 +329,10 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         GlucoseStreams streams = GlucoseStreams.All)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        var exclusions = await StatisticsExclusions.ReadAsync(ctx, ct);
         return await BuildReadQuery(ctx, from, to, device, source, limit, offset,
                 descending, afterTimestamp, afterId, patientDeviceId, streams,
-                narrow: query => query.CountedInStatistics())
+                narrow: query => query.CountedInStatistics(exclusions))
             .Select(e => new SensorGlucose
             {
                 Id = e.Id,
@@ -717,7 +718,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         DateTime from, DateTime to, Guid? patientDeviceId = null, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var query = ctx.SensorGlucose.AsNoTracking().ExcludeDuplicates().CountedInStatistics()
+        var exclusions = await StatisticsExclusions.ReadAsync(ctx, ct);
+        var query = ctx.SensorGlucose.AsNoTracking().ExcludeDuplicates().CountedInStatistics(exclusions)
             .Where(e => e.Timestamp >= from && e.Timestamp <= to);
         if (patientDeviceId is { } deviceId)
             query = query.Where(e => e.PatientDeviceId == deviceId);

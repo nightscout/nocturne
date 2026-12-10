@@ -120,11 +120,13 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
             return DayFilterWithheld("Daily profile", dayFilter);
         var resolved = await ResolveAsync(request, parameters, null, cancellationToken);
         var service = request.Services.GetRequiredService<ILoopAnalysisService>();
-        var report = resolved.Filter is { } filter && resolved.Zone is { } zone
-            ? dayFilter is null
-                ? await service.GetDailyProfileAsync(filter, zone, cancellationToken)
-                : await service.GetDailyProfileForDaysAsync(filter, zone, dayFilter.ToCondition(), cancellationToken)
-            : new DailyProfileResponse();
+        var report = await CallServiceAsync(
+            request,
+            resolved,
+            (filter, zone) => dayFilter is null
+                ? service.GetDailyProfileAsync(filter, zone, cancellationToken)
+                : service.GetDailyProfileForDaysAsync(filter, zone, dayFilter.ToCondition(), cancellationToken),
+            () => new DailyProfileResponse());
         report = Serve(resolved, report, request);
 
         var useMmol = request.UseMmol;
@@ -194,10 +196,10 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
     /// </summary>
     internal static IReadOnlyList<string> DayFilterCategories(ReportDayFilter days) => days.Kind switch
     {
-        ReportDayKind.Exercise => [ReportReadCategory.StateSpans, ReportReadCategory.ExerciseMarks],
-        ReportDayKind.Illness => [ReportReadCategory.StateSpans],
+        ReportDayKind.Exercise => [ReportReadCategory.Of(StateSpanCategory.Exercise), ReportReadCategory.ExerciseMarks],
+        ReportDayKind.Illness => [ReportReadCategory.Of(StateSpanCategory.Illness)],
         ReportDayKind.Carbs => [ReportReadCategory.Treatments],
-        _ => [ReportReadCategory.Glucose, ReportReadCategory.StateSpans],
+        _ => [ReportReadCategory.Glucose, ReportReadCategory.Of(StateSpanCategory.DataExclusion)],
     };
 
     /// <summary>Records <see cref="DayFilterCategories"/> with the spans and marks the filter read, which the other categories do not count.</summary>
@@ -206,7 +208,7 @@ internal sealed class DailyProfileDataset : ReportDataset<DailyProfileParameters
         foreach (var category in DayFilterCategories(days))
             log.Record(category, category switch
             {
-                ReportReadCategory.StateSpans => spans,
+                ReportReadCategory.StateSpans or ReportReadCategory.DataExclusions => spans,
                 ReportReadCategory.ExerciseMarks => marks,
                 _ => 0,
             });

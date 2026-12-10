@@ -38,6 +38,13 @@ pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
 }
 
+/// `nocturne_alerts_renotify_limits`: a JSON object.
+#[wasm_bindgen]
+#[must_use]
+pub fn renotify_limits() -> String {
+    nocturne_alerts_core::renotify::limits_json().to_string()
+}
+
 /// `nocturne_alerts_clock_tolerance_ms`, as a JavaScript number.
 #[wasm_bindgen]
 #[must_use]

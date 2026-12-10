@@ -82,12 +82,12 @@ internal static class V4RecordTables
         new V4RecordTable<StateSpanEntity>(
                 SourceDataTypes.StateSpans, typeof(StateSpan), V4RecordKind.StateSpan, db => db.StateSpans,
                 source => s => s.Source == source, source => [s => s.Source == source], s => s.Source,
-                s => s.StartTimestamp, newestStamp: null,
+                s => s.StartTimestamp, NewestStamp,
                 StateSpanBuckets, StateSpanWriterBuckets)
             .WithDeduplication(table => new DeduplicatedTable<StateSpanEntity>(
                 RecordType.StateSpan, table, s => s.CreatedAt, MatchCriteriaMapper.From,
                 s => new SpanEnd(s.SupersededById, s.EndTimestamp),
-                DuplicateGroupPrimaries.ById, touch: null,
+                DuplicateGroupPrimaries.ById, DuplicateGroupPrimaries.Touch,
                 s => new StreamRow { Id = s.Id, DataSource = null, Device = s.Source, At = s.StartTimestamp })),
         TimeSeries<ProfileActivationEntity>(SourceDataTypes.StateSpans, typeof(ProfileActivation), V4RecordKind.StateSpan, db => db.ProfileActivations, discovered: false),
         TimeSeries<HeartRateEntity>(SourceDataTypes.HeartRate, typeof(HeartRate), V4RecordKind.Activity, db => db.HeartRates),
@@ -199,11 +199,14 @@ internal static class V4RecordTables
     }
 
     /// <summary>The newest-stamp reads of the tables behind each legacy collection the V4 records hold.</summary>
+    /// <remarks>
+    /// Treatments reads every state span and profile activation, those v3 does not serve too: a client over-fetches one empty history page.
+    /// </remarks>
     internal static readonly IReadOnlyDictionary<string, IReadOnlyList<Func<NocturneDbContext, CancellationToken, Task<DateTime?>>>> LastModified =
         new Dictionary<string, IReadOnlyList<Func<NocturneDbContext, CancellationToken, Task<DateTime?>>>>
         {
             [ApplicationConstants.ApiRoutes.Native.Entries] = StampsOf(V4RecordKind.Glucose),
-            [ApplicationConstants.ApiRoutes.Native.Treatments] = StampsOf(V4RecordKind.Treatment),
+            [ApplicationConstants.ApiRoutes.Native.Treatments] = StampsOf(V4RecordKind.Treatment, V4RecordKind.StateSpan),
             [ApplicationConstants.ApiRoutes.Native.Profile] = StampsOf(V4RecordKind.Profile),
             [ApplicationConstants.ApiRoutes.Native.DeviceStatus] = StampsOf(V4RecordKind.DeviceStatus),
         };
@@ -304,8 +307,8 @@ internal static class V4RecordTables
     private static IReadOnlyList<TimedRecordTable> TimedOrdered(IEnumerable<V4RecordTable> members, params Type[] order) =>
         [.. Ordered(members, order).Select(TimedOf)];
 
-    private static IReadOnlyList<Func<NocturneDbContext, CancellationToken, Task<DateTime?>>> StampsOf(V4RecordKind kind) =>
-        [.. All.Where(t => t.Kind == kind).Select(t => t.LastModifiedAsync
+    private static IReadOnlyList<Func<NocturneDbContext, CancellationToken, Task<DateTime?>>> StampsOf(params V4RecordKind[] kinds) =>
+        [.. OfKind(kinds).Select(t => t.LastModifiedAsync
             ?? throw new InvalidOperationException($"{t.Entity.Name} moves a collection's stamp but has no SysUpdatedAt."))];
 
     private static Task<DateTime?> NewestStamp<T>(IQueryable<T> rows, CancellationToken ct)

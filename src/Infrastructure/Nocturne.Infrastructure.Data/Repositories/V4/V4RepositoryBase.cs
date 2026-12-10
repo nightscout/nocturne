@@ -1655,6 +1655,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// A stored <see cref="IPatientDeviceLinked.PatientDeviceId"/> is carried onto a record that
     /// resolved none, so a re-send whose attribution has since become ambiguous cannot unattribute
     /// the row. A row the history clamp hides keeps its correlation id (<see cref="KeepCorrelationId"/>).
+    /// A row the match re-attributes keeps its stored sync key when another row holds the new one
+    /// (<see cref="KeepSyncKeysHeldElsewhereAsync"/>).
     /// </remarks>
     private async Task<UpsertSplit> SplitLegacyIdUpdatesAsync(
         NocturneDbContext ctx, List<TModel> records, CancellationToken ct)
@@ -1680,6 +1682,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         var toInsert = new List<TEntity>();
         var split = UpsertSplit.Empty(toInsert);
+        var applied = new List<(TEntity Entity, TModel Before, TEntity? Sent, (string?, string?) StoredSyncKey)>();
         foreach (var record in records)
         {
             if (string.IsNullOrEmpty(record.LegacyId))
@@ -1707,13 +1710,72 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             record.Id = entity.Id;
             var before = ToDomain(entity);
             var storedCorrelationId = entity.CorrelationId;
+            var storedSyncKey = (entity.DataSource, (entity as ISyncDedupable)?.SyncIdentifier);
             ApplyUpdate(entity, record);
             if (sent is not null)
                 KeepCorrelationId(entity, storedCorrelationId);
-            split.Classify(ctx, entity, before, sent);
+            applied.Add((entity, before, sent, storedSyncKey));
         }
+
+        await KeepSyncKeysHeldElsewhereAsync(ctx, [.. applied.Select(a => (a.Entity, a.StoredSyncKey))], ct);
+        foreach (var (entity, before, sent, _) in applied)
+            split.Classify(ctx, entity, before, sent);
 
         await split.SaveAsync(ctx, ct);
         return split;
+    }
+
+    /// <summary>
+    /// Puts back the stored sync key of each row in <paramref name="updated"/> that the write moved onto a
+    /// (DataSource, SyncIdentifier) another live row holds, or an earlier row of the batch has taken, as
+    /// <see cref="StoredDataSourceExtensions.EditKeepingSyncKey"/> keeps it on an edit.
+    /// </summary>
+    /// <remarks>
+    /// A Nightscout import stores rows with no data source, which the partial unique index on the sync key
+    /// does not compare, so it can hold two copies of one uploader record (one sync identifier, two legacy
+    /// ids). A connector that later re-sends both re-attributes each to its own source by legacy id, and the
+    /// second would break the index and the whole batch. A key the batch moves a row off still counts as
+    /// held: the save orders its updates freely.
+    /// </remarks>
+    private static async Task KeepSyncKeysHeldElsewhereAsync(
+        NocturneDbContext ctx,
+        IReadOnlyList<(TEntity Entity, (string? DataSource, string? SyncIdentifier) Stored)> updated,
+        CancellationToken ct)
+    {
+        var moved = updated
+            .Where(u => u.Entity is ISyncDedupable keyed
+                        && keyed.SyncKey() is { } key
+                        && key != SoftDeleteDedupExtensions.SyncKey(u.Stored.DataSource, u.Stored.SyncIdentifier))
+            .ToList();
+        if (moved.Count == 0)
+            return;
+
+        var sources = moved.Select(m => m.Entity.DataSource!).Distinct().ToList();
+        var syncIds = moved.Select(m => ((ISyncDedupable)m.Entity).SyncIdentifier!).Distinct().ToList();
+        var holders = await ctx.WriteWithHistoryClampLiftedAsync(
+            token => ctx.Set<TEntity>().AsNoTracking()
+                .Where(e => sources.Contains(e.DataSource!)
+                            && syncIds.Contains(EF.Property<string>(e, nameof(ISyncDedupable.SyncIdentifier))))
+                .Select(e => new
+                {
+                    e.Id,
+                    e.DataSource,
+                    SyncIdentifier = EF.Property<string?>(e, nameof(ISyncDedupable.SyncIdentifier)),
+                })
+                .ToListAsync(token),
+            ct);
+
+        var heldBy = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        foreach (var holder in holders)
+            heldBy.TryAdd(SoftDeleteDedupExtensions.SyncKey(holder.DataSource, holder.SyncIdentifier)!, holder.Id);
+
+        foreach (var (entity, stored) in moved)
+        {
+            var keyed = (ISyncDedupable)entity;
+            if (heldBy.TryAdd(keyed.SyncKey()!, entity.Id))
+                continue;
+            entity.DataSource = stored.DataSource;
+            keyed.SyncIdentifier = stored.SyncIdentifier;
+        }
     }
 }

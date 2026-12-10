@@ -658,23 +658,6 @@ public class DayData
     public TimeInRangeMetrics TimeInRanges { get; set; } = new();
 }
 
-public class ExtendedAnalysisConfig
-{
-    public GlycemicThresholds Thresholds { get; set; } = new();
-
-    /// <summary>
-    /// Type of continuous glucose monitor sensor
-    /// </summary>
-    public string SensorType { get; set; } = "GENERIC_5MIN";
-
-    public bool IncludeLoopingMetrics { get; set; } = false;
-
-    /// <summary>
-    /// Units for glucose values (mg/dl or mmol/l)
-    /// </summary>
-    public string Units { get; set; } = "mg/dl";
-}
-
 public class DataQuality
 {
     /// <summary>
@@ -1089,27 +1072,21 @@ public class WeekdayAveragesResponse
 }
 
 /// <summary>
-/// Diabetes population types for clinical target assessment
+/// Diabetes population types for clinical target assessment. The numbers are stored and sent on the wire: never renumber.
 /// </summary>
 public enum DiabetesPopulation
 {
-    /// <summary>Type 1 diabetes adult</summary>
-    Type1Adult,
-
-    /// <summary>Type 2 diabetes adult; judged as <see cref="Type1Adult"/>, and not one of <see cref="TargetGroups.Choices"/></summary>
-    Type2Adult,
-
-    /// <summary>Type 1 diabetes pediatric (under 18); judged as <see cref="Type1Adult"/>, and not one of <see cref="TargetGroups.Choices"/></summary>
-    Type1Pediatric,
+    /// <summary>Adults with type 1 or type 2 diabetes; the default group</summary>
+    Type1Adult = 0,
 
     /// <summary>Older or high-risk individuals (over 65 or significant comorbidities)</summary>
-    Elderly,
+    Elderly = 3,
 
     /// <summary>Pregnancy with type 2 or gestational diabetes; the consensus sets the target range and no percentage goals</summary>
-    Pregnancy,
+    Pregnancy = 4,
 
     /// <summary>Pregnancy with pre-existing Type 1 diabetes</summary>
-    PregnancyType1,
+    PregnancyType1 = 5,
 }
 
 /// <summary>
@@ -1177,7 +1154,7 @@ public class ClinicalTargets
     {
         return population switch
         {
-            DiabetesPopulation.Type1Adult or DiabetesPopulation.Type2Adult or DiabetesPopulation.Type1Pediatric => new ClinicalTargets
+            DiabetesPopulation.Type1Adult => new ClinicalTargets
             {
                 TargetTIR = 70,
                 MaxTBR = 4,
@@ -1219,7 +1196,7 @@ public class ClinicalTargets
                 TargetLow = 63,
                 TargetHigh = 140,
             },
-            _ => ForPopulation(TargetGroups.Default),
+            _ => throw new ArgumentOutOfRangeException(nameof(population), population, "Not a defined target group."),
         };
     }
 }

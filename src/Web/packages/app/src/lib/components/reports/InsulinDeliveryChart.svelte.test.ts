@@ -75,3 +75,19 @@ describe("InsulinDeliveryChart", () => {
     expect(container.querySelectorAll('path[stroke-dasharray="6 3"]')).toHaveLength(0);
   });
 });
+
+describe("InsulinDeliveryChart summary", () => {
+  it("describes the stacked chart for a screen reader, naming the series it draws", async () => {
+    render(InsulinDeliveryChart, { props: { delivery: delivery(0.6), showStacked: true } });
+
+    const summary = page.getByTestId("chart-summary");
+    await expect.element(summary).toHaveClass("sr-only");
+    await expect.element(summary).toHaveTextContent(/each hour of the day.*Scheduled basal.*Manual bolus/);
+  });
+
+  it("describes the basal-only variant as basal", async () => {
+    render(InsulinDeliveryChart, { props: { delivery: delivery(0.6), showStacked: false } });
+
+    await expect.element(page.getByTestId("chart-summary")).toHaveTextContent(/basal insulin/);
+  });
+});

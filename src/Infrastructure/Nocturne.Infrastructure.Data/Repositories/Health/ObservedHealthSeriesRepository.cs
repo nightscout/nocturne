@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -16,8 +17,9 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     where TModel : class
     where TEntity : class, IOriginalIdentified, ITenantScoped, ISoftDeletable, ISyncDedupable, IObservationTimestamped
 {
-    protected ObservedHealthSeriesRepository(INocturneDbContextFactory contexts, TimeProvider time)
-        : base(contexts, time)
+    protected ObservedHealthSeriesRepository(
+        INocturneDbContextFactory contexts, TimeProvider time, IRecordChangePublisher? changes = null)
+        : base(contexts, time, changes)
     {
     }
 

@@ -337,31 +337,81 @@ public class NightscoutWriteBackSinkTests
     }
 
     /// <summary>
-    /// Pins current behaviour: the catch-all in the base sink also swallows
-    /// cancellation, so a cancelled request (host shutdown, client disconnect)
-    /// is counted as a Nightscout failure and can trip the breaker on its own.
+    /// A cancellation the caller asked for (host shutdown, client disconnect) says nothing of the
+    /// upstream, so it reaches the caller and counts for nothing against the breaker.
     /// </summary>
     [Fact]
-    public async Task OnCreatedAsync_CountsCancellationAsAFailureAndDoesNotPropagateIt()
+    public async Task OnCreatedAsync_PropagatesTheCallersCancellationWithoutCountingIt()
     {
         var handler = new RecordingHttpMessageHandler();
         var sut = CreateSink(handler);
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        var act = async () =>
+        for (var i = 0; i < 5; i++)
         {
-            for (var i = 0; i < 5; i++)
-                await sut.OnCreatedAsync(Entries(1), cts.Token);
-        };
+            var act = () => sut.OnCreatedAsync(Entries(1), cts.Token);
+            await act.Should().ThrowAsync<OperationCanceledException>();
+        }
 
-        await act.Should().NotThrowAsync();
         handler.RequestCount.Should().Be(0);
-        Breaker.IsOpen.Should().BeTrue(
-            "this pins CURRENT behaviour, not desired behaviour: the catch-all swallows "
-            + "OperationCanceledException, so host shutdown or a client disconnect counts "
-            + "as a Nightscout failure and can trip the breaker on its own. Invert this "
-            + "assertion if cancellation is ever rethrown instead of counted");
+        Breaker.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task OnCreatedAsync_CountsATimeoutAsAFailure()
+    {
+        var handler = new RecordingHttpMessageHandler
+        {
+            ThrowFor = _ => new TaskCanceledException("timed out")
+        };
+        var sut = CreateSink(handler);
+
+        for (var i = 0; i < 5; i++)
+            await sut.OnCreatedAsync(Entries(1));
+
+        Breaker.IsOpen.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A configured address that is not usable is a fault of the tenant's configuration, not of the
+    /// upstream, so it reaches the caller and does not open the circuit breaker.
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("ftp://nightscout.example.com")]
+    public async Task OnCreatedAsync_AnUnusableAddress_PropagatesAndDoesNotOpenTheBreaker(string url)
+    {
+        _config.Url = url;
+        var handler = new RecordingHttpMessageHandler();
+        var sut = CreateSink(handler);
+
+        for (var i = 0; i < 5; i++)
+        {
+            var act = () => sut.OnCreatedAsync(Entries(1));
+            await act.Should().ThrowAsync<InvalidOperationException>();
+        }
+
+        handler.RequestCount.Should().Be(0);
+        Breaker.IsOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task OnCreatedAsync_ADefectInTheSend_IsNotCountedAsAnUpstreamFailure()
+    {
+        var handler = new RecordingHttpMessageHandler
+        {
+            ThrowFor = _ => new NullReferenceException()
+        };
+        var sut = CreateSink(handler);
+
+        for (var i = 0; i < 5; i++)
+        {
+            var act = () => sut.OnCreatedAsync(Entries(1));
+            await act.Should().ThrowAsync<NullReferenceException>();
+        }
+
+        Breaker.IsOpen.Should().BeFalse();
     }
 
     [Fact]

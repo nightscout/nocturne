@@ -158,3 +158,13 @@ describe("hour marks on DST rows", () => {
     expect(page.getByTestId("actogram-hour-mark").elements()).toHaveLength(0);
   });
 });
+
+describe("an actogram's summary", () => {
+  it("tells a screen reader how many days it draws and that each row covers 48 hours", async () => {
+    render(Harness, { metric: "steps", targetLow: 70, targetHigh: 180 });
+
+    const summary = page.getByTestId("chart-summary").first();
+    await expect.element(summary).toHaveClass("sr-only");
+    await expect.element(summary).toHaveTextContent(/one row for each of \d+ days.*48 hours/);
+  });
+});

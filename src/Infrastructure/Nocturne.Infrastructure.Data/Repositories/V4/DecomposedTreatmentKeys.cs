@@ -14,16 +14,9 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 /// </summary>
 public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, TimeProvider time) : IDecomposedTreatmentKeys
 {
-    /// <summary>
-    /// The categories of the spans a treatment writes in place of a table row. A profile switch is a
-    /// profile activation.
-    /// </summary>
+    /// <summary><see cref="StateSpanCategories.TreatmentSpans"/> by name, as the span rows store them.</summary>
     public static IReadOnlyList<string> TreatmentSpanCategories { get; } =
-    [
-        nameof(StateSpanCategory.Override),
-        nameof(StateSpanCategory.TemporaryTarget),
-        nameof(StateSpanCategory.Exercise),
-    ];
+        [.. StateSpanCategories.TreatmentSpans.Select(category => category.ToString())];
 
     /// <inheritdoc />
     /// <remarks>

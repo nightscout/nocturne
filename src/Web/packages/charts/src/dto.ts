@@ -181,6 +181,7 @@ export interface DashboardChartDataDto {
 	overrideSpans?: ChartStateSpanDto[];
 	temporaryTargetSpans?: ChartTemporaryTargetDto[];
 	activitySpans?: ChartStateSpanDto[];
+	dataExclusionSpans?: ChartStateSpanDto[];
 	tempBasalSpans?: ChartStateSpanDto[];
 	basalDeliverySpans?: BasalDeliverySpanDto[];
 	lastPumpSyncMills?: number | undefined;

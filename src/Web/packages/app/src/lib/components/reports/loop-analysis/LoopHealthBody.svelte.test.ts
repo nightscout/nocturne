@@ -52,6 +52,16 @@ describe("LoopHealthBody", () => {
     await expect.element(page.getByText("1.0 = usual sensitivity")).toBeVisible();
   });
 
+  it("gives every hour strip a text value, so the marks it draws are read as text", async () => {
+    render(LoopHealthBody, { props: { response: loopHealthResponse() } });
+
+    for (const title of STRIPS) {
+      const slider = page.getByRole("slider", { name: title });
+      await expect.element(slider).toBeVisible();
+      expect(slider.element().getAttribute("aria-valuetext")).toMatch(/\S/);
+    }
+  });
+
   it("lists each kind of gap longest first, each linked to Day in Review where it began", async () => {
     render(LoopHealthBody, { props: { response: loopHealthResponse() } });
 

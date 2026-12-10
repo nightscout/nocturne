@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Services.Demo;
+using Nocturne.API.Services.Jobs;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Jobs;
@@ -609,7 +610,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
     private async Task<(int Readings, long Treatments)> RunSeedAsync(TenantContext tenant)
     {
         var job = Fixture.Services.GetServices<IScheduledJob>().Single(j => j.Name == DemoSampleSeedJob.JobName);
-        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{DemoSampleSeedJob.JobName}"))
+        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(DemoSampleSeedJob.JobName)))
         {
             (await job.RunAsync(new JobRun(tenant, null, 1, scope.ServiceProvider, DateTimeOffset.UtcNow), CancellationToken.None))
                 .Should().Be(JobOutcome.Done);
@@ -660,7 +661,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             var tenant = (await tenants.FindBySlugAsync(DemoClinic.SlugOf(host.Slug, person), CancellationToken.None))!;
             tenant.DemoConfig!.BackfillDays.Should().Be(days, "the request sets the days the job seeds");
             var context = new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.IsDemo);
-            await using var scope = TenantJobScope.Open(Fixture.Services, context, $"job:{DemoSampleSeedJob.JobName}");
+            await using var scope = TenantJobScope.Open(Fixture.Services, context, JobScheduler.AuditEndpointOf(DemoSampleSeedJob.JobName));
             (await job.RunAsync(new JobRun(context, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), CancellationToken.None))
                 .Should().Be(JobOutcome.Done);
             var glucose = await scope.ServiceProvider.GetRequiredService<ISensorGlucoseRepository>()

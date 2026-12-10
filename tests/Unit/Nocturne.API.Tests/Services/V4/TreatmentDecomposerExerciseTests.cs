@@ -65,7 +65,7 @@ public class TreatmentDecomposerExerciseTests : IDisposable
     {
         EventType = "Exercise",
         Mills = At,
-        Duration = duration,
+        DurationOnWire = duration,
         Notes = "Running",
         EnteredBy = "Trio",
     };
@@ -75,7 +75,7 @@ public class TreatmentDecomposerExerciseTests : IDisposable
         Id = "careportal-1",
         EventType = "Exercise",
         Mills = At,
-        Duration = duration,
+        DurationOnWire = duration,
         Notes = "Gym",
         EnteredBy = "Nightscout",
     };
@@ -176,7 +176,7 @@ public class TreatmentDecomposerExerciseTests : IDisposable
     [Fact]
     public async Task ATemporaryOverrideIsStillServedAsOne()
     {
-        await DecomposeAsync(new Treatment { Id = "o-1", EventType = "Temporary Override", Mills = At, Duration = 60, EnteredBy = "Loop" });
+        await DecomposeAsync(new Treatment { Id = "o-1", EventType = "Temporary Override", Mills = At, DurationOnWire = 60, EnteredBy = "Loop" });
 
         var served = Served(_spans.Single());
 
@@ -192,7 +192,7 @@ public class TreatmentDecomposerExerciseTests : IDisposable
             Id = "o-2",
             EventType = "Temporary Override",
             Mills = At,
-            Duration = 60,
+            DurationOnWire = 60,
             EnteredBy = "Loop",
             Reason = "Running",
             ReasonDisplay = "Run",
@@ -226,7 +226,7 @@ public class TreatmentDecomposerExerciseTests : IDisposable
             Id = "o-3",
             EventType = "Temporary Override",
             Mills = At,
-            Duration = 60,
+            DurationOnWire = 60,
             EnteredBy = "Loop",
             DurationType = durationType,
         });
@@ -437,28 +437,28 @@ public class TreatmentDecomposerExerciseTests : IDisposable
     {
         await DecomposeAsync(CareportalExercise(45));
 
-        var sources = await MaskSourcesAsync(marked: []);
+        var sources = await MaskSourcesAsync(ExerciseMarks.None);
 
         sources.Exercise.Should().Equal(new MillsInterval(At, At + 45 * Minute));
     }
 
     [Fact]
-    public async Task ATrioExerciseUploadReachesTheMaskOnceThePersonMarksItsOverride()
+    public async Task ATrioExerciseUploadReachesTheMaskByItsName_UntilThePersonOptsItsOverrideOut()
     {
         await DecomposeAsync(TrioExercise(30));
         var reading = ExerciseAdjustments.Read(_spans.Single(), At + 30 * Minute)!;
 
         reading.Identity.Name.Should().Be("Running");
-        (await MaskSourcesAsync(marked: [reading.Identity])).Exercise
+        (await MaskSourcesAsync(ExerciseMarks.None)).Exercise
             .Should().Equal(new MillsInterval(At, At + 30 * Minute));
-        (await MaskSourcesAsync(marked: [])).Exercise.Should().BeEmpty();
+        (await MaskSourcesAsync(ExerciseMarks.Of([], [reading.Identity]))).Exercise.Should().BeEmpty();
     }
 
-    private async Task<LoopAnalysisMaskSources> MaskSourcesAsync(AdjustmentIdentity[] marked)
+    private async Task<LoopAnalysisMaskSources> MaskSourcesAsync(ExerciseMarks marks)
     {
         var spans = _spans.GroupBy(s => s.Category).ToDictionary(g => g.Key, g => g.ToList());
         return LoopAnalysisService.MaskSources(
-            spans, marked.ToHashSet(), [], await DeviceDateClockDoubles.Utc().ResolveAsync(CancellationToken.None),
+            spans, marks, [], await DeviceDateClockDoubles.Utc().ResolveAsync(CancellationToken.None),
             [], [], At + 24 * 60 * Minute);
     }
 }

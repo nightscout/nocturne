@@ -52,13 +52,16 @@ public static class CareLinkTreatmentMapper
             if (timestamp == null)
                 continue;
 
+            var bolusType = MapBolusType(marker.BolusType);
+            if (!DeliveredAmountKnown(marker, bolusType))
+                continue;
+
             var programmed = (marker.ProgrammedFastAmount ?? 0) + (marker.ProgrammedExtendedAmount ?? 0);
             var delivered = (marker.DeliveredFastAmount ?? 0) + (marker.DeliveredExtendedAmount ?? 0);
             if (programmed <= 0 && delivered <= 0)
                 continue;
 
             var mills = timestamp.Value.ToMills();
-            var bolusType = MapBolusType(marker.BolusType);
             var automatic = string.Equals(marker.ActivationType, Autocorrection, StringComparison.OrdinalIgnoreCase);
             // Most INSULIN markers carry a stable pump event id; when one is absent, key on the bolus
             // content so two distinct id-less boluses at the same instant don't collapse into one.
@@ -94,8 +97,7 @@ public static class CareLinkTreatmentMapper
 
         foreach (var marker in data.Markers.Where(m => IsType(m, MealMarker)))
         {
-            var carbs = marker.Amount ?? 0;
-            if (carbs <= 0)
+            if (marker.Amount is not { } carbs || carbs <= 0)
                 continue;
 
             var timestamp = CareLinkTimestampParser.ParseSgTimestamp(marker.DateTime, pumpOffsetMs);
@@ -138,6 +140,9 @@ public static class CareLinkTreatmentMapper
         for (var i = 0; i < basals.Count; i++)
         {
             var (marker, timestamp) = basals[i];
+            if (marker.BolusAmount is not { } deliveredUnits)
+                continue;
+
             var start = timestamp!.Value;
             var next = i + 1 < basals.Count ? basals[i + 1].Timestamp!.Value : (DateTime?)null;
             var end = next is { } following && (following - start).TotalMinutes <= MaxAutoBasalIntervalMinutes
@@ -146,7 +151,7 @@ public static class CareLinkTreatmentMapper
             var intervalMinutes = Math.Max((end - start).TotalMinutes, 1);
 
             // bolusAmount is the units delivered over the interval; express as an hourly rate.
-            var rate = (marker.BolusAmount ?? 0) * 60.0 / intervalMinutes;
+            var rate = deliveredUnits * 60.0 / intervalMinutes;
             var key = AutoBasalKey(start);
 
             results.Add(new TempBasal
@@ -178,6 +183,21 @@ public static class CareLinkTreatmentMapper
 
     private static string DeviceName(CareLinkData data) =>
         $"CareLink {data.MedicalDeviceFamily ?? "Unknown"}";
+
+    /// <summary>
+    /// Whether the part a bolus of <paramref name="bolusType"/> delivers through is reported: the fast part
+    /// of a normal bolus, the extended part of a square one, either part of a dual one.
+    /// </summary>
+    /// <remarks>
+    /// A dual bolus with one delivered part missing is stored with the part that is known, a lower bound
+    /// of what it delivered: skipping it would lose insulin the pump reported.
+    /// </remarks>
+    private static bool DeliveredAmountKnown(CareLinkMarker marker, BolusType bolusType) => bolusType switch
+    {
+        BolusType.Square => marker.DeliveredExtendedAmount is not null,
+        BolusType.Dual => marker.DeliveredFastAmount is not null || marker.DeliveredExtendedAmount is not null,
+        _ => marker.DeliveredFastAmount is not null,
+    };
 
     private static BolusType MapBolusType(string? bolusType) => bolusType?.ToUpperInvariant() switch
     {

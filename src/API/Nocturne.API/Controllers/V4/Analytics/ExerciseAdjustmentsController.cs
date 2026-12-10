@@ -12,7 +12,8 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 
 /// <summary>
 /// Which temporary targets and overrides Loop Analysis counts as exercise, besides Exercise spans:
-/// every one the tenant has used, and its unused Loop override presets, for the person to mark.
+/// every one the tenant has used, and its unused Loop override presets, for the person to mark, and
+/// to opt out of the keyword rule that counts an override named like exercise.
 /// </summary>
 /// <remarks>
 /// Reads need reports.read, as Loop Analysis does, and treatments.read, the category of the spans
@@ -43,8 +44,9 @@ public class ExerciseAdjustmentsController(IExerciseAdjustmentService service) :
         Ok(await service.GetAsync(cancellationToken));
 
     /// <summary>
-    /// Replaces the identities Loop Analysis counts as exercise with <c>marked</c>; an empty list keeps
-    /// only exercise spans. Needs tenant.settings.
+    /// Replaces the identities Loop Analysis counts as exercise with <c>marked</c>, and the overrides it
+    /// leaves out with <c>notExercise</c>. Empty lists keep only exercise spans and overrides named like
+    /// exercise. Needs tenant.settings.
     /// </summary>
     /// <remarks>
     /// A credential limited to 24 hours is clamped whatever its scopes
@@ -65,12 +67,18 @@ public class ExerciseAdjustmentsController(IExerciseAdjustmentService service) :
         if (HttpContext.IsCallerHistoryClamped())
             return Forbid();
 
-        return Ok(await service.SaveAsync(request.Marked, cancellationToken));
+        return Ok(await service.SaveAsync(ExerciseMarks.Of(request.Marked, request.NotExercise), cancellationToken));
     }
 }
 
-/// <summary>The identities to count as exercise: <see cref="ExerciseAdjustmentRow.Identity"/> of each row to mark.</summary>
+/// <summary>
+/// The identities to count as exercise, and the overrides to leave out: <see cref="ExerciseAdjustmentRow.Identity"/>
+/// of each row.
+/// </summary>
 public class ExerciseAdjustmentsUpdate
 {
     public List<AdjustmentIdentity> Marked { get; set; } = [];
+
+    /// <summary>Overrides that never count, even when their name matches the exercise keywords.</summary>
+    public List<AdjustmentIdentity> NotExercise { get; set; } = [];
 }

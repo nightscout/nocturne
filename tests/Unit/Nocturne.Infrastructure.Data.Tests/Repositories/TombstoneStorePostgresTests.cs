@@ -170,7 +170,7 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
     }
 
     [Fact]
-    public async Task DeleteAsync_ARepeatDeleteOfASpan_MovesItsUpdatedAt()
+    public async Task DeleteAsync_ARepeatDeleteOfASpan_MovesItsHistoryStamp()
     {
         var tenant = await SeedTenantAsync();
         var span = new StateSpanEntity
@@ -187,7 +187,7 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
         {
             db.StateSpans.Add(span);
             await db.SaveChangesAsync();
-            await db.Database.ExecuteSqlRawAsync("UPDATE state_spans SET updated_at = {0} WHERE id = {1}", LongAgo, span.Id);
+            await db.Database.ExecuteSqlRawAsync("UPDATE state_spans SET updated_at = {0}, sys_updated_at = {0} WHERE id = {1}", LongAgo, span.Id);
         }
 
         await Store(tenant).DeleteAsync(
@@ -196,7 +196,7 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
             CancellationToken.None);
 
         await using var read = Context(tenant);
-        (await read.StateSpans.IncludingDeleted().SingleAsync(s => s.Id == span.Id)).UpdatedAt.Should().BeAfter(LongAgo);
+        (await read.StateSpans.IncludingDeleted().SingleAsync(s => s.Id == span.Id)).SysUpdatedAt.Should().BeAfter(LongAgo);
     }
 
     [Fact]

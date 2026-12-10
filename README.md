@@ -152,11 +152,11 @@ Both scripts are generated: edit their sources in `src/Aspire/Nocturne.Aspire.Ho
 
 Each [GitHub Release](https://github.com/nightscout/nocturne/releases) includes the bundle the script uses, or you can generate it locally.
 
-Download `docker-compose.yaml` and `.env.example` from the [latest release](https://github.com/nightscout/nocturne/releases).
+Download `docker-compose.yaml` and `default.env.example` from the [latest release](https://github.com/nightscout/nocturne/releases).
 
 ```bash
 # 1. Copy the env template and fill in your passwords and domain
-cp .env.example .env
+cp default.env.example .env
 
 # 2. Start Nocturne
 docker compose up -d

@@ -51,7 +51,7 @@ public static class SensorGlucoseQualityRules
     /// <remarks>
     /// Only the reading's own state decides it. Time a user or a detector marked as a data exclusion
     /// (<see cref="StateSpanCategory.DataExclusion"/>) is left out by the readers, which hold the
-    /// spans.
+    /// spans (<c>StatisticsExclusions</c>, in Infrastructure).
     /// </remarks>
     public static bool CountsInStatistics(this SensorGlucose reading) => reading.IsTrusted();
 

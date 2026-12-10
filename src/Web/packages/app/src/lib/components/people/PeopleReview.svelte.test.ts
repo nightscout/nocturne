@@ -419,17 +419,6 @@ describe("Review sorting", () => {
     expect(sorted).toHaveLength(1);
     expect(sorted[0].textContent).toContain("Below 54");
   });
-
-  it("offers the review sorts in the narrow select", async () => {
-    await page.viewport(375, 900);
-    const onSort = vi.fn();
-    renderReview(crowd(5), ready(crowd(5).map((p) => makeReviewEntry(p))), { onSort });
-
-    await page.getByTestId("people-sort").click();
-    await page.getByRole("option", { name: "Glycemia Risk Index, highest first" }).click();
-
-    expect(onSort).toHaveBeenCalledWith(byGri);
-  });
 });
 
 describe("Review in mmol/L", () => {

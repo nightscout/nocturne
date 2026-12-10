@@ -105,8 +105,22 @@ public interface IStatisticsService
         DateTime? startDate,
         DateTime? endDate,
         DiabetesPopulation population = TargetGroups.Default,
-        ExtendedAnalysisConfig? config = null,
         TimeZoneInfo? timeZone = null
+    );
+
+    /// <summary>
+    /// <see cref="AnalyzeGlucoseDataExtended"/> for the figures a review states and no more: time in range (and so GRI),
+    /// GMI, the mean and basic statistics, data quality, reliability, and of the variability metrics only the coefficient
+    /// of variation and standard deviation. Every other field is left at its default, not computed, so a caller reads
+    /// only those. Judged against the band edges of <paramref name="population"/>.
+    /// </summary>
+    ExtendedGlucoseAnalytics AnalyzeGlucoseFigures(
+        IEnumerable<SensorGlucose> entries,
+        int windowDays,
+        DateTime? startDate,
+        DateTime? endDate,
+        DiabetesPopulation population,
+        TimeZoneInfo? timeZone
     );
 
     // Glycemic Variability
@@ -353,7 +367,7 @@ public interface IStatisticsService
     /// <param name="entries">Glucose readings.</param>
     /// <param name="boluses">Manual boluses.</param>
     /// <param name="carbIntakes">Carb intakes.</param>
-    /// <param name="config">Analysis options; null for the defaults.</param>
+    /// <param name="population">The target group whose range the time in range is judged by.</param>
     /// <param name="startDate">UTC; null is the first reading.</param>
     /// <param name="endDate">UTC; null is the last reading.</param>
     GlucoseAnalytics AnalyzeGlucoseData(
@@ -361,7 +375,7 @@ public interface IStatisticsService
         IEnumerable<Bolus> boluses,
         IEnumerable<CarbIntake> carbIntakes,
         int windowDays,
-        ExtendedAnalysisConfig? config = null,
+        DiabetesPopulation population,
         DateTime? startDate = null,
         DateTime? endDate = null,
         IEnumerable<DeviceEvent>? deviceEvents = null,
@@ -518,6 +532,7 @@ public interface IStatisticsService
     /// <param name="basalInjections">MDI basal doses.</param>
     /// <param name="carbs">Carb intakes.</param>
     /// <param name="deviceEvents">Device events.</param>
+    /// <param name="population">The group whose range the period's time in range is judged by.</param>
     /// <param name="timeZone">The zone the days are counted in.</param>
     PeriodStatistics CalculatePeriodStatistics(
         int periodDays,
@@ -531,6 +546,7 @@ public interface IStatisticsService
         IReadOnlyCollection<BasalInjection> basalInjections,
         IReadOnlyCollection<CarbIntake> carbs,
         IReadOnlyCollection<DeviceEvent> deviceEvents,
+        DiabetesPopulation population,
         long untilMills,
         TimeZoneInfo? timeZone);
 

@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 // The page opens on the current month, so the data is dated in it.
@@ -41,10 +41,16 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   getPunchCardData: () => remoteQuery(() => punchCard),
 }));
 
+const history = vi.hoisted(() => ({ refresh: undefined as MockInstance | undefined }));
+
 vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getDefinitions: () => remoteQuery(() => []),
   getActiveInstances: () => remoteQuery(() => [sensorChange]),
-  getInstanceHistory: () => remoteQuery(() => []),
+  getInstanceHistory: () => {
+    const query = remoteQuery(() => []);
+    history.refresh = vi.spyOn(query, "refresh");
+    return query;
+  },
   completeInstance: remoteCommand(() => Promise.resolve()),
 }));
 
@@ -52,13 +58,34 @@ vi.mock("@nocturne/coach", () => ({ coachmark: () => () => {} }));
 
 // The app layout supplies the tooltip provider the day cells need.
 import CalendarPage from "./CalendarPageHarness.test.svelte";
+import Harness from "#lib/stores/RealtimePageHarness.test.svelte";
+import { flushSync } from "svelte";
+import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 
 describe("calendar page", () => {
   it("shows the month it opens on without a change of month", async () => {
     render(CalendarPage, {});
 
     await expect.element(page.getByText("Avg TIR")).toBeVisible();
-    await expect.element(page.getByText("80.0%")).toBeVisible();
+    await expect.element(page.getByText("80.0%", { exact: true })).toBeVisible();
+  });
+
+  it("re-reads the tracker history when a tracker completes", async () => {
+    let store!: RealtimeStore;
+    render(Harness, {
+      Page: CalendarPage,
+      onstore: (s: RealtimeStore) => {
+        store = s;
+        s.trackerHistoryRevision = 0;
+      },
+    });
+    await expect.element(page.getByText("Avg TIR")).toBeVisible();
+    expect(history.refresh).not.toHaveBeenCalled();
+
+    store.trackerHistoryRevision++;
+    flushSync();
+
+    await vi.waitFor(() => expect(history.refresh).toHaveBeenCalledOnce());
   });
 
   it.each([360, 412])(

@@ -1,5 +1,11 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { Input } from "#lib/components/ui/input/index.js";
+  import { Label } from "#lib/components/ui/label/index.js";
+  import { getErroneousReadingsDay } from "#lib/api/generated/erroneousReadings.generated.remote.js";
+  import { toDayString } from "#lib/utils/date-range.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Info from "@lucide/svelte/icons/info";
@@ -25,8 +31,38 @@
   });
 
   const summary = $derived(resource.current?.summary);
-  const days = $derived(resource.current?.days ?? []);
   const readingsIncluded = $derived(resource.current?.readingsIncluded ?? true);
+
+  // Marking writes a state span, so the server gates it on glucose write.
+  const canMark = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "glucose.readwrite")
+  );
+
+  /**
+   * A day picked to mark that the report does not list, because nothing on it
+   * is flagged or it is outside the range. It is shown among the report's days,
+   * in date order.
+   */
+  let pickedDate = $state<string | null>(null);
+  const reportDays = $derived(resource.current?.days ?? []);
+  const pickedQuery = $derived(
+    pickedDate && !reportDays.some((d) => d.date === pickedDate)
+      ? getErroneousReadingsDay({ date: pickedDate })
+      : null
+  );
+  const days = $derived(
+    pickedQuery?.current &&
+      !reportDays.some((d) => d.date === pickedQuery.current?.date)
+      ? [...reportDays, pickedQuery.current].sort((a, b) =>
+          (b.date ?? "").localeCompare(a.date ?? "")
+        )
+      : reportDays
+  );
+
+  function pick(date: string) {
+    pickedDate = date || null;
+    if (date) selectedKey = date;
+  }
 
   /**
    * Each chart loads its day's chart data, so on screen one day at a time shows its chart: the
@@ -68,8 +104,11 @@
           <TriangleAlert class="h-5 w-5 text-primary" />
         </div>
         <p class="text-muted-foreground">
-          Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does
-          not use them for time in range, averages, GMI, or alerts.
+          Readings that the sensor marked as not reliable. Nocturne keeps these
+          readings. It does not use them for time in range, averages, GMI, or
+          alerts. This page also shows the periods that a person marked as not
+          accurate. Statistics do not use the readings in a marked period, but
+          alerts still use them.
         </p>
       </div>
     </div>
@@ -91,8 +130,40 @@
               { label: "Time not counted", value: minutes(summary?.excludedMinutes ?? 0) },
             ]
           : []),
+        ...(summary?.marks
+          ? [
+              {
+                label: "Marked periods",
+                value: String(summary.marks),
+                note: minutes(summary.markedMinutes ?? 0),
+              },
+            ]
+          : []),
       ]}
     />
+
+    {#if canMark}
+      <div
+        class="flex flex-wrap items-end gap-x-6 gap-y-2 rounded-lg border p-4 print:hidden"
+      >
+        <div class="space-y-1.5">
+          <Label for="mark-day">Day to mark</Label>
+          <Input
+            id="mark-day"
+            type="date"
+            class="w-auto"
+            max={toDayString()}
+            value={pickedDate ?? ""}
+            onchange={(e) => pick(e.currentTarget.value)}
+          />
+        </div>
+        <p class="max-w-prose text-sm text-muted-foreground">
+          If the sensor readings were not accurate in a period, mark the period.
+          Statistics then do not use its readings. Select a day that is not in
+          the list, or use Mark a period on a day below.
+        </p>
+      </div>
+    {/if}
 
     {#if days.length === 0}
       <p class="rounded-lg border p-6 text-center text-sm text-muted-foreground">
@@ -111,6 +182,8 @@
           onExpand={() => (selectedKey = day.date ?? null)}
           onChartReady={(ready) => (ready ? chartsReady.add(day.date ?? "") : chartsReady.delete(day.date ?? ""))}
           {readingsIncluded}
+          {canMark}
+          onMarksChanged={() => resource.refresh()}
         />
       {/each}
     {/if}

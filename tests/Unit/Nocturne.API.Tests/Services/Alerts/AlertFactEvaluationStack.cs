@@ -74,6 +74,7 @@ internal sealed class AlertFactEvaluationStack : IDisposable
         services.AddSingleton(Mock.Of<IClockAnomalyNotice>());
         services.AddScoped<ICanonicalAlertEvaluator, CanonicalAlertEvaluator>();
         services.AddScoped<IDeviceEventRepository, DeviceEventRepository>();
+        services.AddScoped<Nocturne.Core.Contracts.Repositories.IStateSpanRepository, Nocturne.Infrastructure.Data.Repositories.StateSpanRepository>();
         services.AddScoped<IAlertOrchestrator>(sp => new RecordingOrchestrator(
             _passes.Writer, sp.GetRequiredService<ITenantAccessor>(), sp.GetRequiredService<IDeviceEventRepository>()));
         services.AddSingleton<AlertFactEvaluationScheduler>();

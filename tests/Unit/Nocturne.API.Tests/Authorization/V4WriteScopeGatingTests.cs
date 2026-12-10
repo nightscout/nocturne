@@ -426,6 +426,10 @@ public class V4WriteScopeGatingTests
             // detection write the compression_low_suggestions rows that propose one.
             ["CompressionLowController"] = Scope.GlucoseReadWrite,
 
+            // glucose: a person's mark is a DataExclusion state span, the same category as an
+            // accepted compression low above. The controller's reads take the analytics scopes.
+            ["ErroneousReadingsController"] = Scope.GlucoseReadWrite,
+
             // treatments: boluses / basal_injections / bolus_calculations sit under treatments.read;
             // notes are the V4 form of a legacy text treatment. v1 treatments create requires
             // treatments.readwrite.

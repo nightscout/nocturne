@@ -444,6 +444,7 @@ app.UseWhen(
 
 app.UseMiddleware<JsonExtensionMiddleware>();
 app.UseMiddleware<V2FallbackMiddleware>();
+app.UseMiddleware<LegacyCountMiddleware>();
 
 // Here rather than where minimal hosting would insert it, so the middleware below see the
 // matched endpoint.
