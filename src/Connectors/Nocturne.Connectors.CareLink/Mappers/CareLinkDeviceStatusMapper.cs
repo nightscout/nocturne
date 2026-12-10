@@ -28,8 +28,8 @@ public static class CareLinkDeviceStatusMapper
         var status = new DeviceStatus
         {
             // A status is stored under its id across the tenant, so the id names the pump and the status
-            // time: a repeat sync of one payload replaces its status. A Guardian reports no pump serial,
-            // so its device name stands in for it.
+            // time: a repeat sync of one payload replaces its status. A payload with no serial, such as a
+            // Guardian's, names the device by its name instead.
             Id = LegacyIds.Of("devicestatus", data.MedicalDeviceSerialNumber ?? deviceName, mills),
             Mills = mills,
             Device = deviceName,

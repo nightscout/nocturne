@@ -41,6 +41,18 @@ public class CareLinkLegacyIdTests
     }
 
     [Fact]
+    public void DeviceStatus_WithNoSerial()
+    {
+        var data = new CareLinkData
+        {
+            MedicalDeviceFamily = "Guardian",
+            MedicalDeviceTime = "2024-01-15T14:30:00",
+        };
+
+        CareLinkDeviceStatusMapper.Map(data, 0)!.Id.Should().Be("carelink_devicestatus_CareLink Guardian_1705329000000");
+    }
+
+    [Fact]
     public void Alarm()
     {
         var alarm = new CareLinkAlarm { Type = "PUMP_ALERT", Code = 102, Datetime = "2024-01-15T14:30:00" };

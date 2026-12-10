@@ -17,7 +17,7 @@ public class MyFitnessPalMatchingSettings
     /// <summary>A tolerance is a difference, so it cannot be negative.</summary>
     public const int MinCarbTolerance = 0;
 
-    /// <summary>The percent tolerance at which any entry matches by carbs.</summary>
+    /// <summary>The largest percent tolerance a setting may hold.</summary>
     public const int MaxCarbTolerancePercent = 100;
 
     /// <summary>Time window (in minutes) within which a MyFitnessPal entry can match an existing treatment.</summary>
