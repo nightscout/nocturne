@@ -5,6 +5,7 @@ import {
   type TenantOverviewAttention,
   type TenantOverviewRuleReason,
 } from "@nocturne/api-client";
+import { urgencyRank } from "#lib/utils/notification-urgency.js";
 
 /** A rule a person met, with the level its owner gave it. */
 export interface FlagReason {
@@ -25,17 +26,6 @@ export interface FlagFact {
 const STATED_BY: Partial<Record<TenantOverviewAttentionKind, readonly { dataset: string; field: string }[]>> = {
   [TenantOverviewAttentionKind.NoRecentReading]: [{ dataset: "current_status", field: "hoursSinceReading" }],
 };
-
-const LEVEL_ORDER: readonly NotificationUrgency[] = [
-  NotificationUrgency.Info,
-  NotificationUrgency.Warn,
-  NotificationUrgency.Hazard,
-  NotificationUrgency.Urgent,
-];
-
-function rank(level: NotificationUrgency | undefined): number {
-  return level ? LEVEL_ORDER.indexOf(level) : -1;
-}
 
 /** The rule reasons to show, without those whose fact one of the fixed reasons states already. */
 export function flagReasons(attention: readonly TenantOverviewAttention[] | undefined): FlagReason[] {
@@ -64,17 +54,17 @@ export function flagFacts(reasons: readonly FlagReason[]): FlagFact[] {
       continue;
     }
     held.yours = held.yours && yours;
-    if (rank(level) > rank(held.level)) held.level = level;
+    if (urgencyRank(level) > urgencyRank(held.level)) held.level = level;
   }
   return [...facts.values()];
 }
 
 /** A level whose word shows beside its fact, so it never reads the same as a warning. */
 export function isMarkedLevel(level: NotificationUrgency | undefined): boolean {
-  return rank(level) >= rank(NotificationUrgency.Hazard);
+  return urgencyRank(level) >= urgencyRank(NotificationUrgency.Hazard);
 }
 
 /** A rule level its fact is stated with more weight at. */
 export function isStrongLevel(level: NotificationUrgency | undefined): boolean {
-  return rank(level) >= rank(NotificationUrgency.Warn);
+  return urgencyRank(level) >= urgencyRank(NotificationUrgency.Warn);
 }

@@ -2223,7 +2223,7 @@ msgstr ""
 #~ msgid "Dark Mode: {0}"
 #~ msgstr ""
 
-#. 0: getGlucoseUnits() === "mg/dl" ? "mg/dL" \\: "mmol/L"
+#. 0: bgLabel(getGlucoseUnits())
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "Units: {0}"
 msgstr ""
@@ -3330,6 +3330,7 @@ msgstr ""
 msgid "Cone of probabilities"
 msgstr ""
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/dashboard/PredictionSettings.svelte
 msgid "Cone"
 msgstr ""
@@ -3338,6 +3339,7 @@ msgstr ""
 msgid "All prediction lines"
 msgstr ""
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "Lines"
@@ -5497,11 +5499,7 @@ msgid "Average"
 msgstr ""
 
 #. 0: Math.round(currentGlucose)
-#. 0: entry.data.mgdl
-#. 0: entry.data.mgdl
 #: ../portal/src/lib/components/features/AlarmsDemo.svelte
-#: src/lib/utils/entry-summary.svelte.ts
-#: src/lib/utils/entry-summary.svelte.ts
 msgid "{0} mg/dL"
 msgstr ""
 
@@ -16960,6 +16958,7 @@ msgstr ""
 msgid "Timezone is automatically detected from your device. Data is displayed in this timezone."
 msgstr ""
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -16967,6 +16966,7 @@ msgstr ""
 msgid "Threshold bands"
 msgstr ""
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -16974,6 +16974,7 @@ msgstr ""
 msgid "Continuous gradient"
 msgstr ""
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -22214,6 +22215,7 @@ msgid "Range limits {0} / {1}"
 msgstr ""
 
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
 msgid "Fingerstick BG"
 msgstr ""
 
@@ -28295,6 +28297,7 @@ msgstr ""
 #~ msgid "Cannot load Loop Analysis"
 #~ msgstr ""
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/loop-analysis/prediction-labels.svelte.ts
 msgid "Zero temp"
@@ -59606,4 +59609,21 @@ msgstr ""
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Main"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Line color"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Prediction range"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Prediction style"
 msgstr ""

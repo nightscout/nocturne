@@ -25,6 +25,8 @@
     timestamp: Date | null;
     /** The data at this time that has its own inspection view. */
     inspectOptions: InspectionPickerOption[];
+    /** The fingerstick reading near this time, written in the person's unit. */
+    bgCheck: string | null;
     /** The entries recorded near this time. */
     entries: EntryRecord[];
     /** Offers a new entry at this time. */
@@ -39,6 +41,7 @@
     open = $bindable(),
     timestamp,
     inspectOptions,
+    bgCheck,
     entries,
     canLog,
     onInspect,
@@ -69,9 +72,10 @@
   });
 
   const description = $derived.by(() => {
-    if (inspectOptions.length > 0 && entries.length > 0)
+    const inspectable = inspectOptions.length > 0 || bgCheck != null;
+    if (inspectable && entries.length > 0)
       return "Select data to inspect or an entry to edit.";
-    if (inspectOptions.length > 0) return "Select data to inspect.";
+    if (inspectable) return "Select data to inspect.";
     if (entries.length > 0) return "Select an entry to edit.";
     return "No data to inspect or entries to edit at this time.";
   });
@@ -82,19 +86,34 @@
   iconClass: string,
   label: string,
   detail: string,
-  onclick: () => void,
+  onclick?: () => void,
+  testId?: string
 )}
-  <li>
-    <Item variant="row" {onclick}>
-      <Icon class="size-4 shrink-0 {iconClass}" aria-hidden="true" />
-      <span class="min-w-0 flex-1">
-        <span class="block text-sm font-medium">{label}</span>
-        {#if detail}
-          <span class="block truncate text-xs text-muted-foreground tabular-nums">{detail}</span>
-        {/if}
-      </span>
-      <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-    </Item>
+  {#snippet content()}
+    <Icon class="size-4 shrink-0 {iconClass}" aria-hidden="true" />
+    <span class="min-w-0 flex-1">
+      <span class="block text-sm font-medium">{label}</span>
+      {#if detail}
+        <span class="block truncate text-xs text-muted-foreground tabular-nums">
+          {detail}
+        </span>
+      {/if}
+    </span>
+  {/snippet}
+  <li data-testid={testId}>
+    {#if onclick}
+      <Item variant="row" {onclick}>
+        {@render content()}
+        <ChevronRight
+          class="size-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+      </Item>
+    {:else}
+      <div class="flex items-center gap-3 px-4 py-3">
+        {@render content()}
+      </div>
+    {/if}
   </li>
 {/snippet}
 
@@ -105,7 +124,7 @@
       <Dialog.Description>{description}</Dialog.Description>
     </Dialog.Header>
 
-    {#if inspectOptions.length > 0}
+    {#if inspectOptions.length > 0 || bgCheck}
       <section class="space-y-1.5" aria-labelledby="point-actions-inspect">
         <h3 id="point-actions-inspect" class="text-xs font-medium text-muted-foreground">
           Inspect
@@ -120,6 +139,16 @@
               () => onInspect(option.type),
             )}
           {/each}
+          {#if bgCheck}
+            {@render row(
+              Droplet,
+              "text-muted-foreground",
+              "Fingerstick BG",
+              bgCheck,
+              undefined,
+              "point-bg-check"
+            )}
+          {/if}
         </ul>
       </section>
     {/if}
