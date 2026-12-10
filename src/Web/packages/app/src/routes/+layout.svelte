@@ -20,7 +20,7 @@
   let isEmergencyView = $state(false);
 
   const showEmergencyButton = $derived(
-    activeAlarm?.profile.visual?.showEmergencyContacts ?? false
+    activeAlarm?.profile?.visual?.showEmergencyContacts ?? false
   );
 
   function handleAlarmDismiss() {
@@ -29,9 +29,7 @@
   }
 
   function handleAlarmSnooze(minutes?: number) {
-    alarmState.snooze(
-      minutes ?? activeAlarm?.profile.snooze?.defaultMinutes ?? 15
-    );
+    alarmState.snooze(minutes);
     isEmergencyView = false;
   }
 
@@ -78,7 +76,7 @@
 <NavigationProgress />
 <Toaster />
 
-{#if isEmergencyView && activeAlarm}
+{#if isEmergencyView && activeAlarm?.profile}
   <EmergencyOverlay
     profile={activeAlarm.profile}
     enabledContacts={[]}
@@ -86,8 +84,9 @@
   />
 {/if}
 
-{#if activeAlarm && !isEmergencyView}
+{#if activeAlarm && !(isEmergencyView && activeAlarm.profile)}
   <AlarmActiveView
+    event={activeAlarm.event}
     profile={activeAlarm.profile}
     isFlashing={alarmIsFlashing}
     {showEmergencyButton}

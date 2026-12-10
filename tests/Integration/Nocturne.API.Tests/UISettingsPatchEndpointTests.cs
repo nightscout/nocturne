@@ -81,6 +81,22 @@ public class UISettingsPatchEndpointTests : ApiIntegrationTestBase
         stored!.Display.FocusHours.Should().Be(6);
     }
 
+    [Fact]
+    public async Task TheEffectiveAlarmProfile_IsTheStoredProfileOfTheUrgency_AndAnAbsentUrgencyIsRefused()
+    {
+        await AuthenticatedClient.PostAsJsonAsync(
+            "/api/v4/ui-settings/notifications/alarms/profiles",
+            new AlarmProfileConfiguration { Id = "night-low", AlarmType = AlarmTriggerType.UrgentLow, Snooze = new AlarmSnoozeSettings { DefaultMinutes = 7 } });
+
+        var answered = await AuthenticatedClient.GetFromJsonAsync<AlarmProfileConfiguration>(
+            "/api/v4/ui-settings/notifications/alarms/effective?urgency=Urgent");
+        var missing = await AuthenticatedClient.GetAsync("/api/v4/ui-settings/notifications/alarms/effective");
+
+        answered!.Id.Should().Be("night-low");
+        answered.Snooze.DefaultMinutes.Should().Be(7);
+        missing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     private Task<HttpResponseMessage> Patch(string section, string body) =>
         AuthenticatedClient.PatchAsync(
             $"/api/v4/ui-settings/{section}",

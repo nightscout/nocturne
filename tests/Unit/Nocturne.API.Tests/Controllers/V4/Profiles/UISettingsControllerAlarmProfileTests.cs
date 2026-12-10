@@ -1,11 +1,15 @@
+using System.Reflection;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
+using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Data.Entities;
 using static Nocturne.API.Tests.Controllers.V4.Profiles.UISettingsControllerHarness;
@@ -148,6 +152,104 @@ public class UISettingsControllerAlarmProfileTests
         var controller = NewController(UnreadableAlarmConfiguration(new InvalidOperationException("defect")).Object);
 
         await controller.Invoking(c => c.GetAlarmConfiguration()).Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task GetEffectiveAlarmProfile_answersTheStoredProfileOfTheUrgency()
+    {
+        var database = NewDatabase();
+        var controller = NewController(database);
+        await controller.AddOrUpdateAlarmProfile(new AlarmProfileConfiguration
+        {
+            Id = "night-low",
+            AlarmType = AlarmTriggerType.UrgentLow,
+            Audio = new AlarmAudioSettings { SoundId = "my-sound", MaxVolume = 60 },
+            Snooze = new AlarmSnoozeSettings { DefaultMinutes = 7 },
+        });
+
+        var profile = OkValue<AlarmProfileConfiguration>(
+            (await controller.GetEffectiveAlarmProfile(AlarmUrgency.Urgent)).Result);
+
+        profile.Id.Should().Be("night-low");
+        profile.Audio.SoundId.Should().Be("my-sound");
+        profile.Snooze.DefaultMinutes.Should().Be(7);
+    }
+
+    [Fact]
+    public async Task GetEffectiveAlarmProfile_answersTheGenericProfile_whenTheTenantHasNoneOfTheUrgency()
+    {
+        var controller = NewController();
+
+        var profile = OkValue<AlarmProfileConfiguration>(
+            (await controller.GetEffectiveAlarmProfile(AlarmUrgency.Warning)).Result);
+
+        profile.AlarmType.Should().Be(AlarmTriggerType.Low);
+    }
+
+    [Fact]
+    public async Task GetEffectiveAlarmProfile_readsTheScheduleInTheTenantZone()
+    {
+        var service = new Mock<IUISettingsService>();
+        service
+            .Setup(s => s.GetAlarmConfigurationAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserAlarmConfiguration
+            {
+                Profiles =
+                [
+                    new AlarmProfileConfiguration
+                    {
+                        Id = "noon",
+                        AlarmType = AlarmTriggerType.High,
+                        Schedule = new AlarmScheduleSettings
+                        {
+                            Enabled = true,
+                            ActiveRanges = [new TimeRange { StartTime = "12:00", EndTime = "13:00" }],
+                        },
+                    },
+                ],
+            });
+        var now = new DateTimeOffset(2026, 12, 9, 2, 30, 0, TimeSpan.Zero);
+
+        var inZone = NewControllerAt(service.Object, now, "Australia/Brisbane");
+        var outOfZone = NewControllerAt(service.Object, now, "UTC");
+
+        OkValue<AlarmProfileConfiguration>((await inZone.GetEffectiveAlarmProfile(AlarmUrgency.Warning)).Result)
+            .Id.Should().Be("noon");
+        OkValue<AlarmProfileConfiguration>((await outOfZone.GetEffectiveAlarmProfile(AlarmUrgency.Warning)).Result)
+            .Id.Should().NotBe("noon");
+    }
+
+    [Fact]
+    public async Task GetEffectiveAlarmProfile_inDemoMode_picksFromTheSampleProfiles()
+    {
+        var controller = NewController(demoMode: true);
+
+        var profile = OkValue<AlarmProfileConfiguration>(
+            (await controller.GetEffectiveAlarmProfile(AlarmUrgency.Urgent)).Result);
+
+        profile.Id.Should().Be("default-urgent-low");
+    }
+
+    [Theory]
+    [InlineData(typeof(StoreOutage))]
+    [InlineData(typeof(JsonException))]
+    public async Task GetEffectiveAlarmProfile_reports500_whenTheStoredConfigurationCannotBeRead(Type failure)
+    {
+        var controller = NewController(UnreadableAlarmConfiguration((Exception)Activator.CreateInstance(failure)!).Object);
+
+        var result = await controller.GetEffectiveAlarmProfile(AlarmUrgency.Urgent);
+
+        result.Result.Should().BeOfType<ObjectResult>()
+            .Which.StatusCode.Should().Be(StatusCodes.Status500InternalServerError);
+    }
+
+    [Fact]
+    public void GetEffectiveAlarmProfile_isGatedOnTheAlertReadScope_andNotOpenToAViewerWithoutAnAccount()
+    {
+        var action = typeof(UISettingsController).GetMethod(nameof(UISettingsController.GetEffectiveAlarmProfile))!;
+
+        action.GetCustomAttribute<RequireScopeAttribute>()!.RequiredScopes.Should().Equal(Scope.AlertsRead);
+        action.GetCustomAttribute<DenyNoAccountViewerAttribute>().Should().NotBeNull();
     }
 
     [Fact]

@@ -1,0 +1,115 @@
+using System.Globalization;
+using System.Text.Json.Serialization;
+
+namespace Nocturne.Core.Models.Configuration;
+
+/// <summary>
+/// How loud an in-app alarm is, as the v2 notification that raised it names it: a warning or an
+/// urgent alarm.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum AlarmUrgency
+{
+    Warning,
+    Urgent,
+}
+
+/// <summary>
+/// Picks the alarm profile an in-app alarm plays.
+/// </summary>
+/// <seealso cref="AlarmProfileConfiguration"/>
+public static class AlarmProfileSelection
+{
+    /// <summary>
+    /// The first enabled profile, by <see cref="AlarmProfileConfiguration.DisplayOrder"/>, whose type has
+    /// the urgency and whose schedule is active at <paramref name="now"/>. With none, the generic profile
+    /// of the urgency: <see cref="AlarmTriggerType.UrgentLow"/> for urgent and
+    /// <see cref="AlarmTriggerType.Low"/> for a warning.
+    /// </summary>
+    /// <param name="profiles">The tenant's alarm profiles.</param>
+    /// <param name="urgency">Whether the alarm is a warning or an urgent alarm.</param>
+    /// <param name="now">The moment a schedule is read at.</param>
+    /// <param name="tenantZone">
+    /// The zone a schedule without its own reads the clock in. Without one, UTC.
+    /// </param>
+    public static AlarmProfileConfiguration Effective(
+        IEnumerable<AlarmProfileConfiguration>? profiles,
+        AlarmUrgency urgency,
+        DateTimeOffset now,
+        TimeZoneInfo? tenantZone
+    )
+    {
+        var match = (profiles ?? [])
+            .Where(p => p.Enabled && UrgencyOf(p.AlarmType) == urgency)
+            .OrderBy(p => p.DisplayOrder)
+            .FirstOrDefault(p => IsActive(p.Schedule, now, tenantZone));
+
+        return match
+            ?? AlarmProfileConfiguration.DefaultFor(
+                urgency == AlarmUrgency.Urgent ? AlarmTriggerType.UrgentLow : AlarmTriggerType.Low
+            );
+    }
+
+    private static AlarmUrgency? UrgencyOf(AlarmTriggerType type) =>
+        type switch
+        {
+            AlarmTriggerType.UrgentLow or AlarmTriggerType.UrgentHigh => AlarmUrgency.Urgent,
+            AlarmTriggerType.Low or AlarmTriggerType.High => AlarmUrgency.Warning,
+            _ => null,
+        };
+
+    private static bool IsActive(AlarmScheduleSettings? schedule, DateTimeOffset now, TimeZoneInfo? tenantZone)
+    {
+        if (schedule is not { Enabled: true })
+        {
+            return true;
+        }
+
+        var zone =
+            TimeZoneHelper.TryGetTimeZoneInfoFromId(schedule.Timezone, out var own) ? own
+            : tenantZone ?? TimeZoneInfo.Utc;
+        var local = TimeZoneInfo.ConvertTime(now, zone);
+        var minute = local.Hour * 60 + local.Minute;
+
+        return schedule.ActiveRanges.Any(range => InRange(range, minute, local.DayOfWeek, schedule.ActiveDays));
+    }
+
+    /// <remarks>
+    /// A range that ends before it starts crosses midnight. The days then name the day it started on, so
+    /// the part after midnight belongs to the day before.
+    /// </remarks>
+    private static bool InRange(TimeRange range, int minute, DayOfWeek day, List<int>? activeDays)
+    {
+        if (!TryMinutes(range.StartTime, out var start) || !TryMinutes(range.EndTime, out var end))
+        {
+            return false;
+        }
+
+        var crosses = end < start;
+        var inside = crosses ? minute >= start || minute <= end : minute >= start && minute <= end;
+        if (!inside)
+        {
+            return false;
+        }
+
+        if (activeDays is not { Count: > 0 })
+        {
+            return true;
+        }
+
+        var startedOn = crosses && minute <= end ? (int)(day + 6) % 7 : (int)day;
+        return activeDays.Contains(startedOn);
+    }
+
+    private static bool TryMinutes(string? time, out int minutes)
+    {
+        minutes = 0;
+        if (!TimeOnly.TryParseExact(time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+        {
+            return false;
+        }
+
+        minutes = parsed.Hour * 60 + parsed.Minute;
+        return true;
+    }
+}

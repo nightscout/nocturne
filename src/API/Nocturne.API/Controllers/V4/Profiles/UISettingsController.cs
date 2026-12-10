@@ -2,11 +2,13 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Connectors.Core.Services;
@@ -50,6 +52,8 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     private readonly IDemoModeService _demoMode;
     private readonly DemoUISettingsProxy _demoSettings;
     private readonly IUISettingsService _settingsService;
+    private readonly TenantClockResolver _clock;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of <see cref="UISettingsController"/>.
@@ -58,17 +62,23 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     /// <param name="demoMode">Owner of whether this deployment is a demo, and of the demo service URL.</param>
     /// <param name="demoSettings">The demo service's ui-settings, served in demo mode.</param>
     /// <param name="settingsService">Service for persisting and retrieving UI settings.</param>
+    /// <param name="clock">The tenant's time zone, which an alarm schedule without its own reads the clock in.</param>
+    /// <param name="time">The clock a schedule is read against.</param>
     public UISettingsController(
         ILogger<UISettingsController> logger,
         IDemoModeService demoMode,
         DemoUISettingsProxy demoSettings,
-        IUISettingsService settingsService
+        IUISettingsService settingsService,
+        TenantClockResolver clock,
+        TimeProvider time
     )
     {
         _logger = logger;
         _demoMode = demoMode;
         _demoSettings = demoSettings;
         _settingsService = settingsService;
+        _clock = clock;
+        _time = time;
     }
 
     /// <summary>
@@ -381,6 +391,52 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     }
 
     /// <summary>
+    /// The alarm profile an in-app alarm of an urgency plays now: the first enabled profile, by display order,
+    /// of that urgency whose schedule is active, else the generic profile of the urgency.
+    /// </summary>
+    /// <param name="urgency">Whether the alarm is a warning or an urgent alarm</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>The profile to play</returns>
+    [HttpGet("notifications/alarms/effective")]
+    [DenyNoAccountViewer]
+    [RequireScope(Scope.AlertsRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(AlarmProfileConfiguration), 200)]
+    [ProducesResponseType(500)]
+    public async Task<ActionResult<AlarmProfileConfiguration>> GetEffectiveAlarmProfile(
+        [FromQuery, BindRequired] AlarmUrgency urgency,
+        CancellationToken cancellationToken = default
+    )
+    {
+        _logger.LogDebug("Getting the effective {Urgency} alarm profile", urgency);
+
+        if (_demoMode.IsEnabled)
+        {
+            return Ok(
+                AlarmProfileSelection.Effective(
+                    GenerateDemoAlarmConfiguration().Profiles,
+                    urgency,
+                    _time.GetUtcNow(),
+                    null
+                )
+            );
+        }
+
+        try
+        {
+            var config = await _settingsService.GetAlarmConfigurationAsync(cancellationToken);
+            var zone = (await _clock.ResolveAsync(cancellationToken)).Zone;
+
+            return Ok(AlarmProfileSelection.Effective(config.Profiles, urgency, _time.GetUtcNow(), zone));
+        }
+        catch (Exception ex) when (SettingsReadFailure.Is(ex))
+        {
+            _logger.LogError(ex, "Alarm configuration could not be read");
+            return AlarmConfigurationUnavailable();
+        }
+    }
+
+    /// <summary>
     /// A failed read answers 500 and never an empty configuration, which a client that saves it back would
     /// write over the profiles the tenant has.
     /// </summary>
@@ -507,97 +563,56 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     {
         return new UserAlarmConfiguration
         {
-            Profiles = new List<AlarmProfileConfiguration>
-            {
-                new()
+            Profiles =
+            [
+                DemoProfile(AlarmTriggerType.UrgentLow, p =>
                 {
-                    Id = "default-urgent-low",
-                    Name = "Urgent Low",
-                    Description = "Critical low glucose alarm",
-                    Enabled = true,
-                    AlarmType = AlarmTriggerType.UrgentLow,
-                    Threshold = 55,
-                    PersistenceMinutes = 0,
-                    Priority = AlarmPriority.Critical,
-                    OverrideQuietHours = true,
-                    DisplayOrder = 0,
-                    Audio = new AlarmAudioSettings
-                    {
-                        Enabled = true,
-                        SoundId = "alarm-urgent",
-                        AscendingVolume = true,
-                        StartVolume = 50,
-                        MaxVolume = 100,
-                        AscendDurationSeconds = 30,
-                    },
-                    Visual = new AlarmVisualSettings
-                    {
-                        ScreenFlash = true,
-                        PersistentBanner = true,
-                        WakeScreen = true,
-                    },
-                },
-                new()
+                    p.Id = "default-urgent-low";
+                    p.Description = "Critical low glucose alarm";
+                    p.DisplayOrder = 0;
+                    p.PersistenceMinutes = 0;
+                    p.Audio.AscendingVolume = true;
+                    p.Audio.StartVolume = 50;
+                }),
+                DemoProfile(AlarmTriggerType.Low, p =>
                 {
-                    Id = "default-low",
-                    Name = "Low",
-                    Description = "Low glucose warning",
-                    Enabled = true,
-                    AlarmType = AlarmTriggerType.Low,
-                    Threshold = 70,
-                    PersistenceMinutes = 5,
-                    Priority = AlarmPriority.High,
-                    DisplayOrder = 1,
-                    Audio = new AlarmAudioSettings
-                    {
-                        Enabled = true,
-                        SoundId = "alarm-low",
-                        AscendingVolume = false,
-                        MaxVolume = 80,
-                    },
-                },
-                new()
+                    p.Id = "default-low";
+                    p.Description = "Low glucose warning";
+                    p.DisplayOrder = 1;
+                    p.PersistenceMinutes = 5;
+                    p.Audio.MaxVolume = 80;
+                }),
+                DemoProfile(AlarmTriggerType.High, p =>
                 {
-                    Id = "default-high",
-                    Name = "High",
-                    Description = "High glucose warning",
-                    Enabled = true,
-                    AlarmType = AlarmTriggerType.High,
-                    Threshold = 180,
-                    PersistenceMinutes = 15,
-                    Priority = AlarmPriority.Normal,
-                    DisplayOrder = 2,
-                    Audio = new AlarmAudioSettings
-                    {
-                        Enabled = true,
-                        SoundId = "alarm-high",
-                        AscendingVolume = false,
-                        MaxVolume = 70,
-                    },
-                },
-                new()
+                    p.Id = "default-high";
+                    p.Description = "High glucose warning";
+                    p.DisplayOrder = 2;
+                    p.PersistenceMinutes = 15;
+                    p.Audio.MaxVolume = 70;
+                }),
+                DemoProfile(AlarmTriggerType.UrgentHigh, p =>
                 {
-                    Id = "default-urgent-high",
-                    Name = "Urgent High",
-                    Description = "Critical high glucose alarm",
-                    Enabled = true,
-                    AlarmType = AlarmTriggerType.UrgentHigh,
-                    Threshold = 250,
-                    PersistenceMinutes = 10,
-                    Priority = AlarmPriority.High,
-                    DisplayOrder = 3,
-                    Audio = new AlarmAudioSettings
-                    {
-                        Enabled = true,
-                        SoundId = "alarm-urgent",
-                        AscendingVolume = true,
-                        StartVolume = 40,
-                        MaxVolume = 100,
-                        AscendDurationSeconds = 45,
-                    },
-                },
-            },
+                    p.Id = "default-urgent-high";
+                    p.Description = "Critical high glucose alarm";
+                    p.DisplayOrder = 3;
+                    p.PersistenceMinutes = 10;
+                    p.Priority = AlarmPriority.High;
+                    p.Audio.AscendingVolume = true;
+                    p.Audio.StartVolume = 40;
+                    p.Audio.AscendDurationSeconds = 45;
+                }),
+            ],
         };
+    }
+
+    private static AlarmProfileConfiguration DemoProfile(
+        AlarmTriggerType type,
+        Action<AlarmProfileConfiguration> sample
+    )
+    {
+        var profile = AlarmProfileConfiguration.DefaultFor(type);
+        sample(profile);
+        return profile;
     }
 
     /// <summary>

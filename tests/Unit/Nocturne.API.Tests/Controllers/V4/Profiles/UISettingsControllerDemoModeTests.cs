@@ -94,6 +94,28 @@ public class UISettingsControllerDemoModeTests
     }
 
     [Fact]
+    public async Task GetAlarmConfiguration_inDemoMode_servesTheFourSampleProfilesInOrder()
+    {
+        var config = OkValue<UserAlarmConfiguration>(
+            (await NewController(demoMode: true).GetAlarmConfiguration()).Result
+        );
+
+        config.Profiles.Select(p => (p.Id, p.Description, p.DisplayOrder, p.PersistenceMinutes, p.Priority, p.Audio.AscendingVolume, p.Audio.StartVolume, p.Audio.MaxVolume, p.Audio.AscendDurationSeconds))
+            .Should().Equal(
+                ("default-urgent-low", "Critical low glucose alarm", 0, 0, AlarmPriority.Critical, true, 50, 100, 30),
+                ("default-low", "Low glucose warning", 1, 5, AlarmPriority.High, false, 20, 80, 30),
+                ("default-high", "High glucose warning", 2, 15, AlarmPriority.Normal, false, 20, 70, 30),
+                ("default-urgent-high", "Critical high glucose alarm", 3, 10, AlarmPriority.High, true, 40, 100, 45));
+
+        config.Profiles.Select(p => (p.Id, p.OverrideQuietHours, p.Visual.ScreenFlash, p.Visual.ShowEmergencyContacts, p.Visual.FlashColor, p.Snooze.DefaultMinutes))
+            .Should().Equal(
+                ("default-urgent-low", true, true, true, "var(--glucose-very-high)", 5),
+                ("default-low", false, false, false, "var(--glucose-low)", 15),
+                ("default-high", false, false, false, "var(--glucose-high)", 30),
+                ("default-urgent-high", true, true, true, "var(--glucose-very-high)", 15));
+    }
+
+    [Fact]
     public async Task GetUISettings_inDemoMode_servesWhatTheDemoServiceReturns()
     {
         var demoService = new StubDemoService(HttpStatusCode.OK, ProxiedSettings);
