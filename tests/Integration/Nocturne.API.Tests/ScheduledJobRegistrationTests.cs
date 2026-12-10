@@ -32,6 +32,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("dedup-reconciliation", JobEnrolment.PerTenant),
         ("demo-sample-seed", JobEnrolment.OnRequest),
         ("duplicate-flag-audit", JobEnrolment.PerTenant),
+        ("duplicate-relay-primary-repick", JobEnrolment.PerTenant),
         ("glucose-stream-recompute", JobEnrolment.PerTenant),
         ("goal-judging", JobEnrolment.PerTenant),
         ("membership-lapse", JobEnrolment.Platform),
