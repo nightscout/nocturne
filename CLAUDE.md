@@ -257,6 +257,19 @@ Then delete the tests that seed before a squashed migration, and the guard
 allowlist entries that name one. A branch holding a migration dated before the
 baseline must regenerate it, or it sorts ahead of the baseline on a fresh database.
 
+### Overlap declarations
+
+Every new migration carries `[OverlapSafe]` or `[NotOverlapSafe("reason")]` (on the class
+`dotnet ef migrations add` generated): whether every older version this build upgrades from keeps
+working while it runs on the migrated schema. Operators who start a new version beside the old one
+read the pending migrations' declarations with `migration-plan` and stop the old version first when
+any is not safe. Additive changes are safe; a drop or a rename never is, even of something the
+previous version stopped using; a rewrite of existing rows is not. A change to the passes in
+`DatabaseStartup.ApplyAsync` that an older version cannot work with ships with an empty migration
+declared `[NotOverlapSafe]`. `MigrationOverlapDeclarationGuardTests` enforces the declaration and
+asks for a reason when a safe migration alters, constrains or writes. The rule and what the guard
+cannot see are in `docs/postgres/overlap-safe-migrations.md`.
+
 ### Array filters under auto-prepare
 
 The runtime pool auto-prepares, so a statement run ten times on one connection may get a generic

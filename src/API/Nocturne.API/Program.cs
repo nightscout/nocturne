@@ -49,7 +49,8 @@ using FluentValidation;
 using FluentValidation.AspNetCore;
 using JwtOptions = Nocturne.Core.Models.Configuration.JwtOptions;
 
-var operatorCommand = TandemCommands.IsInvoked(args);
+var planOutput = MigrationPlanCommand.IsInvoked(args) ? MigrationPlanCommand.TakeStandardOutput() : null;
+var operatorCommand = TandemCommands.IsInvoked(args) || planOutput is not null;
 var builder = WebApplication.CreateBuilder(operatorCommand ? [] : args);
 if (operatorCommand)
     TandemCommands.QuietLogging(builder.Services);
@@ -325,6 +326,13 @@ builder.Services.AddOptions<CorsOptions>().Configure<IConfiguration>((options, c
         DocsSiteCorsPolicy.Configure(policy, DocsSiteCorsPolicy.Origins(configuration))));
 
 var app = builder.Build();
+
+if (planOutput is not null)
+{
+    Environment.ExitCode = await MigrationPlanCommand.RunAsync(
+        app.Services, migratorConnectionString, args, planOutput, CancellationToken.None);
+    return;
+}
 
 if (operatorCommand)
 {
