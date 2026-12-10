@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FluentAssertions;
@@ -511,6 +512,8 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
                      """[{"notes":"Temp basal 2.375 U/h"}]""",
                      """[{"profileJson":"{\"v\":2.375}"}]""",
                      """[{"rate":2.3750}]""",
+                     JsonSerializer.Serialize(new[] { new { profileJson = """{"v":"2.375"}""" } }),
+                     JsonSerializer.Serialize(new[] { new { notes = "≈2.375 U/h" } }),
                  })
         {
             var check = () => NeitherHolds(leak, broadcasts, Amount("2.375"));
@@ -578,10 +581,17 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     {
         foreach (var value in hidden)
         {
-            value.Pattern.IsMatch(answer).Should().BeFalse("{0} is a hidden row's stored value, and the answer is {1}", value.Text, answer);
-            broadcasts.Sent.Where(body => value.Pattern.IsMatch(body)).Should().BeEmpty("{0} is a hidden row's stored value", value.Text);
+            value.Pattern.IsMatch(Unescaped(answer)).Should().BeFalse("{0} is a hidden row's stored value, and the answer is {1}", value.Text, answer);
+            broadcasts.Sent.Where(body => value.Pattern.IsMatch(Unescaped(body))).Should().BeEmpty("{0} is a hidden row's stored value", value.Text);
         }
     }
+
+    /// <summary>
+    /// Decodes the <c>\uXXXX</c> escapes the serializer writes for a quote or a symbol, whose last hex digit
+    /// would otherwise read as a digit before an amount.
+    /// </summary>
+    private static string Unescaped(string body) =>
+        Regex.Replace(body, @"\x5Cu([0-9A-Fa-f]{4})", m => ((char)Convert.ToInt32(m.Groups[1].Value, 16)).ToString());
 
     private sealed record Hidden(string Text, Regex Pattern);
 
