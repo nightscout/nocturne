@@ -2223,7 +2223,7 @@ msgstr "Aus"
 #~ msgid "Dark Mode: {0}"
 #~ msgstr "Dunkelmodus: {0}"
 
-#. 0: getGlucoseUnits() === "mg/dl" ? "mg/dL" \\: "mmol/L"
+#. 0: bgLabel(getGlucoseUnits())
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "Units: {0}"
 msgstr "Einheiten: {0}"
@@ -5499,11 +5499,7 @@ msgid "Average"
 msgstr "Durchschnitt"
 
 #. 0: Math.round(currentGlucose)
-#. 0: entry.data.mgdl
-#. 0: entry.data.mgdl
 #: ../portal/src/lib/components/features/AlarmsDemo.svelte
-#: src/lib/utils/entry-summary.svelte.ts
-#: src/lib/utils/entry-summary.svelte.ts
 msgid "{0} mg/dL"
 msgstr "{0} mg/dL"
 
