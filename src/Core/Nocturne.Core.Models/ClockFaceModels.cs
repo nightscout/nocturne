@@ -134,6 +134,9 @@ public class ClockElement
     /// <summary>The hours a summary or chart element may read.</summary>
     public static readonly IReadOnlyList<int> OfferedHours = [1, 3, 6, 12, 24];
 
+    /// <summary>The minutes ahead a chart element may draw predictions.</summary>
+    public static readonly IReadOnlyList<int> OfferedPredictionMinutes = [15, 30, 60, 120, 180, 240];
+
     /// <summary>The minutes ahead a forecast element may read.</summary>
     public static readonly IReadOnlyList<int> OfferedMinutesAhead = [15, 30, 45, 60];
 
@@ -144,8 +147,8 @@ public class ClockElement
     public const int DefaultMinutesAhead = 30;
 
     /// <summary>
-    /// A "field: message" description of an hours or minutes-ahead value the element's type reads
-    /// but the editor does not offer, or null.
+    /// A "field: message" description of an hours, minutes-ahead or chart setting the element's type
+    /// reads but the editor does not offer, or null.
     /// </summary>
     public string? Validate() => Type switch
     {
@@ -154,7 +157,7 @@ public class ClockElement
         "forecast" when MinutesAhead is { } minutes && !OfferedMinutesAhead.Contains(minutes) =>
             $"minutesAhead: must be one of {string.Join(", ", OfferedMinutesAhead)}",
         _ => null,
-    };
+    } ?? (Type == "chart" ? ChartConfig?.Validate() : null);
 
     /// <summary>
     /// Element type: sg, delta, arrow, age, time, sparkline, forecast, iob, cob, basal, tracker, trackers, summary, text, chart
@@ -321,6 +324,41 @@ public class ClockChartConfig
     /// </summary>
     [JsonPropertyName("asBackground")]
     public bool AsBackground { get; set; }
+
+    /// <summary>Minutes ahead the chart draws predictions, one of <see cref="ClockElement.OfferedPredictionMinutes"/>.</summary>
+    [JsonPropertyName("predictionMinutes")]
+    public int PredictionMinutes { get; set; } = 30;
+
+    /// <summary>How the chart draws predictions, one of the <see cref="UserDisplayPreferences"/> prediction modes.</summary>
+    [JsonPropertyName("predictionDisplayMode")]
+    public string PredictionDisplayMode { get; set; } = "cone";
+
+    /// <summary>How the glucose line is coloured, one of the <see cref="UserDisplayPreferences"/> color modes.</summary>
+    [JsonPropertyName("lineColorMode")]
+    public string LineColorMode { get; set; } = "continuous";
+
+    /// <summary>The glucose line colour as a hex string, drawn when <see cref="LineColorMode"/> is "single".</summary>
+    [JsonPropertyName("lineColor")]
+    public string LineColor { get; set; } = "#22c55e";
+
+    /// <summary>
+    /// A "field: message" description of the first chart setting outside the offered values, or null.
+    /// A face saved before these settings existed deserialises to the defaults, so only an explicit
+    /// value can fail.
+    /// </summary>
+    public string? Validate() =>
+        (ClockElement.OfferedPredictionMinutes.Contains(PredictionMinutes)
+            ? null
+            : $"predictionMinutes: must be one of {string.Join(", ", ClockElement.OfferedPredictionMinutes)}")
+        ?? (PredictionDisplayMode is null
+            ? "predictionDisplayMode: must not be null"
+            : UserDisplayPreferences.Check("predictionDisplayMode", PredictionDisplayMode, UserDisplayPreferences.AllowedPredictionModes))
+        ?? (LineColorMode is null
+            ? "lineColorMode: must not be null"
+            : UserDisplayPreferences.Check("lineColorMode", LineColorMode, UserDisplayPreferences.AllowedColorModes))
+        ?? (LineColor is not null && YearOverviewColorPreferences.IsHexColor(LineColor)
+            ? null
+            : "lineColor: must be a hex color such as #22c55e");
 }
 
 /// <summary>

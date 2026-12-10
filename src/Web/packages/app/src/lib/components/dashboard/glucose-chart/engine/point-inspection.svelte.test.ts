@@ -11,6 +11,7 @@ const no_context_finders: SeriesFinders = {
   findNearbyCarbs: () => undefined,
   findNearbyBgCheck: () => undefined,
   findNearbyInvalidGlucose: () => undefined,
+  findNearbyGlucose: () => undefined,
   isInvalidReading: () => false,
   findNearbyDeviceEvent: () => undefined,
   findActivePumpMode: () => undefined,
@@ -116,6 +117,61 @@ describe("createPointInspection dialog choice", () => {
 
   it("opens the picker there when the picker offers more than inspection", () => {
     expect(inspect_glucose_only(() => true).activeDialog).toBe("picker");
+  });
+});
+
+describe("createPointInspection nearby BG check", () => {
+  const check = { time: new Date("2026-01-01T12:02:00Z"), glucose: 140 };
+
+  function inspect_with_check(
+    units?: () => GlucoseUnits | undefined,
+    near = true
+  ): PointInspection {
+    let inspection!: PointInspection;
+    const finders = {
+      ...no_context_finders,
+      findNearbyBgCheck: () => (near ? check : undefined),
+    };
+    cleanups.push(
+      $effect.root(() => {
+        inspection = createPointInspection(
+          finders,
+          () => [],
+          series_data,
+          units
+        );
+      })
+    );
+    inspection.inspect(new Date("2026-01-01T12:00:00Z"), {
+      sgv: 120,
+      color: "green",
+    });
+    return inspection;
+  }
+
+  it("gathers the check and opens the picker, which has nothing else to offer there", () => {
+    const inspection = inspect_with_check();
+
+    expect(inspection.context?.nearbyBgCheck).toEqual({
+      glucose: 140,
+      glucoseType: undefined,
+    });
+    expect(inspection.activeDialog).toBe("picker");
+  });
+
+  it("writes the reading in the units it is given, not the viewer's", () => {
+    glucoseUnits.current = "mg/dl";
+    const inspection = inspect_with_check(() => "mmol");
+
+    expect(untrack(() => inspection.bgCheckSummary)).toBe("7.8 mmol/L");
+  });
+
+  it("has no summary, and opens the glucose view, where no check is near", () => {
+    const inspection = inspect_with_check(undefined, false);
+
+    expect(inspection.context?.nearbyBgCheck).toBeUndefined();
+    expect(untrack(() => inspection.bgCheckSummary)).toBeNull();
+    expect(inspection.activeDialog).toBe("glucose");
   });
 });
 

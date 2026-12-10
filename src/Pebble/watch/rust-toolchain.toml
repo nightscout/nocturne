@@ -1,0 +1,6 @@
+# Same compiler as crates/. thumbv7m-none-eabi is the Cortex-M3 target the Pebble SDK compiles
+# every platform for (-mcpu=cortex-m3 -mthumb), Pebble Time 2 included.
+[toolchain]
+channel = "1.99.0"
+targets = ["thumbv7m-none-eabi"]
+components = ["clippy", "rustfmt"]

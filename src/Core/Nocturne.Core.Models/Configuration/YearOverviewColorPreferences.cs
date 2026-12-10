@@ -99,7 +99,9 @@ public partial class YearOverviewColorPreferences
         range is null
         || (range.Length == 2 && range.All(double.IsFinite) && range[0] < range[1] && range[0] >= min && range[1] <= max);
 
-    private static bool IsColorOrUnset(string? color) => color is null || HexColor().IsMatch(color);
+    private static bool IsColorOrUnset(string? color) => color is null || IsHexColor(color);
+
+    internal static bool IsHexColor(string color) => HexColor().IsMatch(color);
 
     [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
     private static partial Regex HexColor();

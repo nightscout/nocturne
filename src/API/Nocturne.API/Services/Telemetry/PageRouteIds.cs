@@ -20,6 +20,7 @@ public static class PageRouteIds
         "/(authenticated)/alerts/[id]",
         "/(authenticated)/alerts/dnd",
         "/(authenticated)/alerts/history",
+        "/(authenticated)/alerts/in-app-alarm",
         "/(authenticated)/alerts/new",
         "/(authenticated)/alerts/simulator",
         "/(authenticated)/alerts/sounds",

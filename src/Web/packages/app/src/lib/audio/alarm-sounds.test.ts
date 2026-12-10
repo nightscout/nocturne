@@ -166,6 +166,133 @@ async function loadPlayer() {
   return { ...player, vibrate, locks, gate, flush, stoppedVibration };
 }
 
+describe("a vibration without a sound", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("vibrates the pattern of the sound and makes no sound", async () => {
+    const p = await loadPlayer();
+    const gainsBefore = FakeAudioContext.gains;
+
+    void p.vibrateAlarm("beep", URGENT);
+    await p.flush();
+
+    expect(p.vibrate).toHaveBeenCalledWith([200]);
+    expect(FakeAudioContext.gains).toBe(gainsBefore);
+  });
+
+  it("vibrates the default pattern for a sound with none, and a given pattern over both", async () => {
+    const p = await loadPlayer();
+
+    void p.vibrateAlarm("custom-upload", URGENT);
+    await p.flush();
+    expect(p.vibrate).toHaveBeenLastCalledWith([200, 100, 200]);
+
+    void p.vibrateAlarm("beep", { ...URGENT, vibrationPattern: [50] });
+    await p.flush();
+    expect(p.vibrate).toHaveBeenLastCalledWith([50]);
+  });
+
+  it("vibrates with a built-in sound's pattern unless the playback says not to", async () => {
+    const p = await loadPlayer();
+
+    void p.playAlarmSound("beep", { ...URGENT, vibrate: false });
+    await p.flush();
+    expect(p.vibrate).not.toHaveBeenCalledWith([200]);
+
+    void p.playAlarmSound("beep", URGENT);
+    await p.flush();
+    expect(p.vibrate).toHaveBeenCalledWith([200]);
+  });
+
+  it("is dropped while a more urgent playback runs", async () => {
+    const p = await loadPlayer();
+    void p.playAlarmSound("alarm-urgent", {
+      ...URGENT,
+      minDurationSeconds: 60,
+    });
+    await p.flush();
+    p.vibrate.mockClear();
+
+    await p.vibrateAlarm("beep", WARNING);
+
+    expect(p.vibrate).not.toHaveBeenCalled();
+  });
+
+  it("replaces a sound of the same urgency and stops its tones", async () => {
+    const p = await loadPlayer();
+    void p.playAlarmSound("alarm-urgent", {
+      ...WARNING,
+      minDurationSeconds: 60,
+    });
+    await p.flush();
+
+    void p.vibrateAlarm("beep", WARNING);
+    await p.flush();
+    const afterReplaced = FakeAudioContext.oscillators;
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(FakeAudioContext.oscillators).toBe(afterReplaced);
+  });
+
+  it("holds the channel for the length of the pattern", async () => {
+    const p = await loadPlayer();
+    void p.vibrateAlarm("beep", URGENT);
+    await p.flush();
+    const gainsBefore = FakeAudioContext.gains;
+
+    await p.playAlarmSound("beep", WARNING);
+    expect(FakeAudioContext.gains).toBe(gainsBefore);
+
+    await vi.advanceTimersByTimeAsync(300);
+    void p.playAlarmSound("beep", WARNING);
+    await p.flush();
+    expect(FakeAudioContext.gains).toBeGreaterThan(gainsBefore);
+  });
+
+  it("takes no channel on a device that cannot vibrate", async () => {
+    const p = await loadPlayer();
+    const { vibrate: _vibrate, ...cannotVibrate } =
+      navigator as unknown as Record<string, unknown>;
+    vi.stubGlobal("navigator", cannotVibrate);
+    void p.vibrateAlarm("siren", URGENT);
+    await p.flush();
+    const gainsBefore = FakeAudioContext.gains;
+
+    void p.playAlarmSound("beep", WARNING);
+    await p.flush();
+
+    expect(FakeAudioContext.gains).toBeGreaterThan(gainsBefore);
+  });
+
+  it("is replaced by a sound of the same urgency, which stops the vibration", async () => {
+    const p = await loadPlayer();
+    void p.vibrateAlarm("beep", WARNING);
+    await p.flush();
+    p.vibrate.mockClear();
+
+    void p.playAlarmSound("beep", WARNING);
+    await p.flush();
+
+    expect(p.stoppedVibration()).toBe(true);
+  });
+
+  it("stops when a stop reaches its urgency and not when a lower one does", async () => {
+    const p = await loadPlayer();
+    void p.vibrateAlarm("alarm-urgent", URGENT);
+    await p.flush();
+    p.vibrate.mockClear();
+
+    p.stopAlarmSoundUpTo(AlarmUrgency.Warning);
+    expect(p.stoppedVibration()).toBe(false);
+
+    p.stopAlarmSoundUpTo(AlarmUrgency.Urgent);
+    expect(p.stoppedVibration()).toBe(true);
+  });
+});
+
 describe("playback ownership of the wake lock and vibration", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

@@ -4,21 +4,10 @@ import {
   type TrackerInstanceDto,
   type TrackerThresholdTimeDto,
 } from "#lib/api/index.js";
-
-const URGENCY_RANK: Record<NotificationUrgency, number> = {
-  [NotificationUrgency.Info]: 0,
-  [NotificationUrgency.Warn]: 1,
-  [NotificationUrgency.Hazard]: 2,
-  [NotificationUrgency.Urgent]: 3,
-};
+import { urgencyRank } from "#lib/utils/notification-urgency.js";
 
 /** A running tracker, or a legacy age read as the tracker converting it would run. */
 type Scheduled = Pick<TrackerInstanceDto, "schedule"> | Pick<LegacyFallbackDto, "schedule">;
-
-/** Orders urgencies for comparison; -1 for none. */
-export function urgencyRank(urgency: NotificationUrgency | null | undefined): number {
-  return urgency ? URGENCY_RANK[urgency] : -1;
-}
 
 /**
  * The most urgent step of a schedule that has fired by `now`. The schedule's times come resolved

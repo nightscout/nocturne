@@ -105,4 +105,45 @@ public partial class StatisticsControllerTests
         analytics.TimeInRange.Thresholds!.TargetTop.Should().Be(180);
         analytics.TimeInRange.Percentages.Target.Should().BeApproximately(100, 0.5);
     }
+
+    [Fact]
+    public async Task TimeInRange_JudgesByThePersonsTargetGroup()
+    {
+        var request = new TimeInRangeRequest { Entries = HalfAbovePregnancyRange() };
+
+        var result = await ControllerForTargetGroup(DiabetesPopulation.PregnancyType1).CalculateTimeInRange(request);
+
+        var metrics = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<TimeInRangeMetrics>().Subject;
+        metrics.Thresholds!.TargetTop.Should().Be(140);
+        metrics.Percentages.Target.Should().BeApproximately(50, 0.5);
+    }
+
+    [Fact]
+    public async Task TimeInRange_JudgesTheDefaultGroupByTheStandardRange()
+    {
+        var request = new TimeInRangeRequest { Entries = HalfAbovePregnancyRange() };
+
+        var result = await ControllerForTargetGroup(TargetGroups.Default).CalculateTimeInRange(request);
+
+        var metrics = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<TimeInRangeMetrics>().Subject;
+        metrics.Thresholds!.TargetTop.Should().Be(180);
+        metrics.Percentages.Target.Should().BeApproximately(100, 0.5);
+    }
+
+    [Fact]
+    public async Task TimeInRange_IgnoresThresholdsInTheBody()
+    {
+        var request = Deserialise<TimeInRangeRequest>(
+            "{\"thresholds\":{\"low\":40,\"targetBottom\":40,\"targetTop\":400,\"high\":400}}");
+        request.Entries = HalfAbovePregnancyRange();
+
+        var result = await ControllerForTargetGroup(DiabetesPopulation.PregnancyType1).CalculateTimeInRange(request);
+
+        var metrics = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<TimeInRangeMetrics>().Subject;
+        metrics.Thresholds!.TargetTop.Should().Be(140);
+        metrics.Percentages.Target.Should().BeApproximately(50, 0.5);
+    }
 }

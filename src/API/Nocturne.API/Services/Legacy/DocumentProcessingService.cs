@@ -177,6 +177,10 @@ public class DocumentProcessingService : IDocumentProcessingService
                         document.UtcOffset
                     );
                 }
+                else if (!hasExplicitMills)
+                {
+                    DateNow(document);
+                }
             }
             // Priority 2: If Mills is explicitly set and CreatedAt looks like default constructor value, use Mills
             else if (hasExplicitMills && createdAtLooksLikeDefault)
@@ -228,12 +232,7 @@ public class DocumentProcessingService : IDocumentProcessingService
                 }
                 else
                 {
-                    _logger.LogWarning("Invalid timestamp format: {Timestamp}", document.CreatedAt);
-                    // Set to current UTC time as fallback
-                    var now = _time.GetUtcNow();
-                    document.CreatedAt = IsoTimestamp.Format(now);
-                    document.Mills = now.ToUnixTimeMilliseconds();
-                    document.UtcOffset = 0;
+                    DateNow(document);
                 }
             }
             // Priority 4: Use Mills if available
@@ -249,10 +248,7 @@ public class DocumentProcessingService : IDocumentProcessingService
             else
             {
                 // No timestamp provided at all, set to current UTC time
-                var now = _time.GetUtcNow();
-                document.CreatedAt = IsoTimestamp.Format(now);
-                document.Mills = now.ToUnixTimeMilliseconds();
-                document.UtcOffset = 0;
+                SetToNow(document);
             }
         }
         catch (Exception ex)
@@ -262,12 +258,22 @@ public class DocumentProcessingService : IDocumentProcessingService
                 "Error processing timestamp for document: {Timestamp}",
                 document.CreatedAt
             );
-            // Fallback to current UTC time
-            var now = _time.GetUtcNow();
-            document.CreatedAt = IsoTimestamp.Format(now);
-            document.Mills = now.ToUnixTimeMilliseconds();
-            document.UtcOffset = 0;
+            SetToNow(document);
         }
+    }
+
+    private void DateNow(IProcessableDocument document)
+    {
+        _logger.LogWarning("Invalid timestamp format: {Timestamp}", document.CreatedAt);
+        SetToNow(document);
+    }
+
+    private void SetToNow(IProcessableDocument document)
+    {
+        var now = _time.GetUtcNow();
+        document.CreatedAt = IsoTimestamp.Format(now);
+        document.Mills = now.ToUnixTimeMilliseconds();
+        document.UtcOffset = 0;
     }
 
     private static bool IsZoneless(string? timestamp) =>

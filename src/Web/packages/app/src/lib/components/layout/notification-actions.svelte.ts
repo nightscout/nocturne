@@ -2,6 +2,7 @@ import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { toast } from "svelte-sonner";
 import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
+import { compareUrgency } from "#lib/utils/notification-urgency.js";
 import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
 import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import {
@@ -14,21 +15,16 @@ import {
   type InAppNotificationDto,
 } from "@nocturne/api-client";
 
-const URGENCY_ORDER: Record<string, number> = {
-  [NotificationUrgency.Urgent]: 0,
-  [NotificationUrgency.Hazard]: 1,
-  [NotificationUrgency.Warn]: 2,
-  [NotificationUrgency.Info]: 3,
-};
-
 /** Most urgent first, then newest first. */
 export function sortNotifications(
   notifications: readonly InAppNotificationDto[]
 ): InAppNotificationDto[] {
   return [...notifications].sort((a, b) => {
-    const urgencyA = URGENCY_ORDER[a.urgency ?? NotificationUrgency.Info] ?? 3;
-    const urgencyB = URGENCY_ORDER[b.urgency ?? NotificationUrgency.Info] ?? 3;
-    if (urgencyA !== urgencyB) return urgencyA - urgencyB;
+    const byUrgency = compareUrgency(
+      b.urgency ?? NotificationUrgency.Info,
+      a.urgency ?? NotificationUrgency.Info
+    );
+    if (byUrgency !== 0) return byUrgency;
     const timeA = a.createdAt ? Date.parse(a.createdAt) : 0;
     const timeB = b.createdAt ? Date.parse(b.createdAt) : 0;
     return timeB - timeA;

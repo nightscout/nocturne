@@ -93,6 +93,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         private int _latestReads;
         private int _scheduleReads;
         private int _roundTrips;
+        private readonly List<(int Count, TaskCompletionSource Reached)> _atOnceWaits = [];
         private int _glucoseReadsAtOnce;
         private int _mostGlucoseReadsAtOnce;
         private readonly ReadAccessLogWriter _writer;
@@ -157,10 +158,27 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         public Func<Task>? DuringGlucoseRead { get; set; }
 
         /// <summary>The most glucose reads that were running at one time.</summary>
-        public int MostGlucoseReadsAtOnce => Volatile.Read(ref _mostGlucoseReadsAtOnce);
+        public int MostGlucoseReadsAtOnce
+        {
+            get
+            {
+                lock (_atOnceWaits)
+                    return _mostGlucoseReadsAtOnce;
+            }
+        }
 
-        /// <summary>The glucose reads running now.</summary>
-        public int GlucoseReadsAtOnce => Volatile.Read(ref _glucoseReadsAtOnce);
+        /// <summary>Completes once <paramref name="count"/> glucose reads run at one time.</summary>
+        public Task GlucoseReadsAtOnceReach(int count)
+        {
+            lock (_atOnceWaits)
+            {
+                if (_mostGlucoseReadsAtOnce >= count)
+                    return Task.CompletedTask;
+                var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _atOnceWaits.Add((count, reached));
+                return reached.Task;
+            }
+        }
 
         /// <summary>When set, reading this person's pump snapshots fails as the database fails.</summary>
         public Guid? PumpFailsFor { get; set; }
@@ -326,11 +344,13 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
 
         private async Task<IEnumerable<SensorGlucose>> Counted(Func<Task> during, Func<IReadOnlyList<SensorGlucose>> readings)
         {
-            var atOnce = Interlocked.Increment(ref _glucoseReadsAtOnce);
-            int most;
-            while (atOnce > (most = Volatile.Read(ref _mostGlucoseReadsAtOnce))
-                && Interlocked.CompareExchange(ref _mostGlucoseReadsAtOnce, atOnce, most) != most)
+            lock (_atOnceWaits)
             {
+                _glucoseReadsAtOnce++;
+                _mostGlucoseReadsAtOnce = Math.Max(_mostGlucoseReadsAtOnce, _glucoseReadsAtOnce);
+                foreach (var wait in _atOnceWaits.Where(w => w.Count <= _glucoseReadsAtOnce))
+                    wait.Reached.SetResult();
+                _atOnceWaits.RemoveAll(w => w.Count <= _glucoseReadsAtOnce);
             }
             try
             {
@@ -339,7 +359,8 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
             }
             finally
             {
-                Interlocked.Decrement(ref _glucoseReadsAtOnce);
+                lock (_atOnceWaits)
+                    _glucoseReadsAtOnce--;
             }
         }
 

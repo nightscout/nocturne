@@ -678,8 +678,9 @@ public class DataQualitySettings
     [JsonPropertyName("compressionLowDetection")]
     public CompressionLowDetectionSettings CompressionLowDetection { get; set; } = new();
 
+    /// <summary>The detection settings; null reads as the defaults.</summary>
     [JsonPropertyName("sensorChangeDetection")]
-    public SensorChangeDetectionSettings SensorChangeDetection { get; set; } = new();
+    public SensorChangeDetectionSettings SensorChangeDetection { get; set => field = value ?? new(); } = new();
 }
 
 /// <summary>

@@ -10,7 +10,17 @@
 
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
-import { formatCarbDisplay, formatInsulinDisplay } from "#lib/utils/formatting.js";
+import {
+  bg,
+  bgLabel,
+  formatCarbDisplay,
+  formatInsulinDisplay,
+} from "#lib/utils/formatting.js";
+
+/** A fingerstick reading in the person's glucose unit. */
+function bgCheckText(mgdl: number): string {
+  return `${bg(mgdl)} ${bgLabel()}`;
+}
 
 /**
  * The headline line for an entry row — the amount with its unit, or the
@@ -27,7 +37,7 @@ export function entryLabel(entry: EntryRecord): string {
         ? `${formatCarbDisplay(entry.data.carbs)}g carbs`
         : "Carbs";
     case "bgCheck":
-      return entry.data.mgdl ? `${entry.data.mgdl} mg/dL` : "BG check";
+      return entry.data.mgdl ? bgCheckText(entry.data.mgdl) : "BG check";
     case "note":
       return entry.data.text ?? "Note";
     case "deviceEvent":
@@ -77,7 +87,7 @@ export function entrySummary(entry: EntryRecord): string {
         parts.push(`${formatCarbDisplay(entry.data.carbs)}g carbs`);
       break;
     case "bgCheck":
-      if (entry.data.mgdl) parts.push(`${entry.data.mgdl} mg/dL`);
+      if (entry.data.mgdl) parts.push(bgCheckText(entry.data.mgdl));
       break;
     case "note":
       if (entry.data.text)

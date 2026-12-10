@@ -222,29 +222,13 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddOpenApi("nocturne", options =>
 {
     options.ShouldInclude = ApiDocumentMembership.InNocturneDocument;
-    options.AddOperationTransformer<SummaryToDescriptionOperationTransformer>();
-    options.AddOperationTransformer<RequiredQueryParameterOperationTransformer>();
-    options.AddOperationTransformer<ControllerTagOperationTransformer>();
-    options.AddOperationTransformer<SecurityRequirementOperationTransformer>();
-    options.AddSchemaTransformer<NumericSchemaTransformer>();
-    options.AddDocumentTransformer<TagDescriptionDocumentTransformer>();
-    options.AddDocumentTransformer<SecuritySchemeDocumentTransformer>();
-    options.AddDocumentTransformer<IntroductionDocumentTransformer>();
-    options.AddDocumentTransformer<ScalarExtensionsDocumentTransformer>();
+    options.AddSharedTransformers();
 });
 
 builder.Services.AddOpenApi("nightscout", options =>
 {
     options.ShouldInclude = ApiDocumentMembership.InNightscoutDocument;
-    options.AddOperationTransformer<SummaryToDescriptionOperationTransformer>();
-    options.AddOperationTransformer<RequiredQueryParameterOperationTransformer>();
-    options.AddOperationTransformer<ControllerTagOperationTransformer>();
-    options.AddOperationTransformer<SecurityRequirementOperationTransformer>();
-    options.AddSchemaTransformer<NumericSchemaTransformer>();
-    options.AddDocumentTransformer<TagDescriptionDocumentTransformer>();
-    options.AddDocumentTransformer<SecuritySchemeDocumentTransformer>();
-    options.AddDocumentTransformer<IntroductionDocumentTransformer>();
-    options.AddDocumentTransformer<ScalarExtensionsDocumentTransformer>();
+    options.AddSharedTransformers();
 });
 
 // ── Service registration (grouped by concern) ──────────────────────────
