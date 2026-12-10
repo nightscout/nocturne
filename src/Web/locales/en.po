@@ -59487,3 +59487,7 @@ msgstr "Add, play, and delete sounds here. Alert rules cannot use them at this t
 #: src/lib/stores/alarm-state.svelte.ts
 msgid "The alarm profile read timed out"
 msgstr "The alarm profile read timed out"
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "The start date must be before the end date."
+msgstr "The start date must be before the end date."

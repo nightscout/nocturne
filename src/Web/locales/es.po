@@ -60426,3 +60426,7 @@ msgstr "Aquí puedes añadir, reproducir y eliminar sonidos. Por el momento, las
 #: src/lib/stores/alarm-state.svelte.ts
 msgid "The alarm profile read timed out"
 msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "The start date must be before the end date."
+msgstr ""
