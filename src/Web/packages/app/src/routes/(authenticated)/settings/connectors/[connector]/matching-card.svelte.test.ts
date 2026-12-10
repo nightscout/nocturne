@@ -128,6 +128,17 @@ describe("MyFitnessPal match settings on the connector page", () => {
   });
 
   it.each([
+    ["Carb tolerance in percent", "0", "100"],
+    ["Carb tolerance in grams", "0", "1000"],
+  ])("shows %s with its own range from %s to %s", async (label, min, max) => {
+    openPage("myfitnesspal");
+
+    const field = browser.getByLabelText(label);
+    await expect.element(field).toHaveAttribute("min", min);
+    await expect.element(field).toHaveAttribute("max", max);
+  });
+
+  it.each([
     ["Carb tolerance in percent", "101"],
     ["Carb tolerance in percent", "-1"],
     ["Carb tolerance in percent", "1.5"],
@@ -187,12 +198,6 @@ describe("MyFitnessPal match settings on the connector page", () => {
       .toBeVisible();
     await expect
       .element(browser.getByTestId("myfitnesspal-matching"))
-      .not.toBeInTheDocument();
-    await expect
-      .element(browser.getByLabelText("Carb tolerance in percent"))
-      .not.toBeInTheDocument();
-    await expect
-      .element(browser.getByLabelText("Carb tolerance in grams"))
       .not.toBeInTheDocument();
     expect(server.reads).toBe(0);
   });

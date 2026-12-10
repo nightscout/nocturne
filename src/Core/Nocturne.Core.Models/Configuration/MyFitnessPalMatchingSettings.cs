@@ -22,8 +22,8 @@ public class MyFitnessPalMatchingSettings
     public const int MaxCarbTolerancePercent = 100;
 
     /// <summary>
-    /// The largest gram tolerance a setting may hold. A larger one lets any meal match any treatment, since no
-    /// single entry carries that many grams of carbohydrate.
+    /// The largest gram tolerance a setting may hold. No single entry carries more grams of carbohydrate, so a
+    /// larger tolerance would change no match.
     /// </summary>
     public const int MaxCarbToleranceGrams = 1000;
 

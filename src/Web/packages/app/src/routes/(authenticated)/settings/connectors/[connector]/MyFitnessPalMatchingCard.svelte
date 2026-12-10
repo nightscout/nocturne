@@ -38,9 +38,6 @@
       max: rule.maxValue ?? undefined,
     };
   };
-  const windowBounds = bounds("matchTimeWindowMinutes");
-  const percentBounds = bounds("matchCarbTolerancePercent");
-  const gramsBounds = bounds("matchCarbToleranceGrams");
 
   const query = getMyFitnessPalSettings();
   const settings = $derived(query.current);
@@ -100,13 +97,8 @@
   }
 </script>
 
-{#snippet numberField(
-  id: string,
-  label: string,
-  field: Field,
-  range: { min?: number; max?: number },
-  help: string
-)}
+{#snippet numberField(id: string, label: string, field: Field, help: string)}
+  {@const range = bounds(field)}
   <div class="space-y-2">
     <Label for={id}>{label}</Label>
     <Input
@@ -137,8 +129,8 @@
       Meal matching
     </CardTitle>
     <CardDescription>
-      Choose if Nocturne tells you when a MyFitnessPal meal possibly matches a
-      treatment
+      Choose when a MyFitnessPal meal matches a treatment, and if Nocturne tells
+      you.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4">
@@ -170,21 +162,18 @@
         "myfitnesspal-match-window",
         "Match window in minutes",
         "matchTimeWindowMinutes",
-        windowBounds,
         "A meal and a treatment can match when they are this many minutes apart or less."
       )}
       {@render numberField(
         "myfitnesspal-match-percent",
         "Carb tolerance in percent",
         "matchCarbTolerancePercent",
-        percentBounds,
-        "A meal and a treatment can match when their carbs differ by this percent or less. A match needs only one of the two carb tolerances."
+        "A meal and a treatment can match when their carbs differ by this percent of the treatment's carbs or less. A match needs only one of the two carb tolerances."
       )}
       {@render numberField(
         "myfitnesspal-match-grams",
         "Carb tolerance in grams",
         "matchCarbToleranceGrams",
-        gramsBounds,
         "A meal and a treatment can match when their carbs differ by this many grams or less. A match needs only one of the two carb tolerances."
       )}
 
