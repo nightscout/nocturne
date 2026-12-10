@@ -5,9 +5,10 @@
   "semi": true,
   "trailingComma": "es5",
   "bracketSpacing": true,
-  "htmlWhitespaceSensitivity": "ignore",
+  "htmlWhitespaceSensitivity": "css",
   "arrowParens": "always",
   "endOfLine": "lf",
+  "jsdocCapitalizeDescription": false,
   "plugins": [
     "prettier-plugin-svelte",
     "./node_modules/prettier-plugin-jsdoc/dist/index.js"
