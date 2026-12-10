@@ -22642,6 +22642,7 @@ msgid "Range limits {0} / {1}"
 msgstr "Límites del rango {0} / {1}"
 
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
 msgid "Fingerstick BG"
 msgstr "Glucemia capilar"
 
