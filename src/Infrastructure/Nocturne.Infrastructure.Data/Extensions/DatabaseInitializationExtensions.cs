@@ -265,6 +265,26 @@ public static class DatabaseInitializationExtensions
         ids.Count == 1 ? ids[0] : $"{ids[0]} to {ids[^1]}";
 
     /// <summary>
+    /// The migrations the database lacks and how each is declared (<see cref="MigrationPlan"/>), for
+    /// an operator choosing between starting the new version beside the old one and stopping the old
+    /// one first. Reads only; applies nothing.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The database predates the baseline.</exception>
+    public static Task<MigrationPlan> ReadMigrationPlanAsync(
+        string migratorConnectionString,
+        ILogger logger,
+        TenantConnectionInterceptor interceptor,
+        CancellationToken cancellationToken = default) =>
+        WithMigratorAsync(migratorConnectionString, logger, async dataSource =>
+        {
+            using var context = CreateMigratorContext(dataSource, interceptor, logger);
+            var pending = await PendingMigrationsAsync(context, cancellationToken);
+            var lastApplied = (await context.Database.GetAppliedMigrationsAsync(cancellationToken))
+                .Max(StringComparer.Ordinal);
+            return MigrationPlan.Of(lastApplied, pending, context.GetService<IMigrationsAssembly>().Migrations);
+        }, cancellationToken);
+
+    /// <summary>
     /// The pending migrations of <paramref name="context"/>, after
     /// <see cref="EnsureReachesBaselineAsync"/> has accepted its database.
     /// </summary>

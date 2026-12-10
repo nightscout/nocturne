@@ -13,8 +13,8 @@ default, the API applies them when it starts. For one instance that you stop
 before you start the new version, this is all you need. You do not have to do
 anything on this page.
 
-This page is for operators who run more than one API instance, or who want to
-start the new version before they stop the old version. For these operators,
+This page is for operators who run more than one API instance. It is also for
+operators who start the new version before they stop the old version. For them,
 the database update is a step of its own, before the new version starts.
 
 ## What the step does
@@ -106,14 +106,54 @@ as usual.
 
 </Callout>
 
-<Callout type="warning" title="CAUTION: The old version uses the new database schema">
+## Can the old version continue to serve
 
-  While both versions run, the old version reads and writes the database that
-  the new version migrated. Some migrations remove or change data that the old
-  version uses. If you do not know that the migrations of a release are safe
-  for the old version, stop the old instances before you run the step.
+While both versions run, the old version reads and writes the database that
+the new version migrated. Most migrations only add, and the old version
+continues to work. Some migrations remove or change data that the old version
+uses. Each migration in Nocturne declares which type it is.
 
-</Callout>
+Before you run the step, run this command with the new API image. It changes
+nothing:
+
+```bash
+docker compose run --rm --no-deps nocturne-api migration-plan
+```
+
+It writes one JSON document to standard output. Its log goes to standard
+error.
+
+```json
+{
+  "overlapSafe": false,
+  "lastApplied": "20261210023642_RetireAapsIcfgInsulinRepairJobV2",
+  "pending": [
+    { "id": "20261211090000_AddSomeColumn", "overlap": "safe", "reason": null },
+    { "id": "20261212090000_DropSomeColumn", "overlap": "unsafe", "reason": "Drops a column that older versions read." }
+  ]
+}
+```
+
+| Field | What it means |
+|-------|---------------|
+| `overlapSafe` | `true` if no migration is pending, or if each pending migration is declared safe. |
+| `lastApplied` | The newest migration that the database has. `null` for an empty database. |
+| `pending` | The migrations that `migrate` will apply, in order. |
+| `overlap` | `safe`, `unsafe`, or `undeclared`. A migration from before the declarations is `undeclared`. |
+| `reason` | What the migration does to an older version. `null` if the migration gives no reason. |
+
+The exit code gives the same answer:
+
+| Code | What it means | What to do |
+|------|---------------|------------|
+| `0` | The old version can continue to serve during the step. | Run the update with both versions. |
+| `2` | A pending migration is `unsafe` or `undeclared`. | Stop the old instances, then run the step, then start the new version. |
+| `1` | The command could not read the database. Nothing is written to standard output. | Read the log. Do not start the update. |
+
+The answer applies to all older versions that this release can update from,
+and to the data passes that `migrate` runs. It is a declaration that the
+developers made and that tests check. It is not a proof. If an update writes
+data that the old version cannot read, stop the old version first.
 
 <Callout type="warning" title="CAUTION: Old instances that start during an update">
 
@@ -132,10 +172,12 @@ as usual.
 ## Order of an update
 
 1. Pull the new images.
-2. Run `migrate` with the new API image.
-3. Start the new API and web instances with `PostgreSql__StartupMigrations=Verify`.
-4. Send traffic to the new instances.
-5. Stop the old instances.
+2. Run `migration-plan` with the new API image.
+3. If the exit code is `2`, stop the old instances.
+4. Run `migrate` with the new API image.
+5. Start the new API and web instances with `PostgreSql__StartupMigrations=Verify`.
+6. Send traffic to the new instances.
+7. If the old instances still run, stop them.
 
-If the step fails, stop at step 2. The old version continues to serve, and the
-database keeps the migrations that completed.
+If the step fails, stop the update. If the old version still runs, it continues
+to serve. The database keeps the migrations that completed.
