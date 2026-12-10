@@ -2,9 +2,11 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
@@ -289,8 +291,11 @@ public class TenantAlertSettingsControllerTests
         var time = new FakeTimeProvider(now ?? DateTimeOffset.UtcNow);
         var controller = new TenantAlertSettingsController(
             new TenantAlertSettingsRepository(factory, time),
-            new DndWindowRepository(factory, time),
-            therapy.Object,
+            new DoNotDisturbNow(
+                new TenantAlertSettingsRepository(factory, time),
+                new DndWindowRepository(factory, time),
+                therapy.Object,
+                NullLogger<DoNotDisturbNow>.Instance),
             time);
         return (controller, options);
     }
