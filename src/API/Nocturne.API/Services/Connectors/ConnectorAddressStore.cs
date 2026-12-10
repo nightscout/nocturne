@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nocturne.API.Services.Platform.InstanceKey;
-using Nocturne.Connectors.Nightscout.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 
 namespace Nocturne.API.Services.Connectors;
@@ -10,15 +10,15 @@ namespace Nocturne.API.Services.Connectors;
 /// How a connector's full addresses (<see cref="ConnectorAddresses"/>) are stored: each as ciphertext
 /// by its configuration key in the <c>encrypted_addresses</c> column, through
 /// <see cref="ISecretEncryptionService"/>, while the configuration holds its
-/// <see cref="NightscoutAddress.Shown"/> form. A row with no ciphertext for an address still holds
+/// <see cref="ConnectorAddress.Shown"/> form. A row with no ciphertext for an address still holds
 /// it in the configuration, as every row did before the column, and reads it from there.
 /// </summary>
 public static class ConnectorAddressStore
 {
     /// <summary>
     /// The configuration and encrypted addresses that store <paramref name="configuration"/>, each
-    /// address in its <see cref="NightscoutAddress.StoredForm"/>. With encryption not configured, an
-    /// address with nothing after its origin (<see cref="NightscoutAddress.HoldsOnlyOrigin"/>) is
+    /// address in its <see cref="ConnectorAddress.StoredForm"/>. With encryption not configured, an
+    /// address with nothing after its origin (<see cref="ConnectorAddress.HoldsOnlyOrigin"/>) is
     /// stored as it is, since its shown form drops the scheme and it hides nothing. Each
     /// <paramref name="carried"/> ciphertext is stored again as it is, never decrypted, unless the
     /// configuration names that address.
@@ -38,7 +38,7 @@ public static class ConnectorAddressStore
 
         if (!encryption.IsConfigured)
         {
-            return named.Values.All(NightscoutAddress.HoldsOnlyOrigin)
+            return named.Values.All(ConnectorAddress.HoldsOnlyOrigin)
                 ? (configurationJson, WithCarried([], named, carried))
                 : throw new SecretEncryptionNotConfiguredException();
         }

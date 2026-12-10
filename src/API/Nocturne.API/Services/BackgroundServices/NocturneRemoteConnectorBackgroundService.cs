@@ -9,10 +9,10 @@ using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Connectors.NocturneRemote.Services;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.WebSockets;
-using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.BackgroundServices;
@@ -83,7 +83,7 @@ public class NocturneRemoteConnectorBackgroundService
                 {
                     config = await loader.LoadForTenantAsync(cancellationToken);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
                 {
                     Logger.LogWarning(
                         ex,
@@ -133,7 +133,7 @@ public class NocturneRemoteConnectorBackgroundService
                     Logger.LogWarning(
                         ex,
                         "Failed to connect SignalR for tenant {TenantSlug} at {Url}, will rely on polling",
-                        tenant.Slug, hubUrl);
+                        tenant.Slug, ConnectorAddress.Shown(hubUrl));
 
                     await connection.DisposeAsync();
                     continue;

@@ -1,5 +1,6 @@
 using System.Net;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
@@ -9,6 +10,7 @@ using Nocturne.Connectors.MyLife.Configurations.Constants;
 using Nocturne.Connectors.MyLife.Services;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.Connectors.MyLife.Tests.Services;
 
@@ -76,11 +78,28 @@ public class MyLifeAuthTokenProviderRetryTests
     public async Task GetValidTokenAsync_DoesNotRetry_WhenServiceUrlIsUnusable()
     {
         var handler = new SoapHandler();
+        var logger = new ListLogger<MyLifeAuthTokenProvider>();
 
-        var token = await AuthenticateAsync(handler, serviceUrl: "http://insecure.example.com");
+        var token = await AuthenticateAsync(handler, serviceUrl: "http://insecure.example.com", logger: logger);
 
         token.Should().BeNull();
         handler.LoginAttempts.Should().Be(1, "an unusable service URL is a config fault, not a transient one");
+        logger.Entries.Should().Contain(e => e.Message.Contains("service URL is unusable"));
+    }
+
+    /// <summary>
+    ///     Only an address the SOAP client refuses is reported as an unusable service URL. Any other
+    ///     <see cref="InvalidOperationException"/> is a defect, and is not filed as one.
+    /// </summary>
+    [Fact]
+    public async Task GetValidTokenAsync_DoesNotReportADefectAsAnUnusableServiceUrl()
+    {
+        var handler = new SoapHandler { FailFirstUserLocationWith = new InvalidOperationException("a bug") };
+        var logger = new ListLogger<MyLifeAuthTokenProvider>();
+
+        await AuthenticateAsync(handler, logger: logger);
+
+        logger.Entries.Should().NotContain(e => e.Message.Contains("service URL is unusable"));
     }
 
     /// <summary>
@@ -132,16 +151,18 @@ public class MyLifeAuthTokenProviderRetryTests
     }
 
     private static async Task<string?> AuthenticateAsync(
-        SoapHandler handler, string serviceUrl = "", int maxRetryAttempts = 3)
+        SoapHandler handler, string serviceUrl = "", int maxRetryAttempts = 3,
+        ILogger<MyLifeAuthTokenProvider>? logger = null)
     {
         using var httpClient = new HttpClient(handler);
-        var provider = ProviderFor(httpClient, serviceUrl, maxRetryAttempts, out var config);
+        var provider = ProviderFor(httpClient, serviceUrl, maxRetryAttempts, out var config, logger);
 
         return await provider.GetValidTokenAsync(config, CancellationToken.None);
     }
 
     private static MyLifeAuthTokenProvider ProviderFor(
-        HttpClient httpClient, string serviceUrl, int maxRetryAttempts, out MyLifeConnectorConfiguration config)
+        HttpClient httpClient, string serviceUrl, int maxRetryAttempts, out MyLifeConnectorConfiguration config,
+        ILogger<MyLifeAuthTokenProvider>? logger = null)
     {
         var tenantAccessor = ResolvedTenant.Accessor();
 
@@ -163,7 +184,7 @@ public class MyLifeAuthTokenProviderRetryTests
             tenantAccessor,
             new MyLifeSoapClient(httpClient, NullLogger<MyLifeSoapClient>.Instance),
             new MyLifeSessionCache(),
-            NullLogger<MyLifeAuthTokenProvider>.Instance,
+            logger ?? NullLogger<MyLifeAuthTokenProvider>.Instance,
             retryDelay.Object);
     }
 
@@ -172,7 +193,7 @@ public class MyLifeAuthTokenProviderRetryTests
     {
         private const string ServiceUrl = "https://svc.mylife-software.net";
 
-        public HttpRequestException? FailFirstUserLocationWith { get; init; }
+        public Exception? FailFirstUserLocationWith { get; init; }
         public HttpStatusCode LoginStatus { get; init; } = HttpStatusCode.OK;
         public string LoginResultJson { get; init; } = "{\"AuthToken\":\"auth-token-1\",\"UserId\":\"u1\"}";
 
