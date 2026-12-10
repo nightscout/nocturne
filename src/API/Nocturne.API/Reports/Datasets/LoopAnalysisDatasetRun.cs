@@ -69,23 +69,27 @@ internal static class LoopAnalysisDatasetRun
         Serve(resolved, response, request.GrantedScopes);
 
     /// <summary>
-    /// Records what a Loop Analysis run that reached the service loaded for its masks, whether or not the
-    /// caller's scopes then withhold a series: the state span categories of
-    /// <see cref="LoopAnalysisService.MaskCategories"/> and the marked exercise adjustments.
+    /// The only way a report panel calls the Loop Analysis service. The service is called when the request
+    /// resolved a filter and <paramref name="when"/> holds, and the masks it loads (the state span categories
+    /// of <see cref="LoopAnalysisService.MaskCategories"/> and the marked exercise adjustments) are recorded in
+    /// the read log then, whether or not the caller's scopes later withhold a series. Otherwise the result is
+    /// <paramref name="empty"/> and nothing is recorded. The response is not yet served.
     /// </summary>
-    internal static void RecordMaskReads(ReportReadLog log)
+    public static async Task<T> CallServiceAsync<T>(
+        ReportDatasetRequest request,
+        LoopAnalysisRequest resolved,
+        Func<LoopAnalysisFilter, TimeZoneInfo, Task<T>> call,
+        Func<T> empty,
+        bool when = true)
     {
+        if (!when || resolved.Filter is not { } filter || resolved.Zone is not { } zone)
+            return empty();
+        var report = await call(filter, zone);
         foreach (var category in LoopAnalysisService.MaskCategories)
-            log.Record(MaskReadOf(category), 0);
-        log.Record(ReportReadCategory.ExerciseMarks, 0);
+            request.ReadLog.Record(ReportReadCategory.Of(category), 0);
+        request.ReadLog.Record(ReportReadCategory.ExerciseMarks, 0);
+        return report;
     }
-
-    private static string MaskReadOf(StateSpanCategory category) => category switch
-    {
-        StateSpanCategory.DataExclusion => ReportReadCategory.DataExclusions,
-        StateSpanCategory.PumpMode => ReportReadCategory.PumpModes,
-        _ => ReportReadCategory.StateSpans,
-    };
 
     public static T Serve<T>(LoopAnalysisRequest resolved, T response, IReadOnlySet<string> grantedScopes) where T : LoopAnalysisResponse =>
         LoopAnalysisReadScopeGuard.Redact(resolved.Fill(response), grantedScopes);

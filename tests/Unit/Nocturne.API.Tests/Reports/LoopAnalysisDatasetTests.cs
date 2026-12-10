@@ -265,7 +265,7 @@ public partial class LoopAnalysisDatasetTests
 
         EventResponseDataset.RecordReads(log, report, ran: true, readFoodNames: false);
 
-        log.Datasets.Should().Equal("glucose", ReportReadCategory.StateSpans, ReportReadCategory.DataExclusions, ReportReadCategory.PumpModes, ReportReadCategory.ExerciseMarks, "device_events");
+        log.Datasets.Should().Equal("glucose", "device_events");
         log.RecordCount.Should().Be(1, "one sensor start was read; readings are not counted");
     }
 
@@ -281,7 +281,7 @@ public partial class LoopAnalysisDatasetTests
 
         EventResponseDataset.RecordReads(log, report, ran: true, readFoodNames: true);
 
-        log.Datasets.Should().BeEquivalentTo(["foods", "glucose", ReportReadCategory.StateSpans, ReportReadCategory.DataExclusions, ReportReadCategory.PumpModes, ReportReadCategory.ExerciseMarks, "treatments"]);
+        log.Datasets.Should().BeEquivalentTo(["foods", "glucose", "treatments"]);
         log.RecordCount.Should().Be(2);
     }
 

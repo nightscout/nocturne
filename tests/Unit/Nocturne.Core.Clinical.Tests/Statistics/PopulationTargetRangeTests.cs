@@ -42,7 +42,7 @@ public class PopulationTargetRangeTests
             HalfAbovePregnancyRange(), [], [], windowDays: 1, TargetGroups.Default);
 
         pregnancy.TimeInRange.Percentages.Target.Should().BeApproximately(50, 0.5);
-        pregnancy.TimeInRange.Thresholds.TargetTop.Should().Be(140);
+        pregnancy.TimeInRange.Thresholds!.TargetTop.Should().Be(140);
         general.TimeInRange.Percentages.Target.Should().BeApproximately(100, 0.5);
     }
 

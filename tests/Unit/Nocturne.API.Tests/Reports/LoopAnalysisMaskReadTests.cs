@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Nocturne.API.Reports;
-using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.LoopAnalysis;
@@ -16,6 +15,7 @@ public class LoopAnalysisMaskReadTests
     private static readonly string[] MaskReads =
     [
         ReportReadCategory.StateSpans,
+        ReportReadCategory.Treatments,
         ReportReadCategory.DataExclusions,
         ReportReadCategory.PumpModes,
         ReportReadCategory.ExerciseMarks,
@@ -45,10 +45,10 @@ public class LoopAnalysisMaskReadTests
         return harness;
     }
 
-    private static ReportSpec Spec(string panel)
+    private static ReportSpec Spec(string panel, string range = """{ "hours": 336 }""")
     {
         var validation = RecordDatasetTests.Validator.Validate(JsonDocument.Parse($$"""
-            { "version": 1, "range": { "hours": 336 }, "panels": [ {{panel}} ] }
+            { "version": 1, "range": {{range}}, "panels": [ {{panel}} ] }
             """).RootElement);
         validation.Errors.Should().BeEmpty();
         return validation.Spec!;
@@ -78,14 +78,29 @@ public class LoopAnalysisMaskReadTests
         log.Datasets.Should().NotContain(MaskReads);
     }
 
-    [Fact]
-    public void Every_mask_category_the_service_loads_is_recorded()
+    [Theory]
+    [MemberData(nameof(LoopAnalysisPanels))]
+    public async Task A_history_clamped_run_over_a_range_that_ended_before_the_window_records_no_mask(string panel)
     {
-        var log = new ReportReadLog();
+        var (runner, context, log) = Harness().ArrangeClamped(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead, Scope.FoodRead);
+        var range = $$"""{ "from": "{{RecordDatasetTests.Now.AddDays(-10):O}}", "to": "{{RecordDatasetTests.Now.AddDays(-5):O}}" }""";
 
-        LoopAnalysisDatasetRun.RecordMaskReads(log);
+        await runner.RunAsync(Spec(panel, range), context, CancellationToken.None);
 
-        log.Datasets.Should().BeEquivalentTo(MaskReads);
-        LoopAnalysisService.MaskCategories.Should().Contain([StateSpanCategory.DataExclusion, StateSpanCategory.PumpMode]);
+        log.Datasets.Should().NotContain(MaskReads);
+    }
+
+    [Fact]
+    public void Every_state_span_category_has_a_read_category()
+    {
+        foreach (var category in Enum.GetValues<StateSpanCategory>())
+            ReportReadCategory.Of(category).Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void Every_mask_category_the_service_loads_is_audited_under_the_category_that_names_it()
+    {
+        LoopAnalysisService.MaskCategories.Select(ReportReadCategory.Of).Should()
+            .Contain([ReportReadCategory.StateSpans, ReportReadCategory.DataExclusions, ReportReadCategory.PumpModes, ReportReadCategory.Treatments]);
     }
 }
