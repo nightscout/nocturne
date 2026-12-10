@@ -14,6 +14,7 @@ import {
 	AlertLimitFact,
 	AlertWindowExtreme,
 } from "@nocturne/api-client";
+import { plural } from "#lib/utils/plural.js";
 import type {
 	AlertRenotify,
 	AlertRuleResponse,
@@ -1092,6 +1093,44 @@ export function renotifyIntervalSentence(
     : "The minutes between alerts must be a whole number.";
 }
 
+/** The sentence for a repeat step whose number of repeats is refused. */
+export function renotifyAfterSentence(
+  options: AlertRuleSettingOptionsResponse | undefined,
+  reason: "out_of_range" | "not_whole"
+): string {
+  const min = options?.minRenotifyStepAfter;
+  if (min !== undefined)
+    return `Each repeat step needs a whole number of repeats, ${min} or more.`;
+  return reason === "out_of_range"
+    ? "A repeat step has a number of repeats that is out of range."
+    : "Each repeat step needs a whole number of repeats.";
+}
+
+/** The sentence for a repeat step whose level is refused. */
+export function renotifyLevelSentence(
+  options: AlertRuleSettingOptionsResponse | undefined,
+  reason: "out_of_range" | "not_whole"
+): string {
+  const range = limitRange(
+    options?.minRenotifyLevel,
+    options?.maxRenotifyLevel
+  );
+  if (range !== undefined) return `Each repeat step needs a level ${range}.`;
+  return reason === "out_of_range"
+    ? "A repeat step has a level that is out of range."
+    : "Each repeat step needs a whole number for its level.";
+}
+
+/** The sentence for a repeat with more steps than the engine allows. */
+export function renotifyStepsSentence(
+  options: AlertRuleSettingOptionsResponse | undefined
+): string {
+  const max = options?.maxRenotifySteps;
+  return max === undefined
+    ? "An alert has too many repeat steps."
+    : `An alert can have ${plural(max, ["# repeat step", "# repeat steps"])} at most.`;
+}
+
 /**
  * Why the rule's repeat settings cannot be saved, or `null` when they can: the
  * limits the engine holds a repeat to (docs/alerts/engine-semantics.md §6.5.7)
@@ -1118,14 +1157,25 @@ export function renotifyIssue(
   const steps = renotify.steps ?? [];
   const maxSteps = options?.maxRenotifySteps;
   if (maxSteps !== undefined && steps.length > maxSteps)
-    return `An alert can have ${maxSteps} repeat steps at most.`;
+    return renotifyStepsSentence(options);
   let afterFloor = options?.minRenotifyStepAfter;
   let levelFloor = options?.minRenotifyLevel;
-  for (const step of steps) {
+  for (const [i, step] of steps.entries()) {
+    if (!Number.isInteger(step.after))
+      return renotifyAfterSentence(options, "not_whole");
     if (!wholeWithin(step.after, afterFloor, undefined))
-      return "Each repeat step must start after more repeats than the step before it.";
-    if (!wholeWithin(step.level, levelFloor, options?.maxRenotifyLevel))
-      return "Each repeat step must use a higher level than the step before it.";
+      return i === 0
+        ? renotifyAfterSentence(options, "out_of_range")
+        : "Each repeat step must start after more repeats than the step before it.";
+    if (!Number.isInteger(step.level))
+      return renotifyLevelSentence(options, "not_whole");
+    const maxLevel = options?.maxRenotifyLevel;
+    if (maxLevel !== undefined && step.level! > maxLevel)
+      return renotifyLevelSentence(options, "out_of_range");
+    if (!wholeWithin(step.level, levelFloor, undefined))
+      return i === 0
+        ? renotifyLevelSentence(options, "out_of_range")
+        : "Each repeat step must use a higher level than the step before it.";
     afterFloor = step.after! + 1;
     levelFloor = step.level! + 1;
   }

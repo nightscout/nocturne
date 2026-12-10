@@ -277,6 +277,15 @@ describe("repeat issues", () => {
     }
   });
 
+  it("says a single step is the most in the singular", () => {
+    expect(
+      conditionIssuesMessage(rejected(400, [repeatIssue("too_many", "steps")]), {
+        ...tight,
+        maxRenotifySteps: 1,
+      })
+    ).toBe("An alert can have 1 repeat step at most.");
+  });
+
   it("says only what is true of the reason before the limits have loaded", () => {
     for (const [reason, field, sentence] of [
       [
@@ -299,7 +308,8 @@ describe("repeat issues", () => {
         "level",
         "A repeat step has a level that is out of range.",
       ],
-      ["field_missing", "level", "Each repeat step needs a level."],
+      ["field_missing", "level", "Each repeat step needs a whole number for its level."],
+      ["invalid_field", "level", "Each repeat step needs a whole number for its level."],
       [
         "out_of_range",
         "after",

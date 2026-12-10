@@ -284,7 +284,7 @@ describe("renotify", () => {
       steps: [{ after: 1, level: limits.maxRenotifyLevel! + 1 }],
     };
     expect(renotifyIssue(state, limits)).toBe(
-      "Each repeat step must use a higher level than the step before it."
+      `Each repeat step needs a level from ${limits.minRenotifyLevel} to ${limits.maxRenotifyLevel}.`
     );
   });
 
@@ -304,6 +304,9 @@ describe("renotify", () => {
       "Each repeat step must start after more repeats than the step before it.";
     const higher =
       "Each repeat step must use a higher level than the step before it.";
+    const afterBound =
+      "Each repeat step needs a whole number of repeats, 4 or more.";
+    const levelBound = "Each repeat step needs a level from 2 to 4.";
 
     expect(check(2)).toBe(interval);
     expect(check(31)).toBe(interval);
@@ -322,9 +325,37 @@ describe("renotify", () => {
         { after: 6, level: 4 },
       ])
     ).toBe("An alert can have 2 repeat steps at most.");
-    expect(check(10, [{ after: 3, level: 2 }])).toBe(order);
-    expect(check(10, [{ after: 4, level: 1 }])).toBe(higher);
-    expect(check(10, [{ after: 4, level: 5 }])).toBe(higher);
+    expect(check(10, [{ after: 3, level: 2 }])).toBe(afterBound);
+    expect(check(10, [{ after: 4, level: 1 }])).toBe(levelBound);
+    expect(check(10, [{ after: 4, level: 5 }])).toBe(levelBound);
+    expect(
+      check(10, [
+        { after: 4, level: 2 },
+        { after: 4, level: 3 },
+      ])
+    ).toBe(order);
+    expect(
+      check(10, [
+        { after: 4, level: 3 },
+        { after: 5, level: 3 },
+      ])
+    ).toBe(higher);
+  });
+
+  it("says a single step is the most in the singular", () => {
+    const state = parseRule(stored);
+    state.channels = [];
+    state.renotify = {
+      intervalMinutes: 10,
+      steps: [
+        { after: 4, level: 2 },
+        { after: 5, level: 3 },
+      ],
+    };
+
+    expect(renotifyIssue(state, { ...tight, maxRenotifySteps: 1 })).toBe(
+      "An alert can have 1 repeat step at most."
+    );
   });
 
   it("leaves the bounds to the server until the limits have loaded", () => {

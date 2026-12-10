@@ -3,7 +3,12 @@ import type {
   RustValidationIssue,
 } from "@nocturne/api-client";
 import { errorIssues } from "#lib/forms/submit-error.js";
-import { limitRange, renotifyIntervalSentence } from "./types";
+import {
+  renotifyAfterSentence,
+  renotifyIntervalSentence,
+  renotifyLevelSentence,
+  renotifyStepsSentence,
+} from "./types";
 
 /**
  * The limits the engine holds a repeat to; absent until the setting options
@@ -37,34 +42,14 @@ const RENOTIFY_INTERVAL_RANGE = (options: Options): string =>
   renotifyIntervalSentence(options, "out_of_range");
 const RENOTIFY_INTERVAL_WHOLE = (options: Options): string =>
   renotifyIntervalSentence(options, "not_whole");
-const repeatsFloor = (options: Options): string =>
-  options?.minRenotifyStepAfter === undefined
-    ? ""
-    : `, ${options.minRenotifyStepAfter} or more`;
 const RENOTIFY_AFTER_RANGE = (options: Options): string =>
-  options?.minRenotifyStepAfter === undefined
-    ? "A repeat step has a number of repeats that is out of range."
-    : `Each repeat step needs a whole number of repeats${repeatsFloor(options)}.`;
+  renotifyAfterSentence(options, "out_of_range");
 const RENOTIFY_AFTER_WHOLE = (options: Options): string =>
-  `Each repeat step needs a whole number of repeats${repeatsFloor(options)}.`;
-const RENOTIFY_LEVEL_RANGE = (options: Options): string => {
-  const range = limitRange(
-    options?.minRenotifyLevel,
-    options?.maxRenotifyLevel
-  );
-  return range === undefined
-    ? "A repeat step has a level that is out of range."
-    : `Each repeat step needs a level ${range}.`;
-};
-const RENOTIFY_LEVEL_MISSING = (options: Options): string => {
-  const range = limitRange(
-    options?.minRenotifyLevel,
-    options?.maxRenotifyLevel
-  );
-  return range === undefined
-    ? "Each repeat step needs a level."
-    : `Each repeat step needs a level ${range}.`;
-};
+  renotifyAfterSentence(options, "not_whole");
+const RENOTIFY_LEVEL_RANGE = (options: Options): string =>
+  renotifyLevelSentence(options, "out_of_range");
+const RENOTIFY_LEVEL_WHOLE = (options: Options): string =>
+  renotifyLevelSentence(options, "not_whole");
 
 /**
  * Sentences for the issues reported under the `renotify` scope
@@ -78,16 +63,13 @@ const RENOTIFY_MESSAGES: Record<string, Sentence> = {
   "invalid_field:after": RENOTIFY_AFTER_WHOLE,
   "field_missing:after": RENOTIFY_AFTER_WHOLE,
   "out_of_range:level": RENOTIFY_LEVEL_RANGE,
-  "invalid_field:level": RENOTIFY_LEVEL_MISSING,
-  "field_missing:level": RENOTIFY_LEVEL_MISSING,
+  "invalid_field:level": RENOTIFY_LEVEL_WHOLE,
+  "field_missing:level": RENOTIFY_LEVEL_WHOLE,
   "not_increasing:after":
     "Each repeat step must start after more repeats than the step before it.",
   "not_increasing:level":
     "Each repeat step must use a higher level than the step before it.",
-  "too_many:steps": (options) =>
-    options?.maxRenotifySteps === undefined
-      ? "An alert has too many repeat steps."
-      : `An alert can have ${options.maxRenotifySteps} repeat steps at most.`,
+  "too_many:steps": renotifyStepsSentence,
   unknown_field:
     "The repeat settings of this rule have a setting that Nocturne does not know, so they cannot be saved.",
 };
