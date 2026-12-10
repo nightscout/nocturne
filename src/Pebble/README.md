@@ -119,10 +119,14 @@ The watch persists the last reading and graph, so the face shows them, aged, aft
 
 ## Prelude
 
-Prelude sends the keys above as a `PebbleDictionary` to this app's UUID
-(`c5fbc65a-3b95-4314-9b5c-65f8aac00b65`) with `Source = 2`, and answers `Refresh`. Its thresholds
-give `Status`, `RangeLow` and `RangeHigh`, and its own stale window gives `StaleAfter`. Its alerts
-map to `AlertLevel` by urgency.
+Prelude's `:wear:pebble` module (its ADR 0015) sends the keys above to this app's UUID
+(`c5fbc65a-3b95-4314-9b5c-65f8aac00b65`) with `Source = 2`, on each new reading and in answer to
+`Refresh` and to the face opening. `Status` is the band Prelude's other surfaces draw (the reading's
+server category, else Prelude's fixed bands), `RangeLow` and `RangeHigh` are its chart's target
+band, and its stale window gives `StaleAfter`. `LoopText` carries IOB and COB from a fresh forecast.
+Warning and urgent alerts map to `AlertLevel`. Prelude sends no info alerts and never clears one, so
+an alert leaves the footer when it lapses, ten minutes after it arrived. Change the contract on both
+sides at once.
 
 ## Why not the Rust SDK
 

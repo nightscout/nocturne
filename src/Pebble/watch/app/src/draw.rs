@@ -543,15 +543,16 @@ fn draw_footer(canvas: &Canvas, fonts: &Fonts, metrics: &Metrics, row: Rect, foo
                 FooterLeft::Date => (date.as_c_str(), secondary()),
             };
             match right {
-                Some(right) if !ROUND => {
-                    let size = text_size(
+                Some(right) if !ROUND && fits_beside(fonts, row, pad, left_text, right) => {
+                    let right_w = text_size(
                         right.as_c_str(),
                         fonts.small,
                         row,
                         GTextOverflowMode::Fill,
                         GTextAlignment::Right,
-                    );
-                    let left_row = Rect::new(row.x, row.y, row.w - size.w - pad * 2, row.h);
+                    )
+                    .w;
+                    let left_row = Rect::new(row.x, row.y, row.w - right_w - pad * 2, row.h);
                     canvas.text(
                         left_text,
                         fonts.small,
@@ -569,7 +570,8 @@ fn draw_footer(canvas: &Canvas, fonts: &Fonts, metrics: &Metrics, row: Rect, foo
                         Color::White,
                     );
                 }
-                // A round screen has room for one centred item: IOB and COB over the date.
+                // Without room for both (a round screen, or a narrow one), IOB and COB take the
+                // row from the date.
                 Some(right) => {
                     canvas.text(
                         right.as_c_str(),
@@ -593,6 +595,22 @@ fn draw_footer(canvas: &Canvas, fonts: &Fonts, metrics: &Metrics, row: Rect, foo
             }
         }
     }
+}
+
+/// Whether `left` and `right` fit on `row` side by side, `pad` twice between them.
+fn fits_beside(fonts: &Fonts, row: Rect, pad: i16, left: &CStr, right: &Text<28>) -> bool {
+    let wider = Rect::new(row.x, row.y, row.w.saturating_mul(2), row.h);
+    let width = |text: &CStr| {
+        text_size(
+            text,
+            fonts.small,
+            wider,
+            GTextOverflowMode::TrailingEllipsis,
+            GTextAlignment::Left,
+        )
+        .w
+    };
+    width(left) + pad * 2 + width(right.as_c_str()) <= row.w
 }
 
 fn date_text() -> Text<16> {
