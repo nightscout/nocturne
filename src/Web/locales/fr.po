@@ -2057,6 +2057,7 @@ msgstr ""
 
 #. 0: editor.glucoseFreshnessMinutes
 #. 0: m
+#. 0: minutes
 #. 0: bolusCalc.preBolus
 #. 0: minutes
 #. 0: minutes
@@ -2066,6 +2067,7 @@ msgstr ""
 #. 0: therapy.delay ?? "-"
 #: src/lib/components/alerts/AdvancedSection.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
+#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/reports/loop-analysis/EventCohortBuilder.svelte
@@ -3331,31 +3333,30 @@ msgstr ""
 msgid "<0/> Retry"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Cone of probabilities"
 msgstr ""
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/lib/components/dashboard/PredictionSettings.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Cone"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "All prediction lines"
 msgstr ""
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Lines"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "IOB only"
 msgstr ""
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
@@ -3366,45 +3367,43 @@ msgstr ""
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "IOB"
 msgstr ""
 
 #~ msgid "Zero Temp"
 #~ msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "ZT"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "UAM"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
-msgid "15 min"
-msgstr ""
+#~ msgid "15 min"
+#~ msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
-msgid "30 min"
-msgstr ""
+#~ msgid "30 min"
+#~ msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
-msgid "1 hour"
-msgstr ""
+#~ msgid "1 hour"
+#~ msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "2 hours"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "3 hours"
 msgstr ""
 
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "4 hours"
 msgstr ""
@@ -5904,6 +5903,7 @@ msgstr ""
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "COB"
 msgstr ""
 
@@ -16973,27 +16973,15 @@ msgstr ""
 msgid "Timezone is automatically detected from your device. Data is displayed in this timezone."
 msgstr ""
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Threshold bands"
 msgstr ""
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Continuous gradient"
 msgstr ""
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Single color"
 msgstr ""
 
@@ -25644,13 +25632,11 @@ msgstr ""
 msgid "{0} is reporting the profile your pump runs. The switch will be recorded, but Nocturne's calculations follow the reported profile while it does."
 msgstr ""
 
-#: src/lib/components/profile/ProfileSwitchDialog.svelte
-msgid "Enter a whole number from 30 to 250."
-msgstr ""
+#~ msgid "Enter a whole number from 30 to 250."
+#~ msgstr ""
 
-#: src/lib/components/profile/ProfileSwitchDialog.svelte
-msgid "Enter a whole number from -23 to 23."
-msgstr ""
+#~ msgid "Enter a whole number from -23 to 23."
+#~ msgstr ""
 
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 msgid "Timeshift (hours)"
@@ -25669,9 +25655,8 @@ msgstr ""
 msgid "Minutes"
 msgstr ""
 
-#: src/lib/components/profile/ProfileSwitchDialog.svelte
-msgid "Enter a length from 1 minute to 7 days."
-msgstr ""
+#~ msgid "Enter a length from 1 minute to 7 days."
+#~ msgstr ""
 
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 msgid "Runs until another switch replaces it or it is ended."
@@ -28316,9 +28301,9 @@ msgstr ""
 #~ msgid "Cannot load Loop Analysis"
 #~ msgstr ""
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
-#: src/lib/components/dashboard/PredictionSettings.svelte
 #: src/lib/components/reports/loop-analysis/prediction-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Zero temp"
 msgstr ""
 
@@ -59622,9 +59607,13 @@ msgid "Tell me about a possible match"
 msgstr ""
 
 #. 0: min; 1: max
+#. 0: percentageRange.min; 1: percentageRange.max
+#. 0: timeshiftRange.min; 1: timeshiftRange.max
 #. 0: volumeMin; 1: volumeMax
 #. 0: range.min; 1: range.max
 #: src/lib/components/alerts/ruleIssueText.svelte.ts
+#: src/lib/components/profile/ProfileSwitchDialog.svelte
+#: src/lib/components/profile/ProfileSwitchDialog.svelte
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
 msgid "Enter a whole number from {0} to {1}."
@@ -59637,7 +59626,7 @@ msgstr ""
 #~ msgid "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
 #~ msgstr ""
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
+#: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Main"
 msgstr ""
 
@@ -60158,4 +60147,9 @@ msgstr ""
 #. 0: displayName
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Sign in again to connect {0}."
+msgstr ""
+
+#. 0: maxDurationDays
+#: src/lib/components/profile/ProfileSwitchDialog.svelte
+msgid "Enter a length from 1 minute to {0} days."
 msgstr ""
