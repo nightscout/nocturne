@@ -740,9 +740,7 @@ describe("an urgent playback and a less urgent one", () => {
     });
     await p.flush();
 
-    vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(p.startAlarmSound("chime", WARNING)).toBeNull();
-    expect(p.startAlarmSound("no-such-sound", URGENT)).toBeNull();
     p.stopAlarmSound();
   });
 
@@ -831,9 +829,7 @@ describe("an urgent playback and a less urgent one", () => {
   it("plays a warning after an urgent playback that failed", async () => {
     const p = await loadPlayer();
     vi.stubGlobal("localStorage", { getItem: () => null });
-    await expect(p.playAlarmSound("custom-missing", URGENT)).rejects.toThrow(
-      "Custom sound not found"
-    );
+    await expect(p.previewAlarmSound("custom-missing")).rejects.toThrow("Custom sound not found");
 
     void p.playAlarmSound("chime", WARNING);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -1138,6 +1134,113 @@ describe("how long a playback vibrates", () => {
     void p.playAlarmSound(CUSTOM_ID, { ...WARNING, vibrationPattern: [50] });
     await p.flush();
     expect(p.vibrate).toHaveBeenLastCalledWith([50]);
+  });
+});
+
+describe("a sound that cannot be found", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** The tags of the notifications shown, which name the built-in sound that played. */
+  async function loadNotifyingPlayer() {
+    const p = await loadPlayer();
+    const tags: (string | undefined)[] = [];
+    class FakeNotification {
+      static permission = "granted";
+      constructor(_title: string, options: NotificationOptions) {
+        tags.push(options.tag);
+      }
+      close() {}
+    }
+    vi.stubGlobal("Notification", FakeNotification);
+    vi.stubGlobal("window", {
+      AudioContext: FakeAudioContext,
+      Notification: FakeNotification,
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    return { ...p, tags, warn };
+  }
+
+  it.each([
+    ["an unknown built-in", "no-such-sound", URGENT, "alarm-alarm-urgent"],
+    ["an unknown built-in", "no-such-sound", WARNING, "alarm-alarm-default"],
+    ["a missing custom", "custom-gone", URGENT, "alarm-alarm-urgent"],
+    ["a missing custom", "custom-gone", WARNING, "alarm-alarm-default"],
+  ])(
+    "plays the urgency's default sound for %s id, vibrates and logs the id",
+    async (_kind, soundId, urgency, tag) => {
+      const p = await loadNotifyingPlayer();
+      const gainsBefore = FakeAudioContext.gains;
+
+      const playback = p.startAlarmSound(soundId, {
+        ...urgency,
+        showNotification: true,
+        vibrationPattern: [300],
+      });
+      await p.flush();
+
+      expect(playback).not.toBeNull();
+      expect(p.tags).toEqual([tag]);
+      expect(FakeAudioContext.gains).toBe(gainsBefore + 1);
+      expect(p.vibrate).toHaveBeenCalledWith([300]);
+      expect(p.locks).toHaveLength(1);
+      expect(p.warn).toHaveBeenCalledTimes(1);
+      expect(p.warn).toHaveBeenCalledWith(expect.stringContaining(soundId));
+      p.stopAlarmSound();
+    }
+  );
+
+  it("plays the urgency's default sound for a playback that names no sound, and logs nothing", async () => {
+    const p = await loadNotifyingPlayer();
+
+    void p.playAlarmSound(null, { ...URGENT, showNotification: true });
+    await p.flush();
+    p.stopAlarmSound();
+    void p.playAlarmSound(null, { ...WARNING, showNotification: true });
+    await p.flush();
+
+    expect(p.tags).toEqual(["alarm-alarm-urgent", "alarm-alarm-default"]);
+    expect(p.warn).not.toHaveBeenCalled();
+    p.stopAlarmSound();
+  });
+
+  it("repeats an urgent fallback's vibration and holds the channel until it is stopped", async () => {
+    const p = await loadNotifyingPlayer();
+    const playback = p.startAlarmSound("custom-gone", { ...URGENT, vibrationPattern: [300] });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(p.vibrate.mock.calls.filter(([given]) => given !== 0).length).toBeGreaterThan(1);
+    expect(p.startAlarmSound("chime", WARNING)).toBeNull();
+
+    playback!.stop();
+    expect(p.startAlarmSound("chime", WARNING)).not.toBeNull();
+    p.stopAlarmSound();
+  });
+
+  it("plays nothing in place of a missing custom sound when it was stopped while the sound loaded", async () => {
+    const p = await loadNotifyingPlayer();
+    const gainsBefore = FakeAudioContext.gains;
+
+    const playback = p.startAlarmSound("custom-gone", { ...URGENT, showNotification: true });
+    playback!.stop();
+    await p.flush();
+
+    expect(FakeAudioContext.gains).toBe(gainsBefore);
+    expect(p.tags).toEqual([]);
+    expect(p.locks).toHaveLength(0);
+  });
+
+  it("plays nothing in place of a missing sound for a preview", async () => {
+    const p = await loadNotifyingPlayer();
+    const gainsBefore = FakeAudioContext.gains;
+
+    await p.previewAlarmSound("no-such-sound");
+    await expect(p.previewAlarmSound("custom-gone")).rejects.toThrow("Custom sound not found");
+
+    expect(FakeAudioContext.gains).toBe(gainsBefore);
   });
 });
 

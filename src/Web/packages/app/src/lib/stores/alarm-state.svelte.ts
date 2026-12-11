@@ -44,7 +44,6 @@ export interface EmergencyView {
   contacts: EmergencyContactConfig[];
 }
 
-const FAILED_READ_SOUND_ID = "alarm-default";
 const FAILED_READ_VOLUME = 100;
 const FAILED_READ_SNOOZE_MINUTES = 15;
 
@@ -121,7 +120,7 @@ function cancelSnoozeTimer() {
  * An alarm a snooze holds is kept and shown when the snooze ends, unless it was cleared or an alarm
  * at least as urgent showed first. The sound and flash start when the server has answered, and only
  * as it says. If the read fails, the alarm shows and sounds with the profile an alarm of the same
- * urgency still on screen carried, else with the generic sound.
+ * urgency still on screen carried, else with the urgency's default sound.
  */
 export async function trigger(event: AlarmEvent) {
   if (!browser) return;
@@ -168,7 +167,7 @@ export async function trigger(event: AlarmEvent) {
     activeAlarm = carried;
     const profile = carried.profile;
     if (!profile) {
-      playSound(FAILED_READ_SOUND_ID, {
+      playSound(null, {
         urgency,
         volume: FAILED_READ_VOLUME,
       });
@@ -211,7 +210,7 @@ function playProfileSound(
   vibrationPattern: number[] | undefined,
   served?: Pick<EffectiveAlarm, "maxVolume" | "startVolume" | "vibrate">
 ) {
-  playSound(profile.audio?.soundId ?? FAILED_READ_SOUND_ID, {
+  playSound(profile.audio?.soundId ?? null, {
     urgency,
     volume: served ? served.maxVolume : profile.audio?.maxVolume,
     ascending: profile.audio?.ascendingVolume,
@@ -227,7 +226,7 @@ function vibrateWithoutSound(urgency: AlarmUrgency, vibrationPattern: number[] |
   own(vibrateAlarm({ urgency, vibrationPattern }), urgency, "The alarm could not vibrate");
 }
 
-function playSound(soundId: string, options: AlarmSoundOptions) {
+function playSound(soundId: string | null, options: AlarmSoundOptions) {
   own(startAlarmSound(soundId, options), options.urgency, "The alarm sound could not be played");
 }
 

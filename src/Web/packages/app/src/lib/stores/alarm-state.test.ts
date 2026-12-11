@@ -197,12 +197,12 @@ describe("alarm-state", () => {
     expect(mocks.play).toHaveBeenCalledTimes(1);
   });
 
-  it("still sounds the generic alarm at full volume when the read fails", async () => {
+  it("still sounds the urgency's default sound at full volume when the read fails", async () => {
     mocks.read.mockRejectedValue(new Error("offline"));
 
     await alarmState.trigger(urgentEvent);
 
-    expect(mocks.play).toHaveBeenCalledWith("alarm-default", {
+    expect(mocks.play).toHaveBeenCalledWith(null, {
       urgency: AlarmUrgency.Urgent,
       volume: 100,
     });
@@ -210,7 +210,7 @@ describe("alarm-state", () => {
     expect(console.error).toHaveBeenCalled();
   });
 
-  it("sounds the generic alarm when the read does not answer within the deadline", async () => {
+  it("sounds the urgency's default sound when the read does not answer within the deadline", async () => {
     mocks.read.mockReturnValue(new Promise(() => {}));
 
     const pending = alarmState.trigger(urgentEvent);
@@ -220,7 +220,7 @@ describe("alarm-state", () => {
     await pending;
 
     expect(mocks.play).toHaveBeenCalledTimes(1);
-    expect(mocks.play).toHaveBeenCalledWith("alarm-default", {
+    expect(mocks.play).toHaveBeenCalledWith(null, {
       urgency: AlarmUrgency.Urgent,
       volume: 100,
     });
@@ -281,7 +281,7 @@ describe("alarm-state", () => {
     await alarmState.trigger(urgentEvent);
 
     expect(mocks.play).toHaveBeenCalledTimes(1);
-    expect(mocks.play).toHaveBeenCalledWith("alarm-default", {
+    expect(mocks.play).toHaveBeenCalledWith(null, {
       urgency: AlarmUrgency.Urgent,
       volume: undefined,
       ascending: undefined,
@@ -673,7 +673,7 @@ describe("alarm-state", () => {
       await alarmState.trigger(urgentEvent);
 
       expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
-      expect(mocks.play).toHaveBeenCalledWith("alarm-default", {
+      expect(mocks.play).toHaveBeenCalledWith(null, {
         urgency: AlarmUrgency.Urgent,
         volume: 100,
       });
@@ -858,12 +858,12 @@ describe("alarm-state", () => {
       expect(alarmState.getIsFlashing()).toBe(true);
     });
 
-    it("plays the generic sound for a profile with no audio or vibration settings", async () => {
+    it("plays the urgency's default sound for a profile with no audio or vibration settings", async () => {
       mocks.read.mockResolvedValue(answer({ profile: { id: "bare", name: "Bare" } }));
 
       await alarmState.trigger(urgentEvent);
 
-      expect(mocks.play).toHaveBeenCalledWith("alarm-default", {
+      expect(mocks.play).toHaveBeenCalledWith(null, {
         urgency: AlarmUrgency.Urgent,
         volume: 60,
         ascending: undefined,
@@ -1147,7 +1147,7 @@ describe("alarm-state", () => {
     expect(alarmState.getActiveAlarm()).toBeNull();
   });
 
-  it("vibrates when the profile asks, and falls back to the generic sound id", async () => {
+  it("vibrates when the profile asks, and leaves a missing sound id to the player's default", async () => {
     mocks.read.mockResolvedValue(
       profile({
         audio: { enabled: true, maxVolume: 40 },
@@ -1158,7 +1158,7 @@ describe("alarm-state", () => {
     await alarmState.trigger(urgentEvent);
 
     expect(mocks.play).toHaveBeenCalledWith(
-      "alarm-default",
+      null,
       expect.objectContaining({ volume: 40, vibrate: true })
     );
   });

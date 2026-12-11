@@ -172,6 +172,12 @@ const ALARM_DEFINITIONS: Record<string, AlarmDefinition> = {
  */
 const UNSERVED_VIBRATION_PATTERN = [200, 100, 200];
 
+/** The built-in sound an alarm plays when it names no sound, or one that cannot be found. */
+const DEFAULT_SOUND_BY_URGENCY: Readonly<Record<AlarmUrgency, string>> = {
+  [AlarmUrgency.Urgent]: "alarm-urgent",
+  [AlarmUrgency.Warning]: "alarm-default",
+};
+
 // Audio context singleton
 let audioContext: AudioContext | null = null;
 let currentOscillator: OscillatorNode | null = null;
@@ -481,8 +487,15 @@ async function playTone(
  * ended too: until then it is an alarm the person has not acknowledged, so it keeps the channel and
  * its wake lock. Any other playback, and a preview, vibrates its pattern once.
  * {@link stopAlarmSound} stops every playback; {@link AlarmPlayback.stop} stops only its own.
+ *
+ * A null `soundId` plays the urgency's default sound. So does a sound that cannot be found, such as
+ * a custom sound deleted or stored in another browser, in the same playback, so the alarm still
+ * sounds and vibrates.
  */
-export async function playAlarmSound(soundId: string, options: AlarmSoundOptions): Promise<void> {
+export async function playAlarmSound(
+  soundId: string | null,
+  options: AlarmSoundOptions
+): Promise<void> {
   await startAlarmSound(soundId, options)?.done;
 }
 
@@ -490,38 +503,49 @@ export async function playAlarmSound(soundId: string, options: AlarmSoundOptions
  * Starts a playback as {@link playAlarmSound} does and gives back its handle at once, for a caller
  * that must stop only its own playback. Null when the playback was dropped.
  */
-export function startAlarmSound(soundId: string, options: AlarmSoundOptions): AlarmPlayback | null {
-  return startSound(soundId, options, repeatsVibration(options.urgency));
+export function startAlarmSound(
+  soundId: string | null,
+  options: AlarmSoundOptions
+): AlarmPlayback | null {
+  const fallback = DEFAULT_SOUND_BY_URGENCY[options.urgency];
+  return startSound(soundId ?? fallback, options, repeatsVibration(options.urgency), fallback);
 }
 
+/**
+ * `fallback` is the built-in sound played in place of a sound that cannot be found; with none, such
+ * a playback plays nothing.
+ */
 function startSound(
   soundId: string,
   options: AlarmSoundOptions,
-  repeatVibration: boolean
+  repeatVibration: boolean,
+  fallback: string | null
 ): AlarmPlayback | null {
   if (isCustomSound(soundId)) {
-    return startCustom(soundId, options, repeatVibration);
+    return startPlayback(options.urgency, (playback) =>
+      playCustom(soundId, options, playback, repeatVibration, fallback)
+    );
   }
 
-  const definition = ALARM_DEFINITIONS[soundId];
-  if (!definition) {
-    console.warn(`Unknown alarm sound: ${soundId}`);
-    return null;
+  let builtIn = soundId;
+  if (!ALARM_DEFINITIONS[soundId]) {
+    console.warn(`Alarm sound not found: ${soundId}`);
+    if (fallback === null) return null;
+    builtIn = fallback;
   }
-
   return startPlayback(options.urgency, (playback) =>
-    playBuiltIn(soundId, definition, options, playback, repeatVibration)
+    playBuiltIn(builtIn, options, playback, repeatVibration)
   );
 }
 
 async function playBuiltIn(
   soundId: string,
-  definition: AlarmDefinition,
   options: AlarmSoundOptions,
   playback: number,
   repeatVibration: boolean
 ): Promise<void> {
   const ended = () => playbackEnded(playback);
+  const definition = ALARM_DEFINITIONS[soundId];
 
   let gainNode: GainNode | undefined;
   try {
@@ -724,7 +748,8 @@ export function watchAlarmAudio(onChange: (running: boolean) => void): () => voi
 
 /**
  * A preview is the person's own action, so it replaces whatever plays, an urgent alarm included. It
- * plays as urgent for that reason.
+ * plays as urgent for that reason. A preview of a sound that cannot be found plays nothing rather
+ * than another sound in its place.
  */
 export async function previewAlarmSound(
   soundId: string,
@@ -739,7 +764,8 @@ export async function previewAlarmSound(
       showNotification: options.showNotification ?? false,
       preventSleep: options.preventSleep ?? false,
     },
-    false
+    false,
+    null
   )?.done;
 }
 
@@ -1038,28 +1064,21 @@ async function validateAudioFile(dataUrl: string): Promise<void> {
 
 let currentAudioElement: HTMLAudioElement | null = null;
 
-function startCustom(
-  soundId: string,
-  options: AlarmSoundOptions,
-  repeatVibration: boolean
-): AlarmPlayback | null {
-  return startPlayback(options.urgency, (playback) =>
-    playCustom(soundId, options, playback, repeatVibration)
-  );
-}
-
 async function playCustom(
   soundId: string,
   options: AlarmSoundOptions,
   playback: number,
-  repeatVibration: boolean
+  repeatVibration: boolean,
+  fallback: string | null
 ): Promise<void> {
   const ended = () => playbackEnded(playback);
 
   const sound = await getCustomSound(soundId);
   if (ended()) return;
   if (!sound) {
-    throw new Error(`Custom sound not found: ${soundId}`);
+    if (fallback === null) throw new Error(`Custom sound not found: ${soundId}`);
+    console.warn(`Alarm sound not found: ${soundId}`);
+    return playBuiltIn(fallback, options, playback, repeatVibration);
   }
 
   let audio: HTMLAudioElement | undefined;
