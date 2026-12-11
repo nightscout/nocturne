@@ -975,10 +975,11 @@ describe("how long a playback vibrates", () => {
 
   it("repeats an urgent vibration without a sound, holding the wake lock until it is stopped", async () => {
     const p = await loadPlayer();
-    const playback = p.vibrateAlarm(BEEP_URGENT);
+    const pattern = [200, 100, 200];
+    const playback = p.vibrateAlarm({ ...URGENT, vibrationPattern: pattern });
     await vi.advanceTimersByTimeAsync(10_000);
 
-    expect(passes(p.vibrate)).toBe(9);
+    expect(passes(p.vibrate, pattern)).toBe(7);
     expect(p.locks).toHaveLength(1);
     expect(p.locks[0].release).not.toHaveBeenCalled();
 
@@ -986,6 +987,22 @@ describe("how long a playback vibrates", () => {
     await p.flush();
 
     expect(p.locks[0].release).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["one pulse", [1000], 1100],
+    ["more than one pulse", [200, 100, 200], 1500],
+  ])("repeats a pattern of %s after its pass and its pause", async (_kind, pattern, periodMs) => {
+    const p = await loadPlayer();
+    void p.vibrateAlarm({ ...URGENT, vibrationPattern: pattern });
+    await p.flush();
+    expect(passes(p.vibrate, pattern)).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(periodMs - 11);
+    expect(passes(p.vibrate, pattern)).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(passes(p.vibrate, pattern)).toBe(2);
+    p.stopAlarmSound();
   });
 
   it("takes no wake lock for a warning vibration without a sound", async () => {

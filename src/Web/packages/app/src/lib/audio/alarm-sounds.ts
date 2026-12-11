@@ -334,6 +334,12 @@ function canVibrate(): boolean {
 /** The pause between two passes of a vibration that repeats. */
 const VIBRATION_REPEAT_PAUSE_MS = 1000;
 
+/**
+ * The pause after each pass of a pattern that is one pulse, such as the server's `continuous`,
+ * which would otherwise vibrate as often off as on.
+ */
+const SINGLE_PULSE_REPEAT_PAUSE_MS = 100;
+
 let repeatingVibration: {
   playback: number;
   timer: ReturnType<typeof setTimeout>;
@@ -353,7 +359,7 @@ function startVibration(playback: number, pattern: number[], repeat: boolean): v
     playback,
     timer: setTimeout(
       () => startVibration(playback, pattern, repeat),
-      passMs + VIBRATION_REPEAT_PAUSE_MS
+      passMs + (pattern.length === 1 ? SINGLE_PULSE_REPEAT_PAUSE_MS : VIBRATION_REPEAT_PAUSE_MS)
     ),
   };
 }

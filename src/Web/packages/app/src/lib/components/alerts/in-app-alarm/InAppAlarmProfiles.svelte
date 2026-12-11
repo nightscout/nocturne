@@ -2,6 +2,7 @@
   import type { AlarmProfileConfiguration } from "#lib/api/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
+  import * as Select from "#lib/components/ui/select/index.js";
   import {
     Card,
     CardContent,
@@ -9,6 +10,7 @@
     CardHeader,
     CardTitle,
   } from "#lib/components/ui/card/index.js";
+  import { vibrationPatternOptions } from "./vibration-pattern-labels.svelte";
 
   interface Props {
     profiles: AlarmProfileConfiguration[];
@@ -26,6 +28,13 @@
     ...profiles.map((profile) => ({ profile, isDefault: false })),
     ...defaults.map((profile) => ({ profile, isDefault: true })),
   ]);
+
+  const patterns = $derived(vibrationPatternOptions());
+
+  /** A name the server does not hold vibrates the sound's pattern, as the first option does. */
+  function patternOf(profile: AlarmProfileConfiguration) {
+    return patterns.find((p) => p.value === profile.vibration?.pattern) ?? patterns[0];
+  }
 </script>
 
 <Card>
@@ -72,6 +81,29 @@
                 visual: { ...profile.visual, showEmergencyContacts: on },
               })}
           />
+        </div>
+        <div class="flex items-center justify-between gap-3">
+          <Label for="pattern-{profile.id}">Vibration pattern</Label>
+          <Select.Root
+            type="single"
+            value={patternOf(profile).value}
+            disabled={!canWrite || saving}
+            onValueChange={(pattern) =>
+              onSave({ ...profile, vibration: { ...profile.vibration, pattern } })}
+          >
+            <Select.Trigger
+              id="pattern-{profile.id}"
+              aria-label="Vibration pattern, {profile.name}"
+              class="w-48"
+            >
+              {patternOf(profile).label}
+            </Select.Trigger>
+            <Select.Content>
+              {#each patterns as option (option.value)}
+                <Select.Item value={option.value} label={option.label} />
+              {/each}
+            </Select.Content>
+          </Select.Root>
         </div>
       </div>
     {:else}

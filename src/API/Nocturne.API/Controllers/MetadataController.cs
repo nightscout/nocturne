@@ -76,6 +76,13 @@ public class MetadataController : ControllerBase
     [ProducesResponseType(typeof(ChartModesMetadata), 200)]
     public ActionResult<ChartModesMetadata> GetChartModes() => Ok(new ChartModesMetadata());
 
+    /// <summary>Exists solely for NSwag: see <see cref="AlarmVibrationPatternsMetadata"/>.</summary>
+    [HttpGet("alarm-vibration-patterns")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(AlarmVibrationPatternsMetadata), 200)]
+    public ActionResult<AlarmVibrationPatternsMetadata> GetAlarmVibrationPatterns() =>
+        Ok(new AlarmVibrationPatternsMetadata());
+
     /// <summary>
     /// Get the alert condition tree shape. Exists solely so NSwag generates TypeScript
     /// interfaces for <see cref="ConditionNode"/> and every condition payload record
