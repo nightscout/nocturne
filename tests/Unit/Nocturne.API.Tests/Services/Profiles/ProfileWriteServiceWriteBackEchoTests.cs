@@ -28,7 +28,7 @@ public class ProfileWriteServiceWriteBackEchoTests
     {
         var decomposer = new Mock<IProfileDecomposer>();
         decomposer
-            .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.DecomposeBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new InvalidatingDecomposition<Profile>());
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
         loader
@@ -48,7 +48,9 @@ public class ProfileWriteServiceWriteBackEchoTests
 
         return new ProfileWriteService(
             decomposer.Object,
-            Mock.Of<IProfileProjectionService>(),
+            Mock.Of<IProfileProjectionService>(p => p.GetProfilesByIdAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())
+                == Task.FromResult<IReadOnlyDictionary<string, Profile>>(new Dictionary<string, Profile>())),
             Mock.Of<ITherapySettingsRepository>(),
             new RecordingDocumentChanges<Profile>(),
             sink,

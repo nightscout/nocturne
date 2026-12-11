@@ -647,6 +647,37 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task V1CurrentProfile_AfterAJoinedStoresNewestVersionIsDeleted_DoesNotAnswerNotModified()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-3), isDefault: true, dia: 3);
+        var newerNight = await CreateV4StoreAsync(client, "Night", now.AddHours(-2), dia: 5);
+        await CreateV4StoreAsync(client, "Day", now.AddHours(-1));
+        // Last-Modified is sent once the second of the last write is over.
+        await Task.Delay(TimeSpan.FromMilliseconds(1100));
+        // A follower that sends the time it fetched, the second after the one Last-Modified names.
+        var fetchedAt = (await client.GetAsync("/api/v1/profile/current")).Content.Headers.LastModified!.Value.AddSeconds(1);
+
+        using (var unchanged = new HttpRequestMessage(HttpMethod.Get, "/api/v1/profile/current"))
+        {
+            unchanged.Headers.IfModifiedSince = fetchedAt;
+            (await client.SendAsync(unchanged)).StatusCode.Should().Be(HttpStatusCode.NotModified, "nothing has changed yet");
+        }
+
+        // Past the second the follower fetched in.
+        await Task.Delay(TimeSpan.FromMilliseconds(2100));
+        (await client.DeleteAsync($"/api/v4/profile/settings/{newerNight}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        using var conditional = new HttpRequestMessage(HttpMethod.Get, "/api/v1/profile/current");
+        conditional.Headers.IfModifiedSince = fetchedAt;
+        var after = await client.SendAsync(conditional);
+
+        after.StatusCode.Should().Be(HttpStatusCode.OK, "the document now serves the older Night, whose stamp is older");
+        DiaOf(await after.Content.ReadFromJsonAsync<JsonElement>(), "Night").Should().Be(3);
+    }
+
+    [Fact]
     public async Task V3History_ReadTwoAtATime_DeliversAJoinedStoreEdit_PastAnUnrelatedLaterWriteAndAFullSchedulePage()
     {
         var client = CreateAuthenticatedClient();

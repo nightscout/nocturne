@@ -1002,6 +1002,8 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ITherapyTimelineResolver, TherapyTimelineResolver>();
         services.AddScoped<Services.Glucose.IProfileSnapshotService, Services.Glucose.ProfileSnapshotService>();
         services.AddScoped<IProfileProjectionService, ProfileProjectionService>();
+        services.AddScoped<RemoteControlRegistrations>();
+        services.AddScoped<IRemoteControlRegistrationPurge>(sp => sp.GetRequiredService<RemoteControlRegistrations>());
         services.AddScoped<IDataEventSink<Profile>>(sp =>
         {
             var sinks = new List<IDataEventSink<Profile>>();

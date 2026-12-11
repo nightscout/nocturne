@@ -66,7 +66,9 @@ public class ProfileDecomposerInvalidUploadTests
         Mock.Of<ILoopClosedLoopStamper>(),
         _projection.Object,
         _audit,
-        NullLogger<ProfileDecomposer>.Instance);
+        NullLogger<ProfileDecomposer>.Instance,
+        Mock.Of<IRemoteControlRegistrationRepository>(),
+        TimeProvider.System);
 
     private static Profile Document(string id = Id, bool? isValid = false) => new()
     {

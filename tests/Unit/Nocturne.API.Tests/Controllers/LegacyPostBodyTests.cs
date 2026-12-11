@@ -211,7 +211,8 @@ public class LegacyPostBodyTests
     {
         var profiles = new List<Profile>();
         var controller = WithContext(new LegacyV1.ProfileController(
-            Mock.Of<IProfileProjectionService>(), ProfileWriter(profiles), NullLogger<LegacyV1.ProfileController>.Instance));
+            Mock.Of<IProfileProjectionService>(), ProfileWriter(profiles), NullLogger<LegacyV1.ProfileController>.Instance,
+            Mock.Of<ICollectionLastModifiedReader>(), TimeProvider.System));
         return new Handler(
             $$"""{"DefaultProfile":"Default","Mills":{{Millis}}}""",
             """{"DefaultProfile":"Default","Store":"x"}""",
