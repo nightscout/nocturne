@@ -14,6 +14,7 @@ using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
 using Xunit;
 
@@ -22,7 +23,8 @@ namespace Nocturne.API.Tests.Services.Monitoring;
 /// <summary>
 /// On PostgreSQL under the runtime role and Row Level Security, two writers starting a run of one
 /// Duration tracker at once leave exactly one run going (<see cref="TrackerSuccession"/>), and a
-/// completion that loses to another changes nothing.
+/// completion that loses to another changes nothing. A run's start is announced once its unit has
+/// committed, and not at all when the unit rolls back.
 /// </summary>
 [Trait("Category", "Integration")]
 public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Database database)
@@ -136,9 +138,11 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         var definition = await SeedDefinitionAsync(tenant, TrackerMode.Duration, Now.AddDays(-2));
         var instanceId = (await RunningAsync(tenant, definition.Id)).Single().Id;
 
+        var wonChanges = new RecordingRecordChanges();
+        var lostChanges = new RecordingRecordChanges();
         await using (var first = Context(tenant))
         {
-            var won = await new TrackerRepository(first.AsFactory()).CompleteInstanceAsync(
+            var won = await new TrackerRepository(first.AsFactory(), changes: wonChanges).CompleteInstanceAsync(
                 instanceId, CompletionReason.ReplacedEarly, "first", completedAt: Now.AddHours(-1));
             won.Should().NotBeNull();
             won!.CompletionReason.Should().Be(CompletionReason.ReplacedEarly);
@@ -146,7 +150,7 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
 
         await using (var second = Context(tenant))
         {
-            var lost = await new TrackerRepository(second.AsFactory()).CompleteInstanceAsync(
+            var lost = await new TrackerRepository(second.AsFactory(), changes: lostChanges).CompleteInstanceAsync(
                 instanceId, CompletionReason.Failed, "second", "treatment", Now);
             lost.Should().BeNull();
         }
@@ -157,6 +161,44 @@ public class TrackerSuccessionPostgresTests(TrackerSuccessionPostgresTests.Datab
         stored.CompletionNotes.Should().Be("first");
         stored.CompleteTreatmentId.Should().BeNull();
         stored.CompletedAt.Should().Be(Now.AddHours(-1));
+        wonChanges.Changes.Select(c => c.RecordType).Should().Equal(typeof(TrackerInstance));
+        lostChanges.Batches.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AStartIsAnnouncedOnceItsUnitHasCommitted()
+    {
+        var tenant = await SeedTenantAsync();
+        var definition = await SeedDefinitionAsync(tenant, TrackerMode.Duration, runningSince: null);
+        var changes = new ReadAtPublishRecordChanges<int>(async () => (await RunningAsync(tenant, definition.Id)).Count);
+        await using var db = Context(tenant);
+
+        await StartAsync(new TrackerRepository(db.AsFactory(), changes: changes), definition, Now);
+
+        var published = changes.Published.Should().ContainSingle().Subject;
+        published.Types.Should().Equal(typeof(TrackerInstance));
+        published.Read.Should().Be(1, "the run is committed before it is announced");
+    }
+
+    [Fact]
+    public async Task AStartWhoseUnitRollsBackIsNotAnnounced()
+    {
+        var tenant = await SeedTenantAsync();
+        var definition = await SeedDefinitionAsync(tenant, TrackerMode.Duration, runningSince: null);
+        var changes = new RecordingRecordChanges();
+        await using var db = Context(tenant);
+
+        var start = () => new TrackerRepository(db.AsFactory(), changes: changes).ExecuteUnderDefinitionLockAsync<bool>(
+            definition.Id,
+            async (tx, ct) =>
+            {
+                await tx.StartInstanceAsync(definition.Id, OwnerId, startedAt: Now, cancellationToken: ct);
+                throw new InvalidOperationException("refused");
+            });
+
+        await start.Should().ThrowAsync<InvalidOperationException>();
+        changes.Batches.Should().BeEmpty();
+        (await RunningAsync(tenant, definition.Id)).Should().BeEmpty();
     }
 
     [Theory]

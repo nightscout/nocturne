@@ -32,20 +32,18 @@
   const matches = $derived.by(() => {
     const q = search.trim().toLowerCase();
     if (!q) return catalog;
-    return catalog.filter((e) =>
-      `${e.manufacturer} ${e.name}`.toLowerCase().includes(q),
-    );
+    return catalog.filter((e) => `${e.manufacturer} ${e.name}`.toLowerCase().includes(q));
   });
 
   const byCategory = $derived(
     [...new Set(matches.map((e) => e.category ?? ""))].map(
-      (category) => [category, matches.filter((e) => (e.category ?? "") === category)] as const,
-    ),
+      (category) => [category, matches.filter((e) => (e.category ?? "") === category)] as const
+    )
   );
 
   const typed = $derived(search.trim());
   const typedIsListed = $derived(
-    catalog.some((e) => e.name?.toLowerCase() === typed.toLowerCase()),
+    catalog.some((e) => e.name?.toLowerCase() === typed.toLowerCase())
   );
 
   function pick(entry: DeviceCatalogEntry) {

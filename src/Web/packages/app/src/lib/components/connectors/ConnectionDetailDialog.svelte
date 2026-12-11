@@ -45,6 +45,7 @@
   import ConnectionStatusLabel from "./ConnectionStatusLabel.svelte";
   import ConnectionTime from "./ConnectionTime.svelte";
   import DeleteRecordsConfirmDialog from "./DeleteRecordsConfirmDialog.svelte";
+  import SyncRunningNote from "./SyncRunningNote.svelte";
   import { plural } from "#lib/utils/plural.js";
 
   let {
@@ -56,6 +57,7 @@
     canSetUp,
     syncing = false,
     quickSyncing = false,
+    manualSyncRunning = false,
     supportsManualSync = true,
     onQuickSync,
     onConnectorDetails,
@@ -72,6 +74,8 @@
     canSetUp: boolean;
     syncing?: boolean;
     quickSyncing?: boolean;
+    /** Whether a manual sync of any connector is running. One runs at a time. */
+    manualSyncRunning?: boolean;
     supportsManualSync?: boolean;
     onQuickSync: (connectorId: string) => void;
     /** Opens the connector's health and date-range sync. Absent while its status is not loaded. */
@@ -113,9 +117,7 @@
   // The API withholds when another member's credential was last used, so "Never" is a claim only
   // about the viewer's own.
   const hasOwnCredential = $derived(credentials.some((c) => c.isOwn === true));
-  const canDeleteRecords = $derived(
-    canManage && connection?.canDeleteRecords === true
-  );
+  const canDeleteRecords = $derived(canManage && connection?.canDeleteRecords === true);
 
   let showDeleteRecords = $state(false);
 
@@ -137,10 +139,7 @@
       await keepDeviceCredential(grantId);
       toast.success("Connection kept.");
     } catch (err) {
-      revokeError = describeSubmitError(
-        err,
-        "Failed to keep the connection. Try again."
-      );
+      revokeError = describeSubmitError(err, "Failed to keep the connection. Try again.");
     } finally {
       keepingId = null;
     }
@@ -157,10 +156,7 @@
       }
       toast.success("Access revoked.");
     } catch (err) {
-      revokeError = describeSubmitError(
-        err,
-        "Failed to revoke access. Try again."
-      );
+      revokeError = describeSubmitError(err, "Failed to revoke access. Try again.");
     } finally {
       revokingId = null;
     }
@@ -206,10 +202,7 @@
         <ul class="mt-2 space-y-1.5">
           {#each scopes as scope (scope)}
             <li class="flex items-start gap-2 text-sm">
-              <Check
-                class="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
+              <Check class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span class="text-muted-foreground">
                 {getOAuthScopeDescription(scope)}
               </span>
@@ -255,9 +248,7 @@
             No records in the last {windowDays} days
           {/if}
         </Dialog.Description>
-        <div
-          class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground"
-        >
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
           <ConnectionStatusLabel status={connection.status} {syncing} />
           {#if connection.lastRecordAt}
             <ConnectionTime label="Last record" at={connection.lastRecordAt} />
@@ -269,11 +260,7 @@
             />
           {/if}
           {#if connection.direction === ConnectionDirection.Fetches}
-            <ConnectionTime
-              label="Last sync"
-              at={connection.lastSyncAt}
-              fallback="Never"
-            />
+            <ConnectionTime label="Last sync" at={connection.lastSyncAt} fallback="Never" />
           {/if}
           {#if connection.timeZone}
             <span>
@@ -285,20 +272,18 @@
         </div>
         {#if connection.direction === ConnectionDirection.Sends && connection.status === ConnectionStatus.Stopped}
           <p class="text-sm text-muted-foreground">
-            No record arrived in the last {activeWithinMinutes} minutes. This
-            connection sends glucose or device status all the time. It is
-            possible that it stopped.
+            No record arrived in the last {activeWithinMinutes} minutes. This connection sends glucose
+            or device status all the time. It is possible that it stopped.
           </p>
         {:else if connection.direction === ConnectionDirection.Fetches && connection.status === ConnectionStatus.Stopped}
           <p class="text-sm text-muted-foreground">
-            The sync works, but the source sends no glucose readings. Make sure
-            that sharing is on in the app for your sensor.
+            The sync works, but the source sends no glucose readings. Make sure that sharing is on
+            in the app for your sensor.
           </p>
         {:else if connection.direction === ConnectionDirection.Sends && connection.status === ConnectionStatus.Quiet}
           <p class="text-sm text-muted-foreground">
-            No record arrived in the last {activeWithinMinutes} minutes. This
-            connection sends only records that come from time to time, such as
-            treatments. This is normal.
+            No record arrived in the last {activeWithinMinutes} minutes. This connection sends only records
+            that come from time to time, such as treatments. This is normal.
           </p>
         {/if}
       </Dialog.Header>
@@ -331,10 +316,7 @@
             <h3 class="text-sm font-semibold">Access</h3>
 
             {#if revokeError}
-              <div
-                role="alert"
-                class="flex items-start gap-2 text-sm text-destructive"
-              >
+              <div role="alert" class="flex items-start gap-2 text-sm text-destructive">
                 <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 <p class="flex-1">{revokeError}</p>
                 <Button
@@ -362,23 +344,17 @@
                         {/if}
                       </span>
                       {#if credential.isRevoked}
-                        <span
-                          class="inline-flex items-center gap-1 text-muted-foreground"
-                        >
+                        <span class="inline-flex items-center gap-1 text-muted-foreground">
                           <Ban class="size-3.5" aria-hidden="true" />
                           Revoked
                         </span>
                       {/if}
                       {#if credential.isMigrated}
-                        <Badge variant="warning">
-                          Legacy: rotate to per-device key
-                        </Badge>
+                        <Badge variant="warning">Legacy: rotate to per-device key</Badge>
                       {/if}
                     </p>
                     {#if credential.isOwn}
-                      <p
-                        class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground"
-                      >
+                      <p class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground">
                         <ConnectionTime label="Created" at={credential.createdAt} />
                         <ConnectionTime
                           label="Last used"
@@ -394,9 +370,7 @@
                       </p>
                       {@render permissions(credential.scopes ?? [])}
                     {:else}
-                      <p class="text-sm text-muted-foreground">
-                        Belongs to another member
-                      </p>
+                      <p class="text-sm text-muted-foreground">Belongs to another member</p>
                     {/if}
                     {#if credential.stopsAt}
                       {@const stopDate = formatMediumDate(accessEndDate(credential.stopsAt))}
@@ -467,18 +441,15 @@
                           disabled={revokingId === grantId}
                         >
                           {#if revokingId === grantId}
-                            <Loader2
-                              class="size-3.5 animate-spin"
-                              aria-hidden="true"
-                            />
+                            <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
                           {/if}
                           Revoke
                         </Button>
                       {/snippet}
                       {#snippet description()}
                         {#if connection.kind === ConnectionKind.App}
-                          Revoke the access of {name} to your data? To give access
-                          again, authorize the app again.
+                          Revoke the access of {name} to your data? To give access again, authorize the
+                          app again.
                           {#if (credential.deviceCount ?? 0) > 0}
                             {plural(credential.deviceCount ?? 0, [
                               "Nocturne also removes its # paired device, and the device stops receiving alerts.",
@@ -486,8 +457,8 @@
                             ])}
                           {/if}
                         {:else}
-                          Revoke "{credential.label ?? name}"? Apps that use this
-                          token lose access immediately.
+                          Revoke "{credential.label ?? name}"? Apps that use this token lose access
+                          immediately.
                         {/if}
                       {/snippet}
                     </ConfirmDialog>
@@ -529,15 +500,10 @@
                         <div class="min-w-0 flex-1 space-y-0.5">
                           <p class="truncate text-sm font-medium">{streamName}</p>
                           <p class="text-sm text-muted-foreground">
-                            {@render typeCounts(
-                              Object.entries(stream.recordCounts ?? {})
-                            )}
+                            {@render typeCounts(Object.entries(stream.recordCounts ?? {}))}
                           </p>
                           <p class="text-sm text-muted-foreground">
-                            <ConnectionTime
-                              label="Last record"
-                              at={stream.lastRecordAt}
-                            />
+                            <ConnectionTime label="Last record" at={stream.lastRecordAt} />
                           </p>
                         </div>
                         {#if canManage && stream.canDelete}
@@ -594,7 +560,7 @@
               <Button
                 variant="outline"
                 size="sm"
-                disabled={quickSyncing || syncing}
+                disabled={quickSyncing || syncing || manualSyncRunning}
                 onclick={() => onQuickSync(connectorId)}
               >
                 {#if quickSyncing || syncing}
@@ -604,6 +570,9 @@
                 {/if}
                 Sync now
               </Button>
+              {#if manualSyncRunning && !quickSyncing && !syncing}
+                <SyncRunningNote />
+              {/if}
             {/if}
             {#if onConnectorDetails}
               <Button variant="outline" size="sm" onclick={onConnectorDetails}>
@@ -633,7 +602,6 @@
       title: "You cannot delete this data",
       message: "A credential of this connection is not yours, or it was removed.",
     }}
-    onDelete={(allowReimport) =>
-      deleteConnectionRecords({ grantIds, allowReimport })}
+    onDelete={(allowReimport) => deleteConnectionRecords({ grantIds, allowReimport })}
   />
 {/if}

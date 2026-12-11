@@ -3,9 +3,11 @@ using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 
@@ -28,6 +30,15 @@ namespace Nocturne.API.Services.Devices;
 /// A session event the user deleted, from any source, dismisses the gap it stood for, so a later
 /// pass must not infer it back: see <see cref="IsDismissed"/>.
 /// </para>
+/// <para>
+/// A CGM with a session event a pass did not write, in the last
+/// <see cref="SensorSessionInference.DeferralWindow"/>, gets no new start (<see cref="IsDeferred"/>); the
+/// starts already written are still withdrawn when their gap is accounted for.
+/// While the tenant has sensor change detection off (<see cref="DetectionEnabledAsync"/>) no pass
+/// infers, and the starts already stored are hidden by
+/// <see cref="Nocturne.Infrastructure.Data.NocturneDbContext.InferredSensorSessionFilterKey"/>, not withdrawn.
+/// Each live pass first repairs the mark and the trackers (<see cref="RepairDetectionSettingAsync"/>).
+/// </para>
 /// </remarks>
 public sealed class SensorSessionInferenceService(
     IPatientDeviceRepository patientDevices,
@@ -35,6 +46,8 @@ public sealed class SensorSessionInferenceService(
     IDeviceEventRepository deviceEvents,
     IDeviceEventReactor reactor,
     IDuplicateGroupReader duplicates,
+    ISensorStateReportRepository sensorStates,
+    IUISettingsService uiSettings,
     TimeProvider timeProvider,
     ILogger<SensorSessionInferenceService> logger) : ISensorSessionInferenceService
 {
@@ -68,6 +81,10 @@ public sealed class SensorSessionInferenceService(
     /// <inheritdoc />
     public async Task InferAsync(DateTime from, DateTime to, CancellationToken ct = default)
     {
+        var (enabled, onStepOwed) = await RepairDetectionSettingAsync(ct);
+        if (!enabled)
+            return;
+
         var cgms = (await patientDevices.GetByDateRangeAsync(from, to, ct))
             .Select(d => (Device: d, Cgm: CgmOf(d)))
             .Where(d => d.Cgm is not null)
@@ -75,6 +92,9 @@ public sealed class SensorSessionInferenceService(
             .ToList();
 
         await ReconcileAsync(cgms, from, to, WriteOrigin.Live, ct);
+
+        if (onStepOwed)
+            await StepAsync(true, ct);
     }
 
     /// <inheritdoc />
@@ -93,7 +113,7 @@ public sealed class SensorSessionInferenceService(
         // where it no longer explains the readings.
         var cgm = CgmOf(device);
         await WithdrawOutsideAsync(device, cgm, cgm is null ? null : (from, to), now, ct);
-        if (cgm is null)
+        if (cgm is null || !await DetectionEnabledAsync(ct))
             return;
 
         var historyTo = TimeBounds.Earlier(to, liveFrom);
@@ -129,7 +149,9 @@ public sealed class SensorSessionInferenceService(
     private async Task WithdrawOutsideAsync(
         PatientDevice device, CgmProperties? cgm, (DateTime From, DateTime To)? kept, DateTime now, CancellationToken ct)
     {
-        var events = await deviceEvents.GetAllCopiesAsync(now - HistoryDepth - Reach, now, SessionEventTypes, ct);
+        var events = await WithInferredAsync(
+            await deviceEvents.GetAllCopiesAsync(now - HistoryDepth - Reach, now, SessionEventTypes, ct),
+            now - HistoryDepth - Reach, now, ct);
         var outside = events
             .Where(e => e.DataSource == DataSources.SensorSessionInference && e.PatientDeviceId == device.Id
                 && (kept is not { } range || AnchorOf(e, cgm) < range.From || AnchorOf(e, cgm) >= range.To))
@@ -159,6 +181,233 @@ public sealed class SensorSessionInferenceService(
 
         if (starts.Where(e => followed.Contains(e.Id)).ToList() is { Count: > 0 } undone)
             await ReplayRecordedAsync(device, events, undone, ct);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <para>
+    /// Turning detection off undoes the tracker runs the now hidden starts began and re-offers the
+    /// recorded changes around them, as a withdrawal does (<see cref="ReplayRecordedAsync"/>), though the
+    /// rows stay stored. Turning it on offers each device's newest start to the trackers again, unless
+    /// a run already follows it or another record outranks it in its duplicate group
+    /// (<see cref="IDeviceEventReactor.OnReplayedAsync"/> leaves alone a run the user ended).
+    /// </para>
+    /// <para>
+    /// The write that turns detection on leaves this step owed
+    /// (<see cref="IUISettingsService.GetPendingSensorDetectionStepAsync"/>) until an on step settles it,
+    /// so a step lost after that commit is run by the next live pass, once the pass has reconciled
+    /// (<see cref="InferAsync"/>, <see cref="CleanUpAsync"/>): a step that keeps failing stays owed and holds up no
+    /// detection. An on step reads the owed step before it acts and settles only that one once it
+    /// completes, so a newer write's step stays owed. An off step that undid a run, whether it then
+    /// completes or fails, may have undone the offer of an on step that ran meanwhile, so it leaves a
+    /// new step owed when detection reads on.
+    /// </para>
+    /// </remarks>
+    public async Task ApplyDetectionSettingAsync(CancellationToken ct = default)
+        => await StepAsync(await DetectionEnabledAsync(ct), ct);
+
+    /// <summary>
+    /// Brings the hidden mark of the inferred starts in line with the setting, and with detection off
+    /// the trackers in line with the mark (<see cref="StepAsync"/>). A pass racing the settings write can
+    /// store a start unmarked after the write marked the rest, and the step the write runs after its
+    /// commit can be lost; the next live pass or the cleanup repairs both
+    /// (<see cref="ApplyDetectionSettingAsync"/>). With detection off the tracker step runs every time:
+    /// it acts only on a hidden start a run follows, so it costs a read of the inferred starts and of
+    /// the runs that follow them. With it on, the caller runs the on step only when the mark changed or
+    /// a step is owed, so with nothing owed nothing is offered.
+    /// </summary>
+    /// <returns>Whether detection is on, and whether the on step is to run.</returns>
+    private async Task<(bool Enabled, bool OnStepOwed)> RepairDetectionSettingAsync(CancellationToken ct)
+    {
+        var enabled = await DetectionEnabledAsync(ct);
+        var marked = await deviceEvents.SetInferredSessionStartsHiddenAsync(!enabled, ct) > 0;
+        if (!enabled)
+        {
+            await StepAsync(false, ct);
+            return (false, false);
+        }
+
+        return (true, marked || await uiSettings.GetPendingSensorDetectionStepAsync(ct) is not null);
+    }
+
+    /// <summary>
+    /// <see cref="ApplyAsync"/>, settling the owed step as <see cref="ApplyDetectionSettingAsync"/> states.
+    /// </summary>
+    private async Task StepAsync(bool enabled, CancellationToken ct)
+    {
+        if (!enabled)
+        {
+            await ApplyAsync(enabled, ct);
+            return;
+        }
+
+        var owed = await uiSettings.GetPendingSensorDetectionStepAsync(ct);
+        await ApplyAsync(enabled, ct);
+        if (owed is { } step)
+            await uiSettings.ClearPendingSensorDetectionStepAsync(step, ct);
+    }
+
+    /// <summary>
+    /// Offers or undoes the runs of the inferred starts; an off step that undid a run leaves a step
+    /// owed as <see cref="ApplyDetectionSettingAsync"/> states.
+    /// </summary>
+    private async Task ApplyAsync(bool enabled, CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var from = now - HistoryDepth - Reach;
+        var inferred = await deviceEvents.GetInferredSessionStartsAsync(from, now, ct);
+        if (inferred.Count == 0)
+            return;
+
+        var followed = await reactor.GetFollowedAsync([.. inferred.Select(e => e.Id)], ct);
+        if (!enabled && followed.Count == 0)
+            return;
+
+        var undid = false;
+        try
+        {
+            var events = Union(await deviceEvents.GetAllCopiesAsync(from, now, SessionEventTypes, ct), inferred);
+            foreach (var device in await patientDevices.GetAllAsync(ct))
+            {
+                var starts = inferred.Where(e => e.PatientDeviceId == device.Id).ToList();
+                if (starts.Count == 0)
+                    continue;
+
+                if (enabled)
+                    await OfferNewestAsync(device, starts, followed, ct);
+                else if (starts.Any(e => followed.Contains(e.Id)))
+                {
+                    undid = true;
+                    await UndoAsync(device, starts, events, ct);
+                }
+            }
+        }
+        finally
+        {
+            if (undid)
+                await uiSettings.PendSensorDetectionStepIfOnAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Undoes every run <paramref name="hidden"/> began, not only the one still going: undoing that run
+    /// reopens the run it replaced, which may be another hidden start's, and the tracker undoes a chain
+    /// of them newest first only when it is given the whole chain.
+    /// </summary>
+    private async Task UndoAsync(
+        PatientDevice device, IReadOnlyList<DeviceEvent> hidden, IReadOnlyList<DeviceEvent> events, CancellationToken ct)
+    {
+        await reactor.OnDeletedAsync(hidden, ct);
+        await ReplayRecordedAsync(device, events, hidden, ct);
+    }
+
+    private async Task OfferNewestAsync(
+        PatientDevice device, IReadOnlyList<DeviceEvent> shown, IReadOnlySet<Guid> followed, CancellationToken ct)
+    {
+        var newest = shown.MaxBy(e => e.Timestamp)!;
+        if (followed.Contains(newest.Id)
+            || !(await duplicates.GetSurvivorsAsync(RecordType.DeviceEvent, [newest.Id], ct)).ContainsKey(newest.Id))
+            return;
+
+        await OfferAsync(device, [newest], ct);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A start counts as the person's own, and is kept, when its timestamp is not its anchor
+    /// (<see cref="AnchorOf"/>). The rest are weighed against the readings again with no recorded
+    /// event, so only the rule of <see cref="SensorSessionInference.Detect"/> decides them.
+    /// </remarks>
+    public async Task<SensorSessionCleanup> CleanUpAsync(CancellationToken ct = default)
+    {
+        var (_, onStepOwed) = await RepairDetectionSettingAsync(ct);
+
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var from = DateTime.UnixEpoch;
+        var to = now.AddDays(1);
+        var events = await WithInferredAsync(await deviceEvents.GetAllCopiesAsync(from, to, SessionEventTypes, ct), from, to, ct);
+
+        var nearRecorded = 0;
+        var onlyGap = 0;
+        foreach (var device in await patientDevices.GetAllAsync(ct))
+        {
+            if (CgmOf(device) is not { } cgm)
+                continue;
+
+            var starts = events
+                .Where(e => e.DataSource == DataSources.SensorSessionInference && e.PatientDeviceId == device.Id
+                    && e.Timestamp == AnchorOf(e, cgm))
+                .ToList();
+            var recorded = events.Where(e => SensorSessionInference.IsDeferredTo(e) && CouldBeFor(device, e)).ToList();
+
+            var near = starts
+                .Where(s => recorded.Any(r => (r.Timestamp - s.Timestamp).Duration() <= SensorSessionInference.UploaderRecordSlack))
+                .ToList();
+            var gapOnly = await GapOnlyAsync(device, cgm, starts.Except(near).ToList(), now, ct);
+
+            nearRecorded += near.Count;
+            onlyGap += gapOnly.Count;
+            await WithdrawAsync(device, [.. near, .. gapOnly], events, ct);
+        }
+
+        if (onStepOwed)
+            await StepAsync(true, ct);
+
+        return new SensorSessionCleanup(nearRecorded, onlyGap);
+    }
+
+    private async Task<IReadOnlyList<DeviceEvent>> GapOnlyAsync(
+        PatientDevice device, CgmProperties cgm, IReadOnlyList<DeviceEvent> starts, DateTime now, CancellationToken ct)
+    {
+        if (starts.Count == 0)
+            return [];
+
+        var from = starts.Min(e => e.Timestamp) - Reach;
+        var to = starts.Max(e => e.Timestamp) + TimeSpan.FromMinutes(cgm.WarmupMinutes) + Reach;
+        var readings = await sensorGlucose.GetAttributedReadingTimesAsync(device.Id, from, to, ct);
+        var warmingUp = await sensorStates.GetWarmingUpReportsAsync(from, to, ct);
+        var detected = SensorSessionInference.Detect(readings.Select(r => r.Timestamp), cgm, [], ReportsOf(readings, warmingUp), now)
+            .Select(s => SyncIdentifierFor(device.Id, s))
+            .ToHashSet();
+
+        return [.. starts.Where(s => !detected.Contains(s.SyncIdentifier ?? string.Empty))];
+    }
+
+    /// <summary>
+    /// <paramref name="events"/> with the inferred starts of [<paramref name="from"/>, <paramref name="to"/>)
+    /// that detection turned off hides from them, so a withdrawal still finds them.
+    /// </summary>
+    private async Task<IReadOnlyList<DeviceEvent>> WithInferredAsync(
+        IReadOnlyList<DeviceEvent> events, DateTime from, DateTime to, CancellationToken ct)
+        => Union(events, await deviceEvents.GetInferredSessionStartsAsync(from, to, ct));
+
+    private static IReadOnlyList<DeviceEvent> Union(IReadOnlyList<DeviceEvent> events, IReadOnlyList<DeviceEvent> inferred)
+    {
+        var known = events.Select(e => e.Id).ToHashSet();
+        return [.. events, .. inferred.Where(e => !known.Contains(e.Id))];
+    }
+
+    /// <remarks>
+    /// A settings read that fails throws, so a pass that cannot tell detection is off does not write starts
+    /// the tenant meant to turn away.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The service does not know the data quality section.</exception>
+    private async Task<bool> DetectionEnabledAsync(CancellationToken ct)
+        => (await uiSettings.GetSectionAsync<DataQualitySettings>(UISettingsSections.DataQuality, ct)
+                ?? throw new InvalidOperationException("The settings service does not know the data quality section."))
+            .SensorChangeDetection.Enabled;
+
+    /// <summary>
+    /// The times of the <paramref name="reports"/> that could be of the sensor behind
+    /// <paramref name="readings"/>. The reports table has no patient device, so the source is the key: a
+    /// report counts when it names the source of one of the readings, or none. Another source's report
+    /// is another device's warm-up, however close; two CGMs uploading through one source cannot be told
+    /// apart.
+    /// </summary>
+    private static IReadOnlyList<DateTime> ReportsOf(IReadOnlyList<SensorGlucose> readings, IReadOnlyList<WarmingUpReport> reports)
+    {
+        var sources = readings.Select(r => r.DataSource).Where(s => s is not null).ToHashSet();
+        return [.. reports.Where(r => r.DataSource is null || sources.Contains(r.DataSource)).Select(r => r.Timestamp)];
     }
 
     /// <summary>
@@ -192,19 +441,26 @@ public sealed class SensorSessionInferenceService(
         var eventsTo = to + Reach + SensorSessionInference.RecordedEventSlack;
         var events = await deviceEvents.GetAllCopiesAsync(eventsFrom, eventsTo, SessionEventTypes, ct);
         var deleted = await deviceEvents.GetUserDeletedAsync(eventsFrom, eventsTo, SessionEventTypes, ct);
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var recent = await deviceEvents.GetAllCopiesAsync(now - SensorSessionInference.DeferralWindow, now.AddTicks(1), SessionEventTypes, ct);
+        var warmingUp = await sensorStates.GetWarmingUpReportsAsync(from - Reach, to + Reach, ct);
 
         foreach (var (device, cgm) in cgms)
         {
             // A device explains only the readings of its registered dates, whatever stayed stamped to it.
             var (deviceFrom, deviceTo) = RegisteredRange(device, from, to);
             if (deviceFrom < deviceTo)
-                await ReconcileDeviceAsync(device, cgm, events, deleted, deviceFrom, deviceTo, origin, ct);
+            {
+                await ReconcileDeviceAsync(
+                    device, cgm, events, deleted, warmingUp, IsDeferred(device, recent, now), deviceFrom, deviceTo, origin, ct);
+            }
         }
     }
 
     private async Task ReconcileDeviceAsync(
         PatientDevice device, CgmProperties cgm, IReadOnlyList<DeviceEvent> events,
-        IReadOnlyList<DeviceEvent> deleted, DateTime from, DateTime to, WriteOrigin origin, CancellationToken ct)
+        IReadOnlyList<DeviceEvent> deleted, IReadOnlyList<WarmingUpReport> warmingUp, bool deferred,
+        DateTime from, DateTime to, WriteOrigin origin, CancellationToken ct)
     {
         var readings = await sensorGlucose.GetAttributedReadingTimesAsync(device.Id, from - Reach, to + Reach, ct);
 
@@ -216,7 +472,7 @@ public sealed class SensorSessionInferenceService(
             .Select(e => e.Timestamp);
 
         var detected = SensorSessionInference
-            .Detect(readings.Select(r => r.Timestamp), cgm, recorded, timeProvider.GetUtcNow().UtcDateTime)
+            .Detect(readings.Select(r => r.Timestamp), cgm, recorded, ReportsOf(readings, warmingUp), timeProvider.GetUtcNow().UtcDateTime)
             .Where(s => s.StartedAt >= from && s.StartedAt < to)
             .ToDictionary(s => SyncIdentifierFor(device.Id, s));
 
@@ -224,6 +480,9 @@ public sealed class SensorSessionInferenceService(
             .Where(e => AnchorOf(e, cgm) >= from && AnchorOf(e, cgm) < to && !detected.ContainsKey(e.SyncIdentifier ?? string.Empty))
             .ToList();
         await WithdrawAsync(device, stale, events, ct);
+
+        if (deferred)
+            return;
 
         var written = inferred.Select(e => e.SyncIdentifier).ToHashSet();
         var unwritten = detected.Where(d => !written.Contains(d.Key)).ToList();
@@ -305,17 +564,33 @@ public sealed class SensorSessionInferenceService(
         if (replay.Count == 0)
             return;
 
-        // A replay that fails is not retried: the next pass finds no withdrawn start to replay for.
+        await OfferAsync(device, replay, ct);
+    }
+
+    /// <summary>
+    /// Puts <paramref name="replay"/> to the trackers (<see cref="IDeviceEventReactor.OnReplayedAsync"/>).
+    /// A replay that fails is not retried: the next pass finds no withdrawn or newly shown start to
+    /// replay for.
+    /// </summary>
+    private async Task OfferAsync(PatientDevice device, IReadOnlyList<DeviceEvent> replay, CancellationToken ct)
+    {
         try
         {
             await reactor.OnReplayedAsync(replay, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogError(ex, "Replaying {Count} recorded session event(s) for device {PatientDeviceId} failed",
+            logger.LogError(ex, "Replaying {Count} session event(s) for device {PatientDeviceId} failed",
                 replay.Count, device.Id);
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="device"/> has a session event inference defers to
+    /// (<see cref="SensorSessionInference.IsDeferred"/>) among <paramref name="recent"/>.
+    /// </summary>
+    private static bool IsDeferred(PatientDevice device, IReadOnlyList<DeviceEvent> recent, DateTime now)
+        => SensorSessionInference.IsDeferred(recent.Where(e => CouldBeFor(device, e)), now);
 
     /// <summary>
     /// An unattributed event may well be this sensor's, as may one whose device registration was

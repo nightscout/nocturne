@@ -16,9 +16,7 @@
   const thresholds = $derived(traceThresholds(detail.person?.thresholds, points));
   const day = $derived.by(() => {
     const endMills = detail.to ? new Date(detail.to).getTime() : Date.now();
-    const startMills = detail.from
-      ? new Date(detail.from).getTime()
-      : endMills - DAY_MS;
+    const startMills = detail.from ? new Date(detail.from).getTime() : endMills - DAY_MS;
     return { startMills, endMills };
   });
 </script>

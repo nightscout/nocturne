@@ -60,7 +60,7 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         _sessionB = await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subjectB);
     }
 
-    private static object Spec(string title = "Glucose") => new
+    private static object Spec(string title = "Glucose", object? range = null) => new
     {
         version = 1,
         title,
@@ -69,10 +69,10 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
             new
             {
                 kind = "chart",
-                range = new { hours = 6 },
+                range = range ?? new { hours = 6 },
                 tracks = new[] { new { layers = new[] { new { dataset = new { name = "glucose_series" }, mark = "line", bindings = new { y = new[] { "glucose" } } } } } },
             },
-            new { id = "stats", kind = "stat_tiles", dataset = new { name = "glucose_statistics" }, range = new { hours = 336 } },
+            new { id = "stats", kind = "stat_tiles", dataset = new { name = "glucose_statistics" }, range = range ?? new { hours = 336 } },
         },
     };
 
@@ -307,13 +307,14 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         var state = System.Text.Json.Nodes.JsonNode.Parse(
             "{\"zeta\":[3,1],\"alpha\":{\"b\":2,\"a\":1},\"pad\":\"" + new string('x', 20 * 1024) + "\"}")!;
         var builder = new { kind = "workspace", version = 1, state };
-        var spec = new { version = 1, title = "Restored", panels = ((dynamic)Spec()).panels, builder };
+        var fixedPeriod = new { from = "2026-01-05T00:00:00Z", to = "2026-01-12T00:00:00Z" };
+        var spec = new { version = 1, title = "Restored", panels = ((dynamic)Spec(range: fixedPeriod)).panels, builder };
 
         var saved = await ReadAsync(await a.PostAsJsonAsync(Route, new { name = "Builder state", spec }), HttpStatusCode.OK);
         var id = saved.GetProperty("id").GetString();
         var loaded = await ReadAsync(await a.GetAsync($"{Route}/{id}"), HttpStatusCode.OK);
         var run = await ReadAsync(await a.PostAsJsonAsync($"{Route}/run", new { spec = loaded.GetProperty("spec") }), HttpStatusCode.OK);
-        var plain = await ReadAsync(await a.PostAsJsonAsync($"{Route}/run", new { spec = Spec("Restored") }), HttpStatusCode.OK);
+        var plain = await ReadAsync(await a.PostAsJsonAsync($"{Route}/run", new { spec = Spec("Restored", fixedPeriod) }), HttpStatusCode.OK);
 
         bool Same(JsonElement element) =>
             System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(element.GetRawText()), state);
@@ -491,7 +492,7 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
                 ["POST /api/v4/reports/custom/run", "POST /api/v4/reports/custom/run (preview)"],
                 "one row for viewing and one for the builder's preview, told apart");
             rows.Should().OnlyContain(r => r.Status == 200);
-            rows.Should().OnlyContain(r => r.Entities == "glucose,treatments", "the series reads treatments for IOB and COB, and the statistics read glucose");
+            rows.Should().OnlyContain(r => r.Entities == "glucose,treatments,target_group", "the series reads treatments for IOB and COB, the statistics read glucose, and they measure against the person's target group");
         }
         finally
         {

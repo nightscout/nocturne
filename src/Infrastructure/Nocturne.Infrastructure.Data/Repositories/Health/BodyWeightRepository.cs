@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -14,8 +15,9 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 public sealed class BodyWeightRepository
     : HealthSeriesRepository<BodyWeight, BodyWeightEntity>, IBodyWeightRepository
 {
-    public BodyWeightRepository(INocturneDbContextFactory contexts, TimeProvider time)
-        : base(contexts, time)
+    public BodyWeightRepository(
+        INocturneDbContextFactory contexts, TimeProvider time, IRecordChangePublisher? changes = null)
+        : base(contexts, time, changes)
     {
     }
 

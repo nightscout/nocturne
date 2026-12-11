@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
+using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Tandem.Mappers;
@@ -15,7 +16,7 @@ namespace Nocturne.Connectors.Tandem.Mappers;
 /// removed (sleep data lives in the sleep_sessions tables, sourced from wearables/health
 /// platforms — not from a pump activity mode).
 /// </summary>
-public sealed class TandemUserModeMapper(ILogger logger, TandemPumpClock clock)
+public sealed class TandemUserModeMapper(ILogger logger, TandemPumpClock clock, TandemPumpKey pump)
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
 
@@ -71,7 +72,7 @@ public sealed class TandemUserModeMapper(ILogger logger, TandemPumpClock clock)
             StartTimestamp = _clock.ToUtc(start),
             EndTimestamp = stop != null ? _clock.ToUtc(stop) : null,
             OriginalId = stop != null
-                ? LegacyIds.Of("usermode", TandemMapHelpers.EventKey(start), TandemMapHelpers.EventKey(stop))
-                : LegacyIds.Of("usermode", TandemMapHelpers.EventKey(start)),
+                ? LegacyIds.Of("usermode", TandemMapHelpers.EventKey(pump, start), TandemMapHelpers.EventKey(pump, stop))
+                : LegacyIds.Of("usermode", TandemMapHelpers.EventKey(pump, start)),
         };
 }

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -148,7 +149,8 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await AuditedSoftDeleteAndBroadcastAsync(
             ctx,
-            ctx.DeviceEvents.Where(e => e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier),
+            ctx.DeviceEvents.IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey])
+                .Where(e => e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier),
             $"sync_identifier={dataSource}/{syncIdentifier}", DuplicateDelete.PromoteSurvivor, origin, ct);
     }
 
@@ -163,6 +165,27 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
             .OrderBy(e => e.Timestamp)
             .ToListAsync(ct);
         return entities.Select(DeviceEventMapper.ToDomainModel).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DeviceEvent>> GetInferredSessionStartsAsync(
+        DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entities = await ctx.DeviceEvents.IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey])
+            .AsNoTracking()
+            .Where(e => e.DataSource == DataSources.SensorSessionInference
+                && e.EventType == nameof(DeviceEventType.SensorStart) && e.Timestamp >= from && e.Timestamp < to)
+            .OrderBy(e => e.Timestamp)
+            .ToListAsync(ct);
+        return entities.Select(DeviceEventMapper.ToDomainModel).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<int> SetInferredSessionStartsHiddenAsync(bool hidden, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.SetInferredSensorSessionsHiddenAsync(hidden, ct);
     }
 
     /// <inheritdoc />
@@ -191,6 +214,54 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
             .Concat(events
                 .Where(e => e.Timestamp == events.Where(p => p.Timestamp > through).Min(p => (DateTime?)p.Timestamp)))
             .ToListAsync(ct);
+        return [.. entities.Select(DeviceEventMapper.ToDomainModel)];
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// On PostgreSQL each time reads forward from it through <c>ix_device_events_tenant_event_type_timestamp</c> to
+    /// the first such event, one lateral probe per time in one plan, however many times are asked. The ids left out
+    /// can be as many as a backfill's events, so the probe is planned for its arrays (<see cref="ArrayFilterPlans"/>).
+    /// Elsewhere it reads every candidate and picks them out.
+    /// </remarks>
+    public async Task<IReadOnlyList<DeviceEvent>> GetFirstDecomposedAfterAsync(
+        DeviceEventType eventType, IReadOnlyCollection<DateTime> after, IReadOnlyCollection<Guid> except,
+        DateTime? storedBy = null, CancellationToken ct = default)
+    {
+        if (after.Count == 0)
+            return [];
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var times = after.Distinct().ToArray();
+        var excluded = except.Distinct().ToArray();
+        if (!ctx.Database.IsNpgsql())
+        {
+            var events = Decomposed(ctx, [eventType]).Where(e => !excluded.Contains(e.Id));
+            if (storedBy is { } by)
+                events = events.Where(e => e.SysCreatedAt <= by);
+            var candidates = (await events.ToListAsync(ct)).OrderBy(e => e.Timestamp).ThenBy(e => e.Id).ToList();
+            return [.. times.Select(at => candidates.FirstOrDefault(e => e.Timestamp > at)).OfType<DeviceEventEntity>()
+                .DistinctBy(e => e.Id).Select(DeviceEventMapper.ToDomainModel)];
+        }
+
+        var tenant = ctx.TenantId;
+        var type = eventType.ToString();
+        var entities = await ctx.ExecuteInTransactionAsync(async token =>
+        {
+            await ctx.PlanForEachArrayAsync(Math.Max(times.Length, excluded.Length), token);
+            return await ctx.DeviceEvents.FromSql($"""
+                SELECT * FROM device_events WHERE id IN (
+                    SELECT f.id FROM unnest({times}::timestamptz[]) a(at)
+                    CROSS JOIN LATERAL (
+                        SELECT e.id FROM device_events e
+                        WHERE e.tenant_id = {tenant} AND e.event_type = {type} AND e."timestamp" > a.at
+                          AND e.deleted_at IS NULL AND e.correlation_id IS NOT NULL AND e.legacy_id <> ''
+                          AND NOT (e.id = ANY({excluded}))
+                          AND ({storedBy}::timestamptz IS NULL OR e.sys_created_at <= {storedBy}::timestamptz)
+                        ORDER BY e."timestamp", e.id
+                        LIMIT 1) f)
+                """).AsNoTracking().ToListAsync(token);
+        }, ct: ct);
         return [.. entities.Select(DeviceEventMapper.ToDomainModel)];
     }
 

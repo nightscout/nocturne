@@ -5,7 +5,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
@@ -104,11 +106,12 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
     private static RecordsChanged Change(Type type, IReadOnlyList<IV4Record>? created = null, IReadOnlyList<IV4Record>? updated = null, IReadOnlyList<IV4Record>? deleted = null) =>
         new([new RecordTypeChange(type, WriteOrigin.Live, created ?? [], updated ?? [], deleted ?? [])]);
 
-    private Task WriteAsync(TenantContext tenant, RecordsChanged batch)
+    private Task WriteAsync(TenantContext tenant, RecordsChanged batch, string writer = "service:test-writer")
     {
         var accessor = new HttpContextTenantAccessor();
         accessor.SetTenant(tenant);
-        return new AlertFactsChangedSubscriber(accessor, _scheduler).OnChangedAsync(batch, CancellationToken.None);
+        return new AlertFactsChangedSubscriber(accessor, SystemAuditContext.ForService(writer), _scheduler)
+            .OnChangedAsync(batch, CancellationToken.None);
     }
 
     [Fact]
@@ -315,6 +318,33 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
         _time.Advance(AlertFactEvaluationScheduler.MaxWait);
 
         _evaluator.Count.Should().Be(0);
+    }
+
+    public static TheoryData<string> EngineScopes => new()
+    {
+        AlertFactEvaluationScheduler.AuditEndpoint,
+        JobScheduler.AuditEndpointOf(AlertSweepJob.JobName),
+    };
+
+    [Theory]
+    [MemberData(nameof(EngineScopes))]
+    public async Task AnExcursionTheEngineWritesEvaluatesNothing(string engine)
+    {
+        await WriteAsync(TenantA, RecordsChanged.Written([typeof(AlertExcursion)]), engine);
+
+        await _scheduler.StoppedAsync(CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+
+        _evaluator.Count.Should().Be(0, "an evaluation's own writes never start another, even once every pending one is started");
+    }
+
+    [Fact]
+    public async Task AnAcknowledgementAPersonMakesEvaluatesTheRulesThatReadAlertState()
+    {
+        await WriteAsync(TenantA, RecordsChanged.Written([typeof(AlertExcursion)]), "/api/v4/alerts/acknowledge");
+
+        _time.Advance(AlertFactEvaluationScheduler.Debounce);
+
+        (await _evaluator.NextAsync()).Facts.Should().BeEquivalentTo([ContextFactWrites.ActiveAlerts]);
     }
 
     [Fact]

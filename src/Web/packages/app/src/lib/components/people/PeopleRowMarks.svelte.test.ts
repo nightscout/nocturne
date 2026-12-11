@@ -42,10 +42,15 @@ function alertReason(level: NotificationUrgency, alertNames?: string[]) {
 }
 
 function crowd(first: Partial<TenantOverviewItem>): TenantOverviewItem[] {
-  return Array.from({ length: 5 }, (_, i) => makePerson({ slug: `person${i}`, ...(i === 0 ? first : {}) }));
+  return Array.from({ length: 5 }, (_, i) =>
+    makePerson({ slug: `person${i}`, ...(i === 0 ? first : {}) })
+  );
 }
 
-function review(people: TenantOverviewItem[], first: Partial<TenantReviewStatistics> = {}): ReviewState {
+function review(
+  people: TenantOverviewItem[],
+  first: Partial<TenantReviewStatistics> = {}
+): ReviewState {
   const entries = people.map((person, i) =>
     makeReviewEntry(person, { statistics: makeStatistics(i === 0 ? first : {}) })
   );
@@ -115,7 +120,10 @@ describe("A row's flag trigger", () => {
   });
 
   it("counts a rule two owners hold the same once", async () => {
-    const other = { ...tirFlag, rule: { ...tirFlag.rule!, ruleId: "00000000-0000-7000-8000-000000000003" } };
+    const other = {
+      ...tirFlag,
+      rule: { ...tirFlag.rule!, ruleId: "00000000-0000-7000-8000-000000000003" },
+    };
     renderNow({ attention: [tirFlag, other] });
 
     await expect.element(page.getByRole("button", { name: "1 flag", exact: true })).toBeVisible();
@@ -159,28 +167,33 @@ describe("A row's flag trigger", () => {
     await expect.element(page.getByTestId("row-disclosure-tooltip")).toBeVisible();
   });
 
-  it.each(["click", "Enter"])("lists the flags in a popover on %s and does not open the person", async (how) => {
-    const onSelect = renderNow({ attention: [tirFlag, belowFlag] });
-    const trigger = page.getByTestId("flag-trigger");
-    await expect.element(trigger).toBeVisible();
+  it.each(["click", "Enter"])(
+    "lists the flags in a popover on %s and does not open the person",
+    async (how) => {
+      const onSelect = renderNow({ attention: [tirFlag, belowFlag] });
+      const trigger = page.getByTestId("flag-trigger");
+      await expect.element(trigger).toBeVisible();
 
-    if (how === "click") {
-      await trigger.click();
-    } else {
-      trigger.element().focus();
-      await userEvent.keyboard("{Enter}");
+      if (how === "click") {
+        await trigger.click();
+      } else {
+        trigger.element().focus();
+        await userEvent.keyboard("{Enter}");
+      }
+
+      const popover = page.getByTestId("row-disclosure-popover");
+      await expect.element(popover).toBeVisible();
+      expect(popover.element().getAttribute("role")).toBe("dialog");
+      expect(popover.element().getAttribute("aria-label")).toBe("2 flags");
+      expect(trigger.element().querySelector('[data-testid="row-disclosure-open"]')).not.toBeNull();
+      expect(popover.element().querySelectorAll("li")).toHaveLength(2);
+      expect(trigger.element().getAttribute("aria-expanded")).toBe("true");
+      await expect
+        .poll(() => page.getByTestId("row-disclosure-tooltip").elements())
+        .toHaveLength(0);
+      expect(onSelect).not.toHaveBeenCalled();
     }
-
-    const popover = page.getByTestId("row-disclosure-popover");
-    await expect.element(popover).toBeVisible();
-    expect(popover.element().getAttribute("role")).toBe("dialog");
-    expect(popover.element().getAttribute("aria-label")).toBe("2 flags");
-    expect(trigger.element().querySelector('[data-testid="row-disclosure-open"]')).not.toBeNull();
-    expect(popover.element().querySelectorAll("li")).toHaveLength(2);
-    expect(trigger.element().getAttribute("aria-expanded")).toBe("true");
-    await expect.poll(() => page.getByTestId("row-disclosure-tooltip").elements()).toHaveLength(0);
-    expect(onSelect).not.toHaveBeenCalled();
-  });
+  );
 
   it("sits beside the name, above the row's link, and leaves the name as the link", async () => {
     const onSelect = renderNow({ attention: [tirFlag] });
@@ -193,7 +206,9 @@ describe("A row's flag trigger", () => {
     const box = trigger.getBoundingClientRect();
     const nameBox = name.getBoundingClientRect();
     expect(box.left).toBeGreaterThanOrEqual(nameBox.right);
-    expect(Math.abs(box.top + box.height / 2 - (nameBox.top + nameBox.height / 2))).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(box.top + box.height / 2 - (nameBox.top + nameBox.height / 2))
+    ).toBeLessThanOrEqual(1);
     await untilAClickOn(trigger, trigger);
 
     await page.getByTestId("person-row").first().click();
@@ -203,7 +218,11 @@ describe("A row's flag trigger", () => {
   it("keeps the live reasons as text under the name, and a click on them opens the person", async () => {
     const onSelect = renderNow({
       attention: [
-        { kind: TenantOverviewAttentionKind.NoRecentReading, level: NotificationUrgency.Warn, minutesSinceReading: 23 * 60 },
+        {
+          kind: TenantOverviewAttentionKind.NoRecentReading,
+          level: NotificationUrgency.Warn,
+          minutesSinceReading: 23 * 60,
+        },
         tirFlag,
       ],
     });
@@ -220,13 +239,18 @@ describe("A row's flag trigger", () => {
     renderNow({ attention: [tirFlag] });
     await expect.element(page.getByTestId("flag-trigger")).toBeVisible();
 
-    expect(rowOf("person0").getBoundingClientRect().height).toBe(rowOf("person1").getBoundingClientRect().height);
+    expect(rowOf("person0").getBoundingClientRect().height).toBe(
+      rowOf("person1").getBoundingClientRect().height
+    );
   });
 });
 
 describe("A row's active alerts", () => {
   it("shows one alert as a warning icon in its severity colour, named by the alert", async () => {
-    renderNow({ activeAlertCount: 1, attention: [alertReason(NotificationUrgency.Hazard, ["High"])] });
+    renderNow({
+      activeAlertCount: 1,
+      attention: [alertReason(NotificationUrgency.Hazard, ["High"])],
+    });
 
     const trigger = page.getByRole("button", { name: "Alert: High", exact: true });
     await expect.element(trigger).toBeVisible();
@@ -238,7 +262,10 @@ describe("A row's active alerts", () => {
   });
 
   it("does not repeat the alert as text under the name", async () => {
-    renderNow({ activeAlertCount: 1, attention: [alertReason(NotificationUrgency.Hazard, ["High"])] });
+    renderNow({
+      activeAlertCount: 1,
+      attention: [alertReason(NotificationUrgency.Hazard, ["High"])],
+    });
 
     await expect.element(page.getByTestId("alert-badge")).toBeVisible();
     expect(page.getByTestId("attention-reasons").elements()).toHaveLength(0);
@@ -251,11 +278,16 @@ describe("A row's active alerts", () => {
       attention: [alertReason(NotificationUrgency.Urgent, ["Urgent low", "Signal loss"])],
     });
 
-    const trigger = page.getByRole("button", { name: "Alerts: Urgent low, Signal loss", exact: true });
+    const trigger = page.getByRole("button", {
+      name: "Alerts: Urgent low, Signal loss",
+      exact: true,
+    });
     await expect.element(trigger).toBeVisible();
     expect(textOf(trigger.element())).toBe("2");
     expect(alertTone(trigger.element())).toContain("text-severity-urgent");
-    expect(trigger.element().querySelector('[data-testid="alert-count"]')?.className).toContain("text-severity-urgent");
+    expect(trigger.element().querySelector('[data-testid="alert-count"]')?.className).toContain(
+      "text-severity-urgent"
+    );
 
     await trigger.hover();
     const tooltip = page.getByTestId("row-disclosure-tooltip");
@@ -270,7 +302,10 @@ describe("A row's active alerts", () => {
   });
 
   it("names the alerts in a popover on a click, and does not open the person", async () => {
-    const onSelect = renderNow({ activeAlertCount: 1, attention: [alertReason(NotificationUrgency.Warn, ["Signal loss"])] });
+    const onSelect = renderNow({
+      activeAlertCount: 1,
+      attention: [alertReason(NotificationUrgency.Warn, ["Signal loss"])],
+    });
 
     await page.getByTestId("alert-badge").click();
 
@@ -291,7 +326,10 @@ describe("A row's active alerts", () => {
   });
 
   it("shows the alerts beside the name in the Review lens, which has no column for them", async () => {
-    renderReview({ activeAlertCount: 1, attention: [alertReason(NotificationUrgency.Info, ["High"]), tirFlag] });
+    renderReview({
+      activeAlertCount: 1,
+      attention: [alertReason(NotificationUrgency.Info, ["High"]), tirFlag],
+    });
 
     const trigger = page.getByRole("button", { name: "Alert: High", exact: true });
     await expect.element(trigger).toBeVisible();
@@ -306,7 +344,9 @@ describe("A row's active alerts", () => {
     renderReview({ activeAlertCount: undefined });
 
     await expect.element(page.getByTestId("review-row").first()).toBeVisible();
-    expect(page.getByTitle("You do not have access to this person's alerts").elements()).toHaveLength(0);
+    expect(
+      page.getByTitle("You do not have access to this person's alerts").elements()
+    ).toHaveLength(0);
   });
 });
 
@@ -333,7 +373,9 @@ describe("The time in ranges bar", () => {
 
     expect(await tooltipLines()).toEqual(BANDS);
     const tooltip = page.getByTestId("review-bar-tooltip").element();
-    const swatches = [...tooltip.querySelectorAll("li > span[aria-hidden='true']")].map((swatch) => swatch.className);
+    const swatches = [...tooltip.querySelectorAll("li > span[aria-hidden='true']")].map(
+      (swatch) => swatch.className
+    );
     expect(swatches).toHaveLength(6);
     expect(swatches[2]).toContain("bg-glucose-in-range");
     expect(swatches[3]).toContain("bg-glucose-tight-range");
@@ -346,7 +388,16 @@ describe("The time in ranges bar", () => {
   it("states a band under 1% to one place, not as 0%, and no tight range the API does not give", async () => {
     renderReview(
       {},
-      { timeInRange: { veryLow: 0.4, low: 3, target: 62.6, tightTarget: undefined, high: 24, veryHigh: 10 } }
+      {
+        timeInRange: {
+          veryLow: 0.4,
+          low: 3,
+          target: 62.6,
+          tightTarget: undefined,
+          high: 24,
+          veryHigh: 10,
+        },
+      }
     );
     await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
 
@@ -368,7 +419,9 @@ describe("The time in ranges bar", () => {
     expect(document.activeElement).toBe(link);
     const tooltip = page.getByTestId("review-bar-tooltip");
     await expect.element(tooltip).toBeVisible();
-    expect([...tooltip.element().querySelectorAll("li")].map((item) => textOf(item))).toEqual(BANDS);
+    expect([...tooltip.element().querySelectorAll("li")].map((item) => textOf(item))).toEqual(
+      BANDS
+    );
 
     await userEvent.keyboard("{Escape}");
 
@@ -405,7 +458,9 @@ describe("The time in ranges bar", () => {
 
     await tooltipLines();
 
-    expect(page.getByTestId("review-bar-tooltip").element().querySelector("p")?.textContent).toBe("Limited data");
+    expect(page.getByTestId("review-bar-tooltip").element().querySelector("p")?.textContent).toBe(
+      "Limited data"
+    );
   });
 
   it("keeps the bar's name and adds no tab stop", async () => {
@@ -434,7 +489,9 @@ describe("The time in ranges bar", () => {
     }
     const group = page.getByTestId("review-ranges-group").first().element();
 
-    group.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+    group.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true })
+    );
     group.dispatchEvent(new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
 
     expect(seen).toEqual([
@@ -481,10 +538,13 @@ describe("The time in ranges bar", () => {
 
   it("names the bands without a range when the review gives no edges", async () => {
     const people = crowd({});
-    const state = review(people);
+    const state = review(people, { thresholds: undefined });
     if (state.status !== "ready") throw new Error("not ready");
     render(PeopleRoster, {
-      props: { people, review: { ...state, response: { ...state.response, thresholds: undefined } } },
+      props: {
+        people,
+        review: { ...state, response: { ...state.response, thresholds: undefined } },
+      },
     });
     await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
 
@@ -512,7 +572,11 @@ describe("Review row alignment", () => {
         makePerson({
           slug: "person0",
           activeAlertCount: 2,
-          attention: [tirFlag, belowFlag, alertReason(NotificationUrgency.Hazard, ["High", "Signal loss"])],
+          attention: [
+            tirFlag,
+            belowFlag,
+            alertReason(NotificationUrgency.Hazard, ["High", "Signal loss"]),
+          ],
         }),
         makePerson({ slug: "person1" }),
         makePerson({ slug: "person2" }),
@@ -525,7 +589,11 @@ describe("Review row alignment", () => {
             i === 0
               ? { timeInRange: { ...makeStatistics().timeInRange, target: 100 } }
               : i === 2
-                ? { cgmActivePercent: 55, lowWear: true, reliability: { meetsReliabilityCriteria: false, daysOfData: 3 } }
+                ? {
+                    cgmActivePercent: 55,
+                    lowWear: true,
+                    reliability: { meetsReliabilityCriteria: false, daysOfData: 3 },
+                  }
                 : i === 3
                   ? { timeInRange: { ...makeStatistics().timeInRange, target: 4 } }
                   : {}
@@ -548,7 +616,13 @@ describe("Review row alignment", () => {
         expect(bar.left, slug).toBe(plain.left);
         expect(bar.width, slug).toBe(plain.width);
       }
-      for (const testId of ["review-below", "review-change", "review-gmi", "review-cv", "review-wear"]) {
+      for (const testId of [
+        "review-below",
+        "review-change",
+        "review-gmi",
+        "review-cv",
+        "review-wear",
+      ]) {
         const right = boxOf("person1", testId).right;
         for (const slug of ["person0", "person2", "person3"]) {
           expect(boxOf(slug, testId).right, `${slug} ${testId}`).toBe(right);
@@ -572,20 +646,32 @@ describe("Review row wrap at 390px", () => {
     const each: Partial<TenantReviewStatistics>[] = [
       {},
       { cgmActivePercent: 62, lowWear: true, timeInRange: { ...base, target: 7 } },
-      { cgmActivePercent: 40, lowWear: true, reliability: { meetsReliabilityCriteria: false, daysOfData: 3 } },
+      {
+        cgmActivePercent: 40,
+        lowWear: true,
+        reliability: { meetsReliabilityCriteria: false, daysOfData: 3 },
+      },
       { timeInRangeChange: undefined, timeInRange: { ...base, target: 100 } },
       { timeInRangeChange: 0.4, cgmActivePercent: 100 },
     ];
-    const entries = people.map((person, i) => makeReviewEntry(person, { statistics: makeStatistics(each[i]) }));
+    const entries = people.map((person, i) =>
+      makeReviewEntry(person, { statistics: makeStatistics(each[i]) })
+    );
     render(PeopleRoster, {
-      props: { people, review: { status: "ready", response: makeReview(entries), days: 14, refreshing: false } },
+      props: {
+        people,
+        review: { status: "ready", response: makeReview(entries), days: 14, refreshing: false },
+      },
     });
     await expect.element(page.getByTestId("review-wear").first()).toBeVisible();
 
     for (const row of page.getByTestId("review-row").elements()) {
       const slug = row.getAttribute("data-row")!;
-      const box = (testId: string) => row.querySelector(`[data-testid="${testId}"]`)!.getBoundingClientRect();
-      const changeCell = [...row.querySelectorAll('[role="cell"]')].find((cell) => cell.className.includes("basis-1/2"))!;
+      const box = (testId: string) =>
+        row.querySelector(`[data-testid="${testId}"]`)!.getBoundingClientRect();
+      const changeCell = [...row.querySelectorAll('[role="cell"]')].find((cell) =>
+        cell.className.includes("basis-1/2")
+      )!;
       expect(changeCell, slug).toBeDefined();
       const wear = box("review-wear");
       const firstLineBottom = Math.max(box("review-ranges").bottom, box("review-below").bottom);
@@ -621,17 +707,23 @@ describe("The sensor wear column", () => {
     const mark = wear.querySelector<HTMLElement>('[data-testid="review-limited"]')!;
     expect(mark.querySelector(".lucide-circle-dashed")).not.toBeNull();
     expect(mark.hasAttribute("title")).toBe(false);
-    expect(rowOf("person1").querySelector('[data-testid="review-wear"] [data-testid="review-limited"]')).toBeNull();
+    expect(
+      rowOf("person1").querySelector('[data-testid="review-wear"] [data-testid="review-limited"]')
+    ).toBeNull();
 
     await userEvent.hover(mark);
-    await expect.element(page.getByTestId("review-limited-tooltip")).toHaveTextContent("Limited data");
+    await expect
+      .element(page.getByTestId("review-limited-tooltip"))
+      .toHaveTextContent("Limited data");
   });
 
   it("states a missing wear as no figure", async () => {
     renderReview({}, { cgmActivePercent: undefined });
     await expect.element(page.getByTestId("review-wear").first()).toBeVisible();
 
-    expect(rowOf("person0").querySelector('[data-testid="review-wear"] [aria-label="No figure"]')).not.toBeNull();
+    expect(
+      rowOf("person0").querySelector('[data-testid="review-wear"] [aria-label="No figure"]')
+    ).not.toBeNull();
   });
 
   it("names the column Sensor wear and sorts by it", async () => {
@@ -641,7 +733,9 @@ describe("The sensor wear column", () => {
 
     const heading = page.getByRole("columnheader", { name: /^Sensor wear/ });
     await expect.element(heading).toBeVisible();
-    const cell = rowOf("person0").querySelector('[data-testid="review-wear"]')!.getBoundingClientRect();
+    const cell = rowOf("person0")
+      .querySelector('[data-testid="review-wear"]')!
+      .getBoundingClientRect();
     const box = heading.element().getBoundingClientRect();
     expect(box.left).toBeGreaterThanOrEqual(cell.left - 1);
     expect(box.right).toBeLessThanOrEqual(cell.right + 1);

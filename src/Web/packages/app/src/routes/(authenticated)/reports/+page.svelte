@@ -1,16 +1,18 @@
 <script lang="ts">
-  import {
-    a1cLabel,
-    a1cUnitLabel,
-    formatA1cValue,
-  } from "#lib/utils/a1c-formatting.js";
+  import { a1cLabel, a1cUnitLabel, formatA1cValue } from "#lib/utils/a1c-formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import Gauge from "@lucide/svelte/icons/gauge";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import BarChart3 from "@lucide/svelte/icons/chart-column";
   import Calendar from "@lucide/svelte/icons/calendar";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "#lib/components/ui/card/index.js";
+  import {
+    Card,
+    CardContent,
+    CardHeader,
+    CardTitle,
+    CardDescription,
+  } from "#lib/components/ui/card/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { page } from "$app/state";
   import {
@@ -24,7 +26,14 @@
   import { AmbulatoryGlucoseProfile } from "#lib/components/ambulatory-glucose-profile/index.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { formatGlucoseRange, formatGlucoseValue, formatLocale, formatNumber, formatShortDate, getUnitLabel } from "#lib/utils/formatting.js";
+  import {
+    formatGlucoseRange,
+    formatGlucoseValue,
+    formatLocale,
+    formatNumber,
+    formatShortDate,
+    getUnitLabel,
+  } from "#lib/utils/formatting.js";
   import ResourceGuard from "#lib/components/reports/ResourceGuard.svelte";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { rangeSummaryResources } from "#lib/hooks/range-summary-resources.js";
@@ -33,26 +42,23 @@
   // Default: 14 days is standard for reports overview
   const reportsParams = requireDateParamsContext(14);
 
-  const grantedScopes = $derived(
-    page.data.effectivePermissions ?? []
-  );
+  const grantedScopes = $derived(page.data.effectivePermissions ?? []);
   const viewer = $derived({
     grantedScopes,
     anonymous: !page.data.user,
   });
   const categories = $derived(visibleReportCategories(viewer));
-  const visibleHrefs = $derived(
-    new Set(categories.flatMap((c) => c.reports).map((r) => r.href))
-  );
+  const visibleHrefs = $derived(new Set(categories.flatMap((c) => c.reports).map((r) => r.href)));
 
-  const canLoadSummary = $derived(
-    satisfiesAllScopes(grantedScopes, reportsOverviewScopes)
-  );
+  const canLoadSummary = $derived(satisfiesAllScopes(grantedScopes, reportsOverviewScopes));
 
-  const { analysis: analysisResource, count: countResource } = rangeSummaryResources(reportsParams, {
-    registration: "separate",
-    enabled: () => canLoadSummary,
-  });
+  const { analysis: analysisResource, count: countResource } = rangeSummaryResources(
+    reportsParams,
+    {
+      registration: "separate",
+      enabled: () => canLoadSummary,
+    }
+  );
 
   const readingCount = $derived(countResource.current?.readingCount ?? 0);
   const analysisData = $derived(analysisResource.current);
@@ -92,8 +98,8 @@
       firstEntry.high !== undefined;
     const rangeLabel = singleEntry
       ? formatGlucoseRange(firstEntry.low!, firstEntry.high!, units)
-      // @wc-include
-      : "your schedule";
+      : // @wc-include
+        "your schedule";
     return {
       belowPercent: singleEntry ? personalRange.belowRangePercent : undefined,
       abovePercent: singleEntry ? personalRange.aboveRangePercent : undefined,
@@ -158,7 +164,11 @@
           {:else if countResource.current}
             {formatNumber(readingCount)} readings
           {:else}
-            <Skeleton class="inline-block h-4 w-20 align-middle" role="status" aria-label="Loading the reading count" />
+            <Skeleton
+              class="inline-block h-4 w-20 align-middle"
+              role="status"
+              aria-label="Loading the reading count"
+            />
           {/if}
         {/if}
       </div>
@@ -199,18 +209,27 @@
       <div class="space-y-10">
         {#if analysis}
           {@const tirValue = tir?.target}
+          {@const tirGoal = analysis.clinicalAssessment?.targets?.targetTIR}
           <Card size="flush">
             <div class="grid @3xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
               <div class="flex flex-col gap-4 p-6">
                 <h2 class="text-sm font-medium text-muted-foreground">Time in range</h2>
                 {#if tirValue != null}
                   <div class="h-64 @sm:h-72">
-                    <TIRStackedChart percentages={tir} personalRange={personalRangeOverlay} thresholds={consensusRange} />
+                    <TIRStackedChart
+                      percentages={tir}
+                      personalRange={personalRangeOverlay}
+                      thresholds={consensusRange}
+                    />
                   </div>
                 {:else}
                   <p class="text-xl text-muted-foreground">No data</p>
                 {/if}
-                <p class="text-sm text-muted-foreground">Consensus target: at least 70% of time in range.</p>
+                {#if tirGoal != null}
+                  <p class="text-sm text-muted-foreground">
+                    Consensus target: at least {formatNumber(tirGoal)}% of time in range.
+                  </p>
+                {/if}
                 {#if analysisData?.timeZoneUnavailableReason}
                   <p class="text-sm text-muted-foreground">
                     <TimeZoneNote reason={analysisData.timeZoneUnavailableReason}>
@@ -224,31 +243,42 @@
                 {/if}
               </div>
 
-              <dl class="m-0 divide-y divide-border border-t border-border @3xl:border-t-0 @3xl:border-l">
+              <dl
+                class="m-0 divide-y divide-border border-t border-border @3xl:border-t-0 @3xl:border-l"
+              >
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
                   <dt class="text-sm text-muted-foreground">Average glucose</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
                     {stats?.mean ? formatGlucoseValue(stats.mean, units) : "–"}
-                    <span class="text-sm font-normal text-muted-foreground">{glucoseFormatting.unitLabel}</span>
+                    <span class="text-sm font-normal text-muted-foreground"
+                      >{glucoseFormatting.unitLabel}</span
+                    >
                   </dd>
                 </div>
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
                   <dt class="text-sm text-muted-foreground">{a1cLabel(true)}</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
-                    {formatA1cValue(variability?.estimatedA1cDisplay)}<span class="text-sm font-normal text-muted-foreground">
-                      {a1cUnitLabel()}</span>
+                    {formatA1cValue(variability?.estimatedA1cDisplay)}<span
+                      class="text-sm font-normal text-muted-foreground"
+                    >
+                      {a1cUnitLabel()}</span
+                    >
                   </dd>
                 </div>
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
                   <dt class="text-sm text-muted-foreground">Coefficient of variation</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
-                    {variability?.coefficientOfVariation?.toFixed(0) ?? "–"}<span class="text-sm font-normal text-muted-foreground">%</span>
+                    {variability?.coefficientOfVariation?.toFixed(0) ?? "–"}<span
+                      class="text-sm font-normal text-muted-foreground">%</span
+                    >
                   </dd>
                 </div>
                 <div class="flex items-baseline justify-between gap-4 px-6 py-4">
                   <dt class="text-sm text-muted-foreground">Time below range</dt>
                   <dd class="m-0 text-lg font-semibold tabular-nums">
-                    {((tir?.low ?? 0) + (tir?.veryLow ?? 0)).toFixed(1)}<span class="text-sm font-normal text-muted-foreground">%</span>
+                    {((tir?.low ?? 0) + (tir?.veryLow ?? 0)).toFixed(1)}<span
+                      class="text-sm font-normal text-muted-foreground">%</span
+                    >
                   </dd>
                 </div>
               </dl>
@@ -289,10 +319,7 @@
     </ResourceGuard>
   {/if}
 
-  <section
-    class="grid gap-x-12 gap-y-10 @3xl:grid-cols-2"
-    aria-label="All reports"
-  >
+  <section class="grid gap-x-12 gap-y-10 @3xl:grid-cols-2" aria-label="All reports">
     {#each categories as category (category.id)}
       {@const CategoryIcon = category.icon}
       <div>
@@ -305,16 +332,21 @@
           {#each category.reports as report (report.href)}
             <li>
               {#if report.status === "available"}
-                <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- report.href is a literal in-app path from report-navigation.svelte.ts -->
-                <a href={report.href}
+                <!-- eslint-disable svelte/no-navigation-without-resolve -- report.href is a literal in-app path from report-navigation.svelte.ts -->
+                <a
+                  href={report.href}
                   class="group/report -mx-2 flex items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-accent/50"
                 >
                   <div class="min-w-0 flex-1">
                     <div class="font-medium text-foreground">{report.title}</div>
                     <div class="text-sm text-muted-foreground">{report.description}</div>
                   </div>
-                  <ChevronRight class="size-4 shrink-0 text-muted-foreground transition-transform group-hover/report:translate-x-0.5" aria-hidden="true" />
+                  <ChevronRight
+                    class="size-4 shrink-0 text-muted-foreground transition-transform group-hover/report:translate-x-0.5"
+                    aria-hidden="true"
+                  />
                 </a>
+                <!-- eslint-enable svelte/no-navigation-without-resolve -->
               {:else}
                 <div class="flex items-center gap-3 py-3">
                   <div class="min-w-0 flex-1">
@@ -340,8 +372,8 @@
       </p>
     {/if}
     <p class="text-xs">
-      This report is for informational purposes. Always consult your
-      healthcare provider for medical advice.
+      This report is for informational purposes. Always consult your healthcare provider for medical
+      advice.
     </p>
   </footer>
 </div>

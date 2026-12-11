@@ -43,9 +43,9 @@ const yearData = new Map<number, DailySummaryDay[]>([
 ]);
 
 function dayCells(container: HTMLElement): SVGRectElement[] {
-  return Array.from(
-    container.querySelectorAll<SVGRectElement>('svg rect[rx="4"]')
-  ).filter((rect) => rect.getAttribute("fill") !== "none");
+  return Array.from(container.querySelectorAll<SVGRectElement>('svg rect[rx="4"]')).filter(
+    (rect) => rect.getAttribute("fill") !== "none"
+  );
 }
 
 async function waitForCells(container: HTMLElement, count: number) {
@@ -58,9 +58,7 @@ function click(cell: SVGRectElement) {
 }
 
 async function waitForTooltip(): Promise<string> {
-  await vi.waitFor(() =>
-    expect(document.querySelector(".lc-tooltip-content")).not.toBeNull()
-  );
+  await vi.waitFor(() => expect(document.querySelector(".lc-tooltip-content")).not.toBeNull());
   const content = document.querySelector(".lc-tooltip-content");
   if (!content) throw new Error("Tooltip content is not in the document");
   return content.textContent ?? "";
@@ -75,16 +73,14 @@ afterEach(() => {
 });
 
 function weekLinks(container: HTMLElement) {
-  return Array.from(container.querySelectorAll("a[href^='/reports/week-to-week?']")).map(
-    (link) => {
-      const params = new URL(link.getAttribute("href") ?? "", "http://x").searchParams;
-      return {
-        from: params.get("from") ?? "",
-        to: params.get("to") ?? "",
-        label: link.textContent?.trim() ?? "",
-      };
-    }
-  );
+  return Array.from(container.querySelectorAll("a[href^='/reports/week-to-week?']")).map((link) => {
+    const params = new URL(link.getAttribute("href") ?? "", "http://x").searchParams;
+    return {
+      from: params.get("from") ?? "",
+      to: params.get("to") ?? "",
+      label: link.textContent?.trim() ?? "",
+    };
+  });
 }
 
 function dayOfWeek(day: string): number {
@@ -104,10 +100,7 @@ describe("YearHeatmap", () => {
 
   it.each([
     [yearData, "2 days with data"],
-    [
-      new Map([[2024, yearData.get(2024)?.slice(0, 1) ?? []]]),
-      "1 day with data",
-    ],
+    [new Map([[2024, yearData.get(2024)?.slice(0, 1) ?? []]]), "1 day with data"],
   ])("counts the days with data in the year heading", async (data, text) => {
     const { container } = render(Harness, { yearData: data });
     await waitForCells(container, 366);
@@ -163,9 +156,7 @@ describe("YearHeatmap", () => {
     expect(months).toContain("/calendar?year=2024&month=1");
     expect(months).toContain("/calendar?year=2024&month=12");
 
-    const weeks = hrefs.filter((href) =>
-      href.startsWith("/reports/week-to-week?")
-    );
+    const weeks = hrefs.filter((href) => href.startsWith("/reports/week-to-week?"));
     expect(weeks.length).toBeGreaterThan(0);
     for (const href of weeks) {
       expect(href).toMatch(
@@ -215,7 +206,9 @@ describe("YearHeatmap", () => {
     expect(labels[0]).toBe("1 Jan");
     for (const { from, label } of links) {
       const [y, m, d] = from.split("-").map(Number);
-      expect(label).toBe(new Date(y, m - 1, d).toLocaleDateString("en-GB", { day: "numeric", month: "short" }));
+      expect(label).toBe(
+        new Date(y, m - 1, d).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+      );
     }
   });
 
@@ -288,9 +281,9 @@ describe("YearHeatmap month scrolling", () => {
     await expect.element(next).toBeDisabled();
     await expect.element(previous).toBeEnabled();
 
-    const monthStops = Array.from(
-      container.querySelectorAll("a[href^='/calendar?'] text")
-    ).map((label) => Math.round(Number(label.getAttribute("x"))));
+    const monthStops = Array.from(container.querySelectorAll("a[href^='/calendar?'] text")).map(
+      (label) => Math.round(Number(label.getAttribute("x")))
+    );
     expect(monthStops).toHaveLength(12);
     const before = el.scrollLeft;
     await afterScroll(() => previous.click(), el);
@@ -329,5 +322,16 @@ describe("YearHeatmap month scrolling", () => {
       expect(page.getByRole("button", { name: "Next month" }).query()).toBeNull()
     );
     expect(page.getByRole("button", { name: "Previous month" }).query()).toBeNull();
+  });
+});
+
+describe("YearHeatmap summary", () => {
+  it("describes the heatmap for a screen reader, with the year it shows", async () => {
+    const { container } = render(Harness, { yearData });
+    await waitForCells(container, 366);
+
+    const summary = container.querySelector("[data-testid='chart-summary']");
+    expect(summary?.className).toContain("sr-only");
+    expect(summary?.textContent).toContain("Heatmap of 2024");
   });
 });

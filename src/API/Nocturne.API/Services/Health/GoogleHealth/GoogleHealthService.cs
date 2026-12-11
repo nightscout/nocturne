@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.WebUtilities;
+using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.GoogleHealth.Configurations;
@@ -18,7 +19,6 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Health;
-using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
 
 namespace Nocturne.API.Services.Health.GoogleHealth;
@@ -90,60 +90,19 @@ public sealed class GoogleHealthService(
 
     public async Task<GoogleHealthStatus> StatusAsync(CancellationToken ct)
     {
+        ConnectorConfigurationResponse? stored;
+        GoogleHealthConnectorConfiguration configuration;
+        GoogleHealthOptions settings;
         try
         {
-            var stored = await connectorConfigurations.GetConfigurationAsync(GoogleHealthConnectorService.ConnectorName, ct);
+            stored = await connectorConfigurations.GetConfigurationAsync(GoogleHealthConnectorService.ConnectorName, ct);
             if (stored is null)
                 return await WithProgressAsync(new GoogleHealthStatus());
 
-            var configuration = await configurationLoader.LoadForTenantAsync(ct);
-            var settings = Options(configuration);
-            var clientChanged = await sessions.IssuedToAnotherClientAsync(configuration, ct);
-            var session = clientChanged ? null : await sessions.CurrentAsync(configuration);
-            var selected = settings.DataTypes
-                .Where(type => GoogleHealthClient.SupportedTypes.Contains(type, StringComparer.Ordinal))
-                .Distinct(StringComparer.Ordinal)
-                .ToArray();
-            var storedError = GoogleHealthErrorCode.Decode(stored.LastErrorMessage);
-            var resume = await connectorState.ResumeAsync(Source, ct);
-            var backfillCursor = resume.TryGetValue(GoogleHealthState.BackfillCursor, out var cursor) ? cursor : (DateTime?)null;
-            var missingScopes = selected
-                .Where(type => session is not null &&
-                    !session.Scopes.Contains(GoogleHealthClient.ScopeFor(type), StringComparer.Ordinal))
-                .ToArray();
-            var errorCode = clientChanged
-                ? "client_changed"
-                : selected.Length != settings.DataTypes.Length
-                    ? "unsupported_type"
-                    : missingScopes.Length > 0 ? "partial_consent" : storedError.Code;
-            var errorDataTypes = missingScopes.Length > 0 ? missingScopes : storedError.DataTypes;
-
-            return await WithProgressAsync(new GoogleHealthStatus
-            {
-                Configured = true,
-                Connected = session is not null,
-                SelectedTypes = selected,
-                Categories = GoogleHealthInventory.Categories(await InventoryAsync(ct), new(
-                    session?.Scopes ?? [],
-                    selected,
-                    settings.PreviewOnly,
-                    errorCode,
-                    errorDataTypes,
-                    await IncludeCycleTrackingAsync(ct))),
-                HistoryDays = settings.HistoryDays,
-                ImportFrom = settings.ImportFrom,
-                LastAttempt = AsOffset(stored.LastSyncAttempt),
-                LastSync = AsOffset(stored.LastSuccessfulSync),
-                BackfillSyncedThrough = AsOffset(backfillCursor),
-                BackfillComplete = GoogleHealthState.BackfillComplete(
-                    backfillCursor,
-                    resume.TryGetValue(GoogleHealthState.BackfillFloor, out var floor) ? floor : null),
-                ErrorCode = errorCode,
-                ErrorDataTypes = errorDataTypes,
-                PreviewRequired = settings.PreviewOnly
-            });
+            configuration = await configurationLoader.LoadForTenantAsync(ct);
+            settings = Options(configuration);
         }
-        catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is JsonException or FormatException)
         {
             logger.LogWarning(ex,
                 "Google Health configuration could not be read for tenant {TenantId}", TenantId);
@@ -153,6 +112,51 @@ public sealed class GoogleHealthService(
                 ErrorCode = "stored_google_configuration_unreadable"
             });
         }
+
+        var clientChanged = await sessions.IssuedToAnotherClientAsync(configuration, ct);
+        var session = clientChanged ? null : await sessions.CurrentAsync(configuration);
+        var selected = settings.DataTypes
+            .Where(type => GoogleHealthClient.SupportedTypes.Contains(type, StringComparer.Ordinal))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var storedError = GoogleHealthErrorCode.Decode(stored.LastErrorMessage);
+        var resume = await connectorState.ResumeAsync(Source, ct);
+        var backfillCursor = resume.TryGetValue(GoogleHealthState.BackfillCursor, out var cursor) ? cursor : (DateTime?)null;
+        var missingScopes = selected
+            .Where(type => session is not null &&
+                !session.Scopes.Contains(GoogleHealthClient.ScopeFor(type), StringComparer.Ordinal))
+            .ToArray();
+        var errorCode = clientChanged
+            ? "client_changed"
+            : selected.Length != settings.DataTypes.Length
+                ? "unsupported_type"
+                : missingScopes.Length > 0 ? "partial_consent" : storedError.Code;
+        var errorDataTypes = missingScopes.Length > 0 ? missingScopes : storedError.DataTypes;
+
+        return await WithProgressAsync(new GoogleHealthStatus
+        {
+            Configured = true,
+            Connected = session is not null,
+            SelectedTypes = selected,
+            Categories = GoogleHealthInventory.Categories(await InventoryAsync(ct), new(
+                session?.Scopes ?? [],
+                selected,
+                settings.PreviewOnly,
+                errorCode,
+                errorDataTypes,
+                await IncludeCycleTrackingAsync(ct))),
+            HistoryDays = settings.HistoryDays,
+            ImportFrom = settings.ImportFrom,
+            LastAttempt = AsOffset(stored.LastSyncAttempt),
+            LastSync = AsOffset(stored.LastSuccessfulSync),
+            BackfillSyncedThrough = AsOffset(backfillCursor),
+            BackfillComplete = GoogleHealthState.BackfillComplete(
+                backfillCursor,
+                resume.TryGetValue(GoogleHealthState.BackfillFloor, out var floor) ? floor : null),
+            ErrorCode = errorCode,
+            ErrorDataTypes = errorDataTypes,
+            PreviewRequired = settings.PreviewOnly
+        });
     }
 
     public void ValidateOptions(GoogleHealthOptions options)
@@ -336,7 +340,7 @@ public sealed class GoogleHealthService(
         {
             await sessions.ReleaseUnstoredAsync(CancellationToken.None);
         }
-        catch (Exception ex) when (StoreFailure.Is(ex) || ex is ConnectorStoreUnavailableException)
+        catch (Exception ex) when (ConnectorStoreFailure.IsRawOrTranslated(ex))
         {
             logger.LogWarning(ex, "Google Health could not release the hold of tenant {TenantId} on an unstored grant", TenantId);
         }

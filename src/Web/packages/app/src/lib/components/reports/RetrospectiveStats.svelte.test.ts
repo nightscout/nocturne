@@ -51,9 +51,7 @@ describe("RetrospectiveStats", () => {
     render(RetrospectiveStats, { props: { time: 0 } });
 
     await expect
-      .element(
-        page.getByText("That timestamp is before this tenant had data.")
-      )
+      .element(page.getByText("That timestamp is before this tenant had data."))
       .toBeVisible();
   });
 
@@ -96,9 +94,7 @@ describe("RetrospectiveStats", () => {
     expect(iobTile?.textContent).not.toMatch(/\d/);
   });
 
-  async function cobTileOfUnknownCob(
-    missing: MissingTherapySetting[] | undefined
-  ) {
+  async function cobTileOfUnknownCob(missing: MissingTherapySetting[] | undefined) {
     reportedCob = undefined;
     reportedCobMissingSettings = missing;
     reportedDirection = Direction.Flat;
@@ -143,7 +139,7 @@ describe("RetrospectiveStats", () => {
   it.each([
     [Direction.NONE, "unknown"],
     [Direction.NotComputable, "unknown"],
-    [Direction.RateOutOfRange, "out of range"],
+    [Direction.RateOutOfRange, "changing too fast to measure"],
     [Direction.CgmError, "sensor error"],
     [undefined, "unknown"],
   ])("does not render %s as the stable trend", async (direction, label) => {

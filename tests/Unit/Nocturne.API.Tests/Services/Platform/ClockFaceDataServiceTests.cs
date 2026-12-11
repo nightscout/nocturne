@@ -179,7 +179,8 @@ public class ClockFaceDataServiceTests
                 It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DashboardChartData
             {
-                GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120, DataSource = "xdrip", Direction = "Flat" }],
+                GlucoseGapLimitMinutes = 15,
+                GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120, DataSource = "xdrip", Direction = "Flat", StartsRun = true }],
                 BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 2, TreatmentId = "t1", DataSource = "loop" }],
                 CarbMarkers = [new CarbMarkerDto { Time = 1, Carbs = 40, Label = "Pizza at Joe's", TreatmentId = "t2" }],
                 DeviceEventMarkers = [new DeviceEventMarkerDto { Time = 1, Notes = "Site on left arm", TreatmentId = "t3" }],
@@ -206,6 +207,8 @@ public class ClockFaceDataServiceTests
             AllScopes, CancellationToken.None)).Chart!;
 
         chart.GlucoseData.Should().ContainSingle().Which.DataSource.Should().BeNull();
+        chart.GlucoseData[0].StartsRun.Should().BeTrue();
+        chart.GlucoseGapLimitMinutes.Should().Be(15);
         chart.BolusMarkers.Should().ContainSingle().Which.TreatmentId.Should().BeNull();
         chart.BolusMarkers[0].DataSource.Should().BeNull();
         chart.CarbMarkers.Should().ContainSingle().Which.Label.Should().BeNull();
@@ -264,6 +267,185 @@ public class ClockFaceDataServiceTests
                 ZeroTemp = [105],
             },
         });
+    }
+
+    private static ClockElement ForecastChart(string? mode, int minutes = 240) => new()
+    {
+        Type = "chart",
+        ChartConfig = new ClockChartConfig { ShowPredictions = true, PredictionDisplayMode = mode!, PredictionMinutes = minutes },
+    };
+
+    private async Task<GlucosePredictionResponse?> ForecastServed(
+        int intervalMinutes, int lagMinutes, params ClockElement[] elements)
+    {
+        _charts.Setup(c => c.GetDashboardChartDataAsync(
+                It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DashboardChartData());
+        _predictions.Setup(p => p.GetPredictionsAsync(null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new GlucosePredictionResponse
+            {
+                Timestamp = _time.GetUtcNow().AddMinutes(-lagMinutes),
+                IntervalMinutes = intervalMinutes,
+                Predictions = new PredictionCurves
+                {
+                    Default = [.. Enumerable.Range(0, 20).Select(i => 100.0 + i)],
+                    IobOnly = [.. Enumerable.Range(0, 20).Select(i => 200.0 + i)],
+                    Uam = [.. Enumerable.Range(0, 20).Select(i => 300.0 + i)],
+                    Cob = [.. Enumerable.Range(0, 20).Select(i => 400.0 + i)],
+                    ZeroTemp = [.. Enumerable.Range(0, 20).Select(i => 500.0 + i)],
+                },
+            });
+        return (await Service().ReadChartAsync(Face(elements), AllScopes, CancellationToken.None)).Predictions;
+    }
+
+    [Fact]
+    public async Task AFaceInMainMode_IsServedOnlyTheMainCurve()
+    {
+        var served = (await ForecastServed(5, 0, ForecastChart("main")))!.Predictions;
+
+        served.Default.Should().HaveCount(20);
+        served.IobOnly.Should().BeNullOrEmpty();
+        served.Uam.Should().BeNullOrEmpty();
+        served.Cob.Should().BeNullOrEmpty();
+        served.ZeroTemp.Should().BeNullOrEmpty();
+    }
+
+    [Theory]
+    [InlineData("iob", 2)]
+    [InlineData("uam", 3)]
+    [InlineData("cob", 4)]
+    [InlineData("zt", 5)]
+    public async Task AFaceInASingleCurveMode_IsServedOnlyThatCurve(string mode, int hundreds)
+    {
+        var served = (await ForecastServed(5, 0, ForecastChart(mode)))!.Predictions;
+
+        var present = new[] { served.Default, served.IobOnly, served.Uam, served.Cob, served.ZeroTemp }
+            .Where(c => c is { Count: > 0 }).ToList();
+        present.Should().ContainSingle().Which.Should().OnlyContain(v => (int)v / 100 == hundreds);
+    }
+
+    [Theory]
+    [InlineData("lines")]
+    [InlineData("cone")]
+    [InlineData(null)]
+    public async Task AFaceInLinesOrConeMode_IsServedEveryCurve(string? mode)
+    {
+        var served = (await ForecastServed(5, 0, ForecastChart(mode)))!.Predictions;
+
+        new[] { served.Default, served.IobOnly, served.Uam, served.Cob, served.ZeroTemp }
+            .Should().OnlyContain(c => c != null && c.Count == 20);
+    }
+
+    [Fact]
+    public async Task AFaceInAModeTheChartDoesNotDraw_IsServedNoCurve()
+    {
+        var served = (await ForecastServed(5, 0, ForecastChart("not-a-mode")))!.Predictions;
+
+        new[] { served.Default, served.IobOnly, served.Uam, served.Cob, served.ZeroTemp }
+            .Should().OnlyContain(c => c == null || c.Count == 0);
+    }
+
+    [Fact]
+    public async Task ChartsInDifferentModes_AreServedTheUnionOfTheirCurves()
+    {
+        var served = (await ForecastServed(5, 0, ForecastChart("uam"), ForecastChart("zt")))!.Predictions;
+
+        served.Uam.Should().HaveCount(20);
+        served.ZeroTemp.Should().HaveCount(20);
+        served.Default.Should().BeNullOrEmpty();
+        served.IobOnly.Should().BeNullOrEmpty();
+        served.Cob.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task AChartThatDrawsNoForecast_AddsNoCurveToTheUnion()
+    {
+        var quiet = new ClockElement
+        {
+            Type = "chart",
+            ChartConfig = new ClockChartConfig { ShowPredictions = false, PredictionDisplayMode = "lines" },
+        };
+
+        var served = (await ForecastServed(5, 0, ForecastChart("main"), quiet))!.Predictions;
+
+        served.Default.Should().HaveCount(20);
+        served.Uam.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task EveryCurve_IsCutAtTheWidestMinutesAmongTheCharts_IncludingTheMinuteItself()
+    {
+        var served = (await ForecastServed(5, 0, ForecastChart("lines", 15), ForecastChart("lines", 30)))!.Predictions;
+
+        served.Default.Should().HaveCount(7);
+        served.IobOnly.Should().HaveCount(7);
+        served.Uam.Should().HaveCount(7);
+        served.Cob.Should().HaveCount(7);
+        served.ZeroTemp.Should().HaveCount(7);
+    }
+
+    [Fact]
+    public async Task TheCut_IsCountedFromTheMinuteTheChartIsDrawnAt_NotFromTheForecastsStart()
+    {
+        var served = (await ForecastServed(5, 10, ForecastChart("main", 15)))!.Predictions;
+
+        served.Default.Should().HaveCount(6);
+    }
+
+    [Theory]
+    [InlineData(0, 4)]
+    [InlineData(10, 2)]
+    public async Task ThePointsKept_FollowTheForecastsInterval_AndAMissingOneIsFiveMinutes(int interval, int kept)
+    {
+        var served = (await ForecastServed(interval, 0, ForecastChart("main", 15)))!.Predictions;
+
+        served.Default.Should().HaveCount(kept);
+    }
+
+    [Fact]
+    public async Task EachCurve_IsCutAtTheWidestMinutesOfTheChartsThatDrawIt()
+    {
+        var served = (await ForecastServed(5, 0, ForecastChart("main", 240), ForecastChart("iob", 15)))!.Predictions;
+
+        served.Default.Should().HaveCount(20);
+        served.IobOnly.Should().HaveCount(4);
+        served.Uam.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task AConesCurves_KeepTheConesWindow_BesideAShorterSingleCurveChart()
+    {
+        var served = (await ForecastServed(5, 0, ForecastChart("cone", 30), ForecastChart("main", 15)))!.Predictions;
+
+        served.Default.Should().HaveCount(7);
+        served.IobOnly.Should().HaveCount(7);
+        served.ZeroTemp.Should().HaveCount(7);
+    }
+
+    [Fact]
+    public async Task TheCut_IsCountedFromTheMinuteNotTheSecond()
+    {
+        _time.Advance(TimeSpan.FromSeconds(30));
+
+        var served = (await ForecastServed(5, 10, ForecastChart("main", 15)))!.Predictions;
+
+        served.Default.Should().HaveCount(5);
+    }
+
+    [Fact]
+    public async Task AForecastStartedAnHourAgo_IsServedEveryPointUpToTheDrawnWindow()
+    {
+        var served = (await ForecastServed(5, 60, ForecastChart("main", 15)))!.Predictions;
+
+        served.Default.Should().HaveCount(16);
+    }
+
+    [Fact]
+    public async Task AFaceWithNoChartThatShowsPredictions_IsServedNoForecast()
+    {
+        var quiet = new ClockElement { Type = "chart", ChartConfig = new ClockChartConfig { ShowPredictions = false } };
+
+        (await ForecastServed(5, 0, quiet)).Should().BeNull();
     }
 
     [Fact]

@@ -29,11 +29,15 @@
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import * as trackersRemote from "#lib/api/generated/trackers.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
-  import {
-    CompletionReason,
-    type TrackerInstanceDto,
-  } from "#lib/api/index.js";
+  import { CompletionReason, type TrackerInstanceDto } from "#lib/api/index.js";
 
+  import NotificationItem from "#lib/components/layout/NotificationItem.svelte";
+  import NotificationDialogs from "#lib/components/layout/NotificationDialogs.svelte";
+  import {
+    createNotificationActions,
+    sortNotifications,
+  } from "#lib/components/layout/notification-actions.svelte.js";
+  import { refreshHistoryOnTrackerChange } from "#lib/components/trackers/refresh-history-on-tracker-change.svelte.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import { untrack } from "svelte";
 
@@ -41,6 +45,10 @@
   const realtimeStore = getRealtimeStore();
 
   const historyQuery = trackersRemote.getInstanceHistory(undefined);
+  refreshHistoryOnTrackerChange(historyQuery);
+
+  const inAppNotifications = $derived(sortNotifications(realtimeStore.inAppNotifications));
+  const actions = createNotificationActions();
 
   // Use active tracker notifications from realtime store
   const trackerNotifications = $derived(realtimeStore.trackerNotifications);
@@ -124,9 +132,7 @@
   ): Record<string, TrackerInstanceDto[]> {
     const groups: Record<string, TrackerInstanceDto[]> = {};
     for (const instance of instances) {
-      const date = new Date(
-        instance.completedAt ?? instance.startedAt ?? new Date()
-      );
+      const date = new Date(instance.completedAt ?? instance.startedAt ?? new Date());
       const key = toDayString(date);
       if (!groups[key]) groups[key] = [];
       groups[key].push(instance);
@@ -142,9 +148,7 @@
   ): Record<string, TrackerInstanceDto[]> {
     const keys = Object.keys(groups);
     untrack(() => {
-      const alreadyInitialized = keys.some(
-        (k) => expandedGroups[k] !== undefined
-      );
+      const alreadyInitialized = keys.some((k) => expandedGroups[k] !== undefined);
       if (alreadyInitialized) return;
       for (let i = 0; i < keys.length; i++) {
         expandedGroups[keys[i]] = i === 0;
@@ -164,7 +168,7 @@
   }
 
   // Total active count for header
-  const totalActiveCount = $derived(trackerNotifications.length);
+  const totalActiveCount = $derived(inAppNotifications.length + trackerNotifications.length);
 </script>
 
 <svelte:head>
@@ -175,9 +179,7 @@
   <!-- Header -->
   <div class="mb-8">
     <div class="flex items-center gap-3 mb-2">
-      <div
-        class="flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10"
-      >
+      <div class="flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
         <Bell class="size-6 text-primary" />
       </div>
       <div class="flex-1">
@@ -187,25 +189,48 @@
             <Badge variant="destructive">{totalActiveCount} active</Badge>
           {/if}
         </div>
-        <p class="text-muted-foreground">
-          View and manage all notifications and alerts
-        </p>
+        <p class="text-muted-foreground">View and manage all notifications and alerts</p>
       </div>
     </div>
   </div>
 
   <div class="space-y-6">
-    <!-- Tracker Notifications Section -->
-    <Card>
-      <CardHeader class="flex flex-row items-center justify-between">
-        <div>
+    {#if totalActiveCount === 0}
+      <EmptyState art="confirmation-mark" title="No active notifications or tracker alerts" />
+    {:else}
+      <Card>
+        <CardHeader>
           <CardTitle class="flex items-center gap-2">
-            <Timer class="h-5 w-5 text-severity-hazard" />
-            Tracker alerts
+            <Bell class="h-5 w-5 text-muted-foreground" />
+            Notifications
           </CardTitle>
-            <CardDescription>
-              Consumable and reminder notifications
-            </CardDescription>
+          <CardDescription>Messages from Nocturne</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {#if inAppNotifications.length === 0}
+            <p class="text-sm text-muted-foreground">No active notifications</p>
+          {:else}
+            <div class="divide-y rounded-lg border">
+              {#each inAppNotifications as notification (notification.id)}
+                <NotificationItem
+                  {notification}
+                  onAction={(actionId) => actions.handleAction(notification, actionId)}
+                />
+              {/each}
+            </div>
+          {/if}
+        </CardContent>
+      </Card>
+
+      <!-- Tracker Notifications Section -->
+      <Card>
+        <CardHeader class="flex flex-row items-center justify-between">
+          <div>
+            <CardTitle class="flex items-center gap-2">
+              <Timer class="h-5 w-5 text-severity-hazard" />
+              Tracker alerts
+            </CardTitle>
+            <CardDescription>Consumable and reminder notifications</CardDescription>
           </div>
           <div class="flex items-center gap-2">
             {#if urgentCount > 0}
@@ -227,44 +252,45 @@
         </CardHeader>
         <CardContent>
           {#if trackerNotifications.length === 0}
-            <EmptyState art="confirmation-mark" title="No active tracker alerts" />
-        {:else}
-          <div class="space-y-3">
-            {#each trackerNotifications as notification (notification.id)}
-              {@const LevelIcon = getLevelIcon(notification.level)}
-              <div
+            <p class="text-sm text-muted-foreground">No active tracker alerts</p>
+          {:else}
+            <div class="space-y-3">
+              {#each trackerNotifications as notification (notification.id)}
+                {@const LevelIcon = getLevelIcon(notification.level)}
+                <div
                   class={cn(
                     "flex items-start gap-3 p-4 rounded-lg border",
                     getLevelClass(notification.level)
                   )}
-              >
+                >
                   <div class="flex-shrink-0 mt-0.5">
                     <LevelIcon class="h-5 w-5" />
                   </div>
-                <div class="flex-1 min-w-0">
-                  <div class="flex items-center justify-between gap-2">
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center justify-between gap-2">
                       <span class="font-medium">
                         {notification.definitionName}
                       </span>
                       <Badge variant="outline" class="ml-auto">
                         {formatAge(notification.ageHours ?? 0)}
                       </Badge>
-                  </div>
+                    </div>
                     <p class="text-sm mt-1 opacity-75">
                       {buildMessage(notification)}
                     </p>
-                  {#if notification.startedAt}
+                    {#if notification.startedAt}
                       <p class="text-xs mt-1 opacity-50">
                         Started {formatDate(notification.startedAt)}
                       </p>
-                  {/if}
+                    {/if}
+                  </div>
                 </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </CardContent>
-    </Card>
+              {/each}
+            </div>
+          {/if}
+        </CardContent>
+      </Card>
+    {/if}
 
     <!-- History Section -->
     <Card>
@@ -273,28 +299,26 @@
           <History class="h-5 w-5 text-muted-foreground" />
           Notification history
         </CardTitle>
-          <CardDescription>
-            Past tracker notifications and completions
-          </CardDescription>
+        <CardDescription>Past tracker notifications and completions</CardDescription>
       </CardHeader>
       <CardContent>
         <svelte:boundary>
           {#snippet pending()}
-              <div class="flex items-center justify-center py-12">
-                <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
-              </div>
+            <div class="flex items-center justify-center py-12">
+              <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
+            </div>
           {/snippet}
           {#snippet failed(error, reset)}
             <div class="py-6 text-center">
               <AlertTriangle class="h-8 w-8 text-destructive mx-auto mb-2" />
-                <p class="text-destructive">
-                  {remoteErrorMessage(error, "Failed to load notification data")}
-                </p>
+              <p class="text-destructive">
+                {remoteErrorMessage(error, "Failed to load notification data")}
+              </p>
               <Button variant="outline" class="mt-4" onclick={reset}>Retry</Button>
             </div>
           {/snippet}
 
-          {@const historyInstances = await historyQuery ?? []}
+          {@const historyInstances = (await historyQuery) ?? []}
           {@const groupedHistory = ensureGroupsInitialized(groupHistoryByDate(historyInstances))}
 
           {#if historyInstances.length === 0}
@@ -332,9 +356,7 @@
                   </Collapsible.Trigger>
                   <Collapsible.Content class="border-t p-3 space-y-2">
                     {#each instances as instance (instance.id)}
-                      <div
-                        class="flex items-center justify-between p-3 rounded-lg bg-muted/30"
-                      >
+                      <div class="flex items-center justify-between p-3 rounded-lg bg-muted/30">
                         <div class="flex items-center gap-3">
                           <Check class="h-4 w-4 text-success" />
                           <div>
@@ -344,8 +366,7 @@
                             <div class="text-sm text-muted-foreground">
                               Duration: {formatAge(instance.ageHours ?? 0)} ·
                               {completionReasonLabels[
-                                instance.completionReason ??
-                                  CompletionReason.Completed
+                                instance.completionReason ?? CompletionReason.Completed
                               ]}
                               {#if instance.completionNotes}
                                 · {instance.completionNotes}
@@ -354,19 +375,19 @@
                           </div>
                         </div>
                         <div class="text-sm text-muted-foreground">
-                          {formatDate(
-                            instance.completedAt ?? instance.startedAt
-                          )}
+                          {formatDate(instance.completedAt ?? instance.startedAt)}
                         </div>
                       </div>
                     {/each}
                   </Collapsible.Content>
                 </Collapsible.Root>
               {/each}
-              </div>
-            {/if}
-          </svelte:boundary>
-        </CardContent>
-      </Card>
-    </div>
+            </div>
+          {/if}
+        </svelte:boundary>
+      </CardContent>
+    </Card>
+  </div>
 </div>
+
+<NotificationDialogs {actions} />

@@ -259,12 +259,9 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     }
 
     /// <summary>
-    /// The activities of <paramref name="activities"/> to write. One nothing holds is written, unless it
-    /// is a write-back copy returning under the <see cref="ProcessableDocumentBase.UpstreamIdentifier"/>
-    /// of a held record. One <paramref name="source"/> holds is written when its fingerprint differs
-    /// from the one its rows carry, so an edit made in Nocturne survives until the source changes the
-    /// activity. Rows that carry none take the activity as it stands: they are stamped here, not
-    /// written. An activity only another source holds, or one the user deleted, is not written.
+    /// The activities of <paramref name="activities"/> to write, by <see cref="ConnectorPublisherBase.SelectByFingerprintAsync{TRecord}"/>.
+    /// One nothing holds is written, unless it is a write-back copy returning under the
+    /// <see cref="ProcessableDocumentBase.UpstreamIdentifier"/> of a held record.
     /// </summary>
     private async Task<List<Activity>> SelectForRepublishAsync(
         List<Activity> activities, string source, CancellationToken cancellationToken)
@@ -272,36 +269,11 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         if (activities.Count == 0)
             return [];
 
-        var keys = activities.SelectMany(a => new[] { a.Id!, a.UpstreamIdentifier })
-            .OfType<string>().Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal);
-        var (held, deletedByUser) = await _activityKeys.GetHeldLegacyIdsAsync(keys, cancellationToken);
-        var stamped = await _activityKeys.GetFingerprintsFromSourceAsync(
-            source, [.. activities.Select(a => a.Id!).Where(held.Contains)], cancellationToken);
-
-        var selected = new List<Activity>();
-        var baselines = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var activity in activities)
-        {
-            var id = activity.Id!;
-            if (!held.Contains(id))
-            {
-                if (activity.UpstreamIdentifier is not { Length: > 0 } identifier || !held.Contains(identifier))
-                    selected.Add(activity);
-                continue;
-            }
-
-            if (deletedByUser.Contains(id) || !stamped.TryGetValue(id, out var prior))
-                continue;
-
-            var fingerprint = ActivityDecomposer.UpstreamFingerprint(activity);
-            if (prior.All(f => f is null))
-                baselines[id] = fingerprint;
-            else if (!prior.All(f => f == fingerprint))
-                selected.Add(activity);
-        }
-
-        await _activityKeys.StampUnfingerprintedAsync(source, baselines, cancellationToken);
-        return selected;
+        return await SelectByFingerprintAsync(
+            _activityKeys, source, activities, [], ActivityDecomposer.UpstreamFingerprint,
+            (activity, held) => activity.UpstreamIdentifier is not { Length: > 0 } identifier || !held.Contains(identifier),
+            alwaysWrite: null,
+            cancellationToken);
     }
 
     /// <inheritdoc />

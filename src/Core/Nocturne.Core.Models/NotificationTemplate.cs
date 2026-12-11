@@ -42,6 +42,19 @@ public class NotificationTemplate
     public required bool NamesSubject { get; init; }
 
     /// <summary>
+    /// Why notices of this type always show in the bell, or null when each member chooses whether their bell
+    /// shows them. Turning a type off hides it from the bell only: it is still raised, listed on the
+    /// notifications page, and sent by web push and chat.
+    /// </summary>
+    public AlwaysInBellReason? AlwaysInBell { get; init; }
+
+    /// <summary>
+    /// Whether a device that receives a notice of this type raises it as a system notification, as the
+    /// "this device" delivery of an alert.
+    /// </summary>
+    public bool RaisedOnDevice { get; init; }
+
+    /// <summary>
     /// Default actions available on notifications of this type
     /// </summary>
     public List<NotificationActionDto>? DefaultActions { get; init; }

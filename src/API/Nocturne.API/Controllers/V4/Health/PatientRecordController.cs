@@ -11,6 +11,7 @@ using Nocturne.API.Services.Devices;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.V4;
@@ -157,6 +158,47 @@ public class PatientRecordController : ControllerBase
         }
         return Ok(request);
     }
+
+    /// <summary>
+    /// The population whose consensus targets the person's review, flags and band edges are judged against (the
+    /// default group when the person chose none, never inferred from age or diabetes type), with the groups they may
+    /// choose. Report data, so a report reader may read it as well as a therapy reader.
+    /// </summary>
+    [HttpGet("target-group")]
+    [RequireScope(Scope.TherapyRead, Scope.ReportsRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(TargetGroupState), StatusCodes.Status200OK)]
+    public async Task<ActionResult<TargetGroupState>> GetTargetGroup(CancellationToken cancellationToken = default) =>
+        Ok(await TargetGroupStateAsync(cancellationToken));
+
+    /// <summary>Sets the target group, or clears it with null so the person is judged as the default group.</summary>
+    [HttpPut("target-group")]
+    [RequireScope(Scope.TherapyReadWrite)]
+    [RemoteCommand(Invalidates = ["GetTargetGroup"])]
+    [ProducesResponseType(typeof(TargetGroupState), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<TargetGroupState>> SetTargetGroup(
+        [FromBody] TargetGroupSetting request,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _recordRepo.SetTargetGroupAsync(request.Group, cancellationToken);
+        }
+        catch (ArgumentException ex)
+        {
+            return this.BadRequestProblem(ex.Message);
+        }
+        await _tenantCache.RemoveFamilyAsync(TenantCacheFamily.Statistics, cancellationToken);
+        return Ok(await TargetGroupStateAsync(cancellationToken));
+    }
+
+    private async Task<TargetGroupState> TargetGroupStateAsync(CancellationToken cancellationToken) => new()
+    {
+        Group = await _recordRepo.GetTargetPopulationAsync(cancellationToken),
+        Default = TargetGroups.Default,
+        Choices = [.. TargetGroups.Choices.Select(group => new TargetGroupChoice(group, ClinicalTargets.ForPopulation(group)))],
+    };
 
     #endregion
 

@@ -12,6 +12,7 @@
   import { getGlucoseChartContext } from "../context.svelte.js";
   import type { GlucosePoint } from "../view/chart-data-view.svelte.js";
   import { glucoseValue } from "../format.js";
+  import { isDrawn, loneRunPoints, withRunBreaks } from "../view/glucose-runs.js";
   import {
     distinctRangeStops,
     getGlucoseColor,
@@ -107,6 +108,7 @@
     return series.slice(start, bisectTime.right(series, to) + 2);
   }
   const drawnData = $derived(inView(glucoseData));
+  const lineData = $derived(withRunBreaks(drawnData));
   const drawnInvalid = $derived(inView(ctx.view.invalidGlucoseData));
   const glucoseScale = $derived(ctx.layout.glucose.scale);
   const glucoseAxisScale = $derived(ctx.layout.glucose.axisScale);
@@ -115,6 +117,10 @@
   // Only show points when density is reasonable (less than 0.5 points per pixel)
   const pointDensity = $derived(glucoseData.length / chartCtx.width);
   const effectiveShowPoints = $derived(showPoints ?? pointDensity < 0.5);
+  // A run of one reading has no line or area, so it stays a point wherever points are hidden.
+  const pointData = $derived(
+    effectiveShowPoints ? drawnData : showLine ? loneRunPoints(drawnData) : [],
+  );
 
   const effectivePointMode = $derived(
     pointColorMode ?? (pointColor !== undefined ? "single" : lineColorMode),
@@ -183,8 +189,9 @@
 {#snippet splineOrArea(stroke: string)}
   {#if areaMode === "off"}
     <Spline
-      data={drawnData}
+      data={lineData}
       x={(d) => d.time}
+      defined={isDrawn}
       y={(d) => glucoseScale(d.sgv)}
       {stroke}
       class="stroke-2 fill-none"
@@ -201,8 +208,9 @@
     >
       {#snippet children({ gradient: fillGrad })}
         <Area
-          data={drawnData}
+          data={lineData}
           x={(d: GlucosePoint) => d.time}
+          defined={isDrawn}
           y1={(d: GlucosePoint) => glucoseScale(d.sgv)}
           {y0}
           line={{ stroke, class: "stroke-2" }}
@@ -235,14 +243,14 @@
     </LinearGradient>
   {/if}
 
-  {#if effectiveShowPoints}
+  {#if pointData.length > 0}
     <!-- Single data-mode Circle instead of one <Points> per reading: layerchart
          marks each register with the chart on mount and every registration
          re-runs the chart's mark-dependent deriveds over all marks, so N points
          cost O(N^2) synchronous work. Data mode renders the whole series from
          one mark with a per-point fill accessor. -->
     <Circle
-      data={drawnData}
+      data={pointData}
       key={(d) => d.time.getTime()}
       cx={(d) => d.time}
       cy={(d) => glucoseScale(d.sgv)}

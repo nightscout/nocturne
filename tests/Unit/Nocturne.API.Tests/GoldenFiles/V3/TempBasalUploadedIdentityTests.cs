@@ -48,7 +48,7 @@ public class TempBasalUploadedIdentityTests : GoldenFileTestBase
     {
         const long date = 1768566812196L;
         var post = await PostJsonAsync("/api/v1/treatments", AapsTempBasal(date));
-        post.IsSuccessStatusCode.Should().BeTrue(await post.Content.ReadAsStringAsync());
+        await post.ShouldSucceedAsync();
 
         var get = await Client.GetAsync($"/api/v1/treatments?find[date]={date}&count=10");
         using var body = JsonDocument.Parse(await get.Content.ReadAsStringAsync());

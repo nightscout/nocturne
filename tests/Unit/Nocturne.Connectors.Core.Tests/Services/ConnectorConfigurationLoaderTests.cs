@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Extensions;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
@@ -50,6 +51,7 @@ public class ConnectorConfigurationLoaderTests
 
         config.Enabled.Should().BeFalse(
             "a connector with no per-tenant config row must not run, even though the defaults set Enabled = true");
+        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.NotConfiguredMessage);
         configService.Verify(
             s => s.GetSecretsAsync(ConnectorName, It.IsAny<CancellationToken>()), Times.Never,
             "the secrets live on the row that does not exist");
@@ -94,6 +96,7 @@ public class ConnectorConfigurationLoaderTests
         var config = await CreateLoader(configService).LoadForTenantAsync(CancellationToken.None);
 
         config.Enabled.Should().BeFalse("a disabled connector must not sync, whatever casing the flag was stored in");
+        config.NotSyncingReason.Should().BeNull("the person turned it off, which the executor words itself");
     }
 
     [Fact]
@@ -118,6 +121,240 @@ public class ConnectorConfigurationLoaderTests
         config.Enabled.Should().BeFalse(
             "a connector enabled without its required credentials must not sync — it would fail authentication every cycle");
     }
+
+    [Fact]
+    public async Task LoadForTenantAsync_NamesTheMissingSetting_AsTheReasonItIsNotSyncing()
+    {
+        var configService = new Mock<IConnectorConfigurationService>();
+        configService
+            .Setup(s => s.GetConfigurationAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectorConfigurationResponse
+            {
+                ConnectorName = ConnectorName,
+                Configuration = JsonDocument.Parse("{\"enabled\": true}")
+            });
+        configService
+            .Setup(s => s.GetSecretsAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string>());
+
+        var config = await CreateRequiredSecretLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        config.NotSyncingReason.Should().Be("Not syncing: ApiSecret is required but not configured.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LoadForTenantAsync_DoesNotSync_WhenTheStoredConfigurationCannotBeRead(bool secretsFail)
+    {
+        var configService = new Mock<IConnectorConfigurationService>();
+        var read = configService.Setup(s => s.GetConfigurationAsync(ConnectorName, It.IsAny<CancellationToken>()));
+        if (secretsFail)
+        {
+            read.ReturnsAsync(new ConnectorConfigurationResponse
+            {
+                ConnectorName = ConnectorName,
+                Configuration = JsonDocument.Parse("{\"enabled\": true}")
+            });
+            configService
+                .Setup(s => s.GetSecretsAsync(ConnectorName, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new JsonException("malformed secrets"));
+        }
+        else
+        {
+            read.ThrowsAsync(new JsonException("malformed configuration"));
+        }
+
+        var config = await CreateLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        config.Enabled.Should().BeFalse("the defaults a failed load seeds are not the tenant's settings");
+        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.UnreadableConfigurationMessage);
+        configService.Verify(s => s.UpdateHealthStateAsync(
+                ConnectorName,
+                It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                BaseConnectorConfiguration.UnreadableConfigurationMessage,
+                It.IsAny<DateTime?>(),
+                false,
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task LoadForTenantAsync_DoesNotSync_WhenTheStoredConfigurationIsNotAJsonObject()
+    {
+        var configService = new Mock<IConnectorConfigurationService>();
+        configService
+            .Setup(s => s.GetConfigurationAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectorConfigurationResponse
+            {
+                ConnectorName = ConnectorName,
+                Configuration = JsonDocument.Parse("[]")
+            });
+
+        var config = await CreateLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.UnreadableConfigurationMessage);
+    }
+
+    public static TheoryData<Exception> Defects => new()
+    {
+        new InvalidOperationException("a bug"),
+        new NullReferenceException(),
+        new ArgumentException("a bug"),
+    };
+
+    [Theory]
+    [MemberData(nameof(Defects))]
+    public async Task LoadForTenantAsync_LetsADefectInTheConfigurationReadFailTheRun(Exception defect)
+    {
+        var configService = new Mock<IConnectorConfigurationService>();
+        configService
+            .Setup(s => s.GetConfigurationAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(defect);
+
+        var load = () => CreateLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        (await load.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
+        configService.Verify(HealthWrite(), Times.Never);
+    }
+
+    [Theory]
+    [MemberData(nameof(Defects))]
+    public async Task LoadForTenantAsync_LetsADefectInTheSecretsReadFailTheRun(Exception defect)
+    {
+        var configService = new Mock<IConnectorConfigurationService>();
+        configService
+            .Setup(s => s.GetConfigurationAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectorConfigurationResponse
+            {
+                ConnectorName = ConnectorName,
+                Configuration = JsonDocument.Parse("{\"enabled\": true}")
+            });
+        configService
+            .Setup(s => s.GetSecretsAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(defect);
+
+        var load = () => CreateLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        (await load.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
+        configService.Verify(HealthWrite(), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LoadForTenantAsync_LetsAStoreFailureReachTheCaller_NotRecordedAsAnUnreadableConfiguration(
+        bool secretsFail)
+    {
+        var failure = new ConnectorStoreUnavailableException("connection refused", new InvalidOperationException());
+        var configService = new Mock<IConnectorConfigurationService>();
+        var read = configService.Setup(s => s.GetConfigurationAsync(ConnectorName, It.IsAny<CancellationToken>()));
+        if (secretsFail)
+        {
+            read.ReturnsAsync(new ConnectorConfigurationResponse
+            {
+                ConnectorName = ConnectorName,
+                Configuration = JsonDocument.Parse("{\"enabled\": true}")
+            });
+            configService
+                .Setup(s => s.GetSecretsAsync(ConnectorName, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(failure);
+        }
+        else
+        {
+            read.ThrowsAsync(failure);
+        }
+
+        var load = () => CreateLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        (await load.Should().ThrowAsync<ConnectorStoreUnavailableException>()).Which.Should().BeSameAs(failure);
+        configService.Verify(HealthWrite(), Times.Never);
+    }
+
+    [Fact]
+    public async Task LoadForTenantAsync_LetsTheCallersCancellationPropagate()
+    {
+        using var cts = new CancellationTokenSource();
+        var configService = new Mock<IConnectorConfigurationService>();
+        configService
+            .Setup(s => s.GetConfigurationAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                cts.Cancel();
+                return Task.FromException<ConnectorConfigurationResponse?>(new OperationCanceledException(cts.Token));
+            });
+
+        var load = () => CreateLoader(configService).LoadForTenantAsync(cts.Token);
+
+        await load.Should().ThrowAsync<OperationCanceledException>();
+        configService.Verify(HealthWrite(), Times.Never);
+    }
+
+    [Fact]
+    public async Task LoadForTenantAsync_StillReturnsTheConfiguration_WhenTheHealthWriteFindsTheStoreDown()
+    {
+        var configService = AddressStore(["url"]);
+        configService
+            .Setup(s => s.GetHealthStateAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ConnectorStoreUnavailableException("connection refused", new InvalidOperationException()));
+
+        var config = await CreateAddressLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.UnreadableAddressMessage);
+    }
+
+    [Fact]
+    public async Task LoadForTenantAsync_StillReturnsTheConfiguration_WhenTheHealthWriteTimesOut()
+    {
+        var configService = AddressStore(["url"]);
+        configService
+            .Setup(s => s.UpdateHealthStateAsync(
+                ConnectorName, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
+                It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException("statement timeout"));
+
+        var config = await CreateAddressLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.UnreadableAddressMessage);
+    }
+
+    [Theory]
+    [MemberData(nameof(Defects))]
+    public async Task LoadForTenantAsync_LetsADefectInTheHealthWriteFailTheRun(Exception defect)
+    {
+        var configService = AddressStore(["url"]);
+        configService
+            .Setup(s => s.GetHealthStateAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(defect);
+
+        var load = () => CreateAddressLoader(configService).LoadForTenantAsync(CancellationToken.None);
+
+        (await load.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
+    }
+
+    [Fact]
+    public async Task LoadForTenantAsync_LetsTheCallersCancellationPropagateFromTheHealthWrite()
+    {
+        using var cts = new CancellationTokenSource();
+        var configService = AddressStore(["url"]);
+        configService
+            .Setup(s => s.GetHealthStateAsync(ConnectorName, It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                cts.Cancel();
+                return Task.FromException<ConnectorHealthStateDto?>(new OperationCanceledException(cts.Token));
+            });
+
+        var load = () => CreateAddressLoader(configService).LoadForTenantAsync(cts.Token);
+
+        await load.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private static System.Linq.Expressions.Expression<Func<IConnectorConfigurationService, Task>> HealthWrite() =>
+        s => s.UpdateHealthStateAsync(
+            ConnectorName, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(),
+            It.IsAny<DateTime?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>());
 
     [Fact]
     public async Task LoadForTenantAsync_KeepsConnectorEnabled_WhenRequiredSecretProvided()
@@ -321,6 +558,7 @@ public class ConnectorConfigurationLoaderTests
 
         config.Enabled.Should().BeFalse();
         config.UnreadableAddresses.Should().Equal("url");
+        config.NotSyncingReason.Should().Be(BaseConnectorConfiguration.UnreadableAddressMessage);
         configService.Verify(s => s.UpdateHealthStateAsync(
                 ConnectorName,
                 It.IsAny<DateTime?>(),

@@ -64,6 +64,7 @@ internal static class ChartDataReadScopeGuard
             data.InvalidGlucoseData = [];
             data.Thresholds = new ChartThresholdsDto();
             data.BgCheckMarkers = [];
+            data.DataExclusionSpans = [];
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
@@ -271,6 +272,7 @@ internal static class WidgetSummaryReadScopeGuard
             data.Current = null;
             data.History = [];
             data.Predictions = null;
+            data.Thresholds = null;
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))

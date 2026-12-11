@@ -21,7 +21,8 @@ export function growthFocus(figure: WrappedGrowthFigure | undefined): Paint | nu
 }
 
 /** GMI is drawn a dot per 0.1%, CV a dot per percentage point. */
-export const growthDotsPerPoint = (figure: WrappedGrowthFigure | undefined) => (figure === WrappedGrowthFigure.Gmi ? 10 : 1);
+export const growthDotsPerPoint = (figure: WrappedGrowthFigure | undefined) =>
+  figure === WrappedGrowthFigure.Gmi ? 10 : 1;
 
 /**
  * A share of time as a waffle of 100, of the first 90 days until `later` and of the last 90 after;
@@ -38,6 +39,6 @@ export function growthWaffle(growth: WrappedGrowthPayload, later: boolean): Buil
       { n: Math.round(from * per), c: "white", a: 0.45 },
       { n: Math.round(to * per), c: "accent" },
     ],
-    10,
+    10
   );
 }

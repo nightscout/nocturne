@@ -40,10 +40,8 @@ public class CobCalculator(
             return deviceCob;
         }
 
-        var treatmentCOB =
-            carbIntakes?.Any() == true
-                ? await FromCarbIntakesAsync(carbIntakes, boluses, tempBasals, suspensions, time, onUnknown, ct)
-                : new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 };
+        var treatmentCOB = await CalculateFromTreatmentsAsync(
+            carbIntakes, boluses, tempBasals, suspensions, time, onUnknown, ct);
         if (treatmentCOB is null)
             return null;
 
@@ -56,11 +54,24 @@ public class CobCalculator(
             RawCarbImpact = treatmentCOB.RawCarbImpact,
             LastCarbs = treatmentCOB.LastCarbs,
             Source = "Care Portal",
-            TreatmentCOB = treatmentCOB,
         };
 
         return result;
     }
+
+    /// <inheritdoc />
+    public async Task<CobResult?> CalculateFromTreatmentsAsync(
+        List<CarbIntake> carbIntakes,
+        List<Bolus>? boluses,
+        List<TempBasal>? tempBasals,
+        PumpSuspensions suspensions,
+        long time,
+        Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null,
+        CancellationToken ct = default
+    ) =>
+        carbIntakes?.Any() == true
+            ? await FromCarbIntakesAsync(carbIntakes, boluses, tempBasals, suspensions, time, onUnknown, ct)
+            : new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 };
 
     internal async Task<CobResult?> FromCarbIntakesAsync(
         List<CarbIntake> carbIntakes,
@@ -389,21 +400,12 @@ public class CobCalculator(
     }
 
     /// <summary>
-    /// The device COB that holds at <paramref name="time"/> by <see cref="DeviceReadings.At"/>, read
-    /// from the newest APS snapshot in its window; a pump reports no COB. Null where the calculation holds.
+    /// The device COB that holds at <paramref name="time"/> by <see cref="DeviceReadings.At"/>; a pump
+    /// reports no COB. Null where the calculation holds.
     /// </summary>
     internal async Task<CobResult?> GetDeviceCobAsync(long time, bool live, CancellationToken ct = default)
     {
-        var (from, to) = DeviceReportedValues.Window(time, live);
-        var aps = (await apsSnapshotRepo.GetAsync(
-            from: from.ToUtcDateTime(),
-            to: to.ToUtcDateTime(),
-            device: null, source: null, limit: 1, offset: 0, descending: true, ct: ct))
-            .Select(s => new DeviceReading(
-                s.Timestamp.ToMills(), DeviceSource.Aps, s.Iob, s.Cob,
-                Name: s.AidAlgorithm == AidAlgorithm.Loop ? "Loop" : "OpenAPS", Device: s.Device));
-
-        if (new DeviceReadings(aps, []).At(time, live).Cob is not { } reading)
+        if ((await DeviceReadings.ReadAtAsync(apsSnapshotRepo, null, time, live, ct)).Cob is not { } reading)
             return null;
 
         return new CobResult
@@ -411,7 +413,7 @@ public class CobCalculator(
             Cob = reading.Cob!.Value,
             Source = reading.Name,
             Device = reading.Device,
-            Mills = reading.Mills,
+            Mills = reading.CobTime,
             ReportedByDevice = true,
         };
     }

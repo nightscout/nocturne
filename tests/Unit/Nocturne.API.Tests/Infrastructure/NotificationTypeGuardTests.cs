@@ -21,6 +21,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// type passed that way is not seen.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class NotificationTypeGuardTests
 {
     private static readonly HashSet<string> CreateMethods =

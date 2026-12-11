@@ -1,18 +1,10 @@
 <script lang="ts">
   import { formatNumber } from "#lib/utils/formatting.js";
-  import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import HeartPulse from "@lucide/svelte/icons/heart-pulse";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
-  import {
-    Actogram,
-    type ActogramRowContext,
-  } from "#lib/components/actogram/index.js";
+  import { Actogram, type ActogramRowContext } from "#lib/components/actogram/index.js";
   import { MS_PER_HOUR } from "#lib/components/actogram/actogram.js";
   import { useActogramReport } from "#lib/hooks/actogram-report.svelte.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
@@ -32,7 +24,11 @@
 
   // BG data as GlucosePoints
   const bgPoints = $derived(
-    (actogramResource.current?.glucoseData ?? []).map((g) => ({ mills: g.mills, sgv: g.sgv, color: g.color }))
+    (actogramResource.current?.glucoseData ?? []).map((g) => ({
+      mills: g.mills,
+      sgv: g.sgv,
+      color: g.color,
+    }))
   );
 
   const hrSummary = $derived(actogramResource.current?.heartRateSummary);
@@ -46,15 +42,21 @@
 
 <div class="@container space-y-6">
   <div class="print:hidden">
-    <p class="text-muted-foreground">
-      Daily heart rate patterns with glucose overlay
-    </p>
+    <p class="text-muted-foreground">Daily heart rate patterns with glucose overlay</p>
   </div>
 
   <FigureStrip
     figures={[
-      { label: "Average", value: hrSummary ? String(hrSummary.averageBpm ?? 0) : "--", unit: "bpm" },
-      { label: "Resting estimate", value: hrSummary ? String(hrSummary.restingBpm ?? 0) : "--", unit: "bpm" },
+      {
+        label: "Average",
+        value: hrSummary ? String(hrSummary.averageBpm ?? 0) : "--",
+        unit: "bpm",
+      },
+      {
+        label: "Resting estimate",
+        value: hrSummary ? String(hrSummary.restingBpm ?? 0) : "--",
+        unit: "bpm",
+      },
       { label: "Min / max", value: hrSummary ? `${minBpm} / ${maxBpm}` : "--", unit: "bpm" },
       { label: "Readings", value: formatNumber(hrSummary?.readingCount ?? 0) },
     ]}
@@ -110,7 +112,9 @@
               r={1.5}
               fill="var(--chart-1)"
               opacity={isExtended ? 0.3 : 0.7}
-              class={isExtended ? "print:[r:2px]" : "print:fill-foreground print:opacity-80 print:[r:1.75px]"}
+              class={isExtended
+                ? "print:[r:2px]"
+                : "print:fill-foreground print:opacity-80 print:[r:1.75px]"}
             />
           {/each}
         {/snippet}

@@ -103,7 +103,7 @@ public class TenantMembershipRepositoryPostgresTests(TenantMembershipRepositoryP
         (await fromB.ReadSetupGateAsync(a.Tenant, EndNow, CancellationToken.None))
             .Should().Be(new SetupGate(true, false), "the owner can sign in and recover the caretaker");
         (await fromNoOne.ReadSetupGateAsync(a.Tenant, EndNow, CancellationToken.None)).Should().Be(new SetupGate(true, false));
-        (await fromNoOne.CountSetupCredentialsAsync(a.Tenant, CancellationToken.None)).Should().Be(new SetupCredentialCounts(2, 1, 0));
+        (await fromNoOne.CountMembersAsync(a.Tenant, CancellationToken.None)).Should().Be(2);
         (await fromNoOne.ListOrphanedMembersAsync(a.Tenant, CancellationToken.None)).Select(o => o.SubjectId).Should().Equal(a.Orphan);
         (await fromNoOne.ReadSetupGateAsync(unknown, EndNow, CancellationToken.None)).Should().BeNull();
 
@@ -491,7 +491,7 @@ public class TenantMembershipRepositoryPostgresTests(TenantMembershipRepositoryP
         var tenant = ending.Seeded.Tenant;
         var members = new TenantMembershipRepository(new Factory(Context, tenant), AccountLinkRoutes.Off);
 
-        (await members.CountSetupCredentialsAsync(tenant, CancellationToken.None)).Members.Should().Be(3);
+        (await members.CountMembersAsync(tenant, CancellationToken.None)).Should().Be(3);
         (await members.ListPeopleAsync(tenant, CancellationToken.None)).Select(m => m.SubjectId).Should().Contain(ending.Guest);
         (await members.GetOwnerSubjectIdsAsync(tenant, CancellationToken.None)).Should().Equal(ending.Seeded.Owner);
     }
@@ -648,5 +648,95 @@ public class TenantMembershipRepositoryPostgresTests(TenantMembershipRepositoryP
 
         (await members.ReadSetupGateAsync(tenant, EndNow, CancellationToken.None))!.HasCredentials
             .Should().BeTrue("whether any member holds a credential reads ended memberships too");
+    }
+
+    private static string Issuer(Guid provider) => $"https://{provider:N}.issuer.example";
+
+    private static NewOidcProvider Provider(Guid id) => new("Keycloak", "oidc", Issuer(id), $"c-{id:N}", Id: id);
+
+    /// <summary>
+    /// The tenant <see cref="SeedTenantAsync"/> seeds, with the owner's passkey swapped for an
+    /// identity at a provider of its own, enabled: the owner signs in only through that provider.
+    /// </summary>
+    private async Task<(Seeded Seeded, Guid Provider)> SeedOwnerWhoSignsInThroughAProviderAsync(string slug)
+    {
+        var seeded = await SeedTenantAsync(slug);
+        var factory = new Factory(Context, seeded.Tenant);
+        await using (var db = await factory.CreateForTenantAsync(seeded.Tenant))
+        {
+            await db.PasskeyCredentials.Where(c => c.SubjectId == seeded.Owner).ExecuteDeleteAsync();
+        }
+
+        var provider = await new OidcProviderRepository(factory).CreateAsync(Provider(Guid.NewGuid()), CancellationToken.None);
+        await new SubjectRepository(factory, AccountLinkRoutes.Off).AddOidcIdentityAsync(
+            new NewSubjectOidcIdentity(seeded.Owner, provider, $"ext-{seeded.Owner:N}", Issuer(provider), null, DateTime.UtcNow),
+            CancellationToken.None);
+        return (seeded, provider);
+    }
+
+    [Theory]
+    [InlineData("disabled")]
+    [InlineData("left out of the configuration")]
+    public async Task SetupGate_AnOwnerWhoseOnlyProviderIsSwitchedOffPutsTheSiteInRecoveryNotBackInSetup(string how)
+    {
+        var (seeded, provider) = await SeedOwnerWhoSignsInThroughAProviderAsync("switched-off");
+        var readingAsNoOne = new Factory(Context, Guid.Empty);
+        var members = new TenantMembershipRepository(readingAsNoOne, AccountLinkRoutes.Off);
+        var subjects = new SubjectRepository(readingAsNoOne, AccountLinkRoutes.Off);
+        var providers = new OidcProviderRepository(readingAsNoOne);
+        (await members.ReadSetupGateAsync(seeded.Tenant, EndNow, CancellationToken.None))
+            .Should().Be(new SetupGate(HasCredentials: true, RecoveryMode: false), "the owner signs in through the provider");
+
+        if (how == "disabled")
+            (await providers.SetEnabledAsync(provider, false, CancellationToken.None)).Should().BeTrue();
+        else
+            await providers.SyncConfiguredAsync([Provider(Guid.NewGuid())], EndNow, CancellationToken.None);
+
+        (await providers.GetAsync(provider, CancellationToken.None))!.IsEnabled.Should().BeFalse();
+        (await members.ReadSetupGateAsync(seeded.Tenant, EndNow, CancellationToken.None))
+            .Should().Be(new SetupGate(HasCredentials: true, RecoveryMode: true),
+                "the owner set the tenant up and is now locked out, which is for recovery, not for a new owner");
+        (await subjects.TenantHasCredentialedMemberAsync(seeded.Tenant, CancellationToken.None)).Should().BeTrue();
+        (await members.ListOrphanedMembersAsync(seeded.Tenant, CancellationToken.None)).Select(o => o.SubjectId)
+            .Should().BeEquivalentTo([seeded.Owner, seeded.Orphan], "an identity at a provider that is off does not sign anyone in");
+    }
+
+    [Fact]
+    public async Task SetupGate_DeletingAProviderAnIdentityStillPointsAtFailsAndLeavesSetupClosed()
+    {
+        var (seeded, provider) = await SeedOwnerWhoSignsInThroughAProviderAsync("deleted");
+        var readingAsNoOne = new Factory(Context, Guid.Empty);
+        var providers = new OidcProviderRepository(readingAsNoOne);
+
+        var delete = () => providers.DeleteAsync(provider, CancellationToken.None);
+
+        (await delete.Should().ThrowAsync<DbUpdateException>()).Which.InnerException
+            .Should().BeOfType<PostgresException>().Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
+        (await providers.GetAsync(provider, CancellationToken.None))!.IsEnabled.Should().BeTrue();
+        (await new TenantMembershipRepository(readingAsNoOne, AccountLinkRoutes.Off)
+                .ReadSetupGateAsync(seeded.Tenant, EndNow, CancellationToken.None))
+            .Should().Be(new SetupGate(HasCredentials: true, RecoveryMode: false), "the identity and its provider are both still there");
+    }
+
+    [Fact]
+    public async Task SetupGate_ATenantWhoseMembersHoldNoCredentialStillNeedsSetup()
+    {
+        var (claimed, provider) = await SeedOwnerWhoSignsInThroughAProviderAsync("claimed");
+        var unclaimed = await SeedTenantAsync("unclaimed");
+        var readingAsNoOne = new Factory(Context, Guid.Empty);
+        await using (var db = await readingAsNoOne.CreateForTenantAsync(unclaimed.Tenant))
+        {
+            await db.PasskeyCredentials.Where(c => c.SubjectId == unclaimed.Owner).ExecuteDeleteAsync();
+        }
+        (await new OidcProviderRepository(readingAsNoOne).SetEnabledAsync(provider, false, CancellationToken.None)).Should().BeTrue();
+        var members = new TenantMembershipRepository(readingAsNoOne, AccountLinkRoutes.Off);
+
+        (await members.ReadSetupGateAsync(unclaimed.Tenant, EndNow, CancellationToken.None))
+            .Should().Be(new SetupGate(HasCredentials: false, RecoveryMode: false),
+                "another tenant's member holding an identity does not set this one up");
+        (await new SubjectRepository(readingAsNoOne, AccountLinkRoutes.Off)
+            .TenantHasCredentialedMemberAsync(unclaimed.Tenant, CancellationToken.None)).Should().BeFalse();
+        (await members.CountMembersAsync(unclaimed.Tenant, CancellationToken.None)).Should().Be(2);
+        (await members.ReadSetupGateAsync(claimed.Tenant, EndNow, CancellationToken.None))!.HasCredentials.Should().BeTrue();
     }
 }

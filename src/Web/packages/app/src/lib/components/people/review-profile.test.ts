@@ -30,7 +30,9 @@ describe("the glucose by hour of a review row", () => {
   });
 
   it("leaves a gap at an hour without percentiles", () => {
-    const p50 = makeHourlyProfile().p50!.map((value, hour) => (hour === 5 || hour === 6 ? undefined : value));
+    const p50 = makeHourlyProfile().p50!.map((value, hour) =>
+      hour === 5 || hour === 6 ? undefined : value
+    );
     const runs = profileRuns(makeHourlyProfile({ p50 }));
     expect(runs.map((run) => [run[0].hour, run.at(-1)!.hour])).toEqual([
       [0, 4],
@@ -110,16 +112,28 @@ describe("the glucose ranges of a profile", () => {
   });
 
   it("leaves out a range that has no height inside the span", () => {
-    expect(zoneSpans(THRESHOLDS, [60, 200]).map((span) => span.zone)).toEqual(["low", "in-range", "high"]);
+    expect(zoneSpans(THRESHOLDS, [60, 200]).map((span) => span.zone)).toEqual([
+      "low",
+      "in-range",
+      "high",
+    ]);
   });
 
   it("is one span of no named range when the review does not state an edge", () => {
-    expect(zoneSpans({ low: 70, high: 180 }, [40, 300])).toEqual([{ zone: "unknown", from: 40, to: 300 }]);
+    expect(zoneSpans({ low: 70, high: 180 }, [40, 300])).toEqual([
+      { zone: "unknown", from: 40, to: 300 },
+    ]);
   });
 
   it("keeps only the ranges a figure of the profile lies in", () => {
     const spans = zoneSpans(THRESHOLDS, [40, 300]);
-    const inRange = profileRuns({ p5: flat(90), p25: flat(100), p50: flat(120), p75: flat(140), p95: flat(170) });
+    const inRange = profileRuns({
+      p5: flat(90),
+      p25: flat(100),
+      p50: flat(120),
+      p75: flat(140),
+      p95: flat(170),
+    });
     expect(reachedSpans(spans, inRange).map((span) => span.zone)).toEqual(["in-range"]);
     expect(reachedSpans(spans, profileRuns(makeHourlyProfile())).map((span) => span.zone)).toEqual([
       "very-low",

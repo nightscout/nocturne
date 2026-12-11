@@ -81,9 +81,6 @@ public class ConnectorConfigurationUriValidationTests
             .Setup(s => s.GetBoundKeysAsync(ConnectorName, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, Type> { ["enabled"] = typeof(bool), ["url"] = typeof(string) });
         service
-            .Setup(s => s.GetUnreadableAddressesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        service
             .Setup(s => s.GetSchemaAsync(ConnectorName, It.IsAny<CancellationToken>()))
             .ReturnsAsync(schema);
         service
@@ -92,7 +89,7 @@ public class ConnectorConfigurationUriValidationTests
             .ReturnsAsync(new ConnectorConfigurationResponse { ConnectorName = ConnectorName });
 
         var controller = new ConfigurationController(
-            service.Object, NullLogger<ConfigurationController>.Instance)
+            service.Object, Mock.Of<IConnectorConfigurationGuard>(), NullLogger<ConfigurationController>.Instance)
         {
             // SaveConfiguration reads User.Identity for the audit field.
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },

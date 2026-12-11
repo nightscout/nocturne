@@ -4,11 +4,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
 import { formatLocale } from "#lib/utils/formatting.js";
 import { GuestLinkStatus, type GuestLinkInfo } from "@nocturne/api-client";
-import {
-  remoteCommand,
-  remoteQuery,
-  updatedBy,
-} from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteQuery, updatedBy } from "#lib/test-stubs/remote-resource.js";
 
 let createImpl: (request?: { scopes?: string[] }) => Promise<unknown>;
 let revokeImpl: () => Promise<unknown>;
@@ -42,8 +38,7 @@ import {
 import GuestLinksSection from "./GuestLinksSection.svelte";
 
 const FALLBACK = "Failed to create guest link. Try again.";
-const REISSUE_FALLBACK =
-  "Failed to create a new code. Active links are limited to 5 at a time.";
+const REISSUE_FALLBACK = "Failed to create a new code. Active links are limited to 5 at a time.";
 
 const REVOKE_FALLBACK = "Failed to revoke the link. Try again.";
 const DISMISS_FALLBACK = "Failed to dismiss the link. Try again.";
@@ -75,8 +70,7 @@ describe("GuestLinksSection", () => {
     links = [];
     revokeImpl = () => Promise.resolve();
     dismissImpl = () => Promise.resolve();
-    createImpl = () =>
-      Promise.resolve({ code: "ABCD", fullUrl: "/guest/ABCD" });
+    createImpl = () => Promise.resolve({ code: "ABCD", fullUrl: "/guest/ABCD" });
   });
 
   it("creates the link with the categories ticked by default", async () => {
@@ -115,9 +109,7 @@ describe("GuestLinksSection", () => {
 
     await attemptCreate();
 
-    await expect
-      .element(page.getByText("You already have 5 active links."))
-      .toBeInTheDocument();
+    await expect.element(page.getByText("You already have 5 active links.")).toBeInTheDocument();
   });
 
   it("keeps a server fault behind the section's own wording", async () => {
@@ -126,9 +118,7 @@ describe("GuestLinksSection", () => {
     await attemptCreate();
 
     await expect.element(page.getByText(FALLBACK)).toBeInTheDocument();
-    expect(page.getByText("npgsql: connection reset").elements()).toHaveLength(
-      0
-    );
+    expect(page.getByText("npgsql: connection reset").elements()).toHaveLength(0);
   });
 
   it("reports a throttled attempt as throttled rather than as a failed create", async () => {
@@ -143,8 +133,7 @@ describe("GuestLinksSection", () => {
   });
 
   it("shows the server's reason when reissuing a code is refused", async () => {
-    createImpl = async () =>
-      error(409, "That guest has an unused code already.");
+    createImpl = async () => error(409, "That guest has an unused code already.");
 
     await attemptReissue();
 
@@ -159,9 +148,7 @@ describe("GuestLinksSection", () => {
     await attemptReissue();
 
     await expect.element(page.getByText(REISSUE_FALLBACK)).toBeInTheDocument();
-    expect(page.getByText("npgsql: connection reset").elements()).toHaveLength(
-      0
-    );
+    expect(page.getByText("npgsql: connection reset").elements()).toHaveLength(0);
   });
 
   it("says the link could not be revoked when it is gone", async () => {
@@ -171,9 +158,7 @@ describe("GuestLinksSection", () => {
 
     await page.getByRole("button", { name: "Revoke" }).click();
 
-    await expect
-      .element(page.getByRole("alert"))
-      .toHaveTextContent(REVOKE_FALLBACK);
+    await expect.element(page.getByRole("alert")).toHaveTextContent(REVOKE_FALLBACK);
   });
 
   it("keeps a server fault behind the revoke wording", async () => {
@@ -184,9 +169,7 @@ describe("GuestLinksSection", () => {
     await page.getByRole("button", { name: "Revoke" }).click();
 
     await expect.element(page.getByText(REVOKE_FALLBACK)).toBeInTheDocument();
-    expect(page.getByText("npgsql: connection reset").elements()).toHaveLength(
-      0
-    );
+    expect(page.getByText("npgsql: connection reset").elements()).toHaveLength(0);
   });
 
   it("says the link could not be dismissed when it is gone", async () => {
@@ -196,9 +179,7 @@ describe("GuestLinksSection", () => {
 
     await page.getByRole("button", { name: "Dismiss" }).click();
 
-    await expect
-      .element(page.getByRole("alert"))
-      .toHaveTextContent(DISMISS_FALLBACK);
+    await expect.element(page.getByRole("alert")).toHaveTextContent(DISMISS_FALLBACK);
   });
 
   it("keeps a server fault behind the dismiss wording", async () => {
@@ -209,9 +190,7 @@ describe("GuestLinksSection", () => {
     await page.getByRole("button", { name: "Dismiss" }).click();
 
     await expect.element(page.getByText(DISMISS_FALLBACK)).toBeInTheDocument();
-    expect(page.getByText("npgsql: connection reset").elements()).toHaveLength(
-      0
-    );
+    expect(page.getByText("npgsql: connection reset").elements()).toHaveLength(0);
   });
 
   it("clears a revoke failure when the next revoke succeeds", async () => {
@@ -248,8 +227,7 @@ describe("GuestLinksSection", () => {
     await page.getByRole("button", { name: "Create link" }).click();
     await expect.element(page.getByText("ABCD")).toBeInTheDocument();
 
-    createImpl = async () =>
-      error(409, "You already have 5 active links.");
+    createImpl = async () => error(409, "You already have 5 active links.");
     await page.getByRole("button", { name: "New code" }).click();
 
     await expect
@@ -278,9 +256,7 @@ describe("GuestLinksSection", () => {
     ];
     render(GuestLinksSection);
 
-    await expect
-      .element(page.getByText(`Expires ${narrow.format(3, "hour")}`))
-      .toBeInTheDocument();
+    await expect.element(page.getByText(`Expires ${narrow.format(3, "hour")}`)).toBeInTheDocument();
     await expect
       .element(page.getByText(`Expired ${narrow.format(-3, "hour")}`))
       .toBeInTheDocument();
@@ -293,9 +269,7 @@ describe("GuestLinksSection", () => {
 
     await page.getByRole("button", { name: "Revoke" }).click();
 
-    await vi.waitFor(() =>
-      expect(updatedBy(revokeGuestLink)).toEqual([[getGuestLinks]])
-    );
+    await vi.waitFor(() => expect(updatedBy(revokeGuestLink)).toEqual([[getGuestLinks]]));
   });
 
   it("refreshes the guest links the section reads when a finished link is dismissed", async () => {
@@ -305,9 +279,7 @@ describe("GuestLinksSection", () => {
 
     await page.getByRole("button", { name: "Dismiss" }).click();
 
-    await vi.waitFor(() =>
-      expect(updatedBy(dismissGuestLink)).toEqual([[getGuestLinks]])
-    );
+    await vi.waitFor(() => expect(updatedBy(dismissGuestLink)).toEqual([[getGuestLinks]]));
   });
 
   it("refreshes the guest links the section reads when a code is created", async () => {
@@ -315,9 +287,7 @@ describe("GuestLinksSection", () => {
 
     await attemptCreate();
 
-    await vi.waitFor(() =>
-      expect(updatedBy(createGuestLink)).toEqual([[getGuestLinks]])
-    );
+    await vi.waitFor(() => expect(updatedBy(createGuestLink)).toEqual([[getGuestLinks]]));
   });
 
   it("refreshes the guest links the section reads when a code is reissued", async () => {
@@ -325,8 +295,6 @@ describe("GuestLinksSection", () => {
 
     await attemptReissue();
 
-    await vi.waitFor(() =>
-      expect(updatedBy(createGuestLink)).toEqual([[getGuestLinks]])
-    );
+    await vi.waitFor(() => expect(updatedBy(createGuestLink)).toEqual([[getGuestLinks]]));
   });
 });

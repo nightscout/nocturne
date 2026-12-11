@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
 import { Key } from "@nocturne/ui/keys";
+import { packageSourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 
 /**
@@ -15,8 +16,8 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  * keyboard event under any name is seen and a StorageEvent key compared with a storage key is not.
  * It checks `.svelte` and `.svelte.{js,ts}` files, the ones wuchale extracts from.
  *
- * It does not see a key copied into another name first (`const k = e.key`), an array or set held
- * in a variable, or a key map with quoted key-name properties (`{ "Enter": go }[e.key]`), which
+ * It does not see a key copied into another name first (`const k = e.key`), an array or set held in
+ * a variable, or a key map with quoted key-name properties (`{ "Enter": go }[e.key]`), which
  * wuchale also extracts. Compare `e.key` with `Key` directly.
  */
 const PACKAGES = fileURLToPath(new URL("../../../..", import.meta.url));
@@ -31,34 +32,27 @@ const COMPARES = [
   new RegExp(String.raw`${KEY_REF}\s*[!=]==?\s*${KEY_LITERAL}`, "g"),
   new RegExp(String.raw`${KEY_LITERAL}\s*[!=]==?\s*[\w.]*${KEY_REF}`, "g"),
   new RegExp(String.raw`\bcase\s+${KEY_LITERAL}\s*:`, "g"),
-  new RegExp(String.raw`\[[^\]]*${KEY_LITERAL}[^\]]*\]\s*\.includes\(\s*[\w.]*${KEY_REF}\s*\)`, "g"),
+  new RegExp(
+    String.raw`\[[^\]]*${KEY_LITERAL}[^\]]*\]\s*\.includes\(\s*[\w.]*${KEY_REF}\s*\)`,
+    "g"
+  ),
 ];
 
-function sourceFiles(dir: string): string[] {
-  const files: string[] = [];
-
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (["node_modules", ".svelte-kit", "dist", "build"].includes(entry.name)) continue;
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...sourceFiles(path));
-    else if (/\.svelte(\.(js|ts))?$/.test(entry.name) && !/\.test\./.test(entry.name)) files.push(path);
-  }
-
-  return files;
-}
-
 function offences(source: string): string[] {
-  return COMPARES.flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[0].replace(/\s+/g, " ")));
+  return COMPARES.flatMap((pattern) =>
+    [...source.matchAll(pattern)].map((match) => match[0].replace(/\s+/g, " "))
+  );
 }
 
 describe("key names in wuchale-extracted files", () => {
   it(
     "compares KeyboardEvent.key through Key, never a string literal",
     () => {
-      const found = readdirSync(PACKAGES, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .filter((entry) => existsSync(join(PACKAGES, entry.name, "src")))
-        .flatMap((entry) => sourceFiles(join(PACKAGES, entry.name, "src")))
+      const found = packageSourceFiles(PACKAGES, {
+        extensions: [".svelte", ".svelte.js", ".svelte.ts"],
+        skip: ["dist", "build"],
+      })
+        .filter((file) => !/\.test\./.test(basename(file)))
         .flatMap((file) => offences(readFileSync(file, "utf8")).map((line) => `${file}: ${line}`));
 
       expect(found).toEqual([]);

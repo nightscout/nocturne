@@ -11,13 +11,12 @@
   import {
     startDeduplicationJob,
     getJobStatus as getDeduplicationJobStatus,
+    getCurrentJobStatus,
     cancelJob as cancelDeduplicationJob,
   } from "#lib/api/generated/deduplications.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import {
-    DeduplicationJobState,
-    type DeduplicationJobStatus,
-  } from "@nocturne/api-client";
+  import { DeduplicationJobState, type DeduplicationJobStatus } from "@nocturne/api-client";
+  import { untrack } from "svelte";
   import { fresh } from "#lib/api/fresh-query.js";
   import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 
@@ -32,9 +31,13 @@
   let deduplicationStatus = $state<DeduplicationJobStatus | null>(null);
   let deduplicationError = $state<string | null>(null);
   let deduplicationStartTime = $state<Date | null>(null);
+  let currentRunRead = $state(false);
+  let cancelRequested = $state(false);
+  let wasOpen = false;
 
   async function startDeduplication() {
     isDeduplicating = true;
+    cancelRequested = false;
     deduplicationJobId = null;
     deduplicationError = null;
     deduplicationStatus = null;
@@ -56,6 +59,42 @@
     }
   }
 
+  async function adoptRunningJob() {
+    try {
+      const status = (await fresh(getCurrentJobStatus())).run;
+      if (
+        deduplicationJobId !== null ||
+        !status?.jobId ||
+        (status.state !== DeduplicationJobState.Pending &&
+          status.state !== DeduplicationJobState.Running)
+      ) {
+        return;
+      }
+      deduplicationJobId = status.jobId;
+      deduplicationStatus = status;
+      cancelRequested = false;
+      deduplicationStartTime = status.startedAt ? new Date(status.startedAt) : new Date();
+      isDeduplicating = true;
+    } catch (e) {
+      console.error("Failed to get the current deduplication job:", e);
+    } finally {
+      currentRunRead = true;
+    }
+  }
+
+  $effect(() => {
+    if (!open) {
+      wasOpen = false;
+      return;
+    }
+    if (wasOpen) return;
+    wasOpen = true;
+    if (untrack(() => deduplicationJobId) === null) {
+      currentRunRead = false;
+      void adoptRunningJob();
+    }
+  });
+
   async function pollDeduplicationStatus() {
     if (!deduplicationJobId) return;
 
@@ -70,6 +109,7 @@
           status.state === DeduplicationJobState.Cancelled
         ) {
           isDeduplicating = false;
+          void getCurrentJobStatus().refresh();
 
           if (status.state === DeduplicationJobState.Failed) {
             deduplicationError = status.result?.errorMessage ?? "Job failed";
@@ -82,17 +122,14 @@
 
           if (!open || elapsed > twoMinutes) {
             if (status.state === DeduplicationJobState.Completed) {
-              const processed = formatNumber(
-                status.result?.totalRecordsProcessed
-              );
+              const processed = formatNumber(status.result?.totalRecordsProcessed);
               const groups = formatNumber(status.result?.duplicateGroupsFound);
               toast.success("Deduplication complete", {
                 description: `Processed ${processed} records, found ${groups} duplicate groups`,
               });
             } else if (status.state === DeduplicationJobState.Failed) {
               toast.error("Deduplication failed", {
-                description:
-                  status.result?.errorMessage ?? "An unknown error occurred",
+                description: status.result?.errorMessage ?? "An unknown error occurred",
               });
             } else if (status.state === DeduplicationJobState.Cancelled) {
               toast.info("Deduplication canceled");
@@ -118,9 +155,7 @@
 
     try {
       const result = await cancelDeduplicationJob(deduplicationJobId);
-      if (result.cancelled) {
-        isDeduplicating = false;
-      }
+      cancelRequested = result.cancelled === true;
     } catch (e) {
       console.error("Failed to cancel deduplication:", e);
     }
@@ -145,8 +180,7 @@
         Deduplicate records
       </Dialog.Title>
       <Dialog.Description>
-        Link records from multiple data sources that represent the same
-        underlying event
+        Link records from multiple data sources that represent the same underlying event
       </Dialog.Description>
     </Dialog.Header>
 
@@ -236,14 +270,15 @@
           {/if}
 
           <p class="text-xs text-muted-foreground">
-            You can close this dialog. The job will continue in the background,
-            and you will get a notification when it is done.
+            You can close this dialog. The job continues in the background. Open this dialog again
+            to see its progress.
           </p>
         </div>
-      {:else}
+      {:else if currentRunRead}
         <div class="rounded-lg border bg-muted/50 p-4">
           <p class="text-sm text-muted-foreground">
-            This process scans all your glucose records, treatments, and state spans. It links records that represent the same event from different data sources.
+            This process scans all your glucose records, treatments, and state spans. It links
+            records that represent the same event from different data sources.
           </p>
           <ul class="mt-3 text-sm text-muted-foreground list-disc list-inside space-y-1">
             <li>Records within 30 seconds are considered potential matches</li>
@@ -260,10 +295,10 @@
         {deduplicationStatus?.state === DeduplicationJobState.Completed ? "Done" : "Close"}
       </Button>
       {#if isDeduplicating}
-        <Button variant="destructive" onclick={cancelDeduplication}>
-          Cancel job
+        <Button variant="destructive" disabled={cancelRequested} onclick={cancelDeduplication}>
+          {cancelRequested ? "Canceling..." : "Cancel job"}
         </Button>
-      {:else if !deduplicationStatus || deduplicationStatus.state === DeduplicationJobState.Failed || deduplicationStatus.state === DeduplicationJobState.Cancelled}
+      {:else if currentRunRead && (!deduplicationStatus || deduplicationStatus.state === DeduplicationJobState.Failed || deduplicationStatus.state === DeduplicationJobState.Cancelled)}
         <Button onclick={startDeduplication}>
           <Link2 class="h-4 w-4" />
           Start deduplication

@@ -259,16 +259,13 @@ public sealed record SubjectMembership(TenantRecord Tenant, TenantMemberRecord M
 /// <summary>
 /// What the setup gate decides from. Null is read when the tenant has no member.
 /// </summary>
-/// <param name="HasCredentials">Whether any member holds a passkey or a working OIDC identity.
-/// Until one does the site is in first-run setup.</param>
+/// <param name="HasCredentials">Whether any member holds a passkey or an identity at any provider,
+/// enabled or not (<c>SetupCredentialFilter</c>). Until one does the site is in first-run setup.</param>
 /// <param name="RecoveryMode">Whether the site is in recovery mode, as
 /// <c>ITenantMembershipRepository.ReadSetupGateAsync</c> decides it. A site with a stuck member that
 /// is not in recovery mode keeps serving; whether a given administrator may recover a given member
 /// is decided when they try.</param>
 public sealed record SetupGate(bool HasCredentials, bool RecoveryMode);
-
-/// <summary>The counts a refused setup gate logs.</summary>
-public sealed record SetupCredentialCounts(int Members, int Passkeys, int OidcIdentities);
 
 /// <summary>A member who holds no passkey and no working OIDC identity.</summary>
 public sealed record OrphanedMember(Guid SubjectId, string Name, string? Username);

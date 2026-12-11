@@ -71,6 +71,7 @@ public class RecordDatasetTests
         public readonly Mock<ITrackerRepository> Trackers = new();
         public readonly Mock<IGoalRepository> Goals = new();
         public readonly Mock<IBasalSegmentService> Schedule = MockBasalSegments.None();
+        public readonly Mock<IPatientRecordRepository> Records = new();
 
         public Harness(string? zone = "UTC")
         {
@@ -84,6 +85,7 @@ public class RecordDatasetTests
                 .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int _, int _, bool _, DateTime? _, Guid? _, CancellationToken _, Guid? _, GlucoseStreams _) =>
                     readings.Where(r => r.Timestamp >= from && r.Timestamp < to).OrderBy(r => r.Timestamp).ToList());
             Therapy.Setup(t => t.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(zone);
+            JudgedAs(TargetGroups.Default);
             StateSpans.Setup(s => s.GetByCategories(It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>>());
         }
@@ -99,6 +101,10 @@ public class RecordDatasetTests
                     readings.Where(r => r.Timestamp >= from && r.Timestamp < to).OrderBy(r => r.Timestamp).ToList());
         }
 
+        /// <summary>The person's target group (<see cref="IPatientRecordRepository.GetTargetPopulationAsync"/>).</summary>
+        public void JudgedAs(DiabetesPopulation group) =>
+            Records.Setup(r => r.GetTargetPopulationAsync(It.IsAny<CancellationToken>())).ReturnsAsync(group);
+
         public (ReportSpecRunner Runner, ReportRunContext Context, ReportReadLog ReadLog) Arrange(params string[] scopes) =>
             Arrange(false, scopes);
 
@@ -113,7 +119,7 @@ public class RecordDatasetTests
                 .AddSingleton(Notes.Object).AddSingleton(Spans.Object).AddSingleton(Pump.Object).AddSingleton(Uploader.Object)
                 .AddSingleton(Age.Object).AddSingleton(Chart.Object).AddSingleton(Loop.Object).AddSingleton(StateSpans.Object)
                 .AddSingleton(new ExerciseTimeReader(StateSpans.Object, Marks.Object)).AddSingleton(Profiles.Object).AddSingleton(TargetRanges.Object).AddSingleton(Trackers.Object)
-                .AddSingleton(Goals.Object).AddSingleton(Schedule.Object).AddSingleton(new GoalJudge(new GoalCatalogue(ReportSpecValidatorTests.Registry, Validator)))
+                .AddSingleton(Goals.Object).AddSingleton(Schedule.Object).AddSingleton(Records.Object).AddSingleton(new GoalJudge(new GoalCatalogue(ReportSpecValidatorTests.Registry, Validator)))
                 .AddSingleton(new TenantClockResolver(Therapy.Object, new CategoryReadContext(), new ShareClockDouble(Therapy.Object), NullLogger<TenantClockResolver>.Instance))
                 .AddSingleton<IStatisticsService>(new StatisticsService(new FixedTime(Now)))
                 .AddSingleton<TimeProvider>(new FixedTime(Now))
@@ -462,7 +468,7 @@ public class RecordDatasetTests
             """), context, CancellationToken.None);
 
         harness.GlucoseReads.Should().Be(1);
-        readLog.Datasets.Should().Equal("glucose");
+        readLog.Datasets.Should().Equal("glucose", "target_group");
         readLog.RecordCount.Should().Be(14 * 288, "fourteen days of five-minute readings, counted once");
     }
 
@@ -690,7 +696,7 @@ public class RecordDatasetTests
         panel.Rows.Select(r => r["color"]).Should().Equal(
             ChartColor.GlucoseVeryLow, ChartColor.GlucoseLow, ChartColor.GlucoseInRange, ChartColor.GlucoseHigh, ChartColor.GlucoseVeryHigh);
         panel.Rows.Sum(r => (double)r["percent"]!).Should().BeApproximately(100, 0.5);
-        readLog.Datasets.Should().Equal("glucose");
+        readLog.Datasets.Should().Equal("glucose", "target_group");
     }
 
     [Fact]
@@ -828,7 +834,7 @@ public class RecordDatasetTests
         panel.Fields.Select(f => f.Name).Should().NotContain(GlucoseStatisticsDataset.InsulinFields);
         panel.Summary.Should().EndWith("Fields omitted: tdd, basalPercent, carbsPerDay, "
             + "timeInOwnRange, timeBelowOwnRange, timeAboveOwnRange, ownRangeLow, ownRangeHigh, ownRangeVaries (scope not granted).");
-        readLog.Datasets.Should().Equal("glucose");
+        readLog.Datasets.Should().Equal("glucose", "target_group");
     }
 
     // ---- glucose_statistics own range ----
@@ -854,7 +860,7 @@ public class RecordDatasetTests
         panel.Rows.Single()["timeBelow"].Should().NotBeNull();
         harness.ScheduleReads.Should().Be(0);
         panel.Summary.Should().NotContain("Own target range");
-        readLog.Datasets.Should().Equal("glucose");
+        readLog.Datasets.Should().Equal("glucose", "target_group");
     }
 
     [Fact]
@@ -894,7 +900,7 @@ public class RecordDatasetTests
         row["timeBelowOwnRange"].Should().Be(ScaledRounding.Round(personal.BelowRangePercent, 1));
         row["timeAboveOwnRange"].Should().Be(ScaledRounding.Round(personal.AboveRangePercent, 1));
         (row["ownRangeLow"], row["ownRangeHigh"], row["ownRangeVaries"]).Should().Be((80.0, 180.0, "yes"));
-        readLog.Datasets.Should().Equal("glucose", "profiles");
+        readLog.Datasets.Should().Equal("glucose", "target_group", "profiles");
     }
 
     [Fact]
@@ -911,7 +917,7 @@ public class RecordDatasetTests
         panel.Omitted.Should().Contain(new ReportOmittedField("timeBelowOwnRange", Scope.TherapyRead))
             .And.Contain(new ReportOmittedField("ownRangeLow", Scope.TherapyRead));
         harness.ScheduleReads.Should().Be(0);
-        readLog.Datasets.Should().Equal("glucose");
+        readLog.Datasets.Should().Equal("glucose", "target_group");
     }
 
     [Fact]
@@ -931,7 +937,7 @@ public class RecordDatasetTests
         row["timeBelow"].Should().NotBeNull();
         row["cv"].Should().NotBeNull();
         (row["timeBelowOwnRange"], row["ownRangeLow"]).Should().Be(((object?)null, (object?)null));
-        readLog.Datasets.Should().Equal("glucose");
+        readLog.Datasets.Should().Equal("glucose", "target_group");
     }
 
     [Fact]
@@ -987,7 +993,7 @@ public class RecordDatasetTests
                 It.Is<IEnumerable<StateSpanCategory>>(c => c.Contains(StateSpanCategory.Override)),
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
             Times.Never, "a temp basal with no scheduled rate is not filled from the profile for a dataset");
-        readLog.Datasets.Should().Equal("glucose", "treatments");
+        readLog.Datasets.Should().Equal("glucose", "target_group", "treatments");
     }
 
     [Fact]
@@ -1034,7 +1040,7 @@ public class RecordDatasetTests
         row["tdd"].Should().Be(29.0, "10 U of bolus and 48 hours of schedule at 1 U/h, over two days");
         row["basalEstimated"].Should().Be(false);
         harness.BasalScheduleReads.Should().Be(1);
-        readLog.Datasets.Should().Equal("glucose", "treatments", "profiles");
+        readLog.Datasets.Should().Equal("glucose", "target_group", "treatments", "profiles");
     }
 
     [Fact]
@@ -1111,7 +1117,7 @@ public class RecordDatasetTests
         panel.Rows.Single()["tdd"].Should().Be(14.0, "28 U of bolus over two days, no basal recorded");
         panel.Rows.Single()["carbsPerDay"].Should().Be(70.0);
         panel.Summary.Should().Contain("Insulin per day 14 U, 0% of it basal. Carbs per day 70 g.");
-        readLog.Datasets.Should().Equal("glucose", "treatments");
+        readLog.Datasets.Should().Equal("glucose", "target_group", "treatments");
     }
 
     // ---- glucose_statistics comparison figures ----
@@ -1146,7 +1152,7 @@ public class RecordDatasetTests
             row[key].Should().NotBeNull(key);
         panel.Fields.Single(f => f.Name == "median").Unit.Should().Be("mg/dL");
         (glucoseReads, scheduleReads).Should().Be((1, 0), "the figures come from the analysis and the insulin read the row already makes");
-        readLog.Datasets.Should().Equal("glucose", "treatments");
+        readLog.Datasets.Should().Equal("glucose", "target_group", "treatments");
     }
 
     [Fact]
@@ -1172,7 +1178,7 @@ public class RecordDatasetTests
         result.Panels.Single(p => p.Id == "plain").Omitted.Select(o => o.Field).Should().Equal(GlucoseStatisticsDataset.InsulinFields);
         harness.VerifyNoInsulinRead();
         harness.GlucoseReads.Should().Be(1);
-        readLog.Datasets.Should().Equal("glucose");
+        readLog.Datasets.Should().Equal("glucose", "target_group");
     }
 
     // ---- current_status ----

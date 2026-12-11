@@ -9,6 +9,7 @@ using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Connectors.NocturneRemote.Services;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.WebSockets;
@@ -82,7 +83,7 @@ public class NocturneRemoteConnectorBackgroundService
                 {
                     config = await loader.LoadForTenantAsync(cancellationToken);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
                 {
                     Logger.LogWarning(
                         ex,
@@ -127,12 +128,12 @@ public class NocturneRemoteConnectorBackgroundService
                 {
                     await connection.StartAsync(cancellationToken);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (IsFailedConnect(ex, cancellationToken))
                 {
                     Logger.LogWarning(
                         ex,
                         "Failed to connect SignalR for tenant {TenantSlug} at {Url}, will rely on polling",
-                        tenant.Slug, hubUrl);
+                        tenant.Slug, ConnectorAddress.Shown(hubUrl));
 
                     await connection.DisposeAsync();
                     continue;
@@ -148,7 +149,7 @@ public class NocturneRemoteConnectorBackgroundService
                     "Started real-time listener for NocturneRemote tenant {TenantSlug}",
                     tenant.Slug);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 Logger.LogWarning(
                     ex,
@@ -380,6 +381,24 @@ public class NocturneRemoteConnectorBackgroundService
         await connection.DisposeAsync();
     }
 
+    /// <summary>
+    /// What a connect that did not complete throws: the transport, a negotiate or handshake the remote
+    /// refused, or, when every offered transport failed, those wrapped in an <see cref="AggregateException"/>.
+    /// A defect inside a transport start is wrapped the same way, so each inner exception, or the cause
+    /// the client wraps it around, must be one.
+    /// </summary>
+    internal static bool IsFailedConnect(Exception ex, CancellationToken cancellationToken) =>
+        ex is AggregateException aggregate
+            ? aggregate.InnerExceptions.All(inner =>
+                IsFailedConnect(inner, cancellationToken)
+                || inner.InnerException is { } cause && IsFailedConnect(cause, cancellationToken))
+            : ex is HttpRequestException
+                or WebSocketException
+                or InvalidDataException
+                or InvalidOperationException
+                or Microsoft.AspNetCore.SignalR.HubException
+            || CallerCancellation.IsTimeout(ex, cancellationToken);
+
     /// <inheritdoc />
     public async Task StopRealtimeListenersAsync()
     {
@@ -389,7 +408,7 @@ public class NocturneRemoteConnectorBackgroundService
             {
                 await StopAndDisposeAsync(connection);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (IsFailedConnect(ex, CancellationToken.None))
             {
                 Logger.LogWarning(
                     ex,

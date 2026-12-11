@@ -7,6 +7,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Services;
+using Nocturne.Core.Contracts.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Logging;
@@ -100,7 +101,8 @@ public class TwiistAuthTokenProviderRetryTests
             new ConnectorServerResolver<TwiistConnectorConfiguration>(null, null, null),
             tenantAccessor,
             logger ?? NullLogger<TwiistAuthTokenProvider>.Instance,
-            retryDelay.Object);
+            retryDelay.Object,
+            Mock.Of<IConnectorConfigurationService>());
 
         var config = new TwiistConnectorConfiguration
         {

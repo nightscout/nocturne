@@ -326,9 +326,9 @@ public sealed class WrappedDataReader(
         return [.. rows.Select(r => new WrappedAcknowledgement(r.StartedAt, r.AcknowledgedAt!.Value, r.AcknowledgedBy))];
     }
 
+    /// <summary>A date, not a statistic, so a reading under a data exclusion span still counts.</summary>
     private async Task<DateTime?> ReadFirstReadingAsync(CancellationToken ct) =>
-        (await glucose.GetForAnalyticsAsync(
-            null, null, null, null, 1, 0, descending: false, ct: ct, streams: GlucoseStreams.Canonical))
+        (await glucose.GetTrustedAsync(null, null, 1, 0, descending: false, ct, streams: GlucoseStreams.Canonical))
         .FirstOrDefault()?.Timestamp;
 
     /// <summary>

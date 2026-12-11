@@ -44,8 +44,8 @@ function requestedStarts(): number[] {
 }
 
 /**
- * Each component builds its own engine, so each has to keep its `dateRange`
- * prop reactive independently — see `ChartDataEngineOptions.dateRange`.
+ * Each component builds its own engine, so each has to keep its `dateRange` prop reactive
+ * independently — see `ChartDataEngineOptions.dateRange`.
  */
 describe.each([
   ["GlucoseChart", "chart"],
@@ -63,14 +63,10 @@ describe.each([
       },
     });
 
-    await vi.waitFor(() =>
-      expect(requestedStarts().at(-1)).toBe(day(0).from.getTime())
-    );
+    await vi.waitFor(() => expect(requestedStarts().at(-1)).toBe(day(0).from.getTime()));
 
     setRange(day(-1));
 
-    await vi.waitFor(() =>
-      expect(requestedStarts().at(-1)).toBe(day(-1).from.getTime())
-    );
+    await vi.waitFor(() => expect(requestedStarts().at(-1)).toBe(day(-1).from.getTime()));
   });
 });

@@ -161,7 +161,7 @@ public partial class TenantService : ITenantService
     public async Task<TenantCreatedDto> CreateWithoutOwnerAsync(
         string slug, string displayName, CancellationToken ct = default)
     {
-        var id = await _tenants.CreateAsync(new NewTenant(slug.ToLowerInvariant(), displayName), ct);
+        var id = await _tenants.CreateAsync(new NewTenant(ITenantService.NormalizeSlug(slug), displayName), ct);
         var tenant = (await _tenants.GetAsync(id, ct))!;
 
         await _roleService.SeedRolesForTenantAsync(tenant.Id, ct);
@@ -291,7 +291,7 @@ public partial class TenantService : ITenantService
         Guid id, string newSlug, CancellationToken ct = default)
     {
         var tenant = await RequireAsync(id, ct);
-        var normalized = newSlug.ToLowerInvariant().Trim();
+        var normalized = ITenantService.NormalizeSlug(newSlug);
 
         if (normalized == tenant.Slug)
             return new SlugValidationResult(false, "This is already the tenant's subdomain");
@@ -515,7 +515,7 @@ public partial class TenantService : ITenantService
     public async Task<SlugValidationResult> ValidateSlugAsync(
         string slug, bool allowReserved, CancellationToken ct = default)
     {
-        var normalized = slug.ToLowerInvariant().Trim();
+        var normalized = ITenantService.NormalizeSlug(slug);
 
         if (!SlugPattern().IsMatch(normalized))
             return new SlugValidationResult(false, "Slug must be 3-63 characters, alphanumeric and hyphens only, no leading/trailing hyphens");
@@ -653,7 +653,7 @@ public partial class TenantService : ITenantService
                 new NewTenantMember(tenantId, ownerSubjectId, [ownerRoleId]) { How = MembershipJoinHow.Setup, By = null }, token);
             await context.SaveChangesAsync(token);
 
-            return new ProvisionResult(tenantId, ownerSubjectId, slug.ToLowerInvariant());
+            return new ProvisionResult(tenantId, ownerSubjectId, ITenantService.NormalizeSlug(slug));
         }, ct: ct);
 
         TenantCacheEviction.Evict(_cache, provisioned.Slug);
@@ -669,7 +669,7 @@ public partial class TenantService : ITenantService
         string slug, string displayName, CancellationToken token)
     {
         var context = unit.Context;
-        var tenantId = await tenants.CreateAsync(new NewTenant(slug.ToLowerInvariant(), displayName), token);
+        var tenantId = await tenants.CreateAsync(new NewTenant(ITenantService.NormalizeSlug(slug), displayName), token);
         await context.SaveChangesAsync(token);
 
         // The tenant's id exists only once the row is saved, and the connection is already

@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -19,12 +21,14 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// (<see cref="OAuthGrantRepository.CapGrantsCreatedByAsync"/>, one audit row each) and the alert
 /// channels they added (<see cref="Core.Models.AlertRuleChannelSnapshot.StopsAt"/>), and the end their
 /// live Nightscout imports stamp on the tokens they have still to adopt
-/// (<see cref="Entities.MigrationRunEntity.StarterAccessEndsAt"/>), and the public year-in-review links they
+/// (<see cref="Entities.MigrationRunEntity.StarterAccessEndsAt"/>), the alert invites they made that are
+/// still unredeemed (their expiry), and the public year-in-review links they
 /// made with their routes (one audit row each). A cap only
 /// lowers: what already ends sooner keeps its end, so a later end never lengthens anything.
 /// The member invites they made are not capped: a membership's end is read at accept
 /// (<see cref="MemberInviteRepository.TryClaimUseAsync"/>), and only removal revokes them, with an
-/// unstage when the removal is refused, so removal does that itself.
+/// unstage when the removal is refused, so removal does that itself. Removal deletes the live alert
+/// invites they made (<see cref="StageRevokeAlertInvitesAsync"/>), as the invite's own revoke does.
 /// </remarks>
 public static class MemberCreations
 {
@@ -41,6 +45,7 @@ public static class MemberCreations
         var lowered = await new OAuthGrantRepository(unit).CapGrantsCreatedByAsync(subjectId, end, now, ct);
         await CapAlertChannelsAsync(unit.Context, subjectId, end, ct);
         await CapImportsAsync(unit.Context, subjectId, end, ct);
+        await CapAlertInvitesAsync(unit.Context, subjectId, end, ct);
         var routes = await CapWrappedLinksAsync(unit.Context, subjectId, end, now, ct);
         return new MemberCreationsCap(lowered, routes);
     }
@@ -83,6 +88,44 @@ public static class MemberCreations
         return routes;
     }
 
+    /// <summary>
+    /// Lowers to <paramref name="end"/> the expiry of each alert invite <paramref name="subjectId"/> made that has
+    /// not been redeemed and expires later. An invite whose deletion is already staged is left alone.
+    /// </summary>
+    private static async Task CapAlertInvitesAsync(NocturneDbContext db, Guid subjectId, DateTime end, CancellationToken ct)
+    {
+        var tenantId = db.TenantId;
+        var invites = await db.AlertInvites
+            .Where(i => i.TenantId == tenantId && i.CreatedBy == subjectId && !i.IsUsed && i.ExpiresAt > end)
+            .ToListAsync(ct);
+        foreach (var invite in invites.Where(i => db.Entry(i).State != EntityState.Deleted))
+            invite.ExpiresAt = end;
+    }
+
+    /// <summary>
+    /// Stages on <paramref name="db"/>, without saving, the deletion of every alert invite
+    /// <paramref name="subjectId"/> made on the pinned tenant that has not been redeemed or expired at
+    /// <paramref name="now"/>. A redeemed invite has done its work, so it stays.
+    /// </summary>
+    /// <returns>The invites it staged, for <see cref="UnstageRevokeAlertInvites"/> when the removal is refused.</returns>
+    public static async Task<IReadOnlyList<Entities.AlertInviteEntity>> StageRevokeAlertInvitesAsync(
+        NocturneDbContext db, Guid subjectId, DateTime now, CancellationToken ct)
+    {
+        var tenantId = db.TenantId;
+        var live = await db.AlertInvites
+            .Where(i => i.TenantId == tenantId && i.CreatedBy == subjectId && !i.IsUsed && i.ExpiresAt > now)
+            .ToListAsync(ct);
+        db.AlertInvites.RemoveRange(live);
+        return live;
+    }
+
+    /// <summary>Takes back what <see cref="StageRevokeAlertInvitesAsync"/> staged.</summary>
+    public static void UnstageRevokeAlertInvites(NocturneDbContext db, IEnumerable<Entities.AlertInviteEntity> invites)
+    {
+        foreach (var invite in invites)
+            db.Entry(invite).State = EntityState.Detached;
+    }
+
     private static async Task CapImportsAsync(NocturneDbContext db, Guid subjectId, DateTime end, CancellationToken ct)
     {
         var tenantId = db.TenantId;
@@ -107,21 +150,16 @@ public static class MemberCreations
 
     /// <summary>
     /// Stages on <paramref name="db"/>, without saving, the stop at <paramref name="end"/> of every alert channel
-    /// of the pinned tenant whose typed destination is a chat account <paramref name="subjectId"/> linked to it,
-    /// whoever added the channel. Called where those links go. Such a channel is judged by its link while one is
-    /// reachable, and by its own stop once none is (<see cref="ChannelDestinations.IsTypedIn"/>), so without this
-    /// it would go on reaching that account under the stamps of whoever typed it. A stop that is sooner is kept.
+    /// of the pinned tenant whose typed destination is one of <paramref name="chatLinks"/>, the chat accounts a
+    /// subject linked to it (<see cref="ChatLinks.OfMemberInTenant"/>), whoever added the channel. Called where
+    /// those links go. Such a channel is judged by its link while one is reachable, and by its own stop once none
+    /// is (<see cref="ChannelDestinations.IsTypedIn"/>), so without this it would go on
+    /// reaching that account under the stamps of whoever typed it. A stop that is sooner is kept.
     /// </summary>
     public static async Task StopTypedDestinationsLinkedToAsync(
-        NocturneDbContext db, Guid subjectId, DateTime end, CancellationToken ct)
+        NocturneDbContext db, IReadOnlyCollection<ChatIdentityDirectoryEntry> chatLinks, DateTime end, CancellationToken ct)
     {
-        var tenantId = db.TenantId;
-        var links = (await db.ChatIdentityDirectory
-                .Where(d => d.TenantId == tenantId && d.NocturneUserId == subjectId)
-                .Select(d => new { d.Platform, d.PlatformUserId })
-                .ToListAsync(ct))
-            .Select(d => (d.Platform, d.PlatformUserId))
-            .ToHashSet();
+        var links = chatLinks.Select(d => (d.Platform, d.PlatformUserId)).ToHashSet();
         if (links.Count == 0)
             return;
 

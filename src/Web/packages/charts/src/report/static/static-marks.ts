@@ -1,4 +1,5 @@
 import { line, type CurveFactory } from "d3";
+import { isDrawn, withRunBreaks, type RunPoint } from "../../view/glucose-runs.js";
 import { bolusMarkerPoints, CARB_MARKER_POINTS, MARKER_HEIGHT } from "../../icons/marker-shapes.js";
 
 /** SVG polygon points ("x,y x,y ...") moved to (dx, dy), as path data. */
@@ -24,4 +25,14 @@ export function linePath<T>(data: readonly T[], x: (d: T) => number, y: (d: T) =
       .y((d) => y(d) ?? 0)
       .curve(curve)(data) ?? ""
   );
+}
+
+/** The glucose line as path data, in plot pixels: one subpath per run, broken where a reading starts one. */
+export function glucoseLinePath<T extends RunPoint & { sgv: number }>(
+  readings: readonly T[],
+  x: (d: T) => number,
+  y: (sgv: number) => number,
+  curve: CurveFactory,
+): string {
+  return linePath(withRunBreaks([...readings]), x, (d) => (isDrawn(d) ? y(d.sgv) : null), curve);
 }

@@ -13,6 +13,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// column default but a literal or the clock.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class HistoryClampLiftAllowlistTests
 {
     private const string Method = "WriteWithHistoryClampLiftedAsync";
@@ -27,15 +28,15 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.LiveSpanEndsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.SaveHiddenAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DuplicateGroupPrimaries.cs: DuplicateGroupPrimaries.TouchAsync",
+        // The hidden mark of the inferred sensor starts is the tenant's, set by its settings write: a clamped writer
+        // marks the starts its clamp hides from it too. It returns only a count.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/InferredSensorSessionVisibility.cs: InferredSensorSessionVisibility.SetInferredSensorSessionsHiddenAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/GlucoseStreamFlags.cs: GlucoseStreamFlags.AfterRowsChangedAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/GlucoseStreamFlags.cs: GlucoseStreamFlags.RecomputeAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/SoftDeleteRestoreExtensions.cs: SoftDeleteRestoreExtensions.FindLiveKeyClashesAsync",
         // The copies of a reopened span's group the clamp hides only decide whether the reopen is held; they are
         // read untracked and never written or answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSupersessionExtensions.cs: StateSpanSupersessionExtensions.HiddenMembersAsync",
-        // A copy a release reopened, which the clamp may hide, is given back the end it had before the release, by
-        // statement; the release answers it only to the upload that tracks it.
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSupersessionExtensions.cs: StateSpanSupersessionExtensions.HoldReleasedCopiesAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSupersessionExtensions.cs: StateSpanSupersessionExtensions.ReopenSupersededAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSupersessionExtensions.cs: StateSpanSupersessionExtensions.SupersedeByArrivedAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DndWindowRepository.cs: DndWindowRepository.ClearedBeforeTheClampAsync",
@@ -64,6 +65,9 @@ public class HistoryClampLiftAllowlistTests
         // The unique legacy-id index spans the tenant, so an insert checks the ids hidden rows hold; the
         // check only decides whether to insert, and returns no row.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.BlockingLegacyIdsAsync",
+        // The unique sync-key index spans the tenant, so a legacy-id upsert that re-attributes a row checks the
+        // keys hidden rows hold; the check only decides which key the row keeps, and returns no row.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.KeepSyncKeysHeldElsewhereAsync",
         // A status's extras row and sensor state report are held off a re-send by the correlation id their
         // group's stored rows hold, hidden or not; the check only decides whether to insert, and returns no row.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceStatusExtrasRepository.cs: DeviceStatusExtrasRepository.BlockingCorrelationIdsAsync",
@@ -88,9 +92,11 @@ public class HistoryClampLiftAllowlistTests
         // The client ids held under a re-sent treatment's synthetic and content ids decide only the id it is
         // written under, and whether a user delete of its own record skips it; no row reaches the caller.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetHeldClientIdsAsync",
-        // A re-sent treatment drops the kinds it no longer writes under its own legacy ids; the ids of the
-        // hidden rows go only to the delete, which counts and names only the rows the clamp shows.
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentTables.cs: DecomposedTreatmentTable.HiddenAsync",
+        // A re-sent meal updates or drops the carbs keyed apart from its bolus whether or not the clamp hides
+        // them. The read decides only which row is written or dropped; a hidden row is written by its id and
+        // answered as the writer sent it, under that id.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.GetGroupCarbsAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.UpdateHiddenMealHalvesAsync",
         // The meal endpoint writes its carbs into the group of the bolus its sync key holds; a hidden bolus's id
         // is written, never answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/BolusRepository.cs: BolusRepository.GetCorrelationIdBySyncKeyAsync",

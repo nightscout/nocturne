@@ -24,26 +24,14 @@
     onDeleteComplete?: () => Promise<void>;
   }
 
-  let {
-    open = $bindable(false),
-    source,
-    windowDays,
-    onCancel,
-    onDeleteComplete,
-  }: Props = $props();
+  let { open = $bindable(false), source, windowDays, onCancel, onDeleteComplete }: Props = $props();
 
   const canManage = $derived(
-    canChangeTenantSettings(
-      page.data.effectivePermissions,
-      page.data.refusedAsDemoSubject
-    )
+    canChangeTenantSettings(page.data.effectivePermissions, page.data.refusedAsDemoSubject)
   );
 
   const canSetUp = $derived(
-    canSetUpConnectors(
-      page.data.effectivePermissions,
-      page.data.refusedAsDemoSubject
-    )
+    canSetUpConnectors(page.data.effectivePermissions, page.data.refusedAsDemoSubject)
   );
 
   let showDeleteConfirmDialog = $state(false);
@@ -108,10 +96,7 @@
       <Dialog.Footer>
         <Button variant="outline" onclick={cancel}>Cancel</Button>
         {#if canManage && source.canDelete}
-          <Button
-            variant="outline-destructive"
-            onclick={() => (showDeleteConfirmDialog = true)}
-          >
+          <Button variant="outline-destructive" onclick={() => (showDeleteConfirmDialog = true)}>
             <Trash2 class="h-4 w-4" />
             Delete data...
           </Button>
@@ -132,8 +117,7 @@
       title: "Nothing left to delete",
       message: "This data source has no data left to delete.",
     }}
-    onDelete={(allowReimport) =>
-      deleteDataSourceDataRemote({ id: key, allowReimport })}
+    onDelete={(allowReimport) => deleteDataSourceDataRemote({ id: key, allowReimport })}
     onDeleted={async () => {
       open = false;
       await onDeleteComplete?.();

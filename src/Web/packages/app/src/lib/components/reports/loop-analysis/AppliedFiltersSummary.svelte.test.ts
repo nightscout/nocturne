@@ -21,13 +21,19 @@ describe("AppliedFiltersSummary", () => {
     const summary = page.getByTestId("loop-analysis-applied-filters");
     await expect.element(summary).toHaveTextContent(/Days: Mon and Tue\./);
     await expect.element(summary).toHaveTextContent(/Profile: Weekday\./);
-    await expect.element(summary).toHaveTextContent(/Time not used: Exercise and Time not in closed loop\./);
+    await expect
+      .element(summary)
+      .toHaveTextContent(/Time not used: Exercise and Time not in closed loop\./);
     await expect.element(summary).not.toHaveTextContent(/Illness/);
   });
 
   it("says nothing when every day of every profile is used", async () => {
     render(AppliedFiltersSummary, {
-      props: { applied: { days: Object.values(DayOfWeek).filter((d) => typeof d === "number") as DayOfWeek[] } },
+      props: {
+        applied: {
+          days: Object.values(DayOfWeek).filter((d) => typeof d === "number") as DayOfWeek[],
+        },
+      },
     });
 
     expect(page.getByTestId("loop-analysis-applied-filters").elements()).toHaveLength(0);
@@ -44,7 +50,26 @@ describe("AppliedFiltersSummary", () => {
     await expect
       .element(page.getByTestId("loop-analysis-exercise-definition"))
       .toHaveTextContent(
-        /Exercise is the time of exercise records from connected apps and devices, 2 marked temporary targets,? and 1 marked override\./
+        /Exercise is the time of exercise records from connected apps and devices, overrides with an exercise word in the name, 2 marked temporary targets,? and 1 marked override\./
+      );
+  });
+
+  it("says how many overrides with an exercise word were cleared", async () => {
+    render(AppliedFiltersSummary, {
+      props: {
+        applied: { days: [], excludeExercise: true },
+        exercise: {
+          markedTemporaryTargets: 0,
+          markedOverrides: 0,
+          clearedOverrides: 2,
+        },
+      },
+    });
+
+    await expect
+      .element(page.getByTestId("loop-analysis-exercise-definition"))
+      .toHaveTextContent(
+        /2 overrides with an exercise word in the name are cleared and do not count\./
       );
   });
 
@@ -57,7 +82,11 @@ describe("AppliedFiltersSummary", () => {
     });
 
     const line = page.getByTestId("loop-analysis-exercise-definition");
-    await expect.element(line).toHaveTextContent(/Exercise is the time of exercise records from connected apps and devices\./);
+    await expect
+      .element(line)
+      .toHaveTextContent(
+        /Exercise is the time of exercise records from connected apps and devices and overrides with an exercise word in the name\./
+      );
     await expect.element(line).not.toHaveTextContent(/marked/);
   });
 

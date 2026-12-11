@@ -106,9 +106,6 @@ public class CgmConfiguration
 {
     [JsonPropertyName("dataSourcePriority")]
     public string DataSourcePriority { get; set; } = "cgm"; // "cgm", "meter", "average"
-
-    [JsonPropertyName("sensorWarmupHours")]
-    public int SensorWarmupHours { get; set; } = 2;
 }
 
 /// <summary>
@@ -680,6 +677,23 @@ public class DataQualitySettings
 
     [JsonPropertyName("compressionLowDetection")]
     public CompressionLowDetectionSettings CompressionLowDetection { get; set; } = new();
+
+    /// <summary>The detection settings; null reads as the defaults.</summary>
+    [JsonPropertyName("sensorChangeDetection")]
+    public SensorChangeDetectionSettings SensorChangeDetection { get; set => field = value ?? new(); } = new();
+}
+
+/// <summary>
+/// Whether Nocturne reads sensor changes off gaps in a CGM's readings.
+/// </summary>
+public class SensorChangeDetectionSettings
+{
+    /// <summary>
+    /// Off stops the detection and hides the sensor changes it stored, without deleting them, so
+    /// turning it on again shows them.
+    /// </summary>
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; } = true;
 }
 
 /// <summary>

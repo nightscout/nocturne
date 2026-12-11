@@ -7,14 +7,9 @@ import {
   INSTANCE_SERVICE_HEADER,
   INSTANCE_SERVICE_NAME,
 } from "./instance-key";
-import {
-  propagateAuthCookies,
-  type CookieSetter,
-} from "./auth-cookie-propagation";
+import { propagateAuthCookies, type CookieSetter } from "./auth-cookie-propagation";
 
-/**
- * Helper to get the API base URL (server-side internal or public).
- */
+/** Helper to get the API base URL (server-side internal or public). */
 export function getApiBaseUrl(): string | null {
   return NOCTURNE_API_URL || PUBLIC_API_URL || null;
 }
@@ -44,14 +39,14 @@ export interface ServerHttpClient {
 }
 
 /**
- * Build a server-side fetch that forwards service auth (instance key), the
- * caller's session cookies, and extra headers to the backend, and propagates
- * any auth-cookie rotation back onto the outgoing SvelteKit response.
+ * Build a server-side fetch that forwards service auth (instance key), the caller's session
+ * cookies, and extra headers to the backend, and propagates any auth-cookie rotation back onto the
+ * outgoing SvelteKit response.
  *
- * Exposed separately from {@link createServerApiClient} so callers that need a
- * raw request against the backend (for example one that needs the raw status
- * and its own timeout, as the realtime ticket does) reuse the exact same
- * auth-forwarding and token-rotation handling instead of reimplementing it.
+ * Exposed separately from {@link createServerApiClient} so callers that need a raw request against
+ * the backend (for example one that needs the raw status and its own timeout, as the realtime
+ * ticket does) reuse the exact same auth-forwarding and token-rotation handling instead of
+ * reimplementing it.
  */
 export function createServerHttpClient(
   fetchFn: typeof fetch,
@@ -84,19 +79,13 @@ export function createServerHttpClient(
         cookies.push(`${AUTH_COOKIE_NAMES.guestSession}=${options.guestSessionToken}`);
       }
       if (options?.platformAccessToken) {
-        cookies.push(
-          `${AUTH_COOKIE_NAMES.platformAccess}=${options.platformAccessToken}`
-        );
+        cookies.push(`${AUTH_COOKIE_NAMES.platformAccess}=${options.platformAccessToken}`);
       }
       if (options?.recoverySessionToken) {
-        cookies.push(
-          `${AUTH_COOKIE_NAMES.recoverySession}=${options.recoverySessionToken}`
-        );
+        cookies.push(`${AUTH_COOKIE_NAMES.recoverySession}=${options.recoverySessionToken}`);
       }
       if (options?.trustedDeviceToken) {
-        cookies.push(
-          `${AUTH_COOKIE_NAMES.trustedDevice}=${options.trustedDeviceToken}`
-        );
+        cookies.push(`${AUTH_COOKIE_NAMES.trustedDevice}=${options.trustedDeviceToken}`);
       }
       if (cookies.length > 0) {
         headers.set("Cookie", cookies.join("; "));
@@ -107,7 +96,7 @@ export function createServerHttpClient(
       const mergedSignal =
         boundSignal && callSignal
           ? AbortSignal.any([boundSignal, callSignal])
-          : boundSignal ?? callSignal;
+          : (boundSignal ?? callSignal);
 
       const response = await fetchFn(url, {
         ...init,
@@ -132,12 +121,11 @@ export function createServerHttpClient(
 /**
  * Create an API client with custom fetch that includes auth headers.
  *
- * When `responseCookies` is provided, any auth-related Set-Cookie headers
- * on the response are forwarded onto the outgoing SvelteKit response so
- * that token rotation performed by the API middleware reaches the browser.
- * Without this, SSR-initiated calls would silently rotate tokens that
- * never make it back to the client, causing the next request to fail auth
- * (since the old refresh token is now revoked).
+ * When `responseCookies` is provided, any auth-related Set-Cookie headers on the response are
+ * forwarded onto the outgoing SvelteKit response so that token rotation performed by the API
+ * middleware reaches the browser. Without this, SSR-initiated calls would silently rotate tokens
+ * that never make it back to the client, causing the next request to fail auth (since the old
+ * refresh token is now revoked).
  */
 export function createServerApiClient(
   baseUrl: string,

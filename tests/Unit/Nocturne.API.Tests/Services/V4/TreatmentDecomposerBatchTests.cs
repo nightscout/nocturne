@@ -795,6 +795,74 @@ public class TreatmentDecomposerBatchTests : IDisposable
         decomposition.StoredRecords.OfType<V4Models.CarbIntake>().Select(c => c.LegacyId).Should().Equal("meal-carbs");
     }
 
+    /// <summary>
+    /// Carbs re-sent under a legacy id whose group holds no bolus under it are not the meal's half, so they are
+    /// stored under their own id rather than onto the group's carbs.
+    /// </summary>
+    [Fact]
+    public async Task DecomposeBatchAsync_CarbsResentUnderANoteWhoseGroupHoldsOtherCarbs_KeepTheirOwnId()
+    {
+        var group = Guid.CreateVersion7();
+        _noteRepoMock
+            .Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new V4Models.Note { Id = Guid.CreateVersion7(), LegacyId = "note-then-carbs", CorrelationId = group, Text = "a note" }]);
+        _carbRepoMock
+            .Setup(r => r.GetGroupCarbsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StoredCarbIntake(
+                new V4Models.CarbIntake { Id = Guid.CreateVersion7(), LegacyId = "other-carbs", CorrelationId = group, Carbs = 40 },
+                Hidden: false)]);
+        var decomposition = new TreatmentDecomposition();
+
+        await _decomposer.DecomposeBatchAsync(
+        [
+            new Treatment { Id = "note-then-carbs", EventType = "Carb Correction", Carbs = 25, Mills = 1_790_000_000_000 },
+        ], WriteOrigin.Live, default, decomposition);
+
+        decomposition.StoredRecords.OfType<V4Models.CarbIntake>().Select(c => c.LegacyId).Should().Equal("note-then-carbs");
+    }
+
+    /// <summary>
+    /// A meal re-sent onto the carbs the caller's history clamp hides answers the half the repository wrote,
+    /// under the writer's legacy id, among the updated records. The repository's <c>Hidden</c> flag drives that
+    /// branch, not the clamp, so the run is unclamped.
+    /// </summary>
+    [Fact]
+    public async Task DecomposeBatchAsync_AMealResentOntoHiddenCarbs_AnswersTheWrittenHalfAsUpdated()
+    {
+        var group = Guid.CreateVersion7();
+        var hidden = new V4Models.CarbIntake { Id = Guid.CreateVersion7(), LegacyId = "meal-carbs", CorrelationId = group, Carbs = 40 };
+        _bolusRepoMock
+            .Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new V4Models.Bolus { Id = Guid.CreateVersion7(), LegacyId = "meal-insulin", CorrelationId = group, Insulin = 3 }]);
+        _carbRepoMock
+            .Setup(r => r.GetGroupCarbsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StoredCarbIntake(hidden, Hidden: true)]);
+        _carbRepoMock
+            .Setup(r => r.UpdateHiddenMealHalvesAsync(
+                It.IsAny<IReadOnlyList<(Guid Id, V4Models.CarbIntake Sent)>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<(Guid Id, V4Models.CarbIntake Sent)> halves, WriteOrigin _, CancellationToken _) =>
+            {
+                var written = halves.Select(h => new V4Models.CarbIntake
+                {
+                    Id = h.Id,
+                    LegacyId = h.Sent.LegacyId,
+                    CorrelationId = group,
+                    Carbs = h.Sent.Carbs,
+                }).ToList();
+                return new BulkWrite<V4Models.CarbIntake>(written, 0) { Updated = written };
+            });
+        var decomposition = new TreatmentDecomposition();
+
+        await _decomposer.DecomposeBatchAsync(
+        [
+            new Treatment { Id = "meal-insulin", EventType = "Meal Bolus", Insulin = 3, Carbs = 45, Mills = 1_790_000_000_000 },
+        ], WriteOrigin.Live, default, decomposition);
+
+        decomposition.UpdatedRecords.OfType<V4Models.CarbIntake>()
+            .Select(c => (c.Id, c.LegacyId, c.Carbs))
+            .Should().Equal((hidden.Id, "meal-insulin", 45d));
+    }
+
     /// <summary>A re-sent treatment whose stored rows hold different correlation ids takes its bolus's.</summary>
     [Fact]
     public async Task DecomposeBatchAsync_AStoredGroupWhoseRowsHoldDifferentIds_GivesTheResendItsBolussId()

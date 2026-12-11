@@ -1,10 +1,7 @@
 <script lang="ts">
   import { formatAge } from "#lib/components/trackers/age.svelte.js";
   import { formatDayTime } from "#lib/utils/formatting.js";
-  import {
-    Card,
-    CardContent,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardContent } from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import * as Tabs from "#lib/components/ui/tabs/index.js";
@@ -38,6 +35,7 @@
   import { signInAddress } from "#lib/navigation/sign-in-address.js";
   import { page } from "$app/state";
   import * as trackersRemote from "#lib/api/generated/trackers.generated.remote.js";
+  import { refreshHistoryOnTrackerChange } from "#lib/components/trackers/refresh-history-on-tracker-change.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { toast } from "svelte-sonner";
@@ -66,6 +64,7 @@
   const activeInstancesQuery = trackersRemote.getActiveInstances();
   const historyInstancesQuery = trackersRemote.getInstanceHistory(undefined);
   const presetsQuery = trackersRemote.getPresets();
+  refreshHistoryOnTrackerChange(historyInstancesQuery);
 
   // Mirrors via `.current` for event handlers (which run outside the boundary's
   // template scope and can't see {@const} bindings).
@@ -134,8 +133,7 @@
     if (!instance) return;
 
     completingInstance = instance;
-    completingDefinition =
-      definitions.find((d) => d.id === instance.definitionId) || null;
+    completingDefinition = definitions.find((d) => d.id === instance.definitionId) || null;
     isCompleteDialogOpen = true;
   }
 
@@ -204,9 +202,7 @@
     return (Date.parse(instance.expectedEndAt) - Date.now()) / (60 * 60 * 1000);
   }
 
-  function getInstanceLevel(
-    instance: TrackerInstanceDto
-  ): NotificationUrgency | null {
+  function getInstanceLevel(instance: TrackerInstanceDto): NotificationUrgency | null {
     return reachedUrgency(instance, Date.now());
   }
 
@@ -288,9 +284,11 @@
     isDeleteInstanceDialogOpen = false;
     deletingInstanceId = null;
     try {
-      await trackersRemote.deleteInstance(id).updates(
-        activeInstancesQuery.withOverride((current) => current.filter((i) => i.id !== id))
-      );
+      await trackersRemote
+        .deleteInstance(id)
+        .updates(
+          activeInstancesQuery.withOverride((current) => current.filter((i) => i.id !== id))
+        );
     } catch (err) {
       toast.error(describeSubmitError(err));
     }
@@ -301,7 +299,8 @@
     if (!requireAuth()) return;
 
     try {
-      await trackersRemote.applyPreset({ id: presetId })
+      await trackersRemote
+        .applyPreset({ id: presetId })
         .updates(activeInstancesQuery, historyInstancesQuery);
     } catch (err) {
       toast.error(describeSubmitError(err));
@@ -323,11 +322,13 @@
     if (!formPresetName || !formPresetDefinitionId) return;
     try {
       // API only supports create, not update - so always create
-      await trackersRemote.createPreset({
-        name: formPresetName,
-        definitionId: formPresetDefinitionId,
-        defaultStartNotes: formPresetDefaultStartNotes || undefined,
-      }).updates(presetsQuery);
+      await trackersRemote
+        .createPreset({
+          name: formPresetName,
+          definitionId: formPresetDefinitionId,
+          defaultStartNotes: formPresetDefaultStartNotes || undefined,
+        })
+        .updates(presetsQuery);
       isPresetDialogOpen = false;
     } catch (err) {
       toast.error(describeSubmitError(err));
@@ -348,9 +349,9 @@
     isDeletePresetDialogOpen = false;
     deletingPresetId = null;
     try {
-      await trackersRemote.deletePreset(id).updates(
-        presetsQuery.withOverride((current) => current.filter((p) => p.id !== id))
-      );
+      await trackersRemote
+        .deletePreset(id)
+        .updates(presetsQuery.withOverride((current) => current.filter((p) => p.id !== id)));
     } catch (err) {
       toast.error(describeSubmitError(err));
     }
@@ -369,9 +370,7 @@
     </div>
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Trackers</h1>
-      <p class="text-muted-foreground">
-        Track consumables, appointments, and reminders
-      </p>
+      <p class="text-muted-foreground">Track consumables, appointments, and reminders</p>
     </div>
   </div>
 
@@ -393,12 +392,12 @@
       </Card>
     {/snippet}
 
-    {void await Promise.all([
+    {void (await Promise.all([
       definitionsQuery,
       activeInstancesQuery,
       historyInstancesQuery,
-      presetsQuery
-    ])} 
+      presetsQuery,
+    ]))}
 
     <Tabs.Root bind:value={activeTab} class="space-y-6">
       <Tabs.List variant="wrap">
@@ -427,57 +426,50 @@
 
       <!-- Active Instances Tab -->
       <ActiveTrackersTab
-        definitions={definitions}
-        activeInstances={activeInstances}
-        openStartDialog={openStartDialog}
-        openCompleteDialog={openCompleteDialog}
-        openReservoirReportDialog={openReservoirReportDialog}
-        openDeleteInstanceDialog={openDeleteInstanceDialog}
-        getInstanceLevel={getInstanceLevel}
-        getTimeRemaining={getTimeRemaining}
-        getLevelStyle={getLevelStyle}
-        formatAge={formatAge}
-        formatDate={formatDate}
+        {definitions}
+        {activeInstances}
+        {openStartDialog}
+        {openCompleteDialog}
+        {openReservoirReportDialog}
+        {openDeleteInstanceDialog}
+        {getInstanceLevel}
+        {getTimeRemaining}
+        {getLevelStyle}
+        {formatAge}
+        {formatDate}
       />
 
       <!-- History Tab -->
-      <TrackerHistoryTab
-        historyInstances={historyInstances}
-        completionReasonLabels={completionReasonLabels}
-        formatAge={formatAge}
-        formatDate={formatDate}
-      />
+      <TrackerHistoryTab {historyInstances} {completionReasonLabels} {formatAge} {formatDate} />
 
       <!-- Definitions Tab -->
       <TrackerDefinitionsTab
-        definitions={definitions}
-        categoryLabels={categoryLabels}
-        categoryColors={categoryColors}
-        openStartDialog={openStartDialog}
-        openEditDefinition={openEditDefinition}
-        openDeleteDefinitionDialog={openDeleteDefinitionDialog}
+        {definitions}
+        {categoryLabels}
+        {categoryColors}
+        {openStartDialog}
+        {openEditDefinition}
+        {openDeleteDefinitionDialog}
       />
 
       <!-- Presets Tab -->
       <TrackerPresetsTab
-        definitions={definitions}
-        presets={presets}
-        openNewPreset={openNewPreset}
-        applyPresetHandler={applyPresetHandler}
-        openDeletePresetDialog={openDeletePresetDialog}
+        {definitions}
+        {presets}
+        {openNewPreset}
+        {applyPresetHandler}
+        {openDeletePresetDialog}
       />
     </Tabs.Root>
   </svelte:boundary>
 </div>
-
-
 
 {#if editDraft}
   <TrackerEditorDialog
     bind:open={isDefinitionDialogOpen}
     definition={editingDefinition}
     bind:draft={editDraft}
-    categoryLabels={categoryLabels}
+    {categoryLabels}
   />
 {/if}
 
@@ -486,8 +478,8 @@
   bind:open={isStartDialogOpen}
   definition={startDefinition}
   history={historyInstances}
-  onClose={() => startDefinition = null}
-  onStart={() => startDefinition = null}
+  onClose={() => (startDefinition = null)}
+  onStart={() => (startDefinition = null)}
 />
 
 <!-- Complete Instance Dialog -->
@@ -508,36 +500,41 @@
 />
 
 <!-- Reservoir Report Dialog -->
-<ReservoirReportDialog bind:open={isReservoirReportDialogOpen} defaultKind={ReservoirReportKind.Fill} />
+<ReservoirReportDialog
+  bind:open={isReservoirReportDialogOpen}
+  defaultKind={ReservoirReportKind.Fill}
+/>
 
 <!-- Delete Definition Confirmation Dialog -->
 <ConfirmDialog
   bind:open={isDeleteDefinitionDialogOpen}
-  onOpenChange={(o) => { if (!o) deletingDefinitionId = null; }}
+  onOpenChange={(o) => {
+    if (!o) deletingDefinitionId = null;
+  }}
   title="Delete tracker definition"
   confirmLabel="Delete"
   destructive
   onConfirm={confirmDeleteDefinition}
 >
   {#snippet description()}
-    Are you sure you want to delete this tracker definition? This action
-    cannot be undone. Any active instances using this definition will
-    remain, but you will not be able to start new ones.
+    Are you sure you want to delete this tracker definition? This action cannot be undone. Any
+    active instances using this definition will remain, but you will not be able to start new ones.
   {/snippet}
 </ConfirmDialog>
 
 <!-- Delete Instance Confirmation Dialog -->
 <ConfirmDialog
   bind:open={isDeleteInstanceDialogOpen}
-  onOpenChange={(o) => { if (!o) deletingInstanceId = null; }}
+  onOpenChange={(o) => {
+    if (!o) deletingInstanceId = null;
+  }}
   title="Delete tracker instance"
   confirmLabel="Delete"
   destructive
   onConfirm={confirmDeleteInstance}
 >
   {#snippet description()}
-    Are you sure you want to delete this tracker instance? This action
-    cannot be undone.
+    Are you sure you want to delete this tracker instance? This action cannot be undone.
   {/snippet}
 </ConfirmDialog>
 
@@ -588,15 +585,9 @@
       </div>
     </div>
     <Dialog.Footer>
-      <Button
-        variant="outline"
-        onclick={() => isPresetDialogOpen = false}
-      >Cancel</Button>
+      <Button variant="outline" onclick={() => (isPresetDialogOpen = false)}>Cancel</Button>
 
-      <Button
-        onclick={savePreset}
-        disabled={!formPresetName || !formPresetDefinitionId}
-      >
+      <Button onclick={savePreset} disabled={!formPresetName || !formPresetDefinitionId}>
         {isNewPreset ? "Create" : "Save"}
       </Button>
     </Dialog.Footer>
@@ -606,14 +597,15 @@
 <!-- Delete Preset Confirmation Dialog -->
 <ConfirmDialog
   bind:open={isDeletePresetDialogOpen}
-  onOpenChange={(o) => { if (!o) deletingPresetId = null; }}
+  onOpenChange={(o) => {
+    if (!o) deletingPresetId = null;
+  }}
   title="Delete preset"
   confirmLabel="Delete"
   destructive
   onConfirm={confirmDeletePreset}
 >
   {#snippet description()}
-    Are you sure you want to delete this preset? This action cannot be
-    undone.
+    Are you sure you want to delete this preset? This action cannot be undone.
   {/snippet}
 </ConfirmDialog>

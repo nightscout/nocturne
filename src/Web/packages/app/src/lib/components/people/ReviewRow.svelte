@@ -14,6 +14,7 @@
   import { isNotReliable, type ReviewCell } from "./review-lens.js";
   import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
   import { ROW_GRID, ROW_ITEM } from "./row-grid.js";
+  import { targetGroupLabel, targetGroupShortLabel } from "#lib/utils/target-group-text.svelte.js";
 
   interface Props {
     person: TenantOverviewItem;
@@ -24,7 +25,10 @@
 
   const { person, cell, columns }: Props = $props();
 
-  /** The limited data mark has no column of its own: time in ranges carries it for the period, sensor wear for low wear. */
+  /**
+   * The limited data mark has no column of its own: time in ranges carries it for the period,
+   * sensor wear for low wear.
+   */
   const limitedUnmarked = $derived(
     cell.kind === "figures" &&
       ((isNotReliable(cell.statistics) && !columns.includes(PeopleColumn.TimeInRanges)) ||
@@ -38,25 +42,34 @@
   const LINK = "a[data-person]";
 
   /**
-   * A click on the time in ranges goes to the person's link, which is under it, so the link decides as it does for
-   * the rest of the row: a plain click opens the panel, a modified or a middle click a new tab.
+   * A click on the time in ranges goes to the person's link, which is under it, so the link decides
+   * as it does for the rest of the row: a plain click opens the panel, a modified or a middle click
+   * a new tab.
    */
   function toLink(event: MouseEvent) {
     row?.querySelector(LINK)?.dispatchEvent(new MouseEvent(event.type, event));
   }
 
-  /** Below the grid the goals cell is a line of its own, which a read that carries no goals does not get. */
+  /**
+   * Below the grid the goals cell is a line of its own, which a read that carries no goals does not
+   * get.
+   */
   const hasGoals = $derived(person.goals != null);
 
   /**
-   * Where the goals column is among the columns shown; -1 where it is not shown. The goals are judged over their own
-   * days on a read of their own, so a notice in place of the period's figures leaves the goals cell in its column: the
-   * notice spans the columns before it, or those after it where it is the first, and an empty cell spans the rest.
+   * Where the goals column is among the columns shown; -1 where it is not shown. The goals are
+   * judged over their own days on a read of their own, so a notice in place of the period's figures
+   * leaves the goals cell in its column: the notice spans the columns before it, or those after it
+   * where it is the first, and an empty cell spans the rest.
    */
   const goalsAt = $derived(columns.indexOf(PeopleColumn.Goals));
   const goalsFirst = $derived(goalsAt === 0);
-  const noticeSpan = $derived(goalsAt < 0 ? columns.length : goalsFirst ? columns.length - 1 : goalsAt);
-  const noticeLines = $derived(goalsAt < 0 || goalsFirst ? `${goalsFirst ? 3 : 2} / -1` : `2 / ${2 + goalsAt}`);
+  const noticeSpan = $derived(
+    goalsAt < 0 ? columns.length : goalsFirst ? columns.length - 1 : goalsAt
+  );
+  const noticeLines = $derived(
+    goalsAt < 0 || goalsFirst ? `${goalsFirst ? 3 : 2} / -1` : `2 / ${2 + goalsAt}`
+  );
   const afterGoals = $derived(goalsAt > 0 ? columns.length - goalsAt - 1 : 0);
 </script>
 
@@ -121,11 +134,21 @@
   data-row={person.slug}
   bind:this={row}
   onfocusin={(event) =>
-    (linkFocused = event.target instanceof Element && event.target.matches(`${LINK}:focus-visible`))}
+    (linkFocused =
+      event.target instanceof Element && event.target.matches(`${LINK}:focus-visible`))}
   onfocusout={() => (linkFocused = false)}
 >
   <div role="rowheader" class="min-w-0 basis-full @2xl:basis-auto">
     <PersonCell {person} alerts limitedData={limitedUnmarked} />
+    {#if cell.kind === "figures" && cell.statistics.targetGroup != null}
+      <span
+        class="block truncate text-xs text-muted-foreground"
+        data-testid="review-target-group"
+        title={targetGroupLabel(cell.statistics.targetGroup)}
+      >
+        {targetGroupShortLabel(cell.statistics.targetGroup)}
+      </span>
+    {/if}
   </div>
   {#if cell.kind === "figures"}
     {@const statistics = cell.statistics}
@@ -149,7 +172,9 @@
               <span class="text-sm tabular-nums @2xl:w-9 @2xl:text-right" aria-hidden="true">
                 {wholePercent(timeInRange.target)}
               </span>
-              <span class="text-xs text-muted-foreground @2xl:hidden" aria-hidden="true">in range</span>
+              <span class="text-xs text-muted-foreground @2xl:hidden" aria-hidden="true"
+                >in range</span
+              >
             </ReviewBar>
           {:else}
             <span class="text-sm text-muted-foreground"><NoFigure /></span>
@@ -196,7 +221,11 @@
           {/if}
         </div>
       {:else if column === PeopleColumn.Gmi}
-        <div role="cell" class="hidden text-right text-sm tabular-nums @2xl:block" data-testid="review-gmi">
+        <div
+          role="cell"
+          class="hidden text-right text-sm tabular-nums @2xl:block"
+          data-testid="review-gmi"
+        >
           {#if statistics.gmi != null}
             {formatGmi(statistics.gmi)}
           {:else}
@@ -204,11 +233,19 @@
           {/if}
         </div>
       {:else if column === PeopleColumn.Cv}
-        <div role="cell" class="hidden text-right text-sm tabular-nums @2xl:block" data-testid="review-cv">
+        <div
+          role="cell"
+          class="hidden text-right text-sm tabular-nums @2xl:block"
+          data-testid="review-cv"
+        >
           {@render figure(statistics.coefficientOfVariation)}
         </div>
       {:else if column === PeopleColumn.Gri}
-        <div role="cell" class="hidden text-right text-sm tabular-nums @2xl:block" data-testid="review-gri">
+        <div
+          role="cell"
+          class="hidden text-right text-sm tabular-nums @2xl:block"
+          data-testid="review-gri"
+        >
           {#if statistics.gri != null}
             {formatNumber(Math.round(statistics.gri))}
           {:else}
@@ -236,7 +273,12 @@
       {@render goalsCell()}
     {/if}
     {#if noticeSpan > 0}
-      <div role="cell" aria-colspan={noticeSpan} class="@2xl:col-(--notice-lines)" style:--notice-lines={noticeLines}>
+      <div
+        role="cell"
+        aria-colspan={noticeSpan}
+        class="@2xl:col-(--notice-lines)"
+        style:--notice-lines={noticeLines}
+      >
         {#if cell.kind !== "read-failed"}
           <ReviewNotice {cell} />
         {/if}

@@ -17,23 +17,11 @@ function renderReading(status: GlucoseStatus | undefined, isStale = false) {
 
 describe("GlucoseValueIndicator", () => {
   it.each([
-    [
-      GlucoseStatus.UrgentLow,
-      "bg-glucose-very-low",
-      "text-glucose-very-low-foreground",
-    ],
+    [GlucoseStatus.UrgentLow, "bg-glucose-very-low", "text-glucose-very-low-foreground"],
     [GlucoseStatus.Low, "bg-glucose-low", "text-glucose-low-foreground"],
-    [
-      GlucoseStatus.InRange,
-      "bg-glucose-in-range",
-      "text-glucose-in-range-foreground",
-    ],
+    [GlucoseStatus.InRange, "bg-glucose-in-range", "text-glucose-in-range-foreground"],
     [GlucoseStatus.High, "bg-glucose-high", "text-glucose-high-foreground"],
-    [
-      GlucoseStatus.UrgentHigh,
-      "bg-glucose-very-high",
-      "text-glucose-very-high-foreground",
-    ],
+    [GlucoseStatus.UrgentHigh, "bg-glucose-very-high", "text-glucose-very-high-foreground"],
     [GlucoseStatus.Stale, "bg-muted", "text-muted-foreground"],
     [GlucoseStatus.Unknown, "bg-muted", "text-muted-foreground"],
   ])("fills a %s reading with %s and %s", async (status, fill, text) => {
@@ -93,6 +81,14 @@ function animationsOf(element: Element, name: string) {
     .filter((a) => a instanceof CSSAnimation && a.animationName.endsWith(name));
 }
 
+function endAnimation(element: Element, animation: CSSAnimation) {
+  element.dispatchEvent(
+    new AnimationEvent("animationend", {
+      animationName: animation.animationName,
+    })
+  );
+}
+
 describe("GlucoseValueIndicator pulse", () => {
   afterEach(() => vi.useRealTimers());
 
@@ -109,7 +105,7 @@ describe("GlucoseValueIndicator pulse", () => {
     expect(pulses).toHaveLength(1);
 
     // The held animation cannot end the pulse, so only a timer could clear it; the fake clock runs one at once.
-    // Paused before it starts, the animation fires no animationend on finish().
+    // Paused before it starts, the animation fires no animationend of its own.
     await pulses[0].ready;
     pulses[0].pause();
     vi.advanceTimersByTime(60_000);
@@ -118,7 +114,7 @@ describe("GlucoseValueIndicator pulse", () => {
     expect(tile.element()).toHaveClass("pulse-once");
 
     vi.useRealTimers();
-    pulses[0].finish();
+    endAnimation(tile.element(), pulses[0] as CSSAnimation);
     await expect.element(tile).not.toHaveClass("pulse-once");
   });
 
@@ -168,7 +164,7 @@ describe("GlucoseValueIndicator reduced motion", () => {
     expect(pulses).toHaveLength(1);
     expect(movesTheTile(pulses[0])).toBe(false);
 
-    pulses[0].finish();
+    endAnimation(tile.element(), pulses[0] as CSSAnimation);
     await expect.element(tile).not.toHaveClass("pulse-once");
   });
 
@@ -222,5 +218,86 @@ describe("GlucoseValueIndicator background", () => {
     render(GlucoseValueIndicator, { displayValue: 170, variant: inRange, background, ...state });
 
     await expect.element(page.getByTestId("wash")).not.toBeInTheDocument();
+  });
+});
+
+describe("GlucoseValueIndicator announcement", () => {
+  const inRange = getGlucoseTileVariant(GlucoseStatus.InRange);
+
+  it("holds a polite live region that speaks the announcement", async () => {
+    render(GlucoseValueIndicator, {
+      displayValue: 170,
+      variant: inRange,
+      announcement: "170 mg/dL, trend rising, In range",
+    });
+
+    const region = page.getByRole("status");
+    await expect.element(region).toHaveTextContent("170 mg/dL, trend rising, In range");
+    await expect.element(region).toHaveAttribute("aria-live", "polite");
+  });
+
+  it("holds no live region when the caller gives no announcement", async () => {
+    render(GlucoseValueIndicator, { displayValue: 170, variant: inRange });
+
+    await expect.element(page.getByText("170")).toBeVisible();
+    expect(page.getByRole("status").elements()).toHaveLength(0);
+  });
+
+  it("changes the live region only when the announcement changes", async () => {
+    const view = render(GlucoseValueIndicator, {
+      displayValue: 170,
+      variant: inRange,
+      announcement: "170 mg/dL, trend rising, In range",
+    });
+    const region = page.getByRole("status").element();
+    const writes: MutationRecord[] = [];
+    const watcher = new MutationObserver((records) => writes.push(...records));
+    watcher.observe(region, { childList: true, characterData: true, subtree: true });
+
+    await view.rerender({ isStale: true });
+    await tick();
+    watcher.takeRecords().forEach((record) => writes.push(record));
+    expect(writes).toHaveLength(0);
+
+    await view.rerender({ displayValue: 185, announcement: "185 mg/dL, trend rising, High" });
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("185 mg/dL, trend rising, High");
+    watcher.disconnect();
+  });
+
+  it("keeps the live region through loading, so the first reading is spoken", async () => {
+    const view = render(GlucoseValueIndicator, {
+      displayValue: "—",
+      isLoading: true,
+      announcement: "",
+    });
+    const region = page.getByRole("status").element();
+
+    await view.rerender({
+      displayValue: 170,
+      isLoading: false,
+      announcement: "170 mg/dL, trend stable, In range",
+    });
+
+    expect(page.getByRole("status").element()).toBe(region);
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("170 mg/dL, trend stable, In range");
+  });
+
+  it.each(["Low", "In range", "High"])(
+    "shows the range %s as text beside the value",
+    async (label) => {
+      render(GlucoseValueIndicator, { displayValue: 170, variant: inRange, rangeLabel: label });
+
+      await expect.element(page.getByText(label, { exact: true })).toBeVisible();
+    }
+  );
+
+  it("shows no range text without a label", async () => {
+    render(GlucoseValueIndicator, { displayValue: 170, variant: inRange });
+
+    expect(page.getByText("In range").elements()).toHaveLength(0);
   });
 });

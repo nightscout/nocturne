@@ -96,6 +96,16 @@ public interface ITreatmentService
     Task<string?> FindSameEventIdAsync(Treatment treatment, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Replaces the stored meal <see cref="FindSameEventIdAsync"/> would match <paramref name="treatment"/>
+    /// to, a meal <see cref="PreBolusSplit"/> changes, when the caller's history clamp hides it, so a
+    /// clamped writer re-sending a meal without an id stores it once, as an unclamped one does. Answers
+    /// what the replace served, or <see langword="null"/> when the caller is not clamped or no hidden
+    /// meal matches. Only a preBolus meal is matched; a hidden treatment of another type re-sent without an
+    /// id is stored again (#5305).
+    /// </summary>
+    Task<Treatment?> ReplaceHiddenSameEventAsync(Treatment treatment, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Get treatments modified since a given timestamp, including StateSpan-derived temp basals.
     /// Used by the v3 incremental sync endpoint.
     /// </summary>
@@ -258,9 +268,14 @@ public interface ITreatmentService
     /// <summary>
     /// Partially update a treatment via JSON merge-patch with StateSpan awareness.
     /// If the treatment is a temp basal backed by a StateSpan, the StateSpan is also updated.
+    /// Only a <c>created_at</c> the patch names moves the treatment, as a classic socket update moves
+    /// it; a <c>mills</c> the patch sends gives no time.
     /// </summary>
     /// <param name="patchData">JSON merge-patch data</param>
     /// <returns>Patched treatment if successful, null otherwise</returns>
+    /// <exception cref="System.Text.Json.JsonException">
+    /// The patch is not an object, or a field it names cannot be read as that field.
+    /// </exception>
     Task<Treatment?> PatchTreatmentAsync(
         string id,
         JsonElement patchData,

@@ -6,6 +6,7 @@ import { page as pageState } from "$app/state";
 import {
   GoalComparison,
   GoalState,
+  GoalUncheckableReason,
   TimeZoneUnavailableReason,
   type GoalsResponse,
   type GoalView,
@@ -31,8 +32,8 @@ import { formatLocale } from "#lib/utils/formatting.js";
 const RANGE = { days: 14, from: null, to: null };
 
 /**
- * Goals that differ from the consensus ones, so a goal on screen can only have
- * come from the API's targets and never from a number written in the page.
+ * Goals that differ from the consensus ones, so a goal on screen can only have come from the API's
+ * targets and never from a number written in the page.
  */
 const TARGETS = {
   targetTIR: 71,
@@ -54,7 +55,7 @@ const analysis = vi.hoisted(() => ({
 }));
 
 vi.mock("#lib/api/reports.remote.js", () => ({
-  getReportsAnalysis: vi.fn(),
+  getAgpAnalysis: vi.fn(),
   getReportSubject: vi.fn(),
   getReportDays: vi.fn(),
 }));
@@ -100,9 +101,8 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
         },
         timeInRange: {
           /**
-           * Edges that are not the consensus ones, with the low and high edges
-           * apart from the target's, so each range can only show the edge the
-           * statistics count that band by.
+           * Edges that are not the consensus ones, with the low and high edges apart from the
+           * target's, so each range can only show the edge the statistics count that band by.
            */
           thresholds: {
             veryLow: 55,
@@ -131,9 +131,7 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
 import Agp from "./+page.svelte";
 
 vi.mock("#lib/stores/realtime-store.svelte.js", async (importOriginal) =>
-  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(
-    await importOriginal()
-  )
+  (await import("#lib/test-stubs/tenant-thresholds.js")).withGlucoseCeiling(await importOriginal())
 );
 
 const USER = {
@@ -143,10 +141,7 @@ const USER = {
 const READER = ["glucose.read", "reports.read"];
 const DAY = 86_400_000;
 
-/**
- * The punch card of the page's 14 days, which run over two months; the second
- * day has no readings.
- */
+/** The punch card of the page's 14 days, which run over two months; the second day has no readings. */
 function punchCard(): PunchCardResponse {
   const day = (n: number) => {
     const start = Date.UTC(2026, 10, 17 + n);
@@ -194,9 +189,7 @@ beforeEach(() => {
 });
 
 function answerDays(days: () => unknown) {
-  vi.mocked(getReportDays).mockImplementation(
-    days as unknown as typeof getReportDays
-  );
+  vi.mocked(getReportDays).mockImplementation(days as unknown as typeof getReportDays);
 }
 
 afterEach(() => {
@@ -211,9 +204,7 @@ const bandRow = (key: string) =>
     .find((row) => row.getAttribute("data-band") === key)!;
 
 const bandRange = (key: string) =>
-  bandRow(key)
-    .querySelector('[data-testid="agp-band-range"]')
-    ?.textContent?.trim() ?? null;
+  bandRow(key).querySelector('[data-testid="agp-band-range"]')?.textContent?.trim() ?? null;
 
 describe("the AGP page's layout", () => {
   it("has the five sections of the AGP standard, in its order", async () => {
@@ -227,13 +218,7 @@ describe("the AGP page's layout", () => {
         .getByTestId("agp-section")
         .elements()
         .map((s) => s.getAttribute("data-section"))
-    ).toEqual([
-      "header",
-      "time-in-ranges",
-      "glucose-metrics",
-      "profile",
-      "daily-profiles",
-    ]);
+    ).toEqual(["header", "time-in-ranges", "glucose-metrics", "profile", "daily-profiles"]);
   });
 
   it("heads the report with the person's name, date of birth, the period with its day count and the API's time CGM active", async () => {
@@ -249,9 +234,7 @@ describe("the AGP page's layout", () => {
       })
     );
     await expect.element(header).toHaveTextContent("14 days");
-    await expect
-      .element(page.getByTestId("agp-cgm-active"))
-      .toHaveTextContent("93.4%");
+    await expect.element(page.getByTestId("agp-cgm-active")).toHaveTextContent("93.4%");
   });
 });
 
@@ -265,15 +248,7 @@ describe("the AGP page's time in ranges", () => {
         .getByTestId("agp-band")
         .elements()
         .map((row) => row.getAttribute("data-band"))
-    ).toEqual([
-      "veryHigh",
-      "high",
-      "above",
-      "target",
-      "low",
-      "veryLow",
-      "below",
-    ]);
+    ).toEqual(["veryHigh", "high", "above", "target", "low", "veryLow", "below"]);
   });
 
   it("shows each band's range in the viewer's unit, its percentage and its goal from the API's targets", async () => {
@@ -336,19 +311,15 @@ describe("the AGP page's time in ranges", () => {
       const row = bandRow(key);
       expect(row.textContent, key).toContain(band.label);
       expect(bandRange(key), key).toBe(band.range);
-      expect(
-        row.querySelector('[data-testid="agp-band-value"]')?.textContent,
-        key
-      ).toBe(band.value);
-      expect(
-        row.querySelector('[data-testid="agp-band-goal"]')?.textContent ?? null,
-        key
-      ).toBe(band.goal);
+      expect(row.querySelector('[data-testid="agp-band-value"]')?.textContent, key).toBe(
+        band.value
+      );
+      expect(row.querySelector('[data-testid="agp-band-goal"]')?.textContent ?? null, key).toBe(
+        band.goal
+      );
     }
     await expect
-      .element(
-        page.getByText("Each 1% of time in range is about 15 minutes in a day.")
-      )
+      .element(page.getByText("Each 1% of time in range is about 15 minutes in a day."))
       .toBeInTheDocument();
   });
 
@@ -357,9 +328,7 @@ describe("the AGP page's time in ranges", () => {
     render(Agp);
     await expect.element(page.getByTestId("agp-bands")).toBeInTheDocument();
 
-    expect(
-      ["veryHigh", "high", "target", "low", "veryLow"].map(bandRange)
-    ).toEqual([
+    expect(["veryHigh", "high", "target", "low", "veryLow"].map(bandRange)).toEqual([
       "Above 13.6 mmol/L",
       "Above 9.9 to 13.6 mmol/L",
       "4.0 to 9.9 mmol/L",
@@ -416,6 +385,83 @@ describe("the AGP page's own goals", () => {
     expect(bandRow("above").textContent).not.toContain("Goal: at least");
   });
 
+  it("pins the person's goal under the figure it is on, and nowhere else", async () => {
+    const goal = (field: string, value: number, unit: string) =>
+      ({
+        state: GoalState.Active,
+        dataset: "glucose_statistics",
+        field,
+        comparison: GoalComparison.AtMost,
+        value,
+        unit,
+        days: 14,
+        scaleMax: 100,
+      }) as GoalView;
+    vi.mocked(getGoals).mockImplementation((() =>
+      remoteQuery<GoalsResponse>(() => ({
+        goals: [goal("timeBelow", 4, "%"), goal("cv", 33, "%")],
+        canSet: false,
+        canPropose: false,
+      }))) as unknown as typeof getGoals);
+    render(Agp);
+
+    const pinsIn = (row: Element) => row.querySelectorAll('[data-testid="goal-pin"]').length;
+    await expect.poll(() => pinsIn(bandRow("below"))).toBe(1);
+    expect(pinsIn(bandRow("above"))).toBe(0);
+    expect(pinsIn(bandRow("target"))).toBe(0);
+    expect(document.querySelectorAll('[data-testid="goal-pin"]')).toHaveLength(2);
+    expect(
+      bandRow("below").querySelector('[data-testid="goal-pin"]')?.getAttribute("data-head")
+    ).toBe("dashed");
+  });
+
+  const atMost = (field: string, value: number, uncheckable?: GoalUncheckableReason) =>
+    ({
+      state: GoalState.Active,
+      dataset: "glucose_statistics",
+      field,
+      comparison: GoalComparison.AtMost,
+      value,
+      unit: "%",
+      days: 14,
+      scaleMax: 100,
+      uncheckable,
+    }) as GoalView;
+
+  /** Renders the page and waits for the goals, which a print waits for too. */
+  async function renderWithGoals(goals: GoalView[]) {
+    vi.mocked(getGoals).mockImplementation((() =>
+      remoteQuery<GoalsResponse>(() => ({
+        goals,
+        canSet: false,
+        canPropose: false,
+      }))) as unknown as typeof getGoals);
+    render(ReportPrintHarness, { report: Agp });
+    await expect.element(page.getByTestId("agp-bands")).toBeInTheDocument();
+    await printContexts[0].prepare();
+  }
+
+  const pins = () => document.querySelectorAll('[data-testid="goal-pin"]');
+
+  it("pins no goal a reader cannot check", async () => {
+    await renderWithGoals([atMost("timeBelow", 4, GoalUncheckableReason.MissingScope)]);
+
+    expect(pins()).toHaveLength(0);
+  });
+
+  it("pins the goal once the reader can check it, so the absence above is the goal's", async () => {
+    await renderWithGoals([atMost("timeBelow", 4)]);
+
+    expect(pins()).toHaveLength(1);
+  });
+
+  it("pins no goal in a window without readings, where the figures show a dash", async () => {
+    analysis.count = 0;
+    await renderWithGoals([atMost("timeBelow", 4), atMost("timeAbove", 25), atMost("cv", 33)]);
+
+    expect(pins()).toHaveLength(0);
+  });
+
   it("puts the person's goal on each other figure under that figure", async () => {
     const goal = (field: string, value: number, unit: string) =>
       ({
@@ -442,20 +488,15 @@ describe("the AGP page's own goals", () => {
 
     await expect.element(page.getByTestId("agp-bands")).toBeInTheDocument();
     const metric = (label: string) =>
-      page.getByText(label, { exact: true }).element().closest("div")!
-        .textContent;
-    await expect
-      .poll(() => bandRow("above").textContent)
-      .toContain("Goal: at most 21%");
+      page.getByText(label, { exact: true }).element().closest("div")!.textContent;
+    await expect.poll(() => bandRow("above").textContent).toContain("Goal: at most 21%");
     expect(bandRow("below").textContent).toContain("Goal: at most 4%");
     expect(bandRow("above").textContent).not.toContain("Goal: at most 4%");
     expect(bandRow("below").textContent).not.toContain("Goal: at most 21%");
     expect(bandRow("target").textContent).not.toContain("Goal: at most");
     expect(metric("Average glucose")).toContain("Goal: at most 141 mg/dL");
     expect(metric("Glucose variability (%CV)")).toContain("Goal: at most 33%");
-    expect(metric("Glucose management indicator (GMI)")).not.toContain(
-      "Goal: at most"
-    );
+    expect(metric("Glucose management indicator (GMI)")).not.toContain("Goal: at most");
   });
 });
 
@@ -464,19 +505,11 @@ describe("the AGP page's glucose metrics", () => {
     render(Agp);
 
     const metrics = page.getByTestId("agp-section").nth(2);
-    await expect
-      .element(metrics)
-      .toHaveTextContent("Average glucose 154 mg/dL");
-    await expect
-      .element(metrics)
-      .toHaveTextContent("Goal: less than 150 mg/dL");
-    await expect
-      .element(metrics)
-      .toHaveTextContent("Glucose management indicator (GMI) 7.0 %");
+    await expect.element(metrics).toHaveTextContent("Average glucose 154 mg/dL");
+    await expect.element(metrics).toHaveTextContent("Goal: less than 150 mg/dL");
+    await expect.element(metrics).toHaveTextContent("Glucose management indicator (GMI) 7.0 %");
     await expect.element(metrics).toHaveTextContent("Goal: less than 6.9%");
-    await expect
-      .element(metrics)
-      .toHaveTextContent("Glucose variability (%CV) 31.6 %");
+    await expect.element(metrics).toHaveTextContent("Glucose variability (%CV) 31.6 %");
     await expect.element(metrics).toHaveTextContent("Goal: 35% or less");
   });
 
@@ -489,9 +522,7 @@ describe("the AGP page's glucose metrics", () => {
     render(Agp);
 
     const metrics = page.getByTestId("agp-section").nth(2);
-    await expect
-      .element(metrics)
-      .toHaveTextContent("Goal: less than 154 mg/dL");
+    await expect.element(metrics).toHaveTextContent("Goal: less than 154 mg/dL");
   });
 
   it("writes the average glucose goal as 8.6 mmol/L, not the 8.5 a conversion of 154 mg/dL gives", async () => {
@@ -504,9 +535,7 @@ describe("the AGP page's glucose metrics", () => {
     render(Agp);
 
     const metrics = page.getByTestId("agp-section").nth(2);
-    await expect
-      .element(metrics)
-      .toHaveTextContent("Goal: less than 8.6 mmol/L");
+    await expect.element(metrics).toHaveTextContent("Goal: less than 8.6 mmol/L");
     expect(metrics.element().textContent).not.toContain("Goal: less than 8.5");
   });
 
@@ -521,9 +550,7 @@ describe("the AGP page's glucose metrics", () => {
       render(Agp);
 
       const metrics = page.getByTestId("agp-section").nth(2);
-      await expect
-        .element(metrics)
-        .toHaveTextContent("Goal: less than 8,6 mmol/L");
+      await expect.element(metrics).toHaveTextContent("Goal: less than 8,6 mmol/L");
     } finally {
       applyPreferences({ regionFormat: "" });
     }
@@ -549,9 +576,7 @@ describe("the AGP page's glucose metrics", () => {
 
     const metrics = page.getByTestId("agp-section").nth(2);
     await expect.element(metrics).toHaveTextContent("Average glucose – mg/dL");
-    await expect
-      .element(metrics)
-      .toHaveTextContent("Glucose management indicator (GMI) – %");
+    await expect.element(metrics).toHaveTextContent("Glucose management indicator (GMI) – %");
   });
 });
 
@@ -559,9 +584,7 @@ describe("the AGP page's daily glucose profiles", () => {
   it("draws one chart per day of a 14-day window, in two rows of seven", async () => {
     render(Agp);
 
-    await expect
-      .poll(() => page.getByTestId("agp-day").elements().length)
-      .toBe(14);
+    await expect.poll(() => page.getByTestId("agp-day").elements().length).toBe(14);
     const tops = page
       .getByTestId("agp-day")
       .elements()
@@ -575,9 +598,7 @@ describe("the AGP page's daily glucose profiles", () => {
   it("shades the consensus range behind each day with readings, and says when a day has none", async () => {
     render(Agp);
 
-    await expect
-      .poll(() => page.getByTestId("sparkline-range-band").elements().length)
-      .toBe(13);
+    await expect.poll(() => page.getByTestId("sparkline-range-band").elements().length).toBe(13);
     const second = page.getByTestId("agp-day").nth(1);
     await expect.element(second).toHaveTextContent("No data");
   });
@@ -611,9 +632,7 @@ describe("the AGP page's daily glucose profiles", () => {
       .element(daily.getByRole("alert"))
       .toHaveTextContent("The statistics service is down");
     expect(page.getByTestId("agp-days").query()).toBeNull();
-    await expect
-      .element(page.getByRole("heading", { name: "Time in ranges" }))
-      .toBeInTheDocument();
+    await expect.element(page.getByRole("heading", { name: "Time in ranges" })).toBeInTheDocument();
   });
 
   it("holds a place for the days while they are read", async () => {
@@ -624,49 +643,39 @@ describe("the AGP page's daily glucose profiles", () => {
     await expect
       .element(daily.getByRole("heading", { name: "Daily glucose profiles" }))
       .toBeInTheDocument();
-    expect(
-      daily.element().querySelector('[data-slot="skeleton"]')
-    ).not.toBeNull();
+    expect(daily.element().querySelector('[data-slot="skeleton"]')).not.toBeNull();
     expect(page.getByTestId("agp-days").query()).toBeNull();
   });
 
   it.each([
     { first: "goals", last: "days" },
     { first: "days", last: "goals" },
-  ] as const)(
-    "prints only once the $last are read, after the $first",
-    async ({ first, last }) => {
-      const reads = {
-        days: deferredQuery<PunchCardResponse>(),
-        goals: deferredQuery<GoalsResponse>(),
-      };
-      const settle = {
-        days: () => reads.days.settle(punchCard()),
-        goals: () =>
-          reads.goals.settle({ goals: [], canSet: false, canPropose: false }),
-      };
-      answerDays(() => reads.days.query);
-      vi.mocked(getGoals).mockImplementation(
-        (() => reads.goals.query) as unknown as typeof getGoals
-      );
-      render(ReportPrintHarness, { report: Agp });
-      await expect
-        .element(page.getByRole("heading", { name: "Daily glucose profiles" }))
-        .toBeInTheDocument();
+  ] as const)("prints only once the $last are read, after the $first", async ({ first, last }) => {
+    const reads = {
+      days: deferredQuery<PunchCardResponse>(),
+      goals: deferredQuery<GoalsResponse>(),
+    };
+    const settle = {
+      days: () => reads.days.settle(punchCard()),
+      goals: () => reads.goals.settle({ goals: [], canSet: false, canPropose: false }),
+    };
+    answerDays(() => reads.days.query);
+    vi.mocked(getGoals).mockImplementation((() => reads.goals.query) as unknown as typeof getGoals);
+    render(ReportPrintHarness, { report: Agp });
+    await expect
+      .element(page.getByRole("heading", { name: "Daily glucose profiles" }))
+      .toBeInTheDocument();
 
-      let prepared = false;
-      const preparing = printContexts[0]
-        .prepare()
-        .then(() => (prepared = true));
-      settle[first]();
-      await new Promise((r) => setTimeout(r, 50));
-      expect(prepared, `the print waits for the ${last}`).toBe(false);
+    let prepared = false;
+    const preparing = printContexts[0].prepare().then(() => (prepared = true));
+    settle[first]();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(prepared, `the print waits for the ${last}`).toBe(false);
 
-      settle[last]();
-      await preparing;
-      expect(prepared).toBe(true);
-    }
-  );
+    settle[last]();
+    await preparing;
+    expect(prepared).toBe(true);
+  });
 });
 
 describe("the AGP page on paper", () => {
@@ -675,8 +684,8 @@ describe("the AGP page on paper", () => {
   const A4_MM = { width: 210, height: 297 };
   const LETTER_MM = { width: 215.9, height: 279.4 };
   /**
-   * What app.css's `@page` margin leaves of the smaller sheet, at 96 px to the
-   * inch: the page must fit Letter as well as A4, which is taller.
+   * What app.css's `@page` margin leaves of the smaller sheet, at 96 px to the inch: the page must
+   * fit Letter as well as A4, which is taller.
    */
   const PAPER = {
     width: px(Math.min(A4_MM.width, LETTER_MM.width) - 2 * MARGIN_MM),
@@ -707,9 +716,7 @@ describe("the AGP page on paper", () => {
       targetLow: 70,
       targetHigh: 180,
     })),
-    spans: [
-      { label: "Consensus target range", low: "targetLow", high: "targetHigh" },
-    ],
+    spans: [{ label: "Consensus target range", low: "targetLow", high: "targetHigh" }],
   };
   const profilePanel = {
     ...bandsPanel,
@@ -723,6 +730,31 @@ describe("the AGP page on paper", () => {
   };
   afterEach(async () => {
     await cdp().send("Emulation.setEmulatedMedia", { media: "screen" });
+  });
+
+  it("prints the pin under a figure with a goal", async () => {
+    vi.mocked(getGoals).mockImplementation((() =>
+      remoteQuery<GoalsResponse>(() => ({
+        goals: [
+          {
+            state: GoalState.Active,
+            dataset: "glucose_statistics",
+            field: "timeBelow",
+            comparison: GoalComparison.AtMost,
+            value: 4,
+            unit: "%",
+            days: 14,
+            scaleMax: 100,
+          } as GoalView,
+        ],
+        canSet: false,
+        canPropose: false,
+      }))) as unknown as typeof getGoals);
+    await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
+    render(ReportPrintHarness, { report: Agp });
+    await printContexts[0].prepare();
+
+    await expect.element(page.getByTestId("goal-pin-mark")).toBeVisible();
   });
 
   it("fits the five sections of a 14-day window on one page of either paper size, under the layout's print header", async () => {
@@ -746,17 +778,11 @@ describe("the AGP page on paper", () => {
       period: { from: "2026-11-17", to: "2026-11-30" },
     });
 
-    await expect
-      .element(page.getByTestId("report-layered-chart"))
-      .toBeInTheDocument();
-    await expect
-      .poll(() => page.getByTestId("agp-day").elements().length)
-      .toBe(14);
+    await expect.element(page.getByTestId("report-layered-chart")).toBeInTheDocument();
+    await expect.poll(() => page.getByTestId("agp-day").elements().length).toBe(14);
     const printed = page.getByTestId("printed-report").element();
     expect(printed.querySelector("header")!.offsetHeight).toBeGreaterThan(0);
-    expect(printed.getBoundingClientRect().height).toBeLessThanOrEqual(
-      PAPER.height - 16
-    );
+    expect(printed.getBoundingClientRect().height).toBeLessThanOrEqual(PAPER.height - 16);
   });
 });
 
@@ -780,10 +806,7 @@ describe("the AGP page's glucose pattern", () => {
 
     await expect
       .element(page.getByRole("link", { name: "Open as custom report" }))
-      .toHaveAttribute(
-        "href",
-        "/reports/custom/new?template=agp&from=2026-11-17&to=2026-11-30"
-      );
+      .toHaveAttribute("href", "/reports/custom/new?template=agp&from=2026-11-17&to=2026-11-30");
   });
 
   it.each([
@@ -799,12 +822,8 @@ describe("the AGP page's glucose pattern", () => {
     pageState.data = data;
     render(Agp);
 
-    await expect
-      .element(page.getByTestId("template-chart"))
-      .toBeInTheDocument();
-    expect(
-      page.getByRole("link", { name: "Open as custom report" }).query()
-    ).toBeNull();
+    await expect.element(page.getByTestId("template-chart")).toBeInTheDocument();
+    expect(page.getByRole("link", { name: "Open as custom report" }).query()).toBeNull();
   });
 
   it("says when the run fails, and the rest of the page stays", async () => {
@@ -815,11 +834,7 @@ describe("the AGP page's glucose pattern", () => {
       })) as unknown as typeof getTemplateRun);
     render(Agp);
 
-    await expect
-      .element(page.getByTestId("template-chart").getByRole("alert"))
-      .toBeInTheDocument();
-    await expect
-      .element(page.getByRole("heading", { name: "Time in ranges" }))
-      .toBeInTheDocument();
+    await expect.element(page.getByTestId("template-chart").getByRole("alert")).toBeInTheDocument();
+    await expect.element(page.getByRole("heading", { name: "Time in ranges" })).toBeInTheDocument();
   });
 });

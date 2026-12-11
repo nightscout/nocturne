@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -12,6 +13,7 @@ using Nocturne.Connectors.FreeStyle.Services;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -51,6 +53,27 @@ public class LibreConnectorServiceTests
 
         result.Success.Should().BeTrue();
         result.ItemsSynced[SyncDataType.Glucose].Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheConnectionsLookupIsFinallyRefused_FailsAndNamesTheRefusal()
+    {
+        const string reason = "Nocturne will not send requests to that address.";
+        var logger = new Mock<ILogger<LibreConnectorService>>();
+        var fixture = new ServiceFixture(
+            connectionsFault: new OutboundRefusedException(reason, isFinal: true),
+            graphJson: "{\"data\":{\"graphData\":[]}}",
+            logger: logger.Object);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Contain(reason);
+        logger.Invocations.Select(i => i.Arguments[2]!.ToString())
+            .Should().Contain(m => m!.Contains("The connections lookup was not sent"));
+        logger.Invocations.Any(i => i.Arguments[0] is LogLevel.Error && i.Arguments[3] is Exception)
+            .Should().BeFalse("a refusal is not logged with a stack trace");
     }
 
     /// <summary>
@@ -355,9 +378,11 @@ public class LibreConnectorServiceTests
             string? tokenToReturn = "valid-token",
             string? connectionsJson = null,
             string? graphJson = null,
+            Exception? connectionsFault = null,
             Func<CancellationToken, Task>? onGraph = null,
             TimeProvider? clock = null,
-            IConnectorPublisher? publisher = null)
+            IConnectorPublisher? publisher = null,
+            ILogger<LibreConnectorService>? logger = null)
         {
             Config = new LibreLinkUpConnectorConfiguration
             {
@@ -377,6 +402,8 @@ public class LibreConnectorServiceTests
                 });
             if (connectionsJson != null)
                 handler.On(LibreLinkUpConstants.ApiPaths.Connections, FakeHttpHandler.Json(connectionsJson));
+            if (connectionsFault != null)
+                handler.On(LibreLinkUpConstants.ApiPaths.Connections, _ => throw connectionsFault);
 
             var httpClient = new HttpClient(handler)
             {
@@ -392,7 +419,7 @@ public class LibreConnectorServiceTests
             Service = new LibreConnectorService(
                 httpClient,
                 new ConnectorServerResolver<LibreLinkUpConnectorConfiguration>(null, null, null),
-                NullLogger<LibreConnectorService>.Instance,
+                logger ?? NullLogger<LibreConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 tokenProvider,
                 publisher ?? Publisher.Object,

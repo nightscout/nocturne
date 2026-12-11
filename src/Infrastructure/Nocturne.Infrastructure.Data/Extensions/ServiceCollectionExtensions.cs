@@ -30,6 +30,7 @@ using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -277,6 +278,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IBolusCalculationRepository, BolusCalculationRepository>();
         services.AddScoped<IDecomposedTreatmentKeys, DecomposedTreatmentKeys>();
         services.AddScoped<IDecomposedEntryKeys, DecomposedEntryKeys>();
+        services.AddScoped<ICorrelationIdRepair, CorrelationIdRepair>();
         services.AddScoped<IWriteBackSentRecords>(sp => sp.GetRequiredService<IDecomposedTreatmentKeys>());
         services.AddScoped<IDeviceRepository, DeviceRepository>();
 
@@ -357,6 +359,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddScoped<IFirstPartyTokenRepository, EfFirstPartyTokenRepository>();
         services.AddScoped<IInAppNotificationRepository, InAppNotificationRepository>();
+        services.AddScoped<INotificationBellMuteRepository, NotificationBellMuteRepository>();
         services.AddScoped<ICompressionLowRepository, CompressionLowRepository>();
         services.AddScoped<ISystemEventRepository, SystemEventRepository>();
         return services;

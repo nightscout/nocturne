@@ -197,6 +197,7 @@ public record TenantOverviewAttention(
 /// <param name="Team">For a <see cref="FlagRuleSource.Team"/> rule, the team that holds it.</param>
 /// <param name="Label">The fact's label, as the flag facts list gives it.</param>
 /// <param name="Unit">The unit of <paramref name="Value"/> and <paramref name="RuleValue"/>: mg/dL for glucose.</param>
+/// <param name="Glucose">What the figure measures in glucose, so a reader sees it in their own unit.</param>
 /// <param name="Range">For a glucose time figure, the target range it is measured against: consensus or own.</param>
 /// <param name="Value">The person's figure.</param>
 /// <param name="Days">The last N days a period fact covers; null for a fact as it is now.</param>
@@ -206,6 +207,10 @@ public record TenantOverviewAttention(
 /// <param name="Coverage">
 /// The percent of the period the data covers, only when it is below the mark a figure is judged sufficient at.
 /// </param>
+/// <param name="Band">
+/// For a consensus glucose band, its edges as the figure was counted: a band of the target range follows the person's
+/// target group.
+/// </param>
 public record TenantOverviewRuleReason(
     Guid RuleId,
     FlagRuleSource Source,
@@ -214,6 +219,7 @@ public record TenantOverviewRuleReason(
     string Field,
     string Label,
     string? Unit,
+    FlagFactGlucose Glucose,
     string? Range,
     double Value,
     FlagRuleComparison Comparison,
@@ -222,7 +228,11 @@ public record TenantOverviewRuleReason(
     DateTime? From,
     DateTime? To,
     TenantOverviewRuleBound? Bound,
-    double? Coverage);
+    double? Coverage,
+    TenantOverviewRuleBand? Band = null);
+
+/// <summary>A glucose band's edges, in mg/dL; null on the side the band is open.</summary>
+public record TenantOverviewRuleBand(double? FromMgdl, double? ToMgdl);
 
 /// <summary>A person's own target range, in mg/dL.</summary>
 /// <param name="VariesOverDay">The range changes over the day, so <paramref name="Low"/> and <paramref name="High"/> are its widest edges.</param>

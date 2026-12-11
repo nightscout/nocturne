@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
 
@@ -40,6 +41,19 @@ public interface IPatientRecordRepository
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="gramsPerHour"/> is zero or less.</exception>
     Task SetCarbAbsorptionRateAsync(int? gramsPerHour, CancellationToken ct = default);
+
+    /// <summary>
+    /// The population whose consensus targets the person's figures are judged against: the one they chose, else
+    /// <see cref="TargetGroups.Default"/>. The one read every judging site uses.
+    /// </summary>
+    /// <remarks>A public share cannot read the patient record, so a share reads the default group: it never reveals the group.</remarks>
+    Task<DiabetesPopulation> GetTargetPopulationAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Sets <see cref="GetTargetPopulationAsync"/>, or clears it with null, creating the record when none exists.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="group"/> is not one of <see cref="TargetGroups.Choices"/>.</exception>
+    Task SetTargetGroupAsync(DiabetesPopulation? group, CancellationToken ct = default);
 
     /// <summary>
     /// Records whether the patient takes no insulin, adding the record when it is missing and the answer is

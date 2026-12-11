@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -78,6 +79,25 @@ public class PatientRecordRepository : IPatientRecordRepository
             throw new ArgumentException("Carbs absorbed per hour needs a value above zero.");
 
         await ChangeAsync(add: gramsPerHour is not null, e => e.CarbAbsorptionRate = gramsPerHour, ct);
+    }
+
+    /// <inheritdoc/>
+    public async Task<DiabetesPopulation> GetTargetPopulationAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var stored = await ctx.PatientRecords.AsNoTracking()
+            .Select(r => r.TargetGroup)
+            .FirstOrDefaultAsync(ct);
+        return stored ?? TargetGroups.Default;
+    }
+
+    /// <inheritdoc/>
+    public async Task SetTargetGroupAsync(DiabetesPopulation? group, CancellationToken ct = default)
+    {
+        if (group is { } chosen && !TargetGroups.Choices.Contains(chosen))
+            throw new ArgumentException("The target group is not one a person can choose.");
+
+        await ChangeAsync(add: group is not null, e => e.TargetGroup = group, ct);
     }
 
     /// <inheritdoc/>

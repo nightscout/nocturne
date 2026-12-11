@@ -5,8 +5,7 @@ export function coachCopy() {
   return {
     "quick-tour.current-bg": {
       title: "Your glucose, live",
-      description:
-        "This updates in real-time as new readings arrive from your CGM.",
+      description: "This updates in real-time as new readings arrive from your CGM.",
     },
     "quick-tour.widgets": {
       title: "Customisable widgets",
@@ -45,18 +44,15 @@ export function coachCopy() {
     },
     "feature-intro.calendar-views": {
       title: "View modes",
-      description:
-        "Switch between time in range and profile views to see different patterns.",
+      description: "Switch between time in range and profile views to see different patterns.",
     },
     "feature-intro.calendar-trackers": {
       title: "Tracker events",
-      description:
-        "Tracker events appear on your calendar, colored by urgency.",
+      description: "Tracker events appear on your calendar, colored by urgency.",
     },
     "feature-intro.meals-matching": {
       title: "Smart matching",
-      description:
-        "Nocturne suggests food matches based on your history. Review them here.",
+      description: "Nocturne suggests food matches based on your history. Review them here.",
     },
     "feature-intro.appearance-widgets": {
       title: "Widget order",
@@ -192,9 +188,7 @@ export function coachCopy() {
 
 export type CoachCopyKey = keyof ReturnType<typeof coachCopy>;
 
-export function coachFor(
-  key: CoachCopyKey
-): CoachMarkStep & { key: CoachCopyKey } {
+export function coachFor(key: CoachCopyKey): CoachMarkStep & { key: CoachCopyKey } {
   return { key, ...coachCopy()[key] };
 }
 
@@ -203,10 +197,7 @@ export function tourReplayLabel(): string {
   return "Show the tour for this page";
 }
 
-/**
- * The popover's control text, built per call so wuchale reads it in the current
- * locale.
- */
+/** The popover's control text, built per call so wuchale reads it in the current locale. */
 export function coachLabels(): CoachLabels {
   return {
     dismiss: "Dismiss",

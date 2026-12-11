@@ -1,5 +1,6 @@
 import {
   FlagFactBandKind,
+  FlagFactGlucose,
   FlagRuleComparison,
   FlagRuleSource,
   NotificationUrgency,
@@ -10,30 +11,53 @@ import {
   type TenantOverviewRuleReason,
 } from "@nocturne/api-client";
 import { bg, bgLabel, bgRange, formatLocale } from "#lib/utils/formatting.js";
+import { ratePerMinuteText } from "#lib/components/alerts/summarizeCondition.svelte.js";
 import { daysText } from "#lib/utils/count-phrases.svelte.js";
 import { plural } from "#lib/utils/plural.js";
 import { isMarkedLevel } from "./flag-reasons.js";
 import { aboveLabel, belowLabel } from "./review-phrases.svelte.js";
 
-/** The unit the API gives every glucose fact and rule value in. */
-export const GLUCOSE_FACT_UNIT = "mg/dL";
+/** What the API says a fact's value is: its unit, and whether and how it measures glucose. */
+export type FactMeasure = Pick<TenantOverviewRuleReason, "unit" | "glucose">;
 
-/** A fact's value as the viewer reads it: glucose in the viewer's unit, anything else in the fact's own unit. */
-export function factValue(value: number, unit: string | null | undefined): string {
-  if (unit === GLUCOSE_FACT_UNIT) return `${bg(value)} ${bgLabel()}`;
+export function measureOf(
+  fact: Pick<CustomReportFlagFact, "field" | "glucose"> | undefined
+): FactMeasure | undefined {
+  return fact && { unit: fact.field.unit, glucose: fact.glucose };
+}
+
+/**
+ * The unit a viewer enters and reads a fact in: the viewer's glucose unit, per minute for a rate,
+ * else the fact's own.
+ */
+export function factUnitLabel(measure: FactMeasure | undefined): string | null {
+  if (measure?.glucose === FlagFactGlucose.Level) return bgLabel();
+  if (measure?.glucose === FlagFactGlucose.RatePerMinute) return `${bgLabel()}/min`;
+  return measure?.unit || null;
+}
+
+/**
+ * A fact's value as the viewer reads it: glucose, and glucose per minute, in the viewer's unit,
+ * anything else in the fact's own unit.
+ */
+export function factValue(value: number, measure: FactMeasure | undefined): string {
+  if (measure?.glucose === FlagFactGlucose.Level) return `${bg(value)} ${bgLabel()}`;
+  if (measure?.glucose === FlagFactGlucose.RatePerMinute) return ratePerMinuteText(value);
+  const unit = measure?.unit;
   const figure = value.toLocaleString(formatLocale(), { maximumFractionDigits: 1 });
   if (!unit) return figure;
   return unit === "%" ? `${figure}%` : `${figure} ${unit}`;
 }
 
 /**
- * What a person's figure is and the rule it met, as one sentence: the full statement behind a row's short phrase.
- * A team's rule is the default, so only the viewer's own says whose it is. A fact, never advice.
+ * What a person's figure is and the rule it met, as one sentence: the full statement behind a row's
+ * short phrase. A team's rule is the default, so only the viewer's own says whose it is. A fact,
+ * never advice.
  */
 export function ruleReasonPhrase(rule: TenantOverviewRuleReason): string {
   const label = rule.label ?? "";
-  const value = factValue(rule.value ?? 0, rule.unit);
-  const threshold = factValue(rule.ruleValue ?? 0, rule.unit);
+  const value = factValue(rule.value ?? 0, rule);
+  const threshold = factValue(rule.ruleValue ?? 0, rule);
   const below = rule.comparison === FlagRuleComparison.Below;
   const yours = rule.source !== FlagRuleSource.Team;
   if (rule.days == null) {
@@ -41,7 +65,9 @@ export function ruleReasonPhrase(rule: TenantOverviewRuleReason): string {
       return below
         ? `${label}: ${value}. Your rule: below ${threshold}`
         : `${label}: ${value}. Your rule: above ${threshold}`;
-    return below ? `${label}: ${value}. Rule: below ${threshold}` : `${label}: ${value}. Rule: above ${threshold}`;
+    return below
+      ? `${label}: ${value}. Rule: below ${threshold}`
+      : `${label}: ${value}. Rule: above ${threshold}`;
   }
   const period = daysText(rule.days);
   if (yours)
@@ -54,80 +80,116 @@ export function ruleReasonPhrase(rule: TenantOverviewRuleReason): string {
 }
 
 /**
- * A glucose band's short name: its edge in the viewer's unit, or the person's own range for a band with no edge.
+ * A glucose band's short name: its edge in the viewer's unit, else the person's own range for a
+ * band of it, else the consensus range of the person's target group, whose edges differ per person.
  * Null for a band of a kind this build does not know.
  */
-function bandShortLabel(band: CustomReportFlagFactBand): string | null {
+function bandShortLabel(
+  band: CustomReportFlagFactBand,
+  range: string | null | undefined
+): string | null {
+  const own = range === "own";
   switch (band.kind) {
     case FlagFactBandKind.InRange:
-      return band.fromMgdl != null && band.toMgdl != null ? "TIR" : "In own range";
+      return band.fromMgdl != null && band.toMgdl != null ? "TIR" : own ? "In own range" : "TIR";
     case FlagFactBandKind.VeryLow:
     case FlagFactBandKind.Below:
-      return band.toMgdl != null ? belowLabel(band.toMgdl) : "Below own range";
+      return band.toMgdl != null
+        ? belowLabel(band.toMgdl)
+        : own
+          ? "Below own range"
+          : "Below range";
     case FlagFactBandKind.Above:
     case FlagFactBandKind.VeryHigh:
-      return band.fromMgdl != null ? aboveLabel(band.fromMgdl) : "Above own range";
+      return band.fromMgdl != null
+        ? aboveLabel(band.fromMgdl)
+        : own
+          ? "Above own range"
+          : "Above range";
     default:
       return null;
   }
 }
 
-/** A fact's short name, for a row's summary and a rule's chip: a glucose band by its edge, any other fact by `label`. */
-export function factShortLabel(fact: Pick<CustomReportFlagFact, "band"> | undefined, label: string): string {
-  return (fact?.band && bandShortLabel(fact.band)) || label;
+/**
+ * A fact's short name, for a row's summary and a rule's chip: a glucose band by its edge, any other
+ * fact by `label`.
+ */
+export function factShortLabel(
+  fact: Pick<CustomReportFlagFact, "band" | "range"> | undefined,
+  label: string
+): string {
+  return (fact?.band && bandShortLabel(fact.band, fact.range)) || label;
 }
 
 /**
- * A rule's reason as a short phrase: the fact's short name, the person's figure and, for a period fact, the period,
- * so one fact over two periods never reads as two figures for one: `TIR 43% (14 days)`. `fact` is the rule's fact
- * from the catalogue; without it the fact is named by its full label.
+ * A rule's reason as a short phrase: the fact's short name, the person's figure and, for a period
+ * fact, the period, so one fact over two periods never reads as two figures for one: `TIR 43% (14
+ * days)`. `fact` is the rule's fact from the catalogue; without it the fact is named by its full
+ * label. A band is named by the edges the reason carries, which for a consensus band are those of
+ * the person's own target group.
  */
 export function ruleReasonShort(
   rule: TenantOverviewRuleReason,
-  fact: Pick<CustomReportFlagFact, "band"> | undefined
+  fact: Pick<CustomReportFlagFact, "band" | "range"> | undefined
 ): string {
-  const name = factShortLabel(fact, rule.label ?? "");
-  const figure = `${name} ${factValue(rule.value ?? 0, rule.unit)}`;
+  const band =
+    fact?.band && rule.band
+      ? { ...fact.band, fromMgdl: rule.band.fromMgdl, toMgdl: rule.band.toMgdl }
+      : fact?.band;
+  const name = factShortLabel(fact && { ...fact, band }, rule.label ?? "");
+  const figure = `${name} ${factValue(rule.value ?? 0, rule)}`;
   return rule.days == null ? figure : `${figure} (${daysText(rule.days)})`;
 }
 
 /**
  * A rule's reason as one line of a row's flag list: {@link ruleReasonShort}, then the rule it met,
- * `TIR 43.6% (14 days). Rule: below 50%`. A team's rule is the default, so only the viewer's own says whose it is.
+ * `TIR 43.6% (14 days). Rule: below 50%`. A team's rule is the default, so only the viewer's own
+ * says whose it is.
  */
 export function ruleReasonLine(
   rule: TenantOverviewRuleReason,
-  fact: Pick<CustomReportFlagFact, "band"> | undefined
+  fact: Pick<CustomReportFlagFact, "band" | "range"> | undefined
 ): string {
   const short = ruleReasonShort(rule, fact);
-  const threshold = factValue(rule.ruleValue ?? 0, rule.unit);
+  const threshold = factValue(rule.ruleValue ?? 0, rule);
   const below = rule.comparison === FlagRuleComparison.Below;
   if (rule.source !== FlagRuleSource.Team)
-    return below ? `${short}. Your rule: below ${threshold}` : `${short}. Your rule: above ${threshold}`;
+    return below
+      ? `${short}. Your rule: below ${threshold}`
+      : `${short}. Your rule: above ${threshold}`;
   return below ? `${short}. Rule: below ${threshold}` : `${short}. Rule: above ${threshold}`;
 }
 
-/** A rule as a chip: the fact's short name, the comparison as a sign, and the period, `TIR < 50% · 14 days`. */
+/**
+ * A rule as a chip: the fact's short name, the comparison as a sign, and the period, `TIR < 50% ·
+ * 14 days`.
+ */
 export function ruleChipText(
   rule: Pick<FlagRule, "days" | "comparison" | "value">,
-  fact: Pick<CustomReportFlagFact, "band" | "field"> | undefined,
+  fact: Pick<CustomReportFlagFact, "band" | "field" | "glucose" | "range"> | undefined,
   label: string
 ): string {
   const name = factShortLabel(fact, label);
-  const value = factValue(rule.value ?? 0, fact?.field.unit);
+  const value = factValue(rule.value ?? 0, measureOf(fact));
   const below = rule.comparison === FlagRuleComparison.Below;
   if (rule.days == null) return below ? `${name} < ${value}` : `${name} > ${value}`;
   const period = daysText(rule.days);
   return below ? `${name} < ${value} · ${period}` : `${name} > ${value} · ${period}`;
 }
 
-/** The detail a rule's reason states beside its phrase: the own range it was measured against, and low coverage. */
+/**
+ * The detail a rule's reason states beside its phrase: the own range it was measured against, and
+ * low coverage.
+ */
 export function ruleReasonDetails(rule: TenantOverviewRuleReason): string[] {
   const details: string[] = [];
   const bound = rule.bound;
   if (bound?.low != null && bound.high != null) {
     const range = bgRange(bound.low, bound.high);
-    details.push(bound.variesOverDay ? `Own range ${range}, varies by time of day` : `Own range ${range}`);
+    details.push(
+      bound.variesOverDay ? `Own range ${range}, varies by time of day` : `Own range ${range}`
+    );
   }
   if (rule.coverage != null) {
     // Coverage is stated only below the sufficiency mark, so it must never round up to read as the mark.
@@ -138,9 +200,9 @@ export function ruleReasonDetails(rule: TenantOverviewRuleReason): string[] {
 }
 
 /**
- * Everything a rule's reason states, one line each: its sentence, its details, the team that holds the rule, and
- * the level its owner gave it where the row marks that level ({@link isMarkedLevel}), so a flag at the default level
- * is not read out as a warning.
+ * Everything a rule's reason states, one line each: its sentence, its details, the team that holds
+ * the rule, and the level its owner gave it where the row marks that level ({@link isMarkedLevel}),
+ * so a flag at the default level is not read out as a warning.
  */
 export function ruleReasonLines(
   rule: TenantOverviewRuleReason,
@@ -156,9 +218,9 @@ export function ruleReasonLines(
 export function ruleSentence(
   rule: Pick<FlagRule, "days" | "comparison" | "value">,
   label: string,
-  unit: string | null | undefined
+  measure: FactMeasure | undefined
 ): string {
-  const value = factValue(rule.value ?? 0, unit);
+  const value = factValue(rule.value ?? 0, measure);
   const below = rule.comparison === FlagRuleComparison.Below;
   if (rule.days == null) {
     return below ? `${label} is below ${value}` : `${label} is above ${value}`;
@@ -183,7 +245,10 @@ export function ruleLevelLabel(level: NotificationUrgency | null | undefined): s
   }
 }
 
-/** How many people a draft rule flags now, of how many it was checked for. Null until one person is checked. */
+/**
+ * How many people a draft rule flags now, of how many it was checked for. Null until one person is
+ * checked.
+ */
 export function previewSentence(preview: FlagRulePreview): string | null {
   if (preview.checked === 0) return null;
   return `This rule flags ${preview.flagged} of ${plural(preview.checked, ["# person", "# people"])}.`;
@@ -194,7 +259,10 @@ export function previewPendingSentence(pending: number): string {
   return `The data of ${plural(pending, ["# more person", "# more people"])} is loading.`;
 }
 
-/** The count of a draft after its re-reads ran out with the figures of `pending` people still not read. */
+/**
+ * The count of a draft after its re-reads ran out with the figures of `pending` people still not
+ * read.
+ */
 export function previewIncompleteSentence(pending: number): string {
   return `The count is not complete. The data of ${plural(pending, ["# more person", "# more people"])} did not load.`;
 }

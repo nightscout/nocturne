@@ -163,7 +163,40 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
     [
         SyncDataType.ManualBG, SyncDataType.Boluses, SyncDataType.CarbIntake,
         SyncDataType.BolusCalculations, SyncDataType.Notes, SyncDataType.DeviceEvents,
+        SyncDataType.TempBasals, SyncDataType.BasalInjections,
     ];
+
+    /// <summary>
+    ///     The types that resume from a stored watermark, with the point each reads: its own
+    ///     (<see cref="PerTypeTreatments"/>) or its family's. <see cref="ResumesFrom"/> and the crawl
+    ///     read this table, so a type belongs to it only if its crawl starts at that point.
+    /// </summary>
+    internal static IReadOnlyDictionary<SyncDataType, ResumeKey> WatermarkResumed { get; } =
+        PerTypeTreatments
+            .ToDictionary(type => type, type => ResumeKey.Of(type))
+            .Concat(new Dictionary<SyncDataType, ResumeKey>
+            {
+                [SyncDataType.Glucose] = ResumeFamily.Glucose,
+                [SyncDataType.StateSpans] = ResumeFamily.StateSpans,
+                [SyncDataType.DeviceStatus] = ResumeFamily.DeviceStatus,
+                [SyncDataType.Activity] = ResumeFamily.Activity,
+            })
+            .ToDictionary();
+
+    /// <summary>
+    ///     The types with no watermark this connector can read, which resume from the crawl state of
+    ///     their own collection.
+    /// </summary>
+    internal static IReadOnlySet<SyncDataType> CrawlStateResumed { get; } = new HashSet<SyncDataType>
+    {
+        SyncDataType.HeartRate, SyncDataType.Sleep,
+    };
+
+    /// <summary>The types the remote serves whole on every run, so they resume from nothing.</summary>
+    internal static IReadOnlySet<SyncDataType> ReadWhole { get; } = new HashSet<SyncDataType>
+    {
+        SyncDataType.Profiles, SyncDataType.Food,
+    };
 
     /// <summary>
     ///     Each active type's point on an open-ended run, a treatment type's its own; an explicit range
@@ -178,16 +211,12 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
 
         foreach (var type in ResolveActiveTypes(request, config))
         {
-            if (type == SyncDataType.Glucose && request.Resume.Scheduled)
-                yield return ResumeFamily.Glucose;
-            else if (PerTypeTreatments.Contains(type))
-                yield return ResumeKey.Of(type);
-            else if (type == SyncDataType.StateSpans)
-                yield return ResumeFamily.StateSpans;
-            else if (type == SyncDataType.DeviceStatus)
-                yield return ResumeFamily.DeviceStatus;
-            else if (type == SyncDataType.Activity)
-                yield return ResumeFamily.Activity;
+            if (!WatermarkResumed.TryGetValue(type, out var point))
+                continue;
+            if (type == SyncDataType.Glucose && !request.Resume.Scheduled)
+                continue;
+
+            yield return point;
         }
     }
 
@@ -214,8 +243,12 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         Task<DateTime?> BoundAsync(SyncDataType type, Func<DateTime?> resumePoint) =>
             ResumeFromAsync(request, () => ResumePointAsync(type.ToString(), resumePoint(), cancellationToken));
 
-        Task<DateTime?> TreatmentFromAsync(SyncDataType type) =>
-            BoundAsync(type, () => request.Resume.Point(type));
+        Task<DateTime?> ResumeBoundAsync(SyncDataType type) =>
+            BoundAsync(type, () => WatermarkResumed.TryGetValue(type, out var point)
+                ? point.TreatmentType is { } treatment
+                    ? request.Resume.Point(treatment)
+                    : request.Resume.Point(point.Family)
+                : null);
 
         Task CrawlV4Async<T>(
             SyncDataType type, string endpoint, DateTime? from)
@@ -235,20 +268,22 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
                 await (type switch
                 {
                     SyncDataType.Glucose => CrawlV4Async<SensorGlucose>(type, NocturneRemoteConstants.SensorGlucose, await GlucoseFromAsync(request, type.ToString(), cancellationToken)),
-                    SyncDataType.ManualBG => CrawlV4Async<BGCheck>(type, NocturneRemoteConstants.BGChecks, await TreatmentFromAsync(type)),
-                    SyncDataType.Boluses => CrawlV4Async<Bolus>(type, NocturneRemoteConstants.Boluses, await TreatmentFromAsync(type)),
-                    SyncDataType.CarbIntake => CrawlV4Async<CarbIntake>(type, NocturneRemoteConstants.CarbIntake, await TreatmentFromAsync(type)),
-                    SyncDataType.BolusCalculations => CrawlV4Async<BolusCalculation>(type, NocturneRemoteConstants.BolusCalculations, await TreatmentFromAsync(type)),
-                    SyncDataType.Notes => CrawlV4Async<Note>(type, NocturneRemoteConstants.Notes, await TreatmentFromAsync(type)),
-                    SyncDataType.DeviceEvents => CrawlV4Async<DeviceEvent>(type, NocturneRemoteConstants.DeviceEvents, await TreatmentFromAsync(type)),
-                    SyncDataType.StateSpans => SyncStateSpansAsync(await BoundAsync(type, () => request.Resume.Point(ResumeFamily.StateSpans)), request.To, config, result, activeTypes, cancellationToken),
+                    SyncDataType.ManualBG => CrawlV4Async<BGCheck>(type, NocturneRemoteConstants.BGChecks, await ResumeBoundAsync(type)),
+                    SyncDataType.Boluses => CrawlV4Async<Bolus>(type, NocturneRemoteConstants.Boluses, await ResumeBoundAsync(type)),
+                    SyncDataType.TempBasals => CrawlV4Async<TempBasal>(type, NocturneRemoteConstants.TempBasals, await ResumeBoundAsync(type)),
+                    SyncDataType.BasalInjections => CrawlV4Async<BasalInjection>(type, NocturneRemoteConstants.BasalInjections, await ResumeBoundAsync(type)),
+                    SyncDataType.CarbIntake => CrawlV4Async<CarbIntake>(type, NocturneRemoteConstants.CarbIntake, await ResumeBoundAsync(type)),
+                    SyncDataType.BolusCalculations => CrawlV4Async<BolusCalculation>(type, NocturneRemoteConstants.BolusCalculations, await ResumeBoundAsync(type)),
+                    SyncDataType.Notes => CrawlV4Async<Note>(type, NocturneRemoteConstants.Notes, await ResumeBoundAsync(type)),
+                    SyncDataType.DeviceEvents => CrawlV4Async<DeviceEvent>(type, NocturneRemoteConstants.DeviceEvents, await ResumeBoundAsync(type)),
+                    SyncDataType.StateSpans => SyncStateSpansAsync(await ResumeBoundAsync(type), request.To, config, result, activeTypes, cancellationToken),
                     SyncDataType.Profiles => SyncProfilesAsync(config, result, activeTypes, cancellationToken),
-                    SyncDataType.DeviceStatus => SyncDeviceStatusAsync(await BoundAsync(type, () => request.Resume.Point(ResumeFamily.DeviceStatus)), request.To, config, result, cancellationToken),
-                    SyncDataType.Activity => SyncActivityAsync(await BoundAsync(type, () => request.Resume.Point(ResumeFamily.Activity)), request.To, config, result, activeTypes, cancellationToken),
-                    SyncDataType.HeartRate => SyncHeartRateAsync(await BoundAsync(type, () => null), request.To, config, result, cancellationToken),
-                    SyncDataType.Sleep => SyncSleepAsync(await BoundAsync(type, () => null), request.To, config, result, cancellationToken),
+                    SyncDataType.DeviceStatus => SyncDeviceStatusAsync(await ResumeBoundAsync(type), request.To, config, result, cancellationToken),
+                    SyncDataType.Activity => SyncActivityAsync(await ResumeBoundAsync(type), request.To, config, result, activeTypes, cancellationToken),
+                    SyncDataType.HeartRate => SyncHeartRateAsync(await ResumeBoundAsync(type), request.To, config, result, cancellationToken),
+                    SyncDataType.Sleep => SyncSleepAsync(await ResumeBoundAsync(type), request.To, config, result, cancellationToken),
                     SyncDataType.Food => SyncFoodAsync(config, result, activeTypes, cancellationToken),
-                    _ => Task.CompletedTask
+                    _ => throw new NotSupportedException($"{ServiceName} has no sync for {type}.")
                 });
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))

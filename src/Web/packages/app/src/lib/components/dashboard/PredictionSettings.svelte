@@ -10,10 +10,7 @@
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { Button } from "#lib/components/ui/button/index.js";
-  import {
-    predictionMinutes,
-    predictionEnabled,
-  } from "#lib/stores/appearance-store.svelte.js";
+  import { predictionMinutes, predictionEnabled } from "#lib/stores/appearance-store.svelte.js";
 
   import type { PredictionDisplayMode } from "#lib/stores/appearance-store.svelte.js";
 
@@ -26,14 +23,16 @@
     onPredictionModeChange?: (mode: PredictionDisplayMode) => void;
   }
 
-  let {
-    showPredictions = true,
-    predictionMode = "cone",
-    onPredictionModeChange,
-  }: Props = $props();
+  let { showPredictions = true, predictionMode = "cone", onPredictionModeChange }: Props = $props();
 
   /** The modes the toggle group below offers. */
-  const TOGGLE_MODES = ["cone", "lines", "iob", "zt", "uam"] as const satisfies readonly PredictionDisplayMode[];
+  const TOGGLE_MODES = [
+    "cone",
+    "lines",
+    "iob",
+    "zt",
+    "uam",
+  ] as const satisfies readonly PredictionDisplayMode[];
 
   // Handle mode changes via callback
   function handleModeChange(value: string | undefined) {
@@ -66,11 +65,7 @@
     <div class="flex items-center gap-2 text-xs">
       <AlertCircle class="h-4 w-4 text-destructive" />
       <span class="text-destructive">Predictions unavailable</span>
-      <Button
-        variant="ghost"
-        size="xs"
-        onclick={reset}
-      >
+      <Button variant="ghost" size="xs" onclick={reset}>
         <RefreshCw class="h-3 w-3 mr-1" />
         Retry
       </Button>
@@ -89,36 +84,11 @@
         variant="segmented"
         size="xs"
       >
-        <ToggleGroup.Item
-          value="cone"
-          title="Cone of probabilities"
-        >
-          Cone
-        </ToggleGroup.Item>
-        <ToggleGroup.Item
-          value="lines"
-          title="All prediction lines"
-        >
-          Lines
-        </ToggleGroup.Item>
-        <ToggleGroup.Item
-          value="iob"
-          title="IOB only"
-        >
-          IOB
-        </ToggleGroup.Item>
-        <ToggleGroup.Item
-          value="zt"
-          title="Zero temp"
-        >
-          ZT
-        </ToggleGroup.Item>
-        <ToggleGroup.Item
-          value="uam"
-          title="UAM"
-        >
-          UAM
-        </ToggleGroup.Item>
+        <ToggleGroup.Item value="cone" title="Cone of probabilities">Cone</ToggleGroup.Item>
+        <ToggleGroup.Item value="lines" title="All prediction lines">Lines</ToggleGroup.Item>
+        <ToggleGroup.Item value="iob" title="IOB only">IOB</ToggleGroup.Item>
+        <ToggleGroup.Item value="zt" title="Zero temp">ZT</ToggleGroup.Item>
+        <ToggleGroup.Item value="uam" title="UAM">UAM</ToggleGroup.Item>
       </ToggleGroup.Root>
     {/if}
 
@@ -126,9 +96,7 @@
     {#if showPredictions}
       <Select
         type="single"
-        value={predictionEnabled.current
-          ? predictionMinutes.current.toString()
-          : "disabled"}
+        value={predictionEnabled.current ? predictionMinutes.current.toString() : "disabled"}
         onValueChange={(v) => {
           if (v === "disabled") {
             predictionEnabled.current = false;
@@ -152,9 +120,7 @@
           </div>
         </SelectTrigger>
         <SelectContent size="xs">
-          <SelectItem value="disabled">
-            Disable
-          </SelectItem>
+          <SelectItem value="disabled">Disable</SelectItem>
           <SelectItem value="15">15 min</SelectItem>
           <SelectItem value="30">30 min</SelectItem>
           <SelectItem value="60">1 hour</SelectItem>

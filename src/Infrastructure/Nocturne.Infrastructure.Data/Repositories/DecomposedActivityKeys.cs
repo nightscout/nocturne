@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -18,12 +18,12 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// in the same categories under the same source.
 /// </summary>
 public sealed class DecomposedActivityKeys(
-    INocturneDbContextFactory contexts, ILegacyReadCacheInvalidation? legacyReads = null) : IDecomposedActivityKeys
+    INocturneDbContextFactory contexts, IRecordChangePublisher? changes = null) : IDecomposedActivityKeys
 {
     /// <inheritdoc />
-    public async Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    public async Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
-        HashSet<string> wanted = [.. ids];
+        HashSet<string> wanted = [.. legacyIds];
         if (wanted.Count == 0)
             return new HeldLegacyIds(new HashSet<string>(), new HashSet<string>());
 
@@ -41,9 +41,9 @@ public sealed class DecomposedActivityKeys(
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<string?>>> GetFingerprintsFromSourceAsync(
-        string source, IReadOnlyCollection<string> ids, CancellationToken ct = default)
+        string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {
-        string[] keys = [.. ids];
+        string[] keys = [.. legacyIds];
         await using var db = await contexts.CreateAsync(ct);
         List<(string Id, string? Fingerprint)> stored =
         [
@@ -134,8 +134,8 @@ public sealed class DecomposedActivityKeys(
             return (removed, tables);
         }, ct: ct);
 
-        if (written.Count > 0 && legacyReads is not null)
-            await legacyReads.WrittenAsync(written);
+        if (written.Count > 0)
+            await changes.PublishWrittenAsync(written);
 
         return deleted;
     }

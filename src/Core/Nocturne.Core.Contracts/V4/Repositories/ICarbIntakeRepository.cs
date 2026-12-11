@@ -75,6 +75,28 @@ public interface ICarbIntakeRepository
     );
 
     /// <summary>
+    /// Every <see cref="CarbIntake"/> sharing one of <paramref name="correlationIds"/>, in one query, whether or
+    /// not the caller's history clamp shows it. They decide only which stored carbs a re-sent meal updates or
+    /// drops, and are never answered.
+    /// </summary>
+    Task<IEnumerable<StoredCarbIntake>> GetGroupCarbsAsync(
+        IEnumerable<Guid> correlationIds,
+        CancellationToken ct = default
+    );
+
+    /// <summary>
+    /// Writes each sent intake onto the stored row its id names, a meal half of
+    /// <see cref="GetGroupCarbsAsync"/> the caller's history clamp hides. The row keeps its legacy id, sync
+    /// key, source and group, and takes the sent legacy id only when it has none. Each is answered as sent,
+    /// under the row's id.
+    /// </summary>
+    Task<BulkWrite<CarbIntake>> UpdateHiddenMealHalvesAsync(
+        IReadOnlyList<(Guid Id, CarbIntake Sent)> halves,
+        WriteOrigin origin,
+        CancellationToken ct = default
+    );
+
+    /// <summary>
     /// The intakes of more than zero carbs timestamped in [<paramref name="from"/>, <paramref name="to"/>],
     /// newest first, from the demo source only when <paramref name="demo"/> is set and from every other
     /// source otherwise. Rows flagged as duplicates are included.
@@ -86,3 +108,6 @@ public interface ICarbIntakeRepository
         CancellationToken ct = default
     );
 }
+
+/// <summary>A stored carb intake, and whether the caller's history clamp hides it.</summary>
+public sealed record StoredCarbIntake(CarbIntake Record, bool Hidden);

@@ -3,59 +3,30 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
-/// Pins where the API protects the Data Protection key ring at startup.
+/// Pins that the API protects the Data Protection key ring at startup through one call, the
+/// <c>ProtectKeyRing</c> step of <c>DatabaseStartup</c>. Where that step runs, after the migrations
+/// and before anything protects or unprotects a payload, is pinned by <c>DatabaseStartupTests</c>;
+/// the reason is on <c>DatabaseSteps</c>.
 /// </summary>
-/// <remarks>
-/// Given a key it cannot decrypt, Data Protection makes a new key and carries on, which leaves every
-/// stored payload unreadable while the server looks healthy. The pass that refuses to start in that
-/// case has to come before anything protects or unprotects a payload, and after the migrations that
-/// create the table it reads.
-/// </remarks>
+[Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class KeyRingStartupOrderTests
 {
     private const string KeyRingPass = "KeyRingProtection.RunAsync";
-
-    private static readonly string[] FirstConsumers =
-    [
-        "ValidateDatabaseConfigurationAsync",
-        "OidcProviderService.SyncConfigProvidersAsync",
-        "CredentialAtRestStartupTask.RunAsync",
-        "app.RunAsync",
-    ];
+    private const string DatabaseStartupPath = "src/API/Nocturne.API/Services/Database/DatabaseStartup.cs";
 
     [Fact]
-    public void TheKeyRingIsProtectedAfterTheMigrationsAndBeforeAnythingUsesDataProtection()
+    public void TheKeyRingPassIsCalledOnceAndOnlyByTheDatabaseStartupStep()
     {
-        var protect = FirstCall(KeyRingPass);
-        var migrate = FirstCall("DatabaseInitializationExtensions.RunMigrationsAsync");
+        var calls = RepoSources.Under("src/API/Nocturne.API")
+            .SelectMany(file => file.Tree.GetRoot()
+                .DescendantNodes()
+                .OfType<InvocationExpressionSyntax>()
+                .Where(call => call.Expression.ToString() is var name
+                               && (name == KeyRingPass || name.EndsWith("." + KeyRingPass, StringComparison.Ordinal)))
+                .Select(_ => file.Path))
+            .ToList();
 
-        protect.Should().BeGreaterThan(migrate, "the key ring table exists only once the migrations ran");
-        foreach (var consumer in FirstConsumers)
-        {
-            protect.Should().BeLessThan(
-                FirstCall(consumer),
-                "{0} can protect or unprotect a payload, and Data Protection makes a new key ring on a key it cannot read",
-                consumer);
-        }
+        calls.Should().Equal([DatabaseStartupPath], "the ProtectKeyRing step is the one place the pass runs");
     }
-
-    [Fact]
-    public void TheKeyRingPassIsCalledOnce() =>
-        CallsTo(KeyRingPass).Should().HaveCount(1);
-
-    private static int FirstCall(string callee)
-    {
-        var calls = CallsTo(callee);
-        calls.Should().NotBeEmpty("{0} is called in Program.cs", callee);
-        return calls.Min();
-    }
-
-    private static List<int> CallsTo(string callee) =>
-        [.. RepoSources.Under("src/API/Nocturne.API")
-            .Single(file => file.Path == "src/API/Nocturne.API/Program.cs")
-            .Tree.GetRoot()
-            .DescendantNodes()
-            .OfType<InvocationExpressionSyntax>()
-            .Where(call => call.Expression.ToString() is var name && (name == callee || name.EndsWith("." + callee, StringComparison.Ordinal)))
-            .Select(call => call.SpanStart)];
 }

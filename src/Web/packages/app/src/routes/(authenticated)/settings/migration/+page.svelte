@@ -137,9 +137,7 @@
 
       // Check for active migrations
       const runningJob = historyResult?.find(
-        (j) =>
-          j.state === MigrationJobState.Running ||
-          j.state === MigrationJobState.Pending
+        (j) => j.state === MigrationJobState.Running || j.state === MigrationJobState.Pending
       );
       if (runningJob?.id) {
         void pollMigrationStatus(runningJob.id);
@@ -216,8 +214,7 @@
 
   function isLive(status: MigrationJobStatus | null): boolean {
     return (
-      status?.state === MigrationJobState.Pending ||
-      status?.state === MigrationJobState.Running
+      status?.state === MigrationJobState.Pending || status?.state === MigrationJobState.Running
     );
   }
 
@@ -294,7 +291,8 @@
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Move from Nightscout</h1>
       <p class="text-muted-foreground">
-        Import your data from Nightscout or MongoDB. Then see when it is safe to stop using Nightscout.
+        Import your data from Nightscout or MongoDB. Then see when it is safe to stop using
+        Nightscout.
       </p>
     </div>
   </div>
@@ -318,7 +316,8 @@
         <Info class="h-4 w-4" />
         <Alert.Title>Migration settings found</Alert.Title>
         <Alert.Description>
-          The server settings give a migration source, and the form shows them. Check them, then start the migration.
+          The server settings give a migration source, and the form shows them. Check them, then
+          start the migration.
         </Alert.Description>
       </Alert.Root>
     {/if}
@@ -361,8 +360,8 @@
           <CardHeader>
             <CardTitle>Start new migration</CardTitle>
             <CardDescription>
-              Import the history of a Nightscout site: entries, treatments,
-              device statuses, profiles, foods, and activities.
+              Import the history of a Nightscout site: entries, treatments, device statuses,
+              profiles, foods, and activities.
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-6">
@@ -395,10 +394,15 @@
             {#if mode === MigrationMode.Api}
               <div class="grid gap-4 @lg:grid-cols-2">
                 <div class="space-y-2">
-                  <Label for={usesConfiguredUrl ? undefined : "nightscout-url"}>Nightscout URL</Label>
+                  <Label for={usesConfiguredUrl ? undefined : "nightscout-url"}
+                    >Nightscout URL</Label
+                  >
                   {#if usesConfiguredUrl}
                     <div class="flex flex-wrap items-center justify-between gap-2">
-                      <span class="min-w-0 break-all text-sm" data-testid="configured-nightscout-url">
+                      <span
+                        class="min-w-0 break-all text-sm"
+                        data-testid="configured-nightscout-url"
+                      >
                         {configuredUrl}
                       </span>
                       <Button variant="outline" size="sm" onclick={() => (changingUrl = true)}>
@@ -445,9 +449,7 @@
               <!-- MongoDB Mode Fields -->
               <div class="space-y-4">
                 <div class="space-y-2">
-                  <Label for="mongo-connection">
-                    MongoDB connection string
-                  </Label>
+                  <Label for="mongo-connection">MongoDB connection string</Label>
                   <Input
                     id="mongo-connection"
                     type="password"
@@ -469,17 +471,11 @@
             <!-- Date Range -->
             <div class="space-y-3">
               <Label>Date range (optional)</Label>
-              <p class="text-sm text-muted-foreground">
-                Leave the dates empty to import all data.
-              </p>
+              <p class="text-sm text-muted-foreground">Leave the dates empty to import all data.</p>
               <div class="grid gap-4 @lg:grid-cols-2">
                 <div class="space-y-2">
                   <Label for="date-start">Start date</Label>
-                  <Input
-                    id="date-start"
-                    type="date"
-                    bind:value={dateRangeStart}
-                  />
+                  <Input id="date-start" type="date" bind:value={dateRangeStart} />
                 </div>
                 <div class="space-y-2">
                   <Label for="date-end">End date</Label>
@@ -487,26 +483,20 @@
                 </div>
               </div>
               {#if !isRangeValid}
-                <p class="text-sm text-destructive">
-                  The end date is before the start date.
-                </p>
+                <p class="text-sm text-destructive">The end date is before the start date.</p>
               {/if}
             </div>
 
             <!-- Connection Test Result -->
             {#if shownTestResult}
-              <Alert.Root
-                variant={shownTestResult.success ? "default" : "destructive"}
-              >
+              <Alert.Root variant={shownTestResult.success ? "default" : "destructive"}>
                 {#if shownTestResult.success}
                   <CheckCircle2 class="h-4 w-4" />
                 {:else}
                   <XCircle class="h-4 w-4" />
                 {/if}
                 <Alert.Title>
-                  {shownTestResult.success
-                    ? "Connection successful"
-                    : "Connection failed"}
+                  {shownTestResult.success ? "Connection successful" : "Connection failed"}
                 </Alert.Title>
                 <Alert.Description>
                   {shownTestResult.message}
@@ -548,12 +538,26 @@
                 <input {...testConnectionForm.fields.mode.as("hidden", mode)} />
                 {#if mode === MigrationMode.Api}
                   {#if !usesConfiguredUrl}
-                    <input {...testConnectionForm.fields.nightscoutUrl.as("hidden", nightscoutUrl)} />
+                    <input
+                      {...testConnectionForm.fields.nightscoutUrl.as("hidden", nightscoutUrl)}
+                    />
                   {/if}
-                  <input {...testConnectionForm.fields.nightscoutApiSecret.as("hidden", nightscoutApiSecret)} />
+                  <input
+                    {...testConnectionForm.fields.nightscoutApiSecret.as(
+                      "hidden",
+                      nightscoutApiSecret
+                    )}
+                  />
                 {:else}
-                  <input {...testConnectionForm.fields.mongoConnectionString.as("hidden", mongoConnectionString)} />
-                  <input {...testConnectionForm.fields.mongoDatabaseName.as("hidden", mongoDatabaseName)} />
+                  <input
+                    {...testConnectionForm.fields.mongoConnectionString.as(
+                      "hidden",
+                      mongoConnectionString
+                    )}
+                  />
+                  <input
+                    {...testConnectionForm.fields.mongoDatabaseName.as("hidden", mongoDatabaseName)}
+                  />
                 {/if}
                 <Button
                   type="submit"
@@ -593,18 +597,36 @@
                 <input {...startMigrationForm.fields.mode.as("hidden", mode)} />
                 {#if mode === MigrationMode.Api}
                   {#if !usesConfiguredUrl}
-                    <input {...startMigrationForm.fields.nightscoutUrl.as("hidden", nightscoutUrl)} />
+                    <input
+                      {...startMigrationForm.fields.nightscoutUrl.as("hidden", nightscoutUrl)}
+                    />
                   {/if}
-                  <input {...startMigrationForm.fields.nightscoutApiSecret.as("hidden", nightscoutApiSecret)} />
+                  <input
+                    {...startMigrationForm.fields.nightscoutApiSecret.as(
+                      "hidden",
+                      nightscoutApiSecret
+                    )}
+                  />
                 {:else}
-                  <input {...startMigrationForm.fields.mongoConnectionString.as("hidden", mongoConnectionString)} />
-                  <input {...startMigrationForm.fields.mongoDatabaseName.as("hidden", mongoDatabaseName)} />
+                  <input
+                    {...startMigrationForm.fields.mongoConnectionString.as(
+                      "hidden",
+                      mongoConnectionString
+                    )}
+                  />
+                  <input
+                    {...startMigrationForm.fields.mongoDatabaseName.as("hidden", mongoDatabaseName)}
+                  />
                 {/if}
                 {#if rangeStart}
-                  <input {...startMigrationForm.fields.startDate.as("hidden", rangeStart.toISOString())} />
+                  <input
+                    {...startMigrationForm.fields.startDate.as("hidden", rangeStart.toISOString())}
+                  />
                 {/if}
                 {#if rangeEnd}
-                  <input {...startMigrationForm.fields.endDate.as("hidden", rangeEnd.toISOString())} />
+                  <input
+                    {...startMigrationForm.fields.endDate.as("hidden", rangeEnd.toISOString())}
+                  />
                 {/if}
                 <Button
                   type="submit"
@@ -733,9 +755,15 @@
                   {@const badge = getStateBadge(job.state)}
                   <li class="flex items-start gap-3 py-3">
                     {#if job.mode === MigrationMode.MongoDb}
-                      <Database class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <Database
+                        class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
                     {:else}
-                      <Globe class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <Globe
+                        class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
                     {/if}
                     <div class="min-w-0 flex-1 space-y-1">
                       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -789,9 +817,15 @@
                 {#each sources as source (source.id)}
                   <li class="flex items-start gap-3 py-3">
                     {#if source.mode === MigrationMode.MongoDb}
-                      <Database class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <Database
+                        class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
                     {:else}
-                      <Globe class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <Globe
+                        class="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
                     {/if}
                     <div class="min-w-0 flex-1 space-y-1">
                       <p class="font-medium break-all">

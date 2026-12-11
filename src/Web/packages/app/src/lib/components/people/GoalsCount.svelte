@@ -8,13 +8,21 @@
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { formatNumber } from "#lib/utils/formatting.js";
   import NoFigure from "./NoFigure.svelte";
-  import { goalsCount, goalsCountLabel, notJudgedLabel, ownDaysNote } from "./person-goals.svelte.js";
+  import {
+    goalsCount,
+    goalsCountLabel,
+    notJudgedLabel,
+    ownDaysNote,
+  } from "./person-goals.svelte.js";
 
   interface Props {
     goals: TenantOverviewGoals | undefined | null;
     /** Writes the goals with no judgement in words, where the cell has the room. */
     spelled?: boolean;
-    /** Beside the figures of a review period: says that each goal is judged over its own days, not that period. */
+    /**
+     * Beside the figures of a review period: says that each goal is judged over its own days, not
+     * that period.
+     */
     besidePeriod?: boolean;
     class?: string;
   }
@@ -24,7 +32,11 @@
   const count = $derived(goalsCount(goals));
 </script>
 
-<span class="inline-flex items-center gap-1.5 text-sm {className}" data-testid="goals-count" data-kind={count.kind}>
+<span
+  class="inline-flex items-center gap-1.5 text-sm {className}"
+  data-testid="goals-count"
+  data-kind={count.kind}
+>
   {#if count.kind === "loading"}
     <Skeleton class="h-4 w-10" />
     <span class="sr-only">Loading goals</span>
@@ -33,12 +45,16 @@
   {:else if count.kind === "none"}
     <span class="text-xs text-muted-foreground">None set</span>
   {:else if count.kind === "not-judged"}
-    <span class="text-xs text-muted-foreground" title={notJudgedLabel(count.notJudged)}>Not judged</span>
+    <span class="text-xs text-muted-foreground" title={notJudgedLabel(count.notJudged)}
+      >Not judged</span
+    >
   {:else if count.kind === "counted"}
     <span
       class="tabular-nums"
       role="img"
-      aria-label={besidePeriod ? `${goalsCountLabel(count)} ${ownDaysNote()}` : goalsCountLabel(count)}
+      aria-label={besidePeriod
+        ? `${goalsCountLabel(count)} ${ownDaysNote()}`
+        : goalsCountLabel(count)}
       title={besidePeriod ? ownDaysNote() : undefined}
     >
       {formatNumber(count.met)} of {formatNumber(count.judged)}

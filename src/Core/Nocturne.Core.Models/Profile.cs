@@ -206,6 +206,13 @@ public class Profile
     public JsonElement? NsClientId { get; set; }
 
     /// <summary>
+    /// The top-level fields the document carried that no property here names, served as uploaded, so a field
+    /// an uploader adds (Trio's <c>watchDeviceToken</c>) comes back without a change here.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
+    /// <summary>
     /// Whether this profile is managed by an external service (e.g. Glooko)
     /// </summary>
     [NocturneOnly]

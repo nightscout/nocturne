@@ -93,9 +93,9 @@ internal sealed class SampleDataSeederHarness : IDisposable
             Mock.Of<ICompressionLowDetectionService>(),
             Mock.Of<ICompressionLowService>(),
             Mock.Of<ICompressionLowRepository>(),
-            new TreatmentFoodRepository(contexts, Written),
+            new TreatmentFoodRepository(contexts, Written.AsRecordChanges()),
             new StateSpanRepository(
-                contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance, Written),
+                contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance, Written.AsRecordChanges()),
             new ProfileActivationRepository(
                 contexts, audit, NullLogger<ProfileActivationRepository>.Instance, changes: Written.AsRecordChanges()),
             new TempBasalRepository(

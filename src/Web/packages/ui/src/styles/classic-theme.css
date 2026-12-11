@@ -8,6 +8,8 @@
   /* shadcn/ui Base Colors - Clinical, subdued light mode */
   --background: oklch(0.96 0.003 250);
   --foreground: oklch(0.15 0.01 250);
+  /* Monday's hue, darker, so it reaches 3:1 on this grey background. */
+  --weekday-mon: #128af8;
   --card: oklch(0.98 0.002 250);
   --card-foreground: oklch(0.15 0.01 250);
   --popover: oklch(0.98 0.002 250);
@@ -139,6 +141,7 @@
   --bias-low: #c2493d;
   /* shadcn/ui Base Colors - True Nightscout Dark */
   --background: oklch(0 0 0);              /* #000000 - pure black */
+  --weekday-mon: #1e90ff;
   --foreground: oklch(0.78 0.005 250);     /* #bdbdbd - Nightscout text grey */
   --card: oklch(0.1 0.005 250);            /* #111111 - chart container dark */
   --card-foreground: oklch(0.78 0.005 250);

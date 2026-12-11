@@ -14,7 +14,10 @@ describe("a window of the day", () => {
   });
 
   it("runs past midnight when the start is after the end", () => {
-    expect(moveWindow({ fromMinute: 360, toMinute: 600 }, "from", 1320)).toEqual({ fromMinute: 1320, toMinute: 600 });
+    expect(moveWindow({ fromMinute: 360, toMinute: 600 }, "from", 1320)).toEqual({
+      fromMinute: 1320,
+      toMinute: 600,
+    });
     expect(crossesMidnight({ fromMinute: 1320, toMinute: 360 })).toBe(true);
     expect(crossesMidnight({ fromMinute: 1080, toMinute: 0 })).toBe(false);
   });
@@ -23,7 +26,10 @@ describe("a window of the day", () => {
     expect(moveWindow({ fromMinute: 360, toMinute: 0 }, "from", 0)).toBeNull();
     expect(moveWindow({ fromMinute: 15, toMinute: 1440 }, "from", 0)).toBeNull();
     expect(moveWindow({ fromMinute: 360, toMinute: 600 }, "to", 360)).toBeNull();
-    expect(moveWindow({ fromMinute: 360, toMinute: 600 }, "to", 1440)).toEqual({ fromMinute: 360, toMinute: 0 });
+    expect(moveWindow({ fromMinute: 360, toMinute: 600 }, "to", 1440)).toEqual({
+      fromMinute: 360,
+      toMinute: 0,
+    });
   });
 
   it("offers every 15 minutes, and keeps a saved minute between them", () => {

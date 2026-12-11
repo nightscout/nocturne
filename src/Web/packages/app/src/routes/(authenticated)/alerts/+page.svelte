@@ -9,28 +9,31 @@
   import { toast } from "svelte-sonner";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { permissionGatedMutationError } from "#lib/forms/index.js";
-  import { getRules, deleteRule, toggleRule, testFire } from "#lib/api/generated/alertRules.generated.remote.js";
-  import { getActiveAlerts, getAlertHistory, acknowledge } from "#lib/api/generated/alerts.generated.remote.js";
+  import {
+    getRules,
+    getSettingOptions,
+    deleteRule,
+    toggleRule,
+    testFire,
+  } from "#lib/api/generated/alertRules.generated.remote.js";
+  import {
+    getActiveAlerts,
+    getAlertHistory,
+    acknowledge,
+  } from "#lib/api/generated/alerts.generated.remote.js";
 
   import {
     get as getTenantAlertSettings,
     update as updateTenantAlertSettings,
   } from "#lib/api/generated/tenantAlertSettings.generated.remote.js";
-  import type {
-    AlertRuleResponse,
-    TenantAlertSettingsResponse,
-  } from "@nocturne/api-client";
+  import type { AlertRuleResponse, TenantAlertSettingsResponse } from "@nocturne/api-client";
 
   import { Button } from "#lib/components/ui/button/index.js";
-  import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import SettingsPageSkeleton from "#lib/components/settings/SettingsPageSkeleton.svelte";
   import Plus from "@lucide/svelte/icons/plus";
+  import Volume2 from "@lucide/svelte/icons/volume-2";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Check from "@lucide/svelte/icons/check";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
@@ -51,13 +54,16 @@
 
   // Every write on this page — rule toggle/delete/test-fire, acknowledge, and
   // clearing the manual mute — is gated on alerts.readwrite server-side.
-  const canManageAlerts = $derived(satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite"));
+  const canManageAlerts = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite")
+  );
 
   const NEEDS_ALERTS_READWRITE = "Changing alerts requires the alerts.readwrite permission.";
   const mutationError = (err: unknown) => permissionGatedMutationError(err, NEEDS_ALERTS_READWRITE);
 
   // ---- Queries ----
   const rulesQuery = getRules();
+  const settingOptionsQuery = getSettingOptions();
   const activeAlertsQuery = getActiveAlerts();
   const historyQuery = getAlertHistory({ page: 1, pageSize: 50 });
   const dndQuery = getTenantAlertSettings();
@@ -106,7 +112,9 @@
       const answer = await testFire(ruleId);
       if (fire === latestTestFire) {
         const channels = rule.channels ?? [];
-        const messages = (answer.notSent ?? []).map((entry) => channelNotSentMessage(entry, channels));
+        const messages = (answer.notSent ?? []).map((entry) =>
+          channelNotSentMessage(entry, channels)
+        );
         testNotSent = messages.length > 0 ? { ruleId, ruleName: rule.name ?? "", messages } : null;
       }
     } catch (err) {
@@ -116,9 +124,7 @@
     }
   }
 
-  async function handleDisableDnd(
-    current: TenantAlertSettingsResponse,
-  ): Promise<void> {
+  async function handleDisableDnd(current: TenantAlertSettingsResponse): Promise<void> {
     disablingDnd = true;
     try {
       // Clears the manual mute only; the configured quiet-hours window is left
@@ -145,10 +151,8 @@
       // same round-trip (same pattern as createAlertActions).
       await acknowledge({}).updates(
         activeAlertsQuery.withOverride((current) =>
-          (current ?? []).map((a) =>
-            a.acknowledgedAt ? a : { ...a, acknowledgedAt: isoNow() },
-          ),
-        ),
+          (current ?? []).map((a) => (a.acknowledgedAt ? a : { ...a, acknowledgedAt: isoNow() }))
+        )
       );
     } catch (err) {
       toast.error(mutationError(err));
@@ -158,7 +162,7 @@
   }
 
   function newRule(): void {
-    goto(resolve('alerts/new'));
+    goto(resolve("alerts/new"));
   }
 
   function editRule(rule: AlertRuleResponse): void {
@@ -179,16 +183,24 @@
       </div>
       <div>
         <h1 class="text-2xl font-bold tracking-tight">Alerts</h1>
-        <p class="text-sm text-muted-foreground">Rules that decide when, how, and where you are notified.</p>
+        <p class="text-sm text-muted-foreground">
+          Rules that decide when, how, and where you are notified.
+        </p>
       </div>
     </div>
-    {#if canManageAlerts}
-      <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2">
+      <Button variant="outline" href={resolve("alerts/sounds")}>
+        <Volume2 class="h-4 w-4 mr-2" /> Sounds
+      </Button>
+      <Button variant="outline" href={resolve("alerts/in-app-alarm")}>
+        <BellRing class="h-4 w-4 mr-2" /> In-app alarm
+      </Button>
+      {#if canManageAlerts}
         <Button onclick={newRule}>
           <Plus class="h-4 w-4 mr-2" /> New alert
         </Button>
-      </div>
-    {/if}
+      {/if}
+    </div>
   </div>
 
   <svelte:boundary>
@@ -210,15 +222,13 @@
       </Card>
     {/snippet}
 
-    {@const rules = await rulesQuery ?? []}
-    {@const activeAlerts = await activeAlertsQuery ?? []}
+    {@const rules = (await rulesQuery) ?? []}
+    {@const activeAlerts = (await activeAlertsQuery) ?? []}
     {@const history = await historyQuery}
-    {@const dnd = await dndQuery ?? null}
+    {@const dnd = (await dndQuery) ?? null}
     {@const enabledCount = rules.filter((r) => r.isEnabled).length}
     {@const totalCount = rules.length}
-    {@const ruleNamesById = new Map(
-      rules.map((r) => [r.id ?? "", r.name ?? "(unnamed)"]),
-    )}
+    {@const ruleNamesById = new Map(rules.map((r) => [r.id ?? "", r.name ?? "(unnamed)"]))}
     {@const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000}
     {@const fetchedHistory = history?.items ?? []}
     {@const firedThisWeek = fetchedHistory.filter((h) => {
@@ -228,8 +238,11 @@
     <!-- The endpoint has no date filter, so the week is counted within one page
          of history. When every row on that page is inside the week and the
          server holds more, the real total is higher than we can see. -->
-    {@const firedThisWeekIsFloor = firedThisWeek === fetchedHistory.length && (history?.totalCount ?? 0) > fetchedHistory.length}
-    {@const needsReview = rules.filter((r) => !!r.reviewReason || (r.conditionIssues?.length ?? 0) > 0).length}
+    {@const firedThisWeekIsFloor =
+      firedThisWeek === fetchedHistory.length && (history?.totalCount ?? 0) > fetchedHistory.length}
+    {@const needsReview = rules.filter(
+      (r) => !!r.reviewReason || (r.conditionIssues?.length ?? 0) > 0
+    ).length}
 
     {#if needsReview > 0 && canManageAlerts}
       <div
@@ -238,13 +251,9 @@
       >
         <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" />
         <p class="text-sm font-medium">
-          {plural(needsReview, [
-            "# alert rule needs review.",
-            "# alert rules need review.",
-          ])}
-          Some rules were created in an older format. An update changed or turned
-          off some of them. For others, the conditions possibly do not alert as set.
-          Each one is marked below.
+          {plural(needsReview, ["# alert rule needs review.", "# alert rules need review."])}
+          Some rules were created in an older format. An update changed or turned off some of them. For
+          others, the conditions possibly do not alert as set. Each one is marked below.
         </p>
       </div>
     {/if}
@@ -268,8 +277,10 @@
 
     {#if dnd && isDndInEffect(dnd)}
       <DndNoticeStrip
-        onDisableDnd={canManageAlerts && isDndManualActive(dnd) ? () => handleDisableDnd(dnd) : undefined}
-        disablingDnd={disablingDnd}
+        onDisableDnd={canManageAlerts && isDndManualActive(dnd)
+          ? () => handleDisableDnd(dnd)
+          : undefined}
+        {disablingDnd}
       />
     {/if}
 
@@ -279,7 +290,9 @@
         <CardContent>
           <p class="text-xs uppercase tracking-wider text-muted-foreground">Rules enabled</p>
           <p class="mt-1 text-2xl font-bold tabular-nums">
-            {enabledCount}<span class="text-muted-foreground text-base font-normal"> / {totalCount}</span>
+            {enabledCount}<span class="text-muted-foreground text-base font-normal">
+              / {totalCount}</span
+            >
           </p>
         </CardContent>
       </Card>
@@ -290,7 +303,7 @@
         </CardContent>
       </Card>
       <a
-        href={resolve('alerts/history')}
+        href={resolve("alerts/history")}
         class="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Card interactive>
@@ -394,7 +407,7 @@
           <div class="space-y-2">
             {#each rules as rule (rule.id)}
               <AlertRuleRow
-                rule={rule}
+                {rule}
                 canManage={canManageAlerts}
                 isToggling={togglingRuleId === rule.id}
                 isDeleting={deletingRuleId === rule.id}
@@ -404,6 +417,7 @@
                 onDelete={() => handleDeleteRule(rule.id ?? "")}
                 onTestFire={() => handleTestFire(rule)}
                 resolveAlertName={(id) => ruleNamesById.get(id)}
+                options={settingOptionsQuery.current}
               />
             {/each}
           </div>
@@ -418,11 +432,13 @@
       </CardHeader>
       <CardContent>
         <a
-          href={resolve('settings/integrations/discord')}
+          href={resolve("settings/integrations/discord")}
           class="flex items-center justify-between rounded-lg border p-4 transition-colors hover:bg-accent"
         >
           <div class="flex items-center gap-3">
-            <div class="flex h-10 w-10 items-center justify-center overflow-hidden rounded-md bg-muted">
+            <div
+              class="flex h-10 w-10 items-center justify-center overflow-hidden rounded-md bg-muted"
+            >
               <AppLogo icon="discord" />
             </div>
             <div>

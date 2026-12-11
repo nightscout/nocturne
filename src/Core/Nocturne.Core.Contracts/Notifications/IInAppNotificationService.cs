@@ -24,6 +24,10 @@ public interface IInAppNotificationService
     /// <param name="actions">Optional list of available actions</param>
     /// <param name="resolutionConditions">Optional automatic resolution conditions</param>
     /// <param name="metadata">Optional notification-specific metadata</param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="type"/> names a person (<see cref="NotificationSubjectNaming"/>), which
+    /// <see cref="CreateNotificationUnlessActiveAsync"/> files.
+    /// </exception>
     Task<InAppNotificationDto> CreateNotificationAsync(
         string userId,
         string type,
@@ -44,7 +48,7 @@ public interface IInAppNotificationService
     /// Creates a notification unless the user already has an active one of
     /// <paramref name="type"/> and <paramref name="sourceId"/>; concurrent callers create one.
     /// </summary>
-    /// <returns>Whether a notification was created.</returns>
+    /// <returns>Whether a notification was created: not when one stood, nor when a person it names is gone.</returns>
     Task<bool> CreateNotificationUnlessActiveAsync(
         string userId,
         string type,
@@ -126,7 +130,7 @@ public interface IInAppNotificationService
     );
 
     /// <summary>
-    /// Mark all of a user's active, unread notifications read
+    /// Mark all of a user's active, unread notifications read that the user's bell shows. Those of a type the bell hides stay unread.
     /// </summary>
     /// <param name="userId">The user whose notifications to mark read</param>
     /// <returns>The number of notifications that were marked read</returns>

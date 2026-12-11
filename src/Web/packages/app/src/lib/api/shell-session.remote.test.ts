@@ -10,9 +10,13 @@ vi.mock("$app/server", () => ({
 
 const { getShellSession } = await import("./shell-session.remote");
 
-function api(overrides: { permissions?: () => Promise<unknown>; status?: () => Promise<unknown> } = {}) {
+function api(
+  overrides: { permissions?: () => Promise<unknown>; status?: () => Promise<unknown> } = {}
+) {
   return {
-    myPermissions: { getMyPermissions: overrides.permissions ?? (async () => ({ scopes: ["glucose.read"] })) },
+    myPermissions: {
+      getMyPermissions: overrides.permissions ?? (async () => ({ scopes: ["glucose.read"] })),
+    },
     status: { getStatus: overrides.status ?? (async () => ({ anonymousReadAccess: true })) },
   };
 }
@@ -55,16 +59,19 @@ describe("getShellSession", () => {
   it.each([
     ["a 5xx", outage],
     ["an unreachable API", unreachable],
-  ])("rejects on a guest whose grant lookup hit %s, rather than reporting no grant", async (_name, failure) => {
-    locals = {
-      isAuthenticated: true,
-      isGuestSession: true,
-      user: { subjectId: "guest" },
-      apiClient: api({ permissions: async () => Promise.reject(failure) }),
-    };
+  ])(
+    "rejects on a guest whose grant lookup hit %s, rather than reporting no grant",
+    async (_name, failure) => {
+      locals = {
+        isAuthenticated: true,
+        isGuestSession: true,
+        user: { subjectId: "guest" },
+        apiClient: api({ permissions: async () => Promise.reject(failure) }),
+      };
 
-    await expect(rejectionStatus(() => getShellSession())).resolves.toBe(503);
-  });
+      await expect(rejectionStatus(() => getShellSession())).resolves.toBe(503);
+    }
+  );
 
   it("rejects on a share host whose status lookup hit an outage, rather than reporting the link revoked", async () => {
     locals = {

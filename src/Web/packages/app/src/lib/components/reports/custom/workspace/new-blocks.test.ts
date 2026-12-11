@@ -8,7 +8,10 @@ const vocab = vocabularyOf(liveCatalogue);
 const longest = vocab.rangePresets.at(-1)!.hours;
 const maxOf = (name: string) => liveCatalogue.datasets.find((d) => d.name === name)!.maxRangeHours;
 
-/** The block's range choice as the control shows it: its id, and whether that option is open to pick. */
+/**
+ * The block's range choice as the control shows it: its id, and whether that option is open to
+ * pick.
+ */
 function chosen(report: Report, block: Block) {
   const id = report.blockRangeId(block);
   const option = report.blockRanges(block).find((o) => o.id === id);
@@ -16,21 +19,29 @@ function chosen(report: Report, block: Block) {
 }
 
 describe("a new block", () => {
-  it.each(["figures", "table"] as const)("added as %s on the longest report range opens on a range its data covers, and says so", (kind) => {
-    const report = new Report(liveCatalogue);
-    expect(report.setRange(longest)).toBeNull();
-    expect(report.add(kind)).toBeNull();
-    const block = report.blocks.at(-1)!;
-    if (block.kind !== "figures" && block.kind !== "table") throw new Error(kind);
+  it.each(["figures", "table"] as const)(
+    "added as %s on the longest report range opens on a range its data covers, and says so",
+    (kind) => {
+      const report = new Report(liveCatalogue);
+      expect(report.setRange(longest)).toBeNull();
+      expect(report.add(kind)).toBeNull();
+      const block = report.blocks.at(-1)!;
+      if (block.kind !== "figures" && block.kind !== "table") throw new Error(kind);
 
-    const max = maxOf(block.source);
-    expect(report.hoursOf(block)).toBeLessThanOrEqual(max);
-    expect(chosen(report, block).reason).toBeNull();
-    if (max < longest) {
-      expect(chosen(report, block).id).not.toBe(SAME_AS_REPORT);
-      expect(report.notice).toEqual({ key: block.key, text: expect.stringMatching(/covers at most \d+ days, so this block shows the last \d+ days\.$/) });
-    } else expect(report.notice).toBeNull();
-  });
+      const max = maxOf(block.source);
+      expect(report.hoursOf(block)).toBeLessThanOrEqual(max);
+      expect(chosen(report, block).reason).toBeNull();
+      if (max < longest) {
+        expect(chosen(report, block).id).not.toBe(SAME_AS_REPORT);
+        expect(report.notice).toEqual({
+          key: block.key,
+          text: expect.stringMatching(
+            /covers at most \d+ days, so this block shows the last \d+ days\.$/
+          ),
+        });
+      } else expect(report.notice).toBeNull();
+    }
+  );
 
   it("reads another source on a range that source covers, and says so", () => {
     const report = new Report(liveCatalogue);
@@ -63,7 +74,10 @@ describe("a new block", () => {
     if (chart.kind !== "chart") throw new Error("chart");
     expect(chart.ws.rangeHours).toBeLessThanOrEqual(cell.maxRangeHours);
     expect(chart.ws.incomplete).toBeNull();
-    expect(report.notice).toEqual({ key: chart.key, text: expect.stringMatching(/so this chart shows the last \d+ days\.$/) });
+    expect(report.notice).toEqual({
+      key: chart.key,
+      text: expect.stringMatching(/so this chart shows the last \d+ days\.$/),
+    });
   });
 
   it("leaves no notice once its range is changed", () => {
@@ -85,7 +99,8 @@ describe("a lens switch", () => {
         if (ws.incomplete !== null) continue;
         const reason = ws.lensReason(lens);
         expect(ws.setLens(lens), `${s.id} to ${lens}`).toBe(reason);
-        if (reason === null) expect(ws.incomplete, `${s.id} to ${lens}`).not.toBe("Select a signal.");
+        if (reason === null)
+          expect(ws.incomplete, `${s.id} to ${lens}`).not.toBe("Select a signal.");
         else expect(ws.lens).not.toBe(lens);
       }
   });

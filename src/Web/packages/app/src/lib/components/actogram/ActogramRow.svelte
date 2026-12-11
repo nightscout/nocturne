@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import { Chart, Svg, Spline, Circle, Text, Tooltip } from "layerchart";
   import { scaleTime } from "d3-scale";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { timeScale } from "#lib/components/charts/scale-guards.js";
   import { curveMonotoneX } from "d3";
   import type { ChartThresholds } from "@nocturne/charts/core";
@@ -21,6 +22,7 @@
     type GlucosePoint,
     type RowDataPoint,
     resolveTargetRange,
+    formatActogramDay,
   } from "./actogram";
 
   interface Props {
@@ -33,16 +35,13 @@
     tooltipValue?: Snippet<[{ point: T; day: ActogramDay }]>;
   }
 
-  let { day, data, bgData, thresholds, height, row, tooltipValue }: Props =
-    $props();
+  let { day, data, bgData, thresholds, height, row, tooltipValue }: Props = $props();
 
   const glucoseYMax = $derived(thresholds?.glucoseYMax ?? null);
 
   // X domain: 0–48 hours from day start; the dimmed half starts where the served day ends.
   const dayStart = $derived(new Date(day.startMills));
-  const xDomainEnd = $derived(
-    new Date(day.startMills + HOURS_PER_ROW * MS_PER_HOUR)
-  );
+  const xDomainEnd = $derived(new Date(day.startMills + HOURS_PER_ROW * MS_PER_HOUR));
   const midpoint = $derived(new Date(day.endMills));
   const shiftedHourMarks = $derived(hasShiftedHourMarks(day));
 
@@ -59,6 +58,9 @@
 </script>
 
 <div class="h-(--row-h)" style:--row-h="{height}px">
+  <ChartSummary
+    text={`${formatActogramDay(day)}: ${data.length} marks and ${bgData.length} glucose readings.`}
+  />
   <Chart
     data={bgChartData}
     x="time"
@@ -95,9 +97,7 @@
               stroke="var(--muted-foreground)"
               stroke-width={0.5}
               stroke-opacity={0.7}
-              class="hidden [.chart-patterns-on_&]:inline {dashClass(
-                'target-range-limit'
-              )}"
+              class="hidden [.chart-patterns-on_&]:inline {dashClass('target-range-limit')}"
             />
           {/each}
           <Spline
@@ -161,14 +161,11 @@
           height={context.height}
           fill="transparent"
           onpointermove={(e) => {
-            const svgRect = e.currentTarget
-              .closest("svg")
-              ?.getBoundingClientRect();
+            const svgRect = e.currentTarget.closest("svg")?.getBoundingClientRect();
             if (!svgRect) return;
             const localX = e.clientX - svgRect.left;
             const time = rowContext.xScale.invert(localX);
-            const hoursFromStart =
-              (time.getTime() - day.startMills) / MS_PER_HOUR;
+            const hoursFromStart = (time.getTime() - day.startMills) / MS_PER_HOUR;
             const nearestBg = findNearestPoint(bgData, hoursFromStart);
             const nearestData = findNearestPoint(data, hoursFromStart);
             context.tooltip?.show(e, {
@@ -181,9 +178,7 @@
         />
       </Svg>
 
-      <Tooltip.Root
-        class="print:hidden rounded-lg border border-border px-2.5 py-1.5 shadow-xl"
-      >
+      <Tooltip.Root class="print:hidden rounded-lg border border-border px-2.5 py-1.5 shadow-xl">
         {#snippet children({ data: tooltipData })}
           {@const d: ActogramTooltipData<T> | undefined = tooltipData}
           {#if d}

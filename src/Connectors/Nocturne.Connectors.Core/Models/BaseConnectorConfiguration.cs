@@ -107,7 +107,33 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     public const string UnreadableAddressMessage =
         "Not syncing: Nocturne cannot read the stored address. Enter it again or clear it.";
 
+    /// <summary>Why a connector the person turned off does not sync.</summary>
+    public const string TurnedOffMessage = "Not syncing: the connector is turned off. Turn it on to sync.";
+
+    /// <summary>Why a connector with no stored configuration does not sync.</summary>
+    public const string NotConfiguredMessage = "Not syncing: the connector is not set up. Enter its settings.";
+
+    /// <summary>Why a connector whose stored configuration failed to load does not sync.</summary>
+    public const string UnreadableConfigurationMessage =
+        "Not syncing: Nocturne cannot read the stored settings. Enter them again.";
+
+    private string? _notSyncingReason;
     private IReadOnlyList<string> _unreadableAddresses = [];
+
+    /// <summary>
+    ///     Why the loader set <see cref="Enabled"/> to false, or null when the person turned the connector
+    ///     off (<see cref="TurnedOffMessage"/>). Set when the tenant's configuration is loaded, never
+    ///     bound or stored.
+    /// </summary>
+    [JsonIgnore]
+    public string? NotSyncingReason => _notSyncingReason;
+
+    /// <summary>Stops the connector syncing, for <paramref name="reason"/> (<see cref="NotSyncingReason"/>).</summary>
+    public void StopSyncing(string reason)
+    {
+        Enabled = false;
+        _notSyncingReason = reason;
+    }
 
     /// <summary>
     ///     The keys of the stored addresses that do not decrypt under the current instance key and

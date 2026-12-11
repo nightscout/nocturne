@@ -5,16 +5,23 @@ import { getEnvelope } from "#lib/api/generated/loopAnalysis.generated.remote.js
 import type { ReportsParamsReturn } from "#lib/hooks/date-params.svelte.js";
 import { contextResource } from "#lib/hooks/resource-context.svelte.js";
 import { dailyProfileQuery, readLoopAnalysisFilter } from "./loop-analysis-filter";
-import { loopAnalysisPageAt, loopAnalysisPath, type LoopAnalysisPage } from "./loop-analysis-pages.svelte";
+import {
+  loopAnalysisPageAt,
+  loopAnalysisPath,
+  type LoopAnalysisPage,
+} from "./loop-analysis-pages.svelte";
 
 /**
- * What the Loop Analysis pages share, owned by their layout so it outlives a move between
- * them: the filters, read from the URL so links and reloads carry them, the query they make with
- * the report range, and the envelope that query resolves to, fetched once for every page.
+ * What the Loop Analysis pages share, owned by their layout so it outlives a move between them: the
+ * filters, read from the URL so links and reloads carry them, the query they make with the report
+ * range, and the envelope that query resolves to, fetched once for every page.
  */
 export class LoopAnalysisState {
   readonly #range: ReportsParamsReturn;
-  readonly #envelope: { readonly current: LoopAnalysisResponse | undefined; readonly stale: boolean };
+  readonly #envelope: {
+    readonly current: LoopAnalysisResponse | undefined;
+    readonly stale: boolean;
+  };
 
   readonly filter = $derived(readLoopAnalysisFilter(page.url.searchParams));
   #lastQuery: ReturnType<typeof dailyProfileQuery> | undefined;
@@ -24,7 +31,8 @@ export class LoopAnalysisState {
    */
   readonly query = $derived.by(() => {
     const next = this.#request();
-    if (this.#lastQuery && JSON.stringify(this.#lastQuery) === JSON.stringify(next)) return this.#lastQuery;
+    if (this.#lastQuery && JSON.stringify(this.#lastQuery) === JSON.stringify(next))
+      return this.#lastQuery;
     return (this.#lastQuery = next);
   });
   /** The page on screen; undefined only on the address that redirects to one. */
@@ -32,11 +40,16 @@ export class LoopAnalysisState {
 
   constructor(range: ReportsParamsReturn) {
     this.#range = range;
-    this.#envelope = contextResource(() => getEnvelope(this.query), { errorTitle: "Cannot load Loop analysis" });
+    this.#envelope = contextResource(() => getEnvelope(this.query), {
+      errorTitle: "Cannot load Loop analysis",
+    });
   }
 
   #request() {
-    return dailyProfileQuery(this.filter, { startDate: this.#range.fromDay, endDate: this.#range.toDay });
+    return dailyProfileQuery(this.filter, {
+      startDate: this.#range.fromDay,
+      endDate: this.#range.toDay,
+    });
   }
 
   /** The last envelope, which answers an earlier filter while a newer one loads. */

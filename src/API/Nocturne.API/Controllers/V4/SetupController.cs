@@ -456,7 +456,7 @@ public partial class SetupController : ControllerBase
 
     /// <summary>
     /// Returns the sole non-demo tenant if exactly one exists and no member of it holds a passkey
-    /// or a working provider identity (<see cref="IInstanceSetupState.TenantHasCredentialedMemberAsync"/>),
+    /// or an identity at any provider (<see cref="IInstanceSetupState.TenantHasCredentialedMemberAsync"/>),
     /// or an error result if the preconditions are not met.
     /// </summary>
     /// <remarks>

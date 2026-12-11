@@ -593,24 +593,17 @@ public class MyFitnessPalConnectorService
         MyFitnessPalConnectorConfiguration config,
         CancellationToken cancellationToken)
     {
-        try
+        // The derived user id is kept in the secrets document: MergeSecretsAsync merges, whereas
+        // writing configuration back from a background sync would replace the document the user
+        // edits.
+        var updates = new Dictionary<string, string?>
         {
-            // The derived user id is kept in the secrets document: MergeSecretsAsync merges, whereas
-            // writing configuration back from a background sync would replace the document the user
-            // edits.
-            var updates = new Dictionary<string, string?>
-            {
-                ["refreshToken"] = config.RefreshToken,
-                ["userId"] = config.UserId,
-            };
+            ["refreshToken"] = config.RefreshToken,
+            ["userId"] = config.UserId,
+        };
 
-            if (await _configService.MergeSecretsAsync("MyFitnessPal", updates, _logger, cancellationToken))
-                _logger.LogInformation("[{ConnectorSource}] Persisted updated connector state", ConnectorSource);
-        }
-        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Failed to persist connector state", ConnectorSource);
-        }
+        if (await _configService.TryPersistSecretsAsync("MyFitnessPal", updates, _logger, cancellationToken))
+            _logger.LogInformation("[{ConnectorSource}] Persisted updated connector state", ConnectorSource);
     }
 
 }

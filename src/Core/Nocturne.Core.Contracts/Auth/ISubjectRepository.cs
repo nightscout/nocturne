@@ -68,8 +68,8 @@ public interface ISubjectRepository
     /// The recorded subject is then checked, because setup is first-come and the subject is about
     /// to pass to whoever runs it. It is refused unless it is active, neither a system subject nor
     /// the demo visitor, and holds none of these, which the step never writes: a passkey, a
-    /// provider link (to any provider, enabled or not, since a provider enabled again signs that
-    /// identity in again), an authenticator, an unexpired session, an unspent and unexpired
+    /// provider link (to any provider, enabled or not, as <c>SetupCredentialFilter</c> counts them),
+    /// an authenticator, an unexpired session, an unspent and unexpired
     /// recovery code from an administrator or the operator, an emailed recovery link, a recovery
     /// session or a login code handed to another browser, or a confirmed address while a recovery
     /// link can be delivered (<see cref="IAccountLinkRoute"/>). The platform-admin flag is not
@@ -135,6 +135,17 @@ public interface ISubjectRepository
     /// here; the caller asks it under that subject's own pin.
     /// </summary>
     Task<bool> IsEnrollingSubjectAsync(Guid subjectId, EnrolmentMatch match, CancellationToken ct);
+
+    /// <summary>
+    /// Deletes <paramref name="subjectId"/> when it is still what an anonymous enrolment's options
+    /// step left for <paramref name="match"/> and its complete step could not finish: the subject
+    /// <see cref="IsEnrollingSubjectAsync"/> accepts, except that it may hold
+    /// <paramref name="storedPasskeyId"/> and a live session, with no membership in any tenant. That
+    /// passkey and the sessions and recovery codes a failed sign-in left go with it by cascade; audit
+    /// rows naming it are kept. False, with nothing deleted, when it does not qualify.
+    /// </summary>
+    Task<bool> DeleteAbandonedEnrolmentAsync(
+        Guid subjectId, EnrolmentMatch match, Guid storedPasskeyId, CancellationToken ct);
 
     /// <summary>
     /// Applies <paramref name="edit"/> to the subject and stamps it updated. A null member of the
@@ -342,8 +353,8 @@ public interface ISubjectRepository
     Task<int> CountStrandedByProviderAsync(Guid providerId, CancellationToken ct);
 
     /// <summary>
-    /// Whether any member of <paramref name="tenantId"/> holds a passkey or a working OIDC
-    /// identity, i.e. whether the tenant is past first-run setup.
+    /// Whether any member of <paramref name="tenantId"/> holds a passkey or an identity at any
+    /// provider (<c>SetupCredentialFilter</c>), i.e. whether the tenant is past first-run setup.
     /// </summary>
     /// <remarks>
     /// System-pinned: the auth status and the setup state are answered on public-share requests,

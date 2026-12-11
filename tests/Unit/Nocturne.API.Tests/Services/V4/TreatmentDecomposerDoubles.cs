@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.ProfileActivations;
@@ -68,6 +69,7 @@ internal static partial class TreatmentDecomposerDoubles
             insulin ?? Mock.Of<IPatientInsulinRepository>(),
             relativeTempBasalRates ?? TempBasalTestDeps.Unscheduled(),
             audit ?? Mock.Of<IAuditContext>(),
+            new ServiceCollection().BuildServiceProvider(),
             logger ?? NullLogger<TreatmentDecomposer>.Instance,
             time,
             changes);

@@ -2,17 +2,14 @@
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
-  import {
-    formatGlucoseValue,
-    formatGlucoseDelta,
-    relativeAge,
-  } from "#lib/utils/formatting.js";
+  import { formatGlucoseValue, formatGlucoseDelta, relativeAge } from "#lib/utils/formatting.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import { GlucoseValueIndicator } from "#lib/components/shared/index.js";
   import * as Sidebar from "#lib/components/ui/sidebar/index.js";
   import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
+  import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
 
   const realtimeStore = tryGetRealtimeStore();
 
@@ -31,20 +28,21 @@
   // CurrentBGDisplay hides itself below @md — so it carries the same stale/disconnected states.
   const value = $derived(glucose.value);
   const lastUpdated = $derived(realtimeStore?.lastUpdated ?? 0);
-  const tileVariant = $derived(
-    getGlucoseTileVariant(glucose.status)
-  );
+  const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
   const now = $derived(realtimeStore?.now ?? Date.now());
   const displayCurrentBG = $derived(value === null ? "—" : formatGlucoseValue(value, units));
   const isStale = $derived(now - lastUpdated > STALE_THRESHOLD_MS);
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
-  const statusText = $derived(
-    isDisconnected
-      ? "Connection error"
-      : relativeAge(lastUpdated, { now, fallback: "Unknown" })
+  const readingText = $derived(
+    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
   );
-  const statusTooltip = $derived(`Last reading: ${relativeAge(lastUpdated, { now, fallback: "Unknown" })}`);
+  const statusText = $derived(
+    isDisconnected ? "Connection error" : relativeAge(lastUpdated, { now, fallback: "Unknown" })
+  );
+  const statusTooltip = $derived(
+    `Last reading: ${relativeAge(lastUpdated, { now, fallback: "Unknown" })}`
+  );
 
   // Handle scroll events
   function handleScroll() {
@@ -98,6 +96,8 @@
         {isDisconnected}
         {statusText}
         {statusTooltip}
+        rangeLabel={readingText.rangeLabel}
+        announcement={readingText.announcement}
         size="xs"
       />
 

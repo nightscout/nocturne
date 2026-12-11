@@ -2,7 +2,6 @@ using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Health.GoogleHealth;
@@ -188,7 +187,7 @@ public class GoogleHealthWorkerTests
     {
         var tenant = Guid.NewGuid();
         var coordinator = InMemoryGoogleHealthCoordinator.Create();
-        var clock = new TimerClock();
+        var clock = new TimerObservingClock();
         var refused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var retried = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var tenants = new Mock<ITenantService>();
@@ -223,7 +222,8 @@ public class GoogleHealthWorkerTests
         try
         {
             await refused.Task.WaitAsync(timeout.Token);
-            Assert.Equal(GoogleHealthWorker.LedgerRetry, await clock.Armed.ReadAsync(timeout.Token));
+            await clock.WaitForCreatedAsync(1, description: "the worker to arm its first timer", cancellationToken: timeout.Token);
+            Assert.Equal(clock.Created(), clock.Created(timer => timer.DueTime == GoogleHealthWorker.LedgerRetry));
             clock.Advance(GoogleHealthWorker.LedgerRetry - TimeSpan.FromTicks(1));
             Assert.False(retried.Task.IsCompleted);
             Assert.Equal(1, Volatile.Read(ref calls));
@@ -338,7 +338,7 @@ public class GoogleHealthWorkerTests
     public async Task A_failed_import_is_retried_at_the_next_rescan()
     {
         var tenant = Guid.NewGuid();
-        var clock = new RescanClock();
+        var clock = new TimerObservingClock();
         var tenants = new Mock<ITenantService>();
         tenants.Setup(service => service.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         tenants.Setup(service => service.GetByIdAsync(tenant, It.IsAny<CancellationToken>()))
@@ -375,9 +375,12 @@ public class GoogleHealthWorkerTests
             tenants.Setup(service => service.GetAllAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync([new TenantDto(tenant, "tenant", "Tenant", true, DateTime.UtcNow)]);
             var retry = attempts.Reader.ReadAsync(hang.Token).AsTask();
+            var rescans = 0;
             while (true)
             {
-                var armed = clock.RescanArmed.ReadAsync(hang.Token).AsTask();
+                var armed = clock.WaitForCreatedAsync(
+                    ++rescans, timer => timer.DueTime == GoogleHealthCoordinator.RescanInterval,
+                    "the coordinator to wait out its next rescan", cancellationToken: hang.Token);
                 if (await Task.WhenAny(retry, armed) == retry) break;
                 clock.Advance(GoogleHealthCoordinator.RescanInterval);
             }
@@ -426,33 +429,4 @@ public class GoogleHealthWorkerTests
             ClientSecret = "synthetic-secret",
             RedirectUri = "https://example.test" + GoogleHealthPlatformOptions.CallbackPath
         });
-
-    /// <summary>A fake clock that reports the due time of each timer made on it.</summary>
-    private sealed class TimerClock : FakeTimeProvider
-    {
-        private readonly Channel<TimeSpan> armed = Channel.CreateUnbounded<TimeSpan>();
-
-        public ChannelReader<TimeSpan> Armed => armed.Reader;
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = base.CreateTimer(callback, state, dueTime, period);
-            armed.Writer.TryWrite(dueTime);
-            return timer;
-        }
-    }
-
-    private sealed class RescanClock : FakeTimeProvider
-    {
-        private readonly Channel<bool> armed = Channel.CreateUnbounded<bool>();
-
-        public ChannelReader<bool> RescanArmed => armed.Reader;
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = base.CreateTimer(callback, state, dueTime, period);
-            armed.Writer.TryWrite(true);
-            return timer;
-        }
-    }
 }

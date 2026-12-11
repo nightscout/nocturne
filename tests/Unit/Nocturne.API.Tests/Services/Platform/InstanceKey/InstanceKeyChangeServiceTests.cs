@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -34,7 +35,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
 
     private readonly ISecretEncryptionService _oldKey = Encryption("the-old-instance-key");
     private readonly ISecretEncryptionService _newKey = Encryption("the-new-instance-key");
-    private readonly ScanClock _clock = new(new DateTimeOffset(2026, 10, 27, 12, 0, 0, TimeSpan.Zero));
+    private readonly TimerObservingClock _clock = new(new DateTimeOffset(2026, 10, 27, 12, 0, 0, TimeSpan.Zero));
     // Never moves, so the snapshot never starts its unawaited refresh past the TTL, which would read the
     // shared connection while the test does.
     private readonly FakeTimeProvider _snapshotClock = new(new DateTimeOffset(2026, 10, 27, 12, 0, 0, TimeSpan.Zero));
@@ -116,7 +117,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
 
         var notice = _sent[0];
         notice.Actions.Select(a => a.ActionId).Should().Equal(
-            InstanceKeyChangeService.OpenConnectorsActionId, InstanceKeyChangeService.OpenAlertsActionId);
+            NotificationActionId.OpenConnectors.ToWireString(), NotificationActionId.OpenAlerts.ToWireString());
         ((IEnumerable<string>)notice.Metadata["Connectors"]).Should().ContainSingle()
             .Which.Should().Be(DisplayName("dexcom"));
         ((IEnumerable<UndecryptableAlertChannel>)notice.Metadata["AlertChannels"]).Should().Equal(
@@ -184,7 +185,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         await CreateService().ReconcileAsync(generation, CancellationToken.None);
 
         _sent.Should().OnlyContain(s => s.Urgency == NotificationUrgency.Warn
-            && s.Actions.Single().ActionId == InstanceKeyChangeService.OpenConnectorsActionId);
+            && s.Actions.Single().ActionId == NotificationActionId.OpenConnectors.ToWireString());
     }
 
     [Fact]
@@ -419,11 +420,13 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
     /// </summary>
     private async Task StartAndAwaitPassAsync(InstanceKeyChangeService service)
     {
-        var scans = _clock.Scans;
+        var scans = Scans();
         await service.StartAsync(CancellationToken.None);
         await Eventually.UntilAsync(
-            "the service to finish a pass", () => _clock.Scans > scans || service.ExecuteTask!.IsCompleted);
+            "the service to finish a pass", () => Scans() > scans || service.ExecuteTask!.IsCompleted);
     }
+
+    private int Scans() => _clock.Created(timer => timer.DueTime == InstanceKeyChangeService.RescanInterval);
 
     /// <summary>Moves the clock a scan at a time, since a scan may not yet be waiting when it moves.</summary>
     private void AdvanceRescan() => _clock.Advance(InstanceKeyChangeService.RescanInterval);
@@ -534,22 +537,6 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
     {
         _provider.Dispose();
         _database.Dispose();
-    }
-
-    /// <summary>Counts the scan waits the service starts, one for each pass that ends without clearing the change.</summary>
-    private sealed class ScanClock(DateTimeOffset start) : FakeTimeProvider(start)
-    {
-        private int _scans;
-
-        public int Scans => Volatile.Read(ref _scans);
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = base.CreateTimer(callback, state, dueTime, period);
-            if (dueTime == InstanceKeyChangeService.RescanInterval)
-                Interlocked.Increment(ref _scans);
-            return timer;
-        }
     }
 
     private sealed record Sent(

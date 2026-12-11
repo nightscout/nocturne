@@ -2,12 +2,12 @@ using Nocturne.Core.Models.LoopAnalysis;
 
 namespace Nocturne.Core.Contracts.Repositories;
 
-/// <summary>The temporary targets and overrides a tenant marked as exercise.</summary>
+/// <summary>The temporary targets and overrides a tenant marked as exercise, and the overrides it opted out.</summary>
 public interface IExerciseAdjustmentRepository
 {
-    /// <summary>The marked identities, or null when the tenant has never saved a choice.</summary>
-    Task<IReadOnlyList<AdjustmentIdentity>?> GetMarkedAsync(CancellationToken cancellationToken = default);
+    /// <summary>The tenant's marks, or null when it has never saved a choice.</summary>
+    Task<ExerciseMarks?> GetAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Replaces the tenant's marked identities with <paramref name="marked"/>, an empty list included.</summary>
-    Task SaveMarkedAsync(IReadOnlyList<AdjustmentIdentity> marked, CancellationToken cancellationToken = default);
+    /// <summary>Replaces both lists of the tenant's marks with <paramref name="marks"/>, empty lists included.</summary>
+    Task SaveAsync(ExerciseMarks marks, CancellationToken cancellationToken = default);
 }

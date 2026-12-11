@@ -9,6 +9,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
@@ -97,6 +98,7 @@ internal sealed class SampleDataSeeder
     private readonly ITempBasalRepository _tempBasals;
     private readonly IInAppNotificationRepository _notifications;
     private readonly IDemoDataPurge _demoPurge;
+    private readonly IRecordChangePublisher? _changes;
     private readonly TimeProvider _time;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<SampleDataSeeder> _logger;
@@ -148,7 +150,8 @@ internal sealed class SampleDataSeeder
         IDemoDataPurge demoPurge,
         TimeProvider time,
         ILoggerFactory loggerFactory,
-        ILogger<SampleDataSeeder> logger)
+        ILogger<SampleDataSeeder> logger,
+        IRecordChangePublisher? changes = null)
     {
         _tenantAccessor = tenantAccessor;
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
@@ -170,6 +173,7 @@ internal sealed class SampleDataSeeder
         _tempBasals = tempBasals;
         _notifications = notifications;
         _demoPurge = demoPurge;
+        _changes = changes;
         _time = time;
         _loggerFactory = loggerFactory;
         _logger = logger;
@@ -369,7 +373,8 @@ internal sealed class SampleDataSeeder
 
         await SeedBodyWeightAsync(db, clock, days, dataSource, ct);
         await SeedTimezoneTimelineAsync(db, clock, days, ct);
-        await SeedDndWindowAsync(db, clock, ct);
+        if (await SeedDndWindowAsync(db, clock, ct))
+            await _changes.PublishWrittenAsync([typeof(DndWindowRecord)]);
         var clockFaces = await SeedClockFacesAsync(db, ownerSubjectId, ct);
         var notificationCount = await SeedNotificationsAsync(ownerSubjectId, episodeTracker.Episodes, ct);
         await SeedLabHbA1cAsync(db, clock, dataSource, ct);
@@ -745,6 +750,7 @@ internal sealed class SampleDataSeeder
             excursionsCreated++;
         }
         await db.SaveChangesAsync(ct);
+        await _changes.PublishWrittenAsync([typeof(AlertExcursion)]);
 
         return (rulesCreated, excursionsCreated);
     }
@@ -1208,12 +1214,13 @@ internal sealed class SampleDataSeeder
 
     /// <summary>
     /// One historical, already-cleared DND window so the alerts pages show a
-    /// worked example without suppressing the demo's live alerts.
+    /// worked example without suppressing the demo's live alerts. False when the tenant already has a
+    /// window, and none is written.
     /// </summary>
-    internal static async Task SeedDndWindowAsync(NocturneDbContext db, SeedingClock clock, CancellationToken ct)
+    internal static async Task<bool> SeedDndWindowAsync(NocturneDbContext db, SeedingClock clock, CancellationToken ct)
     {
         if (await db.DndWindows.AnyAsync(ct))
-            return;
+            return false;
 
         var start = clock.LocalToday.AddDays(-1).AddHours(22.5);
         db.DndWindows.Add(new DndWindowEntity
@@ -1228,6 +1235,7 @@ internal sealed class SampleDataSeeder
             Source = "web",
         });
         await db.SaveChangesAsync(ct);
+        return true;
     }
 
     /// <summary>The default clock face for the owner, found-or-created by name.</summary>

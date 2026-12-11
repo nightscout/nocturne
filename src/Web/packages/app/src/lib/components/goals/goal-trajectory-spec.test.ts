@@ -21,28 +21,41 @@ const request = {
   days: 14,
   since: now - 60 * DAY_MS,
 };
-const daysBack = (spec: ReturnType<typeof goalTrajectorySpec>) => (now - Date.parse(spec.range.from)) / DAY_MS;
+const daysBack = (spec: ReturnType<typeof goalTrajectorySpec>) =>
+  (now - Date.parse(spec.range.from)) / DAY_MS;
 
 describe("a goal's trajectory spec", () => {
   // The API's GoalsIntegrationTests posts this file's spec, with its own goal and a range of the same length to now.
   it("is the spec the fixture holds, at the longest range, which the API's integration test runs", () => {
     const spec = goalTrajectorySpec({ ...request, since: now - 400 * DAY_MS }, now);
-    if (process.env.UPDATE_FIXTURES === "1") writeFileSync(FIXTURE, `${JSON.stringify(spec, null, 2)}\n`);
+    if (process.env.UPDATE_FIXTURES === "1")
+      writeFileSync(FIXTURE, `${JSON.stringify(spec, null, 2)}\n`);
     const fixture: unknown = existsSync(FIXTURE) ? JSON.parse(readFileSync(FIXTURE, "utf8")) : null;
     expect(fixture, "Out of date: rewrite it with UPDATE_FIXTURES=1").toEqual(spec);
-    expect(Date.parse(spec.range.to) - Date.parse(spec.range.from)).toBe(MAX_TRAJECTORY_DAYS * DAY_MS);
+    expect(Date.parse(spec.range.to) - Date.parse(spec.range.from)).toBe(
+      MAX_TRAJECTORY_DAYS * DAY_MS
+    );
   });
 
   it("draws the goal's fact over the goal's days each week as a line, and the goal's steps, on one track", () => {
     const [measure, goal] = goalTrajectorySpec(request, now).panels[0].tracks[0].layers;
 
     expect(measure).toMatchObject({
-      dataset: { name: "rolling_figures", source: "glucose_statistics", windowDays: 14, every: "week" },
+      dataset: {
+        name: "rolling_figures",
+        source: "glucose_statistics",
+        windowDays: 14,
+        every: "week",
+      },
       mark: "line",
       bindings: { x: "time", y: ["timeInRangePercent"] },
     });
     expect(goal).toMatchObject({
-      dataset: { name: "goals", goal: request.goalId, fact: { dataset: "glucose_statistics", field: "timeInRangePercent" } },
+      dataset: {
+        name: "goals",
+        goal: request.goalId,
+        fact: { dataset: "glucose_statistics", field: "timeInRangePercent" },
+      },
       mark: "steps",
       bindings: { y: ["timeInRangePercent"], reached: "reached" },
     });
@@ -56,8 +69,12 @@ describe("a goal's trajectory spec", () => {
   });
 
   it("starts no earlier than the longest range the datasets read", () => {
-    expect(daysBack(goalTrajectorySpec({ ...request, since: now - 400 * DAY_MS }, now))).toBe(MAX_TRAJECTORY_DAYS);
-    expect(daysBack(goalTrajectorySpec({ ...request, since: now - 180 * DAY_MS }, now))).toBe(MAX_TRAJECTORY_DAYS);
+    expect(daysBack(goalTrajectorySpec({ ...request, since: now - 400 * DAY_MS }, now))).toBe(
+      MAX_TRAJECTORY_DAYS
+    );
+    expect(daysBack(goalTrajectorySpec({ ...request, since: now - 180 * DAY_MS }, now))).toBe(
+      MAX_TRAJECTORY_DAYS
+    );
   });
 
   it("is at least four weeks long, for a goal set today", () => {
@@ -84,8 +101,12 @@ describe("the request for a goal's trajectory", () => {
   });
 
   it("starts at the goal's own agreement, or where it was written, for a goal with no steps", () => {
-    expect(trajectoryRequest(makeGoal({ steps: [] })).since).toBe(Date.parse("2026-11-14T09:00:00Z"));
-    expect(trajectoryRequest(makeGoal({ steps: [], agreedAt: undefined })).since).toBe(Date.parse("2026-11-13T09:00:00Z"));
+    expect(trajectoryRequest(makeGoal({ steps: [] })).since).toBe(
+      Date.parse("2026-11-14T09:00:00Z")
+    );
+    expect(trajectoryRequest(makeGoal({ steps: [], agreedAt: undefined })).since).toBe(
+      Date.parse("2026-11-13T09:00:00Z")
+    );
   });
 });
 
@@ -120,7 +141,10 @@ describe("how far a goal's trajectory runs after now", () => {
 describe("a goal's trajectory as the page's card shows it", () => {
   it("takes the panel's heading and its line of range away: the card has them", () => {
     const run = makeTrajectoryRun();
-    Object.assign(run.result.panels[0], { title: "Rolling figures", context: "2026-10-26 to 2026-11-30. 4 points." });
+    Object.assign(run.result.panels[0], {
+      title: "Rolling figures",
+      context: "2026-10-26 to 2026-11-30. 4 points.",
+    });
 
     const panel = forCard(readReport(run.result)!).panels[0];
 

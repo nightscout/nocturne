@@ -7,45 +7,27 @@
   import { illustrations } from "#lib/stores/illustrations.svelte.js";
   import NavigationProgress from "#lib/components/ui/NavigationProgress.svelte";
   import { Toaster } from "#lib/components/ui/sonner/index.js";
-  import * as alarmState from "#lib/stores/alarm-state.svelte.js";
   import { setPreferencesContext } from "#lib/stores/appearance-store.svelte.js";
-  import AlarmActiveView from "#lib/components/settings/alarm-preview/AlarmActiveView.svelte";
-  import EmergencyOverlay from "#lib/components/settings/alarm-preview/EmergencyOverlay.svelte";
+  import AlarmOverlays from "#lib/components/settings/alarm-preview/AlarmOverlays.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
+  import { lateSignIn } from "#lib/components/auth/late-sign-in.svelte.js";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import { createPageViewBeacon } from "#lib/telemetry/page-view-beacon.js";
-
-  const activeAlarm = $derived(alarmState.getActiveAlarm());
-  const alarmIsFlashing = $derived(alarmState.getIsFlashing());
-  let isEmergencyView = $state(false);
-
-  const showEmergencyButton = $derived(
-    activeAlarm?.profile.visual.showEmergencyContacts ?? false
-  );
-
-  function handleAlarmDismiss() {
-    alarmState.dismiss();
-    isEmergencyView = false;
-  }
-
-  function handleAlarmSnooze(minutes?: number) {
-    alarmState.snooze(minutes ?? activeAlarm?.profile.snooze.defaultMinutes ?? 15);
-    isEmergencyView = false;
-  }
-
-  function handleEmergencyClick() {
-    alarmState.dismiss();
-    isEmergencyView = true;
-  }
 
   let { children, data } = $props();
 
   // Mounted here rather than in a group layout so the error page and the setup routes can open it.
   const confirmIdentityDialog = lazyComponent(
-    () => import("#lib/components/auth/ConfirmIdentityDialog.svelte"),
+    () => import("#lib/components/auth/ConfirmIdentityDialog.svelte")
   );
   $effect(() => {
     if (confirmIdentity.open) confirmIdentityDialog.open = true;
+  });
+  const lateSignInDialog = lazyComponent(
+    () => import("#lib/components/auth/LateSignInDialog.svelte")
+  );
+  $effect(() => {
+    if (lateSignIn.waiting) lateSignInDialog.open = true;
   });
 
   setPreferencesContext(() => ({
@@ -76,27 +58,13 @@
 <NavigationProgress />
 <Toaster />
 
-{#if isEmergencyView && activeAlarm}
-  <EmergencyOverlay
-    profile={activeAlarm.profile}
-    enabledContacts={[]}
-    onClose={() => (isEmergencyView = false)}
-  />
-{/if}
-
-{#if activeAlarm && !isEmergencyView}
-  <AlarmActiveView
-    profile={activeAlarm.profile}
-    isFlashing={alarmIsFlashing}
-    {showEmergencyButton}
-    onSnooze={handleAlarmSnooze}
-    onDismiss={handleAlarmDismiss}
-    onEmergencyClick={handleEmergencyClick}
-  />
-{/if}
+<AlarmOverlays />
 
 {#if confirmIdentityDialog.component}
   <confirmIdentityDialog.component />
+{/if}
+{#if lateSignInDialog.component}
+  <lateSignInDialog.component />
 {/if}
 
 {@render children()}

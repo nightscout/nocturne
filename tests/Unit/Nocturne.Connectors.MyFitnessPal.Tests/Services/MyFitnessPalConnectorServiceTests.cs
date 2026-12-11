@@ -72,6 +72,10 @@ public class MyFitnessPalConnectorServiceTests
             new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
 
         result.Success.Should().BeTrue();
+        fixture.ConfigService.Verify(s => s.SaveRuntimeSecretsAsync(
+            "MyFitnessPal",
+            It.Is<Dictionary<string, string>>(saved => saved.ContainsKey("refreshToken") && saved.ContainsKey("userId")),
+            It.IsAny<CancellationToken>()), Times.Once);
         result.ItemsSynced.Should().Equal(new Dictionary<SyncDataType, int>
         {
             [SyncDataType.Food] = 0,
@@ -163,6 +167,7 @@ public class MyFitnessPalConnectorServiceTests
         internal MyFitnessPalConnectorService Service { get; }
         internal MyFitnessPalConnectorConfiguration Config { get; }
         internal List<List<ConnectorFoodEntryImport>> Published { get; }
+        internal Mock<IConnectorConfigurationService> ConfigService { get; }
 
         internal ServiceFixture(
             MyFitnessPalFakeHandler handler,
@@ -189,7 +194,7 @@ public class MyFitnessPalConnectorServiceTests
                 NullLogger<MyFitnessPalAuthTokenProvider>.Instance,
                 Mock.Of<IRetryDelayStrategy>());
 
-            var configService = new Mock<IConnectorConfigurationService>();
+            var configService = ConfigService = new Mock<IConnectorConfigurationService>();
             configService
                 .Setup(s => s.GetSecretsAsync("MyFitnessPal", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new Dictionary<string, string>());

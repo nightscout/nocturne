@@ -39,7 +39,10 @@ export function followOverview(refresh: () => void): { readonly live: boolean } 
       const now = Date.now();
       firstPingAt ??= now;
       if (pending) clearTimeout(pending);
-      const wait = Math.min(OVERVIEW_PING_DEBOUNCE_MS, firstPingAt + OVERVIEW_PING_MAX_WAIT_MS - now);
+      const wait = Math.min(
+        OVERVIEW_PING_DEBOUNCE_MS,
+        firstPingAt + OVERVIEW_PING_MAX_WAIT_MS - now
+      );
       pending = setTimeout(read, Math.max(wait, 0));
     });
 

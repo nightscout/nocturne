@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from "$app/paths";
   import { labelFor } from "#lib/components/ui/enum-value.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -31,10 +32,7 @@
     DeviceCategory,
     AidAlgorithm,
   } from "#lib/api/index.js";
-  import {
-    deviceCategoryLabels,
-    aidAlgorithmLabels,
-  } from "./labels";
+  import { deviceCategoryLabels, aidAlgorithmLabels } from "./labels";
   import { DeviceListState } from "./state.svelte";
   import { FormError, useSubmission } from "#lib/forms/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
@@ -48,6 +46,8 @@
   }
 
   let { variant = "dialog" }: Props = $props();
+
+  const sensorChangeSettingsHref = resolve("/(authenticated)/settings/data-quality");
 
   const deviceList = new DeviceListState();
   const inlineSubmission = useSubmission();
@@ -97,7 +97,7 @@
 
   let showInlineAid = $derived(inlineCategory === DeviceCategory.InsulinPump);
   let canAddInline = $derived(
-    inlineCategory !== "" && inlineManufacturer.trim() !== "" && inlineModel.trim() !== "",
+    inlineCategory !== "" && inlineManufacturer.trim() !== "" && inlineModel.trim() !== ""
   );
 
   function resetInlineForm() {
@@ -149,7 +149,7 @@
   // for SvelteKit's dot-path form parsing; createDevice's schema is flat.
   // updateDevice takes the record's fields under `request`; createDevice takes them flat.
   const deviceFields = $derived(
-    editing?.id ? deviceList.updateForm.fields.request : deviceList.createForm.fields,
+    editing?.id ? deviceList.updateForm.fields.request : deviceList.createForm.fields
   );
 
   function openDialog(device?: PatientDevice) {
@@ -164,9 +164,7 @@
       deviceStartDate = device.startDate
         ? new Date(device.startDate).toISOString().split("T")[0]
         : "";
-      deviceEndDate = device.endDate
-        ? new Date(device.endDate).toISOString().split("T")[0]
-        : "";
+      deviceEndDate = device.endDate ? new Date(device.endDate).toISOString().split("T")[0] : "";
       deviceIsCurrent = device.isCurrent ?? true;
       deviceNotes = device.notes ?? "";
     } else {
@@ -194,7 +192,10 @@
 
   // ── Rank reordering ─────────────────────────────────────────────
 
-  /** Moves the device at {@link index} one slot toward the front (-1) or back (+1) and persists the order. */
+  /**
+   * Moves the device at {@link index} one slot toward the front (-1) or back (+1) and persists the
+   * order.
+   */
   async function moveDevice(index: number, direction: -1 | 1) {
     const ids = deviceList.items.map((d) => d.id).filter((id): id is string => !!id);
     const target = index + direction;
@@ -336,7 +337,11 @@
             {#if showInlineAid}
               <div class="space-y-2">
                 <Label for="aid-algorithm">AID algorithm</Label>
-                <Select.Root type="single" name={deviceList.createForm.fields.aidAlgorithm.as("select").name} bind:value={inlineAidAlgorithm}>
+                <Select.Root
+                  type="single"
+                  name={deviceList.createForm.fields.aidAlgorithm.as("select").name}
+                  bind:value={inlineAidAlgorithm}
+                >
                   <Select.Trigger id="aid-algorithm">
                     {inlineAidAlgorithm
                       ? (labelFor(aidAlgorithmLabels, inlineAidAlgorithm) ?? inlineAidAlgorithm)
@@ -357,7 +362,12 @@
           {/each}
         </Card.Content>
         <Card.Footer class="flex justify-end gap-2">
-          <Button type="button" variant="outline" onclick={resetInlineForm} disabled={!!deviceList.createForm.pending}>
+          <Button
+            type="button"
+            variant="outline"
+            onclick={resetInlineForm}
+            disabled={!!deviceList.createForm.pending}
+          >
             Cancel
           </Button>
           <Button type="submit" disabled={!canAddInline || !!deviceList.createForm.pending}>
@@ -378,7 +388,6 @@
       Add device
     </Button>
   {/if}
-
 {:else}
   <!-- ── Dialog variant (settings-style) ───────────────────────── -->
 
@@ -392,29 +401,24 @@
   {:else}
     <div class="space-y-3">
       {#each deviceList.items as device, i (device.id)}
-        <div
-          class="flex items-center justify-between rounded-lg border p-3"
-        >
+        <div class="flex items-center justify-between rounded-lg border p-3">
           <div class="space-y-1 min-w-0 flex-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="font-medium text-sm">
-                {device.manufacturer ?? "Unknown"} {device.model ?? ""}
+                {device.manufacturer ?? "Unknown"}
+                {device.model ?? ""}
               </span>
               <Badge variant="secondary">
-                {labelFor(deviceCategoryLabels, device.deviceCategory) ??
-                  device.deviceCategory}
+                {labelFor(deviceCategoryLabels, device.deviceCategory) ?? device.deviceCategory}
               </Badge>
               {#if device.isCurrent}
-                <Badge variant="success">
-                  Current
-                </Badge>
+                <Badge variant="success">Current</Badge>
               {/if}
             </div>
             <div class="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
               {#if device.aidAlgorithm && device.aidAlgorithm !== AidAlgorithm.None}
                 <span>
-                  AID: {aidAlgorithmLabels[device.aidAlgorithm] ??
-                    device.aidAlgorithm}
+                  AID: {aidAlgorithmLabels[device.aidAlgorithm] ?? device.aidAlgorithm}
                 </span>
               {/if}
               {#if device.startDate}
@@ -425,6 +429,9 @@
               {/if}
               {#if device.serialNumber}
                 <span class="font-mono">SN: {device.serialNumber}</span>
+              {/if}
+              {#if device.deviceCategory === DeviceCategory.CGM}
+                <a class="underline" href={sensorChangeSettingsHref}>Sensor change detection</a>
               {/if}
             </div>
           </div>
@@ -451,18 +458,10 @@
                 </Button>
               </div>
             {/if}
-            <Button
-              variant="ghost"
-              size="icon"
-              onclick={() => openDialog(device)}
-            >
+            <Button variant="ghost" size="icon" onclick={() => openDialog(device)}>
               <Pencil class="h-4 w-4" />
             </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onclick={() => (deleteId = device.id ?? null)}
-            >
+            <Button variant="ghost" size="icon" onclick={() => (deleteId = device.id ?? null)}>
               <Trash2 class="h-4 w-4 text-destructive" />
             </Button>
           </div>
@@ -490,7 +489,7 @@
         </p>
       </div>
       <div class="space-y-2">
-        {#each deviceList.discoveredSources as source (JSON.stringify([source.dataSource, source.device]))}
+        {#each deviceList.discoveredSources as source (JSON.stringify( [source.dataSource, source.device] ))}
           <div class="flex items-center justify-between rounded-lg border border-dashed p-3">
             <div class="space-y-1 min-w-0 flex-1">
               <div class="flex items-center gap-2 flex-wrap">
@@ -501,14 +500,9 @@
                   <Badge variant="outline" class="font-mono">{source.dataSource}</Badge>
                 {/if}
               </div>
-              <div
-                class="flex items-center gap-3 text-xs text-muted-foreground flex-wrap"
-              >
+              <div class="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
                 <span>
-                  {plural(source.readingCount ?? 0, [
-                    "# reading",
-                    "# readings",
-                  ])}
+                  {plural(source.readingCount ?? 0, ["# reading", "# readings"])}
                 </span>
                 <span>Last seen {formatLastSeen(source.lastSeen)}</span>
               </div>
@@ -606,7 +600,11 @@
           {#if showAidAlgorithm}
             <div class="space-y-2">
               <Label for="device-aid">AID algorithm</Label>
-              <Select.Root type="single" name={deviceFields.aidAlgorithm.as("select").name} bind:value={deviceAidAlgorithm}>
+              <Select.Root
+                type="single"
+                name={deviceFields.aidAlgorithm.as("select").name}
+                bind:value={deviceAidAlgorithm}
+              >
                 <Select.Trigger id="device-aid">
                   {deviceAidAlgorithm
                     ? (labelFor(aidAlgorithmLabels, deviceAidAlgorithm) ?? deviceAidAlgorithm)
@@ -678,11 +676,7 @@
         </div>
 
         <Dialog.Footer>
-          <Button
-            type="button"
-            variant="outline"
-            onclick={() => (dialogOpen = false)}
-          >
+          <Button type="button" variant="outline" onclick={() => (dialogOpen = false)}>
             Cancel
           </Button>
           <Button type="submit" disabled={dialogSaving}>
@@ -710,8 +704,7 @@
     onConfirm={handleDelete}
   >
     {#snippet description()}
-      Are you sure you want to delete this device? This action cannot be
-      undone.
+      Are you sure you want to delete this device? This action cannot be undone.
     {/snippet}
   </ConfirmDialog>
 {/if}

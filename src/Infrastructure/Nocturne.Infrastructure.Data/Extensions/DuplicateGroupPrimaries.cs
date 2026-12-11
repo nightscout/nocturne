@@ -174,7 +174,7 @@ internal static class DuplicateGroupPrimaries
             {
                 copyIds = await GroupMatesAsync(ctx, type, [entity.Id], token);
                 if (copyIds.Length > 0)
-                    copies = await ctx.Set<TEntity>().Where(e => copyIds.Contains(e.Id)).ToListAsync(token);
+                    copies = await GroupCopies(ctx.Set<TEntity>()).Where(e => copyIds.Contains(e.Id)).ToListAsync(token);
                 foreach (var copy in copies)
                     copy.DeletedAt = deletedAt;
             }
@@ -206,7 +206,7 @@ internal static class DuplicateGroupPrimaries
             return [];
 
         return await ctx.WriteWithHistoryClampLiftedAsync(
-            token => rows.Where(e => missing.Contains(EF.Property<Guid>(e, "Id"))).ToListAsync(token), ct);
+            token => GroupCopies(rows).Where(e => missing.Contains(EF.Property<Guid>(e, "Id"))).ToListAsync(token), ct);
     }
 
     /// <summary>
@@ -260,15 +260,22 @@ internal static class DuplicateGroupPrimaries
             return (query, []);
 
         Guid[] all = [.. ids, .. mates];
-        var rows = ctx.Set<T>().Where(e => all.Contains(EF.Property<Guid>(e, "Id")));
+        var rows = GroupCopies(ctx.Set<T>()).Where(e => all.Contains(EF.Property<Guid>(e, "Id")));
         if (!ctx.HistoryClamped)
             return (rows, []);
 
-        var shown = await ctx.Set<T>().Where(e => mates.Contains(EF.Property<Guid>(e, "Id")))
+        var shown = await GroupCopies(ctx.Set<T>()).Where(e => mates.Contains(EF.Property<Guid>(e, "Id")))
             .Select(e => EF.Property<Guid>(e, "Id")).ToArrayAsync(ct);
         var hidden = await LiveIdsAsync(ctx, recordType, [.. mates.Except(shown)], ct);
         return (rows, [.. hidden]);
     }
+
+    /// <summary>
+    /// <paramref name="set"/> with the inferred sensor starts that detection turned off hides: they are
+    /// still copies of their group, and a person's delete of the group, and its restore, reach them.
+    /// </summary>
+    internal static IQueryable<T> GroupCopies<T>(IQueryable<T> set) where T : class
+        => set.IgnoreQueryFilters([NocturneDbContext.InferredSensorSessionFilterKey]);
 
     /// <summary>The other records linked into the duplicate groups of <paramref name="ids"/>.</summary>
     private static async Task<Guid[]> GroupMatesAsync(
@@ -345,7 +352,11 @@ internal static class DuplicateGroupPrimaries
         return ctx.Set<TEntity>().ExcludeDuplicates().Where(e => ids.Contains(e.Id) || primaries.Contains(e.Id));
     }
 
-    /// <summary>The live records in the duplicate groups of <paramref name="rows"/>, other than those rows.</summary>
+    /// <summary>
+    /// The live records in the duplicate groups of <paramref name="rows"/>, other than those rows,
+    /// including inferred sensor starts hidden while detection is off, since they are still the group's
+    /// copies and what a person's delete leaves to promote.
+    /// </summary>
     internal static IQueryable<TEntity> GroupMatesOf<TEntity>(
         NocturneDbContext ctx, RecordType recordType, IQueryable<TEntity> rows)
         where TEntity : class, IDuplicateFlagged
@@ -356,7 +367,7 @@ internal static class DuplicateGroupPrimaries
         var mates = ctx.LinkedRecords
             .Where(lr => lr.RecordType == key && groups.Contains(lr.CanonicalId))
             .Select(lr => lr.RecordId);
-        return ctx.Set<TEntity>().Where(e => mates.Contains(e.Id) && !ids.Contains(e.Id));
+        return GroupCopies(ctx.Set<TEntity>()).Where(e => mates.Contains(e.Id) && !ids.Contains(e.Id));
     }
 
     /// <summary>
@@ -664,7 +675,7 @@ internal static class DuplicateGroupPrimaries
     internal static Task<int> Derive<TEntity>(
         NocturneDbContext ctx, DbSet<TEntity> rows, RecordType recordType, Guid[] ids, CancellationToken ct)
         where TEntity : class, IDuplicateFlagged =>
-        Disagreeing(ctx, rows.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]), recordType, ids)
+        Disagreeing(ctx, rows.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey, NocturneDbContext.InferredSensorSessionFilterKey]), recordType, ids)
             .ExecuteUpdateAsync(s => s.SetProperty(e => e.IsDuplicate, e => !e.IsDuplicate), ct);
 
     /// <summary>
@@ -700,9 +711,9 @@ internal static class DuplicateGroupPrimaries
     /// that commits after the walk has passed its stamp is missed by this walk and read by the next.
     /// </summary>
     /// <remarks>
-    /// The eight tables with a <c>sys_updated_at</c> are walked on their non-partial
-    /// <c>(tenant_id, sys_updated_at, id)</c> history index, and state spans, which have no such stamp,
-    /// on their <c>(tenant_id, id)</c> primary key. The flag's partial read indexes cannot serve the
+    /// The eight tables with a tenant-led history index are walked on their non-partial
+    /// <c>(tenant_id, sys_updated_at, id)</c> index, and state spans, whose history index is led by
+    /// the category, by id. The flag's partial read indexes cannot serve the
     /// walk: a wrongly flagged row is exactly one they leave out.
     /// </remarks>
     public static IAsyncEnumerable<DisagreeingRow[]> DisagreeingPagesAsync(
@@ -719,7 +730,7 @@ internal static class DuplicateGroupPrimaries
         NocturneDbContext ctx, DbSet<TEntity> set, RecordType recordType, int pageSize, CancellationToken ct)
         where TEntity : class, IDuplicateFlagged, ISystemTimestamped
     {
-        var rows = set.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]).AsNoTracking();
+        var rows = set.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey, NocturneDbContext.InferredSensorSessionFilterKey]).AsNoTracking();
         return PagesAsync<TEntity, UpdateKey>(
             ctx, recordType, pageSize,
             after => (after is null
@@ -739,7 +750,7 @@ internal static class DuplicateGroupPrimaries
         NocturneDbContext ctx, DbSet<TEntity> set, RecordType recordType, int pageSize, CancellationToken ct)
         where TEntity : class, IDuplicateFlagged
     {
-        var rows = set.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]).AsNoTracking();
+        var rows = set.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey, NocturneDbContext.InferredSensorSessionFilterKey]).AsNoTracking();
         return PagesAsync<TEntity, IdKey>(
             ctx, recordType, pageSize,
             after => (after is null ? rows : rows.Where(e => e.Id.CompareTo(after.Id) > 0)).OrderBy(e => e.Id),
@@ -788,7 +799,8 @@ internal static class DuplicateGroupPrimaries
     /// <summary>
     /// Which of <paramref name="ids"/> are live, read with the history clamp lifted
     /// (<see cref="HistoryClampLiftExtensions"/>): a copy older than a clamped caller's window is still
-    /// a survivor the repick may promote.
+    /// a survivor the repick may promote. An inferred start hidden while detection is off is live too:
+    /// it is a copy the group keeps, and shows again when detection comes back on.
     /// </summary>
     private static Task<HashSet<Guid>> LiveIdsAsync(
         NocturneDbContext ctx, RecordType recordType, Guid[] ids, CancellationToken ct) =>
@@ -812,7 +824,7 @@ internal static class DuplicateGroupPrimaries
 
     internal static async Task<HashSet<Guid>> Live<TEntity>(IQueryable<TEntity> rows, Guid[] ids, CancellationToken ct)
         where TEntity : class, IIdentified, ISoftDeletable =>
-        (await rows.AsNoTracking().Where(e => e.DeletedAt == null && ids.Contains(e.Id)).Select(e => e.Id).ToListAsync(ct))
+        (await GroupCopies(rows).AsNoTracking().Where(e => e.DeletedAt == null && ids.Contains(e.Id)).Select(e => e.Id).ToListAsync(ct))
         .ToHashSet();
 
     /// <summary>

@@ -38,7 +38,8 @@
       notice = "sent";
     } catch (err) {
       error = describeSubmitError(err, "We could not send the link. Try again in a few minutes.", {
-        email_link_throttled: "We sent a link a short time ago. Wait a few minutes, then try again.",
+        email_link_throttled:
+          "We sent a link a short time ago. Wait a few minutes, then try again.",
         email_delivery_failed: "We could not send the link. Try again in a few minutes.",
       });
     } finally {
@@ -68,7 +69,8 @@
         Recovery email
       </Card.Title>
       <Card.Description>
-        If you lose your sign-in, we send a link to this address so you can get back in. Use an address that only you can read.
+        If you lose your sign-in, we send a link to this address so you can get back in. Use an
+        address that only you can read.
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-3">
@@ -97,7 +99,9 @@
               Resend
             </Button>
           {/if}
-          <Button variant="outline" disabled={busy !== null} onclick={() => (editing = true)}>Change</Button>
+          <Button variant="outline" disabled={busy !== null} onclick={() => (editing = true)}
+            >Change</Button
+          >
           <Button variant="outline" disabled={busy !== null} onclick={remove}>
             {#if busy === "remove"}
               <Loader2 class="mr-1.5 h-4 w-4 animate-spin" />
@@ -107,7 +111,11 @@
         </div>
       {/if}
       {#if notice}
-        <RecoveryEmailOutcomeNotice outcome={notice} canResend class="text-sm text-muted-foreground" />
+        <RecoveryEmailOutcomeNotice
+          outcome={notice}
+          canResend
+          class="text-sm text-muted-foreground"
+        />
       {/if}
       <FormError issues={error} />
     </Card.Content>

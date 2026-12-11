@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -35,10 +36,21 @@ public sealed class TreatmentSocketCollection(ITreatmentService treatments, IDoc
 
     public override string Name => LegacySocketConditions.Treatments;
 
-    protected override Treatment Read(JsonObject document) => processing.ProcessTreatment(base.Read(document));
+    protected override Treatment Prepare(Treatment record) => processing.ProcessTreatment(record);
 
-    protected override Task<Treatment?> GetAsync(string id, CancellationToken cancellationToken) =>
-        treatments.GetTreatmentByIdAsync(id, cancellationToken);
+    /// <summary>
+    /// Moves the treatment as <see cref="LegacyRetime"/> does on every path. A change that leaves no time
+    /// is dated as <see cref="IDocumentProcessingService.ProcessTimestamp"/> dates it, as the v1 write does.
+    /// </summary>
+    protected override void Merge(
+        Treatment record, IReadOnlyCollection<string> named, IReadOnlyCollection<string> unset, Action merge)
+    {
+        LegacyRetime.Change(record, [.. named, .. unset], merge, processing);
+        SanitizeNamed(record, named, processing);
+    }
+
+    protected override async Task<IReadOnlyList<Treatment>> GetAsync(string id, CancellationToken cancellationToken) =>
+        NoneOrOne(await treatments.GetTreatmentByIdAsync(id, cancellationToken));
 
     protected override async Task<IReadOnlyList<Treatment>> CreateAsync(
         Treatment record, CancellationToken cancellationToken)

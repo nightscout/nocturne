@@ -100,31 +100,16 @@ public sealed class ChatIdentityDirectoryService(
 
     /// <summary>
     /// Returns every active directory entry for a tenant, whatever its subject's state, for a list that
-    /// shows what holds each chat account (<see cref="LinksOfTenant"/>).
+    /// shows what holds each chat account (<see cref="ChatLinks.OfTenant"/>).
     /// </summary>
     public async Task<IReadOnlyList<ChatIdentityDirectoryEntry>> GetByTenantAsync(
         Guid tenantId, CancellationToken ct)
     {
         await using var db = await contextFactory.CreatePlatformAsync(ct);
-        return await LinksOfTenant(db, tenantId)
+        return await ChatLinks.OfTenant(db, tenantId)
             .OrderBy(d => d.CreatedAt)
             .ToListAsync(ct);
     }
-
-    /// <summary>
-    /// Every active entry linking a chat account to <paramref name="tenantId"/>, on a context of any
-    /// tenant, whether or not its subject is active. For what only lists or names a link; a read that
-    /// delivers or routes through it uses <see cref="ReachableLinksOfTenant"/>.
-    /// </summary>
-    public static IQueryable<ChatIdentityDirectoryEntry> LinksOfTenant(NocturneDbContext db, Guid tenantId) =>
-        db.ChatIdentityDirectory.Where(d => d.TenantId == tenantId && d.IsActive);
-
-    /// <summary>
-    /// The entries of <see cref="LinksOfTenant"/> whose subject is active (<see cref="ChatLinkSubjectFilter"/>),
-    /// which is who an alert may be delivered to.
-    /// </summary>
-    public static IQueryable<ChatIdentityDirectoryEntry> ReachableLinksOfTenant(NocturneDbContext db, Guid tenantId) =>
-        LinksOfTenant(db, tenantId).WithActiveSubject(db);
 
     /// <summary>Whether the link's subject is active (<see cref="ChatLinkSubjectFilter"/>).</summary>
     public async Task<bool> HasActiveSubjectAsync(Guid linkId, CancellationToken ct)

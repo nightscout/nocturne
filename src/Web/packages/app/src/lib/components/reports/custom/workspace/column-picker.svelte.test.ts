@@ -14,7 +14,9 @@ function figures() {
     return b;
   };
   report.setSource(block(), "glucose_statistics");
-  render(ColumnPicker, { props: { report, target: block(), heading: "Figures to show", more: "More figures" } });
+  render(ColumnPicker, {
+    props: { report, target: block(), heading: "Figures to show", more: "More figures" },
+  });
   return { report, block };
 }
 
@@ -23,13 +25,17 @@ describe("the figures and columns a block shows", () => {
     const { block } = figures();
     const own = block().columns.length;
 
-    await expect.element(page.getByRole("checkbox", { name: "Glycemic risk index" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("checkbox", { name: "Glycemic risk index" }))
+      .not.toBeInTheDocument();
     await page.getByRole("button", { name: "More figures" }).click();
     await page.getByRole("checkbox", { name: "Glycemic risk index" }).click();
 
     expect(block().columns).toHaveLength(own + 1);
     expect(block().columns.at(-1)).toBe("gri");
-    await expect.element(page.getByRole("button", { name: "More figures (1 shown)" })).toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "More figures (1 shown)" }))
+      .toBeInTheDocument();
 
     await page.getByRole("checkbox", { name: "Glycemic risk index" }).click();
     expect(block().columns).not.toContain("gri");

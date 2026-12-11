@@ -25,7 +25,10 @@
 </script>
 
 <CodaLayout year={view.year} {actions}>
-  <div class="card-ring" use:plot={{ slide: entry, build: yearRing(daysInYear(view.year), 1.5, true), over: true }}></div>
+  <div
+    class="card-ring"
+    use:plot={{ slide: entry, build: yearRing(daysInYear(view.year), 1.5, true), over: true }}
+  ></div>
   {#if archetypeName(coda.archetype)}
     <div class="card-name">
       <span class="card-you">You are</span>
@@ -33,10 +36,19 @@
     </div>
   {/if}
   <dl class="card-facts">
-    <div><dt>Readings</dt><dd>{numberText(coda.readings ?? 0)}</dd></div>
-    <div><dt>Time in range</dt><dd>{numberText(coda.tirPercent ?? 0)}%</dd></div>
+    <div>
+      <dt>Readings</dt>
+      <dd>{numberText(coda.readings ?? 0)}</dd>
+    </div>
+    <div>
+      <dt>Time in range</dt>
+      <dd>{numberText(coda.tirPercent ?? 0)}%</dd>
+    </div>
     {#each facts as fact (fact.kind)}
-      <div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>
+      <div>
+        <dt>{fact.label}</dt>
+        <dd>{fact.value}</dd>
+      </div>
     {/each}
   </dl>
 </CodaLayout>

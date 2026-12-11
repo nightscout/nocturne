@@ -9,6 +9,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -62,6 +63,20 @@ public class GlookoRegionLookupTests
         handler.SignIns.Should().ContainSingle().Which.Host.Should().Be("api.glooko.com");
         (await provider.GetCachedSessionAsync())!.Metadata!
             .Should().Contain(GlookoAuthTokenProvider.RegionMetadataKey, GlookoConstants.DefaultRegion);
+    }
+
+    [Fact]
+    public async Task Auto_LookupFinallyRefused_IsNotSignedInOnAGuessAndNamesTheRefusal()
+    {
+        const string reason = "Nocturne will not send requests to that address.";
+        var handler = new SignInHandler(() => throw new OutboundRefusedException(reason, isFinal: true));
+        var provider = Provider(handler);
+
+        var token = await provider.GetValidTokenAsync(Config(GlookoConstants.RegionAuto));
+
+        token.Should().BeNull();
+        handler.SignIns.Should().BeEmpty("a lookup that will never be sent is not a reason to guess a region");
+        provider.SignInFailureReason.Should().Be(reason);
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
+using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Tandem.Mappers;
@@ -24,7 +25,7 @@ public readonly record struct TandemBasalSpans(List<TempBasal> Spans, DateTime? 
 /// fetch is complete through. Mirrors <c>tconnectsync</c>'s <c>process_basal.py</c>,
 /// including the <c>IGNORE_ZERO_UNIT_BASAL</c> behaviour.
 /// </summary>
-public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock)
+public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock, TandemPumpKey pump)
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
 
@@ -68,7 +69,7 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock)
                 EndTimestamp = end > start ? end : null,
                 UtcOffset = utcOffset,
                 Device = TandemMapHelpers.Source,
-                LegacyId = LegacyIdOf(ev),
+                LegacyId = LegacyIdOf(pump, ev),
                 PumpRecordId = ev.SeqNum.ToString(),
                 Rate = rate,
                 Origin = MapOrigin(ev.EnumName("Commanded Rate Source")),
@@ -80,7 +81,7 @@ public sealed class TandemBasalMapper(ILogger logger, TandemPumpClock clock)
     }
 
     /// <summary>The legacy id of the span <paramref name="ev"/> starts.</summary>
-    public static string LegacyIdOf(TandemPumpEvent ev) => LegacyIds.Of("basal", TandemMapHelpers.EventKey(ev));
+    public static string LegacyIdOf(TandemPumpKey pump, TandemPumpEvent ev) => LegacyIds.Of("basal", TandemMapHelpers.EventKey(pump, ev));
 
     private static TempBasalOrigin MapOrigin(string? source) => source switch
     {

@@ -31,6 +31,7 @@ export function transformChartData(data: DashboardChartDataDto) {
     sgv: p.sgv ?? 0,
     direction: p.direction,
     dataSource: p.dataSource,
+    startsRun: p.startsRun === true,
     color: getGlucoseColor(p.sgv ?? 0, thresholds),
   });
 
@@ -60,6 +61,7 @@ export function transformChartData(data: DashboardChartDataDto) {
 
     glucoseData: (data.glucoseData ?? []).map(toGlucosePoint),
     invalidGlucoseData: (data.invalidGlucoseData ?? []).map(toGlucosePoint),
+    glucoseGapLimitMinutes: data.glucoseGapLimitMinutes ?? 0,
     thresholds,
 
     bolusMarkers: (data.bolusMarkers ?? []).map((m) => ({
@@ -102,6 +104,7 @@ export function transformChartData(data: DashboardChartDataDto) {
       reason: t.reason ?? null,
     })),
     activitySpans: mapSpans(data.activitySpans),
+    dataExclusionSpans: mapSpans(data.dataExclusionSpans),
     tempBasalSpans: mapSpans(data.tempBasalSpans),
     basalDeliverySpans: (data.basalDeliverySpans ?? []).map((s) => ({
       ...s,

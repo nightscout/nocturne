@@ -1,13 +1,13 @@
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Connectors;
 
 /// <summary>
-/// Imports food entries sourced from connectors (e.g. MyFitnessPal) and deduplicates them against
-/// the existing food catalogue via <see cref="IMealMatchingService"/>. New food entries are created
-/// for unmatched items; matched items are linked to the canonical food record.
+/// Stores food entries sourced from connectors (e.g. MyFitnessPal), raises meal match suggestions for
+/// them through <see cref="IMealMatchingService"/>, and deletes the entries the source no longer has, withdrawing their suggestions.
 /// </summary>
 /// <seealso cref="IConnectorFoodEntryService"/>
 public class ConnectorFoodEntryService : IConnectorFoodEntryService
@@ -56,10 +56,10 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
             {
                 await _mealMatchingService.ProcessNewFoodEntriesAsync(userId, upsert.EntriesToMatch, cancellationToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (StoreFailure.Is(ex))
             {
                 _logger.LogError(ex, "Failed to process food entries for meal matching");
-                // Don't fail the import if matching fails
+                // The entries are already stored, so a store failure in matching does not fail the import.
             }
         }
 
@@ -102,8 +102,7 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
                 {
                     await _mealMatchingService.WithdrawSuggestionAsync(userId, entryId, cancellationToken);
                 }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception ex)
+                catch (Exception ex) when (StoreFailure.Is(ex))
                 {
                     _logger.LogWarning(
                         ex,

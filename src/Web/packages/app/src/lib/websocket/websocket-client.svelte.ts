@@ -12,6 +12,7 @@ import { realtimeSocketOptions } from "./socket-options";
 import {
   parseAlarm,
   parseAnnouncement,
+  parseArchivedNotification,
   parseDataUpdate,
   parseNotification,
   parseStatus,
@@ -27,31 +28,39 @@ import { isoNow } from "#lib/utils/now.js";
 /** The bridge's handshake error for a share host. Final: retrying cannot change it. */
 const SHARE_REALTIME_UNSUPPORTED = "share_realtime_unsupported";
 
-/** Per-socket record of whether its handshake carried a ticket. The bridge
- *  admits a ticket-less handshake so legacy Nightscout clients can run the
- *  classic `authorize` exchange, but joins such a socket to no room. */
+/**
+ * Per-socket record of whether its handshake carried a ticket. The bridge admits a ticket-less
+ * handshake so legacy Nightscout clients can run the classic `authorize` exchange, but joins such a
+ * socket to no room.
+ */
 interface HandshakeState {
-  /** Sequence of the most recently started attempt. Socket.IO re-invokes `auth`
-   *  on every engine reopen without waiting for the previous invocation to
-   *  settle, so a slow ticket fetch can still be in flight when the next attempt
-   *  begins. Only the newest attempt may publish its verdict. */
+  /**
+   * Sequence of the most recently started attempt. Socket.IO re-invokes `auth` on every engine
+   * reopen without waiting for the previous invocation to settle, so a slow ticket fetch can still
+   * be in flight when the next attempt begins. Only the newest attempt may publish its verdict.
+   */
   attempt: number;
   ticketPresented: boolean;
 }
 
-/** Outcome of one ticket fetch, returned rather than written to the client so a
- *  superseded attempt cannot overwrite the live one's verdict. */
+/**
+ * Outcome of one ticket fetch, returned rather than written to the client so a superseded attempt
+ * cannot overwrite the live one's verdict.
+ */
 interface TicketResult {
   token: string | null;
-  /** A definitive denial (the user isn't permitted realtime for this tenant)
-   *  rather than a transient failure. */
+  /**
+   * A definitive denial (the user isn't permitted realtime for this tenant) rather than a transient
+   * failure.
+   */
   denied: boolean;
 }
 
-/** Oldest a prefetched ticket may be when presented: half the bridge's
- *  `HANDSHAKE_TICKET_LIFETIME_MS`, counted from the request's start, which
- *  precedes the ticket's signing. That constant's module needs node crypto, so
- *  the browser cannot import it. */
+/**
+ * Oldest a prefetched ticket may be when presented: half the bridge's
+ * `HANDSHAKE_TICKET_LIFETIME_MS`, counted from the request's start, which precedes the ticket's
+ * signing. That constant's module needs node crypto, so the browser cannot import it.
+ */
 const PREFETCHED_TICKET_MAX_AGE_MS = 60_000;
 
 export class WebSocketClient {
@@ -72,30 +81,38 @@ export class WebSocketClient {
   private reconnectAttempts = $state(0);
   private lastMessageTime = $state<number>(0);
 
-  /** Verdict of the live handshake attempt's ticket fetch: true for a definitive
-   *  denial (the user isn't permitted realtime for this tenant) rather than a
-   *  transient failure. Lets connect_error stay quiet and stop retrying for
-   *  unauthorized users. Written only under the `activeHandshake` guard, so a
-   *  superseded attempt can't strand a good socket. */
+  /**
+   * Verdict of the live handshake attempt's ticket fetch: true for a definitive denial (the user
+   * isn't permitted realtime for this tenant) rather than a transient failure. Lets connect_error
+   * stay quiet and stop retrying for unauthorized users. Written only under the `activeHandshake`
+   * guard, so a superseded attempt can't strand a good socket.
+   */
   private lastTicketDenied = false;
-  /** The handshake state of the socket currently being established, so an
-   *  attempt belonging to a replaced socket can recognise itself as stale. */
+  /**
+   * The handshake state of the socket currently being established, so an attempt belonging to a
+   * replaced socket can recognise itself as stale.
+   */
   private activeHandshake: HandshakeState | null = null;
-  /** Set when disconnect() is called so a scheduled retry doesn't resurrect a
-   *  deliberately-closed socket. */
+  /**
+   * Set when disconnect() is called so a scheduled retry doesn't resurrect a deliberately-closed
+   * socket.
+   */
   private intentionallyClosed = false;
   private authRetryTimer: ReturnType<typeof setTimeout> | null = null;
   /** Consecutive auth-retry count, for exponential backoff. Reset on connect. */
   private authRetryCount = 0;
-  /** Whether the current error episode has already notified handlers, so a
-   *  retry storm doesn't fire a toast every few seconds. Reset on connect. */
+  /**
+   * Whether the current error episode has already notified handlers, so a retry storm doesn't fire
+   * a toast every few seconds. Reset on connect.
+   */
   private hasNotifiedConnectError = false;
   /** Ticket-less retries tolerated before the failure is surfaced. */
   private static readonly QUIET_AUTH_RETRIES = 3;
-  /** Ticket request started by `prefetchTicket`, consumed by the next handshake
-   *  attempt whatever its outcome. */
-  private prefetchedTicket: { result: Promise<TicketResult>; requestedAt: number } | null =
-    null;
+  /**
+   * Ticket request started by `prefetchTicket`, consumed by the next handshake attempt whatever its
+   * outcome.
+   */
+  private prefetchedTicket: { result: Promise<TicketResult>; requestedAt: number } | null = null;
 
   /** Check if the client has a valid URL configured */
   hasValidUrl(): boolean {
@@ -105,8 +122,7 @@ export class WebSocketClient {
   // Derived state
   isConnected = $derived(this.connectionStatus === "connected");
   isConnecting = $derived(
-    this.connectionStatus === "connecting" ||
-      this.connectionStatus === "reconnecting"
+    this.connectionStatus === "connecting" || this.connectionStatus === "reconnecting"
   );
   timeSinceLastMessage = $derived.by(() => {
     if (!this.lastMessageTime) return null;
@@ -117,9 +133,10 @@ export class WebSocketClient {
     this.config = config;
   }
 
-  /** Open the socket to the bridge. Does nothing while one exists, connecting
-   *  or connected: reopening a dropped one is `ensureConnected`'s, and a
-   *  replacement follows `disconnect()`. */
+  /**
+   * Open the socket to the bridge. Does nothing while one exists, connecting or connected:
+   * reopening a dropped one is `ensureConnected`'s, and a replacement follows `disconnect()`.
+   */
   connect(): void {
     if (this.socket) {
       return;
@@ -170,16 +187,14 @@ export class WebSocketClient {
 
       this.setupEventListeners(handshake);
     } catch (error) {
-      this.handleError(
-        "connection",
-        "Failed to create socket connection",
-        error
-      );
+      this.handleError("connection", "Failed to create socket connection", error);
     }
   }
 
-  /** Reconnect a dropped socket, e.g. when a backgrounded tab returns. A denied
-   *  session stays down: that denial is terminal by design. */
+  /**
+   * Reconnect a dropped socket, e.g. when a backgrounded tab returns. A denied session stays down:
+   * that denial is terminal by design.
+   */
   ensureConnected(): void {
     if (this.socket?.connected || this.connectionStatus === "unauthorized") return;
     this.intentionallyClosed = false;
@@ -191,17 +206,21 @@ export class WebSocketClient {
     this.connect();
   }
 
-  /** Start the ticket request the first handshake would make, so it overlaps
-   *  whatever the caller does before `connect()`. */
+  /**
+   * Start the ticket request the first handshake would make, so it overlaps whatever the caller
+   * does before `connect()`.
+   */
   prefetchTicket(): void {
     if (!this.config.url || this.config.disabled || this.socket || this.prefetchedTicket) return;
     const requestedAt = Date.now();
     this.prefetchedTicket = { result: this.fetchTicket(), requestedAt };
   }
 
-  /** Open the socket only once a ticket is in hand, so a viewer the API denies
-   *  opens no connection at all and stays `unauthorized`. A transient failure
-   *  opens it anyway, and the handshake retries as {@link connect}'s does. */
+  /**
+   * Open the socket only once a ticket is in hand, so a viewer the API denies opens no connection
+   * at all and stays `unauthorized`. A transient failure opens it anyway, and the handshake retries
+   * as {@link connect}'s does.
+   */
   async connectIfAdmitted(): Promise<void> {
     this.prefetchTicket();
     const prefetched = this.prefetchedTicket;
@@ -216,8 +235,10 @@ export class WebSocketClient {
     this.connect();
   }
 
-  /** The prefetched result, once, if it is recent and holds a token or a
-   *  definitive denial; otherwise a fresh fetch. */
+  /**
+   * The prefetched result, once, if it is recent and holds a token or a definitive denial;
+   * otherwise a fresh fetch.
+   */
   private async takeTicket(): Promise<TicketResult> {
     const prefetched = this.prefetchedTicket;
     this.prefetchedTicket = null;
@@ -227,11 +248,12 @@ export class WebSocketClient {
     return fresh && (result.token || result.denied) ? result : this.fetchTicket();
   }
 
-  /** Fetch a realtime handshake ticket from the BFF. Reports a denial only for a
-   *  definitive one (`retry` not set by the endpoint); transient failures
-   *  (timeout, network, 5xx) report false so the connect_error path keeps
-   *  retrying. Bounded by a timeout so the Socket.IO `auth` callback always
-   *  resolves. */
+  /**
+   * Fetch a realtime handshake ticket from the BFF. Reports a denial only for a definitive one
+   * (`retry` not set by the endpoint); transient failures (timeout, network, 5xx) report false so
+   * the connect_error path keeps retrying. Bounded by a timeout so the Socket.IO `auth` callback
+   * always resolves.
+   */
   private async fetchTicket(): Promise<TicketResult> {
     try {
       const res = await fetch(`${this.config.url}${this.config.ticketPath ?? "/realtime/ticket"}`, {
@@ -253,10 +275,11 @@ export class WebSocketClient {
     }
   }
 
-  /** A handshake ticket rejection is a server-side middleware error, which
-   *  Socket.IO does NOT auto-reconnect from. Schedule a manual retry, backing
-   *  off, so a transient ticket failure doesn't strand realtime until a page
-   *  reload nor hammer the endpoint while it's down. */
+  /**
+   * A handshake ticket rejection is a server-side middleware error, which Socket.IO does NOT
+   * auto-reconnect from. Schedule a manual retry, backing off, so a transient ticket failure
+   * doesn't strand realtime until a page reload nor hammer the endpoint while it's down.
+   */
   private scheduleAuthRetry(): void {
     if (this.authRetryTimer || this.intentionallyClosed) return;
     const base = this.config.reconnectDelay || 5000;
@@ -270,10 +293,12 @@ export class WebSocketClient {
     }, delay);
   }
 
-  /** Drop a ticket-less handshake rather than leave it masquerading as a working
-   *  connection. A definitive denial is terminal and reported as `unauthorized`
-   *  so the UI shows "no realtime" rather than an error the user cannot act on;
-   *  a slow or failing ticket endpoint is retried with backoff. */
+  /**
+   * Drop a ticket-less handshake rather than leave it masquerading as a working connection. A
+   * definitive denial is terminal and reported as `unauthorized` so the UI shows "no realtime"
+   * rather than an error the user cannot act on; a slow or failing ticket endpoint is retried with
+   * backoff.
+   */
   private handleTicketlessConnection(): void {
     this.socket?.disconnect();
 
@@ -455,7 +480,7 @@ export class WebSocketClient {
 
     this.socket.on("notificationArchived", (data: unknown) => {
       this.updateMessageStats();
-      const notification = parseNotification(data);
+      const notification = parseArchivedNotification(data);
       if (notification) this.eventHandlers.notificationArchived?.(notification);
     });
 
@@ -491,10 +516,7 @@ export class WebSocketClient {
   }
 
   /** Register event handlers */
-  on<K extends keyof WebSocketEventHandlers>(
-    event: K,
-    handler: WebSocketEventHandlers[K]
-  ): void {
+  on<K extends keyof WebSocketEventHandlers>(event: K, handler: WebSocketEventHandlers[K]): void {
     this.eventHandlers[event] = handler;
   }
 
@@ -519,11 +541,7 @@ export class WebSocketClient {
   }
 
   /** Handle errors consistently */
-  private handleError(
-    type: WebSocketError["type"],
-    message: string,
-    details?: unknown
-  ): void {
+  private handleError(type: WebSocketError["type"], message: string, details?: unknown): void {
     this.connectionStatus = "error";
     this.lastError = {
       type,

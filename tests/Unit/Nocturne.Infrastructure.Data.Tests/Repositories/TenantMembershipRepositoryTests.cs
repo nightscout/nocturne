@@ -356,7 +356,7 @@ public class TenantMembershipRepositoryTests : IDisposable
     public async Task TheSetupGateReadsCredentialsAndRecoveryModeFromTheMembers()
     {
         (await Members().ReadSetupGateAsync(_tenant, Now, CancellationToken.None)).Should().BeNull("no member yet");
-        (await Members().CountSetupCredentialsAsync(_tenant, CancellationToken.None)).Should().Be(new SetupCredentialCounts(0, 0, 0));
+        (await Members().CountMembersAsync(_tenant, CancellationToken.None)).Should().Be(0);
 
         var orphan = await JoinAsync(await SubjectAsync("Orphan"), _ownerRole);
         (await Members().ReadSetupGateAsync(_tenant, Now, CancellationToken.None))
@@ -367,7 +367,7 @@ public class TenantMembershipRepositoryTests : IDisposable
         var credentialed = await JoinAsync(await SubjectAsync("Credentialed"), _caretakerRole);
         AddPasskey(credentialed.SubjectId);
         (await Members().ReadSetupGateAsync(_tenant, Now, CancellationToken.None)).Should().Be(new SetupGate(true, true));
-        (await Members().CountSetupCredentialsAsync(_tenant, CancellationToken.None)).Should().Be(new SetupCredentialCounts(2, 1, 0));
+        (await Members().CountMembersAsync(_tenant, CancellationToken.None)).Should().Be(2);
 
         AddPasskey(orphan.SubjectId);
         (await Members().ReadSetupGateAsync(_tenant, Now, CancellationToken.None)).Should().Be(new SetupGate(true, false));

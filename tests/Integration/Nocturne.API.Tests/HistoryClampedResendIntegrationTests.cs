@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -260,7 +263,32 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task A_profile_switch_stored_before_the_window_resent_as_a_note_stays_live()
+    public async Task A_profile_switch_stored_before_the_window_resent_as_a_note_is_dropped_and_the_switch_it_ended_runs_on()
+    {
+        var at = ThreeDaysAgo();
+        var earlier = NewLegacyId();
+        var id = NewLegacyId();
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
+        {
+            new { _id = earlier, eventType = "Profile Switch", profile = "Night", percentage = 90, created_at = Iso(at.AddHours(-6)) },
+            new { _id = id, eventType = "Profile Switch", profile = "Day", percentage = 110, created_at = Iso(at) },
+        });
+        (await ColumnAsync<DateTime?>(LiveActivationEnd, earlier)).Should().Equal([at]);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+
+        var answer = await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            new { _id = id, eventType = "Note", notes = "a note", created_at = Iso(at) },
+        });
+
+        (await ColumnAsync<int>(LiveActivationPercentage, id)).Should().BeEmpty();
+        (await ColumnAsync<DateTime?>(LiveActivationEnd, earlier)).Should().Equal([(DateTime?)null]);
+        NeitherHolds(answer, broadcasts, Key(earlier));
+    }
+
+    [Fact]
+    public async Task A_profile_switch_that_ended_before_the_window_resent_as_a_note_is_dropped()
     {
         var at = ThreeDaysAgo();
         var id = NewLegacyId();
@@ -269,14 +297,319 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
             new { _id = id, eventType = "Profile Switch", profile = "Day", percentage = 110, duration = 60, created_at = Iso(at) },
         });
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
 
         await PostAsync(clamped, "/api/v1/treatments", new[]
         {
             new { _id = id, eventType = "Note", notes = "a note", created_at = Iso(at) },
         });
 
-        (await ColumnAsync<int>(LiveActivationPercentage, id)).Should().Equal(
-            [110], "a dropped activation is settled from the rows the delete names, which leave out a hidden one");
+        (await ColumnAsync<int>(LiveActivationPercentage, id)).Should().BeEmpty();
+        broadcasts.Sent.Should().Contain(s => s.Contains(Announced("ProfileActivation")));
+    }
+
+    [Fact]
+    public async Task A_note_stored_before_the_window_resent_unchanged_announces_only_notes()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        object Note() => new { _id = id, eventType = "Note", notes = "a note", created_at = Iso(at) };
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Note() });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { Note() });
+
+        (await ColumnAsync<Guid>("SELECT id FROM notes WHERE legacy_id = @key AND deleted_at IS NULL", id)).Should().ContainSingle();
+        broadcasts.Sent.Where(s => s.Contains(AnnouncedType)).Should().OnlyContain(
+            s => s.Contains(Announced("Note")), "a re-send that drops nothing announces only what it writes");
+    }
+
+    [Fact]
+    public async Task A_device_event_stored_before_the_window_resent_as_a_meal_bolus_is_dropped_as_announced()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        object Treatment(string eventType) => new
+        {
+            _id = id,
+            eventType,
+            insulin = 1.5,
+            carbs = 12.0,
+            notes = "hidden site change",
+            created_at = Iso(at),
+        };
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Treatment("Site Change") });
+        (await ColumnAsync<Guid>(LiveDeviceEvents, id)).Should().ContainSingle();
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { Treatment("Meal Bolus") });
+
+        (await ColumnAsync<Guid>(LiveDeviceEvents, id)).Should().BeEmpty(
+            "the re-send is announced as dropping the device event, so the drop has to happen");
+        (await ColumnAsync<Guid>(LiveCarbs, id)).Should().ContainSingle();
+        broadcasts.Sent.Should().NotContain(s => s.Contains("SiteChange") || s.Contains("Site Change"));
+        broadcasts.Sent.Should().Contain(s => s.Contains(Announced("DeviceEvent")));
+    }
+
+    [Fact]
+    public async Task A_resent_meal_bolus_with_no_carbs_drops_its_hidden_carbs_keyed_apart()
+    {
+        var at = ThreeDaysAgo();
+        var (bolusKey, carbsKey) = (NewLegacyId(), NewLegacyId());
+        await SeedKeyedApartMealAsync(at, bolusKey, carbsKey, Guid.CreateVersion7(), carbs: 63.17);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+
+        var answer = await PostAsync(clamped, "/api/v1/treatments", new[] { MealBolus(bolusKey, at, carbs: 0) });
+
+        (await ColumnAsync<Guid>(LiveCarbs, carbsKey)).Should().BeEmpty();
+        (await ColumnAsync<Guid>(LiveCarbs, bolusKey)).Should().BeEmpty();
+        NeitherHolds(answer, broadcasts, Key(carbsKey), Amount("63.17"));
+    }
+
+    [Fact]
+    public async Task A_resent_meal_bolus_updates_its_hidden_carbs_keyed_apart_rather_than_adding_a_second()
+    {
+        var at = ThreeDaysAgo();
+        var (bolusKey, carbsKey, group) = (NewLegacyId(), NewLegacyId(), Guid.CreateVersion7());
+        await SeedKeyedApartMealAsync(at, bolusKey, carbsKey, group, carbs: 20);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+
+        var answer = await PostAsync(clamped, "/api/v1/treatments", new[] { MealBolus(bolusKey, at, carbs: 30) });
+
+        (await ColumnAsync<double>(LiveGroupCarbs, group)).Should().Equal([30.0], "the meal's carbs are counted once");
+        (await ColumnAsync<Guid>(LiveCarbs, carbsKey)).Should().ContainSingle();
+        NeitherHolds(answer, broadcasts, Key(carbsKey));
+    }
+
+    [Fact]
+    public async Task A_resent_meal_bolus_updates_its_hidden_carbs_stored_without_a_key()
+    {
+        var at = ThreeDaysAgo();
+        var (bolusKey, group) = (NewLegacyId(), Guid.CreateVersion7());
+        await SeedKeyedApartMealAsync(at, bolusKey, carbsKey: "", group, carbs: 67.25);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+
+        var answer = await PostAsync(clamped, "/api/v1/treatments", new[] { MealBolus(bolusKey, at, carbs: 30) });
+
+        NeitherHolds(answer, broadcasts, Amount("67.25"));
+        (await ColumnAsync<double>(LiveGroupCarbs, group)).Should().Equal([30.0], "the meal's carbs are counted once");
+        (await ColumnAsync<Guid>(LiveCarbs, bolusKey)).Should().ContainSingle("unkeyed carbs take the meal's key, as an unclamped re-send gives them");
+    }
+
+    [Fact]
+    public async Task A_hidden_row_dropped_by_a_resend_takes_its_duplicate_copies()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { MealBolus(id, at, carbs: 61.5) });
+        var stored = (await ColumnAsync<Guid>(LiveCarbs, id)).Should().ContainSingle().Subject;
+        var copy = Guid.CreateVersion7();
+        await ExecuteAsync(
+            """
+            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, carbs, "timestamp")
+            VALUES (@copy, @tenant, @key, 'xdrip', 61.5, @at);
+            INSERT INTO linked_records (id, tenant_id, canonical_id, record_type, record_id, source_timestamp, data_source, is_primary, sys_created_at)
+            SELECT @link, @tenant, canonical_id, record_type, @copy, 0, 'xdrip', false, now()
+            FROM linked_records WHERE record_type = 'carbintake' AND record_id = @stored;
+            """,
+            NewLegacyId(),
+            ("copy", copy), ("stored", stored), ("at", at), ("link", Guid.CreateVersion7()));
+        (await ColumnAsync<Guid>("SELECT record_id FROM linked_records WHERE record_id = @key", copy))
+            .Should().ContainSingle("the copy is linked into the stored carbs' group");
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+
+        var answer = await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            new { _id = id, eventType = "Correction Bolus", insulin = 2.0, created_at = Iso(at), enteredBy = "loop" },
+        });
+
+        NeitherHolds(answer, broadcasts, Key(copy.ToString()), Amount("61.5"));
+        (await ColumnAsync<Guid>(LiveCarbs, id)).Should().BeEmpty();
+        (await ColumnAsync<Guid>("SELECT id FROM carb_intakes WHERE id = @key AND deleted_at IS NULL", copy))
+            .Should().BeEmpty("a person's re-send drops every copy of what it no longer writes");
+    }
+
+    [Fact]
+    public async Task A_temporary_target_that_ended_before_the_window_resent_as_a_note_is_dropped()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
+        {
+            new { _id = id, eventType = "Temporary Target", duration = 60, targetTop = 151.5, targetBottom = 113.5, created_at = Iso(at) },
+        });
+        (await ColumnAsync<Guid>(LiveSpans, id)).Should().ContainSingle();
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+
+        var answer = await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            new { _id = id, eventType = "Note", notes = "a note", created_at = Iso(at) },
+        });
+
+        (await ColumnAsync<Guid>(LiveSpans, id)).Should().BeEmpty();
+        NeitherHolds(answer, broadcasts, Amount("151.5"), Amount("113.5"));
+    }
+
+    [Fact]
+    public async Task A_resent_prebolus_meal_without_an_id_stored_before_the_window_is_stored_once()
+    {
+        var at = ThreeDaysAgo();
+        var carbs = 30 + Random.Shared.Next(1, 999) / 1000.0;
+        var insulin = 2 + Random.Shared.Next(1, 999) / 1000.0;
+        object Meal(string notes) => new
+        {
+            eventType = "Meal Bolus",
+            insulin,
+            carbs,
+            preBolus = 15,
+            notes,
+            created_at = Iso(at),
+            enteredBy = "careportal",
+        };
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Meal("as eaten") });
+        var storedKey = (await ColumnAsync<string>(LiveCarbKeys, carbs)).Should().ContainSingle().Subject;
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+
+        var answer = await PostAsync(clamped, "/api/v1/treatments", new[] { Meal("edited") });
+
+        (await ColumnAsync<string>(LiveCarbKeys, carbs)).Should().Equal([storedKey], "the fallback key matches a meal by time and amounts, not its notes");
+        (await ColumnAsync<Guid>(LiveBolusesOfInsulin, insulin)).Should().ContainSingle();
+        NeitherHolds(answer, broadcasts, Key("as eaten"));
+        var unclamped = await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Meal("edited again") });
+        Ids(answer).Should().Equal(Ids(unclamped), "a matched meal is answered with its stored id, as Nightscout answers it");
+    }
+
+    private static List<string?> Ids(string answer) =>
+        [.. JsonNode.Parse(answer)!.AsArray().Select(t => (string?)t!["_id"])];
+
+    [Fact]
+    public Task A_bolus_resent_under_the_id_of_a_temp_basal_stored_before_the_window_writes_nothing() =>
+        BolusResentUnderTheIdOfATempBasalWritesNothingAsync(ThreeDaysAgo());
+
+    [Fact]
+    public Task A_resent_bolus_echoing_a_time_that_spells_a_hidden_amount_leaks_nothing() =>
+        BolusResentUnderTheIdOfATempBasalWritesNothingAsync(AtSecondsAndMillis(ThreeDaysAgo(), 12, 375));
+
+    [Fact]
+    public void A_hidden_value_anywhere_in_an_answer_is_a_leak()
+    {
+        var broadcasts = new BroadcastLog();
+        foreach (var leak in new[]
+                 {
+                     """[{"insulin":1,"rate":2.375}]""",
+                     """[{"notes":"2.375"}]""",
+                     """[{"notes":"Temp basal 2.375 U/h"}]""",
+                     """[{"profileJson":"{\"v\":2.375}"}]""",
+                     """[{"rate":2.3750}]""",
+                     JsonSerializer.Serialize(new[] { new { profileJson = """{"v":"2.375"}""" } }),
+                     JsonSerializer.Serialize(new[] { new { notes = "≈2.375 U/h" } }),
+                 })
+        {
+            var check = () => NeitherHolds(leak, broadcasts, Amount("2.375"));
+            check.Should().Throw<Xunit.Sdk.XunitException>(leak);
+        }
+
+        var key = () => NeitherHolds("""[{"notes":"copy of 0a1b2c3d"}]""", broadcasts, Key("0a1b2c3d"));
+        key.Should().Throw<Xunit.Sdk.XunitException>();
+        NeitherHolds("""[{"created_at":"2026-12-10T01:02:12.375Z","srvCreated":1760112375,"rate":12.375}]""", broadcasts, Amount("2.375"));
+    }
+
+    private async Task BolusResentUnderTheIdOfATempBasalWritesNothingAsync(DateTime at)
+    {
+        var id = NewLegacyId();
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
+        {
+            new { _id = id, eventType = "Temp Basal", absolute = 2.375, duration = 30, created_at = Iso(at), enteredBy = "loop" },
+        });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+
+        var answer = await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            new { _id = id, eventType = "Correction Bolus", insulin = 1.0, created_at = Iso(at), enteredBy = "loop" },
+        });
+
+        (await ColumnAsync<Guid>("SELECT id FROM boluses WHERE legacy_id = @key AND deleted_at IS NULL", id))
+            .Should().BeEmpty("an unclamped writer's re-send writes no bolus beside the temp basal");
+        (await ColumnAsync<Guid>("SELECT id FROM temp_basals WHERE legacy_id = @key AND deleted_at IS NULL", id))
+            .Should().ContainSingle();
+        NeitherHolds(answer, broadcasts, Amount("2.375"));
+    }
+
+    private static object MealBolus(string id, DateTime at, double carbs) => new
+    {
+        _id = id,
+        eventType = "Meal Bolus",
+        insulin = 2.0,
+        carbs,
+        created_at = Iso(at),
+        enteredBy = "loop",
+    };
+
+    /// <summary>
+    /// A meal a connector keyed apart: its bolus and carbs share a group under different legacy ids, or the
+    /// carbs under none when <paramref name="carbsKey"/> is empty.
+    /// </summary>
+    private Task SeedKeyedApartMealAsync(DateTime at, string bolusKey, string carbsKey, Guid group, double carbs) =>
+        ExecuteAsync(
+            """
+            INSERT INTO boluses (id, tenant_id, legacy_id, data_source, correlation_id, insulin, automatic, "timestamp")
+            VALUES (@bolus, @tenant, @key, 'loop', @group, 2, false, @at);
+            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, correlation_id, carbs, "timestamp")
+            VALUES (@carb, @tenant, NULLIF(@carbsKey, ''), 'loop', @group, @carbs, @at);
+            """,
+            bolusKey,
+            ("bolus", Guid.CreateVersion7()), ("carb", Guid.CreateVersion7()), ("carbsKey", carbsKey),
+            ("group", group), ("carbs", carbs), ("at", at));
+
+    /// <summary>
+    /// Asserts that none of <paramref name="hidden"/>, values only rows the clamp hides hold, is in the answer or
+    /// a broadcast, as raw text, so a value inside a string field or an encoded document still counts.
+    /// </summary>
+    private static void NeitherHolds(string answer, BroadcastLog broadcasts, params Hidden[] hidden)
+    {
+        foreach (var value in hidden)
+        {
+            value.Pattern.IsMatch(Unescaped(answer)).Should().BeFalse("{0} is a hidden row's stored value, and the answer is {1}", value.Text, answer);
+            broadcasts.Sent.Where(body => value.Pattern.IsMatch(Unescaped(body))).Should().BeEmpty("{0} is a hidden row's stored value", value.Text);
+        }
+    }
+
+    /// <summary>
+    /// Decodes the <c>\uXXXX</c> escapes the serializer writes for a quote or a symbol, whose last hex digit
+    /// would otherwise read as a digit before an amount.
+    /// </summary>
+    private static string Unescaped(string body) =>
+        Regex.Replace(body, @"\x5Cu([0-9A-Fa-f]{4})", m => ((char)Convert.ToInt32(m.Groups[1].Value, 16)).ToString());
+
+    private sealed record Hidden(string Text, Regex Pattern);
+
+    /// <summary>
+    /// An amount not bounded by other digits: a time's milliseconds always follow a seconds digit, and
+    /// times and ids hold no other dot, so neither can spell it.
+    /// </summary>
+    private static Hidden Amount(string value) =>
+        new(value, new Regex($@"(?<![0-9.]){Regex.Escape(value)}0*(?![0-9])", RegexOptions.CultureInvariant));
+
+    private static Hidden Key(string value) => new(value, new Regex(Regex.Escape(value), RegexOptions.CultureInvariant));
+
+    private const string AnnouncedType = "\"Type\":";
+
+    private static string Announced(string recordType) => $"{AnnouncedType}\"{recordType}\"";
+
+    private BroadcastLog Broadcasts()
+    {
+        var log = Fixture.Services.GetRequiredService<BroadcastLog>();
+        log.Clear();
+        return log;
     }
 
     [Fact]
@@ -358,6 +691,24 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     private const string LiveNoteIds =
         "SELECT legacy_id FROM notes WHERE text = @key AND deleted_at IS NULL";
 
+    private const string LiveActivationEnd =
+        "SELECT end_timestamp FROM profile_activations WHERE legacy_id = @key AND deleted_at IS NULL";
+
+    private const string LiveDeviceEvents =
+        "SELECT id FROM device_events WHERE legacy_id = @key AND deleted_at IS NULL";
+
+    private const string LiveGroupCarbs =
+        "SELECT carbs FROM carb_intakes WHERE correlation_id = @key AND deleted_at IS NULL";
+
+    private const string LiveSpans =
+        "SELECT id FROM state_spans WHERE original_id = @key AND deleted_at IS NULL";
+
+    private const string LiveBolusesOfInsulin =
+        "SELECT id FROM boluses WHERE insulin = @key AND deleted_at IS NULL";
+
+    private const string LiveCarbKeys =
+        "SELECT legacy_id FROM carb_intakes WHERE carbs = @key AND deleted_at IS NULL";
+
     private const string LiveActivationPercentage =
         "SELECT percentage FROM profile_activations WHERE legacy_id = @key AND deleted_at IS NULL";
 
@@ -400,6 +751,9 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         var now = DateTime.UtcNow.AddDays(-3);
         return new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
     }
+
+    private static DateTime AtSecondsAndMillis(DateTime at, int seconds, int milliseconds) =>
+        new(at.Year, at.Month, at.Day, at.Hour, at.Minute, seconds, milliseconds, DateTimeKind.Utc);
 
     private static string Iso(DateTime at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
 

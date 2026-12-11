@@ -78,7 +78,7 @@ describe("RequestMembershipDialog", () => {
       Object.assign(new Error("A pending access request with this name already exists"), {
         status: 409,
         body: { message: "A pending access request with this name already exists" },
-      }),
+      })
     );
     render(RequestMembershipDialog, { open: true });
     await expect.element(page.getByLabelText("Your name")).toHaveFocus();
@@ -86,14 +86,18 @@ describe("RequestMembershipDialog", () => {
     await page.getByLabelText("Your name").fill("Sam Smith");
     await page.getByRole("button", { name: "Send request" }).click();
 
-    await expect.element(page.getByRole("alert")).toHaveTextContent(/pending access request with this name/);
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(/pending access request with this name/);
     expect(state.startRegistration).not.toHaveBeenCalled();
     expect(state.accessRequestComplete).not.toHaveBeenCalled();
     await expect.element(page.getByText("Request sent")).not.toBeInTheDocument();
   });
 
   it("files nothing when the visitor cancels the passkey prompt", async () => {
-    state.startRegistration.mockRejectedValue(Object.assign(new Error("cancelled"), { name: "NotAllowedError" }));
+    state.startRegistration.mockRejectedValue(
+      Object.assign(new Error("cancelled"), { name: "NotAllowedError" })
+    );
     render(RequestMembershipDialog, { open: true });
     await expect.element(page.getByLabelText("Your name")).toHaveFocus();
 
@@ -110,6 +114,8 @@ describe("RequestMembershipDialog", () => {
 
     await expect.element(page.getByText(/This browser cannot make a passkey/)).toBeInTheDocument();
     await expect.element(page.getByLabelText("Message to the owner")).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Send request" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Send request" }))
+      .not.toBeInTheDocument();
   });
 });

@@ -149,7 +149,7 @@ public class TenantSetupMiddleware
     /// </summary>
     /// <remarks>
     /// The reads are system-pinned in the repository (<see cref="ITenantMembershipRepository.ReadSetupGateAsync"/>):
-    /// the gate runs on public-share requests too. The counts and the orphan list are read only to
+    /// the gate runs on public-share requests too. The member count and the orphan list are read only to
     /// log a refusal, so a site that passes with a stuck member logs nothing.
     /// </remarks>
     private async Task<SetupGate> EvaluateGateAsync(
@@ -162,14 +162,12 @@ public class TenantSetupMiddleware
 
         if (gate is not { HasCredentials: true })
         {
-            var counts = gate is null
-                ? new Core.Models.Identity.SetupCredentialCounts(0, 0, 0)
-                : await members.CountSetupCredentialsAsync(tenantId, ct);
+            var memberCount = gate is null ? 0 : await members.CountMembersAsync(tenantId, ct);
 
             _logger.LogWarning(
-                "Tenant {TenantId} setup check failed — returning 503 setup_required. " +
-                "Path={Path}, MemberCount={MemberCount}, PasskeyCount={PasskeyCount}, OidcCount={OidcCount}",
-                tenantId, path, counts.Members, counts.Passkeys, counts.OidcIdentities);
+                "Tenant {TenantId} setup check failed, returning 503 setup_required. " +
+                "Path={Path}, MemberCount={MemberCount}",
+                tenantId, path, memberCount);
 
             return SetupGate.SetupRequired;
         }

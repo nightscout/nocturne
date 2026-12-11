@@ -3,6 +3,7 @@ using FluentAssertions;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Xunit;
 using static Nocturne.API.Tests.Reports.RecordDatasetTests;
 
@@ -51,6 +52,57 @@ public class FlagFactCatalogueTests
         Fact(catalogue, "current_status", "hoursSinceReading").Kind.Should().Be("live");
         Fact(catalogue, "device_status", "sensorAgeHours").Kind.Should().Be("live");
         Fact(catalogue, "glucose_statistics", "sensorWornPercent").Kind.Should().Be("period");
+    }
+
+    [Fact]
+    public void A_fact_says_whether_it_is_a_glucose_level_a_glucose_rate_or_neither()
+    {
+        var catalogue = ReportCatalogueTests.Catalogue(true, Scope.GlucoseRead);
+
+        Fact(catalogue, "glucose_statistics", "mean").Glucose.Should().Be(FlagFactGlucose.Level);
+        var rate = Fact(catalogue, "current_status", "glucoseRate");
+        (rate.Glucose, rate.Field.Unit).Should().Be((FlagFactGlucose.RatePerMinute, "mg/dL/min"));
+        Fact(catalogue, "current_status", "hoursSinceReading").Glucose.Should().Be(FlagFactGlucose.None);
+        Fact(catalogue, "glucose_statistics", "timeBelow").Glucose.Should().Be(FlagFactGlucose.None);
+    }
+
+    [Fact]
+    public void A_fact_held_in_a_glucose_unit_always_says_what_it_measures_in_glucose()
+    {
+        var catalogue = ReportCatalogueTests.Catalogue(true, Scope.GlucoseRead);
+
+        catalogue.FlagFacts
+            .Where(f => f.Field.Unit is { } unit && unit.StartsWith("mg/dL", StringComparison.Ordinal))
+            .Should().OnlyContain(f => f.Glucose != FlagFactGlucose.None);
+        catalogue.FlagFacts
+            .Where(f => f.Field.Unit is null || !f.Field.Unit.StartsWith("mg/dL", StringComparison.Ordinal))
+            .Should().OnlyContain(f => f.Glucose == FlagFactGlucose.None);
+    }
+
+    [Fact]
+    public void A_checked_condition_keeps_what_its_fact_measures_after_the_unit_is_resolved_to_mg_dl()
+    {
+        var (rate, _) = FlagFactCondition.Check(
+            Condition("""{ "name": "current_status" }""", "glucoseRate", null, -2, "mg/dL/min"), Validator, Registry);
+        var (level, _) = FlagFactCondition.Check(
+            Condition("""{ "name": "glucose_statistics" }""", "mean", 14, 180, "mg/dL"), Validator, Registry);
+
+        (rate!.Glucose, level!.Glucose).Should().Be((FlagFactGlucose.RatePerMinute, FlagFactGlucose.Level));
+    }
+
+    [Fact]
+    public void An_overview_reason_carries_what_its_fact_measures_in_glucose_and_the_value_in_mg_dl_per_minute()
+    {
+        var (condition, _) = FlagFactCondition.Check(
+            Condition("""{ "name": "current_status" }""", "glucoseRate", null, -2, "mg/dL/min"), Validator, Registry);
+        var rule = new FlagRule(
+            Guid.NewGuid(), "current_status", "glucoseRate", null, FlagRuleComparison.Below, -2, NotificationUrgency.Warn,
+            DateTime.UtcNow, DateTime.UtcNow);
+        var judgement = new FlagJudgement(FlagOutcome.Matched, true, -3.5, null, null, null, null, null);
+
+        var reason = ViewerFlagRules.ReasonOf(rule, null, condition!, judgement)!.Rule!;
+
+        (reason.Glucose, reason.Unit, reason.Value, reason.RuleValue).Should().Be((FlagFactGlucose.RatePerMinute, "mg/dL/min", -3.5, -2d));
     }
 
     [Fact]

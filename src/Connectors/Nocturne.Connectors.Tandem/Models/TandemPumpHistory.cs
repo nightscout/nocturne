@@ -46,5 +46,5 @@ public sealed record TandemWindowRead(DateOnly From, DateOnly To, int Events);
 /// Its time read in the zone without the pump's clock changes: the time a status stored before they
 /// were read carries, and the only way to find one stored without an id.
 /// </param>
-/// <param name="IdWithoutPump">The id a status stored before ids named the pump carries.</param>
-public sealed record TandemDailyStatus(DeviceStatus Status, DateTime ZoneTime, string IdWithoutPump);
+/// <param name="IdWithoutPump">The id a status stored before ids named the pump carries, or <c>null</c> for a pump that never wrote one.</param>
+public sealed record TandemDailyStatus(DeviceStatus Status, DateTime ZoneTime, string? IdWithoutPump);

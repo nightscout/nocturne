@@ -1,4 +1,4 @@
-import locales from '../../../../supportedLocales.json'
+import locales from '@nocturne/locales'
 import { browser } from '$app/env'
 import { loadLocale } from 'wuchale/load-utils'
 import {

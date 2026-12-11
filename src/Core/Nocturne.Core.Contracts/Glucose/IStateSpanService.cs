@@ -110,6 +110,7 @@ public interface IStateSpanService
         StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,
         IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
         CancellationToken cancellationToken = default);
 
     /// <returns>True if deleted successfully, false otherwise</returns>

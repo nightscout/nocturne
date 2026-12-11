@@ -49,6 +49,7 @@
     <!-- The shared framework supplies this to the API, hence NU1510; the reference is for projects
          that reference the API without the framework and would restore Fido2's vulnerable 9.0.0. -->
     <PackageReference Include="System.Formats.Cbor" NoWarn="NU1510" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" NoWarn="NU1510" />
     <PackageReference Include="dotAPNS" />
     <PackageReference Include="Fido2.AspNet" />
     <PackageReference Include="FluentValidation.AspNetCore" />
@@ -78,6 +79,8 @@
     <EmbeddedResource Include="..\..\Web\packages\ui\src\theme.css" LogicalName="Nocturne.API.ScalarTheme.theme.css" />
     <EmbeddedResource Include="..\..\Web\packages\ui\src\styles\nocturne-theme.css" LogicalName="Nocturne.API.ScalarTheme.nocturne-theme.css" />
     <EmbeddedResource Include="..\..\Web\packages\charts\src\themes\nocturne.css" LogicalName="Nocturne.API.ScalarTheme.charts-theme.css" />
+    <!-- The language codes the web app offers; see UserPreferencesController. -->
+    <EmbeddedResource Include="..\..\Web\packages\locales\supportedLocales.json" LogicalName="Nocturne.API.supportedLocales.json" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Aspire\Nocturne.Aspire.ServiceDefaults\Nocturne.Aspire.ServiceDefaults.csproj" />
@@ -223,6 +226,26 @@
       <ResolvedFileToPublish Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'Nocturne.Infrastructure.Data.Migrations.dll'">
         <PostprocessAssembly>true</PostprocessAssembly>
       </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+  <!-- PageRouteIds.All, read from a resource listing each page folder under the web app's routes
+       as "/" + RecursiveDir. A resource and not a C# file: the guards that compile src/API
+       themselves (RepoCompilation) see only the checked-in sources. Written only when it changes,
+       so an unchanged tree leaves the compile up to date. -->
+  <Target Name="GeneratePageRouteIds" BeforeTargets="AssignTargetPaths">
+    <PropertyGroup>
+      <_PageRoutesDir>$([MSBuild]::NormalizeDirectory($(MSBuildProjectDirectory), '..', '..', 'Web', 'packages', 'app', 'src', 'routes'))</_PageRoutesDir>
+      <_PageRouteIdsFile>$(IntermediateOutputPath)page-route-ids.txt</_PageRouteIdsFile>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_PageRoutesDir)')" Text="PageRouteIds is generated from $(_PageRoutesDir), which is missing." />
+    <ItemGroup>
+      <_PageFile Include="$(_PageRoutesDir)**/+page.svelte;$(_PageRoutesDir)**/+page@*.svelte" Exclude="$(_PageRoutesDir)**/node_modules/**" />
+      <_PageFolder Include="@(_PageFile->'/%(RecursiveDir)'->Replace('\', '/'))" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_PageRouteIdsFile)" Lines="@(_PageFolder)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(_PageRouteIdsFile)" LogicalName="Nocturne.API.PageRouteIds.txt" />
+      <FileWrites Include="$(_PageRouteIdsFile)" />
     </ItemGroup>
   </Target>
 </Project>

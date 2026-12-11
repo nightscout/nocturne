@@ -9,6 +9,7 @@ using Nocturne.API.Reports;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
@@ -56,20 +57,16 @@ public class FlagRuleCatalogueTests
     }
 
     [Fact]
-    public void Each_band_fact_names_its_band_and_for_the_consensus_range_the_edges_an_analysis_measures_against()
+    public void Each_band_fact_names_its_band_and_only_the_edges_no_target_group_changes()
     {
-        var analysis = new StatisticsService(new FakeTimeProvider(DateTimeOffset.UnixEpoch)).AnalyzeGlucoseDataExtended(
-            [new SensorGlucose { Timestamp = DateTime.UnixEpoch.AddHours(1), Mgdl = 120 }], [], [], 1, DateTime.UnixEpoch, DateTime.UnixEpoch.AddDays(1),
-            Nocturne.API.Reports.Datasets.ReportRunCache.Population);
-        var edges = analysis.TimeInRange.Thresholds!;
         CustomReportFlagFactBand? BandOf(string field) => Catalogue.Facts.Single(f => f.Field.Name == field).Band;
+        var limits = new GlycemicThresholds();
 
-        BandOf("timeVeryLow").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.VeryLow, null, edges.VeryLow));
-        BandOf("timeBelow").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.Below, null, edges.TargetBottom));
-        BandOf("timeInRangePercent").Should().Be(
-            new CustomReportFlagFactBand(FlagFactBandKind.InRange, edges.TargetBottom, edges.TargetTop));
-        BandOf("timeAbove").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.Above, edges.TargetTop, null));
-        BandOf("timeVeryHigh").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.VeryHigh, edges.VeryHigh, null));
+        BandOf("timeVeryLow").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.VeryLow, null, limits.VeryLow));
+        BandOf("timeBelow").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.Below, null, null));
+        BandOf("timeInRangePercent").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.InRange, null, null));
+        BandOf("timeAbove").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.Above, null, null));
+        BandOf("timeVeryHigh").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.VeryHigh, limits.VeryHigh, null));
         BandOf("timeBelowOwnRange").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.Below, null, null));
         BandOf("timeInOwnRange").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.InRange, null, null));
         BandOf("timeAboveOwnRange").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.Above, null, null));

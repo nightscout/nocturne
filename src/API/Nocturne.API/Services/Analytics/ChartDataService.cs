@@ -168,19 +168,26 @@ public class ChartDataService : IChartDataService
             .Where(tb => tb.StartMills <= endTime && tb.EndMills > startTime)
             .ToList();
 
+    /// <summary>
+    /// The chart points of <paramref name="readings"/>, which <paramref name="runs"/>
+    /// (<see cref="GlucoseGaps.Mark"/> of the same readings in time order) marks as starting a run.
+    /// </summary>
     internal static (List<GlucosePointDto> data, double yMax) BuildGlucoseData(
-        List<SensorGlucose> readings
+        List<SensorGlucose> readings,
+        GlucoseRuns? runs = null
     )
     {
         var sorted = readings.OrderBy(r => r.Mills).ToList();
+        var runStarts = runs?.Starts ?? new bool[sorted.Count];
 
         var glucoseData = sorted
-            .Select(r => new GlucosePointDto
+            .Select((r, i) => new GlucosePointDto
             {
                 Time = r.Mills,
                 Sgv = r.Mgdl,
                 Direction = r.Direction?.ToWireString(),
                 DataSource = r.DataSource ?? r.Device,
+                StartsRun = runStarts[i],
             })
             .ToList(); // Already sorted
 

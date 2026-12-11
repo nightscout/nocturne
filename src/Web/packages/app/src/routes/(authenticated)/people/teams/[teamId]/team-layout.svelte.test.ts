@@ -31,7 +31,10 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
   createGroup: vi.fn(),
 }));
 
-vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  goto: vi.fn(),
+}));
 
 import TeamLayoutHarness from "./TeamLayoutHarness.test.svelte";
 
@@ -83,8 +86,12 @@ describe("team layout", () => {
 
     const tabs = page.getByRole("navigation", { name: "Team" });
     await expect.element(tabs).toBeVisible();
-    await expect.element(tabs.getByRole("link", { name: /Staff/ })).toHaveAttribute("aria-current", "page");
-    await expect.element(tabs.getByRole("link", { name: /People/ })).toHaveAttribute("href", `/people/teams/${teamId}/people`);
+    await expect
+      .element(tabs.getByRole("link", { name: /Staff/ }))
+      .toHaveAttribute("aria-current", "page");
+    await expect
+      .element(tabs.getByRole("link", { name: /People/ }))
+      .toHaveAttribute("href", `/people/teams/${teamId}/people`);
     expect(mocks.getTeam).toHaveBeenCalledWith(teamId);
   });
 
@@ -99,12 +106,16 @@ describe("team layout", () => {
 
   it("leads back to People, or to the list of teams on a host with no tenant", async () => {
     const first = render(TeamLayoutHarness);
-    await expect.element(page.getByRole("link", { name: "People", exact: true })).toHaveAttribute("href", "/people");
+    await expect
+      .element(page.getByRole("link", { name: "People", exact: true }))
+      .toHaveAttribute("href", "/people");
     await first.unmount();
 
     pageState.data = { user: { subjectId: me }, tenantless: true };
     render(TeamLayoutHarness);
-    await expect.element(page.getByRole("link", { name: "Teams", exact: true })).toHaveAttribute("href", "/settings/teams");
+    await expect
+      .element(page.getByRole("link", { name: "Teams", exact: true }))
+      .toHaveAttribute("href", "/settings/teams");
   });
 
   it("opens the invite on the choice of kind from the header", async () => {
@@ -147,8 +158,12 @@ describe("team layout", () => {
     mocks.team = staffTeam;
     render(TeamLayoutHarness, { tab: "groups" });
 
-    await expect.element(page.getByText(/Only a manager of the team can see this page\./)).toBeVisible();
-    await expect.element(page.getByRole("link", { name: "Go to your access" })).toHaveAttribute("href", `/people/teams/${teamId}`);
+    await expect
+      .element(page.getByText(/Only a manager of the team can see this page\./))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Go to your access" }))
+      .toHaveAttribute("href", `/people/teams/${teamId}`);
   });
 
   it("shows one sentence, and asks the API for nothing, for the demo visitor", async () => {
