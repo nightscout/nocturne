@@ -129,8 +129,8 @@ export function dataShapeOf(config: ClockFaceConfig): ClockFaceConfig {
 }
 
 /**
- * The chart flags the server's chart read branches on; the drawing settings and
- * layout flags are not among them.
+ * The chart settings the server's chart read branches on; the colour and layout
+ * settings are not among them.
  */
 const CHART_READ_FLAGS = [
   "showBolus",
@@ -141,6 +141,8 @@ const CHART_READ_FLAGS = [
   "showDeviceEvents",
   "showTrackers",
   "showPredictions",
+  "predictionMinutes",
+  "predictionDisplayMode",
 ] as const;
 
 /**
