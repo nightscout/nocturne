@@ -34,9 +34,6 @@ public sealed class ConnectorAttentionNotifier(
     private static readonly string ReconnectRequiredType = InAppNotificationType.ConnectorReconnectRequired.ToWireString();
     private static readonly string ReconnectSoonType = InAppNotificationType.ConnectorReconnectSoon.ToWireString();
 
-    /// <summary>The action the notification offers; the web app answers it by opening the connector's settings.</summary>
-    public const string OpenActionId = "open";
-
     /// <inheritdoc />
     public async Task ApplyAsync(Guid tenantId, string connectorId, string connectorDisplayName, ConnectorAttention? attention, CancellationToken cancellationToken = default)
     {
@@ -97,7 +94,7 @@ public sealed class ConnectorAttentionNotifier(
                 : NotificationLabel.ConnectorReconnectRequired.ToWireString(),
             subtitle: subtitle,
             sourceId: connectorId,
-            actions: [new NotificationActionDto { ActionId = OpenActionId, Label = NotificationLabel.ConnectorOpenSettings.ToWireString(), Icon = "settings-2" }],
+            actions: [new NotificationActionDto { ActionId = NotificationActionId.Open.ToWireString(), Label = NotificationLabel.ConnectorOpenSettings.ToWireString(), Icon = "settings-2" }],
             resolutionConditions: attention.Deadline is { } d && soon
                 ? new ResolutionConditions { ExpiresAt = d }
                 : null,

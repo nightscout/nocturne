@@ -147,5 +147,13 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       name: "Timezone changed",
       description: "Your connected account sends a different timezone.",
     },
+    [InAppNotificationType.ConnectorReconnectRequired]: {
+      name: "Connector sign-in needed",
+      description: "A connector cannot get data until you sign in to it again.",
+    },
+    [InAppNotificationType.ConnectorReconnectSoon]: {
+      name: "Connector sign-in expires soon",
+      description: "The sign-in of a connector expires soon. Sign in to it again to keep its data.",
+    },
   };
 }
