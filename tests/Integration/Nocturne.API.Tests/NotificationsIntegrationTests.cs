@@ -4,6 +4,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
@@ -358,6 +359,26 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
         (await db.InAppNotifications.AsNoTracking().SingleAsync(n => n.Id == created.Id)).IsArchived.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(new[] { Scope.AlertsReadWrite, Scope.FoodReadWrite }, Scope.TreatmentsReadWrite)]
+    [InlineData(new string[0], Scope.AlertsReadWrite)]
+    public async Task ExecuteAction_AcceptingAMealMatchWithoutTheTreatmentsWriteScope_IsRefusedAndLeavesBoth(
+        string[] scopes, string refusedScope)
+    {
+        var carbIntakeId = await SeedCarbIntakeAsync();
+        var foodEntryId = await SeedFoodEntryAsync();
+        var created = await CreateMealMatchAsync(foodEntryId, carbIntakeId);
+        var caller = new AlertAcknowledgementAuthority(null, scopes.ToHashSet());
+
+        var result = await WithServiceAsync(s => s.ExecuteActionAsync(created.Id, "accept", OwnerUserId, caller));
+
+        result.Should().Be(NotificationActionResult.RefusedFor(refusedScope));
+        (await StoredFoodEntryAsync(foodEntryId)).Should().Be((ConnectorFoodEntryStatus.Pending, (Guid?)null));
+        (await LinkedFoodRowsAsync(carbIntakeId)).Should().Be(0);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.InAppNotifications.AsNoTracking().SingleAsync(n => n.Id == created.Id)).IsArchived.Should().BeFalse();
+    }
+
     [Fact]
     public async Task ExecuteAction_AcceptingAMealMatchAlreadyMatchedElsewhere_LeavesTheEntryAndArchivesTheStaleNotification()
     {
@@ -543,7 +564,8 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
             OtherUserId, "someone else's", actions: [new NotificationActionDto { ActionId = "dismiss", Label = "Dismiss" }]);
 
         // Act
-        var executed = await WithServiceAsync(s => s.ExecuteActionAsync(others.Id, "dismiss", OwnerUserId));
+        var executed = await WithServiceAsync(s => s.ExecuteActionAsync(
+            others.Id, "dismiss", OwnerUserId, AlertAcknowledgementAuthority.System));
 
         // Assert
         executed.Handled.Should().BeFalse();

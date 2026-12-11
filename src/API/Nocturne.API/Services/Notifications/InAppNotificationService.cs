@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
@@ -345,27 +346,11 @@ public class InAppNotificationService : IInAppNotificationService
         notification.ToDto(shownInBell, _templateRegistry.GetTemplate(notification.Type)?.RaisedOnDevice ?? false);
 
     /// <inheritdoc />
-    public async Task<string?> GetNotificationTypeAsync(
-        Guid notificationId,
-        string userId,
-        CancellationToken cancellationToken = default
-    )
-    {
-        var notification = await _repository.GetByIdAsync(notificationId, cancellationToken);
-
-        if (notification == null || notification.UserId != userId)
-        {
-            return null;
-        }
-
-        return notification.Type;
-    }
-
-    /// <inheritdoc />
     public async Task<NotificationActionResult> ExecuteActionAsync(
         Guid notificationId,
         string actionId,
         string userId,
+        AlertAcknowledgementAuthority caller,
         CancellationToken cancellationToken = default
     )
     {
@@ -391,6 +376,25 @@ public class InAppNotificationService : IInAppNotificationService
             return NotificationActionResult.NotHandled;
         }
 
+        var handler = _actionHandlers.GetValueOrDefault(notification.Type);
+        var admission = NotificationActionAccess.Admit(caller, notification.Type, actionId, handler);
+        switch (admission.Grant)
+        {
+            case NotificationActionGrant.Refused:
+                _logger.LogWarning(
+                    "User {UserId} without {Scope} attempted action {ActionId} on {Type} notification {NotificationId}",
+                    userId,
+                    admission.RefusedScope,
+                    actionId,
+                    notification.Type,
+                    notificationId
+                );
+                return NotificationActionResult.RefusedFor(admission.RefusedScope!);
+
+            case NotificationActionGrant.Archive:
+                return await ArchiveForActionAsync(notificationId, admission.ArchiveReason!.Value, userId, cancellationToken);
+        }
+
         _logger.LogDebug(
             "Executing action {ActionId} on notification {NotificationId}",
             actionId,
@@ -399,7 +403,7 @@ public class InAppNotificationService : IInAppNotificationService
 
         var builtInArchive = actionId.ParseNotificationActionId().BuiltInArchive();
 
-        if (_actionHandlers.TryGetValue(notification.Type, out var handler))
+        if (handler is not null)
         {
             var result = await handler.HandleAsync(
                 notificationId,
@@ -428,9 +432,15 @@ public class InAppNotificationService : IInAppNotificationService
             );
         }
 
-        var archiveReason = builtInArchive ?? NotificationArchiveReason.Completed;
-        var archived = await ArchiveNotificationAsync(notificationId, archiveReason, userId, cancellationToken);
-        return new NotificationActionResult(archived, archived ? archiveReason : null);
+        return await ArchiveForActionAsync(
+            notificationId, builtInArchive ?? NotificationArchiveReason.Completed, userId, cancellationToken);
+    }
+
+    private async Task<NotificationActionResult> ArchiveForActionAsync(
+        Guid notificationId, NotificationArchiveReason reason, string userId, CancellationToken cancellationToken)
+    {
+        var archived = await ArchiveNotificationAsync(notificationId, reason, userId, cancellationToken);
+        return new NotificationActionResult(archived, archived ? reason : null);
     }
 
     /// <inheritdoc />

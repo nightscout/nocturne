@@ -107,6 +107,17 @@ public class AlertLifecycleIntegrationTests : ApiIntegrationTestBase
         var (excursionId, _) = await AuthTestHelpers.SeedAlertExcursionAsync(Fixture, _tenantId, ruleId);
         var (_, readerToken) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(
             conn, _tenantId, "AlertLifecycle Reader", [Scope.AlertsRead]);
+        var (ownerId, extensionToken) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(
+            conn, _tenantId, "AlertLifecycle Extension");
+        await using (var transaction = await conn.BeginTransactionAsync())
+        {
+            await conn.PinTenantAsync(_tenantId, local: true);
+            await conn.ExecuteAsync(
+                "UPDATE oauth_grants SET scopes = @scopes WHERE subject_id = @subject;",
+                ("scopes", new[] { Scope.GlucoseRead, Scope.TreatmentsRead, Scope.AlertsRead, Scope.DeviceNotify }),
+                ("subject", ownerId));
+            await transaction.CommitAsync();
+        }
 
         async Task<bool> AcknowledgesForEveryone(string token)
         {
@@ -119,6 +130,8 @@ public class AlertLifecycleIntegrationTests : ApiIntegrationTestBase
         }
 
         (await AcknowledgesForEveryone(_accessToken)).Should().BeTrue();
+        (await AcknowledgesForEveryone(extensionToken)).Should().BeTrue(
+            "an owner's extension holds only device.notify, and the membership behind it holds alerts.readwrite");
         (await AcknowledgesForEveryone(readerToken)).Should().BeFalse(
             "a member without alerts.readwrite only mutes the alert for themselves");
     }

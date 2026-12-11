@@ -115,7 +115,6 @@ public class AlertsController : ControllerBase
 
         var caller = HttpContext.GetAlertAcknowledgementAuthority();
         var acknowledgesForEveryone = excursions.Count > 0
-            && (caller.SubjectId is not null || Scope.Satisfies(caller.GrantedScopes, Scope.AlertsReadWrite))
             && await _acknowledgementService.AcknowledgesForEveryoneAsync(_tenantAccessor.TenantId, caller, ct);
 
         var ruleIds = excursions.Select(e => e.AlertRuleId).ToList();

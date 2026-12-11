@@ -242,36 +242,6 @@ public class NotificationsController : ControllerBase
             return Unauthorized();
         }
 
-        var type = await _notificationService.GetNotificationTypeAsync(id, userId, HttpContext.RequestAborted);
-        if (type == null)
-        {
-            return NotFound();
-        }
-
-        var admission = _actionAccess.Admit(HttpContext.GetAlertAcknowledgementAuthority(), type, actionId);
-        switch (admission.Grant)
-        {
-            case NotificationActionGrant.Refused:
-                _logger.LogWarning(
-                    "User {UserId} without {Scope} attempted action {ActionId} on {Type} notification {NotificationId}",
-                    userId,
-                    admission.RefusedScope,
-                    actionId,
-                    type,
-                    id
-                );
-                return this.ForbiddenForScope(admission.RefusedScope!);
-
-            case NotificationActionGrant.Archive:
-                var archived = await _notificationService.ArchiveNotificationAsync(
-                    id,
-                    admission.ArchiveReason!.Value,
-                    userId,
-                    HttpContext.RequestAborted
-                );
-                return archived ? NoContent() : NotFound();
-        }
-
         _logger.LogDebug(
             "User {UserId} executing action {ActionId} on notification {NotificationId}",
             userId,
@@ -283,8 +253,14 @@ public class NotificationsController : ControllerBase
             id,
             actionId,
             userId,
+            HttpContext.GetAlertAcknowledgementAuthority(),
             HttpContext.RequestAborted
         );
+
+        if (result.RefusedScope is { } refusedScope)
+        {
+            return this.ForbiddenForScope(refusedScope);
+        }
 
         return result.Handled ? NoContent() : NotFound();
     }

@@ -1,12 +1,8 @@
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Monitoring;
-using Nocturne.API.Services.Notifications;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Alerts;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
@@ -19,10 +15,9 @@ namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
 [Trait("Category", "Unit")]
 public class NotificationsControllerServedActionsTests
 {
-    private static readonly Guid Subject = Guid.CreateVersion7();
+    private static readonly Guid Subject = NotificationActionHarness.Subject;
 
-    private readonly Mock<IInAppNotificationService> _notifications = new();
-    private readonly Mock<IAlertAcknowledgementService> _acknowledgements = new();
+    private readonly NotificationActionHarness _harness = new();
 
     private static readonly InAppNotificationDto[] Stored =
     [
@@ -41,6 +36,7 @@ public class NotificationsControllerServedActionsTests
         Actions = [.. actionIds.Select(id => new NotificationActionDto { ActionId = id, Label = id })],
     };
 
+    /// <summary>Credentials the action endpoint's gate admits.</summary>
     public static TheoryData<string[]> Credentials => new()
     {
         new[] { Scope.GlucoseRead, Scope.AlertsRead, Scope.DeviceNotify },
@@ -48,39 +44,28 @@ public class NotificationsControllerServedActionsTests
         new[] { Scope.AlertsReadWrite, Scope.FoodReadWrite, Scope.TreatmentsReadWrite },
     };
 
+    /// <summary><see cref="Credentials"/>, and one the gate refuses, such as an OAuth app reading alerts.</summary>
+    public static TheoryData<string[]> EveryCredential
+    {
+        get
+        {
+            var all = Credentials;
+            all.Add(GatedOut);
+            return all;
+        }
+    }
+
+    private static readonly string[] GatedOut = [Scope.GlucoseRead, Scope.AlertsRead];
+
     private NotificationsController CreateController(IReadOnlySet<string> grantedScopes)
     {
-        _notifications
+        _harness.Service
             .Setup(s => s.GetActiveNotificationsAsync(Subject.ToString(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Stored.ToList());
         foreach (var notification in Stored)
-        {
-            _notifications
-                .Setup(s => s.GetNotificationTypeAsync(notification.Id, Subject.ToString(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(notification.Type);
-        }
+            _harness.Store(notification.Type, id: notification.Id);
 
-        _notifications
-            .Setup(s => s.ExecuteActionAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), Subject.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(NotificationActionResult.Completed);
-        _notifications
-            .Setup(s => s.ArchiveNotificationAsync(
-                It.IsAny<Guid>(), It.IsAny<NotificationArchiveReason>(), Subject.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-
-        var httpContext = new DefaultHttpContext();
-        httpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = Subject };
-        httpContext.Items["GrantedScopes"] = grantedScopes;
-
-        return new NotificationsController(
-            _notifications.Object,
-            NotificationsControllerExecuteActionScopeTests.RealAccess(_acknowledgements.Object),
-            Mock.Of<INotificationBell>(),
-            Mock.Of<ILogger<NotificationsController>>())
-        {
-            ControllerContext = new ControllerContext { HttpContext = httpContext },
-        };
+        return _harness.Controller(grantedScopes);
     }
 
     private static List<InAppNotificationDto> Listed(ActionResult<List<InAppNotificationDto>> result) =>
@@ -107,8 +92,19 @@ public class NotificationsControllerServedActionsTests
         }
     }
 
+    [Fact]
+    public async Task ACredentialTheGateRefusesIsServedOnlyThePagesItCanOpen()
+    {
+        var controller = CreateController(GatedOut.ToHashSet());
+
+        var served = Listed(await controller.GetNotifications());
+
+        served.SelectMany(n => n.Actions).Should().OnlyContain(a => OnlyOpensPage(a.ActionId));
+        served.SelectMany(n => n.Actions).Select(a => a.ActionId).Should().Equal("review", "review", "release_notes");
+    }
+
     [Theory]
-    [MemberData(nameof(Credentials))]
+    [MemberData(nameof(EveryCredential))]
     public async Task EveryStoredActionLeftOutIsRefused(string[] scopes)
     {
         var controller = CreateController(scopes.ToHashSet());
@@ -126,12 +122,14 @@ public class NotificationsControllerServedActionsTests
             var result = await controller.ExecuteAction(id, actionId);
             result.Should().BeOfType<ScopeForbiddenResult>($"{actionId} was not served for {string.Join(' ', scopes)}");
         }
+        _harness.Runs.Should().BeEmpty();
+        _harness.Archives.Should().BeEmpty();
     }
 
     [Fact]
     public async Task ADeviceNotifyCredentialIsServedOnlyWhatItCanRunAndThePagesItCanOpen()
     {
-        _acknowledgements
+        _harness.Acknowledgements
             .Setup(a => a.AcknowledgesForEveryoneAsync(
                 It.IsAny<Guid>(), It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
@@ -153,7 +151,7 @@ public class NotificationsControllerServedActionsTests
     public async Task ACreatedNotificationIsReturnedWithTheActionsTheCreatorCanRun()
     {
         var created = Notification("meal_matching.suggested_match", "accept", "review", "dismiss");
-        _notifications
+        _harness.Service
             .Setup(s => s.CreateNotificationAsync(
                 Subject.ToString(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
                 It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),

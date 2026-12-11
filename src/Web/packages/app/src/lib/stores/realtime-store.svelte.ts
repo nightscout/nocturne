@@ -1179,6 +1179,7 @@ export class RealtimeStore {
     } catch {
       return;
     }
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this merge; nothing renders from it
     const actions = new Map(served.map((n) => [n.id, n.actions]));
     const withServed = (n: InAppNotificationDto) =>
       actions.has(n.id) ? { ...n, actions: actions.get(n.id) } : n;

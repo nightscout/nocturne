@@ -26,16 +26,18 @@ public class NotificationActionAccessTests
 
     private readonly Mock<IAlertAcknowledgementService> _acknowledgements = new();
 
+    private static readonly MealMatchActionHandler MealMatchHandler = new(
+        Mock.Of<IConnectorFoodEntryRepository>(),
+        Mock.Of<IMealMatchLinker>(),
+        NullLogger<MealMatchActionHandler>.Instance);
+
     private NotificationActionAccess Access()
     {
         var tenant = new Mock<ITenantAccessor>();
         tenant.SetupGet(t => t.TenantId).Returns(Tenant);
         return new NotificationActionAccess(
             [
-                new MealMatchActionHandler(
-                    Mock.Of<IConnectorFoodEntryRepository>(),
-                    Mock.Of<IMealMatchLinker>(),
-                    NullLogger<MealMatchActionHandler>.Instance),
+                MealMatchHandler,
                 new AlertActionHandler(
                     _acknowledgements.Object,
                     tenant.Object,
@@ -46,8 +48,13 @@ public class NotificationActionAccessTests
             tenant.Object);
     }
 
+    private static NotificationActionAdmission Admit(string credential, string type, string actionId) =>
+        NotificationActionAccess.Admit(Caller(credential), type, actionId, type == MealMatch ? MealMatchHandler : null);
+
     private static AlertAcknowledgementAuthority Caller(string credential) => new(Subject, credential switch
     {
+        "alerts.read" => new HashSet<string> { Scope.GlucoseRead, Scope.AlertsRead },
+        "none" => new HashSet<string>(),
         "device.notify" => new HashSet<string> { Scope.GlucoseRead, Scope.AlertsRead, Scope.DeviceNotify },
         "alerts" => new HashSet<string> { Scope.AlertsReadWrite },
         "alerts+food" => new HashSet<string> { Scope.AlertsReadWrite, Scope.FoodReadWrite },
@@ -65,6 +72,12 @@ public class NotificationActionAccessTests
             .ReturnsAsync(forEveryone);
 
     [Theory]
+    [InlineData("alerts.read", AlertFiring, "ack", NotificationActionGrant.Refused, Scope.AlertsReadWrite)]
+    [InlineData("alerts.read", AlertFiring, "dismiss", NotificationActionGrant.Refused, Scope.AlertsReadWrite)]
+    [InlineData("alerts.read", External, "dismiss", NotificationActionGrant.Refused, Scope.AlertsReadWrite)]
+    [InlineData("alerts.read", MealMatch, "dismiss", NotificationActionGrant.Refused, Scope.AlertsReadWrite)]
+    [InlineData("none", AlertFiring, "ack", NotificationActionGrant.Refused, Scope.AlertsReadWrite)]
+    [InlineData("none", MealMatch, "accept", NotificationActionGrant.Refused, Scope.AlertsReadWrite)]
     [InlineData("device.notify", AlertFiring, "ack", NotificationActionGrant.Run, null)]
     [InlineData("device.notify", AlertFiring, "dismiss", NotificationActionGrant.Archive, null)]
     [InlineData("device.notify", AlertFiring, "navigate", NotificationActionGrant.Run, null)]
@@ -90,7 +103,7 @@ public class NotificationActionAccessTests
     public void Admit_DecidesWhatTheCredentialsRunDoes(
         string credential, string type, string actionId, NotificationActionGrant grant, string? refusedScope)
     {
-        var admission = Access().Admit(Caller(credential), type, actionId);
+        var admission = Admit(credential, type, actionId);
 
         admission.Grant.Should().Be(grant);
         admission.RefusedScope.Should().Be(refusedScope);
@@ -101,7 +114,7 @@ public class NotificationActionAccessTests
     [InlineData("alerts", MealMatch, "dismiss", NotificationArchiveReason.Dismissed)]
     public void Admit_AnArchiveIsADismissal(
         string credential, string type, string actionId, NotificationArchiveReason reason) =>
-        Access().Admit(Caller(credential), type, actionId).ArchiveReason.Should().Be(reason);
+        Admit(credential, type, actionId).ArchiveReason.Should().Be(reason);
 
     private static InAppNotificationDto Notification(string type, params string[] actionIds) => new()
     {
@@ -120,6 +133,9 @@ public class NotificationActionAccessTests
     [InlineData("device.notify", External, new[] { "dismiss" })]
     [InlineData("alerts", External, new[] { "navigate", "dismiss" })]
     [InlineData("device.notify", AlertFiring, new[] { "ack", "dismiss" })]
+    [InlineData("alerts.read", AlertFiring, new string[0])]
+    [InlineData("alerts.read", MealMatch, new[] { "review" })]
+    [InlineData("alerts.read", External, new string[0])]
     public async Task ServeAsync_ServesTheActionsTheCredentialCanRunAndThoseThatOnlyOpenAPage(
         string credential, string type, string[] served)
     {
@@ -148,7 +164,7 @@ public class NotificationActionAccessTests
         string actionId)
     {
         var stored = Notification("system.instance_key_changed", actionId);
-        Access().Admit(Caller("device.notify"), stored.Type, actionId).Grant.Should().Be(NotificationActionGrant.Refused);
+        Admit("device.notify", stored.Type, actionId).Grant.Should().Be(NotificationActionGrant.Refused);
 
         var result = await Served("device.notify", stored);
 

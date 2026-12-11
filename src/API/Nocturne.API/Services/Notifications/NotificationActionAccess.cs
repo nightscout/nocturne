@@ -26,21 +26,23 @@ public readonly record struct NotificationActionAdmission(
 
 /// <summary>
 /// The one rule for which actions on an in-app notification a credential can run, and what each is
-/// labelled for it. <c>NotificationsController.ExecuteAction</c> admits a run through
-/// <see cref="Admit"/>, and every read that hands a client a notification's actions serves them
-/// through <see cref="ServeAsync(AlertAcknowledgementAuthority, IReadOnlyList{InAppNotificationDto}, CancellationToken)"/>,
+/// labelled for it. <see cref="IInAppNotificationService.ExecuteActionAsync"/> admits every run
+/// through <see cref="Admit"/> where it loads the notification, and every read that hands a client a
+/// notification's actions serves them through
+/// <see cref="ServeAsync(AlertAcknowledgementAuthority, IReadOnlyList{InAppNotificationDto}, CancellationToken)"/>,
 /// so a client is never shown an action the server would refuse it.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Without <see cref="Scope.AlertsReadWrite"/>, which the action endpoint's <see cref="Scope.DeviceNotify"/>
-/// gate admits, a caller runs any action on an <c>alert.firing</c> notification and only <c>dismiss</c>
-/// on another type, where <c>dismiss</c> is the archive and reaches no handler: the handlers write their
-/// own domains, and <c>device.notify</c> reaches none of them but the alert's.
+/// A caller with neither <see cref="Scope.AlertsReadWrite"/> nor <see cref="Scope.DeviceNotify"/>, the
+/// action endpoint's gate, runs nothing. With <see cref="Scope.DeviceNotify"/> alone, a caller runs any
+/// action on an <c>alert.firing</c> notification and only <c>dismiss</c> on another type, where
+/// <c>dismiss</c> is the archive and reaches no handler: the handlers write their own domains, and
+/// <c>device.notify</c> reaches none of them but the alert's.
 /// </para>
 /// <para>
 /// A handler's <see cref="INotificationActionHandler.RequiredScope"/> is checked for every caller the
-/// first rule lets through.
+/// first rules let through.
 /// </para>
 /// <para>
 /// An <c>ack</c> is labelled <see cref="NotificationLabel.Acknowledge"/> or
@@ -56,12 +58,19 @@ public sealed class NotificationActionAccess(
     private readonly Dictionary<string, INotificationActionHandler> _handlers =
         handlers.ToDictionary(h => h.NotificationType);
 
-    public NotificationActionAdmission Admit(AlertAcknowledgementAuthority caller, string type, string actionId)
+    public static NotificationActionAdmission Admit(
+        AlertAcknowledgementAuthority caller,
+        string type,
+        string actionId,
+        INotificationActionHandler? handler)
     {
         var action = actionId.ParseNotificationActionId();
 
         if (!Scope.Satisfies(caller.GrantedScopes, Scope.AlertsReadWrite))
         {
+            if (!Scope.Satisfies(caller.GrantedScopes, Scope.DeviceNotify))
+                return new(NotificationActionGrant.Refused, RefusedScope: Scope.AlertsReadWrite);
+
             if (action == NotificationActionId.Dismiss)
                 return new(NotificationActionGrant.Archive, NotificationArchiveReason.Dismissed);
 
@@ -69,8 +78,7 @@ public sealed class NotificationActionAccess(
                 return new(NotificationActionGrant.Refused, RefusedScope: Scope.AlertsReadWrite);
         }
 
-        if (_handlers.TryGetValue(type, out var handler)
-            && handler.RequiredScope(actionId) is { } required
+        if (handler?.RequiredScope(actionId) is { } required
             && !Scope.Satisfies(caller.GrantedScopes, required))
         {
             return action.BuiltInArchive() is { } reason
@@ -101,7 +109,8 @@ public sealed class NotificationActionAccess(
             {
                 var id = action.ActionId.ParseNotificationActionId();
                 if (id?.OnlyOpensPage() != true
-                    && Admit(caller, notification.Type, action.ActionId).Grant == NotificationActionGrant.Refused)
+                    && Admit(caller, notification.Type, action.ActionId, _handlers.GetValueOrDefault(notification.Type)).Grant
+                        == NotificationActionGrant.Refused)
                 {
                     continue;
                 }

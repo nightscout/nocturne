@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Notifications;
@@ -88,34 +89,27 @@ public interface IInAppNotificationService
     );
 
     /// <summary>
-    /// Get the type discriminator of a notification the given user owns, for a caller that must
-    /// authorize on the notification's type before executing an action on it
-    /// </summary>
-    /// <param name="userId">The user the notification must belong to</param>
-    /// <returns>The notification type, or null if not found or owned by another user</returns>
-    Task<string?> GetNotificationTypeAsync(
-        Guid notificationId,
-        string userId,
-        CancellationToken cancellationToken = default
-    );
-
-    /// <summary>
-    /// Runs an action on a notification the user owns. The handler registered for the notification's
-    /// type gets every action first, including <c>dismiss</c> and <c>navigate</c>. Those two archive
-    /// the notification themselves when the type has no handler or its handler does not handle them.
-    /// The caller has admitted the action for the caller's credential first, including the scope the
-    /// handler declares in <see cref="INotificationActionHandler.RequiredScope"/>.
+    /// Runs an action on a notification the user owns, once <paramref name="caller"/> is admitted to
+    /// it on the notification's type, including the scope the type's handler declares in
+    /// <see cref="INotificationActionHandler.RequiredScope"/>. A refused caller runs nothing. An
+    /// admitted caller whose run is only the archive gets the archive. Otherwise the handler
+    /// registered for the type gets the action first, including <c>dismiss</c> and <c>navigate</c>,
+    /// and those two archive the notification themselves when the type has no handler or its
+    /// handler does not handle them.
     /// </summary>
     /// <param name="userId">The user ID executing the action</param>
+    /// <param name="caller">The credential the action is run with.</param>
     /// <returns>
-    /// <see cref="NotificationActionResult.Handled"/> when the action ran, and
-    /// <see cref="NotificationActionResult.NotHandled"/> when the notification is missing or not the
-    /// user's, or no handler took the action.
+    /// <see cref="NotificationActionResult.Handled"/> when the action ran,
+    /// <see cref="NotificationActionResult.RefusedScope"/> when <paramref name="caller"/> was refused,
+    /// and <see cref="NotificationActionResult.NotHandled"/> when the notification is missing or not
+    /// the user's, or no handler took the action.
     /// </returns>
     Task<NotificationActionResult> ExecuteActionAsync(
         Guid notificationId,
         string actionId,
         string userId,
+        AlertAcknowledgementAuthority caller,
         CancellationToken cancellationToken = default
     );
 
