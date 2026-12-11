@@ -1,0 +1,122 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  InAppNotificationType,
+  NotificationActionId,
+  NotificationLabel,
+  NotificationUrgency,
+  type InAppNotificationDto,
+} from "@nocturne/api-client";
+import { DEFAULT_SETTINGS } from "../lib/settings";
+import type { NotificationFeatures } from "../lib/target";
+import { toastFor } from "./toasts";
+
+const ICON = "chrome-extension://id/icons/icon-128.png";
+const CHROME: NotificationFeatures = { buttons: true, stayOnScreen: true };
+const FIREFOX: NotificationFeatures = { buttons: false, stayOnScreen: false };
+
+beforeAll(() => {
+  vi.stubGlobal("chrome", { notifications: { TemplateType: { BASIC: "basic" } } });
+});
+
+function notification(overrides: Partial<InAppNotificationDto>): InAppNotificationDto {
+  return {
+    id: "n1",
+    type: InAppNotificationType.AlertFiring,
+    urgency: NotificationUrgency.Urgent,
+    title: "Low glucose",
+    subtitle: "3.4 mmol/L and falling",
+    createdAt: "2026-12-10T10:00:00Z",
+    actions: [{ actionId: NotificationActionId.Ack, label: "Acknowledge" }],
+    ...overrides,
+  };
+}
+
+describe("toastFor", () => {
+  it("raises an alert that stays on screen, with its actions as buttons", () => {
+    const toast = toastFor(notification({}), DEFAULT_SETTINGS, ICON, CHROME);
+
+    expect(toast?.options).toMatchObject({
+      type: "basic",
+      iconUrl: ICON,
+      title: "Low glucose",
+      message: "3.4 mmol/L and falling",
+      priority: 2,
+      requireInteraction: true,
+      buttons: [{ title: "Acknowledge" }],
+    });
+    expect(toast?.actions).toEqual([NotificationActionId.Ack]);
+  });
+
+  it("raises nothing for a kind the person turned off", () => {
+    expect(toastFor(notification({}), { ...DEFAULT_SETTINGS, alertNotifications: false }, ICON, CHROME)).toBeNull();
+    const other = notification({ type: InAppNotificationType.SystemUpdateAvailable, urgency: NotificationUrgency.Info });
+    expect(toastFor(other, { ...DEFAULT_SETTINGS, otherNotifications: false }, ICON, CHROME)).toBeNull();
+    expect(toastFor(other, { ...DEFAULT_SETTINGS, alertNotifications: false }, ICON, CHROME)).not.toBeNull();
+  });
+
+  it("writes the text of a label key, as the app shows it", () => {
+    const toast = toastFor(
+      notification({
+        type: InAppNotificationType.SharingLinkRotated,
+        urgency: NotificationUrgency.Warn,
+        title: NotificationLabel.ShareLinkRotated,
+        subtitle: undefined,
+        actions: [{ actionId: NotificationActionId.Dismiss, label: NotificationLabel.Dismiss }],
+      }),
+      DEFAULT_SETTINGS,
+      ICON,
+      CHROME,
+    );
+
+    expect(toast?.options.title).toBe("Your sharing link has been replaced");
+    expect(toast?.options.message).toBe("");
+    expect(toast?.options.requireInteraction).toBe(false);
+    expect(toast?.options.buttons).toEqual([{ title: "Dismiss" }]);
+  });
+
+  it("keeps the first two actions, as Chrome shows two buttons at most", () => {
+    const toast = toastFor(
+      notification({
+        actions: [
+          { actionId: "a", label: "A" },
+          { actionId: "b", label: "B" },
+          { actionId: "c", label: "C" },
+        ],
+      }),
+      DEFAULT_SETTINGS,
+      ICON,
+      CHROME,
+    );
+
+    expect(toast?.actions).toEqual(["a", "b"]);
+  });
+
+  it("shows a notice from outside Nocturne as its sender wrote it, under the sender's name", () => {
+    const toast = toastFor(
+      notification({
+        type: InAppNotificationType.ExternalApp,
+        urgency: NotificationUrgency.Info,
+        title: NotificationLabel.Review,
+        subtitle: "Body text",
+        metadata: { senderName: "Clinic" },
+        actions: [],
+      }),
+      DEFAULT_SETTINGS,
+      ICON,
+      CHROME,
+    );
+
+    expect(toast?.options.title).toBe(NotificationLabel.Review);
+    expect(toast?.options.contextMessage).toBe("From Clinic");
+    expect(toast?.actions).toEqual([NotificationActionId.Dismiss]);
+  });
+
+  it("leaves out the buttons and the stay-on-screen option where the browser has neither", () => {
+    const toast = toastFor(notification({}), DEFAULT_SETTINGS, ICON, FIREFOX);
+
+    expect(toast?.options.title).toBe("Low glucose");
+    expect(toast?.options).not.toHaveProperty("requireInteraction");
+    expect(toast?.options).not.toHaveProperty("buttons");
+    expect(toast?.actions).toEqual([]);
+  });
+});

@@ -1,0 +1,117 @@
+---
+title: Browser extension
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+</script>
+
+# Nocturne browser extension
+
+The Nocturne extension for **Chrome** and **Firefox** shows your current glucose on the
+browser toolbar. It also shows the alerts and notifications that your Nocturne site sends
+to your account as browser notifications. It works with a hosted site and with a site you
+host yourself.
+
+## What it shows
+
+- **The toolbar icon** shows the current glucose in the color of its range. Put the pointer
+  on the icon to see the value, the units and the age of the reading.
+- **The popup** opens when you select the icon. It shows the reading with its trend and
+  change, insulin on board and carbs on board, the active alerts, and your notifications.
+- **Browser notifications** show an alert from your site when it starts. They also show
+  your other Nocturne notifications, such as a system message or a sharing change.
+
+Alert rules run on your Nocturne site, not in the extension. The extension shows only what
+your site sends to your account. If the browser is closed, the extension shows nothing.
+Do not use the extension as your only alarm.
+
+## Requirements
+
+- Chrome 120 or later, or another browser that installs extensions from the Chrome Web Store
+  (for example Microsoft Edge or Brave)
+- Firefox 140 or later on a computer
+- A Nocturne account on a site that you can sign in to
+
+## Install
+
+- **Chrome:** open the Chrome Web Store, find **Nocturne**, and select **Add to Chrome**.
+- **Firefox:** open Firefox Add-ons (addons.mozilla.org), find **Nocturne**, and select
+  **Add to Firefox**.
+
+After the installation, the extension opens its settings page.
+
+## Connect your site
+
+The extension signs in with a short code. You do not type a password or a token into it.
+
+1. On the settings page, type the address of your Nocturne site (for example
+   `https://nocturne.example.com`) and select **Connect**.
+2. The browser asks if the extension can get access to that site. Select **Allow**.
+3. The extension opens your site in a new tab, with a code filled in. If the site shows its
+   sign-in page, sign in. Make sure that the code is the same as the code on the settings
+   page, and select **Approve**.
+4. The settings page shows **Connected to** and the name of your site.
+
+The extension gets these permissions on your site:
+
+| Permission        | What the extension uses it for                                          |
+| ----------------- | ----------------------------------------------------------------------- |
+| `glucose.read`    | The current glucose and its trend                                       |
+| `treatments.read` | Insulin on board and carbs on board                                     |
+| `alerts.read`     | The active alerts and your notifications                                |
+| `device.notify`   | To acknowledge or mute an alert, as a phone app or a watch can          |
+
+The extension cannot change your glucose data, your treatments or your alert rules.
+
+<Callout type="info" title="One site at a time">
+
+  The extension connects to one Nocturne site. To connect a different site, select
+  **Disconnect** on the settings page, and then connect the other site.
+
+</Callout>
+
+## Alerts and notifications
+
+When an alert starts on your site, the extension shows it as a browser notification.
+
+- **In Chrome**, an alert stays on the screen until you close it, and its actions show as
+  buttons on the notification. Select **Acknowledge** to acknowledge the alert from the
+  notification.
+- **In Firefox**, notifications have no buttons. To acknowledge an alert, select the
+  Nocturne icon on the toolbar and select **Acknowledge** in the popup.
+
+Select a notification to open the related page on your site.
+
+If no notification shows, make sure that your operating system lets the browser show
+notifications. On the settings page, select **Show a test notification** to do a check.
+
+## Settings
+
+Open the settings page from the gear icon in the popup, or from the browser's extension
+menu.
+
+- **Show alerts as browser notifications**
+- **Show other notifications as browser notifications**
+- **Show the current glucose on the toolbar icon**
+
+If you sign in to the browser on your other computers, these settings go to those computers
+too. The extension uses the units, theme and color palette that you set on
+your Nocturne site.
+
+## Disconnect
+
+Select **Disconnect** on the settings page. The extension cancels its sign-in on your site
+and deletes the sign-in from the browser. You can also remove the extension's access from
+your site, in the list of apps that are connected to your account.
+
+## Privacy
+
+The extension sends data only to the Nocturne site that you connect. See the
+[privacy policy](/docs/browser-extension-privacy).
+
+## Build it from source
+
+The source code is in
+[src/Web/packages/browser-extension](https://github.com/nightscout/nocturne/tree/main/src/Web/packages/browser-extension).
+Its README tells you how to build it and load it into the browser as a developer.

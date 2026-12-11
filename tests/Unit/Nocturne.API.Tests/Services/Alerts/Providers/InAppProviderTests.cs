@@ -65,8 +65,8 @@ public class InAppProviderTests
             payload.ExcursionId.ToString(),
             It.Is<List<NotificationActionDto>>(a =>
                 a.Count == 2
-                && a.Any(x => x.ActionId == InAppProvider.AckActionId)
-                && a.Any(x => x.ActionId == InAppProvider.DismissActionId)),
+                && a.Any(x => x.ActionId == NotificationActionId.Ack.ToWireString())
+                && a.Any(x => x.ActionId == NotificationActionId.Dismiss.ToWireString())),
             null,
             null,
             It.IsAny<CancellationToken>()), Times.Once);

@@ -397,10 +397,10 @@ public class InAppNotificationService : IInAppNotificationService
             notificationId
         );
 
-        var builtInArchive = actionId.ToLowerInvariant() switch
+        var builtInArchive = actionId.ParseNotificationActionId() switch
         {
-            "dismiss" => NotificationArchiveReason.Dismissed,
-            "navigate" => NotificationArchiveReason.Completed,
+            NotificationActionId.Dismiss => NotificationArchiveReason.Dismissed,
+            NotificationActionId.Navigate => NotificationArchiveReason.Completed,
             _ => (NotificationArchiveReason?)null,
         };
 

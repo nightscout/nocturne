@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Extensions;
@@ -55,7 +56,7 @@ public class AlertActionHandlerTests
             .ReturnsAsync(decided);
 
         var result = await CreateHandler().HandleAsync(
-            Guid.NewGuid(), InAppProvider.AckActionId, subjectId.ToString(), excursionId.ToString(), null);
+            Guid.NewGuid(), NotificationActionId.Ack.ToWireString(), subjectId.ToString(), excursionId.ToString(), null);
 
         result.Should().Be(NotificationActionResult.Completed);
         _acknowledgement.Verify(
@@ -76,7 +77,7 @@ public class AlertActionHandlerTests
         _httpContextAccessor.SetupGet(a => a.HttpContext).Returns((HttpContext?)null);
 
         var result = await CreateHandler().HandleAsync(
-            Guid.NewGuid(), InAppProvider.AckActionId, Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), null);
+            Guid.NewGuid(), NotificationActionId.Ack.ToWireString(), Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), null);
 
         result.Should().Be(NotificationActionResult.NotHandled);
         _acknowledgement.Verify(
@@ -93,7 +94,7 @@ public class AlertActionHandlerTests
         CallerIs(subjectId, Scope.AlertsReadWrite);
 
         var result = await CreateHandler().HandleAsync(
-            Guid.NewGuid(), InAppProvider.DismissActionId, subjectId.ToString(), Guid.NewGuid().ToString(), null);
+            Guid.NewGuid(), NotificationActionId.Dismiss.ToWireString(), subjectId.ToString(), Guid.NewGuid().ToString(), null);
 
         result.Should().Be(NotificationActionResult.Dismissed);
         _acknowledgement.Verify(

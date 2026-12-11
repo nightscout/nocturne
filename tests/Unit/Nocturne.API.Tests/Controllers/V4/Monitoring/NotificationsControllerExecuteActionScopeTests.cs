@@ -125,15 +125,15 @@ public class NotificationsControllerExecuteActionScopeTests
     {
         var id = Guid.CreateVersion7();
         NotificationIsOfType(id, InAppNotificationType.AlertFiring.ToWireString());
-        ActionSucceeds(id, InAppProvider.AckActionId);
+        ActionSucceeds(id, NotificationActionId.Ack.ToWireString());
 
         var result = await CreateController(DeviceNotifyOnly)
-            .ExecuteAction(id, InAppProvider.AckActionId);
+            .ExecuteAction(id, NotificationActionId.Ack.ToWireString());
 
         result.Should().BeOfType<NoContentResult>();
         _notifications.Verify(
             s => s.ExecuteActionAsync(
-                id, InAppProvider.AckActionId, Subject.ToString(), It.IsAny<CancellationToken>()),
+                id, NotificationActionId.Ack.ToWireString(), Subject.ToString(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -152,7 +152,7 @@ public class NotificationsControllerExecuteActionScopeTests
 
     [Theory]
     [InlineData(MealMatchType, "dismiss")]
-    [InlineData("alert.firing", InAppProvider.AckActionId)]
+    [InlineData("alert.firing", "ack")]
     public async Task AlertsReadWrite_DispatchesEveryNotificationType(string type, string actionId)
     {
         var id = Guid.CreateVersion7();

@@ -573,6 +573,15 @@ jobs:
         run: |
           pnpm --filter @nocturne/portal exec svelte-kit sync
           pnpm --filter @nocturne/portal exec vitest run --coverage
+      # One source builds the Chrome and the Firefox package; web-ext lint runs the checks of
+      # addons.mozilla.org's review on the Firefox one. The package's lint:ci runs in Lint packages.
+      - name: Browser extension
+        if: ${{ !cancelled() && steps.client.outcome == 'success' }}
+        run: |
+          pnpm --filter @nocturne/browser-extension run check
+          pnpm --filter @nocturne/browser-extension run test
+          pnpm --filter @nocturne/browser-extension run build
+          pnpm --filter @nocturne/browser-extension run lint:firefox
       - name: Documentation screenshots
         if: ${{ !cancelled() && steps.client.outcome == 'success' }}
         run: |

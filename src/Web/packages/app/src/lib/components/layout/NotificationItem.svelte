@@ -8,7 +8,9 @@
   import {
     InAppNotificationType,
     type InAppNotificationDto,
+    NotificationActionId,
     NotificationUrgency,
+    OAuthScope,
   } from "@nocturne/api-client";
   import { resolveNotificationIcon } from "#lib/utils/notification-icons.js";
   import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
@@ -28,7 +30,7 @@
   // alerts.readwrite, so it is labelled for what the server will do.
   const mutesOnly = $derived(
     notification.type === InAppNotificationType.AlertFiring &&
-      !satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite")
+      !satisfiesScope(page.data.effectivePermissions ?? [], OAuthScope.AlertsReadWrite)
   );
 
   // Get color classes based on urgency
@@ -183,7 +185,7 @@
         size="sm"
         class="mt-2"
         href={resolve(`settings/members?team=${staffTeamId}`)}
-        onclick={() => onAction?.("open_team")}
+        onclick={() => onAction?.(NotificationActionId.OpenTeam)}
       >
         Open the team
       </Button>
@@ -194,7 +196,7 @@
         size="sm"
         class="mt-2"
         href={resolve(`alerts/${noticeRuleId}`)}
-        onclick={() => onAction?.("open_rule")}
+        onclick={() => onAction?.(NotificationActionId.OpenRule)}
       >
         Edit this alert
       </Button>
@@ -208,12 +210,12 @@
             href={linkUrl}
             target="_blank"
             rel="noopener noreferrer"
-            onclick={() => onAction?.("navigate")}
+            onclick={() => onAction?.(NotificationActionId.Navigate)}
           >
             {linkLabel}
           </Button>
         {/if}
-        <Button variant="outline" size="sm" onclick={() => onAction?.("dismiss")}>
+        <Button variant="outline" size="sm" onclick={() => onAction?.(NotificationActionId.Dismiss)}>
           Dismiss
         </Button>
       </div>
@@ -225,7 +227,7 @@
             size="sm"
             onclick={() => onAction?.(action.actionId!)}
           >
-            {#if mutesOnly && action.actionId === "ack"}
+            {#if mutesOnly && action.actionId === NotificationActionId.Ack}
               Mute for me
             {:else}
               {resolveNotificationLabel(action.label)}
