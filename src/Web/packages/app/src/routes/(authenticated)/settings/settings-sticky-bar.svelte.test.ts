@@ -4,7 +4,8 @@ import { page } from "vitest/browser";
 import SettingsSaveBarProbe from "./SettingsSaveBarProbe.test.svelte";
 
 const barBottom = () =>
-  page.getByText("You have unsaved changes").element().parentElement!.getBoundingClientRect().bottom;
+  page.getByText("You have unsaved changes").element().parentElement!.getBoundingClientRect()
+    .bottom;
 
 describe("settings layout", () => {
   afterEach(() => window.scrollTo(0, 0));

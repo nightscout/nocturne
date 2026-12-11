@@ -3,21 +3,17 @@
    * Month-grid range date picker with per-day glucose sparklines.
    *
    * Selection flow:
-   *   1. No pending start → click any day to set pendingStart.
-   *   2. Pending start set → click any day at or after it to confirm the range;
-   *      clicking before it resets and treats that day as the new start.
+   *
+   * 1. No pending start → click any day to set pendingStart.
+   * 2. Pending start set → click any day at or after it to confirm the range; clicking before it
+   *    resets and treats that day as the new start.
    *
    * Hover preview shows the would-be range while pendingStart is set.
    *
-   * Emits `onRangeChange(start, end)` only when a complete range is confirmed.
-   * Both dates are ISO strings (YYYY-MM-DD).
+   * Emits `onRangeChange(start, end)` only when a complete range is confirmed. Both dates are ISO
+   * strings (YYYY-MM-DD).
    */
-  import {
-    type DateValue,
-    getLocalTimeZone,
-    parseDate,
-    today,
-  } from "@internationalized/date";
+  import { type DateValue, getLocalTimeZone, parseDate, today } from "@internationalized/date";
   import { outsideDaySpan } from "#lib/utils/date-range.js";
   import GlucoseMonthGrid from "#lib/components/alerts/GlucoseMonthGrid.svelte";
   import GlucosePickerCell from "#lib/components/alerts/GlucosePickerCell.svelte";
@@ -34,20 +30,13 @@
     /** The most days a confirmed range may cover. No limit when undefined. */
     maxDays?: number;
     /**
-     * Locale tag used for week-start and weekday labels. Defaults to the user's
-     * regional format, so a European format gives Monday-first weeks.
+     * Locale tag used for week-start and weekday labels. Defaults to the user's regional format, so
+     * a European format gives Monday-first weeks.
      */
     locale?: string;
   }
 
-  let {
-    startDate,
-    endDate,
-    onRangeChange,
-    maxDate,
-    maxDays,
-    locale,
-  }: Props = $props();
+  let { startDate, endDate, onRangeChange, maxDate, maxDays, locale }: Props = $props();
 
   const todayValue = today(getLocalTimeZone());
   const maxValue = $derived(maxDate ? parseDate(maxDate) : todayValue);
@@ -144,9 +133,7 @@
 <GlucoseMonthGrid {initialMonth} {maxValue} {locale} onGridLeave={onMouseLeave}>
   {#snippet status()}
     {#if pendingStart}
-      <span class="ml-2 text-xs text-muted-foreground font-normal">
-        Select end date
-      </span>
+      <span class="ml-2 text-xs text-muted-foreground font-normal"> Select end date </span>
     {/if}
   {/snippet}
   {#snippet day({ date, inMonth, disabled, entries })}

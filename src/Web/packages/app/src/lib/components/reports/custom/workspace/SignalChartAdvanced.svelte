@@ -48,8 +48,8 @@
   </Collapsible.Trigger>
   <Collapsible.Content class="space-y-2 pt-2">
     <p class="text-xs text-muted-foreground">
-      To draw each signal in a different way, give it its own scale, or add a calculated line from any
-      two signals, change the chart signal by signal.
+      To draw each signal in a different way, give it its own scale, or add a calculated line from
+      any two signals, change the chart signal by signal.
     </p>
     <Button
       variant="outline"
@@ -76,7 +76,7 @@
   onConfirm={change}
 >
   {#snippet description()}
-    The chart keeps everything that it shows. After this, you cannot change its view or its groups. To go
-    back, select Undo on the message that follows.
+    The chart keeps everything that it shows. After this, you cannot change its view or its groups.
+    To go back, select Undo on the message that follows.
   {/snippet}
 </ConfirmDialog>

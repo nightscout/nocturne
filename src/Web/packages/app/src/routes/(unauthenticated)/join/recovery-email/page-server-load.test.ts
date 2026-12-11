@@ -20,7 +20,9 @@ async function run(situation: Situation, search = "?next=%2F%3Fwelcome%3D1") {
     locals: {
       user: situation.user === undefined ? { subjectId: "s1" } : situation.user,
       apiClient: {
-        recoveryEmail: { getRecoveryEmail: answer(situation.recovery ?? { available: true, email: null }) },
+        recoveryEmail: {
+          getRecoveryEmail: answer(situation.recovery ?? { available: true, email: null }),
+        },
         recoveryEmailPrompt: { getRecoveryEmailPrompt: answer(situation.prompt ?? { show: true }) },
       },
     },

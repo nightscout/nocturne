@@ -13,7 +13,8 @@ vi.mock("#lib/telemetry/page-view-beacon.js", () => ({ createPageViewBeacon: () 
 
 vi.mock("$app/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$app/navigation")>()),
-  afterNavigate: (callback: (typeof navigation.callbacks)[number]) => navigation.callbacks.push(callback),
+  afterNavigate: (callback: (typeof navigation.callbacks)[number]) =>
+    navigation.callbacks.push(callback),
   invalidate: async () => {},
 }));
 
@@ -91,12 +92,9 @@ describe("the root layout's late sign-in dialog", () => {
 
   /** Clicks the dialog's overlay in a corner the dialog does not cover. */
   async function clickOutside() {
-    await userEvent.click(
-      document.querySelector('[data-slot="dialog-overlay"]')!,
-      {
-        position: { x: 5, y: 5 },
-      }
-    );
+    await userEvent.click(document.querySelector('[data-slot="dialog-overlay"]')!, {
+      position: { x: 5, y: 5 },
+    });
   }
 
   it.each([
@@ -107,9 +105,7 @@ describe("the root layout's late sign-in dialog", () => {
     async (_way, close) => {
       render(RootLayoutHarness, { data: layoutData(false) });
       lateSignIn.holdRecoveryEnrolment("/auth/recovery/passkey?username=alex");
-      await expect
-        .element(page.getByRole("link", { name: "Create a passkey" }))
-        .toBeVisible();
+      await expect.element(page.getByRole("link", { name: "Create a passkey" })).toBeVisible();
 
       await close();
 

@@ -1,8 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import {
-  DiabetesPopulation,
-  TimeZoneUnavailableReason,
-} from "#lib/api/index.js";
+import { DiabetesPopulation, TimeZoneUnavailableReason } from "#lib/api/index.js";
 
 const getRangeAnalytics = vi.fn(async (..._args: unknown[]) => ({
   analysis: {},
@@ -69,8 +66,6 @@ describe("the population a report is judged against", () => {
 
     await getAgpAnalysis(range);
 
-    expect(getRangeAnalytics.mock.calls[0]?.[2]).toBe(
-      DiabetesPopulation.Type1Adult
-    );
+    expect(getRangeAnalytics.mock.calls[0]?.[2]).toBe(DiabetesPopulation.Type1Adult);
   });
 });

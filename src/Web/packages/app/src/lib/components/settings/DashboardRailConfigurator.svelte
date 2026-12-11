@@ -15,11 +15,7 @@
     RailItemId,
     type DashboardRailPreference,
   } from "@nocturne/api-client";
-  import {
-    RAIL_ITEM_IDS,
-    isRailItemHidden,
-    railOrder,
-  } from "#lib/components/status-pills/rail.js";
+  import { RAIL_ITEM_IDS, isRailItemHidden, railOrder } from "#lib/components/status-pills/rail.js";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import Eye from "@lucide/svelte/icons/eye";
@@ -68,10 +64,7 @@
     hidden.length === 0 && order.every((id, i) => id === RAIL_ITEM_IDS[i])
   );
   const nothingShown = $derived(
-    order.every(
-      (id) =>
-        hidden.includes(id) || (id === RailItemId.Trackers && !trackerPillsEnabled)
-    )
+    order.every((id) => hidden.includes(id) || (id === RailItemId.Trackers && !trackerPillsEnabled))
   );
 
   let listEl = $state<HTMLElement>();
@@ -113,9 +106,9 @@
       Status Pills
     </CardTitle>
     <CardDescription>
-      Select the pills that show next to the glucose value. Drag a pill to change its position.
-      On a phone, the first four pills show. Trackers that give a warning also show. To see the
-      other pills, select Show all.
+      Select the pills that show next to the glucose value. Drag a pill to change its position. On a
+      phone, the first four pills show. Trackers that give a warning also show. To see the other
+      pills, select Show all.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4">
@@ -142,15 +135,11 @@
             {index + 1}
           </Badge>
           <div class="flex-1 min-w-0">
-            <div
-              class="text-sm font-medium {shown && !unavailable ? '' : 'text-muted-foreground'}"
-            >
+            <div class="text-sm font-medium {shown && !unavailable ? '' : 'text-muted-foreground'}">
               {LABELS[id]}
             </div>
             {#if unavailable}
-              <p class="text-xs text-muted-foreground">
-                The owner turned off tracker pills.
-              </p>
+              <p class="text-xs text-muted-foreground">The owner turned off tracker pills.</p>
             {/if}
           </div>
           <Button
@@ -202,7 +191,9 @@
         <ul class="space-y-2">
           {#each hiddenLegacyFallbacks as kind (kind)}
             <li class="flex items-center justify-between gap-2 rounded-lg border border-border p-3">
-              <span class="text-sm text-muted-foreground">{legacyKindLabelWithNightscoutName(kind)}</span>
+              <span class="text-sm text-muted-foreground"
+                >{legacyKindLabelWithNightscoutName(kind)}</span
+              >
               <Button
                 variant="outline"
                 size="sm"
@@ -220,14 +211,10 @@
 
     <div class="flex flex-wrap items-center justify-between gap-3">
       <p class="text-xs text-muted-foreground">
-        Trackers show when a tracker is active. If an item has no tracker and you did not hide it, its age also shows.
+        Trackers show when a tracker is active. If an item has no tracker and you did not hide it,
+        its age also shows.
       </p>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={isDefault}
-        onclick={() => onchange?.({})}
-      >
+      <Button variant="outline" size="sm" disabled={isDefault} onclick={() => onchange?.({})}>
         <RotateCcw class="h-4 w-4" />
         Reset to default
       </Button>

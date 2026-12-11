@@ -1,8 +1,8 @@
 /**
  * How long something lasted, rendered the same way everywhere it is shown.
  *
- * Hours never roll over into days: a 30-hour discharge reads "30h", because a
- * reader comparing one span against another does that arithmetic in hours.
+ * Hours never roll over into days: a 30-hour discharge reads "30h", because a reader comparing one
+ * span against another does that arithmetic in hours.
  */
 
 import { toDate } from "./formatting";
@@ -26,14 +26,10 @@ export function formatMinutesDuration(totalMinutes: number): string {
 }
 
 /**
- * Time left until `endsAt` at `now` (epoch milliseconds), as
- * {@link formatMinutesDuration}, or null once it has passed. Floors to the
- * minute, so a countdown never reads longer than what is left.
+ * Time left until `endsAt` at `now` (epoch milliseconds), as {@link formatMinutesDuration}, or null
+ * once it has passed. Floors to the minute, so a countdown never reads longer than what is left.
  */
-export function formatCountdown(
-  endsAt: Date | string,
-  now: number
-): string | null {
+export function formatCountdown(endsAt: Date | string, now: number): string | null {
   const end = toDate(endsAt);
   if (!end) return null;
   const msLeft = end.getTime() - now;
@@ -42,11 +38,11 @@ export function formatCountdown(
 }
 
 /**
- * Time between two instants, as {@link formatMinutesDuration}. Anything under a
- * minute reads "< 1m", so a span that exists is never rendered as "0m".
+ * Time between two instants, as {@link formatMinutesDuration}. Anything under a minute reads "< 1m",
+ * so a span that exists is never rendered as "0m".
  *
- * A missing `end` means still running, and measures to now; a missing `start`
- * means there is nothing to measure and yields `absent`.
+ * A missing `end` means still running, and measures to now; a missing `start` means there is
+ * nothing to measure and yields `absent`.
  */
 export function formatElapsedDuration(
   start: Date | string | undefined | null,
@@ -66,14 +62,10 @@ export function formatElapsedDuration(
 }
 
 /**
- * Sub-second-precision elapsed time: "820ms" / "1.20s". For latencies, where
- * the interesting differences are smaller than the minute the other two round
- * to.
+ * Sub-second-precision elapsed time: "820ms" / "1.20s". For latencies, where the interesting
+ * differences are smaller than the minute the other two round to.
  */
-export function formatElapsedMs(
-  ms: number | undefined | null,
-  absent = "N/A"
-): string {
+export function formatElapsedMs(ms: number | undefined | null, absent = "N/A"): string {
   if (ms == null) return absent;
   if (ms < 1000) {
     // @wc-include

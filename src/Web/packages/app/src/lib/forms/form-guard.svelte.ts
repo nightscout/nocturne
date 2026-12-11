@@ -8,9 +8,7 @@ import { useSubmission, type Submission } from "./submission.svelte";
 
 /** The part of SvelteKit's `RemoteForm` the guard drives. */
 export interface GuardedForm {
-  enhance(
-    callback: (helpers: { submit: () => Promise<boolean> }) => Promise<void>,
-  ): {
+  enhance(callback: (helpers: { submit: () => Promise<boolean> }) => Promise<void>): {
     method: "POST";
     action: string;
     [attachment: symbol]: (node: HTMLFormElement) => void;
@@ -110,18 +108,20 @@ export class FormGuard<T extends Record<string, unknown>> {
     return this.#submitted;
   }
 
-  /** The issues to show: a field's once it was edited and left, all of them once a submit was attempted. */
+  /**
+   * The issues to show: a field's once it was edited and left, all of them once a submit was
+   * attempted.
+   */
   get visibleIssues(): ZodIssue[] {
     if (this.#submitted) return this.#issues;
     return this.#issues.filter(
-      (issue) =>
-        typeof issue.path[0] === "string" && this.#blurred.has(issue.path[0]),
+      (issue) => typeof issue.path[0] === "string" && this.#blurred.has(issue.path[0])
     );
   }
 
   /**
-   * Set when the last submission was rejected by the server. Render it next to
-   * the submit control — the form stays dirty and the entered values stay put.
+   * Set when the last submission was rejected by the server. Render it next to the submit control —
+   * the form stays dirty and the entered values stay put.
    */
   get submitError(): string | null {
     return this.#submission.error;
@@ -193,16 +193,11 @@ export class FormGuard<T extends Record<string, unknown>> {
   }
 
   /**
-   * Wraps the form's `enhance` with client-side validation and dirty-state
-   * bookkeeping. The consumer callback runs only after a successful submission;
-   * it returns false when a follow-up save failed, as `Submission.run`'s
-   * `onSuccess` does.
+   * Wraps the form's `enhance` with client-side validation and dirty-state bookkeeping. The
+   * consumer callback runs only after a successful submission; it returns false when a follow-up
+   * save failed, as `Submission.run`'s `onSuccess` does.
    */
-  enhance(
-    callback?: (helpers: {
-      submit: () => Promise<boolean>;
-    }) => Promise<void | boolean>,
-  ) {
+  enhance(callback?: (helpers: { submit: () => Promise<boolean> }) => Promise<void | boolean>) {
     const enhanced = this.#options.form.enhance(
       async (helpers: { submit: () => Promise<boolean> }) => {
         this.#submission.clear();
@@ -229,7 +224,7 @@ export class FormGuard<T extends Record<string, unknown>> {
         // The form stays dirty so the values aren't lost, and the guard keeps
         // blocking navigation.
         if (!succeeded && this.#submission.error == null) this.focusInvalid();
-      },
+      }
     );
     return {
       ...enhanced,

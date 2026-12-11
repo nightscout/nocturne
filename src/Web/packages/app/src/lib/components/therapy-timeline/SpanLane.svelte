@@ -1,5 +1,8 @@
 <script lang="ts">
-  /** A context lane of the therapy timeline: stretches of time as labeled bars, and device changes as points. */
+  /**
+   * A context lane of the therapy timeline: stretches of time as labeled bars, and device changes
+   * as points.
+   */
   import type { Snippet } from "svelte";
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
   import { formatElapsedDuration } from "#lib/utils/duration.svelte.js";

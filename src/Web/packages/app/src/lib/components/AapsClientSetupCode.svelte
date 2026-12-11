@@ -18,8 +18,9 @@
   let { instanceUrl }: Props = $props();
 
   /**
-   * AAPSClient sends each command to its master as a document in the v3 `settings` collection, which Nocturne
-   * guards with the therapy scope. That scope also covers the profiles: no narrower one exists.
+   * AAPSClient sends each command to its master as a document in the v3 `settings` collection,
+   * which Nocturne guards with the therapy scope. That scope also covers the profiles: no narrower
+   * one exists.
    */
   let allowCommands = $state(false);
   let qrDataUrl = $state<string | null>(null);
@@ -45,10 +46,7 @@
       });
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
-      error = describeSubmitError(
-        err,
-        "Could not make the QR code. Try again.",
-      );
+      error = describeSubmitError(err, "Could not make the QR code. Try again.");
     } finally {
       loading = false;
     }

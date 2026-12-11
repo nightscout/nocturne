@@ -31,9 +31,16 @@ function reviewOf(list: TenantOverviewItem[]): TenantReviewResponse {
   );
 }
 
-vi.mock("$app/navigation", () => ({ goto: async () => {}, replaceState: () => {}, afterNavigate: () => {} }));
+vi.mock("$app/navigation", () => ({
+  goto: async () => {},
+  replaceState: () => {},
+  afterNavigate: () => {},
+}));
 
-vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
+vi.mock(
+  "#lib/websocket/websocket-client.svelte.js",
+  () => import("./people-socket-fixture.svelte.js")
+);
 
 vi.mock(
   "#lib/api/generated/myTenants.generated.remote.js",
@@ -49,9 +56,7 @@ handlers.person = ({ tenantId }) =>
   });
 handlers.personReview = (args) => {
   reads.personReviews.push(args);
-  return remoteQuery(() =>
-    reviewOf(people.list.filter((p) => p.tenantId === args.tenantId))
-  );
+  return remoteQuery(() => reviewOf(people.list.filter((p) => p.tenantId === args.tenantId)));
 };
 
 import PeoplePage from "./PeoplePage.svelte";
@@ -81,17 +86,24 @@ describe("glucose by hour on the People page", () => {
     { width: 1440, height: 900, dark: true },
     { width: 390, height: 844, dark: false },
     { width: 390, height: 844, dark: true },
-  ])("shows the panel's profile for the lens period at $width px (dark: $dark)", async ({ width, height, dark }) => {
-    await page.viewport(width, height);
-    scheme(dark);
-    openAt("?lens=review&days=30&person=person0");
+  ])(
+    "shows the panel's profile for the lens period at $width px (dark: $dark)",
+    async ({ width, height, dark }) => {
+      await page.viewport(width, height);
+      scheme(dark);
+      openAt("?lens=review&days=30&person=person0");
 
-    const panel = page.getByTestId("person-panel");
-    await expect.element(panel.getByTestId("profile-chart")).toBeVisible();
-    await expect.element(panel.getByTestId("person-profile-period")).toHaveTextContent("Last 30 days");
-    expect(reads.personReviews).toHaveLength(0);
-    await page.screenshot({ path: `test-results/people-review-${width}-${dark ? "dark" : "light"}.png` });
-  });
+      const panel = page.getByTestId("person-panel");
+      await expect.element(panel.getByTestId("profile-chart")).toBeVisible();
+      await expect
+        .element(panel.getByTestId("person-profile-period"))
+        .toHaveTextContent("Last 30 days");
+      expect(reads.personReviews).toHaveLength(0);
+      await page.screenshot({
+        path: `test-results/people-review-${width}-${dark ? "dark" : "light"}.png`,
+      });
+    }
+  );
 
   it("draws each row's profile in the colours of the glucose ranges at the widest layout", async () => {
     await page.viewport(1440, 900);
@@ -110,7 +122,9 @@ describe("glucose by hour on the People page", () => {
 
     const panel = page.getByTestId("person-panel");
     await expect.element(panel.getByTestId("profile-chart")).toBeVisible();
-    await expect.element(panel.getByTestId("person-profile-period")).toHaveTextContent("Last 14 days");
+    await expect
+      .element(panel.getByTestId("person-profile-period"))
+      .toHaveTextContent("Last 14 days");
     expect(reads.personReviews.at(-1)).toEqual({ tenantId: people.list[1].tenantId, days: 14 });
     await page.screenshot({ path: "test-results/people-now-1440-light.png" });
   });

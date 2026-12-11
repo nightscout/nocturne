@@ -17,23 +17,11 @@ function renderReading(status: GlucoseStatus | undefined, isStale = false) {
 
 describe("GlucoseValueIndicator", () => {
   it.each([
-    [
-      GlucoseStatus.UrgentLow,
-      "bg-glucose-very-low",
-      "text-glucose-very-low-foreground",
-    ],
+    [GlucoseStatus.UrgentLow, "bg-glucose-very-low", "text-glucose-very-low-foreground"],
     [GlucoseStatus.Low, "bg-glucose-low", "text-glucose-low-foreground"],
-    [
-      GlucoseStatus.InRange,
-      "bg-glucose-in-range",
-      "text-glucose-in-range-foreground",
-    ],
+    [GlucoseStatus.InRange, "bg-glucose-in-range", "text-glucose-in-range-foreground"],
     [GlucoseStatus.High, "bg-glucose-high", "text-glucose-high-foreground"],
-    [
-      GlucoseStatus.UrgentHigh,
-      "bg-glucose-very-high",
-      "text-glucose-very-high-foreground",
-    ],
+    [GlucoseStatus.UrgentHigh, "bg-glucose-very-high", "text-glucose-very-high-foreground"],
     [GlucoseStatus.Stale, "bg-muted", "text-muted-foreground"],
     [GlucoseStatus.Unknown, "bg-muted", "text-muted-foreground"],
   ])("fills a %s reading with %s and %s", async (status, fill, text) => {
@@ -272,12 +260,18 @@ describe("GlucoseValueIndicator announcement", () => {
     expect(writes).toHaveLength(0);
 
     await view.rerender({ displayValue: 185, announcement: "185 mg/dL, trend rising, High" });
-    await expect.element(page.getByRole("status")).toHaveTextContent("185 mg/dL, trend rising, High");
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("185 mg/dL, trend rising, High");
     watcher.disconnect();
   });
 
   it("keeps the live region through loading, so the first reading is spoken", async () => {
-    const view = render(GlucoseValueIndicator, { displayValue: "—", isLoading: true, announcement: "" });
+    const view = render(GlucoseValueIndicator, {
+      displayValue: "—",
+      isLoading: true,
+      announcement: "",
+    });
     const region = page.getByRole("status").element();
 
     await view.rerender({
@@ -287,14 +281,19 @@ describe("GlucoseValueIndicator announcement", () => {
     });
 
     expect(page.getByRole("status").element()).toBe(region);
-    await expect.element(page.getByRole("status")).toHaveTextContent("170 mg/dL, trend stable, In range");
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("170 mg/dL, trend stable, In range");
   });
 
-  it.each(["Low", "In range", "High"])("shows the range %s as text beside the value", async (label) => {
-    render(GlucoseValueIndicator, { displayValue: 170, variant: inRange, rangeLabel: label });
+  it.each(["Low", "In range", "High"])(
+    "shows the range %s as text beside the value",
+    async (label) => {
+      render(GlucoseValueIndicator, { displayValue: 170, variant: inRange, rangeLabel: label });
 
-    await expect.element(page.getByText(label, { exact: true })).toBeVisible();
-  });
+      await expect.element(page.getByText(label, { exact: true })).toBeVisible();
+    }
+  );
 
   it("shows no range text without a label", async () => {
     render(GlucoseValueIndicator, { displayValue: 170, variant: inRange });

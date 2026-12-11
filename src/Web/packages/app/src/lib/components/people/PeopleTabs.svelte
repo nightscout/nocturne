@@ -24,21 +24,31 @@
   const triggerId = (value: string) => `${uid}-tab-${value}`;
 
   const everyone = tabValue(EVERYONE);
-  const listedGroups = $derived(groups.filter((group): group is StaffGroup & { id: string } => !!group.id));
+  const listedGroups = $derived(
+    groups.filter((group): group is StaffGroup & { id: string } => !!group.id)
+  );
   const current = $derived(tabValue(tab));
   // Everyone is a tab whenever a view can be open, so the viewer can always return to it.
   const hasTabs = $derived(listedGroups.length > 0 || views.length > 0);
   const tabSelected = $derived(
-    current === everyone || listedGroups.some((group) => tabValue({ kind: "group", id: group.id }) === current)
+    current === everyone ||
+      listedGroups.some((group) => tabValue({ kind: "group", id: group.id }) === current)
   );
-  const openView = $derived(tab.kind === "view" ? views.find((summary) => summary.view.id === tab.id) : undefined);
+  const openView = $derived(
+    tab.kind === "view" ? views.find((summary) => summary.view.id === tab.id) : undefined
+  );
 
   /** The one tab in the tab order while none is selected: the last one focused, else Everyone. */
   let roving = $state(everyone);
   const rovingValue = $derived(
-    listedGroups.some((group) => tabValue({ kind: "group", id: group.id }) === roving) ? roving : everyone
+    listedGroups.some((group) => tabValue({ kind: "group", id: group.id }) === roving)
+      ? roving
+      : everyone
   );
-  /** With no tab selected, as while a view is open, a tab is focused without opening it, and only one is tabbable. */
+  /**
+   * With no tab selected, as while a view is open, a tab is focused without opening it, and only
+   * one is tabbable.
+   */
   const tabindexOf = (value: string) => (tabSelected ? undefined : value === rovingValue ? 0 : -1);
 
   let list = $state<HTMLElement | null>(null);
@@ -64,7 +74,8 @@
 
   const currentName = $derived.by(() => {
     if (openView) return openView.view.name ?? "";
-    const group = tab.kind === "group" ? listedGroups.find((each) => each.id === tab.id) : undefined;
+    const group =
+      tab.kind === "group" ? listedGroups.find((each) => each.id === tab.id) : undefined;
     return group ? groupLabel(group) : "Everyone";
   });
 
@@ -86,7 +97,10 @@
         activationMode={tabSelected ? "automatic" : "manual"}
       >
         <div
-          class={["flex min-h-9 items-center gap-2", collapsed && "invisible absolute inset-x-0 top-0"]}
+          class={[
+            "flex min-h-9 items-center gap-2",
+            collapsed && "invisible absolute inset-x-0 top-0",
+          ]}
           inert={collapsed}
           data-testid="people-tabs-line"
         >
@@ -126,7 +140,10 @@
             <Select.Content>
               <Select.Item value={everyone} label="Everyone" />
               {#each listedGroups as group (group.id)}
-                <Select.Item value={tabValue({ kind: "group", id: group.id })} label={groupLabel(group)}>
+                <Select.Item
+                  value={tabValue({ kind: "group", id: group.id })}
+                  label={groupLabel(group)}
+                >
                   <GroupName {group} />
                 </Select.Item>
               {/each}

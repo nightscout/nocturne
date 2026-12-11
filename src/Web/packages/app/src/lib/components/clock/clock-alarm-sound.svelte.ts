@@ -1,8 +1,4 @@
-import {
-  AlarmUrgency,
-  ClockAlarmSound as Sound,
-  type ClockAlertDto,
-} from "#lib/api/index.js";
+import { AlarmUrgency, ClockAlarmSound as Sound, type ClockAlertDto } from "#lib/api/index.js";
 import {
   startAlarmSound,
   unlockAlarmAudio,
@@ -50,11 +46,10 @@ function storage(): Storage | null {
 }
 
 /**
- * The sound a public clock plays while it shows an alarm that sounds. It is off
- * until a person turns it on at the screen, because a browser plays audio only
- * after a gesture on the page. Only one play runs at a time: the next starts
- * after the last one has stopped, so a stop always stops the tone that plays. A
- * stop ends only the clock's own play, never another caller's.
+ * The sound a public clock plays while it shows an alarm that sounds. It is off until a person
+ * turns it on at the screen, because a browser plays audio only after a gesture on the page. Only
+ * one play runs at a time: the next starts after the last one has stopped, so a stop always stops
+ * the tone that plays. A stop ends only the clock's own play, never another caller's.
  */
 export class ClockAlarmSound {
   status = $state<ClockSoundStatus>("off");
@@ -105,10 +100,11 @@ export class ClockAlarmSound {
   /** The alarms the clock shows now. */
   update(alerts: readonly ClockAlertDto[]): void {
     const sounding = alerts.filter((a) => a.sounding && a.sound);
-    const sound = sounding.some((a) => a.sound === Sound.Urgent) ? Sound.Urgent : sounding[0]?.sound;
+    const sound = sounding.some((a) => a.sound === Sound.Urgent)
+      ? Sound.Urgent
+      : sounding[0]?.sound;
     this.sound = sound ? SOUNDS[sound] : null;
-    if (this.status === "interrupted" && this.sound !== null)
-      void this.resume();
+    if (this.status === "interrupted" && this.sound !== null) void this.resume();
     this.apply();
   }
 

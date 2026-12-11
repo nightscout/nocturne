@@ -1,8 +1,8 @@
 /**
  * Clock Builder Factory Functions
  *
- * This module contains factory functions for creating default elements
- * and configurations for the clock face builder.
+ * This module contains factory functions for creating default elements and configurations for the
+ * clock face builder.
  */
 
 import { randomUUID } from "#lib/utils/index.js";
@@ -16,9 +16,7 @@ import {
   type InternalConfig,
 } from "./types";
 
-/**
- * Create a default element of the given type
- */
+/** Create a default element of the given type */
 export function createDefaultElement(type: ClockElementType): ClockElement {
   const info = ELEMENT_INFO[type];
   const element: ClockElement = {
@@ -70,12 +68,8 @@ export function createDefaultElement(type: ClockElementType): ClockElement {
   return element;
 }
 
-/**
- * Initialize internal config with IDs from a ClockFaceConfig
- */
-export function initializeInternalConfig(
-  sourceConfig: ClockFaceConfig
-): InternalConfig {
+/** Initialize internal config with IDs from a ClockFaceConfig */
+export function initializeInternalConfig(sourceConfig: ClockFaceConfig): InternalConfig {
   return {
     rows: (sourceConfig.rows ?? []).map((row) => ({
       _id: randomUUID(),
@@ -88,9 +82,7 @@ export function initializeInternalConfig(
   };
 }
 
-/**
- * Convert internal config back to API config (strips _id fields)
- */
+/** Convert internal config back to API config (strips _id fields) */
 export function toApiConfig(config: InternalConfig): ClockFaceConfig {
   return {
     rows: config.rows.map((row) => ({
@@ -100,17 +92,13 @@ export function toApiConfig(config: InternalConfig): ClockFaceConfig {
   };
 }
 
-/**
- * Create an internal element from a ClockElementType
- */
+/** Create an internal element from a ClockElementType */
 export function createInternalElement(type: ClockElementType): InternalElement {
   const element = createDefaultElement(type);
   return { ...element, _id: randomUUID() };
 }
 
-/**
- * Create an empty internal row
- */
+/** Create an empty internal row */
 export function createInternalRow(elements: InternalElement[] = []): InternalRow {
   return {
     _id: randomUUID(),

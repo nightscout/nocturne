@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DashboardVisibility, NotificationUrgency } from "#lib/api/index.js";
-import {
-  readDashboardVisibility,
-  shownAtVisibility,
-} from "./dashboard-visibility.js";
+import { readDashboardVisibility, shownAtVisibility } from "./dashboard-visibility.js";
 
 const { Off, Always, Info, Warn, Hazard, Urgent } = DashboardVisibility;
 
@@ -28,9 +25,7 @@ const SHOWN: [DashboardVisibility, boolean[]][] = [
 describe("shownAtVisibility", () => {
   for (const [visibility, expected] of SHOWN) {
     it(`${visibility} shows for the reached urgencies it should`, () => {
-      expect(
-        REACHED.map((reached) => shownAtVisibility(reached, visibility))
-      ).toEqual(expected);
+      expect(REACHED.map((reached) => shownAtVisibility(reached, visibility))).toEqual(expected);
     });
   }
 

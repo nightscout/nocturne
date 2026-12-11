@@ -13,7 +13,11 @@
   import { formatDateTime, formatList, formatMediumDate } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { accessEndDate } from "#lib/components/members/access-end.js";
-  import { RULE_OWNER_APPROVES, RULE_TEAM_DECIDES, RULE_TEAM_TRUSTED } from "#lib/teams/site-staff.svelte.js";
+  import {
+    RULE_OWNER_APPROVES,
+    RULE_TEAM_DECIDES,
+    RULE_TEAM_TRUSTED,
+  } from "#lib/teams/site-staff.svelte.js";
   import { REACH_EVERY_PERSON, REACH_THEIR_GROUPS } from "#lib/teams/staff-reach.svelte.js";
 
   interface Props {
@@ -55,14 +59,10 @@
   // @wc-include
   const by = $derived(entry.by ? (entry.by.name ?? "a deleted member") : undefined);
   const approver = $derived(entry.by ? (entry.by.name ?? "A deleted member") : actor);
-  const role = $derived(
-    roles.find((r) => r.slug === entry.role)?.name ?? entry.role ?? "",
-  );
-  const permission = $derived(
-    labels[entry.permission ?? ""] ?? entry.permission ?? "",
-  );
+  const role = $derived(roles.find((r) => r.slug === entry.role)?.name ?? entry.role ?? "");
+  const permission = $derived(labels[entry.permission ?? ""] ?? entry.permission ?? "");
   const accessEnd = $derived(
-    entry.accessEndsAt ? formatMediumDate(accessEndDate(entry.accessEndsAt)) : "",
+    entry.accessEndsAt ? formatMediumDate(accessEndDate(entry.accessEndsAt)) : ""
   );
   /**
    * A membership made by an invite is recorded with the person who joined as its actor, so "gave"
@@ -72,12 +72,12 @@
   const joined = $derived(
     !!entry.viaInvite &&
       !!entry.member?.subjectId &&
-      entry.actor?.subjectId === entry.member.subjectId,
+      entry.actor?.subjectId === entry.member.subjectId
   );
   const teamRoleCount = $derived(entry.roles?.length ?? 0);
   const teamRoleNoun = $derived(plural(teamRoleCount, ["the role", "the roles"]));
   const teamRoles = $derived(
-    formatList((entry.roles ?? []).map((slug) => roles.find((r) => r.slug === slug)?.name ?? slug)),
+    formatList((entry.roles ?? []).map((slug) => roles.find((r) => r.slug === slug)?.name ?? slug))
   );
   const teamLimited = $derived(entry.historyLimit === MemberHistoryLimit.TwentyFourHours);
   const gained = $derived(formatList((entry.gained ?? []).map((p) => labels[p] ?? p)));
@@ -183,31 +183,31 @@
         {#if entry.team?.name}
           {#if teamRoleCount === 0}
             {actor} gave the team {entry.team.name} access. The detail is no longer stored.
+          {:else if teamLimited && accessEnd}
+            {actor} gave the team {entry.team.name} access with {teamRoleNoun}
+            {teamRoles} to the last 24 hours only, until {accessEnd}.
+          {:else if teamLimited}
+            {actor} gave the team {entry.team.name} access with {teamRoleNoun}
+            {teamRoles} to the last 24 hours only.
+          {:else if accessEnd}
+            {actor} gave the team {entry.team.name} access with {teamRoleNoun}
+            {teamRoles} until {accessEnd}.
           {:else}
-            {#if teamLimited && accessEnd}
-              {actor} gave the team {entry.team.name} access with {teamRoleNoun} {teamRoles} to the last 24 hours only, until {accessEnd}.
-            {:else if teamLimited}
-              {actor} gave the team {entry.team.name} access with {teamRoleNoun} {teamRoles} to the last 24 hours only.
-            {:else if accessEnd}
-              {actor} gave the team {entry.team.name} access with {teamRoleNoun} {teamRoles} until {accessEnd}.
-            {:else}
-              {actor} gave the team {entry.team.name} access with {teamRoleNoun} {teamRoles}.
-            {/if}
+            {actor} gave the team {entry.team.name} access with {teamRoleNoun} {teamRoles}.
           {/if}
+        {:else if teamRoleCount === 0}
+          {actor} gave a team that was deleted access. The detail is no longer stored.
+        {:else if teamLimited && accessEnd}
+          {actor} gave a team that was deleted access with {teamRoleNoun}
+          {teamRoles} to the last 24 hours only, until {accessEnd}.
+        {:else if teamLimited}
+          {actor} gave a team that was deleted access with {teamRoleNoun}
+          {teamRoles} to the last 24 hours only.
+        {:else if accessEnd}
+          {actor} gave a team that was deleted access with {teamRoleNoun}
+          {teamRoles} until {accessEnd}.
         {:else}
-          {#if teamRoleCount === 0}
-            {actor} gave a team that was deleted access. The detail is no longer stored.
-          {:else}
-            {#if teamLimited && accessEnd}
-              {actor} gave a team that was deleted access with {teamRoleNoun} {teamRoles} to the last 24 hours only, until {accessEnd}.
-            {:else if teamLimited}
-              {actor} gave a team that was deleted access with {teamRoleNoun} {teamRoles} to the last 24 hours only.
-            {:else if accessEnd}
-              {actor} gave a team that was deleted access with {teamRoleNoun} {teamRoles} until {accessEnd}.
-            {:else}
-              {actor} gave a team that was deleted access with {teamRoleNoun} {teamRoles}.
-            {/if}
-          {/if}
+          {actor} gave a team that was deleted access with {teamRoleNoun} {teamRoles}.
         {/if}
       {:else if entry.kind === MemberHistoryKind.TeamAccessChanged}
         {#if entry.team?.name}
@@ -217,16 +217,16 @@
         {/if}
         {#if teamRoleCount === 0}
           The detail is no longer stored.
+        {:else if teamLimited && accessEnd}
+          After this change, the team had access with {teamRoleNoun}
+          {teamRoles} to the last 24 hours only, until {accessEnd}.
+        {:else if teamLimited}
+          After this change, the team had access with {teamRoleNoun}
+          {teamRoles} to the last 24 hours only.
+        {:else if accessEnd}
+          After this change, the team had access with {teamRoleNoun} {teamRoles} until {accessEnd}.
         {:else}
-          {#if teamLimited && accessEnd}
-            After this change, the team had access with {teamRoleNoun} {teamRoles} to the last 24 hours only, until {accessEnd}.
-          {:else if teamLimited}
-            After this change, the team had access with {teamRoleNoun} {teamRoles} to the last 24 hours only.
-          {:else if accessEnd}
-            After this change, the team had access with {teamRoleNoun} {teamRoles} until {accessEnd}.
-          {:else}
-            After this change, the team had access with {teamRoleNoun} {teamRoles}.
-          {/if}
+          After this change, the team had access with {teamRoleNoun} {teamRoles}.
         {/if}
       {:else if entry.kind === MemberHistoryKind.TeamStaffApproved}
         {#if entry.team?.name}
@@ -248,7 +248,8 @@
         {#if entry.team?.name && entry.staffRule === RULE_OWNER_APPROVES}
           {actor} set the team {entry.team.name} so that an owner approves each staff member.
         {:else if entry.team?.name && entry.staffRule === RULE_TEAM_DECIDES}
-          {actor} set the team {entry.team.name} so that the team decides who on its staff can see this site.
+          {actor} set the team {entry.team.name} so that the team decides who on its staff can see this
+          site.
         {:else if entry.team?.name && entry.staffRule === RULE_TEAM_TRUSTED}
           {actor} set the team {entry.team.name} so that every staff member of the team can see this site.
         {:else if entry.staffRule === RULE_OWNER_APPROVES}
@@ -258,7 +259,8 @@
         {:else if entry.staffRule === RULE_TEAM_TRUSTED}
           {actor} set a team that was deleted so that every staff member of the team can see this site.
         {:else if entry.team?.name}
-          {actor} changed who approves the staff of the team {entry.team.name}. The detail is no longer stored.
+          {actor} changed who approves the staff of the team {entry.team.name}. The detail is no
+          longer stored.
         {:else}
           {actor} changed who approves the staff of a team that was deleted. The detail is no longer stored.
         {/if}
@@ -304,7 +306,8 @@
         {:else if entry.team?.name}
           The team {entry.team.name} changed which people its staff see. The detail is no longer stored.
         {:else}
-          A team that was deleted changed which people its staff see. The detail is no longer stored.
+          A team that was deleted changed which people its staff see. The detail is no longer
+          stored.
         {/if}
       {:else if entry.kind === MemberHistoryKind.RolePermissionsChanged}
         {#if entry.role}

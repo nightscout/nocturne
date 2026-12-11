@@ -19,8 +19,9 @@ export interface ReportRange {
 const GLUCOSE_STATISTICS = "glucose_statistics";
 
 /**
- * The facts behind the figure strips' glucose figures. Each is the figure range analytics gives the strip, which the
- * API's strip fact tests pin. The estimated A1c has none: its nearest fact, GMI, is another formula.
+ * The facts behind the figure strips' glucose figures. Each is the figure range analytics gives the
+ * strip, which the API's strip fact tests pin. The estimated A1c has none: its nearest fact, GMI,
+ * is another formula.
  */
 export const STRIP_FACTS = {
   timeInRange: { dataset: GLUCOSE_STATISTICS, field: "timeInRangePercent" },
@@ -31,8 +32,9 @@ export const STRIP_FACTS = {
 } as const satisfies Record<string, GoalFact>;
 
 /**
- * The goal in force on `fact` that the reader can check. A goal the API marks uncheckable (a missing scope, or a reader
- * limited to 24 hours) is one whose figure the reader cannot see, so it gives no note.
+ * The goal in force on `fact` that the reader can check. A goal the API marks uncheckable (a
+ * missing scope, or a reader limited to 24 hours) is one whose figure the reader cannot see, so it
+ * gives no note.
  */
 export function activeGoalFor(goals: readonly GoalView[], fact: GoalFact): GoalView | undefined {
   return goals.find(
@@ -45,11 +47,10 @@ export function activeGoalFor(goals: readonly GoalView[], fact: GoalFact): GoalV
 }
 
 /**
- * The pin under a figure: the goal in force on its fact with the report's
- * figure as the fill, or none where no goal is in force, the reader cannot
- * check it, or the report has no figure to fill it with. It carries no outcome,
- * so the pin states no judgement: that is the API's, over the goal's own
- * window, never the report's range.
+ * The pin under a figure: the goal in force on its fact with the report's figure as the fill, or
+ * none where no goal is in force, the reader cannot check it, or the report has no figure to fill
+ * it with. It carries no outcome, so the pin states no judgement: that is the API's, over the
+ * goal's own window, never the report's range.
  */
 export function figurePin(
   goals: readonly GoalView[] | undefined,
@@ -62,37 +63,40 @@ export function figurePin(
 }
 
 /**
- * A goal's value as it is stored, never rounded: a rounded value could read as met where the API judges it not met. A
- * glucose value converted to mmol/L takes the figure's own precision, so the two compare as the figure is shown.
+ * A goal's value as it is stored, never rounded: a rounded value could read as met where the API
+ * judges it not met. A glucose value converted to mmol/L takes the figure's own precision, so the
+ * two compare as the figure is shown.
  */
 function goalValue(value: number, unit: string | null | undefined): string {
   const stored = (n: number) => n.toLocaleString(formatLocale(), { maximumFractionDigits: 20 });
   if (unit === GLUCOSE_FACT_UNIT)
-    return glucoseUnits.current === "mmol" ? `${bg(value)} ${bgLabel()}` : `${stored(value)} ${bgLabel()}`;
+    return glucoseUnits.current === "mmol"
+      ? `${bg(value)} ${bgLabel()}`
+      : `${stored(value)} ${bgLabel()}`;
   if (!unit) return stored(value);
   return unit === "%" ? `${stored(value)}%` : `${stored(value)} ${unit}`;
 }
 
 /**
- * Whether `report` shows the goal's own window: the goal's days, ending today. A report over the same number of days
- * that ends earlier shows another window.
+ * Whether `report` shows the goal's own window: the goal's days, ending today. A report over the
+ * same number of days that ends earlier shows another window.
  */
 function showsGoalWindow(goal: GoalView, report: ReportRange, now: number): boolean {
-  return report.dayCount === goal.days && startOfLocalDay(report.to.getTime()) === startOfLocalDay(now);
+  return (
+    report.dayCount === goal.days && startOfLocalDay(report.to.getTime()) === startOfLocalDay(now)
+  );
 }
 
 /**
- * A goal as the note under its figure: its terms and its window, and the report's dates where it shows another window.
- * It states the goal only; whether the goal is met is the API's judgement over the goal's own window, never the
- * report's range.
+ * A goal as the note under its figure: its terms and its window, and the report's dates where it
+ * shows another window. It states the goal only; whether the goal is met is the API's judgement
+ * over the goal's own window, never the report's range.
  */
 export function goalNote(goal: GoalView, report: ReportRange, now: number): string {
   const value = goalValue(goal.value, goal.unit);
   const window =
     // eslint-disable-next-line count/no-count-guard -- one day is worded "last 24 hours", not counted
-    goal.days === 1
-      ? "last 24 hours"
-      : plural(goal.days, ["last # day", "last # days"]);
+    goal.days === 1 ? "last 24 hours" : plural(goal.days, ["last # day", "last # days"]);
   const atMost = goal.comparison === GoalComparison.AtMost;
   if (showsGoalWindow(goal, report, now))
     return atMost ? `Goal: at most ${value}, ${window}` : `Goal: at least ${value}, ${window}`;
@@ -103,8 +107,9 @@ export function goalNote(goal: GoalView, report: ReportRange, now: number): stri
 }
 
 /**
- * The note under a figure: the goal in force on its fact, else `fallback`, the consensus target. While the goals are
- * still being read, no note: the target would show and then change to the goal.
+ * The note under a figure: the goal in force on its fact, else `fallback`, the consensus target.
+ * While the goals are still being read, no note: the target would show and then change to the
+ * goal.
  */
 export function figureNote(
   goals: readonly GoalView[] | undefined,

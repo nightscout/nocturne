@@ -25,7 +25,7 @@ const RETRY_DELAYS_MS = [1000, 2000, 4000];
  * Call during component initialization: the import runs from an `$effect`.
  */
 export function lazyComponent<C extends AnyComponent>(
-  loader: () => Promise<{ default: C }>,
+  loader: () => Promise<{ default: C }>
 ): LazyComponent<C> {
   let open = $state(false);
   let component = $state.raw<C | null>(null);
@@ -62,7 +62,7 @@ export function lazyComponent<C extends AnyComponent>(
         }
         failures = 0;
         open = false;
-      },
+      }
     );
   }
 

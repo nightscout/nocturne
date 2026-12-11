@@ -50,12 +50,20 @@ export function isPeriodFact(fact: CustomReportFlagFact): boolean {
 }
 
 /** A value in the fact's unit as the viewer enters it: glucose in the viewer's unit. */
-export function toDisplayValue(value: number, fact: CustomReportFlagFact, units: GlucoseUnits): number {
+export function toDisplayValue(
+  value: number,
+  fact: CustomReportFlagFact,
+  units: GlucoseUnits
+): number {
   return fact.field.unit === GLUCOSE_FACT_UNIT ? convertToDisplayUnits(value, units) : value;
 }
 
 /** A value the viewer entered, in the fact's unit: glucose in mg/dL. */
-export function fromDisplayValue(value: number, fact: CustomReportFlagFact, units: GlucoseUnits): number {
+export function fromDisplayValue(
+  value: number,
+  fact: CustomReportFlagFact,
+  units: GlucoseUnits
+): number {
   return fact.field.unit === GLUCOSE_FACT_UNIT ? convertFromDisplayUnits(value, units) : value;
 }
 
@@ -86,7 +94,11 @@ export function draftOfFact(fact: CustomReportFlagFact): RuleDraft {
   };
 }
 
-export function draftOfRule(rule: FlagRule, fact: CustomReportFlagFact, units: GlucoseUnits): RuleDraft {
+export function draftOfRule(
+  rule: FlagRule,
+  fact: CustomReportFlagFact,
+  units: GlucoseUnits
+): RuleDraft {
   return {
     dataset: rule.dataset ?? fact.dataset,
     field: rule.field ?? fact.field.name,
@@ -97,8 +109,15 @@ export function draftOfRule(rule: FlagRule, fact: CustomReportFlagFact, units: G
   };
 }
 
-/** The body the API takes for a draft: the value in the fact's unit, and no range for a fact as it is now. */
-export function requestOf(draft: RuleDraft, fact: CustomReportFlagFact, units: GlucoseUnits): FlagRuleRequest {
+/**
+ * The body the API takes for a draft: the value in the fact's unit, and no range for a fact as it
+ * is now.
+ */
+export function requestOf(
+  draft: RuleDraft,
+  fact: CustomReportFlagFact,
+  units: GlucoseUnits
+): FlagRuleRequest {
   return {
     dataset: draft.dataset,
     field: draft.field,

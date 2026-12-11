@@ -8,10 +8,9 @@ import { BROWSER_SOCKET_TIMING } from "#lib/websocket/socket-options.js";
 const shown = new Map<string, Notification>();
 
 /**
- * Raises a newly created notification the server marks `raisedOnDevice` as a
- * system notification: the "this device" delivery of an alert. Called for a
- * create only, so an alert marked read or updated elsewhere is not raised
- * again.
+ * Raises a newly created notification the server marks `raisedOnDevice` as a system notification:
+ * the "this device" delivery of an alert. Called for a create only, so an alert marked read or
+ * updated elsewhere is not raised again.
  */
 export function raiseAlertNotification(notification: InAppNotificationDto): void {
   const id = notification.id;
@@ -33,10 +32,9 @@ export function closeAlertNotification(notification: InAppNotificationDto): void
 }
 
 /**
- * Listens for alerts on this person's account on a page outside the
- * authenticated layout, whose realtime store does this everywhere else, so a
- * test alert reaches the page the way a real one reaches the app. Returns the
- * function that stops listening.
+ * Listens for alerts on this person's account on a page outside the authenticated layout, whose
+ * realtime store does this everywhere else, so a test alert reaches the page the way a real one
+ * reaches the app. Returns the function that stops listening.
  */
 export function listenForAlertNotifications(): () => void {
   const client = new WebSocketClient({

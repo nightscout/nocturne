@@ -7,15 +7,11 @@ import {
 
 describe("alert rule messages", () => {
   it("names the range of a whole number", () => {
-    expect(wholeNumberBetweenMessage(30, 250)).toBe(
-      "Enter a whole number from 30 to 250."
-    );
+    expect(wholeNumberBetweenMessage(30, 250)).toBe("Enter a whole number from 30 to 250.");
   });
 
   it("asks for a whole number of minutes when the range is not known", () => {
-    expect(wholeNumberOfMinutesMessage()).toBe(
-      "Enter a whole number of minutes."
-    );
+    expect(wholeNumberOfMinutesMessage()).toBe("Enter a whole number of minutes.");
   });
 
   it("asks for a device kind or the channel's removal", () => {

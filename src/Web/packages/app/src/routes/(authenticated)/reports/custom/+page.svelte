@@ -11,7 +11,11 @@
     getCustomReports,
   } from "#lib/api/generated/customReports.generated.remote.js";
   import type { CustomReportSummary } from "@nocturne/api-client";
-  import { clearDraft, draftOwner, dropExpiredDrafts } from "#lib/components/reports/custom/workspace/report-draft.svelte.js";
+  import {
+    clearDraft,
+    draftOwner,
+    dropExpiredDrafts,
+  } from "#lib/components/reports/custom/workspace/report-draft.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
@@ -62,8 +66,8 @@
     <div class="space-y-1">
       <h2 class="text-xl font-semibold">Saved custom reports</h2>
       <p class="text-sm text-muted-foreground">
-        A custom report shows the charts and figures of your data that you select. Each member of this
-        account sees the same list.
+        A custom report shows the charts and figures of your data that you select. Each member of
+        this account sees the same list.
       </p>
     </div>
     {#if !clamped && !handedOff}
@@ -105,9 +109,13 @@
           {#each reports as report (report.id)}
             <Table.Row>
               <Table.Cell class="font-medium">
-                <a href={resolve(`reports/custom/${report.id}`)} class="hover:underline">{report.name}</a>
+                <a href={resolve(`reports/custom/${report.id}`)} class="hover:underline"
+                  >{report.name}</a
+                >
               </Table.Cell>
-              <Table.Cell class="whitespace-nowrap tabular-nums">{formatMediumDateTime(report.updatedAt)}</Table.Cell>
+              <Table.Cell class="whitespace-nowrap tabular-nums"
+                >{formatMediumDateTime(report.updatedAt)}</Table.Cell
+              >
               <Table.Cell class="tabular-nums">{formatNumber(report.panelCount ?? 0)}</Table.Cell>
               <Table.Cell class="text-right">
                 {#if report.canEdit && !handedOff}

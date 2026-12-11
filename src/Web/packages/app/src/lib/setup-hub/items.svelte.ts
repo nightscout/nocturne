@@ -12,11 +12,10 @@ import { SetupHubItemKey } from "#lib/api/index.js";
 import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
 
 /**
- * How the frontend presents one setup hub item. The server decides which items
- * a tenant has and where each stands; this only names, describes and routes
- * them. A new item is one entry here, keyed by its `SetupHubItemKey` in
- * {@link setupHubItems}, plus its guided page under `/setup/<slug>` if it needs
- * more than the generic one.
+ * How the frontend presents one setup hub item. The server decides which items a tenant has and
+ * where each stands; this only names, describes and routes them. A new item is one entry here,
+ * keyed by its `SetupHubItemKey` in {@link setupHubItems}, plus its guided page under
+ * `/setup/<slug>` if it needs more than the generic one.
  */
 export interface SetupHubItemView {
   /** The guided page is `/setup/<slug>`. */
@@ -31,10 +30,7 @@ export interface SetupHubItemView {
   notForMeLabel?: string;
 }
 
-/**
- * Built per call, so the titles and descriptions are read in the current
- * locale.
- */
+/** Built per call, so the titles and descriptions are read in the current locale. */
 export function setupHubItems(): Record<SetupHubItemKey, SetupHubItemView> {
   return {
     [SetupHubItemKey.ConnectData]: {
@@ -137,17 +133,14 @@ export function setupHubItemBySlug(slug: string): SetupHubItemKey | undefined {
   return Object.values(SetupHubItemKey).find((key) => items[key].slug === slug);
 }
 
-/**
- * Painted stages in `hub-dawn-ridges`; stop k of them is a finished, dry
- * picture.
- */
+/** Painted stages in `hub-dawn-ridges`; stop k of them is a finished, dry picture. */
 export const HUB_PAINTING_STOPS = 6;
 
 /**
- * The painting stop a hub with `open` items left shows: one whole stage per
- * resolved item, counted back from the finished picture, so an item a tenant
- * is never offered is already painted. With every item open it shows half the
- * first stage rather than blank paper; any resolved item lands on a dry stop.
+ * The painting stop a hub with `open` items left shows: one whole stage per resolved item, counted
+ * back from the finished picture, so an item a tenant is never offered is already painted. With
+ * every item open it shows half the first stage rather than blank paper; any resolved item lands on
+ * a dry stop.
  */
 export function hubPaintingStop(open: number): number {
   return Math.min(HUB_PAINTING_STOPS, Math.max(HUB_PAINTING_STOPS - open, 0.5));

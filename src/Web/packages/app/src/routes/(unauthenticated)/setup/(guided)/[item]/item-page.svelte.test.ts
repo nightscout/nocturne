@@ -34,10 +34,7 @@ const lasting: SetupHubItem = {
   gaps: [
     {
       setting: "carb_ratio" as never,
-      turnsOff: [
-        "carbs_on_board_chart",
-        "carbs_on_board_retrospective",
-      ] as never,
+      turnsOff: ["carbs_on_board_chart", "carbs_on_board_retrospective"] as never,
     },
     {
       setting: "insulin_action_time" as never,
@@ -58,9 +55,7 @@ describe("the guided page of a lasting item", () => {
     render(GuidedLayout, { children });
 
     await expect.element(page.getByText("step")).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Not for me" }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Not for me" })).not.toBeInTheDocument();
     await expect.element(page.getByText("Done")).not.toBeInTheDocument();
   });
 
@@ -68,9 +63,7 @@ describe("the guided page of a lasting item", () => {
     pageState.data.item = "Sharing";
     render(GuidedLayout, { children });
 
-    await expect
-      .element(page.getByRole("button", { name: "Not for me" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Not for me" })).toBeVisible();
   });
 
   it("links each missing setting to the page where it is set, and says it goes away on its own", async () => {
@@ -89,16 +82,10 @@ describe("the guided page of a lasting item", () => {
         "No carb ratio. Not known without it: Carbs on board on the chart, Carbs on board in the retrospective."
       );
     await expect
-      .element(
-        page.getByText(/goes\s+away\s+when\s+no\s+setting\s+is\s+missing/)
-      )
+      .element(page.getByText(/goes\s+away\s+when\s+no\s+setting\s+is\s+missing/))
       .toBeVisible();
-    await expect
-      .element(page.getByText(/marked\s+done/))
-      .not.toBeInTheDocument();
-    await expect
-      .element(page.getByRole("link", { name: /Open settings/ }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText(/marked\s+done/)).not.toBeInTheDocument();
+    await expect.element(page.getByRole("link", { name: /Open settings/ })).not.toBeInTheDocument();
   });
 
   it("says no setting is missing once the server no longer lists it", async () => {
@@ -110,17 +97,9 @@ describe("the guided page of a lasting item", () => {
     await expect
       .element(page.getByTestId("no-therapy-setting-missing"))
       .toHaveTextContent("No therapy setting is missing.");
-    await expect
-      .element(page.getByTestId("therapy-setting-gaps"))
-      .not.toBeInTheDocument();
-    await expect
-      .element(page.getByText(/marked\s+done/))
-      .not.toBeInTheDocument();
-    await expect
-      .element(page.getByRole("link", { name: /Open settings/ }))
-      .not.toBeInTheDocument();
-    await expect
-      .element(page.getByRole("button", { name: "Not for me" }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByTestId("therapy-setting-gaps")).not.toBeInTheDocument();
+    await expect.element(page.getByText(/marked\s+done/)).not.toBeInTheDocument();
+    await expect.element(page.getByRole("link", { name: /Open settings/ })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Not for me" })).not.toBeInTheDocument();
   });
 });

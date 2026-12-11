@@ -49,7 +49,9 @@
         <span class="flex min-h-7 items-baseline gap-1">
           {#if value != null}
             {@const figure = figureParts(goal, value)}
-            <span class="text-xl font-semibold tabular-nums" data-testid="goal-figure">{figure.value}</span>
+            <span class="text-xl font-semibold tabular-nums" data-testid="goal-figure"
+              >{figure.value}</span
+            >
             <span class="text-xs text-muted-foreground">{figure.unit}</span>
           {:else}
             <span class="text-xl font-semibold text-muted-foreground" aria-hidden="true">-</span>
@@ -68,7 +70,9 @@
           {/if}
           {goalRule(goal)}
         </span>
-        <span class="text-xs text-pretty text-muted-foreground" data-testid="goal-standing">{statement(goal)}</span>
+        <span class="text-xs text-pretty text-muted-foreground" data-testid="goal-standing"
+          >{statement(goal)}</span
+        >
       </TabsTrigger>
     {/each}
   </TabsList>

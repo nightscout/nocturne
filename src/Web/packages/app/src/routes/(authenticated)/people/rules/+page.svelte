@@ -12,7 +12,10 @@
   import Flag from "@lucide/svelte/icons/flag";
 
   const access = $derived(demoSubjectAccess(page.data));
-  /** The demo persona is one account every visitor shares, so no visitor changes a rule the next one sees. */
+  /**
+   * The demo persona is one account every visitor shares, so no visitor changes a rule the next one
+   * sees.
+   */
   const inDemo = $derived(access.persona !== null);
   const teamsQuery = $derived(access.canReadTeams ? getMyTeams() : null);
   retainQuery(() => teamsQuery);
@@ -43,7 +46,8 @@
       <div>
         <h1 class="text-2xl font-bold">Flag rules</h1>
         <p class="text-sm text-muted-foreground">
-          A person who meets a rule shows in Flagged on the People page. The rules of a team apply for all of its staff.
+          A person who meets a rule shows in Flagged on the People page. The rules of a team apply
+          for all of its staff.
         </p>
       </div>
     </div>
@@ -68,7 +72,10 @@
         </Card.Description>
       </Card.Header>
       <Card.Content>
-        <FlagRulesEditor owner={{ kind: "team", teamId: team.id ?? "" }} canEdit={manages && !inDemo} />
+        <FlagRulesEditor
+          owner={{ kind: "team", teamId: team.id ?? "" }}
+          canEdit={manages && !inDemo}
+        />
       </Card.Content>
     </Card.Root>
   {/each}

@@ -7,17 +7,15 @@ const PRELOAD_RELOAD_KEY = "nocturne:preload-error-reload";
 const PRELOAD_RELOAD_WINDOW_MS = 10_000;
 
 /**
- * Clears what the browser kept for a member who signed out, sends a person
- * whose command is refused with 401 to sign in
- * ({@link createRemoteSignInFetch}), and reloads the tab once after a chunk
+ * Clears what the browser kept for a member who signed out, sends a person whose command is refused
+ * with 401 to sign in ({@link createRemoteSignInFetch}), and reloads the tab once after a chunk
  * fails to load.
  *
- * A chunk that fails to load after a deploy usually belongs to the build this
- * tab started on, so one reload fetches the current one. The window slides from
- * the last failure: a failure that follows another within it is left to
- * surface, so an import a page retries reloads the tab at most once. A missing
- * chunk whose first failure on each page comes later than the window still
- * reloads every time (#5612).
+ * A chunk that fails to load after a deploy usually belongs to the build this tab started on, so
+ * one reload fetches the current one. The window slides from the last failure: a failure that
+ * follows another within it is left to surface, so an import a page retries reloads the tab at most
+ * once. A missing chunk whose first failure on each page comes later than the window still reloads
+ * every time (#5612).
  */
 export const init: ClientInit = () => {
   clearIfSignedOut();
@@ -36,8 +34,8 @@ export const init: ClientInit = () => {
 };
 
 /**
- * `text` with the page's own address, which a stack frame or a message that
- * quotes `location` holds, replaced by `page`.
+ * `text` with the page's own address, which a stack frame or a message that quotes `location`
+ * holds, replaced by `page`.
  */
 function withoutPageAddress(text: string, page: string): string {
   const { href, origin, pathname, search } = window.location;
@@ -80,9 +78,7 @@ export const handleError: HandleClientError = ({ kind, error, event }) => {
   const route = event.route.id ?? undefined;
   const message = withoutPageAddress(reported, route ?? "[page]");
   const stack =
-    reportedStack === undefined
-      ? undefined
-      : withoutPageAddress(reportedStack, route ?? "[page]");
+    reportedStack === undefined ? undefined : withoutPageAddress(reportedStack, route ?? "[page]");
 
   // Fire-and-forget — do not await, do not retry
   fetch("/api/otel/errors", {

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const { renderPlotSnapshot } = vi.hoisted(() => ({ renderPlotSnapshot: vi.fn(() => "<svg></svg>") }));
+const { renderPlotSnapshot } = vi.hoisted(() => ({
+  renderPlotSnapshot: vi.fn(() => "<svg></svg>"),
+}));
 vi.mock("#lib/server/plot-snapshot.js", () => ({ renderPlotSnapshot, hasPlotSize: () => true }));
 
 const { load } = await import("./+page.server");
@@ -27,7 +29,9 @@ function runLoad(
       isShareHost: false,
       ...viewer,
     },
-    request: new Request("https://sleepy.nocturne.run/", { headers: { host: "sleepy.nocturne.run" } }),
+    request: new Request("https://sleepy.nocturne.run/", {
+      headers: { host: "sleepy.nocturne.run" },
+    }),
     parent: async () => ({ tenantless: false, baseDomain: "nocturne.run", dashboardSlugs: [] }),
     cookies,
     isDataRequest,
@@ -44,7 +48,9 @@ describe("dashboard page load", () => {
     vi.stubEnv("BASE_DOMAIN", "nocturne.run");
     const memberCookies = {
       get: (name: string) =>
-        name === "nocturne-prefs" ? encodeURIComponent(JSON.stringify({ colorTheme: "mono" })) : undefined,
+        name === "nocturne-prefs"
+          ? encodeURIComponent(JSON.stringify({ colorTheme: "mono" }))
+          : undefined,
     };
     const locals = {
       apiClient: {
@@ -58,7 +64,9 @@ describe("dashboard page load", () => {
       isShareHost: false,
       isGuestSession: false,
     };
-    const request = new Request("https://sleepy.nocturne.run/", { headers: { host: "sleepy.nocturne.run" } });
+    const request = new Request("https://sleepy.nocturne.run/", {
+      headers: { host: "sleepy.nocturne.run" },
+    });
 
     await load({
       locals,
@@ -140,7 +148,10 @@ describe("dashboard page load", () => {
       parent: async () => ({ tenantless: true, baseDomain: "nocturne.run", dashboardSlugs: [] }),
     } as unknown as LoadEvent);
 
-    await expect(landing).rejects.toMatchObject({ status: 303, location: "https://sleepy.nocturne.run/" });
+    await expect(landing).rejects.toMatchObject({
+      status: 303,
+      location: "https://sleepy.nocturne.run/",
+    });
     expect(getMyTenants).toHaveBeenCalledWith(true);
   });
 
@@ -160,10 +171,15 @@ describe("dashboard page load", () => {
 
     await load({
       locals: {
-        apiClient: { chartData: { getDashboardChartData: vi.fn().mockResolvedValue({}) }, ...settingsClients },
+        apiClient: {
+          chartData: { getDashboardChartData: vi.fn().mockResolvedValue({}) },
+          ...settingsClients,
+        },
         isAuthenticated: true,
       },
-      request: new Request("https://sleepy.nocturne.run/", { headers: { host: "sleepy.nocturne.run" } }),
+      request: new Request("https://sleepy.nocturne.run/", {
+        headers: { host: "sleepy.nocturne.run" },
+      }),
       parent,
       cookies,
     } as unknown as LoadEvent);
@@ -184,7 +200,9 @@ describe("dashboard page load", () => {
     const getDashboardChartData = vi.fn(() => new Promise((resolve) => releases.push(resolve)));
 
     const pending = runLoad(getDashboardChartData);
-    await vi.waitFor(() => expect(getDashboardChartData).toHaveBeenCalledTimes(2), { timeout: 500 });
+    await vi.waitFor(() => expect(getDashboardChartData).toHaveBeenCalledTimes(2), {
+      timeout: 500,
+    });
     for (const release of releases) release({});
     await pending;
   });

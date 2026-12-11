@@ -23,11 +23,7 @@
   import GlucoseSparkline from "#lib/components/calendar/GlucoseSparkline.svelte";
   import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
-  import {
-    getReportDays,
-    getAgpAnalysis,
-    getReportSubject,
-  } from "#lib/api/reports.remote.js";
+  import { getReportDays, getAgpAnalysis, getReportSubject } from "#lib/api/reports.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { setReportPrintPreparation } from "#lib/components/reports/print/report-print.svelte.js";
   import {
@@ -45,10 +41,10 @@
 
   const reportsParams = requireDateParamsContext(14);
 
-  const analysisResource = contextResource(
-    () => getAgpAnalysis(reportsParams.dateRangeInput),
-    { errorTitle: "Error loading AGP report", dateParams: reportsParams }
-  );
+  const analysisResource = contextResource(() => getAgpAnalysis(reportsParams.dateRangeInput), {
+    errorTitle: "Error loading AGP report",
+    dateParams: reportsParams,
+  });
 
   const subject = getReportSubject();
   const dailyProfiles = $derived(getReportDays(reportsParams.dateRangeInput));
@@ -60,8 +56,7 @@
 
   /** The builder is a member's, and reads the reports a member may read. */
   const canOpenAsCustom = $derived(
-    !!page.data.user &&
-      satisfiesAllScopes(page.data.effectivePermissions ?? [], ["reports.read"])
+    !!page.data.user && satisfiesAllScopes(page.data.effectivePermissions ?? [], ["reports.read"])
   );
   const openAsCustomHref = $derived(
     resolve("/(authenticated)/reports/custom/new") +
@@ -81,15 +76,14 @@
   const name = $derived(subject.current?.name ?? null);
   const dateOfBirth = $derived(subject.current?.dateOfBirth ?? null);
 
-  const percent = (value: number | undefined) =>
-    value == null ? "–" : `${value.toFixed(0)}%`;
+  const percent = (value: number | undefined) => (value == null ? "–" : `${value.toFixed(0)}%`);
   const lessThan = (goal: number | undefined) =>
     goal == null ? undefined : `Goal: less than ${formatNumber(goal)}%`;
 
   /**
-   * The bands top to bottom, as the AGP stacks them. A combined goal follows
-   * the two bands it adds. Each edge is worded as the statistics count it: a
-   * reading at the target's top or bottom is in target.
+   * The bands top to bottom, as the AGP stacks them. A combined goal follows the two bands it adds.
+   * Each edge is worded as the statistics count it: a reading at the target's top or bottom is in
+   * target.
    */
   const bands = $derived(
     edges
@@ -113,10 +107,7 @@
             value: tir.aboveRange,
             goal: lessThan(targets?.maxTAR),
             personal: goals.note(STRIP_FACTS.timeAbove, range),
-            pin: goals.pin(
-              STRIP_FACTS.timeAbove,
-              hasReadings ? tir.aboveRange : undefined
-            ),
+            pin: goals.pin(STRIP_FACTS.timeAbove, hasReadings ? tir.aboveRange : undefined),
             combined: true,
           },
           {
@@ -130,10 +121,7 @@
                 : `Goal: ${formatNumber(targets.targetTIR)}% or more`,
             detail: "Each 5% increase gives a clinical benefit.",
             personal: goals.note(STRIP_FACTS.timeInRange, range),
-            pin: goals.pin(
-              STRIP_FACTS.timeInRange,
-              hasReadings ? tir.target : undefined
-            ),
+            pin: goals.pin(STRIP_FACTS.timeInRange, hasReadings ? tir.target : undefined),
           },
           {
             key: "low",
@@ -154,10 +142,7 @@
             value: tir.belowRange,
             goal: lessThan(targets?.maxTBR),
             personal: goals.note(STRIP_FACTS.timeBelow, range),
-            pin: goals.pin(
-              STRIP_FACTS.timeBelow,
-              hasReadings ? tir.belowRange : undefined
-            ),
+            pin: goals.pin(STRIP_FACTS.timeBelow, hasReadings ? tir.belowRange : undefined),
             combined: true,
           },
         ]
@@ -165,9 +150,7 @@
   );
 
   const meanGoal = $derived(
-    glucoseUnits.current === "mmol"
-      ? targets?.targetMeanGlucoseMmol
-      : targets?.targetMeanGlucose
+    glucoseUnits.current === "mmol" ? targets?.targetMeanGlucoseMmol : targets?.targetMeanGlucose
   );
 
   const metrics = $derived([
@@ -178,48 +161,33 @@
           ? String(bg(analysis.basicStats.mean))
           : "–",
       unit: bgLabel(),
-      note:
-        meanGoal == null
-          ? undefined
-          : `Goal: less than ${formatNumber(meanGoal)} ${bgLabel()}`,
+      note: meanGoal == null ? undefined : `Goal: less than ${formatNumber(meanGoal)} ${bgLabel()}`,
       detail: goals.note(STRIP_FACTS.mean, range),
-      pin: goals.pin(
-        STRIP_FACTS.mean,
-        hasReadings ? analysis?.basicStats?.mean : undefined
-      ),
+      pin: goals.pin(STRIP_FACTS.mean, hasReadings ? analysis?.basicStats?.mean : undefined),
     },
     {
       label: "Glucose management indicator (GMI)",
-      value:
-        hasReadings && analysis?.gmi?.value != null
-          ? analysis.gmi.value.toFixed(1)
-          : "–",
+      value: hasReadings && analysis?.gmi?.value != null ? analysis.gmi.value.toFixed(1) : "–",
       unit: "%",
       note: lessThan(targets?.targetGmi),
     },
     {
       label: "Glucose variability (%CV)",
-      value:
-        analysis?.glycemicVariability?.coefficientOfVariation?.toFixed(1) ??
-        "–",
+      value: analysis?.glycemicVariability?.coefficientOfVariation?.toFixed(1) ?? "–",
       unit: "%",
       note:
-        targets?.targetCV == null
-          ? undefined
-          : `Goal: ${formatNumber(targets.targetCV)}% or less`,
+        targets?.targetCV == null ? undefined : `Goal: ${formatNumber(targets.targetCV)}% or less`,
       detail: goals.note(STRIP_FACTS.cv, range),
       pin: goals.pin(
         STRIP_FACTS.cv,
-        hasReadings
-          ? analysis?.glycemicVariability?.coefficientOfVariation
-          : undefined
+        hasReadings ? analysis?.glycemicVariability?.coefficientOfVariation : undefined
       ),
     },
   ]);
 
   /**
-   * The consensus band edges the statistics use, so each day is coloured as the
-   * time in range counts it.
+   * The consensus band edges the statistics use, so each day is coloured as the time in range
+   * counts it.
    */
   const consensusThresholds = $derived<ChartThresholdsDto | null>(
     edges
@@ -234,9 +202,7 @@
       : null
   );
 
-  const days = $derived(
-    (dailyProfiles.current?.months ?? []).flatMap((month) => month.days ?? [])
-  );
+  const days = $derived((dailyProfiles.current?.months ?? []).flatMap((month) => month.days ?? []));
 </script>
 
 {#if analysisResource.current}
@@ -272,10 +238,10 @@
         <div class="print:hidden">
           <dt class="text-muted-foreground">Period</dt>
           <dd>
-            {formatMediumDateRange(range.from, range.to)} ({plural(
-              range.dayCount,
-              ["# day", "# days"]
-            )})
+            {formatMediumDateRange(range.from, range.to)} ({plural(range.dayCount, [
+              "# day",
+              "# days",
+            ])})
           </dd>
         </div>
         <div class="print:flex print:gap-2">
@@ -289,14 +255,11 @@
       </dl>
       <ReliabilityBadge
         reliability={analysis?.reliability}
-        timeZoneUnavailableReason={analysisResource.current
-          ?.timeZoneUnavailableReason}
+        timeZoneUnavailableReason={analysisResource.current?.timeZoneUnavailableReason}
       />
     </section>
 
-    <div
-      class="grid grid-cols-1 gap-6 @3xl:grid-cols-2 print:grid-cols-2 print:gap-3"
-    >
+    <div class="grid grid-cols-1 gap-6 @3xl:grid-cols-2 print:grid-cols-2 print:gap-3">
       <section
         aria-labelledby="agp-time-in-ranges"
         data-testid="agp-section"
@@ -310,11 +273,7 @@
           </CardHeader>
           <CardContent class="flex gap-4 print:gap-3 print:px-3">
             <div class="h-60 w-12 shrink-0 print:h-40 print:w-8">
-              <TIRStackedChart
-                percentages={tir}
-                showLabels={false}
-                tightRange={false}
-              />
+              <TIRStackedChart percentages={tir} showLabels={false} tightRange={false} />
             </div>
             <dl
               class="flex min-w-0 flex-1 flex-col justify-between gap-1 text-sm print:gap-0 print:text-xs"
@@ -322,15 +281,11 @@
             >
               {#each bands as band (band.key)}
                 <div
-                  class={band.combined
-                    ? "border-l-2 border-border pl-2 text-muted-foreground"
-                    : ""}
+                  class={band.combined ? "border-l-2 border-border pl-2 text-muted-foreground" : ""}
                   data-testid="agp-band"
                   data-band={band.key}
                 >
-                  <div
-                    class="flex flex-wrap items-baseline justify-between gap-x-2"
-                  >
+                  <div class="flex flex-wrap items-baseline justify-between gap-x-2">
                     <dt>
                       <span class={band.combined ? "" : "font-medium"}>
                         {band.label}
@@ -342,10 +297,7 @@
                           {band.range}
                         </span>{/if}
                     </dt>
-                    <dd
-                      class="font-semibold tabular-nums"
-                      data-testid="agp-band-value"
-                    >
+                    <dd class="font-semibold tabular-nums" data-testid="agp-band-value">
                       {percent(hasReadings ? band.value : undefined)}
                     </dd>
                   </div>
@@ -355,22 +307,13 @@
                     >
                       {band.goal}
                     </p>{/if}
-                  {#if band.detail}<p
-                      class="text-xs text-muted-foreground print:text-2xs"
-                    >
+                  {#if band.detail}<p class="text-xs text-muted-foreground print:text-2xs">
                       {band.detail}
                     </p>{/if}
-                  {#if band.personal}<p
-                      class="text-xs text-muted-foreground print:text-2xs"
-                    >
+                  {#if band.personal}<p class="text-xs text-muted-foreground print:text-2xs">
                       {band.personal}
                     </p>{/if}
-                  {#if band.pin}<GoalPin
-                      goal={band.pin}
-                      decorative
-                      size="sm"
-                      class="mt-1"
-                    />{/if}
+                  {#if band.pin}<GoalPin goal={band.pin} decorative size="sm" class="mt-1" />{/if}
                 </div>
               {/each}
             </dl>
@@ -389,30 +332,21 @@
         data-section="glucose-metrics"
         class="space-y-2"
       >
-        <h2 id="agp-glucose-metrics" class="text-base font-semibold">
-          Glucose metrics
-        </h2>
+        <h2 id="agp-glucose-metrics" class="text-base font-semibold">Glucose metrics</h2>
         <FigureStrip figures={metrics} />
       </section>
     </div>
 
-    <section
-      aria-labelledby="agp-profile"
-      data-testid="agp-section"
-      data-section="profile"
-    >
+    <section aria-labelledby="agp-profile" data-testid="agp-section" data-section="profile">
       <Card size="compactPrint">
-        <CardHeader
-          class="flex flex-row flex-wrap items-start justify-between gap-2 print:px-3"
-        >
+        <CardHeader class="flex flex-row flex-wrap items-start justify-between gap-2 print:px-3">
           <div class="space-y-1.5">
             <CardTitle>
               <h2 id="agp-profile">Ambulatory glucose profile (AGP)</h2>
             </CardTitle>
             <CardDescription>
-              The glucose of all days in the period, shown on one day from
-              midnight to midnight. It shows the median, the 25th to 75th
-              percentiles and the 5th to 95th percentiles.
+              The glucose of all days in the period, shown on one day from midnight to midnight. It
+              shows the median, the 25th to 75th percentiles and the 5th to 95th percentiles.
             </CardDescription>
           </div>
           {#if canOpenAsCustom}
@@ -428,11 +362,7 @@
           {/if}
         </CardHeader>
         <CardContent class="w-full print:px-3">
-          <TemplateChart
-            template="agp"
-            panels={["profile"]}
-            range={reportsParams.dateRangeInput}
-          />
+          <TemplateChart template="agp" panels={["profile"]} range={reportsParams.dateRangeInput} />
         </CardContent>
       </Card>
     </section>
@@ -452,18 +382,13 @@
         <CardContent class="print:px-3">
           {#if dailyProfiles.error && !dailyProfiles.current}
             <p class="text-sm" role="alert">
-              {remoteErrorMessage(
-                dailyProfiles.error,
-                "Could not get the days. Try again."
-              )}
+              {remoteErrorMessage(dailyProfiles.error, "Could not get the days. Try again.")}
             </p>
           {:else if !dailyProfiles.current}
             <Skeleton class="h-36 w-full print:h-20" />
           {:else if dailyProfiles.current.timeZoneUnavailableReason}
             <p class="text-sm text-muted-foreground">
-              <TimeZoneNote
-                reason={dailyProfiles.current.timeZoneUnavailableReason}
-              >
+              <TimeZoneNote reason={dailyProfiles.current.timeZoneUnavailableReason}>
                 The days cannot be shown.
               </TimeZoneNote>
             </p>
@@ -477,9 +402,7 @@
                       day: "numeric",
                     })}
                   </p>
-                  <div
-                    class="relative h-16 rounded-sm border border-border print:h-6"
-                  >
+                  <div class="relative h-16 rounded-sm border border-border print:h-6">
                     {#if day.entries?.length && consensusThresholds}
                       <GlucoseSparkline
                         entries={day.entries.map((e) => ({

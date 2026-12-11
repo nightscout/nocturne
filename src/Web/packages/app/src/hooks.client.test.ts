@@ -14,10 +14,17 @@ afterEach(() => {
 
 describe("client init", () => {
   it("sends a person whose command is refused with 401 to sign in, keeping the page they were on", async () => {
-    const location = { hostname: "rhys.nocturne.run", pathname: "/trackers", search: "?id=7", href: "https://rhys.nocturne.run/trackers?id=7" };
+    const location = {
+      hostname: "rhys.nocturne.run",
+      pathname: "/trackers",
+      search: "?id=7",
+      href: "https://rhys.nocturne.run/trackers?id=7",
+    };
     const window = {
       location,
-      fetch: vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({ type: "error", error: { status: 401, message: "Unauthorized" } })),
+      fetch: vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        Response.json({ type: "error", error: { status: 401, message: "Unauthorized" } })
+      ),
       addEventListener: vi.fn(),
     };
     vi.stubGlobal("window", window);
@@ -103,8 +110,14 @@ describe("client error reports", () => {
   function at(wrappedHost: boolean) {
     const sent = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", sent);
-    vi.stubGlobal("window", { location: { href: "https://wrapped.nocturne.run/0123456789abcdef" } });
-    vi.stubGlobal("document", { documentElement: { hasAttribute: (name: string) => wrappedHost && name === "data-wrapped-host" } });
+    vi.stubGlobal("window", {
+      location: { href: "https://wrapped.nocturne.run/0123456789abcdef" },
+    });
+    vi.stubGlobal("document", {
+      documentElement: {
+        hasAttribute: (name: string) => wrappedHost && name === "data-wrapped-host",
+      },
+    });
     vi.spyOn(console, "error").mockImplementation(() => {});
     return sent;
   }
@@ -112,7 +125,10 @@ describe("client error reports", () => {
   it("are sent from the app", async () => {
     const sent = at(false);
     await report();
-    expect(sent).toHaveBeenCalledWith("/api/otel/errors", expect.objectContaining({ method: "POST" }));
+    expect(sent).toHaveBeenCalledWith(
+      "/api/otel/errors",
+      expect.objectContaining({ method: "POST" })
+    );
   });
 
   it("name the page by its route id and carry no URL, so a clock face id never leaves the browser", async () => {
@@ -161,12 +177,8 @@ describe("client error reports", () => {
 
     const body = bodyOf(sent);
     expect(body).not.toContain("face-secret-1");
-    expect(JSON.parse(body).message).toBe(
-      "failed at /(unauthenticated)/clock/[id]"
-    );
-    expect(JSON.parse(body).stack).toContain(
-      "at /(unauthenticated)/clock/[id]:10:5"
-    );
+    expect(JSON.parse(body).message).toBe("failed at /(unauthenticated)/clock/[id]");
+    expect(JSON.parse(body).stack).toContain("at /(unauthenticated)/clock/[id]:10:5");
   });
 
   it("name the page as [page] in the message and the stack when there is no route", async () => {
@@ -179,9 +191,7 @@ describe("client error reports", () => {
         search: "",
       },
     });
-    const error = new Error(
-      "at https://rhys.nocturne.run/guest/guest-secret-1"
-    );
+    const error = new Error("at https://rhys.nocturne.run/guest/guest-secret-1");
 
     await handleError({
       kind: "unexpected",

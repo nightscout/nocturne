@@ -61,9 +61,7 @@
 
   const preview = $derived(report.previewSpec(block));
   const run = $derived(runner.run);
-  const result = $derived(
-    run && (run.errors ?? []).length === 0 ? readReport(run.result) : null
-  );
+  const result = $derived(run && (run.errors ?? []).length === 0 ? readReport(run.result) : null);
   const perGroup = $derived(
     ws.groupsApart || (ws.lens === "typical_day" && ws.dayGroups.length > 1)
   );
@@ -123,11 +121,23 @@
   {#if ws.eventList}<EventViewRail {ws} />{:else}<SignalRail {report} {block} />{/if}
 {/snippet}
 
-{#snippet disclosure(label: string, open: boolean, setOpen: (v: boolean) => void, testid: string, content: Snippet)}
+{#snippet disclosure(
+  label: string,
+  open: boolean,
+  setOpen: (v: boolean) => void,
+  testid: string,
+  content: Snippet
+)}
   <Collapsible.Root {open} onOpenChange={setOpen}>
     <Collapsible.Trigger>
       {#snippet child({ props }: { props: Record<string, unknown> })}
-        <Button {...props} variant="subtle" size="xs" class="group max-w-full justify-start text-left whitespace-normal" data-testid={testid}>
+        <Button
+          {...props}
+          variant="subtle"
+          size="xs"
+          class="group max-w-full justify-start text-left whitespace-normal"
+          data-testid={testid}
+        >
           <ChevronRight
             class="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
             aria-hidden="true"
@@ -200,7 +210,9 @@
           <ToggleGroup.Item
             value={lens.id}
             disabled={lens.reason !== null}
-            aria-describedby={lens.reason ? `lens-why-${lensReasons.indexOf(lens.reason)}` : undefined}
+            aria-describedby={lens.reason
+              ? `lens-why-${lensReasons.indexOf(lens.reason)}`
+              : undefined}
           >
             <Icon aria-hidden="true" />
             {lensLabel(lens.id)}
@@ -209,7 +221,10 @@
       </ToggleGroup.Root>
       {#each lensReasons as reason, i (reason)}
         <p class="text-xs text-muted-foreground" id="lens-why-{i}" data-testid="lens-reason">
-          {formatList(lenses.filter((l) => l.reason === reason).map((l) => lensLabel(l.id)), "unit")}: {reason}
+          {formatList(
+            lenses.filter((l) => l.reason === reason).map((l) => lensLabel(l.id)),
+            "unit"
+          )}: {reason}
         </p>
       {/each}
       {#if ws.lens === "event"}
@@ -233,10 +248,7 @@
               }
             >
               {#each shows as o (o.id)}
-                <ToggleGroup.Item
-                  value={o.id}
-                  disabled={o.reason !== null}
-                >
+                <ToggleGroup.Item value={o.id} disabled={o.reason !== null}>
                   {eventShowLabel(o.id)}
                 </ToggleGroup.Item>
               {/each}
@@ -249,7 +261,10 @@
           {/if}
           {#each shows.filter((o, i) => o.reason && shows.findIndex((x) => x.reason === o.reason) === i) as o (o.id)}
             <p class="text-xs text-muted-foreground">
-              {formatList(shows.filter((x) => x.reason === o.reason).map((x) => eventShowLabel(x.id)), "unit")}: {o.reason}
+              {formatList(
+                shows.filter((x) => x.reason === o.reason).map((x) => eventShowLabel(x.id)),
+                "unit"
+              )}: {o.reason}
             </p>
           {/each}
         </div>
@@ -295,9 +310,21 @@
 
     <div class="space-y-1 border-t border-border pt-3">
       {#if ws.lens === "event" || ws.leaveOutApplies}
-        {@render disclosure(`Options: ${ws.optionsSummary}`, optionsOpen, (v) => (optionsOpen = v), "chart-options-toggle", options)}
+        {@render disclosure(
+          `Options: ${ws.optionsSummary}`,
+          optionsOpen,
+          (v) => (optionsOpen = v),
+          "chart-options-toggle",
+          options
+        )}
       {/if}
-      {@render disclosure(`Title and range: ${ws.title.trim() || "Untitled chart"}, ${report.blockRangePhrase(block)}`, titleOpen, (v) => (titleOpen = v), "chart-title-range", titleRange)}
+      {@render disclosure(
+        `Title and range: ${ws.title.trim() || "Untitled chart"}, ${report.blockRangePhrase(block)}`,
+        titleOpen,
+        (v) => (titleOpen = v),
+        "chart-title-range",
+        titleRange
+      )}
       <SignalChartAdvanced {report} {block} />
     </div>
   </aside>

@@ -37,31 +37,26 @@ export const PROFILE_ICONS = [
   { id: "trending-up", name: "Trending up", description: "Growth/improvement" },
 ] as const;
 
-export type ProfileIconId = typeof PROFILE_ICONS[number]["id"];
+export type ProfileIconId = (typeof PROFILE_ICONS)[number]["id"];
 
 export const DEFAULT_PROFILE_ICON: ProfileIconId = "user";
 
-/**
- * Get icon metadata by ID
- */
-export function getProfileIcon(iconId: string | undefined): typeof PROFILE_ICONS[number] | undefined {
-  if (!iconId) return PROFILE_ICONS.find(i => i.id === DEFAULT_PROFILE_ICON);
-  return PROFILE_ICONS.find(i => i.id === iconId);
+/** Get icon metadata by ID */
+export function getProfileIcon(
+  iconId: string | undefined
+): (typeof PROFILE_ICONS)[number] | undefined {
+  if (!iconId) return PROFILE_ICONS.find((i) => i.id === DEFAULT_PROFILE_ICON);
+  return PROFILE_ICONS.find((i) => i.id === iconId);
 }
 
-/**
- * Get icon name for display
- */
+/** Get icon name for display */
 export function getProfileIconName(iconId: string | undefined): string {
   const icon = getProfileIcon(iconId);
   return icon?.name ?? "User";
 }
 
-/**
- * Units options for blood glucose
- */
+/** Units options for blood glucose */
 export const BG_UNITS = [
   { value: "mg/dL", label: "mg/dL", description: "Milligrams per deciliter" },
   { value: "mmol", label: "mmol/L", description: "Millimoles per liter" },
 ] as const;
-

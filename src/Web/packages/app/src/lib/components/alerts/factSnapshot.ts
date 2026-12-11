@@ -14,10 +14,9 @@ import {
 
 /**
  * Sparse-time-series lookup over the per-tick numeric fact snapshots emitted by
- * <c>AlertReplayService</c>. Mirrors the shape of <see
- * cref="LeafTransitionLog"/> but for decimal values instead of booleans, keyed
- * by the snake_case wire name declared on the matching <c>SensorContext</c>
- * property's <c>[ReplayFact]</c> attribute.
+ * <c>AlertReplayService</c>. Mirrors the shape of <see cref="LeafTransitionLog"/> but for decimal
+ * values instead of booleans, keyed by the snake_case wire name declared on the matching
+ * <c>SensorContext</c> property's <c>[ReplayFact]</c> attribute.
  */
 export class FactSnapshotLog {
   private readonly points = new Map<string, FactSnapshotPoint[]>();
@@ -27,10 +26,7 @@ export class FactSnapshotLog {
       const arr = byKey[key];
       if (!arr) continue;
       const sorted = arr
-        .filter(
-          (p): p is FactSnapshotPoint =>
-            p?.atMs !== undefined && p?.value !== undefined
-        )
+        .filter((p): p is FactSnapshotPoint => p?.atMs !== undefined && p?.value !== undefined)
         .slice()
         .sort((a, b) => (a.atMs ?? 0) - (b.atMs ?? 0));
       this.points.set(key, sorted);
@@ -38,9 +34,9 @@ export class FactSnapshotLog {
   }
 
   /**
-   * Returns the fact's value as of <paramref name="atMs"/>, or <c>undefined</c>
-   * when no snapshot is available (the fact wasn't observed in this replay, or
-   * the query precedes the first emitted point).
+   * Returns the fact's value as of <paramref name="atMs"/>, or <c>undefined</c> when no snapshot is
+   * available (the fact wasn't observed in this replay, or the query precedes the first emitted
+   * point).
    */
   valueAt(factKey: string, atMs: number): number | undefined {
     const points = this.points.get(factKey);
@@ -67,14 +63,12 @@ export type LeafFactBinding = {
 };
 
 /**
- * Resolves a <see cref="ConditionNode"/> to (factKey, formatter) so the rule
- * sidebar can annotate comparison-style leaves with the fact's current value at
- * the playhead. Returns <c>null</c> for non-numeric leaves
- * (composite/not/sustained wrappers, predicted, trend, time_of_day,
- * glucose_bucket, day_of_week, pump_state, state_span_active, do_not_disturb,
- * alert_state, signal_loss, tracker_age). The fact keys match the snake_case wire names on
- * the backend's <c>[ReplayFact]</c> attributes — keep both sides in sync if you
- * add a new comparison leaf.
+ * Resolves a <see cref="ConditionNode"/> to (factKey, formatter) so the rule sidebar can annotate
+ * comparison-style leaves with the fact's current value at the playhead. Returns <c>null</c> for
+ * non-numeric leaves (composite/not/sustained wrappers, predicted, trend, time_of_day,
+ * glucose_bucket, day_of_week, pump_state, state_span_active, do_not_disturb, alert_state,
+ * signal_loss, tracker_age). The fact keys match the snake_case wire names on the backend's
+ * <c>[ReplayFact]</c> attributes — keep both sides in sync if you add a new comparison leaf.
  */
 export function leafFactBinding(node: ConditionNode): LeafFactBinding | null {
   switch (node.type) {
@@ -158,8 +152,6 @@ export function leafFactText(
   if (!binding) return null;
   const v = log.valueAt(binding.factKey, atMs);
   if (v === undefined) return null;
-  const bounded =
-    binding.boundFactKey && log.valueAt(binding.boundFactKey, atMs) === 1;
+  const bounded = binding.boundFactKey && log.valueAt(binding.boundFactKey, atMs) === 1;
   return bounded && binding.formatBound ? binding.formatBound(v) : binding.format(v);
 }
-

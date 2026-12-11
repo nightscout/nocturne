@@ -1,12 +1,21 @@
 import { render } from "vitest-browser-svelte";
 import { describe, expect, it } from "vitest";
-import { WrappedSlideKind, WrappedUnit, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
+import {
+  WrappedSlideKind,
+  WrappedUnit,
+  type WrappedSlide,
+  type WrappedStory,
+} from "@nocturne/api-client";
 import { registry, type BuildContext } from "../engine/dot-field.svelte.js";
 import type { SlideEntry } from "../engine/story.js";
 import { PAYLOADS } from "./slide-payloads.fixtures.js";
 import SlideOnScreen from "./SlideOnScreen.test.svelte";
 
-const slide = { kind: WrappedSlideKind.FullDays, seconds: 9, ...PAYLOADS[WrappedSlideKind.FullDays] } as WrappedSlide;
+const slide = {
+  kind: WrappedSlideKind.FullDays,
+  seconds: 9,
+  ...PAYLOADS[WrappedSlideKind.FullDays],
+} as WrappedSlide;
 
 const story: WrappedStory = {
   year: 2026,
@@ -20,7 +29,11 @@ const story: WrappedStory = {
     full: day % 40 === 0,
     coverage: 1,
   })),
-  dots: Array.from({ length: 1460 }, (_, i) => ({ day: Math.floor(i / 4), minute: (i % 4) * 360 + 90, mgdl: 100 })),
+  dots: Array.from({ length: 1460 }, (_, i) => ({
+    day: Math.floor(i / 4),
+    minute: (i % 4) * 360 + 90,
+    mgdl: 100,
+  })),
   slides: [slide],
 };
 

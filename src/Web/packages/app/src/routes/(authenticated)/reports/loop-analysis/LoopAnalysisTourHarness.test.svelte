@@ -1,7 +1,12 @@
 <!-- A Loop Analysis page and its header under a coach-mark provider whose stored marks the test holds. -->
 <script lang="ts">
   import type { Component } from "svelte";
-  import { CoachMarkProvider, type CoachMarkAdapter, type CoachMarkContext, type MarkState } from "@nocturne/coach";
+  import {
+    CoachMarkProvider,
+    type CoachMarkAdapter,
+    type CoachMarkContext,
+    type MarkState,
+  } from "@nocturne/coach";
   import "@nocturne/coach/theme.css";
   import { coachLabels } from "#lib/coach-marks/copy.svelte.js";
   import { coachAudience, sequences } from "#lib/coach-marks/sequences.js";
@@ -25,10 +30,19 @@
     },
   };
 
-  const audience = $derived(coachAudience({ user: page.data.user, isGuestSession: page.data.isGuestSession }));
+  const audience = $derived(
+    coachAudience({ user: page.data.user, isGuestSession: page.data.isGuestSession })
+  );
 </script>
 
-<CoachMarkProvider {adapter} labels={coachLabels()} {sequences} {audience} settleDelay={10} seenDwellMs={100000}>
+<CoachMarkProvider
+  {adapter}
+  labels={coachLabels()}
+  {sequences}
+  {audience}
+  settleDelay={10}
+  seenDwellMs={100000}
+>
   <Probe {oncontext} />
   <Harness {report} />
 </CoachMarkProvider>

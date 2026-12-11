@@ -5,27 +5,15 @@
 
   interface Props {
     value: Op;
-    /**
-     * Compact form used for nested groups — narrower padding, no surrounding
-     * copy.
-     */
+    /** Compact form used for nested groups — narrower padding, no surrounding copy. */
     size?: "default" | "compact";
     onChange: (next: Op) => void;
-    /**
-     * Override label text — defaults to "all of" / "any of" (or "all" / "any"
-     * when compact).
-     */
+    /** Override label text — defaults to "all of" / "any of" (or "all" / "any" when compact). */
     allLabel?: string;
     anyLabel?: string;
   }
 
-  let {
-    value,
-    size = "default",
-    onChange,
-    allLabel,
-    anyLabel,
-  }: Props = $props();
+  let { value, size = "default", onChange, allLabel, anyLabel }: Props = $props();
 
   const compact = $derived(size === "compact");
   // @wc-include
@@ -46,16 +34,10 @@
   size="sm"
   data-testid="alert-operator-toggle"
 >
-  <ToggleGroup.Item
-    value="and"
-    aria-label="All conditions must hold"
-  >
+  <ToggleGroup.Item value="and" aria-label="All conditions must hold">
     {allText}
   </ToggleGroup.Item>
-  <ToggleGroup.Item
-    value="or"
-    aria-label="Any condition is enough"
-  >
+  <ToggleGroup.Item value="or" aria-label="Any condition is enough">
     {anyText}
   </ToggleGroup.Item>
 </ToggleGroup.Root>

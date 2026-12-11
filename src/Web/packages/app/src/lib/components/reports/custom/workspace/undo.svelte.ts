@@ -41,12 +41,17 @@ export function dismissUndos(): void {
 }
 
 /**
- * Removes a signal or line from a chart through `remove`, then offers to undo it. Undo puts the chart's
- * state back as it was when nothing has changed on the chart since; after another change it adds the
- * removed part again through `readd`, which keeps that change and changes nothing when the part is
- * back already. False when `remove` refused.
+ * Removes a signal or line from a chart through `remove`, then offers to undo it. Undo puts the
+ * chart's state back as it was when nothing has changed on the chart since; after another change it
+ * adds the removed part again through `readd`, which keeps that change and changes nothing when the
+ * part is back already. False when `remove` refused.
  */
-export function removeWithUndo(ws: Workspace, message: string, remove: () => Reason, readd: () => Reason): boolean {
+export function removeWithUndo(
+  ws: Workspace,
+  message: string,
+  remove: () => Reason,
+  readd: () => Reason
+): boolean {
   const before: WorkspaceState = $state.snapshot(ws.state);
   if (remove()) return false;
   const after = JSON.stringify($state.snapshot(ws.state));

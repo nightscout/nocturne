@@ -26,13 +26,7 @@
   }
 </script>
 
-<SubmitButton
-  type="button"
-  variant="outline"
-  saved={copies}
-  class="w-full"
-  onclick={copyMessage}
->
+<SubmitButton type="button" variant="outline" saved={copies} class="w-full" onclick={copyMessage}>
   {#if copy.isCopied()}
     <Check class="h-4 w-4 text-success" />
     Message copied

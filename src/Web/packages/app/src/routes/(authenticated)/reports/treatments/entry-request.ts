@@ -1,10 +1,9 @@
 /**
- * Maps the edit dialog's v4 *domain* record (mills-first, with a resolved
- * insulinContext) onto the backend-generated *request* DTO shapes consumed by
- * `createEntry` / `updateEntry`. Those commands validate the result against the
- * generated Zod schemas, which are strict (unknown keys are rejected) and
- * expect an ISO `timestamp` rather than `mills` — so the shaping happens here,
- * once, in one place.
+ * Maps the edit dialog's v4 _domain_ record (mills-first, with a resolved insulinContext) onto the
+ * backend-generated _request_ DTO shapes consumed by `createEntry` / `updateEntry`. Those commands
+ * validate the result against the generated Zod schemas, which are strict (unknown keys are
+ * rejected) and expect an ISO `timestamp` rather than `mills` — so the shaping happens here, once,
+ * in one place.
  */
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 
@@ -16,9 +15,7 @@ function common(data: EntryRecord["data"]) {
   return {
     timestamp: new Date(mills).toISOString(),
     utcOffset:
-      typeof data.utcOffset === "number"
-        ? data.utcOffset
-        : -new Date(mills).getTimezoneOffset(),
+      typeof data.utcOffset === "number" ? data.utcOffset : -new Date(mills).getTimezoneOffset(),
     app: APP,
   };
 }
@@ -109,9 +106,9 @@ export function toCreateEntryInput(record: EntryRecord) {
 }
 
 /**
- * Provenance/dedup metadata to carry across an update. The V4 update endpoints
- * replace the record from the request body, so omitting these would blank out
- * the originating device/source on records that came from a connector.
+ * Provenance/dedup metadata to carry across an update. The V4 update endpoints replace the record
+ * from the request body, so omitting these would blank out the originating device/source on records
+ * that came from a connector.
  */
 function preserved(data: EntryRecord["data"]) {
   return {
