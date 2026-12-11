@@ -83,7 +83,8 @@ public sealed class NotificationBell(
         foreach (var notification in await ActiveNotificationsAsync(userId, template.Type, cancellationToken))
         {
             if (notification.Type == template.Type)
-                await broadcast.BroadcastNotificationUpdatedAsync(userId, notification.ToDto(shownInBell));
+                await broadcast.BroadcastNotificationUpdatedAsync(
+                    userId, notification.ToDto(shownInBell, template.RaisedOnDevice));
         }
 
         return true;

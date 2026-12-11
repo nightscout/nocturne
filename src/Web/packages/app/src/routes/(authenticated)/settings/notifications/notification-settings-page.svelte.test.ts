@@ -65,6 +65,7 @@ function show() {
           title: "Change site",
           createdAt: new Date().toISOString(),
           shownInBell: true,
+          raisedOnDevice: false,
         },
       ];
     },

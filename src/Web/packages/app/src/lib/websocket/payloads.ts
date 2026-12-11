@@ -116,10 +116,16 @@ export function parseNotification(data: unknown): InAppNotificationDto | null {
   if (
     !isRecord(data) ||
     typeof data.id !== "string" ||
-    typeof data.shownInBell !== "boolean"
+    typeof data.shownInBell !== "boolean" ||
+    typeof data.raisedOnDevice !== "boolean"
   )
     return null;
-  return { ...data, id: data.id, shownInBell: data.shownInBell };
+  return {
+    ...data,
+    id: data.id,
+    shownInBell: data.shownInBell,
+    raisedOnDevice: data.raisedOnDevice,
+  };
 }
 
 /** The archive broadcast wraps the notification with the reason it was archived. */

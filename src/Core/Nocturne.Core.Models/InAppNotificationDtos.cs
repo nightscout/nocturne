@@ -74,6 +74,13 @@ public class InAppNotificationDto
     /// </summary>
     [Required]
     public bool ShownInBell { get; set; }
+
+    /// <summary>
+    /// Whether a device that receives this notification raises it as a system notification
+    /// (<see cref="NotificationTemplate.RaisedOnDevice"/>). False on a notification sent as archived or removed.
+    /// </summary>
+    [Required]
+    public bool RaisedOnDevice { get; set; }
 }
 
 /// <summary>

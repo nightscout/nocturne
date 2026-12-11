@@ -11,42 +11,43 @@ namespace Nocturne.API.Tests.Services.Notifications;
 public class NotificationBellTests
 {
     /// <summary>
-    /// Every type, and whether a member can take it out of their bell. A new type fails
+    /// Every type, whether a member can take it out of their bell, and whether a device raises it as a system
+    /// notification. A new type fails
     /// <see cref="EveryTypeIsClassifiedAndTheTemplatesAgree"/> until it is added here and its template says the same.
     /// </summary>
-    private static readonly Dictionary<InAppNotificationType, AlwaysInBellReason?> Classification = new()
+    private static readonly Dictionary<InAppNotificationType, (AlwaysInBellReason? AlwaysInBell, bool RaisedOnDevice)> Classification = new()
     {
-        [InAppNotificationType.AlertFiring] = AlwaysInBellReason.AlertRuleChannel,
-        [InAppNotificationType.AlertUnevaluable] = AlwaysInBellReason.Safety,
-        [InAppNotificationType.AlertHeld] = AlwaysInBellReason.Safety,
-        [InAppNotificationType.AlertChannelNotSending] = AlwaysInBellReason.Safety,
-        [InAppNotificationType.AlertsDeviceClockAhead] = AlwaysInBellReason.Safety,
-        [InAppNotificationType.GlucosePredictedLow] = AlwaysInBellReason.Safety,
-        [InAppNotificationType.TeamStaffWaiting] = AlwaysInBellReason.Safety,
+        [InAppNotificationType.AlertFiring] = (AlwaysInBellReason.AlertRuleChannel, true),
+        [InAppNotificationType.AlertUnevaluable] = (AlwaysInBellReason.Safety, true),
+        [InAppNotificationType.AlertHeld] = (AlwaysInBellReason.Safety, true),
+        [InAppNotificationType.AlertChannelNotSending] = (AlwaysInBellReason.Safety, false),
+        [InAppNotificationType.AlertsDeviceClockAhead] = (AlwaysInBellReason.Safety, false),
+        [InAppNotificationType.GlucosePredictedLow] = (AlwaysInBellReason.Safety, false),
+        [InAppNotificationType.TeamStaffWaiting] = (AlwaysInBellReason.Safety, false),
 
-        [InAppNotificationType.TeamStaffJoined] = null,
-        [InAppNotificationType.TeamRenamed] = null,
-        [InAppNotificationType.SystemUpdateAvailable] = null,
-        [InAppNotificationType.SystemReleaseInstalled] = null,
-        [InAppNotificationType.SystemInstanceKeyChanged] = null,
-        [InAppNotificationType.SystemInstanceKeyChangedPlatform] = null,
-        [InAppNotificationType.DataRejectedUploads] = null,
-        [InAppNotificationType.ProfileRawMmolValues] = null,
-        [InAppNotificationType.MealMatchingSuggestedMatch] = null,
-        [InAppNotificationType.GlucoseCompressionLowReview] = null,
-        [InAppNotificationType.ExternalOperator] = null,
-        [InAppNotificationType.ExternalApp] = null,
-        [InAppNotificationType.TrackerUnconfigured] = null,
-        [InAppNotificationType.TrackerAlert] = null,
-        [InAppNotificationType.SystemStatisticsSummary] = null,
-        [InAppNotificationType.SystemHelpResponse] = null,
-        [InAppNotificationType.MembershipRequested] = null,
-        [InAppNotificationType.MembershipApproved] = null,
-        [InAppNotificationType.MembershipDenied] = null,
-        [InAppNotificationType.SharingLinkRotated] = null,
-        [InAppNotificationType.ApiKeyRotation] = null,
-        [InAppNotificationType.ConnectorDeviceClockDeviation] = null,
-        [InAppNotificationType.ConnectorDeclaredZoneChanged] = null,
+        [InAppNotificationType.TeamStaffJoined] = (null, false),
+        [InAppNotificationType.TeamRenamed] = (null, false),
+        [InAppNotificationType.SystemUpdateAvailable] = (null, false),
+        [InAppNotificationType.SystemReleaseInstalled] = (null, false),
+        [InAppNotificationType.SystemInstanceKeyChanged] = (null, false),
+        [InAppNotificationType.SystemInstanceKeyChangedPlatform] = (null, false),
+        [InAppNotificationType.DataRejectedUploads] = (null, false),
+        [InAppNotificationType.ProfileRawMmolValues] = (null, false),
+        [InAppNotificationType.MealMatchingSuggestedMatch] = (null, false),
+        [InAppNotificationType.GlucoseCompressionLowReview] = (null, false),
+        [InAppNotificationType.ExternalOperator] = (null, false),
+        [InAppNotificationType.ExternalApp] = (null, false),
+        [InAppNotificationType.TrackerUnconfigured] = (null, false),
+        [InAppNotificationType.TrackerAlert] = (null, false),
+        [InAppNotificationType.SystemStatisticsSummary] = (null, false),
+        [InAppNotificationType.SystemHelpResponse] = (null, false),
+        [InAppNotificationType.MembershipRequested] = (null, false),
+        [InAppNotificationType.MembershipApproved] = (null, false),
+        [InAppNotificationType.MembershipDenied] = (null, false),
+        [InAppNotificationType.SharingLinkRotated] = (null, false),
+        [InAppNotificationType.ApiKeyRotation] = (null, false),
+        [InAppNotificationType.ConnectorDeviceClockDeviation] = (null, false),
+        [InAppNotificationType.ConnectorDeclaredZoneChanged] = (null, false),
     };
 
     private static readonly NotificationTemplateRegistry Templates = new NotificationTemplateRegistry().AddBuiltInTemplates();
@@ -69,11 +70,15 @@ public class NotificationBellTests
     public void EveryTypeIsClassifiedAndTheTemplatesAgree()
     {
         Classification.Keys.Should().BeEquivalentTo(Enum.GetValues<InAppNotificationType>(),
-            "say whether a member can take each type out of their bell");
+            "say whether a member can take each type out of their bell and whether a device raises it");
 
-        Classification.Where(entry => Templates.GetTemplate(entry.Key.ToWireString())?.AlwaysInBell != entry.Value)
+        Classification.Where(entry => Templates.GetTemplate(entry.Key.ToWireString())?.AlwaysInBell != entry.Value.AlwaysInBell)
             .Select(entry => entry.Key)
             .Should().BeEmpty("the template's AlwaysInBell is the one place the API reads");
+
+        Classification.Where(entry => (Templates.GetTemplate(entry.Key.ToWireString())?.RaisedOnDevice ?? false) != entry.Value.RaisedOnDevice)
+            .Select(entry => entry.Key)
+            .Should().BeEmpty("the template's RaisedOnDevice is the one place the API reads");
     }
 
     [Fact]
