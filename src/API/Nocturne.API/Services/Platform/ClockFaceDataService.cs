@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Widget;
@@ -43,7 +44,9 @@ public sealed class ClockFaceDataService(
     ILogger<ClockFaceDataService> logger,
     IPredictionService? predictions = null)
 {
-    private const long HourMs = 60 * 60 * 1000;
+    private const long MinuteMs = 60 * 1000;
+
+    private const long HourMs = 60 * MinuteMs;
 
     /// <summary>Pumps step basal in hundredths of a unit per hour.</summary>
     private const int BasalRateDigits = 2;
@@ -152,30 +155,72 @@ public sealed class ClockFaceDataService(
         return new ClockFaceChart
         {
             Chart = Drawn(read, Any),
-            Predictions = Any(c => c.ShowPredictions) && await PredictAsync(ct) is { } forecast
-                ? ForecastAsDrawn(forecast)
-                : null,
+            Predictions = drawn.Where(c => c.ShowPredictions).ToList() is { Count: > 0 } forecasting
+                && await PredictAsync(ct) is { } forecast
+                    ? ForecastAsDrawn(forecast, forecasting, time.GetUtcNow())
+                    : null,
         };
     }
 
-    /// <summary>
-    /// Only what the forecast track draws, as <see cref="Drawn"/> does for the chart: the curves and
-    /// the time they start at. The loop's state behind them (IOB, COB, sensitivity, algorithm, the
-    /// reading it started from) is not drawn and stays at its default.
-    /// </summary>
-    private static GlucosePredictionResponse ForecastAsDrawn(GlucosePredictionResponse forecast) => new()
+    private static readonly ForecastCurve[] AllCurves =
+        [ForecastCurve.Default, ForecastCurve.Iob, ForecastCurve.Uam, ForecastCurve.Cob, ForecastCurve.Zt];
+
+    /// <summary>The curves each prediction display mode of the chart draws.</summary>
+    private static readonly Dictionary<string, ForecastCurve[]> CurvesByMode = new(StringComparer.Ordinal)
     {
-        Timestamp = forecast.Timestamp,
-        IntervalMinutes = forecast.IntervalMinutes,
-        Predictions = new PredictionCurves
-        {
-            Default = forecast.Predictions.Default,
-            IobOnly = forecast.Predictions.IobOnly,
-            Uam = forecast.Predictions.Uam,
-            Cob = forecast.Predictions.Cob,
-            ZeroTemp = forecast.Predictions.ZeroTemp,
-        },
+        ["cone"] = AllCurves,
+        ["lines"] = AllCurves,
+        ["main"] = [ForecastCurve.Default],
+        ["iob"] = [ForecastCurve.Iob],
+        ["zt"] = [ForecastCurve.Zt],
+        ["uam"] = [ForecastCurve.Uam],
+        ["cob"] = [ForecastCurve.Cob],
     };
+
+    private static ForecastCurve[] CurvesOf(string? mode) =>
+        CurvesByMode.TryGetValue(mode ?? new ClockChartConfig().PredictionDisplayMode, out var curves) ? curves : [];
+
+    /// <summary>
+    /// Only what the forecast track draws, as <see cref="Drawn"/> does for the chart: each curve a
+    /// chart's display mode draws, cut at the widest <see cref="ClockChartConfig.PredictionMinutes"/>
+    /// among the charts that draw it, counted from the minute the chart is drawn at, and the time they
+    /// start at. A point is kept when it falls at or before that moment, as the track keeps it. The
+    /// loop's state behind the curves (IOB, COB, sensitivity, algorithm, the reading it started from)
+    /// is not drawn and stays at its default.
+    /// </summary>
+    private static GlucosePredictionResponse ForecastAsDrawn(
+        GlucosePredictionResponse forecast, IReadOnlyList<ClockChartConfig> forecasting, DateTimeOffset now)
+    {
+        var interval = forecast.IntervalMinutes > 0 ? forecast.IntervalMinutes : 5;
+        var nowMinute = now.ToUnixTimeMilliseconds() / MinuteMs * MinuteMs;
+
+        List<double>? Cut(ForecastCurve curve, List<double>? values)
+        {
+            var drawing = forecasting.Where(c => CurvesOf(c.PredictionDisplayMode).Contains(curve)).ToList();
+            if (drawing.Count == 0)
+                return null;
+
+            var until = nowMinute + drawing.Max(c => (long)c.PredictionMinutes) * MinuteMs;
+            var points = (int)Math.Clamp(
+                Math.Floor((until - forecast.Timestamp.ToUnixTimeMilliseconds()) / (double)(interval * MinuteMs)) + 1,
+                0, int.MaxValue);
+            return values?.Take(points).ToList();
+        }
+
+        return new()
+        {
+            Timestamp = forecast.Timestamp,
+            IntervalMinutes = forecast.IntervalMinutes,
+            Predictions = new PredictionCurves
+            {
+                Default = Cut(ForecastCurve.Default, forecast.Predictions.Default),
+                IobOnly = Cut(ForecastCurve.Iob, forecast.Predictions.IobOnly),
+                Uam = Cut(ForecastCurve.Uam, forecast.Predictions.Uam),
+                Cob = Cut(ForecastCurve.Cob, forecast.Predictions.Cob),
+                ZeroTemp = Cut(ForecastCurve.Zt, forecast.Predictions.ZeroTemp),
+            },
+        };
+    }
 
     /// <summary>
     /// Only the fields the clock's chart tracks draw, copied field by field: anyone holding the

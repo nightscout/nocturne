@@ -168,17 +168,30 @@ describe("chartShapeOf", () => {
     expect(JSON.stringify(chartShapeOf(restyled))).toBe(JSON.stringify(chartShapeOf(face)));
   });
 
-  it("ignores the drawing settings and the background flag, which the server does not read", () => {
+  it("ignores the colour settings and the background flag, which the server does not read", () => {
     const restyled = structuredClone(face);
     Object.assign(restyled.rows![0].elements![1].chartConfig!, {
-      predictionMinutes: 120,
-      predictionDisplayMode: "lines",
       lineColorMode: "single",
       lineColor: "#ff0000",
       asBackground: true,
     });
 
     expect(chartShapeOf(restyled)).toEqual(chartShapeOf(face));
+  });
+
+  it("keeps the forecast's minutes and mode, which the server cuts the forecast by", () => {
+    const forecast = structuredClone(face);
+    Object.assign(forecast.rows![0].elements![1].chartConfig!, {
+      predictionMinutes: 120,
+      predictionDisplayMode: "lines",
+    });
+
+    expect(
+      chartShapeOf(forecast).rows![0].elements![0].chartConfig
+    ).toMatchObject({
+      predictionMinutes: 120,
+      predictionDisplayMode: "lines",
+    });
   });
 
   it("reads a chart saved without a chart config as one with no flags", () => {
@@ -189,14 +202,20 @@ describe("chartShapeOf", () => {
     });
   });
 
-  it("changes with the hours or a track flag", () => {
+  it("changes with the hours, a track flag, or the forecast's minutes or mode", () => {
     const hours = structuredClone(face);
     hours.rows![0].elements![1].hours = 12;
     const flag = structuredClone(face);
     flag.rows![0].elements![1].chartConfig!.showIob = true;
+    const minutes = structuredClone(face);
+    minutes.rows![0].elements![1].chartConfig!.predictionMinutes = 120;
+    const mode = structuredClone(face);
+    mode.rows![0].elements![1].chartConfig!.predictionDisplayMode = "lines";
 
     expect(chartShapeOf(hours)).not.toEqual(chartShapeOf(face));
     expect(chartShapeOf(flag)).not.toEqual(chartShapeOf(face));
+    expect(chartShapeOf(minutes)).not.toEqual(chartShapeOf(face));
+    expect(chartShapeOf(mode)).not.toEqual(chartShapeOf(face));
   });
 });
 
