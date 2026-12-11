@@ -33,7 +33,10 @@
   }
 
   const drawn = (list: LoopHealthHourValue[]) =>
-    list.filter((h): h is LoopHealthHourValue & { value: NonNullable<LoopHealthHourValue["value"]> } => h.value != null);
+    list.filter(
+      (h): h is LoopHealthHourValue & { value: NonNullable<LoopHealthHourValue["value"]> } =>
+        h.value != null
+    );
 </script>
 
 {#each drawn(hours) as hour (hour.hour)}
@@ -59,7 +62,15 @@
 {#each drawn(comparison) as hour (`c${hour.hour}`)}
   {@const s = shape(hour)}
   {#if s.box}
-    <Rect x={s.x} width={s.width} {...s.box} rx={1} fill="none" stroke="var(--background)" strokeWidth={5.25} />
+    <Rect
+      x={s.x}
+      width={s.width}
+      {...s.box}
+      rx={1}
+      fill="none"
+      stroke="var(--background)"
+      strokeWidth={5.25}
+    />
     <Rect
       x={s.x}
       width={s.width}
@@ -74,7 +85,22 @@
     />
   {/if}
   {#if s.median != null}
-    <Line x1={s.x} x2={s.x + s.width} y1={s.median} y2={s.median} stroke="var(--background)" strokeWidth={5.25} />
-    <Line x1={s.x} x2={s.x + s.width} y1={s.median} y2={s.median} stroke="var(--foreground)" strokeWidth={1.25} dashArray="3 2" />
+    <Line
+      x1={s.x}
+      x2={s.x + s.width}
+      y1={s.median}
+      y2={s.median}
+      stroke="var(--background)"
+      strokeWidth={5.25}
+    />
+    <Line
+      x1={s.x}
+      x2={s.x + s.width}
+      y1={s.median}
+      y2={s.median}
+      stroke="var(--foreground)"
+      strokeWidth={1.25}
+      dashArray="3 2"
+    />
   {/if}
 {/each}

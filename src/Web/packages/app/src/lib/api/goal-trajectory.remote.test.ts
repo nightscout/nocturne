@@ -3,7 +3,10 @@ import type { goalTrajectorySpec } from "#lib/components/goals/goal-trajectory-s
 import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 const { runCustomReport } = vi.hoisted(() => ({
-  runCustomReport: vi.fn(async (_request: { spec: unknown }) => ({ result: { panels: [] }, errors: [] })),
+  runCustomReport: vi.fn(async (_request: { spec: unknown }) => ({
+    result: { panels: [] },
+    errors: [],
+  })),
 }));
 
 let isShareHost = false;
@@ -49,9 +52,14 @@ describe("getGoalTrajectory", () => {
     const run = await getGoalTrajectory(request);
 
     expect(run).toEqual({ result: { panels: [] }, errors: [] });
-    const { spec } = runCustomReport.mock.calls[0][0] as { spec: ReturnType<typeof goalTrajectorySpec> };
+    const { spec } = runCustomReport.mock.calls[0][0] as {
+      spec: ReturnType<typeof goalTrajectorySpec>;
+    };
     expect(spec.range.to).toBe(new Date(NOW).toISOString());
-    expect(spec.panels[0].tracks[0].layers.map((l) => l.dataset.name)).toEqual(["rolling_figures", "goals"]);
+    expect(spec.panels[0].tracks[0].layers.map((l) => l.dataset.name)).toEqual([
+      "rolling_figures",
+      "goals",
+    ]);
     expect(spec.panels[0].tracks[0].layers[0].dataset).toMatchObject({ windowDays: 30 });
   });
 
@@ -69,16 +77,13 @@ describe("getGoalTrajectory", () => {
     expect(runCustomReport).not.toHaveBeenCalled();
   });
 
-  it.each([403, 429])(
-    "answers the API's %i with the same status",
-    async (status) => {
-      runCustomReport.mockRejectedValueOnce({ status });
+  it.each([403, 429])("answers the API's %i with the same status", async (status) => {
+    runCustomReport.mockRejectedValueOnce({ status });
 
-      await expect(getGoalTrajectory(request)).rejects.toMatchObject({
-        status,
-      });
-    }
-  );
+    await expect(getGoalTrajectory(request)).rejects.toMatchObject({
+      status,
+    });
+  });
 
   it("sends an expired session to sign in, returning to the page", async () => {
     runCustomReport.mockRejectedValueOnce({ status: 401 });
@@ -93,9 +98,7 @@ describe("getGoalTrajectory", () => {
     isShareHost = true;
     runCustomReport.mockRejectedValueOnce({ status: 401 });
 
-    const rejection = await getGoalTrajectory(request).catch(
-      (thrown: unknown) => thrown
-    );
+    const rejection = await getGoalTrajectory(request).catch((thrown: unknown) => thrown);
 
     expect(rejection).toMatchObject({ status: 401 });
     expect(rejection).not.toHaveProperty("location");

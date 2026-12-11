@@ -39,7 +39,10 @@
   interface Props {
     element: InternalElement;
     trackerDefinitions: TrackerDefinitionDto[];
-    /** What the caller may add; a chart feature the caller cannot turn on is disabled with the reason. */
+    /**
+     * What the caller may add; a chart feature the caller cannot turn on is disabled with the
+     * reason.
+     */
     parts: ClockPartAccessDto[] | undefined;
     onClose: () => void;
     onRemove: () => void;
@@ -80,18 +83,13 @@
   ];
 
   const chart = $derived({ ...DEFAULT_CHART_SETTINGS, ...element.chartConfig });
-  const predictionsOn = $derived(
-    chartFlag(element.chartConfig, "showPredictions") ?? false
-  );
+  const predictionsOn = $derived(chartFlag(element.chartConfig, "showPredictions") ?? false);
 
   function updateChart(updates: Partial<ClockChartConfig>) {
     onUpdateElement({ chartConfig: { ...element.chartConfig, ...updates } });
   }
 
-  function chartFlag(
-    config: InternalElement["chartConfig"],
-    key: string
-  ): boolean | undefined {
+  function chartFlag(config: InternalElement["chartConfig"], key: string): boolean | undefined {
     const flag: unknown = config
       ? Object.entries(config).find(([name]) => name === key)?.[1]
       : undefined;
@@ -100,16 +98,11 @@
 
   function toggleShowOption(currentShow: string[] | undefined, option: string) {
     const show = currentShow ?? [];
-    const newShow = show.includes(option)
-      ? show.filter((s) => s !== option)
-      : [...show, option];
+    const newShow = show.includes(option) ? show.filter((s) => s !== option) : [...show, option];
     onUpdateElement({ show: newShow });
   }
 
-  function toggleCategory(
-    currentCategories: string[] | undefined,
-    category: string
-  ) {
+  function toggleCategory(currentCategories: string[] | undefined, category: string) {
     const categories = currentCategories ?? [];
     let newCategories: string[];
     if (categories.length === 0) {
@@ -210,8 +203,7 @@
           <Select.Root
             type="single"
             value={element.definitionId ?? ""}
-            onValueChange={(v) =>
-              onUpdateElement({ definitionId: v || undefined })}
+            onValueChange={(v) => onUpdateElement({ definitionId: v || undefined })}
           >
             <Select.Trigger>
               {element.definitionId
@@ -238,9 +230,8 @@
             onValueChange={(v) => onUpdateElement({ visibilityThreshold: v })}
           >
             <Select.Trigger>
-              {VISIBILITY_OPTIONS.find(
-                (o) => o.value === (element.visibilityThreshold || "always")
-              )?.label ?? "Always show"}
+              {VISIBILITY_OPTIONS.find((o) => o.value === (element.visibilityThreshold || "always"))
+                ?.label ?? "Always show"}
             </Select.Trigger>
             <Select.Content>
               {#each VISIBILITY_OPTIONS as opt (opt.value)}
@@ -256,8 +247,7 @@
               <div class="flex items-center gap-2">
                 <Checkbox
                   checked={isShowOptionChecked(element.show, opt.value)}
-                  onCheckedChange={() =>
-                    toggleShowOption(element.show, opt.value)}
+                  onCheckedChange={() => toggleShowOption(element.show, opt.value)}
                 />
                 <span class="text-sm">{opt.label}</span>
               </div>
@@ -278,9 +268,8 @@
             onValueChange={(v) => onUpdateElement({ visibilityThreshold: v })}
           >
             <Select.Trigger>
-              {VISIBILITY_OPTIONS.find(
-                (o) => o.value === (element.visibilityThreshold || "always")
-              )?.label ?? "Always show"}
+              {VISIBILITY_OPTIONS.find((o) => o.value === (element.visibilityThreshold || "always"))
+                ?.label ?? "Always show"}
             </Select.Trigger>
             <Select.Content>
               {#each VISIBILITY_OPTIONS as opt (opt.value)}
@@ -301,8 +290,7 @@
               <div class="flex items-center gap-1">
                 <Checkbox
                   checked={isCategoryChecked(element.categories, cat)}
-                  onCheckedChange={() =>
-                    toggleCategory(element.categories, cat)}
+                  onCheckedChange={() => toggleCategory(element.categories, cat)}
                 />
                 <span class="text-xs">{cat}</span>
               </div>
@@ -316,8 +304,7 @@
               <div class="flex items-center gap-2">
                 <Checkbox
                   checked={isShowOptionChecked(element.show, opt.value)}
-                  onCheckedChange={() =>
-                    toggleShowOption(element.show, opt.value)}
+                  onCheckedChange={() => toggleShowOption(element.show, opt.value)}
                 />
                 <span class="text-sm">{opt.label}</span>
               </div>
@@ -398,8 +385,7 @@
               onValueChange={(v) => updateChart({ lineColorMode: v })}
             >
               <Select.Trigger class="min-w-0 flex-1">
-                {LINE_COLOR_MODES.find((m) => m.value === chart.lineColorMode)
-                  ?.label}
+                {LINE_COLOR_MODES.find((m) => m.value === chart.lineColorMode)?.label}
               </Select.Trigger>
               <Select.Content>
                 {#each LINE_COLOR_MODES as mode (mode.value)}
@@ -413,8 +399,7 @@
                 type="color"
                 aria-label="Line color"
                 value={chart.lineColor}
-                oninput={(e) =>
-                  updateChart({ lineColor: e.currentTarget.value })}
+                oninput={(e) => updateChart({ lineColor: e.currentTarget.value })}
                 class="h-9 w-12 shrink-0 cursor-pointer rounded border"
               />
             {/if}
@@ -458,8 +443,7 @@
             <Select.Root
               type="single"
               value={String(chart.predictionMinutes)}
-              onValueChange={(v) =>
-                updateChart({ predictionMinutes: parseInt(v) })}
+              onValueChange={(v) => updateChart({ predictionMinutes: parseInt(v) })}
             >
               <Select.Trigger>
                 {minutesText(chart.predictionMinutes)}
@@ -481,9 +465,7 @@
               onValueChange={(v) => updateChart({ predictionDisplayMode: v })}
             >
               <Select.Trigger>
-                {PREDICTION_MODES.find(
-                  (m) => m.value === chart.predictionDisplayMode
-                )?.label}
+                {PREDICTION_MODES.find((m) => m.value === chart.predictionDisplayMode)?.label}
               </Select.Trigger>
               <Select.Content>
                 {#each PREDICTION_MODES as mode (mode.value)}
@@ -510,12 +492,7 @@
 
   <Separator class="my-4" />
 
-  <Button
-    variant="destructive"
-    size="sm"
-    onclick={onRemove}
-    class="w-full"
-  >
+  <Button variant="destructive" size="sm" onclick={onRemove} class="w-full">
     <Trash2 class="size-4" />
     Remove
   </Button>

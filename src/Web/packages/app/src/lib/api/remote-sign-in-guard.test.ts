@@ -17,15 +17,12 @@ const UNAUTHORIZED_ARM = /===?\s*401\b[^;]*;|\berror\(\s*401\b/g;
 type Offence = { file: string; line: number };
 
 const handWrittenRemotes = () =>
-  sourceFiles(SRC, { extensions: [".remote.ts"], skip: ["generated"] }).map(
-    (path) => ({
-      file: relative(SRC, path).replaceAll("\\", "/"),
-      source: readFileSync(path, "utf8"),
-    })
-  );
+  sourceFiles(SRC, { extensions: [".remote.ts"], skip: ["generated"] }).map((path) => ({
+    file: relative(SRC, path).replaceAll("\\", "/"),
+    source: readFileSync(path, "utf8"),
+  }));
 
-const lineOf = (source: string, index: number) =>
-  source.slice(0, index).split("\n").length;
+const lineOf = (source: string, index: number) => source.slice(0, index).split("\n").length;
 
 /** The kind of remote function declared last before `index`, if any. */
 function enclosingKind(source: string, index: number): string | undefined {
@@ -47,9 +44,8 @@ function ownSignInAddresses(files = handWrittenRemotes()): Offence[] {
 }
 
 /**
- * A query answers every 401 it sees. A command or form may read a 401 as a
- * value it returns, so only a 401 it throws, or answers as a query would, is an
- * arm of its own.
+ * A query answers every 401 it sees. A command or form may read a 401 as a value it returns, so
+ * only a 401 it throws, or answers as a query would, is an arm of its own.
  */
 function isOwnArm(kind: string | undefined, arm: string): boolean {
   if (kind === "query") return !arm.includes("answerUnauthorizedQuery");
@@ -61,9 +57,7 @@ function isOwnArm(kind: string | undefined, arm: string): boolean {
 function armsOfTheirOwn(files = handWrittenRemotes()): Offence[] {
   return files.flatMap(({ file, source }) =>
     [...source.matchAll(UNAUTHORIZED_ARM)]
-      .filter((match) =>
-        isOwnArm(enclosingKind(source, match.index!), match[0])
-      )
+      .filter((match) => isOwnArm(enclosingKind(source, match.index!), match[0]))
       .map((match) => ({ file, line: lineOf(source, match.index!) }))
   );
 }
@@ -118,8 +112,6 @@ describe("a hand-written remote function refused as unauthenticated", () => {
       { file: "x.remote.ts", line: 9 },
       { file: "x.remote.ts", line: 13 },
     ]);
-    expect(ownSignInAddresses(files)).toEqual([
-      { file: "x.remote.ts", line: 10 },
-    ]);
+    expect(ownSignInAddresses(files)).toEqual([{ file: "x.remote.ts", line: 10 }]);
   });
 });

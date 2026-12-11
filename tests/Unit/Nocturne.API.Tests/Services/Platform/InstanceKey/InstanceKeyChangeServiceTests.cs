@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -115,7 +116,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
 
         var notice = _sent[0];
         notice.Actions.Select(a => a.ActionId).Should().Equal(
-            InstanceKeyChangeService.OpenConnectorsActionId, InstanceKeyChangeService.OpenAlertsActionId);
+            NotificationActionId.OpenConnectors.ToWireString(), NotificationActionId.OpenAlerts.ToWireString());
         ((IEnumerable<string>)notice.Metadata["Connectors"]).Should().ContainSingle()
             .Which.Should().Be(DisplayName("dexcom"));
         ((IEnumerable<UndecryptableAlertChannel>)notice.Metadata["AlertChannels"]).Should().Equal(
@@ -183,7 +184,7 @@ public sealed class InstanceKeyChangeServiceTests : IDisposable
         await CreateService().ReconcileAsync(generation, CancellationToken.None);
 
         _sent.Should().OnlyContain(s => s.Urgency == NotificationUrgency.Warn
-            && s.Actions.Single().ActionId == InstanceKeyChangeService.OpenConnectorsActionId);
+            && s.Actions.Single().ActionId == NotificationActionId.OpenConnectors.ToWireString());
     }
 
     [Fact]

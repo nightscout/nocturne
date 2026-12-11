@@ -17,8 +17,7 @@ vi.mock("$app/server", () => ({
 
 const { getByIdForEdit } = await import("./clockfaces.remote");
 
-const load = () =>
-  (getByIdForEdit as unknown as (id: string) => Promise<unknown>)("c1");
+const load = () => (getByIdForEdit as unknown as (id: string) => Promise<unknown>)("c1");
 
 describe("getByIdForEdit", () => {
   beforeEach(() => {

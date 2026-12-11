@@ -257,8 +257,8 @@ public sealed class ExternalNotificationService(
     {
         var actions = new List<NotificationActionDto>();
         if (link is not null)
-            actions.Add(new NotificationActionDto { ActionId = "navigate", Label = link.Label, Variant = "default" });
-        actions.Add(new NotificationActionDto { ActionId = "dismiss", Label = NotificationLabel.Dismiss.ToWireString(), Variant = "outline" });
+            actions.Add(new NotificationActionDto { ActionId = NotificationActionId.Navigate.ToWireString(), Label = link.Label, Variant = "default" });
+        actions.Add(new NotificationActionDto { ActionId = NotificationActionId.Dismiss.ToWireString(), Label = NotificationLabel.Dismiss.ToWireString(), Variant = "outline" });
         return actions;
     }
 

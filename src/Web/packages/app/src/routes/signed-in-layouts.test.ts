@@ -30,8 +30,7 @@ function signedOutVisit(page: string, guestLinkExpired = false) {
     isAuthenticated: false,
     user: null,
     guestLinkExpired,
-    signInAddress: () =>
-      signInAddressForRequest({ url, request, isRemoteRequest: false }),
+    signInAddress: () => signInAddressForRequest({ url, request, isRemoteRequest: false }),
   };
   return { url, request, locals } as never;
 }

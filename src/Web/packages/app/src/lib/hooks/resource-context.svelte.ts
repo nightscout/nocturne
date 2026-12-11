@@ -8,7 +8,12 @@ export interface DateInfo {
   readonly dayCount: number;
 }
 
-type QueryResult<T> = { loading: boolean; error: unknown; current: T | undefined; refresh: () => void };
+type QueryResult<T> = {
+  loading: boolean;
+  error: unknown;
+  current: T | undefined;
+  refresh: () => void;
+};
 
 interface ContextResourceBase<T> {
   readonly loading: boolean;
@@ -53,11 +58,10 @@ export interface ResourceRegistration {
 /**
  * Aggregate fetch state for a report page.
  *
- * Resources register under their own key and the page-level state is derived
- * across all of them. A page with two resources therefore surfaces either one's
- * failure and retries both; previously each registration overwrote the fields
- * unconditionally, so whichever wrote last decided what the page showed — on the
- * Sleep page a successful trends fetch masked a failed actogram fetch entirely.
+ * Resources register under their own key and the page-level state is derived across all of them. A
+ * page with two resources therefore surfaces either one's failure and retries both; previously each
+ * registration overwrote the fields unconditionally, so whichever wrote last decided what the page
+ * showed — on the Sleep page a successful trends fetch masked a failed actogram fetch entirely.
  */
 export class ResourceContext {
   #registrations = new SvelteMap<symbol, ResourceRegistration>();
@@ -109,28 +113,22 @@ export class ResourceContext {
   };
 }
 
-/**
- * Creates and sets the resource context.
- * Call this from the layout component.
- */
+/** Creates and sets the resource context. Call this from the layout component. */
 export function createResourceContext(): ResourceContext {
   const context = new ResourceContext();
   setContext(RESOURCE_CONTEXT_KEY, context);
   return context;
 }
 
-/**
- * Gets the resource context.
- * Call this from pages to register their resource state.
- */
+/** Gets the resource context. Call this from pages to register their resource state. */
 export function getResourceContext(): ResourceContext | undefined {
   return getContext<ResourceContext | undefined>(RESOURCE_CONTEXT_KEY);
 }
 
 /**
- * Register `read` under a fresh key for the lifetime of the calling component.
- * Syncs in `$effect.pre` — before render — because the layout's ResourceGuard
- * conditionally renders children off this state.
+ * Register `read` under a fresh key for the lifetime of the calling component. Syncs in
+ * `$effect.pre` — before render — because the layout's ResourceGuard conditionally renders children
+ * off this state.
  */
 function registerWith(
   ctx: ResourceContext | undefined,
@@ -147,10 +145,11 @@ function registerWith(
 }
 
 /**
- * Registers a resource's state with the context.
- * Call this from pages to integrate with layout-level ResourceGuard.
+ * Registers a resource's state with the context. Call this from pages to integrate with
+ * layout-level ResourceGuard.
  *
- * @example
+ * Example:
+ *
  * ```svelte
  * <script>
  *   import { useResourceContext } from "#lib/hooks/resource-context.svelte.js";
@@ -176,28 +175,28 @@ export function useResourceContext(config: {
   errorTitle?: string;
   refetch: () => void;
 }): void {
-  registerWith(
-    getResourceContext(),
-    () => ({
-      loading: config.loading(),
-      error: config.error(),
-      hasData: config.hasData(),
-      refreshing: config.loading() && config.hasData(),
-      errorTitle: config.errorTitle ?? "Error loading data",
-      refetch: config.refetch,
-    })
-  );
+  registerWith(getResourceContext(), () => ({
+    loading: config.loading(),
+    error: config.error(),
+    hasData: config.hasData(),
+    refreshing: config.loading() && config.hasData(),
+    errorTitle: config.errorTitle ?? "Error loading data",
+    refetch: config.refetch,
+  }));
 }
 
 /**
- * A wrapper that takes a SvelteKit query and automatically registers with the layout's ResourceGuard.
+ * A wrapper that takes a SvelteKit query and automatically registers with the layout's
+ * ResourceGuard.
  *
  * This is the recommended way to use queries in report pages - it handles:
+ *
  * - Automatic registration with layout-level loading/error handling
  * - Uses $effect.pre to sync state before render
  * - Optionally exposes date info from URL params via the `date` property
  *
- * @example
+ * Example:
+ *
  * ```svelte
  * <script>
  *   import { contextResource } from "#lib/hooks/resource-context.svelte.js";

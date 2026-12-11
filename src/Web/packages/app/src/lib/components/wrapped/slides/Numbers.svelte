@@ -4,11 +4,27 @@
   import { countUp } from "../engine/count-up.js";
   import { plot } from "../engine/dot-field.svelte.js";
   import type { SlideEntry } from "../engine/story.js";
-  import { daysInYear, monthStarts, ringRadius, sensors, wafflePer, waffles, yearRing } from "../formations/formations.js";
+  import {
+    daysInYear,
+    monthStarts,
+    ringRadius,
+    sensors,
+    wafflePer,
+    waffles,
+    yearRing,
+  } from "../formations/formations.js";
   import { sharedWork } from "../formations/trivia-formations.js";
   import { plural } from "#lib/utils/plural.js";
   import SlideBody from "./SlideBody.svelte";
-  import { dataSince, dayMonthText, glucoseText, hourText, monthText, numberText, storyView } from "./story-format.js";
+  import {
+    dataSince,
+    dayMonthText,
+    glucoseText,
+    hourText,
+    monthText,
+    numberText,
+    storyView,
+  } from "./story-format.js";
 
   interface Props {
     entry: SlideEntry<WrappedSlide>;
@@ -22,7 +38,10 @@
   const yearDays = $derived(daysInYear(view.year));
   const since = $derived(dataSince(view));
   const ticks = $derived(
-    [0, 3, 6, 9].map((m) => ({ label: monthText(m + 1, "short"), angle: (monthStarts(view.year)[m]! / yearDays) * Math.PI * 2 - Math.PI / 2 })),
+    [0, 3, 6, 9].map((m) => ({
+      label: monthText(m + 1, "short"),
+      angle: (monthStarts(view.year)[m]! / yearDays) * Math.PI * 2 - Math.PI / 2,
+    }))
   );
 </script>
 
@@ -30,75 +49,147 @@
   {@const count = slide.readings.count ?? 0}
   <SlideBody>
     {#if since}
-      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your sensor kept count since {dayMonthText(since)}.</p>
+      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+        Your sensor kept count since {dayMonthText(since)}.
+      </p>
     {:else}
-      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">Your sensor kept count all year.</p>
+      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+        Your sensor kept count all year.
+      </p>
     {/if}
     <div class="plot year-ring" use:plot={{ slide: entry, build: yearRing(yearDays) }}>
       <svg viewBox="0 0 100 100" aria-hidden="true" class="wrapped-rise" style:--d="1400ms">
         <circle cx="50" cy="50" r={ringRadius(view.range.low, 50)} class="band-edge" />
         <circle cx="50" cy="50" r={ringRadius(view.range.high, 50)} class="band-edge" />
         {#each ticks as tick (tick.label)}
-          <text x={50 + Math.cos(tick.angle) * 53.5} y={50 + Math.sin(tick.angle) * 53.5 + 1.2} text-anchor="middle" class="tick">{tick.label}</text>
+          <text
+            x={50 + Math.cos(tick.angle) * 53.5}
+            y={50 + Math.sin(tick.angle) * 53.5 + 1.2}
+            text-anchor="middle"
+            class="tick">{tick.label}</text
+          >
         {/each}
       </svg>
       <div class="year-centre">
-        <span class="text-wrapped-fig font-bold tabular-nums year-count" use:countUp={{ to: count, ms: 2400, delay: 300 }}>{numberText(count)}</span>
+        <span
+          class="text-wrapped-fig font-bold tabular-nums year-count"
+          use:countUp={{ to: count, ms: 2400, delay: 300 }}>{numberText(count)}</span
+        >
         {#if since}
-          <span class="text-wrapped-caption font-medium text-(--story-ink)/64">glucose readings since {dayMonthText(since)}</span>
+          <span class="text-wrapped-caption font-medium text-(--story-ink)/64"
+            >glucose readings since {dayMonthText(since)}</span
+          >
         {:else}
-          <span class="text-wrapped-caption font-medium text-(--story-ink)/64">glucose readings</span>
+          <span class="text-wrapped-caption font-medium text-(--story-ink)/64"
+            >glucose readings</span
+          >
         {/if}
       </div>
     </div>
-    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
+    <p
+      data-card-note
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="1800ms"
+    >
       The date goes around the ring. Higher glucose is further out. The two dashed rings are
-      {glucoseText(view.range.low, view.unit)} and {glucoseText(view.range.high, view.unit)} {view.unitLabel}.
+      {glucoseText(view.range.low, view.unit)} and {glucoseText(view.range.high, view.unit)}
+      {view.unitLabel}.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Kit && slide.kit}
   {@const kit = slide.kit}
   <SlideBody>
     {#if (kit.sites ?? 0) > 0}
-      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">You changed <em>{plural(kit.sensors ?? 0, ["# sensor", "# sensors"])}</em> and <em>{plural(kit.sites ?? 0, ["# site", "# sites"])}</em>.</p>
+      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+        You changed <em>{plural(kit.sensors ?? 0, ["# sensor", "# sensors"])}</em> and
+        <em>{plural(kit.sites ?? 0, ["# site", "# sites"])}</em>.
+      </p>
     {:else}
-      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">You changed <em>{plural(kit.sensors ?? 0, ["# sensor", "# sensors"])}</em>.</p>
+      <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+        You changed <em>{plural(kit.sensors ?? 0, ["# sensor", "# sensors"])}</em>.
+      </p>
     {/if}
     <div class="plot discs" use:plot={{ slide: entry, build: sensors(kit.sensors ?? 0) }}></div>
-    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1600ms">Each circle is one sensor. Your readings fill them in the order of the year.</p>
+    <p
+      data-card-note
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="1600ms"
+    >
+      Each circle is one sensor. Your readings fill them in the order of the year.
+    </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Decisions && slide.decisions}
   {@const doses = slide.decisions.doses ?? 0}
   {@const meals = slide.decisions.meals ?? 0}
   {@const per = wafflePer([doses, meals], 16, view.dotCount)}
   <SlideBody>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">You made a lot of choices this year.</p>
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+      You made a lot of choices this year.
+    </p>
     <div
       class="plot waffles"
-      use:plot={{ slide: entry, build: waffles([{ n: Math.ceil(doses / per), c: "insulin" }, { n: Math.ceil(meals / per), c: "carbs" }], 16) }}
+      use:plot={{
+        slide: entry,
+        build: waffles(
+          [
+            { n: Math.ceil(doses / per), c: "insulin" },
+            { n: Math.ceil(meals / per), c: "carbs" },
+          ],
+          16
+        ),
+      }}
     ></div>
     <div class="columns">
       <div class="col">
-        <span class="text-wrapped-fig font-bold tabular-nums col-fig" use:countUp={{ to: doses, ms: 1800, delay: 300 }}>{numberText(doses)}</span>
+        <span
+          class="text-wrapped-fig font-bold tabular-nums col-fig"
+          use:countUp={{ to: doses, ms: 1800, delay: 300 }}>{numberText(doses)}</span
+        >
         <span class="col-label">insulin doses you gave</span>
       </div>
       <div class="col">
-        <span class="text-wrapped-fig font-bold tabular-nums col-fig" use:countUp={{ to: meals, ms: 1800, delay: 700 }}>{numberText(meals)}</span>
+        <span
+          class="text-wrapped-fig font-bold tabular-nums col-fig"
+          use:countUp={{ to: meals, ms: 1800, delay: 700 }}>{numberText(meals)}</span
+        >
         <span class="col-label">meals you counted</span>
       </div>
     </div>
-    <p data-card-note class="text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1800ms">{per === 1 ? "Each dot is one." : `Each dot is ${numberText(per)}.`}</p>
+    <p
+      data-card-note
+      class="text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+      style:--d="1800ms"
+    >
+      {per === 1 ? "Each dot is one." : `Each dot is ${numberText(per)}.`}
+    </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Loop && slide.loop}
   {@const changes = slide.loop.changes ?? 0}
   {@const unannounced = slide.loop.unannounced ?? 0}
   {@const per = wafflePer([changes], 30, view.dotCount)}
   <SlideBody>
-    <span class="text-wrapped-fig font-bold tabular-nums wrapped-rise" use:countUp={{ to: changes, ms: 2200, delay: 200 }}>{numberText(changes)}</span>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise loop-lead" style:--d="300ms">changes your loop made, so you did not have to.</p>
-    <div class="plot loop" use:plot={{ slide: entry, build: waffles([{ n: Math.ceil(changes / per), c: "basal" }], 30) }}></div>
-    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
-      {per === 1 ? "Each dot is one change to your insulin." : `Each dot is ${numberText(per)} changes to your insulin.`}
+    <span
+      class="text-wrapped-fig font-bold tabular-nums wrapped-rise"
+      use:countUp={{ to: changes, ms: 2200, delay: 200 }}>{numberText(changes)}</span
+    >
+    <p
+      class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise loop-lead"
+      style:--d="300ms"
+    >
+      changes your loop made, so you did not have to.
+    </p>
+    <div
+      class="plot loop"
+      use:plot={{ slide: entry, build: waffles([{ n: Math.ceil(changes / per), c: "basal" }], 30) }}
+    ></div>
+    <p
+      data-card-note
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="1800ms"
+    >
+      {per === 1
+        ? "Each dot is one change to your insulin."
+        : `Each dot is ${numberText(per)} changes to your insulin.`}
       {#if unannounced > 0}
         Your loop also took care of <strong>{numberText(unannounced)} rises</strong> with no carbs entered.
       {/if}
@@ -107,19 +198,37 @@
 {:else if slide.kind === WrappedSlideKind.SharedWork && slide.sharedWork}
   {@const work = slide.sharedWork}
   <SlideBody>
-    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">You and your loop <em>shared the work</em>.</p>
-    <div class="plot shared" use:plot={{ slide: entry, build: sharedWork(work.hourlyLoopShare ?? []) }}>
-      <div data-card-labels class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1500ms">
+    <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
+      You and your loop <em>shared the work</em>.
+    </p>
+    <div
+      class="plot shared"
+      use:plot={{ slide: entry, build: sharedWork(work.hourlyLoopShare ?? []) }}
+    >
+      <div
+        data-card-labels
+        class="hours text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+        style:--d="1500ms"
+      >
         {#each [0, 6, 12, 18, 24] as hour (hour)}<span>{hourText(hour, view.hour12)}</span>{/each}
       </div>
     </div>
-    <div class="legend text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise" style:--d="1600ms">
+    <div
+      class="legend text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
+      style:--d="1600ms"
+    >
       <span><i class="key loop-key"></i>Your loop</span>
       <span><i class="key you-key"></i>You</span>
     </div>
-    <p data-card-note class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise" style:--d="1800ms">
-      At night, your loop gave <strong>{numberText(work.nightLoopPercent ?? 0)}%</strong> of the insulin. In the day, you gave
-      <strong>{numberText(work.dayYouPercent ?? 0)}%</strong>. Each column is one hour of the day, split by who gave the insulin.
+    <p
+      data-card-note
+      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
+      style:--d="1800ms"
+    >
+      At night, your loop gave <strong>{numberText(work.nightLoopPercent ?? 0)}%</strong> of the
+      insulin. In the day, you gave
+      <strong>{numberText(work.dayYouPercent ?? 0)}%</strong>. Each column is one hour of the day,
+      split by who gave the insulin.
     </p>
   </SlideBody>
 {/if}

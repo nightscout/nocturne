@@ -16,6 +16,7 @@ namespace Nocturne.Connectors.Core.Tests.Extensions;
 /// does not. This reads both sides and fails on the difference; without it a new property key
 /// renders with no description under the wrong heading.
 /// </summary>
+[Trait("Category", "Guard")]
 public class ConnectorPropertyMetaMirrorTests
 {
     private static readonly Regex MetaEntry = new(@"^  (\w+): \{$", RegexOptions.Compiled);

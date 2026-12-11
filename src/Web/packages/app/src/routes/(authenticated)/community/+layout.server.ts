@@ -1,9 +1,7 @@
 import { requireSignedIn } from "#lib/server/request-sign-in.js";
 import type { LayoutServerLoad } from "./$types";
 
-/**
- * Community requires a signed-in member, as the translation editor saves drafts to the account.
- */
+/** Community requires a signed-in member, as the translation editor saves drafts to the account. */
 export const load: LayoutServerLoad = async ({ locals }) => {
   requireSignedIn(locals);
 };

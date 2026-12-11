@@ -50,13 +50,14 @@ const refusal = vi.hoisted(() => ({
 
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getRules: () => remoteQuery(() => rules),
-  getRule: (id: string) =>
-    remoteQuery(() => (id === OTHER_RULE_ID ? otherRule : rule)),
+  getRule: (id: string) => remoteQuery(() => (id === OTHER_RULE_ID ? otherRule : rule)),
   getSettingOptions: () => remoteQuery(() => settingOptions),
   updateRule: remoteCommand(() => refusal.update()),
   deleteRule: remoteCommand(() => refusal.remove()),
   testFire: remoteCommand(() =>
-    refusal.testSends ? Promise.resolve({ notSent: refusal.notSent }) : Promise.reject(refusal.error),
+    refusal.testSends
+      ? Promise.resolve({ notSent: refusal.notSent })
+      : Promise.reject(refusal.error)
   ),
   getInAppRecipients: () => remoteQuery(() => []),
   keepChannel: remoteCommand(() => Promise.reject(new Error("not under test"))),
@@ -71,7 +72,7 @@ vi.mock("#lib/api/generated/alertReplays.generated.remote.js", () => ({
   replay: remoteCommand(() => Promise.reject(refusal.error)),
   replayDryRun: remoteCommand(() => Promise.reject(refusal.error)),
   findFirings: remoteCommand(() =>
-    refusal.search ? Promise.resolve(refusal.search) : Promise.reject(refusal.error),
+    refusal.search ? Promise.resolve(refusal.search) : Promise.reject(refusal.error)
   ),
 }));
 
@@ -91,10 +92,7 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getDefinitions: () => remoteQuery(() => []),
 }));
 
-vi.mock(
-  "$app/state",
-  () => import("#lib/test-stubs/alert-editor-route.svelte.js")
-);
+vi.mock("$app/state", () => import("#lib/test-stubs/alert-editor-route.svelte.js"));
 
 import RuleEditorPage from "./+page.svelte";
 
@@ -147,9 +145,7 @@ describe("alert rule editor", () => {
     await expect.element(fire).toBeEnabled();
     await fire.click();
 
-    await expect
-      .element(page.getByText("Failed to send a test alert. Try again."))
-      .toBeVisible();
+    await expect.element(page.getByText("Failed to send a test alert. Try again.")).toBeVisible();
   });
 
   it("does not show one rule's error on another rule", async () => {
@@ -160,9 +156,7 @@ describe("alert rule editor", () => {
     const fire = page.getByRole("button", { name: "Send a test alert" });
     await expect.element(fire).toBeEnabled();
     await fire.click();
-    await expect
-      .element(page.getByText("Failed to send a test alert. Try again."))
-      .toBeVisible();
+    await expect.element(page.getByText("Failed to send a test alert. Try again.")).toBeVisible();
 
     openRule(OTHER_RULE_ID);
 
@@ -180,8 +174,12 @@ describe("alert rule editor", () => {
 
     await page.getByRole("button", { name: "Send a test alert" }).click();
 
-    await expect.element(page.getByText("Test alert sent. Make sure that it arrived.")).toBeVisible();
-    expect(page.getByText("The test alert did not go to every channel.").elements()).toHaveLength(0);
+    await expect
+      .element(page.getByText("Test alert sent. Make sure that it arrived."))
+      .toBeVisible();
+    expect(page.getByText("The test alert did not go to every channel.").elements()).toHaveLength(
+      0
+    );
   });
 
   it("lists each channel that did not get the test alert, with the reason", async () => {
@@ -190,8 +188,20 @@ describe("alert rule editor", () => {
     rule = {
       ...original,
       channels: [
-        { id: "c0", channelType: "webhook", destination: "https://example.test/a", destinationLabel: "Site A", sortOrder: 0 },
-        { id: "c1", channelType: "webhook", destination: "https://example.test/b", destinationLabel: "Site B", sortOrder: 1 },
+        {
+          id: "c0",
+          channelType: "webhook",
+          destination: "https://example.test/a",
+          destinationLabel: "Site A",
+          sortOrder: 0,
+        },
+        {
+          id: "c1",
+          channelType: "webhook",
+          destination: "https://example.test/b",
+          destinationLabel: "Site B",
+          sortOrder: 1,
+        },
       ],
     } as unknown as AlertRuleResponse;
     openRule(RULE_ID);
@@ -200,10 +210,16 @@ describe("alert rule editor", () => {
 
     await page.getByRole("button", { name: "Send a test alert" }).click();
 
-    await expect.element(page.getByText("The test alert did not go to every channel.")).toBeVisible();
-    await expect.element(page.getByText("Site B did not get the test alert. This channel has stopped.")).toBeVisible();
+    await expect
+      .element(page.getByText("The test alert did not go to every channel."))
+      .toBeVisible();
+    await expect
+      .element(page.getByText("Site B did not get the test alert. This channel has stopped."))
+      .toBeVisible();
     expect(page.getByText(/Site A did not get the test alert/).elements()).toHaveLength(0);
-    expect(page.getByText("Test alert sent. Make sure that it arrived.").elements()).toHaveLength(0);
+    expect(page.getByText("Test alert sent. Make sure that it arrived.").elements()).toHaveLength(
+      0
+    );
   });
 
   it("says how many times the alert would have started in the recent past", async () => {
@@ -246,12 +262,13 @@ describe("alert rule editor", () => {
     render(RuleEditorPage, {});
 
     const row = page.getByTestId("alert-condition-card").getByTestId("alert-condition-row");
-    await expect.element(row.getByRole("button", { name: "Comparison" })).toHaveTextContent("less than");
+    await expect
+      .element(row.getByRole("button", { name: "Comparison" }))
+      .toHaveTextContent("less than");
   });
 
   describe("a save refused over the repeat interval", () => {
-    const sentence = () =>
-      "The minutes between alerts must be a whole number from 3 to 30.";
+    const sentence = () => "The minutes between alerts must be a whole number from 3 to 30.";
 
     it("shows the sentence beside the interval field until the interval changes", async () => {
       settingOptions = TIGHT_ALERT_SETTING_OPTIONS;
@@ -280,9 +297,7 @@ describe("alert rule editor", () => {
 
       const interval = page.getByLabelText("Minutes between alerts");
       await expect.element(interval).toBeVisible();
-      await expect
-        .element(interval)
-        .not.toHaveAttribute("aria-invalid", "true");
+      await expect.element(interval).not.toHaveAttribute("aria-invalid", "true");
       await page.getByLabelText("Name").fill("Night low");
       await page.getByRole("button", { name: "Save" }).click();
 
@@ -328,9 +343,7 @@ describe("alert rule editor", () => {
 
       openRule(OTHER_RULE_ID);
 
-      await expect
-        .element(page.getByLabelText("Name"))
-        .toHaveValue("Other rule");
+      await expect.element(page.getByLabelText("Name")).toHaveValue("Other rule");
       await expect.element(interval).toHaveAttribute("aria-invalid", "false");
     });
   });

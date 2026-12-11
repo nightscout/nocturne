@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Constants;
 
@@ -64,13 +65,13 @@ public static class AlertPresets
     public static IReadOnlyList<AlertPreset> All { get; } =
     [
         new("urgent_low", AlertPresetGroup.Common, AlertRuleSeverity.Critical, CanWait: true,
-            AlertConditionType.Threshold, Body($$"""{"operator":"<","value":{{(int)GlucoseConstants.VeryLowMgdl}}}"""), AutoResolve: true)
+            AlertConditionType.Threshold, Body($$"""{"operator":"<","value":{{DefaultGlucoseThresholds.UrgentLow}}}"""), AutoResolve: true)
         {
             StarterKind = StarterAlertKind.UrgentLow,
             Supersedes = ["low", "urgent_low_soon"],
         },
         new("low", AlertPresetGroup.Common, AlertRuleSeverity.Warning, CanWait: true,
-            AlertConditionType.Threshold, Body("""{"operator":"<","value":70}"""), AutoResolve: true)
+            AlertConditionType.Threshold, Body($$"""{"operator":"<","value":{{DefaultGlucoseThresholds.Low}}}"""), AutoResolve: true)
         {
             StarterKind = StarterAlertKind.Low,
         },
@@ -82,9 +83,9 @@ public static class AlertPresets
         // A rate has no condition that is its opposite. The nearest, a flat trend, is true together
         // with a rate set below the edge of flat, and would close the alert as it starts.
         new("falling_fast", AlertPresetGroup.Common, AlertRuleSeverity.Warning, CanWait: true,
-            AlertConditionType.RateOfChange, Body("""{"operator":"<=","value":-3}"""), AutoResolve: false),
+            AlertConditionType.RateOfChange, RateBody("<", -GlucoseConstants.DoubleArrowMgdlPerMinute), AutoResolve: false),
         new("rising_fast", AlertPresetGroup.Common, AlertRuleSeverity.Info, CanWait: true,
-            AlertConditionType.RateOfChange, Body("""{"operator":">=","value":3}"""), AutoResolve: false),
+            AlertConditionType.RateOfChange, RateBody(">", GlucoseConstants.DoubleArrowMgdlPerMinute), AutoResolve: false),
         // No reading says the sensor is back: the condition going false is the only sign of it.
         new("no_readings", AlertPresetGroup.Common, AlertRuleSeverity.Warning, CanWait: false,
             AlertConditionType.SignalLoss, Body("""{"timeout_minutes":20}"""), AutoResolve: false)
@@ -95,7 +96,7 @@ public static class AlertPresets
         // below the level and a point above it: the flipped comparison is not the opposite, and
         // would close the alert on the evaluation that starts it.
         new("urgent_low_soon", AlertPresetGroup.More, AlertRuleSeverity.Critical, CanWait: false,
-            AlertConditionType.Predicted, Body($$"""{"operator":"<=","value":{{(int)GlucoseConstants.VeryLowMgdl}},"within_minutes":20}"""), AutoResolve: false),
+            AlertConditionType.Predicted, Body($$"""{"operator":"<=","value":{{DefaultGlucoseThresholds.UrgentLow}},"within_minutes":20}"""), AutoResolve: false),
         new("reservoir_low", AlertPresetGroup.More, AlertRuleSeverity.Warning, CanWait: false,
             AlertConditionType.Reservoir, Body("""{"operator":"<=","value":20}"""), AutoResolve: true),
         new("pump_battery_low", AlertPresetGroup.More, AlertRuleSeverity.Warning, CanWait: false,
@@ -124,6 +125,13 @@ public static class AlertPresets
     ];
 
     private static string Body(string payload) => ConditionSchema.Stamp(payload);
+
+    /// <summary>
+    /// A rate-of-change body. The rate is written in the invariant culture: a culture whose minus sign is U+2212
+    /// (sv-SE, nb-NO) writes a negative rate that is not JSON, and the presets would then fail to load.
+    /// </summary>
+    internal static string RateBody(string comparison, decimal mgdlPerMinute) =>
+        Body(string.Create(CultureInfo.InvariantCulture, $$"""{"operator":"{{comparison}}","value":{{mgdlPerMinute}}}"""));
 
     /// <summary>Whether a rule of preset <paramref name="higher"/> supersedes one of <paramref name="lower"/>.</summary>
     public static bool Supersedes(string higher, string lower) =>

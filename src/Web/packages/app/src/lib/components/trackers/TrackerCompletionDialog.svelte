@@ -20,7 +20,10 @@
     category?: TrackerCategory;
     /** Definition ID for "Start Another" functionality */
     definitionId?: string;
-    /** Default date/time for completion (Date object or YYYY-MM-DD string). If not provided, defaults to now. */
+    /**
+     * Default date/time for completion (Date object or YYYY-MM-DD string). If not provided,
+     * defaults to now.
+     */
     defaultCompletedAt?: Date | string;
     onClose: () => void;
     onComplete?: () => void;
@@ -44,9 +47,7 @@
   const submission = useToastSubmission("Failed to complete tracker");
 
   // Get default completion reason based on tracker category
-  function getDefaultReasonForCategory(
-    cat?: TrackerCategory
-  ): CompletionReason {
+  function getDefaultReasonForCategory(cat?: TrackerCategory): CompletionReason {
     switch (cat) {
       case TrackerCategory.Reservoir:
         return CompletionReason.Refilled;
@@ -99,10 +100,7 @@
     CompletionReason.ReplacedEarly,
   ];
 
-  const reservoirReasons: CompletionReason[] = [
-    CompletionReason.Empty,
-    CompletionReason.Refilled,
-  ];
+  const reservoirReasons: CompletionReason[] = [CompletionReason.Empty, CompletionReason.Refilled];
 
   const appointmentReasons: CompletionReason[] = [
     CompletionReason.Attended,
@@ -197,11 +195,7 @@
     <div class="space-y-4 py-4">
       <div class="space-y-2">
         <Label for="completedAt">Completed at</Label>
-        <Input
-          id="completedAt"
-          type="datetime-local"
-          bind:value={completedAt}
-        />
+        <Input id="completedAt" type="datetime-local" bind:value={completedAt} />
       </div>
       <div class="space-y-2">
         <Label for="reason">Completion reason</Label>
@@ -234,9 +228,7 @@
       {/if}
     </div>
     <Dialog.Footer>
-      <Button variant="outline" onclick={handleClose} disabled={submission.busy}>
-        Cancel
-      </Button>
+      <Button variant="outline" onclick={handleClose} disabled={submission.busy}>Cancel</Button>
       <Button onclick={handleComplete} disabled={submission.busy}>
         <Check class="h-4 w-4 mr-2" />
         Complete

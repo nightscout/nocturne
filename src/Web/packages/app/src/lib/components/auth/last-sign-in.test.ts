@@ -1,9 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  isLastUsed,
-  parseLastSignIn,
-  withLastUsedFirst,
-} from "./last-sign-in";
+import { isLastUsed, parseLastSignIn, withLastUsedFirst } from "./last-sign-in";
 
 /**
  * The wire values here are the ones `SessionCookieExtensions.SetLastSignInCookie` writes. Both
@@ -58,9 +54,7 @@ describe("isLastUsed", () => {
     const hint = parseLastSignIn(`oidc:${PROVIDER_ID}`);
 
     expect(isLastUsed(hint, "oidc", PROVIDER_ID)).toBe(true);
-    expect(isLastUsed(hint, "oidc", "0000ffff-0000-0000-0000-000000000000")).toBe(
-      false
-    );
+    expect(isLastUsed(hint, "oidc", "0000ffff-0000-0000-0000-000000000000")).toBe(false);
   });
 
   it("matches a provider id whatever case it is written in", () => {
@@ -95,10 +89,7 @@ describe("withLastUsedFirst", () => {
   ];
 
   it("moves the last-used provider to the front", () => {
-    const ordered = withLastUsedFirst(
-      providers,
-      parseLastSignIn(`oidc:${PROVIDER_ID}`)
-    );
+    const ordered = withLastUsedFirst(providers, parseLastSignIn(`oidc:${PROVIDER_ID}`));
 
     expect(ordered.map((p) => p.name)).toEqual(["Beta", "Alpha", "Gamma"]);
   });

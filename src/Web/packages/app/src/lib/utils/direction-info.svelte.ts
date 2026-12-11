@@ -14,8 +14,8 @@ type SvelteComponent = any;
 type DirectionInfo = { label: string; icon: SvelteComponent };
 
 /**
- * Shown for every direction no arrow can express: none reported, not computable, or a
- * spelling this build does not know. A trend we do not have must never read as a stable one.
+ * Shown for every direction no arrow can express: none reported, not computable, or a spelling this
+ * build does not know. A trend we do not have must never read as a stable one.
  */
 const UNKNOWN_ICON = HelpCircle;
 
@@ -64,8 +64,8 @@ function directionLabels(): Partial<Record<string, string>> {
 
 /**
  * Get BG trend direction information. v1/v3 responses carry the space-separated Nightscout
- * spellings ("NOT COMPUTABLE"); v4 carries the enum member names. Both resolve to the same
- * entry, via the same fold the glyph and rotation tables use.
+ * spellings ("NOT COMPUTABLE"); v4 carries the enum member names. Both resolve to the same entry,
+ * via the same fold the glyph and rotation tables use.
  */
 export function getDirectionInfo(direction?: Direction | string): DirectionInfo {
   const canonical = canonicalDirection(direction);

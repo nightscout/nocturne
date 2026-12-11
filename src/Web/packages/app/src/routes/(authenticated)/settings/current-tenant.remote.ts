@@ -1,6 +1,6 @@
 /**
- * Remote function to get the current tenant ID.
- * Shared across settings pages that need the current tenant context.
+ * Remote function to get the current tenant ID. Shared across settings pages that need the current
+ * tenant context.
  */
 import { getRequestEvent, query } from "$app/server";
 import { error } from "@sveltejs/kit";

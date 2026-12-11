@@ -42,15 +42,20 @@ export interface GoalDraft {
   /** The goal this one is the next step of. */
   followsId?: string;
   /**
-   * The value the draft opened with, where the reader's unit cannot hold it exactly: as the API stores it, and as the
-   * field shows it. While the field still holds `shown`, the draft's value is `stored`, so a goal the reader does not
-   * change is sent as it was.
+   * The value the draft opened with, where the reader's unit cannot hold it exactly: as the API
+   * stores it, and as the field shows it. While the field still holds `shown`, the draft's value is
+   * `stored`, so a goal the reader does not change is sent as it was.
    */
   opened?: { stored: number; shown: number };
 }
 
 export function measureOfFact(fact: CustomReportFlagFact): GoalMeasure {
-  return { dataset: fact.dataset, field: fact.field.name, label: fact.field.label, unit: fact.field.unit };
+  return {
+    dataset: fact.dataset,
+    field: fact.field.name,
+    label: fact.field.label,
+    unit: fact.field.unit,
+  };
 }
 
 export function findGoalFact(
@@ -62,20 +67,35 @@ export function findGoalFact(
 }
 
 /**
- * A value in the fact's unit as the reader enters it: glucose for a reader in mmol/L is converted, to one decimal
- * place. Any other value, a glucose value in mg/dL too, is the API's own number.
+ * A value in the fact's unit as the reader enters it: glucose for a reader in mmol/L is converted,
+ * to one decimal place. Any other value, a glucose value in mg/dL too, is the API's own number.
  */
-export function toDisplayValue(value: number, unit: string | undefined, units: GlucoseUnits): number {
+export function toDisplayValue(
+  value: number,
+  unit: string | undefined,
+  units: GlucoseUnits
+): number {
   return entersTenths(unit, units) ? convertToDisplayUnits(value, units) : value;
 }
 
 /** A value the reader entered, in the fact's unit: glucose in mg/dL. */
-export function fromDisplayValue(value: number, unit: string | undefined, units: GlucoseUnits): number {
+export function fromDisplayValue(
+  value: number,
+  unit: string | undefined,
+  units: GlucoseUnits
+): number {
   return entersTenths(unit, units) ? convertFromDisplayUnits(value, units) : value;
 }
 
-/** A stored value as a draft opens with it: what the field shows, and the stored value where the two differ. */
-function opening(stored: number, unit: string | undefined, units: GlucoseUnits): Pick<GoalDraft, "value" | "opened"> {
+/**
+ * A stored value as a draft opens with it: what the field shows, and the stored value where the two
+ * differ.
+ */
+function opening(
+  stored: number,
+  unit: string | undefined,
+  units: GlucoseUnits
+): Pick<GoalDraft, "value" | "opened"> {
   const shown = toDisplayValue(stored, unit, units);
   return shown === stored ? { value: shown } : { value: shown, opened: { stored, shown } };
 }
@@ -85,7 +105,11 @@ export function entersTenths(unit: string | undefined, units: GlucoseUnits): boo
   return unit === GLUCOSE_UNIT && units === "mmol";
 }
 
-export function draftOfPreset(preset: GoalPreset, fact: CustomReportFlagFact, units: GlucoseUnits): GoalDraft {
+export function draftOfPreset(
+  preset: GoalPreset,
+  fact: CustomReportFlagFact,
+  units: GlucoseUnits
+): GoalDraft {
   const measure = measureOfFact(fact);
   return {
     measure,
@@ -119,19 +143,26 @@ export function draftOfNextStep(goal: GoalView, units: GlucoseUnits): GoalDraft 
   };
 }
 
-/** The numbers of days the editor offers for a draft: its own number too when a goal it follows has another. */
+/**
+ * The numbers of days the editor offers for a draft: its own number too when a goal it follows has
+ * another.
+ */
 export function dayChoices(days: number): number[] {
   return GOAL_DAYS.includes(days) ? [...GOAL_DAYS] : [...GOAL_DAYS, days].sort((a, b) => a - b);
 }
 
-/** Whether the draft has every term a goal needs. Whether the fact takes the value is the API's check. */
+/**
+ * Whether the draft has every term a goal needs. Whether the fact takes the value is the API's
+ * check.
+ */
 export function isComplete(draft: GoalDraft): draft is GoalDraft & { value: number } {
   return draft.value != null && Number.isFinite(draft.value);
 }
 
 /**
- * The draft's value in the fact's unit, as the API stores it; null until the reader gives one. A value the reader has
- * not changed is the one the draft opened with (`GoalDraft.opened`), not that value converted there and back.
+ * The draft's value in the fact's unit, as the API stores it; null until the reader gives one. A
+ * value the reader has not changed is the one the draft opened with (`GoalDraft.opened`), not that
+ * value converted there and back.
  */
 export function storedValue(draft: GoalDraft, units: GlucoseUnits): number | null {
   return isComplete(draft) ? sentValue(draft, units) : null;
@@ -143,7 +174,10 @@ function sentValue(draft: GoalDraft & { value: number }, units: GlucoseUnits): n
 }
 
 /** The terms the API takes for a draft: the value in the fact's unit. */
-export function termsOf(draft: GoalDraft & { value: number }, units: GlucoseUnits): GoalNextStepRequest {
+export function termsOf(
+  draft: GoalDraft & { value: number },
+  units: GlucoseUnits
+): GoalNextStepRequest {
   return {
     days: draft.days,
     comparison: draft.comparison,
@@ -158,10 +192,14 @@ export function requestOf(draft: GoalDraft & { value: number }, units: GlucoseUn
 }
 
 /**
- * The first scope the fact needs that the reader does not hold, or null when the reader may check the fact. A fact
- * the API does not permit names a scope even when the reader's scopes do not show which.
+ * The first scope the fact needs that the reader does not hold, or null when the reader may check
+ * the fact. A fact the API does not permit names a scope even when the reader's scopes do not show
+ * which.
  */
-export function missingScopeOf(fact: CustomReportFlagFact, granted: readonly string[]): string | null {
+export function missingScopeOf(
+  fact: CustomReportFlagFact,
+  granted: readonly string[]
+): string | null {
   if (fact.field.permitted) return null;
   return fact.scopes.find((scope) => !satisfiesScope(granted, scope)) ?? fact.scopes[0] ?? "";
 }
@@ -187,14 +225,21 @@ const FORM_FIELDS: Record<string, Exclude<keyof GoalFieldErrors, "other">> = {
 };
 
 /**
- * The messages a refused write carries for each field, or null when it carries none. The API names a field in its own
- * case, and a body that failed to bind as a path (`$.value`).
+ * The messages a refused write carries for each field, or null when it carries none. The API names
+ * a field in its own case, and a body that failed to bind as a path (`$.value`).
  */
 export function fieldErrorsOf(err: unknown): GoalFieldErrors | null {
   const fields = errorFields(err);
   if (!fields) return null;
 
-  const errors: GoalFieldErrors = { measure: [], comparison: [], value: [], days: [], dueOn: [], other: [] };
+  const errors: GoalFieldErrors = {
+    measure: [],
+    comparison: [],
+    value: [],
+    days: [],
+    dueOn: [],
+    other: [],
+  };
   for (const [key, messages] of Object.entries(fields)) {
     const name = key.slice(key.lastIndexOf(".") + 1).toLowerCase();
     errors[FORM_FIELDS[name] ?? "other"].push(...messages);

@@ -7,10 +7,7 @@ import { exclude } from "./coverage-sources.js";
 
 // Vite retries a busy port but rethrows EACCES, which Windows answers for a port in a range it
 // excludes, so a local run can name a port it knows is free (scripts/test-gate.sh does).
-const browserApiPort = Number.parseInt(
-  process.env.VITEST_BROWSER_API_PORT ?? "",
-  10
-);
+const browserApiPort = Number.parseInt(process.env.VITEST_BROWSER_API_PORT ?? "", 10);
 
 export default defineConfig({
   plugins: [
@@ -29,7 +26,10 @@ export default defineConfig({
   // @lucide/svelte/icons/* path is its own dep, so it is excluded rather than pre-bundled. The crawl
   // also reaches the report image renderer behind its remote function, whose canvas is a native
   // Node addon the bundler cannot load; the tests mock that remote function.
-  optimizeDeps: { exclude: ["runed/kit", "sveltekit-search-params", "@lucide/svelte", "@napi-rs/canvas"], entries: ["src/**/*.svelte.test.ts"] },
+  optimizeDeps: {
+    exclude: ["runed/kit", "sveltekit-search-params", "@lucide/svelte", "@napi-rs/canvas"],
+    entries: ["src/**/*.svelte.test.ts"],
+  },
   test: {
     include: ["src/**/*.svelte.test.ts"],
     setupFiles: ["vitest-browser-svelte", "./vitest.browser.setup.ts"],
@@ -54,47 +54,29 @@ export default defineConfig({
       // Always headless: the default follows process.env.CI and opens a visible window locally.
       headless: true,
       instances: [{ browser: "chromium" }],
-      ...(Number.isInteger(browserApiPort)
-        ? { api: { port: browserApiPort } }
-        : {}),
+      ...(Number.isInteger(browserApiPort) ? { api: { port: browserApiPort } } : {}),
     },
     alias: {
       // Before `$app/env`, which would otherwise match them as a prefix.
-      "$app/env/private": fileURLToPath(new URL(
-        "./src/lib/test-stubs/app-env-vars.ts",
-        import.meta.url
-      )),
-      "$app/env/public": fileURLToPath(new URL(
-        "./src/lib/test-stubs/app-env-vars.ts",
-        import.meta.url
-      )),
-      "$app/env": fileURLToPath(new URL(
-        "./src/lib/test-stubs/app-environment.ts",
-        import.meta.url
-      )),
-      "$app/navigation": fileURLToPath(new URL(
-        "./src/lib/test-stubs/app-navigation.ts",
-        import.meta.url
-      )),
-      "$app/paths": fileURLToPath(new URL(
-        "./src/lib/test-stubs/app-paths.ts",
-        import.meta.url
-      )),
-      "$app/server": fileURLToPath(new URL(
-        "./src/lib/test-stubs/app-server.ts",
-        import.meta.url
-      )),
-      "$app/state": fileURLToPath(new URL(
-        "./src/lib/test-stubs/app-state.ts",
-        import.meta.url
-      )),
+      "$app/env/private": fileURLToPath(
+        new URL("./src/lib/test-stubs/app-env-vars.ts", import.meta.url)
+      ),
+      "$app/env/public": fileURLToPath(
+        new URL("./src/lib/test-stubs/app-env-vars.ts", import.meta.url)
+      ),
+      "$app/env": fileURLToPath(
+        new URL("./src/lib/test-stubs/app-environment.ts", import.meta.url)
+      ),
+      "$app/navigation": fileURLToPath(
+        new URL("./src/lib/test-stubs/app-navigation.ts", import.meta.url)
+      ),
+      "$app/paths": fileURLToPath(new URL("./src/lib/test-stubs/app-paths.ts", import.meta.url)),
+      "$app/server": fileURLToPath(new URL("./src/lib/test-stubs/app-server.ts", import.meta.url)),
+      "$app/state": fileURLToPath(new URL("./src/lib/test-stubs/app-state.ts", import.meta.url)),
       // Before `@sveltejs/kit`, which would otherwise match it as a prefix and point it into the
       // stub. The param matchers (src/params) are real code the client imports.
       "@sveltejs/kit/params": fileURLToPath(import.meta.resolve("@sveltejs/kit/params")),
-      "@sveltejs/kit": fileURLToPath(new URL(
-        "./src/lib/test-stubs/sveltekit.ts",
-        import.meta.url
-      )),
+      "@sveltejs/kit": fileURLToPath(new URL("./src/lib/test-stubs/sveltekit.ts", import.meta.url)),
     },
   },
 });

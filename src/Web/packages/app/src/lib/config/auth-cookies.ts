@@ -1,9 +1,9 @@
 /**
  * Authentication Cookie Configuration
  *
- * Cookie names are hardcoded constants. They previously came from env so they
- * could match the API's Oidc:Cookie configuration, but in practice the API
- * never overrode them — both sides just used the defaults.
+ * Cookie names are hardcoded constants. They previously came from env so they could match the API's
+ * Oidc:Cookie configuration, but in practice the API never overrode them — both sides just used the
+ * defaults.
  */
 
 import {
@@ -40,11 +40,10 @@ export const AUTH_COOKIE_NAMES = {
 } as const;
 
 /**
- * Every cookie that carries session identity. `authHandle` falls back to the
- * guest cookie when both token cookies are absent, so a logout that leaves the
- * guest cookie (or a platform-access grant) behind signs the visitor straight
- * back in. The guest link marker is cleared with them, or a person who signed
- * out would be told their guest link expired.
+ * Every cookie that carries session identity. `authHandle` falls back to the guest cookie when both
+ * token cookies are absent, so a logout that leaves the guest cookie (or a platform-access grant)
+ * behind signs the visitor straight back in. The guest link marker is cleared with them, or a
+ * person who signed out would be told their guest link expired.
  */
 const SESSION_COOKIE_NAMES = [
   AUTH_COOKIE_NAMES.accessToken,

@@ -25,11 +25,7 @@ vi.mock("$app/server", () => ({
 const { getEntryByTreatmentId } = await import("./entries.remote");
 
 const find = () =>
-  (
-    getEntryByTreatmentId as unknown as (args: {
-      treatmentId: string;
-    }) => Promise<unknown>
-  )({
+  (getEntryByTreatmentId as unknown as (args: { treatmentId: string }) => Promise<unknown>)({
     treatmentId: "t1",
   });
 

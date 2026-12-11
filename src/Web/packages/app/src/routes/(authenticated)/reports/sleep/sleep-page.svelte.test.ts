@@ -34,6 +34,7 @@ vi.mock("runed/kit", () => ({
 }));
 
 import SleepPage from "./+page.svelte";
+import { words } from "#lib/test-utils/words.js";
 
 function compositionColumns(container: HTMLElement): SVGRectElement[] {
   const heading = Array.from(container.querySelectorAll("[data-slot='card-title']")).find((el) =>
@@ -86,28 +87,36 @@ describe("sleep report page", () => {
     const { container } = render(SleepPage);
 
     await expect.poll(() => compositionColumns(container).length).toBe(3);
-    const chartLinks = compositionColumns(container).map((column) => column.getAttribute("role") === "link");
+    const chartLinks = compositionColumns(container).map(
+      (column) => column.getAttribute("role") === "link"
+    );
     expect(chartLinks).toEqual([true, false, true]);
 
-    const rows = Array.from(container.querySelectorAll<HTMLElement>("[data-testid='actogram-row']"));
+    const rows = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-testid='actogram-row']")
+    );
     expect(rows.map((row) => row.dataset.day)).toEqual(["2026-01-12", "2026-01-11", "2026-01-10"]);
     const rowLinked = rows.map((row) => row.querySelector("a") !== null);
     expect(rowLinked).toEqual([...chartLinks].reverse());
   });
 
-  const NOTE = /Days in range, the weekly breakdown, the composition chart and the actogram rows\s+use UTC days/;
+  const NOTE = words(
+    "Days in range, the weekly breakdown, the composition chart and the actogram rows use UTC days"
+  );
 
   it("says why the days are UTC days when the trends report carries a reason", async () => {
     hoisted.trends = {
       days: ["2026-01-10"],
-      nights: [{
+      nights: [
+        {
           sessionId: "a",
           displayDate: "2026-01-10",
           deepMinutes: 60,
           remMinutes: 90,
           lightMinutes: 240,
           sleepMinutes: 390,
-        }],
+        },
+      ],
       weeks: [],
       summary: { nightCount: 1 },
       timeZoneUnavailableReason: TimeZoneUnavailableReason.NotConfigured,
@@ -116,20 +125,22 @@ describe("sleep report page", () => {
     render(SleepPage);
 
     await expect.element(page.getByText(NOTE)).toBeVisible();
-    await expect.element(page.getByText(/do not have a time zone/)).toBeVisible();
+    await expect.element(page.getByText(words("do not have a time zone"))).toBeVisible();
   });
 
   it("shows no note when the trends report carries no reason", async () => {
     hoisted.trends = {
       days: ["2026-01-10"],
-      nights: [{
+      nights: [
+        {
           sessionId: "a",
           displayDate: "2026-01-10",
           deepMinutes: 60,
           remMinutes: 90,
           lightMinutes: 240,
           sleepMinutes: 390,
-        }],
+        },
+      ],
       weeks: [],
       summary: { nightCount: 1 },
     };

@@ -7,18 +7,10 @@ describe("alerts/sounds page", () => {
   it("shows the upload control, the custom sounds list and where they are kept", async () => {
     render(SoundsPage, {});
 
-    await expect
-      .element(page.getByRole("heading", { name: "Sounds" }))
-      .toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Upload sound" }))
-      .toBeVisible();
-    await expect
-      .element(page.getByText("Custom sounds", { exact: true }))
-      .toBeVisible();
-    await expect
-      .element(page.getByText("Sounds stay in this browser."))
-      .toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Sounds" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Upload sound" })).toBeVisible();
+    await expect.element(page.getByText("Custom sounds", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Sounds stay in this browser.")).toBeVisible();
   });
 
   it("refuses a file over the size limit from the page", async () => {
@@ -32,8 +24,6 @@ describe("alerts/sounds page", () => {
     );
     await page.getByRole("button", { name: "Upload", exact: true }).click();
 
-    await expect
-      .element(page.getByText("The file is larger than 5 MB"))
-      .toBeVisible();
+    await expect.element(page.getByText("The file is larger than 5 MB")).toBeVisible();
   });
 });

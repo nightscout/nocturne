@@ -12,9 +12,7 @@ export function severityDescription(s: AlertRuleSeverity): string {
   }
 }
 
-export function severityLabel(
-  s: AlertRuleSeverity | string | undefined
-): string {
+export function severityLabel(s: AlertRuleSeverity | string | undefined): string {
   switch (s) {
     case AlertRuleSeverity.Critical:
       return "Critical";

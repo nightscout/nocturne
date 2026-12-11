@@ -206,14 +206,14 @@ public class StoredLegacySocketCollectionsTests
     }
 
     [Fact]
-    public async Task An_entry_update_that_names_a_time_with_an_offset_settles_the_offset()
+    public async Task An_entry_update_that_names_only_created_at_keeps_the_readings_time_and_offset()
     {
         var (collection, saved) = StoredEntry(new Entry { Id = "e1", Mills = 1780000000000, Type = "sgv", Sgv = 120, Mgdl = 120 });
 
         await collection.ChangeAsync(
             "e1", JsonNode.Parse("""{"created_at":"2026-12-03T14:00:00.000+10:00"}""")!.AsObject(), [], CancellationToken.None);
 
-        saved()!.UtcOffset.Should().Be(600);
+        (saved()!.Mills, saved()!.UtcOffset).Should().Be((1780000000000, 0));
     }
 
     [Fact]

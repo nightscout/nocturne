@@ -2,10 +2,7 @@ import { DashboardVisibility, NotificationUrgency } from "#lib/api/index.js";
 import { urgencyRank } from "#lib/utils/notification-urgency.js";
 
 /** The urgency a tracker must reach to show; null shows always, undefined never. */
-const SHOWN_FROM: Record<
-  DashboardVisibility,
-  NotificationUrgency | null | undefined
-> = {
+const SHOWN_FROM: Record<DashboardVisibility, NotificationUrgency | null | undefined> = {
   [DashboardVisibility.Off]: undefined,
   [DashboardVisibility.Always]: null,
   [DashboardVisibility.Info]: NotificationUrgency.Info,
@@ -14,10 +11,7 @@ const SHOWN_FROM: Record<
   [DashboardVisibility.Urgent]: NotificationUrgency.Urgent,
 };
 
-/**
- * Whether a tracker that has reached `reached` (null before its first step)
- * shows at `visibility`.
- */
+/** Whether a tracker that has reached `reached` (null before its first step) shows at `visibility`. */
 export function shownAtVisibility(
   reached: NotificationUrgency | null | undefined,
   visibility: DashboardVisibility
@@ -27,13 +21,8 @@ export function shownAtVisibility(
   return urgencyRank(reached) >= urgencyRank(shownFrom);
 }
 
-/**
- * A stored visibility in any letter case; empty, missing or unknown reads as
- * Always.
- */
-export function readDashboardVisibility(
-  stored: string | null | undefined
-): DashboardVisibility {
+/** A stored visibility in any letter case; empty, missing or unknown reads as Always. */
+export function readDashboardVisibility(stored: string | null | undefined): DashboardVisibility {
   const lower = stored?.toLowerCase();
   return (
     Object.values(DashboardVisibility).find((v) => v.toLowerCase() === lower) ??

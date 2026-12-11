@@ -19,7 +19,9 @@ describe("Item", () => {
   it("is a link when it has href", async () => {
     render(Item, { href: "/connectors", children });
 
-    await expect.element(page.getByRole("link", { name: "Dexcom" })).toHaveAttribute("href", "/connectors");
+    await expect
+      .element(page.getByRole("link", { name: "Dexcom" }))
+      .toHaveAttribute("href", "/connectors");
   });
 
   it("is static content with neither", async () => {

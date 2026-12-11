@@ -19,27 +19,17 @@ const coverage = [
   },
   { scope: "glucose.readwrite", covers: ["glucose.read"] },
 ];
-const all = [
-  "glucose.read",
-  "glucose.readwrite",
-  "health.read",
-  "health.readwrite",
-];
+const all = ["glucose.read", "glucose.readwrite", "health.read", "health.readwrite"];
 const options = (delegableScopes = all): DirectGrantScopeOptions => ({
   delegableScopes,
   coverage,
 });
 
-const blocks = (state: ReturnType<typeof rowState>) =>
-  state.choices.map((c) => c.block);
+const blocks = (state: ReturnType<typeof rowState>) => state.choices.map((c) => c.block);
 
 describe("rowState", () => {
   it("raises a row to what a selected parent covers and blocks the levels below it", () => {
-    const state = rowState(
-      glucose,
-      ["health.read", "sharing.readwrite"],
-      options()
-    );
+    const state = rowState(glucose, ["health.read", "sharing.readwrite"], options());
 
     expect(state.shown.value).toBe("read");
     expect(blocks(state)).toEqual(["parent", undefined, undefined]);

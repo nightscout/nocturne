@@ -7,10 +7,7 @@
     startRegistration,
     type PublicKeyCredentialCreationOptionsJSON,
   } from "@simplewebauthn/browser";
-  import {
-    getAuthState,
-    getOidcProviders,
-  } from "#routes/(unauthenticated)/auth/auth.remote.js";
+  import { getAuthState, getOidcProviders } from "#routes/(unauthenticated)/auth/auth.remote.js";
   import { settleSignIn } from "#lib/components/auth/sign-in-result.js";
   import {
     setupOwnerOptions,
@@ -46,9 +43,7 @@
   const authStateQuery = getAuthState();
   const oidcQuery = getOidcProviders();
 
-  const isAuthenticated = $derived(
-    authStateQuery.current?.isAuthenticated ?? false,
-  );
+  const isAuthenticated = $derived(authStateQuery.current?.isAuthenticated ?? false);
   const oidc = $derived(oidcQuery.current);
   const hasOidc = $derived(oidc?.enabled && (oidc?.providers?.length ?? 0) > 0);
 
@@ -69,12 +64,10 @@
   const availability = useAvailability(
     () => normalizedUsername,
     (value) => validateSetupUsername({ username: value }),
-    { label: "Username" },
+    { label: "Username" }
   );
 
-  const canSubmit = $derived(
-    displayName.trim().length > 0 && availability.submittable,
-  );
+  const canSubmit = $derived(displayName.trim().length > 0 && availability.submittable);
 
   // ── OIDC login ───────────────────────────────────────────────────
   let isRedirecting = $state(false);
@@ -98,7 +91,7 @@
       console.error("Starting the external sign-in failed:", err);
       oidcError = describeSubmitError(
         err,
-        "We could not start sign-in with that provider. Try again.",
+        "We could not start sign-in with that provider. Try again."
       );
       isRedirecting = false;
       selectedProvider = null;
@@ -130,9 +123,9 @@
   }
 
   /**
-   * Creates the owner account. The WebAuthn ceremony runs in the browser, so
-   * this step needs JavaScript; the form gives it Enter-to-submit, the
-   * browser's required-field checks and autofill.
+   * Creates the owner account. The WebAuthn ceremony runs in the browser, so this step needs
+   * JavaScript; the form gives it Enter-to-submit, the browser's required-field checks and
+   * autofill.
    */
   async function handlePasskeyRegister(event: SubmitEvent) {
     event.preventDefault();
@@ -194,8 +187,7 @@
       Create your <em class="not-italic font-light text-primary">account</em>.
     </h1>
     <p class="max-w-140 text-base leading-relaxed text-muted-foreground">
-      Set up the owner account for your Nocturne instance. You will be the
-      administrator.
+      Set up the owner account for your Nocturne instance. You will be the administrator.
     </p>
   </div>
 
@@ -210,9 +202,7 @@
             <UserPlus class="h-6 w-6" />
           </div>
           <h2 class="text-lg font-semibold text-foreground">Account Created</h2>
-          <p class="text-sm text-muted-foreground">
-            Save your recovery codes before continuing.
-          </p>
+          <p class="text-sm text-muted-foreground">Save your recovery codes before continuing.</p>
         </div>
 
         <RecoveryCodes

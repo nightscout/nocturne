@@ -24,7 +24,14 @@ export const KNOWN_FACTS = [
   "glucose_series",
 ] as const;
 
-export const KNOWN_REASONS = ["absent", "stale", "ahead_of_clock", "unrecognised", "inexact", "sensor_not_ok"] as const;
+export const KNOWN_REASONS = [
+  "absent",
+  "stale",
+  "ahead_of_clock",
+  "unrecognised",
+  "inexact",
+  "sensor_not_ok",
+] as const;
 
 type KnownFact = (typeof KNOWN_FACTS)[number];
 type KnownReason = (typeof KNOWN_REASONS)[number];
@@ -103,8 +110,10 @@ function reasonText(reason: KnownReason): string {
   }
 }
 
-const isKnownFact = (fact: string): fact is KnownFact => KNOWN_FACTS.some((known) => known === fact);
-const isKnownReason = (reason: string): reason is KnownReason => KNOWN_REASONS.some((known) => known === reason);
+const isKnownFact = (fact: string): fact is KnownFact =>
+  KNOWN_FACTS.some((known) => known === fact);
+const isKnownReason = (reason: string): reason is KnownReason =>
+  KNOWN_REASONS.some((known) => known === reason);
 
 /** A fact by name; one this build does not know, as the API sent it. */
 export function heldFactName(fact: string | undefined): string {

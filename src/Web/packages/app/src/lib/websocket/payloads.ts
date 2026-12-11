@@ -18,11 +18,12 @@ import type {
 // bridge payload is trusted with a type; each tolerates the same missing
 // fields the listeners always defaulted.
 
-const fieldsOf = (data: unknown): Record<string, unknown> =>
-  isRecord(data) ? data : {};
+const fieldsOf = (data: unknown): Record<string, unknown> => (isRecord(data) ? data : {});
 
-/** An entry-shaped document: the fields the realtime store keys and sorts on,
- *  where present, carry their declared primitive types. */
+/**
+ * An entry-shaped document: the fields the realtime store keys and sorts on, where present, carry
+ * their declared primitive types.
+ */
 export function isEntryDocument(value: unknown): value is Entry {
   return (
     isRecord(value) &&
@@ -32,8 +33,10 @@ export function isEntryDocument(value: unknown): value is Entry {
   );
 }
 
-/** A native record document: the id the realtime store keys on is a string, and
- *  the mills it sorts on, where present, a number. */
+/**
+ * A native record document: the id the realtime store keys on is a string, and the mills it sorts
+ * on, where present, a number.
+ */
 export function isRecordDocument<T extends { id?: string; mills?: number }>(
   value: unknown
 ): value is T {
@@ -110,27 +113,35 @@ export function parseStatus(data: unknown): StatusEvent {
   };
 }
 
-/** Dates stay ISO strings here, as they do on the REST path (the generated
- *  client parses with no reviver). */
+/**
+ * Dates stay ISO strings here, as they do on the REST path (the generated client parses with no
+ * reviver).
+ */
 export function parseNotification(data: unknown): InAppNotificationDto | null {
   if (
     !isRecord(data) ||
     typeof data.id !== "string" ||
-    typeof data.shownInBell !== "boolean"
+    typeof data.shownInBell !== "boolean" ||
+    typeof data.raisedOnDevice !== "boolean"
   )
     return null;
-  return { ...data, id: data.id, shownInBell: data.shownInBell };
+  return {
+    ...data,
+    id: data.id,
+    shownInBell: data.shownInBell,
+    raisedOnDevice: data.raisedOnDevice,
+  };
 }
 
 /** The archive broadcast wraps the notification with the reason it was archived. */
-export function parseArchivedNotification(
-  data: unknown
-): InAppNotificationDto | null {
+export function parseArchivedNotification(data: unknown): InAppNotificationDto | null {
   return parseNotification(fieldsOf(data).notification);
 }
 
-/** A tracker event needs both a known action and an identifiable instance, since
- *  the store keys every action on `instance.id`. */
+/**
+ * A tracker event needs both a known action and an identifiable instance, since the store keys
+ * every action on `instance.id`.
+ */
 export function parseTrackerUpdate(data: unknown): TrackerUpdateEvent | null {
   const fields = fieldsOf(data);
   if (!isOneOf(Object.values(TrackerRealtimeAction), fields.action)) return null;
@@ -167,8 +178,10 @@ const isStringRecord = (value: unknown): value is Record<string, string> =>
 const stringOr = <T>(value: unknown, fallback: T): string | T =>
   typeof value === "string" ? value : fallback;
 
-/** A sync event needs a connector and a known phase; every other field falls
- *  back to empty or null when missing or mistyped. */
+/**
+ * A sync event needs a connector and a known phase; every other field falls back to empty or null
+ * when missing or mistyped.
+ */
 export function parseSyncProgress(data: unknown): SyncProgressEvent | null {
   if (!isRecord(data) || typeof data.connectorId !== "string") return null;
   if (!isOneOf(SYNC_PHASES, data.phase)) return null;

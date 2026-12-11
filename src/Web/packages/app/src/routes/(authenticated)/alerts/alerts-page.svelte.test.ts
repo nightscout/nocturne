@@ -59,6 +59,7 @@ vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", () => ({
 vi.mock("svelte-sonner", () => ({ toast: { error: toastError } }));
 
 import AlertsPage from "./+page.svelte";
+import { words } from "#lib/test-utils/words.js";
 
 const ruleName = () => page.getByText("Nighttime low");
 const newRuleButton = () => page.getByRole("button", { name: "New alert" });
@@ -121,9 +122,7 @@ describe("alerts page", () => {
     render(AlertsPage, {});
 
     await expect.element(page.getByText(/Do not disturb is on/)).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Disable" }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Disable" })).not.toBeInTheDocument();
   });
 
   it("offers to turn off a manual mute from the Do not disturb notice", async () => {
@@ -133,9 +132,7 @@ describe("alerts page", () => {
     render(AlertsPage, {});
 
     await expect.element(page.getByText(/Do not disturb is on/)).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Disable" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Disable" })).toBeVisible();
   });
 
   it("shows no Do not disturb notice for a schedule that is not in effect", async () => {
@@ -145,9 +142,7 @@ describe("alerts page", () => {
     render(AlertsPage, {});
 
     await expect.element(ruleName()).toBeVisible();
-    await expect
-      .element(page.getByText(/Do not disturb is on/))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText(/Do not disturb is on/)).not.toBeInTheDocument();
   });
 
   it("hides the write controls from a member without alerts.readwrite", async () => {
@@ -165,9 +160,7 @@ describe("alerts page", () => {
     await expect
       .element(page.getByRole("menuitem", { name: /Test fire/i }))
       .not.toBeInTheDocument();
-    await expect
-      .element(page.getByRole("menuitem", { name: /Delete/i }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("menuitem", { name: /Delete/i })).not.toBeInTheDocument();
   });
 
   it("shows the write controls to a member holding alerts.readwrite", async () => {
@@ -314,7 +307,7 @@ describe("alerts page", () => {
       await rowActions().click();
       await page.getByRole("menuitem", { name: /Delete/i }).click();
 
-      await expect.element(page.getByText(/This action cannot be undone/)).toBeVisible();
+      await expect.element(page.getByText(words("This action cannot be undone"))).toBeVisible();
       await expect.element(lastCoverDialog()).not.toBeInTheDocument();
     });
   });
@@ -338,7 +331,8 @@ describe("alerts page", () => {
           ],
         } as unknown as AlertRuleResponse,
       ];
-      testFireImpl = () => Promise.resolve({ notSent: [{ index: 1, channelType: "webhook", state: "stopped" }] });
+      testFireImpl = () =>
+        Promise.resolve({ notSent: [{ index: 1, channelType: "webhook", state: "stopped" }] });
 
       render(AlertsPage, {});
       await sendTest();
@@ -346,7 +340,9 @@ describe("alerts page", () => {
       await expect
         .element(page.getByText("The test alert for Nighttime low did not go to every channel."))
         .toBeVisible();
-      await expect.element(page.getByText("Site B did not get the test alert. This channel has stopped.")).toBeVisible();
+      await expect
+        .element(page.getByText("Site B did not get the test alert. This channel has stopped."))
+        .toBeVisible();
       expect(page.getByText(/Site A did not get the test alert/).elements()).toHaveLength(0);
     });
 
@@ -363,20 +359,25 @@ describe("alerts page", () => {
       expect(toastError).not.toHaveBeenCalled();
     });
 
-    const twoRules = () => [
-      {
-        ...lowRule,
-        id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-        name: "Rule A",
-        channels: [{ id: "a0", channelType: "webhook", destinationLabel: "Site A", sortOrder: 0 }],
-      },
-      {
-        ...lowRule,
-        id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-        name: "Rule B",
-        channels: [{ id: "b0", channelType: "webhook", destinationLabel: "Site B", sortOrder: 0 }],
-      },
-    ] as unknown as AlertRuleResponse[];
+    const twoRules = () =>
+      [
+        {
+          ...lowRule,
+          id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          name: "Rule A",
+          channels: [
+            { id: "a0", channelType: "webhook", destinationLabel: "Site A", sortOrder: 0 },
+          ],
+        },
+        {
+          ...lowRule,
+          id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+          name: "Rule B",
+          channels: [
+            { id: "b0", channelType: "webhook", destinationLabel: "Site B", sortOrder: 0 },
+          ],
+        },
+      ] as unknown as AlertRuleResponse[];
 
     it("shows the answer of the latest test alert when an earlier one answers last", async () => {
       pageState.data = { effectivePermissions: ["alerts.readwrite"] };
@@ -433,7 +434,8 @@ describe("alerts page", () => {
 
     it("drops the list of a rule that is deleted", async () => {
       pageState.data = { effectivePermissions: ["alerts.readwrite"] };
-      testFireImpl = () => Promise.resolve({ notSent: [{ index: 0, channelType: "webhook", state: "stopped" }] });
+      testFireImpl = () =>
+        Promise.resolve({ notSent: [{ index: 0, channelType: "webhook", state: "stopped" }] });
 
       render(AlertsPage, {});
       await sendTest();

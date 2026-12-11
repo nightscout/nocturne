@@ -1,10 +1,9 @@
 /**
  * Hardcoded frontend constants.
  *
- * These values used to be environment variables but were moved here because
- * they are internal tuning / build-time identity, not per-deployment config.
- * If a self-hoster ever has a legitimate reason to change one, promote it
- * back to env — but the default should be "live in source".
+ * These values used to be environment variables but were moved here because they are internal
+ * tuning / build-time identity, not per-deployment config. If a self-hoster ever has a legitimate
+ * reason to change one, promote it back to env — but the default should be "live in source".
  */
 
 // WebSocket bridge tuning (server.js + @nocturne/bridge)

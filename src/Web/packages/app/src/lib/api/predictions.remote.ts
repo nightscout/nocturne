@@ -13,17 +13,15 @@ const getPredictionsSchema = z.object({
 export type { PredictionPoint, PredictionCurves, PredictionData } from "@nocturne/charts/core";
 
 /**
- * Get glucose predictions based on current data. Returns predicted glucose
- * values with timestamps for charting.
+ * Get glucose predictions based on current data. Returns predicted glucose values with timestamps
+ * for charting.
  */
 export const getPredictions = query(getPredictionsSchema, async (props) => {
   const { locals } = getRequestEvent();
   const { apiClient } = locals;
 
   try {
-    const response = await apiClient.predictions.getPredictions(
-      props.profileId
-    );
+    const response = await apiClient.predictions.getPredictions(props.profileId);
 
     return toPredictionData(response);
   } catch (err) {

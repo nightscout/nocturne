@@ -52,10 +52,9 @@ type GuardLocals = Pick<
 >;
 
 /**
- * The guard of a page only a signed-in person may open: a signed-out visitor
- * goes to sign in and comes back to the page. A browser whose guest link has
- * ended has no account to sign into, so it gets the link-expired refusal
- * instead.
+ * The guard of a page only a signed-in person may open: a signed-out visitor goes to sign in and
+ * comes back to the page. A browser whose guest link has ended has no account to sign into, so it
+ * gets the link-expired refusal instead.
  */
 export function requireSignedIn(locals: GuardLocals): void {
   if (locals.isAuthenticated && locals.user) return;

@@ -19,22 +19,22 @@
 {#if ctx.isManager}
   <div class="space-y-8">
     <TeamStaffSection
-        teamId={ctx.teamId}
-        teamName={team.name ?? ""}
-        staff={team.staff ?? []}
-        groups={team.groups ?? []}
-        roles={team.suggestableRoles ?? []}
-        narrowsToGroups={team.staffReach === REACH_THEIR_GROUPS}
-        onInvite={() => ctx.openInvite("staff", true)}
-      >
-        {#snippet reach()}
-          <StaffReachLine
-            teamId={ctx.teamId}
-            staffReach={team.staffReach ?? REACH_EVERY_PERSON}
-            accessesOutsideGroups={team.accessesOutsideGroups ?? 0}
-          />
-        {/snippet}
-      </TeamStaffSection>
+      teamId={ctx.teamId}
+      teamName={team.name ?? ""}
+      staff={team.staff ?? []}
+      groups={team.groups ?? []}
+      roles={team.suggestableRoles ?? []}
+      narrowsToGroups={team.staffReach === REACH_THEIR_GROUPS}
+      onInvite={() => ctx.openInvite("staff", true)}
+    >
+      {#snippet reach()}
+        <StaffReachLine
+          teamId={ctx.teamId}
+          staffReach={team.staffReach ?? REACH_EVERY_PERSON}
+          accessesOutsideGroups={team.accessesOutsideGroups ?? 0}
+        />
+      {/snippet}
+    </TeamStaffSection>
     <TeamManagersSection
       teamId={ctx.teamId}
       teamName={team.name ?? ""}

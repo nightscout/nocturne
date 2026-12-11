@@ -230,7 +230,7 @@ public static class BuiltInNotificationTemplates
             [
                 new NotificationActionDto
                 {
-                    ActionId = InstanceKeyChangeService.OpenPlatformSettingsActionId,
+                    ActionId = NotificationActionId.OpenPlatformSettings.ToWireString(),
                     Label = NotificationLabel.OpenPlatformSettings.ToWireString(),
                     Icon = "key-round",
                     Variant = "default"
@@ -267,7 +267,8 @@ public static class BuiltInNotificationTemplates
             Type = InAppNotificationType.AlertFiring.ToWireString(),
             Category = NotificationCategory.Alert,
             NamesSubject = false,
-            AlwaysInBell = AlwaysInBellReason.AlertRuleChannel
+            AlwaysInBell = AlwaysInBellReason.AlertRuleChannel,
+            RaisedOnDevice = true
         });
 
         registry.Register(new NotificationTemplate
@@ -275,7 +276,8 @@ public static class BuiltInNotificationTemplates
             Type = InAppNotificationType.AlertUnevaluable.ToWireString(),
             Category = NotificationCategory.Alert,
             NamesSubject = false,
-            AlwaysInBell = AlwaysInBellReason.Safety
+            AlwaysInBell = AlwaysInBellReason.Safety,
+            RaisedOnDevice = true
         });
 
         registry.Register(new NotificationTemplate
@@ -283,7 +285,8 @@ public static class BuiltInNotificationTemplates
             Type = InAppNotificationType.AlertHeld.ToWireString(),
             Category = NotificationCategory.Alert,
             NamesSubject = false,
-            AlwaysInBell = AlwaysInBellReason.Safety
+            AlwaysInBell = AlwaysInBellReason.Safety,
+            RaisedOnDevice = true
         });
 
         registry.Register(new NotificationTemplate
@@ -312,7 +315,7 @@ public static class BuiltInNotificationTemplates
 
     private static NotificationActionDto ReleaseNotesAction() => new()
     {
-        ActionId = ReleaseNoticeJob.ReleaseNotesActionId,
+        ActionId = NotificationActionId.ReleaseNotes.ToWireString(),
         Label = NotificationLabel.ReleaseNotes.ToWireString(),
         Icon = "info",
         Variant = "default"

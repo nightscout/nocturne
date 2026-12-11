@@ -34,9 +34,7 @@
   }: Props = $props();
 
   const range = $derived<DateRange | undefined>(
-    value
-      ? { start: parseDate(value.from), end: parseDate(value.to) }
-      : undefined
+    value ? { start: parseDate(value.from), end: parseDate(value.to) } : undefined
   );
 
   const text = spanLabel;

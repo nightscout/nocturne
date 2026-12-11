@@ -71,7 +71,7 @@
 
   const rulesQuery = getRules();
   const availableRules = $derived(
-    (rulesQuery.current ?? []).map((r) => ({ id: r.id ?? "", name: r.name ?? "(unnamed)" })),
+    (rulesQuery.current ?? []).map((r) => ({ id: r.id ?? "", name: r.name ?? "(unnamed)" }))
   );
 
   // The wizard edits the same state the rule editor does. A new rule's defaults
@@ -166,7 +166,7 @@
         // The last step shows no closing condition, and Create asks again.
         () => {
           if (autoResolveAsked === asked) autoResolveAnswered = true;
-        },
+        }
       );
     });
   });
@@ -196,7 +196,8 @@
     // The step before is the history entry before only when this step was opened from it. A step
     // opened from a later one (a jump back in the indicator) has that later step behind it.
     const before = Math.max(TYPE, step - 1);
-    if (page.state.alertWizardStep === step && page.state.alertWizardFrom === before) history.back();
+    if (page.state.alertWizardStep === step && page.state.alertWizardFrom === before)
+      history.back();
     else open(before);
   }
 
@@ -220,15 +221,20 @@
   /** Why the current step cannot be left yet, or `null` when it can. */
   const blocked = $derived.by<string | null>(() => {
     if (!draft) return "Choose an alert type.";
-    if (step === SETTINGS) return draftIssue(draft) ?? freshnessIssue(editor, settingOptionsQuery.current);
+    if (step === SETTINGS)
+      return draftIssue(draft) ?? freshnessIssue(editor, settingOptionsQuery.current);
     if (step === DELIVERY) return deliveryIssue();
     // The last step answers for the ones before it: nothing they refuse is created.
     if (step === CHECK) {
-      return draftIssue(draft) ?? freshnessIssue(editor, settingOptionsQuery.current) ?? deliveryIssue() ?? (name === "" ? "Enter a name." : null);
+      return (
+        draftIssue(draft) ??
+        freshnessIssue(editor, settingOptionsQuery.current) ??
+        deliveryIssue() ??
+        (name === "" ? "Enter a name." : null)
+      );
     }
     return null;
   });
-
 
   let saving = $state(false);
   let created = $state(false);
@@ -282,7 +288,7 @@
     return toReplayRule(
       rule(),
       draftId,
-      settingOptionsQuery.current?.defaultGlucoseFreshnessMinutes,
+      settingOptionsQuery.current?.defaultGlucoseFreshnessMinutes
     );
   }
 
@@ -319,7 +325,9 @@
 
 <!-- The steps differ in height, and a scrollbar that comes and goes moves the page sideways, so
      the document keeps the scrollbar's gutter while this page is on it. -->
-<div class="@container mx-auto max-w-2xl p-3 @md:p-6 max-md:pb-28 [:root:has(&)]:[scrollbar-gutter:stable]">
+<div
+  class="@container mx-auto max-w-2xl p-3 @md:p-6 max-md:pb-28 [:root:has(&)]:[scrollbar-gutter:stable]"
+>
   <header class="mb-6 flex min-h-12 items-center gap-2">
     <Button
       variant="ghost"
@@ -347,68 +355,68 @@
   />
 
   {#key step}
-  <div
-    class="mt-8 space-y-6"
-    in:fly={{
-      x: direction * 20,
-      duration: prefersReducedMotion.current ? 0 : 260,
-      easing: expoOut,
-    }}
-  >
-    <h2
-      bind:this={headingEl}
-      tabindex="-1"
-      class="text-lg font-semibold leading-tight outline-none"
-      data-testid="alert-wizard-heading"
+    <div
+      class="mt-8 space-y-6"
+      in:fly={{
+        x: direction * 20,
+        duration: prefersReducedMotion.current ? 0 : 260,
+        easing: expoOut,
+      }}
     >
-      {heading(step)}
-    </h2>
-
-    {#if presetsQuery.error}
-      <p
-        class="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
-        role="alert"
+      <h2
+        bind:this={headingEl}
+        tabindex="-1"
+        class="text-lg font-semibold leading-tight outline-none"
+        data-testid="alert-wizard-heading"
       >
-        Could not load the alert types. Load the page again.
-      </p>
-    {/if}
+        {heading(step)}
+      </h2>
 
-    {#if step === TYPE || !draft}
-      <TypeStep
-            selected={draft?.template ?? null}
-            onPick={pickType}
-            {templates}
-            loading={presetsQuery.current === undefined && !presetsQuery.error}
-            {trackerDefinitions}
-          />
-    {:else if step === SETTINGS}
-      {#key draft.template}
-        <SettingsStep bind:draft bind:editor {availableRules} {trackers} />
-      {/key}
-    {:else if step === DELIVERY}
-      <DeliveryStep bind:editor />
-    {:else if condition}
-      <CheckStep
-        bind:editor
-        bind:nameEdited
-        {condition}
-        {autoResolve}
-        {autoResolveAnswered}
-        {suggestedName}
-        rule={replayRule}
-        onOpenReplay={openReplay}
-      />
-    {/if}
+      {#if presetsQuery.error}
+        <p
+          class="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+          role="alert"
+        >
+          Could not load the alert types. Load the page again.
+        </p>
+      {/if}
 
-    {#if error}
-      <p
-        class="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
-        role="alert"
-      >
-        {error}
-      </p>
-    {/if}
-  </div>
+      {#if step === TYPE || !draft}
+        <TypeStep
+          selected={draft?.template ?? null}
+          onPick={pickType}
+          {templates}
+          loading={presetsQuery.current === undefined && !presetsQuery.error}
+          {trackerDefinitions}
+        />
+      {:else if step === SETTINGS}
+        {#key draft.template}
+          <SettingsStep bind:draft bind:editor {availableRules} {trackers} />
+        {/key}
+      {:else if step === DELIVERY}
+        <DeliveryStep bind:editor />
+      {:else if condition}
+        <CheckStep
+          bind:editor
+          bind:nameEdited
+          {condition}
+          {autoResolve}
+          {autoResolveAnswered}
+          {suggestedName}
+          rule={replayRule}
+          onOpenReplay={openReplay}
+        />
+      {/if}
+
+      {#if error}
+        <p
+          class="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+          role="alert"
+        >
+          {error}
+        </p>
+      {/if}
+    </div>
   {/key}
 
   <!-- md+: at the end of the step. Below md: pinned to the bottom, under the thumb. -->
@@ -424,7 +432,10 @@
         </Button>
       {/if}
       {#if step > TYPE && blocked}
-        <p class="min-w-0 flex-1 text-right text-sm text-muted-foreground max-md:order-first max-md:basis-full max-md:text-left" role="status">
+        <p
+          class="min-w-0 flex-1 text-right text-sm text-muted-foreground max-md:order-first max-md:basis-full max-md:text-left"
+          role="status"
+        >
           {blocked}
         </p>
       {:else}
@@ -438,7 +449,11 @@
           Create alert
         </Button>
       {:else}
-        <Button size="touch" onclick={() => open(step + 1)} disabled={step > TYPE && blocked !== null}>
+        <Button
+          size="touch"
+          onclick={() => open(step + 1)}
+          disabled={step > TYPE && blocked !== null}
+        >
           Next
           <ArrowRight aria-hidden="true" />
         </Button>
@@ -448,8 +463,10 @@
 </div>
 
 <Dialog.Root bind:open={replayOpen}>
-  <!-- eslint-disable-next-line shadcn/no-restyle -- the replay workbench fills the viewport; its bordered header and scrolling body pad themselves, so the dialog cannot -->
-  <Dialog.Content class="flex h-[90vh] max-h-[90vh] w-[calc(100vw-1rem)] max-w-6xl flex-col gap-0 overflow-hidden p-0 sm:w-[95vw] sm:max-w-7xl">
+  <!-- eslint-disable shadcn/no-restyle -- the replay workbench fills the viewport; its bordered header and scrolling body pad themselves, so the dialog cannot -->
+  <Dialog.Content
+    class="flex h-[90vh] max-h-[90vh] w-[calc(100vw-1rem)] max-w-6xl flex-col gap-0 overflow-hidden p-0 sm:w-[95vw] sm:max-w-7xl"
+  >
     <Dialog.Header class="border-b px-4 py-3">
       <Dialog.Title class="flex items-center gap-2">
         <PlayCircle class="h-4 w-4" /> Replay
@@ -469,4 +486,5 @@
       />
     </div>
   </Dialog.Content>
+  <!-- eslint-enable shadcn/no-restyle -->
 </Dialog.Root>

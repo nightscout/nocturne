@@ -164,7 +164,8 @@ internal sealed class ViewerFlagRules(
             OnBoardFigures? onBoard,
             CancellationToken ct,
             IReadOnlyList<Goal>? goals = null,
-            DateOnly? today = null)
+            DateOnly? today = null,
+            decimal? glucoseRate = null)
         {
             var inForce = goals is null
                 ? null
@@ -182,7 +183,7 @@ internal sealed class ViewerFlagRules(
                 return new ViewerJudgement([], checkable) { Goals = inForce?.Of(new FlagPersonJudging(FlagPersonState.Judged, []), today) };
 
             var judged = await judging.JudgeAsync(
-                person, personScope, new FlagLiveReads(latest, activeTrackers, pump, onBoard), [.. ruled, .. filtered], ct, own);
+                person, personScope, new FlagLiveReads(latest, activeTrackers, pump, onBoard, glucoseRate), [.. ruled, .. filtered], ct, own);
             var stated = inForce?.Of(judged, today);
             if (judged.State != FlagPersonState.Judged)
                 return new ViewerJudgement([], filters.Count == 0) { Goals = stated };

@@ -80,14 +80,7 @@
     </div>
     <div class="flex items-center gap-2">
       <Label class="whitespace-nowrap">Trip</Label>
-      <Input
-        type="number"
-        bind:value={tripDays}
-        min={1}
-        max={365}
-        step={1}
-        class="w-20"
-      />
+      <Input type="number" bind:value={tripDays} min={1} max={365} step={1} class="w-20" />
       <span class="text-sm text-muted-foreground">days</span>
     </div>
   </div>
@@ -108,7 +101,7 @@
     <SupplyCategory
       config={category}
       icon={iconMap[category.icon]}
-      tripDays={tripDays}
+      {tripDays}
       avgTdd={hints?.avgTdd ?? null}
       eventIntervals={hints?.eventIntervals ?? {}}
       bind:itemStates={categoryStates[ci]}

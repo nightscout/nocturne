@@ -49,6 +49,12 @@ public class NotificationTemplate
     public AlwaysInBellReason? AlwaysInBell { get; init; }
 
     /// <summary>
+    /// Whether a device that receives a notice of this type raises it as a system notification, as the
+    /// "this device" delivery of an alert.
+    /// </summary>
+    public bool RaisedOnDevice { get; init; }
+
+    /// <summary>
     /// Default actions available on notifications of this type
     /// </summary>
     public List<NotificationActionDto>? DefaultActions { get; init; }

@@ -12,6 +12,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Authorization;
 /// member, by being forgotten.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ShareDataCategoriesGuardTests
 {
     /// <summary>

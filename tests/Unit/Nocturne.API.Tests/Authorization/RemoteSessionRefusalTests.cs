@@ -168,6 +168,7 @@ public class RemoteSessionRefusalTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void OnlyTheListedMembersAskTheGateInTheirBody()
     {
         BodyChecks.Unlisted(RepoSources.Src).Should().BeEmpty(

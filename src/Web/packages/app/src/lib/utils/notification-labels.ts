@@ -66,11 +66,11 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
 
 const LABEL_TEXT: Readonly<Record<string, string>> = LABEL_MAP;
 
-/** Resolve a notification title/subtitle/action label, mapping known i18n keys
- *  to human text and passing through anything already human-readable. */
-export function resolveNotificationLabel(
-  value: string | undefined | null,
-): string {
+/**
+ * Resolve a notification title/subtitle/action label, mapping known i18n keys to human text and
+ * passing through anything already human-readable.
+ */
+export function resolveNotificationLabel(value: string | undefined | null): string {
   if (!value) return "";
   return Object.hasOwn(LABEL_TEXT, value) ? (LABEL_TEXT[value] ?? value) : value;
 }

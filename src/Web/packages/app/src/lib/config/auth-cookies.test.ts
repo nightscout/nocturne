@@ -23,9 +23,7 @@ describe("clearAuthCookies", () => {
   it("clears the guest link marker so a guest who logs out is not told their link expired", () => {
     const { cookies, deleted } = recordingCookies();
     clearAuthCookies(cookies);
-    expect(deleted.map((d) => d.name)).toContain(
-      AUTH_COOKIE_NAMES.guestLinkMarker
-    );
+    expect(deleted.map((d) => d.name)).toContain(AUTH_COOKIE_NAMES.guestLinkMarker);
   });
 
   it("clears the platform-access grant", () => {

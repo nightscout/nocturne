@@ -73,7 +73,9 @@
   const viewsQuery = $derived(tab.kind === "view" ? getPeopleViews() : null);
   const viewId = $derived(viewOf(tab));
   const openView = $derived(
-    viewId ? viewsQuery?.current?.views.find((summary) => summary.view.id === viewId)?.view : undefined
+    viewId
+      ? viewsQuery?.current?.views.find((summary) => summary.view.id === viewId)?.view
+      : undefined
   );
   /** The tab's query with the unsaved changes over it; null while a view is not read. */
   const peopleQuery = $derived.by(() => {
@@ -144,7 +146,9 @@
   );
   let heldPeople: TenantOverviewItem[] = [];
   /** Raw, so the people `keepUnchanged` holds keep the identity that Svelte compares. */
-  let lastRead = $state.raw<{ key: string; response: TenantOverviewResponse; at: Date } | null>(null);
+  let lastRead = $state.raw<{ key: string; response: TenantOverviewResponse; at: Date } | null>(
+    null
+  );
   $effect.pre(() => {
     const current = query?.current;
     if (!current) return;
@@ -183,9 +187,7 @@
   // later measurement can use to cut again, and a card that shrinks back does not restore one.
   let bandBox = $state<HTMLElement>();
   let bandFit = $state<{ key: string; count: number }>();
-  const band = $derived(
-    bandFit?.key === bandKey ? candidates.slice(0, bandFit.count) : candidates
-  );
+  const band = $derived(bandFit?.key === bandKey ? candidates.slice(0, bandFit.count) : candidates);
   $effect(() => {
     const key = bandKey;
     const box = bandBox;
@@ -211,20 +213,27 @@
   );
   const capacity = $derived(wallColumnCapacity(columnsWidth, columnsHeight));
   let heldSlots: { tenantId?: string; slot: PersonSlot }[] = [];
-  /** A person's slot stays the same object while it holds the same person, since a tile reads its person through the slot. */
+  /**
+   * A person's slot stays the same object while it holds the same person, since a tile reads its
+   * person through the slot.
+   */
   const columns = $derived.by(() => {
     const laid = capacity
       ? intoColumns(sections, capacity.rows, capacity.columns)
       : intoColumns(sections, Number.POSITIVE_INFINITY, 1);
     heldSlots = keepUnchanged(
       heldSlots,
-      laid.flat().flatMap((slot) =>
-        slot.kind === "person" ? [{ tenantId: slot.person.tenantId, slot }] : []
-      )
+      laid
+        .flat()
+        .flatMap((slot) =>
+          slot.kind === "person" ? [{ tenantId: slot.person.tenantId, slot }] : []
+        )
     );
     const held = new Map(heldSlots.map((entry) => [entry.tenantId, entry.slot]));
     return laid.map((column) =>
-      column.map((slot) => (slot.kind === "person" ? (held.get(slot.person.tenantId) ?? slot) : slot))
+      column.map((slot) =>
+        slot.kind === "person" ? (held.get(slot.person.tenantId) ?? slot) : slot
+      )
     );
   });
   const shown = $derived(
@@ -243,7 +252,11 @@
       history.back();
       return;
     }
-    const url = withTabQuery(new URL(resolve("/(authenticated)/people"), page.url.href), tab, unsaved);
+    const url = withTabQuery(
+      new URL(resolve("/(authenticated)/people"), page.url.href),
+      tab,
+      unsaved
+    );
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the People page's resolved path with the tab's query
     void goto(url.pathname + url.search, { replaceState: true });
   }
@@ -252,18 +265,13 @@
     reveal.keydown();
     if (event.key === Key.Escape) leave();
   }
-
 </script>
 
 <svelte:head>
   <title>People wall display - Nocturne</title>
 </svelte:head>
 
-<svelte:window
-  {onkeydown}
-  onpointerdown={reveal.pointerdown}
-  onpointermove={reveal.pointermove}
-/>
+<svelte:window {onkeydown} onpointerdown={reveal.pointerdown} onpointermove={reveal.pointermove} />
 
 <RevealableOverlay {reveal} data-testid="wall-nav">
   <Button variant="overlay" size="sm" onclick={leave}>
@@ -333,7 +341,8 @@
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
         {#if openGroup}
-          <span class="font-semibold" data-testid="wall-group"><GroupName group={openGroup} /></span>
+          <span class="font-semibold" data-testid="wall-group"><GroupName group={openGroup} /></span
+          >
         {/if}
         {#if openView}
           <span class="font-semibold" data-testid="wall-view">{openView.name}</span>
@@ -354,10 +363,10 @@
           {:else if ruleTeams.length === 1}
             Flagged by Nocturne's fixed rules and {ruleTeams[0].name}'s rules.
           {:else}
-            Flagged by Nocturne's fixed rules and the rules of {plural(
-              ruleTeams.length,
-              ["# team", "# teams"]
-            )}: {formatList(ruleTeams.map((team) => team.name ?? ""))}.
+            Flagged by Nocturne's fixed rules and the rules of {plural(ruleTeams.length, [
+              "# team",
+              "# teams",
+            ])}: {formatList(ruleTeams.map((team) => team.name ?? ""))}.
           {/if}
         </span>
         <div class="flex flex-wrap items-center gap-3" data-testid="wall-connection">

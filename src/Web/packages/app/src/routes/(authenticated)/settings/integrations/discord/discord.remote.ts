@@ -1,9 +1,8 @@
 /**
  * Remote functions for the Discord integration settings page.
  *
- * Only contains server-side logic that needs process.env or crypto.
- * For CRUD operations on chat identity links, use
- * #lib/api/generated/chatIdentities.generated.remote.ts.
+ * Only contains server-side logic that needs process.env or crypto. For CRUD operations on chat
+ * identity links, use #lib/api/generated/chatIdentities.generated.remote.ts.
  */
 import { getRequestEvent, query, command } from "$app/server";
 import {
@@ -15,9 +14,8 @@ import { getDiscordOAuthConfig } from "#lib/server/bot/platform-credentials.js";
 import { extractTenantSlug, getOriginalHost } from "#lib/server/request-host.js";
 
 /**
- * Get Discord integration configuration. Credentials resolve from the
- * admin-UI platform settings first, then the environment (see
- * getDiscordOAuthConfig).
+ * Get Discord integration configuration. Credentials resolve from the admin-UI platform settings
+ * first, then the environment (see getDiscordOAuthConfig).
  */
 export const getDiscordConfig = query(async () => {
   const { request, fetch } = getRequestEvent();

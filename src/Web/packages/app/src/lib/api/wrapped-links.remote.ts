@@ -46,14 +46,18 @@ function refused(err: unknown): never {
   const status = errorStatus(err);
   if (status === 401) getRequestEvent().locals.answerUnauthorizedCommand();
   const body = parseErrorBody(err);
-  const code = parseCode(err && typeof err === "object" && "code" in err ? err.code : undefined) ?? body?.code;
+  const code =
+    parseCode(err && typeof err === "object" && "code" in err ? err.code : undefined) ?? body?.code;
   const coded = code ? { code } : {};
   const reason = field(err, "detail") ?? field(err, "title") ?? body?.detail ?? body?.title;
   if (status === 403) throw error(403, reason ?? "Forbidden", coded);
   if (status === 404) throw error(404, "Not found", coded);
   if (status === 429) throw error(429, "Too many requests", coded);
   // The server refuses a request over its size limit before the action reads it, with no code.
-  if (status === 413) throw error(413, reason ?? "Request rejected", { code: code ?? WrappedLinkProblem.InvalidImage });
+  if (status === 413)
+    throw error(413, reason ?? "Request rejected", {
+      code: code ?? WrappedLinkProblem.InvalidImage,
+    });
   if (status === 400 || status === 409) throw error(status, reason ?? "Request rejected", coded);
   console.error("Failed to make a year in review link:", status);
   throw error(500, "Failed to make the link");
@@ -67,27 +71,32 @@ function refused(err: unknown): never {
  * devalue-serialised, which cannot hold a File. The generated remotes cannot model the endpoint's
  * two files, so it calls the NSwag client.
  */
-export const createWrappedLink = form("unchecked", async (data: WrappedLinkFormInput): Promise<WrappedLinkDto> => {
-  const year = Number(data.year);
-  if (!Number.isInteger(year)) throw error(400, "The year is not valid.");
-  const card = { data: await materialise(data.card), fileName: "card.png" };
-  const preview = { data: await materialise(data.preview), fileName: "preview.png" };
-  const { apiClient } = getRequestEvent().locals;
+export const createWrappedLink = form(
+  "unchecked",
+  async (data: WrappedLinkFormInput): Promise<WrappedLinkDto> => {
+    const year = Number(data.year);
+    if (!Number.isInteger(year)) throw error(400, "The year is not valid.");
+    const card = { data: await materialise(data.card), fileName: "card.png" };
+    const preview = { data: await materialise(data.preview), fileName: "preview.png" };
+    const { apiClient } = getRequestEvent().locals;
 
-  let link: WrappedLinkDto;
-  try {
-    if (data.kind === "story") {
-      link = await apiClient.wrappedLinks.createStoryLink(year, card, preview);
-    } else if (data.kind === "card" && data.slideKind && isSlideKind(data.slideKind)) {
-      link = await apiClient.wrappedLinks.createCardLink(year, data.slideKind, card, preview);
-    } else {
-      throw error(400, "The link kind is not valid.");
+    let link: WrappedLinkDto;
+    try {
+      if (data.kind === "story") {
+        link = await apiClient.wrappedLinks.createStoryLink(year, card, preview);
+      } else if (data.kind === "card" && data.slideKind && isSlideKind(data.slideKind)) {
+        link = await apiClient.wrappedLinks.createCardLink(year, data.slideKind, card, preview);
+      } else {
+        throw error(400, "The link kind is not valid.");
+      }
+    } catch (err) {
+      if (isHttpError(err)) throw err;
+      refused(err);
     }
-  } catch (err) {
-    if (isHttpError(err)) throw err;
-    refused(err);
-  }
 
-  await getLinks().refresh().catch(() => undefined);
-  return link;
-});
+    await getLinks()
+      .refresh()
+      .catch(() => undefined);
+    return link;
+  }
+);

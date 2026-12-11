@@ -2,7 +2,13 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
-import { createQueryResource, remoteCommand, remoteQuery, remoteQueryError, type RemoteQueryStub } from "#lib/test-stubs/remote-resource.js";
+import {
+  createQueryResource,
+  remoteCommand,
+  remoteQuery,
+  remoteQueryError,
+  type RemoteQueryStub,
+} from "#lib/test-stubs/remote-resource.js";
 import type { CustomReport } from "@nocturne/api-client";
 import { chartResult, normalisedSpec, statTilesResult } from "../custom-report-fixtures.js";
 import { liveCatalogue } from "#lib/components/reports/custom/workspace/catalogue.fixtures.js";
@@ -22,14 +28,18 @@ let savedElsewhere: CustomReport | null = null;
 /** The report the API reads: `saved`, or none (404) once another member deleted it. */
 let deleted = false;
 /** How the patient's zone answers. */
-let zone: () => RemoteQueryStub<{ timezone: string | null }> = () => remoteQuery(() => ({ timezone: null }));
+let zone: () => RemoteQueryStub<{ timezone: string | null }> = () =>
+  remoteQuery(() => ({ timezone: null }));
 
 vi.mock("#lib/api/generated/patientTimezones.generated.remote.js", () => ({
   getPatientTimezone: () => zone(),
 }));
 
 vi.mock("#lib/api/generated/customReports.generated.remote.js", () => ({
-  getCustomReport: () => (deleted ? remoteQueryError({ status: 404, body: { message: "Not found" } }) : remoteQuery(() => saved)),
+  getCustomReport: () =>
+    deleted
+      ? remoteQueryError({ status: 404, body: { message: "Not found" } })
+      : remoteQuery(() => saved),
   getCustomReportCatalogue: () => remoteQuery(() => liveCatalogue),
   runCustomReport: remoteCommand((arg) => {
     calls.runs.push(arg);
@@ -43,7 +53,10 @@ vi.mock("#lib/api/generated/customReports.generated.remote.js", () => ({
       savedElsewhere = null;
     }
     if (request.expectedUpdatedAt !== undefined && request.expectedUpdatedAt !== saved.updatedAt)
-      return Promise.reject({ status: 409, body: { message: "The report was changed.", code: "custom_report_changed" } });
+      return Promise.reject({
+        status: 409,
+        body: { message: "The report was changed.", code: "custom_report_changed" },
+      });
     saved = { ...saved, name: request.name ?? saved.name, updatedAt: "2026-11-16T03:00:00Z" };
     return saved;
   }),
@@ -88,7 +101,9 @@ const DRAFT_KEY = "nocturne.member.custom-report-draft.dev.subject-1.a1";
 /** Picks the first and third days the date picker offers. */
 async function pickDates() {
   await page.getByRole("button", { name: /^Dates to show/ }).click();
-  await vi.waitFor(() => expect(document.querySelectorAll("[data-bits-day]").length).toBeGreaterThan(0));
+  await vi.waitFor(() =>
+    expect(document.querySelectorAll("[data-bits-day]").length).toBeGreaterThan(0)
+  );
   const days = [...document.querySelectorAll<HTMLElement>("[data-bits-day]")].filter(
     (d) => !d.hasAttribute("data-disabled") && !d.hasAttribute("data-outside-month")
   );
@@ -118,7 +133,9 @@ describe("saved custom report page", () => {
 
     await page.getByRole("button", { name: "Download PNG" }).click();
 
-    await expect.element(page.getByRole("alert")).toHaveTextContent("The image renderer is busy. Try again.");
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("The image renderer is busy. Try again.");
   });
 
   it("saves a chart panel as the PNG the image renderer draws, sending the spec to run again and the panel's id", async () => {
@@ -130,7 +147,9 @@ describe("saved custom report page", () => {
     });
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const clicked: string[] = [];
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement
+    ) {
       clicked.push(this.download);
     });
     try {
@@ -157,7 +176,9 @@ describe("saved custom report page", () => {
     await expect.element(page.getByText("Readings: 4025.")).toBeVisible();
     expect(calls.runs).toEqual([{ spec: normalisedSpec }]);
     await expect.element(page.getByRole("link", { name: "Edit" })).toBeVisible();
-    await expect.element(page.getByRole("radio", { name: "As saved" })).toHaveAttribute("data-state", "on");
+    await expect
+      .element(page.getByRole("radio", { name: "As saved" }))
+      .toHaveAttribute("data-state", "on");
     await expect.element(page.getByTestId("report-actions")).toBeVisible();
   });
 
@@ -171,8 +192,16 @@ describe("saved custom report page", () => {
     await page.getByRole("radio", { name: "7 days" }).click();
 
     await vi.waitFor(() => expect(calls.runs).toHaveLength(2));
-    expect(calls.runs[1]).toEqual({ spec: { ...spec, range: { hours: 168 }, panels: [{ ...spec.panels[0], range: { hours: 168 } }] } });
-    await expect.element(page.getByTestId("range-note")).toHaveTextContent("Nothing in the saved report changes.");
+    expect(calls.runs[1]).toEqual({
+      spec: {
+        ...spec,
+        range: { hours: 168 },
+        panels: [{ ...spec.panels[0], range: { hours: 168 } }],
+      },
+    });
+    await expect
+      .element(page.getByTestId("range-note"))
+      .toHaveTextContent("Nothing in the saved report changes.");
     expect(calls.updates).toEqual([]);
   });
 
@@ -181,7 +210,9 @@ describe("saved custom report page", () => {
     await vi.waitFor(() => expect(calls.runs).toHaveLength(1));
 
     await page.getByRole("button", { name: /^Dates to show/ }).click();
-    await vi.waitFor(() => expect(document.querySelectorAll("[data-bits-day]").length).toBeGreaterThan(0));
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll("[data-bits-day]").length).toBeGreaterThan(0)
+    );
     const days = [...document.querySelectorAll<HTMLElement>("[data-bits-day]")].filter(
       (d) => !d.hasAttribute("data-disabled") && !d.hasAttribute("data-outside-month")
     );
@@ -191,7 +222,9 @@ describe("saved custom report page", () => {
     await vi.waitFor(() => expect(calls.runs).toHaveLength(2));
     const run = calls.runs[1] as { spec: { range: { from?: string; to?: string } } };
     expect(Object.keys(run.spec.range)).toEqual(["from", "to"]);
-    expect(Date.parse(run.spec.range.to!) - Date.parse(run.spec.range.from!)).toBeGreaterThanOrEqual(3 * 23 * 3_600_000);
+    expect(
+      Date.parse(run.spec.range.to!) - Date.parse(run.spec.range.from!)
+    ).toBeGreaterThanOrEqual(3 * 23 * 3_600_000);
     expect(calls.updates).toEqual([]);
   });
 
@@ -233,7 +266,9 @@ describe("saved custom report page", () => {
     pageState.data = { ...MEMBER, isHandedOffSession: true };
     render(CustomReportPage, {});
 
-    await expect.element(page.getByText("Sign in again to change, copy, or delete this report.")).toBeVisible();
+    await expect
+      .element(page.getByText("Sign in again to change, copy, or delete this report."))
+      .toBeVisible();
     expect(page.getByRole("link", { name: "Edit" }).elements()).toHaveLength(0);
     expect(page.getByRole("link", { name: "Edit a copy" }).elements()).toHaveLength(0);
     await page.getByTestId("report-actions").click();
@@ -252,7 +287,9 @@ describe("saved custom report page", () => {
     };
     render(CustomReportPage, {});
 
-    await expect.element(page.getByText("0 is not a supported version. Send the number 1.")).toBeVisible();
+    await expect
+      .element(page.getByText("0 is not a supported version. Send the number 1."))
+      .toBeVisible();
     await expect.element(page.getByText("Show the technical details")).toBeVisible();
     expect(calls.runs).toEqual([]);
   });
@@ -266,14 +303,29 @@ describe("saved custom report page", () => {
 
   it("renames only the version it read, and keeps the member's own draft current", async () => {
     saved = { ...saved, updatedAt: "2026-11-16T01:00:00Z" };
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({ version: 1, savedAt: "2026-11-16T01:00:00Z", writtenAt: Date.now(), state: { title: "x" } }));
+    localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({
+        version: 1,
+        savedAt: "2026-11-16T01:00:00Z",
+        writtenAt: Date.now(),
+        state: { title: "x" },
+      })
+    );
     render(CustomReportPage, {});
 
     await renameTo("Lunches");
 
     await vi.waitFor(() => expect(calls.updates).toHaveLength(1));
-    expect(calls.updates[0]).toEqual({ id: "a1", request: { name: "Lunches", expectedUpdatedAt: "2026-11-16T01:00:00Z" } });
-    await vi.waitFor(() => expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "{}").savedAt).toBe("2026-11-16T03:00:00Z"));
+    expect(calls.updates[0]).toEqual({
+      id: "a1",
+      request: { name: "Lunches", expectedUpdatedAt: "2026-11-16T01:00:00Z" },
+    });
+    await vi.waitFor(() =>
+      expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "{}").savedAt).toBe(
+        "2026-11-16T03:00:00Z"
+      )
+    );
     expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "{}").state).toEqual({ title: "x" });
   });
 
@@ -284,11 +336,15 @@ describe("saved custom report page", () => {
 
     await renameTo("Lunches");
 
-    await expect.element(page.getByTestId("rename-conflict")).toHaveTextContent('Its name is now "Their name"');
+    await expect
+      .element(page.getByTestId("rename-conflict"))
+      .toHaveTextContent('Its name is now "Their name"');
     await expect.element(page.getByLabelText("Name")).toHaveValue("Lunches");
     await page.getByRole("button", { name: "Rename it" }).click();
     const dialog = page.getByRole("alertdialog");
-    await expect.element(dialog).toHaveTextContent('The name "Lunches" replaces the name "Their name"');
+    await expect
+      .element(dialog)
+      .toHaveTextContent('The name "Lunches" replaces the name "Their name"');
     await dialog.getByRole("button", { name: "Replace", exact: true }).click();
 
     await vi.waitFor(() => expect(calls.updates).toHaveLength(2));
@@ -322,7 +378,11 @@ describe("saved custom report page", () => {
 
     await pickDates();
 
-    await expect.element(page.getByTestId("zone-failed")).toHaveTextContent("could not read the patient's time zone");
-    expect(calls.runs.every((r) => !("from" in ((r as { spec: { range?: object } }).spec.range ?? {})))).toBe(true);
+    await expect
+      .element(page.getByTestId("zone-failed"))
+      .toHaveTextContent("could not read the patient's time zone");
+    expect(
+      calls.runs.every((r) => !("from" in ((r as { spec: { range?: object } }).spec.range ?? {})))
+    ).toBe(true);
   });
 });

@@ -1,22 +1,15 @@
 import { describe, it, expect } from "vitest";
 import { isHttpError, isRedirect } from "@sveltejs/kit";
 import { signInAddressForRequest } from "./request-sign-in";
-import {
-  answerUnauthorizedCommand,
-  answerUnauthorizedQuery,
-} from "./unauthorized-query";
+import { answerUnauthorizedCommand, answerUnauthorizedQuery } from "./unauthorized-query";
 
 const ENDPOINT = "https://nocturne.test/_app/remote/abc123/getThing";
 
 /**
- * The locals of a query the browser calls, as the hooks leave them. `referer`
- * is the page the browser says made the call.
+ * The locals of a query the browser calls, as the hooks leave them. `referer` is the page the
+ * browser says made the call.
  */
-function browserQuery(
-  isShareHost: boolean,
-  referer?: string,
-  guestLinkExpired = false
-) {
+function browserQuery(isShareHost: boolean, referer?: string, guestLinkExpired = false) {
   const request = new Request(ENDPOINT, {
     headers: {
       "x-forwarded-host": "nocturne.test",
@@ -57,9 +50,7 @@ describe("answerUnauthorizedQuery", () => {
   });
 
   it("sends an expired session to sign in, returning to the page it was on", () => {
-    const thrown = answerFor(
-      browserQuery(false, "https://nocturne.test/people/wall?group=family")
-    );
+    const thrown = answerFor(browserQuery(false, "https://nocturne.test/people/wall?group=family"));
 
     expect(isRedirect(thrown)).toBe(true);
     expect(thrown).toMatchObject({
@@ -69,18 +60,14 @@ describe("answerUnauthorizedQuery", () => {
   });
 
   it("sends an expired session to the bare sign-in address when the page is not known", () => {
-    expect(
-      answerFor(browserQuery(false, "https://evil.test/steal"))
-    ).toMatchObject({
+    expect(answerFor(browserQuery(false, "https://evil.test/steal"))).toMatchObject({
       status: 302,
       location: "/auth/login",
     });
   });
 
   it("tells a browser whose guest link has ended that it expired, rather than sending it to sign in", () => {
-    const thrown = answerFor(
-      browserQuery(false, "https://nocturne.test/reports", true)
-    );
+    const thrown = answerFor(browserQuery(false, "https://nocturne.test/reports", true));
 
     expect(isRedirect(thrown)).toBe(false);
     expect(thrown).toMatchObject(GUEST_LINK_EXPIRED);
@@ -89,18 +76,14 @@ describe("answerUnauthorizedQuery", () => {
 
 describe("answerUnauthorizedCommand", () => {
   it("refuses a signed-out caller with a plain 401, which the browser answers with sign-in", () => {
-    const thrown = thrownBy(() =>
-      answerUnauthorizedCommand({ guestLinkExpired: false })
-    );
+    const thrown = thrownBy(() => answerUnauthorizedCommand({ guestLinkExpired: false }));
 
     expect(isHttpError(thrown) && thrown.status).toBe(401);
     expect(thrown).not.toMatchObject({ body: { code: expect.anything() } });
   });
 
   it("tells a browser whose guest link has ended that it expired", () => {
-    const thrown = thrownBy(() =>
-      answerUnauthorizedCommand({ guestLinkExpired: true })
-    );
+    const thrown = thrownBy(() => answerUnauthorizedCommand({ guestLinkExpired: true }));
 
     expect(thrown).toMatchObject(GUEST_LINK_EXPIRED);
   });

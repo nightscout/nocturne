@@ -30,12 +30,7 @@
 
   <div class="space-y-1.5">
     <Label for="note-text">Text</Label>
-    <Textarea
-      id="note-text"
-      bind:value={note.text}
-      placeholder="Enter note..."
-      rows={3}
-    />
+    <Textarea id="note-text" bind:value={note.text} placeholder="Enter note..." rows={3} />
   </div>
 
   <div class="flex items-center gap-2">
@@ -46,8 +41,6 @@
         note.isAnnouncement = checked === true;
       }}
     />
-    <Label for="note-announcement" variant="option" class="cursor-pointer">
-      Is announcement
-    </Label>
+    <Label for="note-announcement" variant="option" class="cursor-pointer">Is announcement</Label>
   </div>
 </div>

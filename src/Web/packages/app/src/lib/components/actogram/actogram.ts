@@ -10,14 +10,14 @@ export const HOURS_PER_DAY = 24;
 export const HOURS_PER_ROW = 48;
 
 /**
- * Days either side of the selected range that actogram pages fetch, so each
- * row's next-day double plot has data and scrolling back has context.
+ * Days either side of the selected range that actogram pages fetch, so each row's next-day double
+ * plot has data and scrolling back has context.
  */
 export const ACTOGRAM_PADDING_DAYS = 14;
 
 /**
- * A day the API served: the row runs from `startMills` to `endMills`, so a DST
- * day is 23 or 25 hours.
+ * A day the API served: the row runs from `startMills` to `endMills`, so a DST day is 23 or 25
+ * hours.
  */
 export type ActogramDay = Required<ServedActogramDay>;
 
@@ -30,8 +30,8 @@ export interface HourMark {
 }
 
 /**
- * The local hour boundaries the row labels: 0h at the day's start and end, and
- * the served marks between.
+ * The local hour boundaries the row labels: 0h at the day's start and end, and the served marks
+ * between.
  */
 export function hourMarksOf(day: ActogramDay): HourMark[] {
   if (day.hourMarks.length !== 2 * HOUR_MARKS_PER_DAY) return [];
@@ -47,14 +47,10 @@ export function hourMarksOf(day: ActogramDay): HourMark[] {
   }));
 }
 
-/**
- * Whether a DST change inside the row moved an hour mark off an even spacing
- * from the row start.
- */
+/** Whether a DST change inside the row moved an hour mark off an even spacing from the row start. */
 export function hasShiftedHourMarks(day: ActogramDay): boolean {
   return hourMarksOf(day).some(
-    (mark, index) =>
-      mark.mills !== day.startMills + index * HOUR_MARK_SPACING * MS_PER_HOUR
+    (mark, index) => mark.mills !== day.startMills + index * HOUR_MARK_SPACING * MS_PER_HOUR
   );
 }
 
@@ -73,9 +69,8 @@ export interface GlucosePoint extends ActogramPoint {
 }
 
 /**
- * The band the target key and limit lines draw: the personal target the profile
- * supplies, or null when it supplies none. Dot colouring stays on `low`/`high`
- * regardless.
+ * The band the target key and limit lines draw: the personal target the profile supplies, or null
+ * when it supplies none. Dot colouring stays on `low`/`high` regardless.
  */
 export function resolveTargetRange(thresholds: ChartThresholds): {
   low: number;
@@ -128,34 +123,26 @@ export function findNearestPoint<T extends ActogramPoint>(
 }
 
 /**
- * The tooltip's header time must label the glucose/data value it displays, not
- * the pointer position: findNearestPoint tolerates matches up to
- * maxDistanceHours away, so the cursor's time can disagree with the time of the
- * reading actually shown (e.g. a reading from 14:29 shown while hovering at
- * 16:24). Prefer the matched point's own timestamp; fall back to the pointer
- * time only when nothing matched.
+ * The tooltip's header time must label the glucose/data value it displays, not the pointer
+ * position: findNearestPoint tolerates matches up to maxDistanceHours away, so the cursor's time
+ * can disagree with the time of the reading actually shown (e.g. a reading from 14:29 shown while
+ * hovering at 16:24). Prefer the matched point's own timestamp; fall back to the pointer time only
+ * when nothing matched.
  */
-export function resolveTooltipTime<T extends ActogramPoint>(
-  d: ActogramTooltipData<T>
-): Date {
+export function resolveTooltipTime<T extends ActogramPoint>(d: ActogramTooltipData<T>): Date {
   const mills = d.bgPoint?.point.mills ?? d.dataPoint?.point.mills;
   return mills !== undefined ? new Date(mills) : d.time;
 }
 
 /** Points whose `mills` fall inside the inclusive window. */
-export function pointsInRange<T extends ActogramPoint>(
-  points: T[],
-  from: number,
-  to: number
-): T[] {
+export function pointsInRange<T extends ActogramPoint>(points: T[], from: number, to: number): T[] {
   return points.filter((point) => point.mills >= from && point.mills <= to);
 }
 
 /**
- * Lowest and highest `read` value across `items`, or null when there are none.
- * Reduces rather than spreading into `Math.min`/`Math.max`, which is passed one
- * argument per reading and throws RangeError on a long window of per-minute
- * data.
+ * Lowest and highest `read` value across `items`, or null when there are none. Reduces rather than
+ * spreading into `Math.min`/`Math.max`, which is passed one argument per reading and throws
+ * RangeError on a long window of per-minute data.
  */
 export function extentOf<T>(
   items: readonly T[],
@@ -176,12 +163,10 @@ function slicePoints<T extends ActogramPoint>(
   data: T[],
   days: ActogramDay[]
 ): { day: ActogramDay; data: RowDataPoint<T>[] }[] {
-  const rows = days.map(
-    (day): { day: ActogramDay; data: RowDataPoint<T>[] } => ({
-      day,
-      data: [],
-    })
-  );
+  const rows = days.map((day): { day: ActogramDay; data: RowDataPoint<T>[] } => ({
+    day,
+    data: [],
+  }));
 
   for (const point of data) {
     for (let i = 0; i < days.length; i++) {

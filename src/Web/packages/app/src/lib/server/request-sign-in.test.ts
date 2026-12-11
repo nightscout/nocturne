@@ -153,9 +153,7 @@ describe("requireSignedIn", () => {
   it("lets a signed-in person through", () => {
     const user = { subjectId: "s1", name: "Sam", roles: [], permissions: [] };
 
-    expect(
-      outcomeOf({ ...signedOut(false), isAuthenticated: true, user })
-    ).toBeUndefined();
+    expect(outcomeOf({ ...signedOut(false), isAuthenticated: true, user })).toBeUndefined();
   });
 
   it("sends a signed-out visitor to the sign-in address the hooks built", () => {

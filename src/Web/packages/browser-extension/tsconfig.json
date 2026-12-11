@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "lib": ["ESNext", "DOM", "DOM.Iterable", "WebWorker.ImportScripts"],
+    "types": ["chrome", "svelte", "vite/client"],
+    "paths": {
+      "$app/env": ["./src/lib/sveltekit/app-env.ts"],
+      "$app/paths": ["./src/lib/sveltekit/app-paths.ts"],
+      "$app/state": ["./src/lib/sveltekit/app-state.svelte.ts"]
+    }
+  },
+  "include": ["src/**/*", "tools/**/*", "vite.config.ts", "manifest.ts"]
+}

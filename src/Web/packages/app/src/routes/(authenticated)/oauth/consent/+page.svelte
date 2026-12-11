@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
@@ -34,33 +35,29 @@
   // Fetch client info via remote function
   const clientInfoQuery = $derived(clientId ? getClientInfo({ clientId, scope }) : null);
   retainQuery(() => clientInfoQuery);
-  const clientInfo = $derived(clientInfoQuery?.current ?? {
-    clientId,
-    displayName: null,
-    isKnown: false,
-    homepage: null,
-    logoUri: null,
-    deletionAccess: undefined,
-  });
+  const clientInfo = $derived(
+    clientInfoQuery?.current ?? {
+      clientId,
+      displayName: null,
+      isKnown: false,
+      homepage: null,
+      logoUri: null,
+      deletionAccess: undefined,
+    }
+  );
 
   const scopes = $derived(scope.split(" ").filter(Boolean));
   const appName = $derived(clientInfo.displayName ?? clientId);
 
   /** Previously-approved scopes parsed from the query parameter. */
-  const existingScopeSet = $derived(
-    new Set(existingScopes.split(" ").filter(Boolean))
-  );
+  const existingScopeSet = $derived(new Set(existingScopes.split(" ").filter(Boolean)));
   const hasExistingScopes = $derived(existingScopeSet.size > 0);
 
   /** Scopes that are newly requested (not previously approved). */
-  const newScopes = $derived(
-    scopes.filter((s: string) => !existingScopeSet.has(s))
-  );
+  const newScopes = $derived(scopes.filter((s: string) => !existingScopeSet.has(s)));
 
   /** Scopes that were previously approved. */
-  const previouslyApprovedScopes = $derived(
-    scopes.filter((s: string) => existingScopeSet.has(s))
-  );
+  const previouslyApprovedScopes = $derived(scopes.filter((s: string) => existingScopeSet.has(s)));
 
   /** Whether this is a scope upgrade (has both new and existing scopes). */
   const isScopeUpgrade = $derived(hasExistingScopes && newScopes.length > 0);
@@ -133,21 +130,15 @@
 
       <Card.Content class="space-y-4">
         {#if !clientInfo.isKnown}
-          <div
-            class="flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-3"
-          >
-            <AlertTriangle
-              class="mt-0.5 h-4 w-4 shrink-0 text-warning"
-            />
+          <div class="flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-3">
+            <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
             <p class="text-sm text-warning">
-              This application is not in the Nocturne known app directory. Only
-              approve if you trust this application.
+              This application is not in the Nocturne known app directory. Only approve if you trust
+              this application.
             </p>
           </div>
         {:else if clientInfo.homepage}
-          <div
-            class="flex items-center justify-center gap-2 text-sm text-muted-foreground"
-          >
+          <div class="flex items-center justify-center gap-2 text-sm text-muted-foreground">
             <a
               href={clientInfo.homepage}
               target="_blank"
@@ -177,19 +168,13 @@
           <div>
             <div class="mb-3 flex items-center gap-2">
               <ShieldPlus class="h-4 w-4 text-warning" />
-              <p class="text-sm font-medium text-foreground">
-                New permissions requested
-              </p>
+              <p class="text-sm font-medium text-foreground">New permissions requested</p>
             </div>
-            <div
-              class="rounded-md border border-warning/30 bg-warning/10 p-3"
-            >
+            <div class="rounded-md border border-warning/30 bg-warning/10 p-3">
               <ul class="space-y-2">
                 {#each newScopes as s, i (i)}
                   <li class="flex items-start gap-3 text-sm">
-                    <ShieldAlert
-                      class="mt-0.5 h-4 w-4 shrink-0 text-warning"
-                    />
+                    <ShieldAlert class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
                     <span class="text-warning">
                       {getOAuthScopeDescription(s)}
                     </span>
@@ -204,16 +189,12 @@
             <div class="opacity-60">
               <div class="mb-3 flex items-center gap-2">
                 <Check class="h-4 w-4 text-muted-foreground" />
-                <p class="text-sm font-medium text-muted-foreground">
-                  Previously approved
-                </p>
+                <p class="text-sm font-medium text-muted-foreground">Previously approved</p>
               </div>
               <ul class="space-y-2">
                 {#each previouslyApprovedScopes as s, i (i)}
                   <li class="flex items-start gap-3 text-sm">
-                    <Check
-                      class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
-                    />
+                    <Check class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                     <span class="text-muted-foreground">
                       {getOAuthScopeDescription(s)}
                     </span>
@@ -255,20 +236,13 @@
                 bind:checked={limitTo24Hours}
                 aria-describedby="limit-24-hours-description"
               />
-              <Label
-                for="limit-24-hours"
-                class="cursor-pointer"
-              >
+              <Label for="limit-24-hours" class="cursor-pointer">
                 Only share data from the last 24 hours
               </Label>
             </div>
-            <p
-              id="limit-24-hours-description"
-              class="text-xs text-muted-foreground"
-            >
-              When enabled, this app will only be able to access data from the
-              last 24 hours. Historical reports will show a notice that data is
-              limited.
+            <p id="limit-24-hours-description" class="text-xs text-muted-foreground">
+              When enabled, this app will only be able to access data from the last 24 hours.
+              Historical reports will show a notice that data is limited.
             </p>
           </div>
         </div>
@@ -286,60 +260,65 @@
 
         <FormError issues={submission.error} />
 
-        {#if page.data.isHandedOffSession}
+        {#if isHandedOffSession()}
           <SignInGate reason="Sign in again to approve or deny this app." />
         {:else}
-        <div class="flex gap-3">
-          <form
-            {...denyForm.enhance(async ({ submit }) => {
-              await submission.run(submit);
-            })}
-            class="flex-1"
-          >
-            <input {...denyForm.fields.client_id.as("hidden", clientId)} />
-            <input {...denyForm.fields.redirect_uri.as("hidden", redirectUri)} />
-            <input {...denyForm.fields.scope.as("hidden", scope)} />
-            <input {...denyForm.fields.state.as("hidden", oauthState)} />
-            <input {...denyForm.fields.code_challenge.as("hidden", codeChallenge)} />
-            <input {...denyForm.fields.approved.as("hidden", "false")} />
-            <input {...denyForm.fields.limit_to_24_hours.as("hidden", limitTo24Hours ? "true" : "false")} />
-            <Button
-              type="submit"
-              variant="outline"
-              class="w-full"
-              disabled={!!denyForm.pending}
+          <div class="flex gap-3">
+            <form
+              {...denyForm.enhance(async ({ submit }) => {
+                await submission.run(submit);
+              })}
+              class="flex-1"
             >
-              {#if denyForm.pending}
-                <Loader2 class="mr-2 h-4 w-4 animate-spin" />
-              {/if}
-              Deny
-            </Button>
-          </form>
-          <form
-            {...approveForm.enhance(async ({ submit }) => {
-              await submission.run(submit);
-            })}
-            class="flex-1"
-          >
-            <input {...approveForm.fields.client_id.as("hidden", clientId)} />
-            <input {...approveForm.fields.redirect_uri.as("hidden", redirectUri)} />
-            <input {...approveForm.fields.scope.as("hidden", scope)} />
-            <input {...approveForm.fields.state.as("hidden", oauthState)} />
-            <input {...approveForm.fields.code_challenge.as("hidden", codeChallenge)} />
-            <input {...approveForm.fields.approved.as("hidden", "true")} />
-            <input {...approveForm.fields.limit_to_24_hours.as("hidden", limitTo24Hours ? "true" : "false")} />
-            <Button
-              type="submit"
-              class="w-full"
-              disabled={!!approveForm.pending || clientInfo.deletionAccess == null}
+              <input {...denyForm.fields.client_id.as("hidden", clientId)} />
+              <input {...denyForm.fields.redirect_uri.as("hidden", redirectUri)} />
+              <input {...denyForm.fields.scope.as("hidden", scope)} />
+              <input {...denyForm.fields.state.as("hidden", oauthState)} />
+              <input {...denyForm.fields.code_challenge.as("hidden", codeChallenge)} />
+              <input {...denyForm.fields.approved.as("hidden", "false")} />
+              <input
+                {...denyForm.fields.limit_to_24_hours.as(
+                  "hidden",
+                  limitTo24Hours ? "true" : "false"
+                )}
+              />
+              <Button type="submit" variant="outline" class="w-full" disabled={!!denyForm.pending}>
+                {#if denyForm.pending}
+                  <Loader2 class="mr-2 h-4 w-4 animate-spin" />
+                {/if}
+                Deny
+              </Button>
+            </form>
+            <form
+              {...approveForm.enhance(async ({ submit }) => {
+                await submission.run(submit);
+              })}
+              class="flex-1"
             >
-              {#if approveForm.pending}
-                <Loader2 class="mr-2 h-4 w-4 animate-spin" />
-              {/if}
-              Approve
-            </Button>
-          </form>
-        </div>
+              <input {...approveForm.fields.client_id.as("hidden", clientId)} />
+              <input {...approveForm.fields.redirect_uri.as("hidden", redirectUri)} />
+              <input {...approveForm.fields.scope.as("hidden", scope)} />
+              <input {...approveForm.fields.state.as("hidden", oauthState)} />
+              <input {...approveForm.fields.code_challenge.as("hidden", codeChallenge)} />
+              <input {...approveForm.fields.approved.as("hidden", "true")} />
+              <input
+                {...approveForm.fields.limit_to_24_hours.as(
+                  "hidden",
+                  limitTo24Hours ? "true" : "false"
+                )}
+              />
+              <Button
+                type="submit"
+                class="w-full"
+                disabled={!!approveForm.pending || clientInfo.deletionAccess == null}
+              >
+                {#if approveForm.pending}
+                  <Loader2 class="mr-2 h-4 w-4 animate-spin" />
+                {/if}
+                Approve
+              </Button>
+            </form>
+          </div>
         {/if}
       </Card.Content>
     </Card.Root>

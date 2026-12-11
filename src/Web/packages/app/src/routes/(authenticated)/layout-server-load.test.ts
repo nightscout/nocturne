@@ -20,8 +20,8 @@ import { load as universalLoad } from "./+layout";
  * The authenticated shell's loads (server, then universal), exercised end to end from a hostname
  * rather than through the host-classification helpers they depend on.
  *
- * Those helpers were unit-tested and correct while the shell still bounced every tenantless host
- * to /setup, because the redirect lived above the branch that reads them — a shape no test over
+ * Those helpers were unit-tested and correct while the shell still bounced every tenantless host to
+ * /setup, because the redirect lived above the branch that reads them — a shape no test over
  * classifyHost/isTenantlessHost could see. These drive the load itself, one host situation per
  * test, and assert where the visitor ends up.
  */
@@ -40,7 +40,13 @@ interface Situation {
   dashboardSlugs?: string[];
   /** The /api/v4/status document; a number rejects with that HTTP status. */
   status:
-    | { status?: string; tenantSlug?: string | null; anonymousReadAccess?: boolean; isDemo?: boolean; demoKind?: string }
+    | {
+        status?: string;
+        tenantSlug?: string | null;
+        anonymousReadAccess?: boolean;
+        isDemo?: boolean;
+        demoKind?: string;
+      }
     | number;
   /** The passkey auth-status answer; a number rejects with that HTTP status. */
   authStatus: { onboardingCompleted?: boolean } | number;
@@ -186,9 +192,7 @@ async function runLoad(situation: Situation) {
 }
 
 /** The page data the load returned, for situations that render rather than redirect. */
-async function loadedData(
-  situation: Situation
-): Promise<{
+async function loadedData(situation: Situation): Promise<{
   canViewRealtimeData: boolean;
   user: { name: string } | null;
   tenantTargets: { slug: string; displayName: string | null }[];
@@ -237,9 +241,7 @@ describe("(authenticated) layout load — where each host situation lands", () =
     // The API reports "setup_required" for any request that resolves no tenant, and a
     // multi-tenant apex resolves none. Redirecting on that alone put the fresh-install wizard
     // in front of a production deployment and the dashboard never rendered at all.
-    await expect(
-      redirectLocation({ host: BASE, ...populatedTenantless })
-    ).resolves.toBeNull();
+    await expect(redirectLocation({ host: BASE, ...populatedTenantless })).resolves.toBeNull();
   });
 
   it("renders the dashboard on a reserved dashboard slug", async () => {
@@ -412,9 +414,9 @@ describe("(authenticated) layout load: the public share host", () => {
     // indistinguishable here from one that was rotated. It lands on the same page, which is why
     // that page says the link is not working rather than that it was replaced — telling a viewer
     // to ask for a replacement would have the owner rotate, killing the link for everyone else.
-    await expect(
-      redirectLocation({ host: SHARE, status: 503, authStatus: 404 })
-    ).resolves.toBe(SHARE_UNAVAILABLE_PATH);
+    await expect(redirectLocation({ host: SHARE, status: 503, authStatus: 404 })).resolves.toBe(
+      SHARE_UNAVAILABLE_PATH
+    );
   });
 
   it("never serves the first-run wizard to a share host reporting onboarding incomplete", async () => {
@@ -455,9 +457,9 @@ describe("(authenticated) layout load — demo tenant sign-in", () => {
   });
 
   it("falls back to the login page once the one auto-login attempt has been spent", async () => {
-    await expect(
-      redirectLocation({ ...demo, pathname: "/reports?__autologin=1" })
-    ).resolves.toBe("/auth/login?returnUrl=%2Freports%3F__autologin%3D1");
+    await expect(redirectLocation({ ...demo, pathname: "/reports?__autologin=1" })).resolves.toBe(
+      "/auth/login?returnUrl=%2Freports%3F__autologin%3D1"
+    );
   });
 
   it("signs a visitor in on the demo host", async () => {
@@ -479,9 +481,9 @@ describe("(authenticated) layout load — demo tenant sign-in", () => {
   });
 
   it("tells a browser whose guest link has ended that it expired, rather than signing it in", async () => {
-    await expect(
-      thrownBy({ ...demo, guestLinkExpired: true })
-    ).resolves.toMatchObject(GUEST_LINK_EXPIRED);
+    await expect(thrownBy({ ...demo, guestLinkExpired: true })).resolves.toMatchObject(
+      GUEST_LINK_EXPIRED
+    );
   });
 
   it("tells a browser whose guest link has ended that it expired, rather than sending it to login", async () => {
@@ -719,9 +721,7 @@ describe("(authenticated) layout load — a session that ended since the server 
   });
 
   it("tells a guest whose link has expired that it expired, rather than sending it to login", async () => {
-    await expect(
-      navigate({ cookie: "", data: guestExpiringIn(-60_000) })
-    ).rejects.toMatchObject({
+    await expect(navigate({ cookie: "", data: guestExpiringIn(-60_000) })).rejects.toMatchObject({
       status: 401,
       body: { code: "guest_link_expired" },
     });
@@ -747,10 +747,17 @@ describe("(authenticated) layout load — a session that ended since the server 
 });
 
 describe("(authenticated) layout load: backup sign-in prompt", () => {
-  const tenant = { status: { status: "ok", tenantSlug: "sam" }, authStatus: { onboardingCompleted: true } };
+  const tenant = {
+    status: { status: "ok", tenantSlug: "sam" },
+    authStatus: { onboardingCompleted: true },
+  };
 
   it("hands the backend's answer to the layout so the prompt renders on the server", async () => {
-    const data = await runLoad({ host: `sam.${BASE}`, ...tenant, backupSignInPrompt: { show: true } });
+    const data = await runLoad({
+      host: `sam.${BASE}`,
+      ...tenant,
+      backupSignInPrompt: { show: true },
+    });
 
     expect(data).toMatchObject({ showBackupSignInPrompt: true });
     expect(backupSignInPromptReads).toBe(1);
@@ -784,7 +791,10 @@ describe("(authenticated) layout load: backup sign-in prompt", () => {
 });
 
 describe("(authenticated) layout load: recovery email reminder", () => {
-  const tenant = { status: { status: "ok", tenantSlug: "sam" }, authStatus: { onboardingCompleted: true } };
+  const tenant = {
+    status: { status: "ok", tenantSlug: "sam" },
+    authStatus: { onboardingCompleted: true },
+  };
 
   it("hands the backend's answer to the layout", async () => {
     const data = await runLoad({
@@ -826,10 +836,7 @@ describe("(authenticated) layout load: the tenant switcher targets", () => {
   it("offers the tenants the API says a member can reach", async () => {
     const data = await loadedData({
       ...tenantHost,
-      myTenants: [
-        { slug: "acme", displayName: "Acme" },
-        { slug: "bravo" },
-      ],
+      myTenants: [{ slug: "acme", displayName: "Acme" }, { slug: "bravo" }],
     });
 
     expect(data.tenantTargets).toEqual([

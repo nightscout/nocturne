@@ -13,14 +13,20 @@
   import Info from "@lucide/svelte/icons/info";
   import LoopAnalysisFilterFields from "#lib/components/reports/loop-analysis/LoopAnalysisFilterFields.svelte";
   import AppliedFiltersSummary from "#lib/components/reports/loop-analysis/AppliedFiltersSummary.svelte";
-  import { LoopAnalysisState, setLoopAnalysis } from "#lib/components/reports/loop-analysis/loop-analysis-context.svelte.js";
+  import {
+    LoopAnalysisState,
+    setLoopAnalysis,
+  } from "#lib/components/reports/loop-analysis/loop-analysis-context.svelte.js";
   import {
     readLoopAnalysisFilter,
     withoutUnavailable,
     writeLoopAnalysisFilter,
     type LoopAnalysisFilterState,
   } from "#lib/components/reports/loop-analysis/loop-analysis-filter.js";
-  import { loopAnalysisPageIntros, loopAnalysisPath } from "#lib/components/reports/loop-analysis/loop-analysis-pages.svelte.js";
+  import {
+    loopAnalysisPageIntros,
+    loopAnalysisPath,
+  } from "#lib/components/reports/loop-analysis/loop-analysis-pages.svelte.js";
   import TourReplayButton from "#lib/coach-marks/TourReplayButton.svelte";
   import { loopAnalysisReplay } from "#lib/coach-marks/sequences.js";
 
@@ -31,11 +37,14 @@
 
   async function navigate(next: LoopAnalysisFilterState) {
     if (!analysis.current) return;
-    // eslint-disable-next-line svelte/no-navigation-without-resolve -- loopAnalysisPath resolves the path
-    await goto(loopAnalysisPath(analysis.current, writeLoopAnalysisFilter(next, page.url.searchParams)), {
-      replace: true,
-      reset: false,
-    });
+    await goto(
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- loopAnalysisPath resolves the path
+      loopAnalysisPath(analysis.current, writeLoopAnalysisFilter(next, page.url.searchParams)),
+      {
+        replace: true,
+        reset: false,
+      }
+    );
   }
 
   // The draft holds what the URL sets and what the viewer changes. A mask it leaves unset shows
@@ -46,7 +55,8 @@
     fields,
     begin: () => (draft = analysis.filter),
     apply: (search) => writeLoopAnalysisFilter(draft, search),
-    reset: (search) => writeLoopAnalysisFilter(readLoopAnalysisFilter(new URLSearchParams()), search),
+    reset: (search) =>
+      writeLoopAnalysisFilter(readLoopAnalysisFilter(new URLSearchParams()), search),
   });
 
   // A shared link may carry a filter this viewer cannot use. Once the API has said which those
@@ -92,10 +102,14 @@
       {#if shortened}
         <p class="flex items-start gap-2 text-sm text-muted-foreground">
           <Info class="mt-0.5 size-4 shrink-0" />
-          Loop Analysis uses a maximum of 90 days. For a longer range, it uses only the most recent 90 days.
+          Loop Analysis uses a maximum of 90 days. For a longer range, it uses only the most recent 90
+          days.
         </p>
       {/if}
-      <AppliedFiltersSummary applied={analysis.settled?.appliedFilters} exercise={analysis.settled?.appliedExercise} />
+      <AppliedFiltersSummary
+        applied={analysis.settled?.appliedFilters}
+        exercise={analysis.settled?.appliedExercise}
+      />
     </div>
   {/if}
 

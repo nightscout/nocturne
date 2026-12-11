@@ -28,6 +28,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// apart from its literal, or an <c>INSERT</c> without a column list.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public partial class ExcursionLifecycleWriterGuardTests
 {
     private const string Api = "src/API/Nocturne.API";
