@@ -89,7 +89,7 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/clock-builder/utils.ts": [OPEN_PR, 1],
   "lib/components/reports/custom/workspace/catalogue-source.ts": [OPEN_PR, 1],
   "lib/components/goals/goal-fixtures.ts": [NOT_SHOWN, 17],
-  "lib/components/people/flag-rule-fixtures.ts": [NOT_SHOWN, 11],
+  "lib/components/people/flag-rule-fixtures.ts": [NOT_SHOWN, 12],
   "lib/components/reports/goal-fixtures.ts": [NOT_SHOWN, 1],
   "lib/components/wrapped/slides/slide-payloads.fixtures.ts": [NOT_SHOWN, 4],
   "env.ts": [NOT_SHOWN, 1],

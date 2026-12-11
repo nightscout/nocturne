@@ -1,5 +1,6 @@
 import {
   FlagFactBandKind,
+  FlagFactGlucose,
   FlagRuleComparison,
   FlagRuleSource,
   NotificationUrgency,
@@ -19,7 +20,8 @@ function fact(
   unit: string | undefined,
   maxDays: number | undefined,
   range?: string,
-  band?: CustomReportFlagFactBand
+  band?: CustomReportFlagFactBand,
+  glucose: FlagFactGlucose = FlagFactGlucose.None
 ): CustomReportFlagFact {
   return {
     dataset,
@@ -36,13 +38,14 @@ function fact(
     range,
     scopes: [],
     maxDays,
+    glucose,
     band,
   };
 }
 
 /**
- * The facts the editor tests offer: a consensus and an own range figure, a glucose figure and a
- * live fact.
+ * The facts the editor tests offer: a consensus and an own range figure, a glucose level, a live
+ * fact and a glucose rate.
  */
 export const FLAG_FACTS: CustomReportFlagFact[] = [
   fact("glucose_statistics", "timeBelow", "Time below consensus range", "%", 90, "consensus", {
@@ -51,8 +54,27 @@ export const FLAG_FACTS: CustomReportFlagFact[] = [
   fact("glucose_statistics", "timeBelowOwnRange", "Time below own range", "%", 90, "own", {
     kind: FlagFactBandKind.Below,
   }),
-  fact("glucose_statistics", "mean", "Mean glucose", "mg/dL", 90),
+  fact(
+    "glucose_statistics",
+    "mean",
+    "Mean glucose",
+    "mg/dL",
+    90,
+    undefined,
+    undefined,
+    FlagFactGlucose.Level
+  ),
   fact("current_status", "hoursSinceReading", "Hours since the last reading", "h", undefined),
+  fact(
+    "current_status",
+    "glucoseRate",
+    "Glucose rate of change",
+    "mg/dL/min",
+    undefined,
+    undefined,
+    undefined,
+    FlagFactGlucose.RatePerMinute
+  ),
 ];
 
 /**
@@ -136,6 +158,7 @@ export function makeRuleReason(
     field: "timeBelow",
     label: "Time below consensus range",
     unit: "%",
+    glucose: FlagFactGlucose.None,
     range: "consensus",
     value: 6.5,
     comparison: FlagRuleComparison.Above,
