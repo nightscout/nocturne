@@ -39,6 +39,7 @@ jobs:
       pull-requests: read
     outputs:
       dotnet: ${{ steps.filter.outputs.dotnet == 'true' || github.event_name != 'pull_request' }}
+      guards: ${{ steps.filter.outputs.guards == 'true' || github.event_name != 'pull_request' }}
       web: ${{ steps.filter.outputs.web == 'true' || github.event_name != 'pull_request' }}
       e2e: ${{ steps.filter.outputs.e2e == 'true' || github.event_name != 'pull_request' }}
       migrations: ${{ steps.filter.outputs.migrations == 'true' || github.event_name != 'pull_request' }}
@@ -60,7 +61,7 @@ jobs:
               - '.github/scripts/**'
               - 'Directory.Packages.props'
               - 'global.json'
-            dotnet:
+            dotnet: &dotnet
               - *shared
               - 'src/**/*.cs'
               - 'src/**/*.csproj'
@@ -74,6 +75,11 @@ jobs:
               - &alert-crates 'crates/nocturne-alerts-*/**'
               - &crates-workspace 'crates/Cargo.*'
               - 'crates/clippy.toml'
+            # Some guards read files under src/Web and deploy. A change there runs them without the full suites.
+            guards:
+              - *dotnet
+              - 'src/Web/**'
+              - 'deploy/**'
             web:
               - *shared
               - 'src/Web/**'
@@ -132,17 +138,18 @@ jobs:
 
   # Compiles every test project once and runs the API client codegen (NSwag, then the
   # Zod schemas and remote functions through pnpm) as the API build's post-build step. The test jobs
-  # run the assemblies with --no-build; the web jobs read the generated client. A web-only change
-  # builds just the API, for the client.
+  # run the assemblies with --no-build; the web jobs read the generated client. A change that
+  # reaches no .NET test builds just the API, for the client.
   build:
     needs: changes
     if: >-
       needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.crates == 'true'
+      || needs.changes.outputs.guards == 'true'
       || needs.changes.outputs.web == 'true' || needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      BUILD_TESTS: ${{ needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.crates == 'true' }}
+      BUILD_TESTS: ${{ needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.crates == 'true' || needs.changes.outputs.guards == 'true' }}
       # A pull request may not add or keep a package with a moderate-or-worse advisory (see
       # Directory.Packages.props); a push to main only warns, like the release builds.
       NuGetAuditAsErrors: ${{ github.event_name == 'pull_request' }}
@@ -333,7 +340,7 @@ jobs:
   # source-scanning node tests run in web-app-unit. Locally: scripts/test-gate.sh guards.
   guards:
     needs: [changes, build]
-    if: needs.changes.outputs.dotnet == 'true'
+    if: needs.changes.outputs.guards == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

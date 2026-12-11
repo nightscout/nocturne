@@ -36,7 +36,8 @@ public class AlarmProfileConfiguration
     public AlarmTriggerType AlarmType { get; set; } = AlarmTriggerType.High;
 
     /// <summary>
-    /// Glucose threshold that triggers this alarm (in mg/dL)
+    /// Level that triggers this alarm: mg/dL for the glucose types, mg/dL per minute for
+    /// <see cref="AlarmTriggerType.RisingFast"/> and <see cref="AlarmTriggerType.FallingFast"/>.
     /// </summary>
     [JsonPropertyName("threshold")]
     public int Threshold { get; set; }
