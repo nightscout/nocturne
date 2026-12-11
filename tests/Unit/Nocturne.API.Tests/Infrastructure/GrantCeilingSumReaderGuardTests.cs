@@ -13,6 +13,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// <c>AuthContext.Scopes</c> or <c>RequestMembership.Of</c>.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class GrantCeilingSumReaderGuardTests
 {
     private static readonly string[] SumReaders =

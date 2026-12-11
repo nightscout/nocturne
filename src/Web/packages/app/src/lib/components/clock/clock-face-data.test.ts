@@ -12,6 +12,7 @@ import {
 } from "@nocturne/api-client";
 import {
   canAdd,
+  chartFlag,
   chartShapeOf,
   dataShapeOf,
   faceDrawsChart,
@@ -26,8 +27,18 @@ const SENSOR = "0196c3a0-0000-7000-8000-000000000002";
 
 const data: ClockFaceData = {
   trackers: [
-    { definitionId: SITE, name: "Site", category: TrackerCategory.Cannula, urgency: NotificationUrgency.Info },
-    { definitionId: SENSOR, name: "Sensor", category: TrackerCategory.Sensor, urgency: NotificationUrgency.Hazard },
+    {
+      definitionId: SITE,
+      name: "Site",
+      category: TrackerCategory.Cannula,
+      urgency: NotificationUrgency.Info,
+    },
+    {
+      definitionId: SENSOR,
+      name: "Sensor",
+      category: TrackerCategory.Sensor,
+      urgency: NotificationUrgency.Hazard,
+    },
   ],
 };
 
@@ -48,7 +59,34 @@ describe("visibleTrackers", () => {
   it("hides a tracker below the element's visibility threshold", () => {
     expect(names({ type: "trackers", visibilityThreshold: "warn" })).toEqual(["Sensor"]);
     expect(names({ type: "trackers", visibilityThreshold: "urgent" })).toEqual([]);
-    expect(names({ type: "tracker", definitionId: SITE, visibilityThreshold: "always" })).toEqual(["Site"]);
+    expect(names({ type: "tracker", definitionId: SITE, visibilityThreshold: "always" })).toEqual([
+      "Site",
+    ]);
+  });
+
+  it("shows a tracker at exactly the element's visibility threshold", () => {
+    expect(names({ type: "trackers", visibilityThreshold: "hazard" })).toEqual(["Sensor"]);
+    expect(names({ type: "trackers", visibilityThreshold: "info" })).toEqual(["Site", "Sensor"]);
+  });
+
+  it("shows a tracker with no urgency only when the threshold is always", () => {
+    const unscheduled: ClockFaceData = {
+      trackers: [{ definitionId: SITE, name: "Site" }],
+    };
+    expect(visibleTrackers({ type: "trackers" }, unscheduled)).toHaveLength(1);
+    expect(visibleTrackers({ type: "trackers", visibilityThreshold: "info" }, unscheduled)).toEqual(
+      []
+    );
+  });
+
+  it("reads the stored threshold in any letter case, and an unknown one as always", () => {
+    expect(names({ type: "trackers", visibilityThreshold: "Hazard" })).toEqual(["Sensor"]);
+    expect(names({ type: "trackers", visibilityThreshold: "" })).toEqual(["Site", "Sensor"]);
+    expect(names({ type: "trackers", visibilityThreshold: "severe" })).toEqual(["Site", "Sensor"]);
+  });
+
+  it("shows nothing at an off threshold", () => {
+    expect(names({ type: "trackers", visibilityThreshold: "off" })).toEqual([]);
   });
 
   it("shows nothing before the face's values are read", () => {
@@ -94,12 +132,34 @@ describe("dataShapeOf", () => {
   it("tells a face with values or a chart from one with neither", () => {
     expect(faceReadsData(face)).toBe(true);
     expect(faceDrawsChart(face)).toBe(true);
-    expect(faceReadsData({ rows: [{ elements: [{ type: "sg" }, { type: "chart" }] }] })).toBe(false);
+    expect(faceReadsData({ rows: [{ elements: [{ type: "sg" }, { type: "chart" }] }] })).toBe(
+      false
+    );
     expect(faceDrawsChart({ rows: [{ elements: [{ type: "iob" }] }] })).toBe(false);
   });
 });
 
+describe("chartFlag", () => {
+  it("reads a flag the chart sets and nothing else", () => {
+    expect(chartFlag({ showBolus: false }, "showBolus")).toBe(false);
+    expect(chartFlag({ showBolus: true }, "showCarbs")).toBeUndefined();
+    expect(chartFlag({ predictionMinutes: 30 }, "predictionMinutes")).toBeUndefined();
+    expect(chartFlag(undefined, "showBolus")).toBeUndefined();
+  });
+});
+
 describe("chartShapeOf", () => {
+  const parts: ClockPartAccessDto[] = [
+    "showBolus",
+    "showCarbs",
+    "showIob",
+    "showCob",
+    "showBasal",
+    "showDeviceEvents",
+    "showTrackers",
+    "showPredictions",
+  ].map((feature) => ({ type: "chart", feature }));
+
   const face: ClockFaceConfig = {
     rows: [
       {
@@ -113,8 +173,41 @@ describe("chartShapeOf", () => {
   };
 
   it("keeps only the charts, with what decides the window they draw", () => {
-    expect(chartShapeOf(face)).toEqual({
+    expect(chartShapeOf(face, parts)).toStrictEqual({
       rows: [{ elements: [{ type: "chart", hours: 6, chartConfig: { showBolus: true } }] }],
+    });
+  });
+
+  it("reads only the flags the server lists for a chart", () => {
+    const listed: ClockPartAccessDto[] = [
+      { type: "chart", feature: "showBolus" },
+      { type: "chart" },
+      { type: "forecast", feature: "showCarbs" },
+    ];
+    const set: ClockFaceConfig = {
+      rows: [
+        {
+          elements: [
+            {
+              type: "chart",
+              hours: 3,
+              chartConfig: { showBolus: true, showCarbs: true, showIob: true },
+            },
+            { type: "chart", hours: 3 },
+          ],
+        },
+      ],
+    };
+
+    expect(chartShapeOf(set, listed)).toStrictEqual({
+      rows: [
+        {
+          elements: [
+            { type: "chart", hours: 3, chartConfig: { showBolus: true } },
+            { type: "chart", hours: 3, chartConfig: {} },
+          ],
+        },
+      ],
     });
   });
 
@@ -124,7 +217,74 @@ describe("chartShapeOf", () => {
     restyled.rows![0].elements![0].size = 30;
     restyled.settings!.glucoseUnits = "mg/dl";
 
-    expect(JSON.stringify(chartShapeOf(restyled))).toBe(JSON.stringify(chartShapeOf(face)));
+    expect(JSON.stringify(chartShapeOf(restyled, parts))).toBe(
+      JSON.stringify(chartShapeOf(face, parts))
+    );
+  });
+
+  it("ignores the colour settings and the background flag, which the server does not read", () => {
+    const restyled = structuredClone(face);
+    Object.assign(restyled.rows![0].elements![1].chartConfig!, {
+      lineColorMode: "single",
+      lineColor: "#ff0000",
+      asBackground: true,
+    });
+
+    expect(chartShapeOf(restyled, parts)).toEqual(chartShapeOf(face, parts));
+  });
+
+  it("keeps the forecast's minutes and mode, which the server cuts the forecast by", () => {
+    const forecast = structuredClone(face);
+    Object.assign(forecast.rows![0].elements![1].chartConfig!, {
+      predictionMinutes: 120,
+      predictionDisplayMode: "lines",
+    });
+
+    expect(chartShapeOf(forecast, parts).rows![0].elements![0].chartConfig).toMatchObject({
+      predictionMinutes: 120,
+      predictionDisplayMode: "lines",
+    });
+  });
+
+  it("reads a chart saved without a chart config as one with no flags", () => {
+    expect(
+      chartShapeOf({ rows: [{ elements: [{ type: "chart", hours: 3 }] }] }, parts)
+    ).toStrictEqual({
+      rows: [{ elements: [{ type: "chart", hours: 3, chartConfig: {} }] }],
+    });
+  });
+
+  it("changes with the hours, a track flag, or the forecast's minutes or mode", () => {
+    const hours = structuredClone(face);
+    hours.rows![0].elements![1].hours = 12;
+    const flag = structuredClone(face);
+    flag.rows![0].elements![1].chartConfig!.showIob = true;
+    const minutes = structuredClone(face);
+    minutes.rows![0].elements![1].chartConfig!.predictionMinutes = 120;
+    const mode = structuredClone(face);
+    mode.rows![0].elements![1].chartConfig!.predictionDisplayMode = "lines";
+
+    expect(chartShapeOf(hours, parts)).not.toEqual(chartShapeOf(face, parts));
+    expect(chartShapeOf(flag, parts)).not.toEqual(chartShapeOf(face, parts));
+    expect(chartShapeOf(minutes, parts)).not.toEqual(chartShapeOf(face, parts));
+    expect(chartShapeOf(mode, parts)).not.toEqual(chartShapeOf(face, parts));
+  });
+
+  it("reads the flags the server lists and no others", () => {
+    const listed = [{ type: "chart", feature: "showBolus" }, { type: "iob" }];
+    const flagged = structuredClone(face);
+    Object.assign(flagged.rows![0].elements![1].chartConfig!, {
+      showIob: true,
+      showAlarms: true,
+    });
+
+    expect(chartShapeOf(flagged, listed)).toStrictEqual({
+      rows: [
+        {
+          elements: [{ type: "chart", hours: 6, chartConfig: { showBolus: true } }],
+        },
+      ],
+    });
   });
 });
 
@@ -155,6 +315,8 @@ describe("missingScopeFor", () => {
   });
 
   it("names the permission the caller needs", () => {
-    expect(missingScopeReason("treatments.read")).toBe('You need the "View treatments" permission.');
+    expect(missingScopeReason("treatments.read")).toBe(
+      'You need the "View treatments" permission.'
+    );
   });
 });

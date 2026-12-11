@@ -65,8 +65,9 @@ describe("resolveBillingLink", () => {
   });
 
   it("carries a portal with no label, which the page names itself", () => {
-    expect(
-      resolveBillingLink({ accountPortal: { url: "https://example.test/portal" } })
-    ).toEqual({ url: "https://example.test/portal", label: null });
+    expect(resolveBillingLink({ accountPortal: { url: "https://example.test/portal" } })).toEqual({
+      url: "https://example.test/portal",
+      label: null,
+    });
   });
 });

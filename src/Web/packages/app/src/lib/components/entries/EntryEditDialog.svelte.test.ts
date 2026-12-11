@@ -14,7 +14,7 @@ const handlers = vi.hoisted(() => {
     names.flatMap((name) => [
       [`${name}.create`, vi.fn(async (_request: unknown) => ({ id: "saved" }))],
       [`${name}.update`, vi.fn(async (_request: unknown) => ({ id: "saved" }))],
-    ]),
+    ])
   );
 });
 
@@ -33,7 +33,10 @@ vi.mock("#lib/api/generated/bolus.generated.remote.js", async (importOriginal) =
   return {
     ...(await importOriginal<object>()),
     create: form(formCoerce(schemas.CreateBolusRequestSchema), handlers["bolus.create"]),
-    update: form(formCoerce(z.object({ id: z.string(), request: schemas.UpdateBolusRequestSchema })), handlers["bolus.update"]),
+    update: form(
+      formCoerce(z.object({ id: z.string(), request: schemas.UpdateBolusRequestSchema })),
+      handlers["bolus.update"]
+    ),
   };
 });
 vi.mock("#lib/api/generated/carbIntakes.generated.remote.js", async (importOriginal) => {
@@ -41,7 +44,10 @@ vi.mock("#lib/api/generated/carbIntakes.generated.remote.js", async (importOrigi
   return {
     ...(await importOriginal<object>()),
     create: form(formCoerce(schemas.CreateCarbIntakeRequestSchema), handlers["carbs.create"]),
-    update: form(formCoerce(z.object({ id: z.string(), request: schemas.UpdateCarbIntakeRequestSchema })), handlers["carbs.update"]),
+    update: form(
+      formCoerce(z.object({ id: z.string(), request: schemas.UpdateCarbIntakeRequestSchema })),
+      handlers["carbs.update"]
+    ),
   };
 });
 vi.mock("#lib/api/generated/bgChecks.generated.remote.js", async (importOriginal) => {
@@ -49,7 +55,10 @@ vi.mock("#lib/api/generated/bgChecks.generated.remote.js", async (importOriginal
   return {
     ...(await importOriginal<object>()),
     create: form(formCoerce(schemas.UpsertBGCheckRequestSchema), handlers["bgCheck.create"]),
-    update: form(formCoerce(z.object({ id: z.string(), request: schemas.UpsertBGCheckRequestSchema })), handlers["bgCheck.update"]),
+    update: form(
+      formCoerce(z.object({ id: z.string(), request: schemas.UpsertBGCheckRequestSchema })),
+      handlers["bgCheck.update"]
+    ),
   };
 });
 vi.mock("#lib/api/generated/notes.generated.remote.js", async (importOriginal) => {
@@ -57,23 +66,38 @@ vi.mock("#lib/api/generated/notes.generated.remote.js", async (importOriginal) =
   return {
     ...(await importOriginal<object>()),
     create: form(formCoerce(schemas.UpsertNoteRequestSchema), handlers["note.create"]),
-    update: form(formCoerce(z.object({ id: z.string(), request: schemas.UpsertNoteRequestSchema })), handlers["note.update"]),
+    update: form(
+      formCoerce(z.object({ id: z.string(), request: schemas.UpsertNoteRequestSchema })),
+      handlers["note.update"]
+    ),
   };
 });
 vi.mock("#lib/api/generated/deviceEvents.generated.remote.js", async (importOriginal) => {
   const { form, formCoerce, z, schemas } = await kit();
   return {
     ...(await importOriginal<object>()),
-    create: form(formCoerce(schemas.UpsertDeviceEventRequestSchema), handlers["deviceEvent.create"]),
-    update: form(formCoerce(z.object({ id: z.string(), request: schemas.UpsertDeviceEventRequestSchema })), handlers["deviceEvent.update"]),
+    create: form(
+      formCoerce(schemas.UpsertDeviceEventRequestSchema),
+      handlers["deviceEvent.create"]
+    ),
+    update: form(
+      formCoerce(z.object({ id: z.string(), request: schemas.UpsertDeviceEventRequestSchema })),
+      handlers["deviceEvent.update"]
+    ),
   };
 });
 vi.mock("#lib/api/generated/basalInjections.generated.remote.js", async (importOriginal) => {
   const { form, formCoerce, z, schemas } = await kit();
   return {
     ...(await importOriginal<object>()),
-    create: form(formCoerce(schemas.CreateBasalInjectionRequestSchema), handlers["basalInjection.create"]),
-    update: form(formCoerce(z.object({ id: z.string(), request: schemas.UpdateBasalInjectionRequestSchema })), handlers["basalInjection.update"]),
+    create: form(
+      formCoerce(schemas.CreateBasalInjectionRequestSchema),
+      handlers["basalInjection.create"]
+    ),
+    update: form(
+      formCoerce(z.object({ id: z.string(), request: schemas.UpdateBasalInjectionRequestSchema })),
+      handlers["basalInjection.update"]
+    ),
   };
 });
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
@@ -119,7 +143,10 @@ describe("EntryEditDialog saves", () => {
   });
 
   it("stops saving and stays open when the server refuses a record", async () => {
-    handlers["bolus.create"].mockRejectedValueOnce({ status: 400, body: { message: "Insulin is too high" } });
+    handlers["bolus.create"].mockRejectedValueOnce({
+      status: 400,
+      body: { message: "Insulin is too high" },
+    });
     const onClose = vi.fn();
     render(EntryEditDialog, { open: true, entry: null, onClose });
 
@@ -169,11 +196,20 @@ describe("EntryEditDialog saves", () => {
       },
     };
     const correlatedRecords: EntryRecord[] = [
-      { kind: "carbs", data: { id: id(2), mills: at, carbs: 30, carbTime: 15, absorptionTime: 180 } },
+      {
+        kind: "carbs",
+        data: { id: id(2), mills: at, carbs: 30, carbTime: 15, absorptionTime: 180 },
+      },
       { kind: "deviceEvent", data: { id: id(5), mills: at, notes: "New site" } },
       {
         kind: "basalInjection",
-        data: { id: id(6), mills: at, units: 10, notes: "Evening", insulinContext: { patientInsulinId: id(7) } },
+        data: {
+          id: id(6),
+          mills: at,
+          units: 10,
+          notes: "Evening",
+          insulinContext: { patientInsulinId: id(7) },
+        },
       },
     ];
     render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose: () => {} });
@@ -187,7 +223,13 @@ describe("EntryEditDialog saves", () => {
 
     const received = (kind: string) => handlers[`${kind}.update`].mock.calls[0][0];
     expect(received("bolus")).toMatchObject({
-      request: { duration: 30, programmed: 2.5, delivered: 2, insulinType: "Fiasp", unabsorbed: 0.5 },
+      request: {
+        duration: 30,
+        programmed: 2.5,
+        delivered: 2,
+        insulinType: "Fiasp",
+        unabsorbed: 0.5,
+      },
     });
     expect(received("carbs")).toMatchObject({ request: { carbTime: 15, absorptionTime: 180 } });
     expect(received("deviceEvent")).toMatchObject({ request: { notes: "New site" } });

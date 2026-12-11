@@ -8,13 +8,12 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Profiles;
-using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 
@@ -55,8 +54,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     private readonly DemoUISettingsProxy _demoSettings;
     private readonly IUISettingsService _settingsService;
     private readonly TenantClockResolver _clock;
-    private readonly ITenantAlertSettingsRepository _alertSettings;
-    private readonly IDndWindowRepository _dndWindows;
+    private readonly IDoNotDisturbNow _doNotDisturb;
     private readonly TimeProvider _time;
 
     /// <summary>
@@ -67,8 +65,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     /// <param name="demoSettings">The demo service's ui-settings, served in demo mode.</param>
     /// <param name="settingsService">Service for persisting and retrieving UI settings.</param>
     /// <param name="clock">The tenant's time zone, which an alarm schedule without its own reads the clock in.</param>
-    /// <param name="alertSettings">The tenant's recurring Do not disturb schedule.</param>
-    /// <param name="dndWindows">The tenant's manual Do not disturb windows.</param>
+    /// <param name="doNotDisturb">Whether Do not disturb is in effect, which is the alarm's quiet hours.</param>
     /// <param name="time">The clock a schedule is read against.</param>
     public UISettingsController(
         ILogger<UISettingsController> logger,
@@ -76,8 +73,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
         DemoUISettingsProxy demoSettings,
         IUISettingsService settingsService,
         TenantClockResolver clock,
-        ITenantAlertSettingsRepository alertSettings,
-        IDndWindowRepository dndWindows,
+        IDoNotDisturbNow doNotDisturb,
         TimeProvider time
     )
     {
@@ -86,8 +82,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
         _demoSettings = demoSettings;
         _settingsService = settingsService;
         _clock = clock;
-        _alertSettings = alertSettings;
-        _dndWindows = dndWindows;
+        _doNotDisturb = doNotDisturb;
         _time = time;
     }
 
@@ -376,6 +371,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     [HttpGet("notifications/alarms")]
     [DenyNoAccountViewer]
     [RequireScope(Scope.AlertsRead)]
+    [RemoteQuery]
     [ProducesResponseType(typeof(UserAlarmConfiguration), 200)]
     [ProducesResponseType(500)]
     public async Task<ActionResult<UserAlarmConfiguration>> GetAlarmConfiguration(
@@ -437,7 +433,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
             var config = await _settingsService.GetAlarmConfigurationAsync(cancellationToken);
             var zone = (await _clock.ResolveAsync(cancellationToken)).Zone;
             var now = _time.GetUtcNow();
-            var quietHours = await InQuietHoursAsync(now, zone, cancellationToken);
+            var quietHours = (await _doNotDisturb.ReadAsync(now.UtcDateTime, ct: cancellationToken)).Active;
 
             return Ok(AlarmProfileSelection.Resolve(config, urgency, now, zone, quietHours));
         }
@@ -446,17 +442,6 @@ public class UISettingsController : ControllerBase, IWriteScopedController
             _logger.LogError(ex, "Alarm configuration could not be read");
             return AlarmConfigurationUnavailable();
         }
-    }
-
-    private async Task<bool> InQuietHoursAsync(DateTimeOffset now, TimeZoneInfo? zone, CancellationToken ct)
-    {
-        var schedule = await _alertSettings.GetAsync(ct);
-        if (schedule.Resolve(now.UtcDateTime, zone?.Id) is not null)
-        {
-            return true;
-        }
-
-        return (await _dndWindows.GetActiveAsync(DndScope.All, ct)).Count > 0;
     }
 
     /// <summary>
@@ -480,6 +465,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     /// <returns>The saved alarm configuration</returns>
     [HttpPut("notifications/alarms")]
     [RequireDeclaredWriteScope]
+    [RemoteCommand(Invalidates = [nameof(GetAlarmConfiguration)])]
     [ProducesResponseType(typeof(UserAlarmConfiguration), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(500)]
@@ -514,6 +500,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     /// <returns>The saved alarm configuration</returns>
     [HttpPost("notifications/alarms/profiles")]
     [RequireDeclaredWriteScope]
+    [RemoteCommand(Invalidates = [nameof(GetAlarmConfiguration)])]
     [ProducesResponseType(typeof(UserAlarmConfiguration), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(500)]

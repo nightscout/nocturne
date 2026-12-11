@@ -4,10 +4,7 @@
   import { Card, CardContent } from "#lib/components/ui/card/index.js";
   import Lock from "@lucide/svelte/icons/lock";
 
-  let {
-    children,
-    ...rest
-  }: HTMLAttributes<HTMLDivElement> & { children: Snippet } = $props();
+  let { children, ...rest }: HTMLAttributes<HTMLDivElement> & { children: Snippet } = $props();
 </script>
 
 <Card {...rest}>

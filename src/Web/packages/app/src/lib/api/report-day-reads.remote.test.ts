@@ -1,13 +1,4 @@
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
   locals: {} as object,
@@ -119,8 +110,7 @@ describe("report reads of picked days", () => {
 
       await getActogramRange(FORTNIGHT);
 
-      const [start, end, summaryStart, summaryEnd] =
-        hoisted.actogram.mock.calls[0];
+      const [start, end, summaryStart, summaryEnd] = hoisted.actogram.mock.calls[0];
       expect(summaryStart).toBe(Date.parse("2025-06-01T00:00:00.000Z"));
       expect(summaryEnd).toBe(Date.parse("2025-06-15T00:00:00.000Z"));
       expect(start).toBe(Date.parse("2025-05-18T00:00:00.000Z"));
@@ -157,10 +147,7 @@ describe("report reads of picked days", () => {
       await getHourlyDeliveryReport(FORTNIGHT);
 
       for (const read of [hoisted.basalAnalysis, hoisted.hourlyDelivery]) {
-        expect(read).toHaveBeenCalledWith(
-          "2025-05-31T23:00:00.000Z",
-          "2025-06-14T22:59:59.999Z"
-        );
+        expect(read).toHaveBeenCalledWith("2025-05-31T23:00:00.000Z", "2025-06-14T22:59:59.999Z");
       }
     });
 
@@ -171,20 +158,13 @@ describe("report reads of picked days", () => {
       await getHourlyDeliveryReport(FORTNIGHT);
 
       for (const read of [hoisted.basalAnalysis, hoisted.hourlyDelivery]) {
-        expect(read).toHaveBeenCalledWith(
-          "2025-06-01T00:00:00.000Z",
-          "2025-06-14T23:59:59.999Z"
-        );
+        expect(read).toHaveBeenCalledWith("2025-06-01T00:00:00.000Z", "2025-06-14T23:59:59.999Z");
       }
     });
   });
 
   describe("the insulin delivery report", () => {
-    const reads = () => [
-      hoisted.insulinDelivery,
-      hoisted.dailyBasalBolus,
-      hoisted.hourlyDelivery,
-    ];
+    const reads = () => [hoisted.insulinDelivery, hoisted.dailyBasalBolus, hoisted.hourlyDelivery];
 
     async function readFortnight() {
       await getInsulinDeliveryReport(FORTNIGHT);
@@ -243,19 +223,13 @@ describe("report reads of picked days", () => {
 
       await getReportDays({ days: 14 });
 
-      expect(hoisted.punchCard).toHaveBeenCalledWith(
-        "2025-06-01",
-        "2025-06-14"
-      );
+      expect(hoisted.punchCard).toHaveBeenCalledWith("2025-06-01", "2025-06-14");
     });
 
     it("reads the picked days as they are", async () => {
       await getReportDays(FORTNIGHT);
 
-      expect(hoisted.punchCard).toHaveBeenCalledWith(
-        "2025-06-01",
-        "2025-06-14"
-      );
+      expect(hoisted.punchCard).toHaveBeenCalledWith("2025-06-01", "2025-06-14");
     });
   });
 });

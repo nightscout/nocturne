@@ -11,7 +11,14 @@ type Navigation = { type: string; to: { url: URL } | null; cancel: () => void };
 const BEDSIDE = {
   name: "Bedside",
   config: {
-    rows: [{ elements: [{ id: "iob-1", type: "iob" }, { id: "time-1", type: "time" }] }],
+    rows: [
+      {
+        elements: [
+          { id: "iob-1", type: "iob" },
+          { id: "time-1", type: "time" },
+        ],
+      },
+    ],
     settings: { timeFormat: "24" },
   },
 };
@@ -40,7 +47,11 @@ vi.mock("svelte-sonner", () => ({
   toast: { success: mocks.toastSuccess, error: mocks.toastError },
 }));
 vi.mock("#lib/hooks/copy-feedback.svelte.js", () => ({
-  createCopyFeedback: () => ({ copy: vi.fn(), copyDeferred: mocks.copyDeferred, isCopied: () => false }),
+  createCopyFeedback: () => ({
+    copy: vi.fn(),
+    copyDeferred: mocks.copyDeferred,
+    isCopied: () => false,
+  }),
 }));
 vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
   getDefinitions: () => remoteQuery(() => []),
@@ -49,14 +60,26 @@ vi.mock("#lib/api/clockfaces.remote.js", () => ({
   getByIdForEdit: () => remoteQuery(() => mocks.face ?? BEDSIDE),
 }));
 vi.mock("#lib/api/generated/clockFaces.generated.remote.js", () => ({
-  list: () => Object.assign(remoteQuery(() => []), { refresh: mocks.refreshFaces }),
-  getStarter: () => remoteQuery(() => ({ rows: [{ elements: [{ type: "sg", size: 40 }] }], settings: {} })),
+  list: () =>
+    Object.assign(
+      remoteQuery(() => []),
+      { refresh: mocks.refreshFaces }
+    ),
+  getStarter: () =>
+    remoteQuery(() => ({ rows: [{ elements: [{ type: "sg", size: 40 }] }], settings: {} })),
   update: mocks.update,
 }));
 vi.mock("#lib/api/generated/clockFaceDatas.generated.remote.js", () => ({
   getClockFaceParts: () => remoteQuery(() => undefined),
-  previewClockFaceData: () => Object.assign(remoteQuery(() => ({})), { refresh: mocks.refreshPreview }),
+  previewClockFaceData: () =>
+    Object.assign(
+      remoteQuery(() => ({})),
+      { refresh: mocks.refreshPreview }
+    ),
   previewClockFaceChart: () => remoteQuery(() => ({})),
+}));
+vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
+  getChartOptions: () => remoteQuery(() => undefined),
 }));
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
   const { getContext, setContext } = await import("svelte");
@@ -83,7 +106,10 @@ async function renderLoaded() {
   return screen;
 }
 
-/** Runs the page's latest navigation guard, as SvelteKit does before a navigation; true when it cancels it. */
+/**
+ * Runs the page's latest navigation guard, as SvelteKit does before a navigation; true when it
+ * cancels it.
+ */
 function navigate(type: string, to: string | null): boolean {
   let cancelled = false;
   mocks.guards.at(-1)?.({
@@ -173,7 +199,12 @@ describe("clock builder page keeping the edits", () => {
     mocks.update.mockResolvedValue(undefined);
     mocks.copyDeferred.mockReset();
     // As the clipboard does: the write lands once the text comes, and nothing is copied if it fails.
-    mocks.copyDeferred.mockImplementation((text: Promise<string>) => text.then(() => true, () => false));
+    mocks.copyDeferred.mockImplementation((text: Promise<string>) =>
+      text.then(
+        () => true,
+        () => false
+      )
+    );
     mocks.toastSuccess.mockReset();
     mocks.toastError.mockReset();
     mocks.gotos.length = 0;
@@ -188,7 +219,9 @@ describe("clock builder page keeping the edits", () => {
     expect(face.classList.contains("dark")).toBe(true);
     // The renderer names an element that shows nothing only in the editor.
     expect(canvas()!.textContent).toContain("IOB");
-    expect(getComputedStyle(face).backgroundColor).not.toBe(getComputedStyle(document.body).backgroundColor);
+    expect(getComputedStyle(face).backgroundColor).not.toBe(
+      getComputedStyle(document.body).backgroundColor
+    );
   });
 
   it("scrolls the canvas to a row wider than it, rather than clipping the row", async () => {
@@ -204,12 +237,16 @@ describe("clock builder page keeping the edits", () => {
     expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
 
     const first = browserPage.getByText("First", { exact: true }).element();
-    expect(first.getBoundingClientRect().left).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().left);
+    expect(first.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      scroller.getBoundingClientRect().left
+    );
 
     const last = browserPage.getByText("Last", { exact: true }).element();
     last.scrollIntoView({ inline: "end" });
     await expect.poll(() => scroller.scrollLeft).toBeGreaterThan(0);
-    expect(last.getBoundingClientRect().right).toBeLessThanOrEqual(scroller.getBoundingClientRect().right + 1);
+    expect(last.getBoundingClientRect().right).toBeLessThanOrEqual(
+      scroller.getBoundingClientRect().right + 1
+    );
   });
 
   it("marks the face Unsaved while it has edits, and clears the mark on save", async () => {
@@ -223,7 +260,10 @@ describe("clock builder page keeping the edits", () => {
 
     await expect.element(unsaved()).not.toBeInTheDocument();
     expect(mocks.update).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "face-1", request: expect.objectContaining({ name: "Kitchen" }) })
+      expect.objectContaining({
+        id: "face-1",
+        request: expect.objectContaining({ name: "Kitchen" }),
+      })
     );
   });
 
@@ -235,7 +275,9 @@ describe("clock builder page keeping the edits", () => {
     await vi.waitFor(() => expect(navigate("leave", null)).toBe(true));
     expect(navigate("link", "/clock")).toBe(true);
     const dialog = browserPage.getByRole("alertdialog");
-    await expect.element(dialog).toHaveTextContent("Your changes are not saved. You lose them when you leave.");
+    await expect
+      .element(dialog)
+      .toHaveTextContent("Your changes are not saved. You lose them when you leave.");
     await dialog.getByRole("button", { name: "Stay" }).click();
     expect(mocks.gotos).toEqual([]);
 
@@ -309,7 +351,10 @@ describe("clock builder page keeping the edits", () => {
     await renderLoaded();
     await browserPage.getByPlaceholder("Clock name").fill("Kitchen");
     mocks.update.mockRejectedValue(
-      Object.assign(new Error("Bad Request"), { status: 400, body: { message: "rows: a face holds at most 50 rows" } })
+      Object.assign(new Error("Bad Request"), {
+        status: 400,
+        body: { message: "rows: a face holds at most 50 rows" },
+      })
     );
 
     await browserPage.getByRole("button", { name: "Save and copy link" }).click();
@@ -341,7 +386,9 @@ describe("clock builder page keeping the edits", () => {
 
     // The message fills a live region that was there before it, and holds the message only.
     const status = browserPage.getByRole("status");
-    await expect.element(status).toHaveTextContent("The browser did not copy the link. Copy it from here:");
+    await expect
+      .element(status)
+      .toHaveTextContent("The browser did not copy the link. Copy it from here:");
     expect(status.element().contains(field.element())).toBe(false);
 
     await browserPage.getByRole("button", { name: "Close" }).click();
@@ -370,7 +417,9 @@ describe("clock builder page keeping the edits", () => {
 
     await browserPage.getByRole("button", { name: "Save and set up a screen" }).click();
 
-    await expect.element(browserPage.getByRole("dialog", { name: "Set up a screen" })).toBeVisible();
+    await expect
+      .element(browserPage.getByRole("dialog", { name: "Set up a screen" }))
+      .toBeVisible();
     expect(mocks.update).toHaveBeenCalledWith(
       expect.objectContaining({ request: expect.objectContaining({ name: "Kitchen" }) })
     );

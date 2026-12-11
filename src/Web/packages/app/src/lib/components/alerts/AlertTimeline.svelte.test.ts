@@ -1,7 +1,11 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, expect, it } from "vitest";
-import { AlertActorKind, AlertTimelineEntryKind, type AlertTimelineEntryResponse } from "@nocturne/api-client";
+import {
+  AlertActorKind,
+  AlertTimelineEntryKind,
+  type AlertTimelineEntryResponse,
+} from "@nocturne/api-client";
 import { formatClock, formatDayTime } from "#lib/utils/formatting.js";
 import AlertTimeline from "./AlertTimeline.svelte";
 
@@ -13,25 +17,44 @@ const timeline: AlertTimelineEntryResponse[] = [
     actorName: "Alex",
     snoozedUntil: "2026-11-29T03:15:00Z",
   },
-  { kind: AlertTimelineEntryKind.Seen, at: "2026-11-29T03:02:00Z", actorKind: AlertActorKind.Clock, actorName: "Kitchen" },
-  { kind: AlertTimelineEntryKind.Acknowledged, at: "2026-11-29T03:05:00Z", actorKind: AlertActorKind.System },
+  {
+    kind: AlertTimelineEntryKind.Seen,
+    at: "2026-11-29T03:02:00Z",
+    actorKind: AlertActorKind.Clock,
+    actorName: "Kitchen",
+  },
+  {
+    kind: AlertTimelineEntryKind.Acknowledged,
+    at: "2026-11-29T03:05:00Z",
+    actorKind: AlertActorKind.System,
+  },
 ];
 
 describe("AlertTimeline", () => {
   it("shows nothing for an alarm with no timeline", async () => {
-    render(AlertTimeline, { timeline: [], startedAt: "2026-11-29T03:00:00Z", endedAt: "2026-11-29T03:10:00Z" });
+    render(AlertTimeline, {
+      timeline: [],
+      startedAt: "2026-11-29T03:00:00Z",
+      endedAt: "2026-11-29T03:10:00Z",
+    });
     await expect.element(page.getByTestId("alert-timeline")).not.toBeInTheDocument();
   });
 
   it("opens to each entry in the order the server gives, with its time", async () => {
-    render(AlertTimeline, { timeline, startedAt: "2026-11-29T03:00:00Z", endedAt: "2026-11-29T03:10:00Z" });
+    render(AlertTimeline, {
+      timeline,
+      startedAt: "2026-11-29T03:00:00Z",
+      endedAt: "2026-11-29T03:10:00Z",
+    });
 
     const trigger = page.getByRole("button", { name: /Timeline/ });
     await expect.element(trigger).toHaveTextContent("Timeline (3)");
     await trigger.click();
 
     const items = page.getByRole("listitem");
-    await expect.element(items.nth(0)).toHaveTextContent(`Snoozed by Alex until ${formatClock("2026-11-29T03:15:00Z")}`);
+    await expect
+      .element(items.nth(0))
+      .toHaveTextContent(`Snoozed by Alex until ${formatClock("2026-11-29T03:15:00Z")}`);
     await expect.element(items.nth(0)).toHaveTextContent(formatClock("2026-11-29T03:00:00Z"));
     await expect.element(items.nth(1)).toHaveTextContent("Seen by Kitchen (clock)");
     await expect.element(items.nth(2)).toHaveTextContent("Acknowledged by Nocturne");
@@ -41,7 +64,9 @@ describe("AlertTimeline", () => {
     const start = new Date(2026, 10, 29, 23, 50).toISOString();
     const after = new Date(2026, 10, 30, 0, 5).toISOString();
     render(AlertTimeline, {
-      timeline: [{ kind: AlertTimelineEntryKind.Acknowledged, at: after, actorKind: AlertActorKind.System }],
+      timeline: [
+        { kind: AlertTimelineEntryKind.Acknowledged, at: after, actorKind: AlertActorKind.System },
+      ],
       startedAt: start,
       endedAt: after,
     });

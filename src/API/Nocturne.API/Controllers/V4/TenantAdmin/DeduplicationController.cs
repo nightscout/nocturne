@@ -41,14 +41,14 @@ public class DeduplicationController : ControllerBase
     [HttpPost("run")]
     [RemoteCommand(Invalidates = ["GetCurrentJobStatus"])]
     [ProducesResponseType(typeof(DeduplicationJobResponse), 202)]
+    [ProducesResponseType(403)]
     [ProducesResponseType(500)]
-    public async Task<ActionResult<DeduplicationJobResponse>> StartDeduplicationJob(
-        CancellationToken cancellationToken = default)
-    {
-        _logger.LogInformation("Starting deduplication job");
-
-        try
+    public Task<ActionResult<DeduplicationJobResponse>> StartDeduplicationJob(
+        CancellationToken cancellationToken = default) =>
+        RefusingHistoryLimitedAsync<DeduplicationJobResponse>(async () =>
         {
+            _logger.LogInformation("Starting deduplication job");
+
             var jobId = await _deduplication.StartRunAsync(cancellationToken);
 
             return Accepted(new DeduplicationJobResponse
@@ -57,12 +57,7 @@ public class DeduplicationController : ControllerBase
                 Message = "Deduplication job started",
                 StatusUrl = $"/api/v4/admin/deduplication/status/{jobId}"
             });
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            return Problem(detail: ex.Message, statusCode: 403, title: "Forbidden");
-        }
-    }
+        });
 
     /// <summary>
     /// The tenant's current deduplication run, with a null run when it has had none, so a reopened
@@ -71,63 +66,78 @@ public class DeduplicationController : ControllerBase
     [HttpGet("status")]
     [RemoteQuery]
     [ProducesResponseType(typeof(CurrentDeduplicationRunResponse), 200)]
+    [ProducesResponseType(403)]
     [ProducesResponseType(500)]
-    public async Task<ActionResult<CurrentDeduplicationRunResponse>> GetCurrentJobStatus(
-        CancellationToken cancellationToken = default)
-    {
-        var status = await _deduplication.GetCurrentRunStatusAsync(cancellationToken);
+    public Task<ActionResult<CurrentDeduplicationRunResponse>> GetCurrentJobStatus(
+        CancellationToken cancellationToken = default) =>
+        RefusingHistoryLimitedAsync<CurrentDeduplicationRunResponse>(async () =>
+        {
+            var status = await _deduplication.GetCurrentRunStatusAsync(cancellationToken);
 
-        return Ok(new CurrentDeduplicationRunResponse { Run = status });
-    }
+            return Ok(new CurrentDeduplicationRunResponse { Run = status });
+        });
 
     /// <inheritdoc cref="IDeduplicationAdmin.GetRunStatusAsync"/>
     [HttpGet("status/{jobId:guid}")]
     [RemoteQuery]
     [ProducesResponseType(typeof(DeduplicationJobStatus), 200)]
+    [ProducesResponseType(403)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]
-    public async Task<ActionResult<DeduplicationJobStatus>> GetJobStatus(
+    public Task<ActionResult<DeduplicationJobStatus>> GetJobStatus(
         Guid jobId,
-        CancellationToken cancellationToken = default)
-    {
-        _logger.LogDebug("Getting status for deduplication job {JobId}", jobId);
-
-        var status = await _deduplication.GetRunStatusAsync(jobId, cancellationToken);
-
-        if (status == null)
+        CancellationToken cancellationToken = default) =>
+        RefusingHistoryLimitedAsync<DeduplicationJobStatus>(async () =>
         {
-            return Problem(detail: "Job not found", statusCode: 404, title: "Not Found");
-        }
+            _logger.LogDebug("Getting status for deduplication job {JobId}", jobId);
 
-        return Ok(status);
+            var status = await _deduplication.GetRunStatusAsync(jobId, cancellationToken);
+
+            return status == null
+                ? Problem(detail: "Job not found", statusCode: 404, title: "Not Found")
+                : Ok(status);
+        });
+
+    private async Task<ActionResult<T>> RefusingHistoryLimitedAsync<T>(Func<Task<ActionResult<T>>> action)
+    {
+        try
+        {
+            return await action();
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Problem(detail: ex.Message, statusCode: 403, title: "Forbidden");
+        }
     }
 
     /// <inheritdoc cref="IDeduplicationAdmin.CancelRunAsync"/>
     [HttpPost("cancel/{jobId:guid}")]
     [RemoteCommand(Invalidates = ["GetJobStatus", "GetCurrentJobStatus"])]
     [ProducesResponseType(typeof(CancelJobResponse), 200)]
+    [ProducesResponseType(403)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]
-    public async Task<ActionResult<CancelJobResponse>> CancelJob(
+    public Task<ActionResult<CancelJobResponse>> CancelJob(
         Guid jobId,
-        CancellationToken cancellationToken = default)
-    {
-        _logger.LogInformation("Cancelling deduplication job {JobId}", jobId);
-
-        var cancelled = await _deduplication.CancelRunAsync(jobId, cancellationToken);
-
-        if (!cancelled)
+        CancellationToken cancellationToken = default) =>
+        RefusingHistoryLimitedAsync<CancelJobResponse>(async () =>
         {
-            return Problem(detail: "Job not found or already completed", statusCode: 404, title: "Not Found");
-        }
+            _logger.LogInformation("Cancelling deduplication job {JobId}", jobId);
 
-        return Ok(new CancelJobResponse
-        {
-            JobId = jobId,
-            Cancelled = true,
-            Message = "Job cancellation requested"
+            var cancelled = await _deduplication.CancelRunAsync(jobId, cancellationToken);
+
+            if (!cancelled)
+            {
+                return Problem(detail: "Job not found or already completed", statusCode: 404, title: "Not Found");
+            }
+
+            return Ok(new CancelJobResponse
+            {
+                JobId = jobId,
+                Cancelled = true,
+                Message = "Job cancellation requested"
+            });
         });
-    }
 
     /// <inheritdoc cref="IDeduplicationAdmin.GetLinkedRecordsAsync"/>
     [HttpGet("records/{recordType}/{recordId}/sources")]

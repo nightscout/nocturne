@@ -161,6 +161,17 @@ public static class KnownOAuthClients
         },
         new()
         {
+            // The Pebble watchface's phone-side PebbleKit JS (src/Pebble). It signs in with the
+            // device flow, so it has no redirect URI.
+            SoftwareId = "dev.nocturne.pebble",
+            DisplayName = "Nocturne for Pebble",
+            Homepage = "https://github.com/nightscout/nocturne",
+            LogoUri = "/logos/nocturne.svg",
+            RedirectUris = [],
+            TypicalScopes = [Scope.GlucoseRead, Scope.TreatmentsRead],
+        },
+        new()
+        {
             SoftwareId = "com.nocturne.widget.windows",
             DisplayName = "Nocturne Windows Widget",
             Homepage = "https://github.com/nightscout/nocturne",
@@ -189,6 +200,40 @@ public static class KnownOAuthClients
                 Scope.TreatmentsRead,
                 Scope.DevicesRead,
                 Scope.TherapyRead,
+            ],
+        },
+        new()
+        {
+            // The browser extension (src/Web/packages/browser-extension) signs in with the device
+            // flow, so it registers with no redirect URIs.
+            SoftwareId = "com.nocturne.extension.chrome",
+            DisplayName = "Nocturne for Chrome",
+            Homepage = "https://getnocturne.dev/docs/browser-extension",
+            LogoUri = "/logos/nocturne.svg",
+            RedirectUris = [],
+            TypicalScopes =
+            [
+                Scope.GlucoseRead,
+                Scope.TreatmentsRead,
+                Scope.AlertsRead,
+                Scope.DeviceNotify,
+            ],
+        },
+        new()
+        {
+            // The browser extension (src/Web/packages/browser-extension) signs in with the device
+            // flow, so it registers with no redirect URIs.
+            SoftwareId = "com.nocturne.extension.firefox",
+            DisplayName = "Nocturne for Firefox",
+            Homepage = "https://getnocturne.dev/docs/browser-extension",
+            LogoUri = "/logos/nocturne.svg",
+            RedirectUris = [],
+            TypicalScopes =
+            [
+                Scope.GlucoseRead,
+                Scope.TreatmentsRead,
+                Scope.AlertsRead,
+                Scope.DeviceNotify,
             ],
         },
         new()

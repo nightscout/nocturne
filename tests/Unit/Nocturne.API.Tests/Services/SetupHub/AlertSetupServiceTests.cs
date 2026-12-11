@@ -98,7 +98,7 @@ public class AlertSetupServiceTests : IDisposable
 
         points.Should().BeEquivalentTo(new Dictionary<StarterAlertKind, AlertSetupService.StartingPoint>
         {
-            [StarterAlertKind.UrgentLow] = new(55, true, false),
+            [StarterAlertKind.UrgentLow] = new(54, true, false),
             [StarterAlertKind.Low] = new(70, true, false),
             [StarterAlertKind.High] = new(250, true, false),
             [StarterAlertKind.NoReadings] = new(0, true, false),
@@ -126,7 +126,7 @@ public class AlertSetupServiceTests : IDisposable
         var points = AlertSetupService.StartingPoints(
             new NightscoutAlarmSettings(mgdl.ToDecimal(), mgdl.ToDecimal(), mgdl.ToDecimal(), null, null, null, null, null, null));
 
-        points[StarterAlertKind.UrgentLow].Mgdl.Should().Be(55);
+        points[StarterAlertKind.UrgentLow].Mgdl.Should().Be(54);
         points[StarterAlertKind.Low].Mgdl.Should().Be(70);
         points[StarterAlertKind.High].Mgdl.Should().Be(250);
         points.Values.Should().OnlyContain(p => !p.FromNightscout);
@@ -150,7 +150,7 @@ public class AlertSetupServiceTests : IDisposable
             new NightscoutAlarmSettings(null, null, null, null, null, false, null, null, null));
 
         points[StarterAlertKind.Low].Should().Be(new AlertSetupService.StartingPoint(70, false, true));
-        points[StarterAlertKind.UrgentLow].Should().Be(new AlertSetupService.StartingPoint(55, true, false));
+        points[StarterAlertKind.UrgentLow].Should().Be(new AlertSetupService.StartingPoint(54, true, false));
     }
 
     [Fact]
@@ -185,7 +185,7 @@ public class AlertSetupServiceTests : IDisposable
         var status = await Service().GetAsync(CallerId, CancellationToken.None);
 
         status.ThresholdsFrom.Should().Be(AlertThresholdSource.Defaults);
-        status.Rules.Select(r => r.Threshold).Should().Equal(55m, 70m, 250m, null);
+        status.Rules.Select(r => r.Threshold).Should().Equal(54m, 70m, 250m, null);
         status.Rules.Should().OnlyContain(r => r.IsEnabled);
     }
 

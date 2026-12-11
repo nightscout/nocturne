@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models.Configuration;
@@ -109,20 +110,23 @@ public class AlarmProfileConfiguration
     /// <summary>
     /// The generic profile of a type: what an in-app alarm plays when the tenant has no profile for it.
     /// </summary>
+    /// <remarks>
+    /// The four glucose thresholds are <see cref="DefaultGlucoseThresholds"/>.
+    /// </remarks>
     public static AlarmProfileConfiguration DefaultFor(AlarmTriggerType type)
     {
         var urgent = type is AlarmTriggerType.UrgentHigh or AlarmTriggerType.UrgentLow;
         var (name, description, threshold, soundId, flashColor, snooze, priority, forecastLead) = type switch
         {
-            AlarmTriggerType.UrgentHigh => ("Urgent High", "Critical high glucose alert", 250, "alarm-urgent", "var(--glucose-very-high)", 15, AlarmPriority.Critical, (int?)null),
-            AlarmTriggerType.Low => ("Low", "Below target range", 70, "alarm-low", "var(--glucose-low)", 15, AlarmPriority.High, null),
-            AlarmTriggerType.UrgentLow => ("Urgent Low", "Critical low glucose alert", 55, "alarm-urgent", "var(--glucose-very-high)", 5, AlarmPriority.Critical, null),
+            AlarmTriggerType.UrgentHigh => ("Urgent High", "Critical high glucose alert", DefaultGlucoseThresholds.UrgentHigh, "alarm-urgent", "var(--glucose-very-high)", 15, AlarmPriority.Critical, (int?)null),
+            AlarmTriggerType.Low => ("Low", "Below target range", DefaultGlucoseThresholds.Low, "alarm-low", "var(--glucose-low)", 15, AlarmPriority.High, null),
+            AlarmTriggerType.UrgentLow => ("Urgent Low", "Critical low glucose alert", DefaultGlucoseThresholds.UrgentLow, "alarm-urgent", "var(--glucose-very-high)", 5, AlarmPriority.Critical, null),
             AlarmTriggerType.RisingFast => ("Rising Fast", "Glucose rising rapidly", 3, "alert", "var(--glucose-high)", 30, AlarmPriority.Normal, null),
             AlarmTriggerType.FallingFast => ("Falling Fast", "Glucose falling rapidly", 3, "alert", "var(--primary)", 15, AlarmPriority.High, null),
             AlarmTriggerType.StaleData => ("Stale Data", "No new readings received", 15, "alert", "var(--muted-foreground)", 30, AlarmPriority.Normal, null),
             AlarmTriggerType.ForecastLow => ("Forecast Low", "Predicted to go low soon", 80, "alarm-low", "var(--glucose-low)", 15, AlarmPriority.High, 30),
             AlarmTriggerType.Custom => ("Custom Alarm", "Custom glucose range alert", 100, "alarm-default", "var(--primary)", 30, AlarmPriority.Normal, null),
-            _ => ("High", "Above target range", 180, "alarm-high", "var(--glucose-high)", 30, AlarmPriority.Normal, null),
+            _ => ("High", "Above target range", DefaultGlucoseThresholds.High, "alarm-high", "var(--glucose-high)", 30, AlarmPriority.Normal, null),
         };
         return new AlarmProfileConfiguration
         {
@@ -246,13 +250,15 @@ public class AlarmVibrationSettings
     public bool Enabled { get; set; } = true;
 
     /// <summary>
-    /// Vibration pattern: "short", "long", "sos", "continuous", or custom pattern
+    /// The named pattern: <see cref="AlarmVibrationPatterns.Sound"/>, "short", "long", "sos" or "continuous".
+    /// <see cref="AlarmVibrationPatterns.For"/> reads it.
     /// </summary>
     [JsonPropertyName("pattern")]
-    public string Pattern { get; set; } = "short";
+    public string Pattern { get; set; } = AlarmVibrationPatterns.Sound;
 
     /// <summary>
-    /// Custom vibration pattern as array of milliseconds [vibrate, pause, vibrate, pause, ...]
+    /// Custom vibration pattern as array of milliseconds [vibrate, pause, vibrate, pause, ...], which wins
+    /// over <see cref="Pattern"/>.
     /// </summary>
     [JsonPropertyName("customPattern")]
     public List<int>? CustomPattern { get; set; }
@@ -399,6 +405,7 @@ public class UserAlarmConfiguration
     /// Global volume level (0-100)
     /// </summary>
     [JsonPropertyName("globalVolume")]
+    [Range(0, 100)]
     public int GlobalVolume { get; set; } = 80;
 
     [JsonPropertyName("profiles")]

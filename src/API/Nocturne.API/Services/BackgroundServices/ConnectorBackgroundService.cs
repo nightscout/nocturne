@@ -387,7 +387,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         {
             return ConnectorUrl.ResolveBase(url, ConnectorName);
         }
-        catch (InvalidOperationException ex)
+        catch (UnusableConnectorAddressException ex)
         {
             Logger.LogWarning(
                 "{ConnectorName} URL for tenant {TenantSlug} cannot be resolved to an absolute http(s) URL ({Reason}), will rely on polling",

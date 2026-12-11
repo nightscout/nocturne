@@ -3,7 +3,10 @@ import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
-import { ALL_SCOPES, profileResponse } from "#lib/components/reports/loop-analysis/daily-profile.test-fixtures.js";
+import {
+  ALL_SCOPES,
+  profileResponse,
+} from "#lib/components/reports/loop-analysis/daily-profile.test-fixtures.js";
 import Harness from "./FiltersPanelHarness.test.svelte";
 
 // The exercise picker reads its list only when opened; these tests never open it.
@@ -12,7 +15,10 @@ vi.mock("#lib/api/generated/exerciseAdjustments.generated.remote.js", () => ({
   saveExerciseAdjustments: async () => ({}),
 }));
 
-/** The browser history as SvelteKit's goto leaves it: a push adds an entry, a replace swaps the last. */
+/**
+ * The browser history as SvelteKit's goto leaves it: a push adds an entry, a replace swaps the
+ * last.
+ */
 const nav = vi.hoisted(() => ({ history: [] as string[], fetched: [] as unknown[] }));
 
 vi.mock("$app/state", async () => {
@@ -59,7 +65,8 @@ function back() {
   pageState.url = new URL(nav.history.at(-1)!) as typeof pageState.url;
 }
 
-const START = "http://localhost/reports/loop-analysis/daily-profile?days=14&isDefault=false&weekdays=6";
+const START =
+  "http://localhost/reports/loop-analysis/daily-profile?days=14&isDefault=false&weekdays=6";
 
 describe("the reports Filters panel on a Loop Analysis page", () => {
   beforeEach(() => {

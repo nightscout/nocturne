@@ -21,8 +21,9 @@ public sealed record LegacySocketPermissions(bool Read, bool Write, bool WriteTr
 {
     /// <summary>
     /// The scopes a collection checks a write against beyond <see cref="Write"/>
-    /// (<see cref="ILegacySocketCollection.PermitsAsync"/>): the granted scopes, or none for an
-    /// unauthenticated caller. Read only after <see cref="LegacySocketConditions.Refusal"/> has passed.
+    /// (<see cref="ILegacySocketCollection.Permits"/>, <see cref="ILegacySocketDocument.Permits"/>): the
+    /// granted scopes, or none for an unauthenticated caller. Read only after
+    /// <see cref="LegacySocketConditions.Refusal"/> has passed.
     /// </summary>
     public IReadOnlySet<string> WriteScopes { get; init; } = new HashSet<string>();
 

@@ -23,9 +23,7 @@ describe("getGlucoseStatusClass", () => {
   });
 
   it("falls back to the Unknown style for undefined", () => {
-    expect(getGlucoseStatusClass(undefined)).toEqual(
-      glucoseStatusStyles[GlucoseStatus.Unknown]
-    );
+    expect(getGlucoseStatusClass(undefined)).toEqual(glucoseStatusStyles[GlucoseStatus.Unknown]);
   });
 
   it("returns the mapped style for a known status", () => {
@@ -50,9 +48,7 @@ describe("getGlucoseTileVariant", () => {
 
   it("is neutral for a missing status or one this build does not know", () => {
     expect(getGlucoseTileVariant(undefined)).toBe("neutral");
-    expect(getGlucoseTileVariant("SomethingNew" as GlucoseStatus)).toBe(
-      "neutral"
-    );
+    expect(getGlucoseTileVariant("SomethingNew" as GlucoseStatus)).toBe("neutral");
   });
 });
 

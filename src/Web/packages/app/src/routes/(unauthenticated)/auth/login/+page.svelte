@@ -17,10 +17,7 @@
   import LoginForm from "#lib/components/auth/LoginForm.svelte";
   import RequestMembershipDialog from "#lib/components/members/RequestMembershipDialog.svelte";
   import GuestCodeForm from "#lib/components/auth/GuestCodeForm.svelte";
-  import {
-    dismissGuestCode,
-    restoreGuestCode,
-  } from "#lib/components/auth/guest-code-dismissal.js";
+  import { dismissGuestCode, restoreGuestCode } from "#lib/components/auth/guest-code-dismissal.js";
 
   let { data } = $props();
 
@@ -78,16 +75,12 @@
       {#if showGuestCode}
         <Card.Title class="text-2xl font-bold">Enter your guest code</Card.Title>
         <Card.Description>
-          Enter the code you were given to view health data. The code works
-          once. This device stays signed in for 48 hours.
+          Enter the code you were given to view health data. The code works once. This device stays
+          signed in for 48 hours.
         </Card.Description>
       {:else}
-        <Card.Title class="text-2xl font-bold">
-          Welcome to Nocturne
-        </Card.Title>
-        <Card.Description>
-          Sign in to access your glucose data and settings
-        </Card.Description>
+        <Card.Title class="text-2xl font-bold">Welcome to Nocturne</Card.Title>
+        <Card.Description>Sign in to access your glucose data and settings</Card.Description>
       {/if}
     </Card.Header>
 
@@ -107,7 +100,7 @@
     {/if}
 
     {#if showGuestCode}
-      <Card.Content data-testid="login-guest-code"><GuestCodeForm returnUrl={returnUrl} /></Card.Content>
+      <Card.Content data-testid="login-guest-code"><GuestCodeForm {returnUrl} /></Card.Content>
 
       <Card.Footer class="flex flex-col space-y-2">
         <Button
@@ -134,11 +127,7 @@
           />
         </div>
 
-        <LoginForm
-          returnUrl={returnUrl}
-          tenantless={tenantless}
-          pendingStepUpToken={data.stepUpToken}
-        />
+        <LoginForm {returnUrl} {tenantless} pendingStepUpToken={data.stepUpToken} />
       </Card.Content>
 
       <Card.Footer class="flex flex-col space-y-2">
@@ -162,46 +151,37 @@
             <Button
               variant="link"
               data-testid="request-membership-link"
-              onclick={() => showRequestDialog = true}
-            >Request membership</Button>
+              onclick={() => (showRequestDialog = true)}>Request membership</Button
+            >
           </div>
         {/if}
         <div class="text-center text-xs text-muted-foreground">
           <p>
-            By signing in, you agree to our 
+            By signing in, you agree to our
 
-            <a
-              href={resolve('terms')}
-              class="underline hover:text-foreground"
-            >terms of service</a>
+            <a href={resolve("terms")} class="underline hover:text-foreground">terms of service</a>
 
-            and 
+            and
 
-            <a
-              href={resolve('privacy')}
-              class="underline hover:text-foreground"
-            >privacy policy</a>
+            <a href={resolve("privacy")} class="underline hover:text-foreground">privacy policy</a>
           </p>
         </div>
         {#if !authStatusQuery.loading}
-        <div class="text-center text-xs text-muted-foreground">
-          <p>
-            {#if emailRecoveryOffered}
-              <a
-                href={resolve('auth/recovery/email')}
-                class="underline hover:text-foreground"
-                data-testid="cant-sign-in-link"
-              >Cannot sign in?</a>
-            {:else}
-              Having trouble signing in? 
+          <div class="text-center text-xs text-muted-foreground">
+            <p>
+              {#if emailRecoveryOffered}
+                <a
+                  href={resolve("auth/recovery/email")}
+                  class="underline hover:text-foreground"
+                  data-testid="cant-sign-in-link">Cannot sign in?</a
+                >
+              {:else}
+                Having trouble signing in?
 
-              <a
-                href={resolve('auth/help')}
-                class="underline hover:text-foreground"
-              >Get help</a>
-            {/if}
-          </p>
-        </div>
+                <a href={resolve("auth/help")} class="underline hover:text-foreground">Get help</a>
+              {/if}
+            </p>
+          </div>
         {/if}
       </Card.Footer>
     {/if}

@@ -24,6 +24,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// are not scanned: they run once, before any writer, and the backfill is the one that writes reasons.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public partial class MembershipWriteGuardTests
 {
     private const string Writer = "src/Infrastructure/Nocturne.Infrastructure.Data/Services/MembershipReasons.cs";

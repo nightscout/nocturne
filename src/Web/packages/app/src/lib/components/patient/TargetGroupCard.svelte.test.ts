@@ -1,10 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  DiabetesPopulation,
-  type TargetGroupState,
-} from "@nocturne/api-client";
+import { DiabetesPopulation, type TargetGroupState } from "@nocturne/api-client";
 
 let group: DiabetesPopulation;
 let set_args: unknown[];
@@ -80,17 +77,13 @@ describe("TargetGroupCard", () => {
       "Pregnancy, type 1",
       "Pregnancy, type 2 or gestational",
     ])
-      await expect
-        .element(page.getByRole("radio", { name: new RegExp(name) }))
-        .toBeVisible();
+      await expect.element(page.getByRole("radio", { name: new RegExp(name) })).toBeVisible();
     await expect
       .element(page.getByRole("radio", { name: /Type 1 or type 2, adult/ }))
       .toBeChecked();
     await expect
       .element(page.getByTestId(`target-group-${DiabetesPopulation.Elderly}`))
-      .toHaveTextContent(
-        /more than 50% of the time in range, less than 1% below it/
-      );
+      .toHaveTextContent(/more than 50% of the time in range, less than 1% below it/);
     await expect
       .element(page.getByTestId(`target-group-${DiabetesPopulation.Pregnancy}`))
       .toHaveTextContent(/No goal for the time in range/);
@@ -100,9 +93,7 @@ describe("TargetGroupCard", () => {
     group = DiabetesPopulation.PregnancyType1;
     renderCard();
 
-    await expect
-      .element(page.getByRole("radio", { name: /Pregnancy, type 1/ }))
-      .toBeChecked();
+    await expect.element(page.getByRole("radio", { name: /Pregnancy, type 1/ })).toBeChecked();
     expect(suggestion().elements()).toHaveLength(0);
   });
 
@@ -111,9 +102,7 @@ describe("TargetGroupCard", () => {
 
     await page.getByRole("radio", { name: /Pregnancy, type 1/ }).click();
 
-    await expect
-      .poll(() => set_args)
-      .toEqual([{ group: DiabetesPopulation.PregnancyType1 }]);
+    await expect.poll(() => set_args).toEqual([{ group: DiabetesPopulation.PregnancyType1 }]);
     await expect.element(suggestion()).toBeVisible();
     await expect.element(suggestion()).toHaveTextContent(/63/);
     expect(range_writes).toEqual([]);
@@ -140,9 +129,7 @@ describe("TargetGroupCard", () => {
     await expect
       .element(page.getByRole("button", { name: "Use the consensus range" }))
       .toBeDisabled();
-    await expect
-      .element(page.getByText(/Another app manages this profile/))
-      .toBeVisible();
+    await expect.element(page.getByText(/Another app manages this profile/)).toBeVisible();
   });
 
   it("states a failed save and makes no offer", async () => {
@@ -151,9 +138,7 @@ describe("TargetGroupCard", () => {
 
     await page.getByRole("radio", { name: /Older or high risk/ }).click();
 
-    await expect
-      .element(page.getByText("We could not save the target group."))
-      .toBeVisible();
+    await expect.element(page.getByText("We could not save the target group.")).toBeVisible();
     expect(suggestion().elements()).toHaveLength(0);
   });
 });

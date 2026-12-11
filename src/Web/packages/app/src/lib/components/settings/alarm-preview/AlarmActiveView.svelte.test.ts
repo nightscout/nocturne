@@ -27,16 +27,10 @@ describe("AlarmActiveView", () => {
       ...handlers(),
     });
 
-    await expect
-      .element(page.getByText("Urgent low", { exact: true }))
-      .toBeVisible();
-    await expect
-      .element(page.getByText("BG Now: 54 mg/dL", { exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByText("Urgent low", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("BG Now: 54 mg/dL", { exact: true })).toBeVisible();
     await expect.element(page.getByText("My low")).not.toBeInTheDocument();
-    await expect
-      .element(page.getByText("Glucose alert"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("Glucose alert")).not.toBeInTheDocument();
     await expect.element(page.getByText(/^55/)).not.toBeInTheDocument();
   });
 
@@ -48,9 +42,7 @@ describe("AlarmActiveView", () => {
     });
 
     await expect.element(page.getByText("Low", { exact: true })).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Dismiss alarm" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Dismiss alarm" })).toBeVisible();
     await expect.element(page.getByText(/^Snooze/)).not.toBeInTheDocument();
     expect(container.querySelector(".text-6xl")).toBeNull();
   });
@@ -73,9 +65,7 @@ describe("AlarmActiveView", () => {
       const { container } = flashing(true);
 
       const dialog = container.querySelector("dialog") as HTMLDialogElement;
-      const flash = dialog.querySelector(
-        "[data-testid=alarm-flash]"
-      ) as HTMLElement;
+      const flash = dialog.querySelector("[data-testid=alarm-flash]") as HTMLElement;
       expect(dialog.open).toBe(true);
       expect(flash).not.toBeNull();
       expect(getComputedStyle(dialog).position).toBe("fixed");
@@ -87,8 +77,7 @@ describe("AlarmActiveView", () => {
       expect(content.length).toBeGreaterThan(0);
       for (const child of content) {
         expect(
-          flash.compareDocumentPosition(child) &
-            Node.DOCUMENT_POSITION_FOLLOWING
+          flash.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING
         ).toBeTruthy();
         expect(getComputedStyle(child).position).toBe("relative");
       }
@@ -96,15 +85,11 @@ describe("AlarmActiveView", () => {
 
     it("is not drawn between flashes or for a profile without screen flash", async () => {
       const off = flashing(true, false);
-      expect(
-        off.container.querySelector("[data-testid=alarm-flash]")
-      ).toBeNull();
+      expect(off.container.querySelector("[data-testid=alarm-flash]")).toBeNull();
       off.unmount();
 
       const never = flashing(false);
-      expect(
-        never.container.querySelector("[data-testid=alarm-flash]")
-      ).toBeNull();
+      expect(never.container.querySelector("[data-testid=alarm-flash]")).toBeNull();
     });
   });
 });

@@ -4,6 +4,7 @@ using Nocturne.API.Extensions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 
 namespace Nocturne.API.Reports;
 
@@ -117,6 +118,7 @@ internal sealed record ReportField(
 
     /// <summary>The unit of an HbA1c field: the caller's HbA1c unit (<see cref="ReportDatasetRequest.A1cMmolMol"/>).</summary>
     public const string A1cUnit = "a1c";
+    public const string GlucoseRateUnit = GlucoseUnit + "/min";
 
     /// <summary>
     /// A row field holding one sentence the API wrote about the row; a <see cref="Companion"/> field.
@@ -162,6 +164,14 @@ internal sealed record ReportField(
 
     /// <summary>Whether the field's values are glucose, or glucose per something, so written in the display unit.</summary>
     public bool InGlucoseUnit => Unit is not null && (Unit == GlucoseUnit || Unit.StartsWith(GlucoseUnit + "/", StringComparison.Ordinal));
+
+    /// <summary>What the field's values measure in glucose, read off the unit before <see cref="ResolveUnit"/> replaces it.</summary>
+    public FlagFactGlucose Glucose => Unit switch
+    {
+        GlucoseUnit => FlagFactGlucose.Level,
+        GlucoseRateUnit => FlagFactGlucose.RatePerMinute,
+        _ => FlagFactGlucose.None,
+    };
 
     public ReportField ResolveUnit(bool useMmol, bool? a1cMmolMol = null) =>
         InGlucoseUnit ? this with { Unit = (useMmol ? "mmol/L" : "mg/dL") + Unit![GlucoseUnit.Length..] }

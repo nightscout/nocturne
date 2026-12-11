@@ -1,23 +1,18 @@
-import {
-  getReadingCount,
-  getReportsAnalysis,
-} from "#lib/api/reports.remote.js";
+import { getReadingCount, getReportsAnalysis } from "#lib/api/reports.remote.js";
 import type { ReportsParamsReturn } from "./date-params.svelte";
 import { contextResource, useResourceContext } from "./resource-context.svelte";
 
 interface RangeSummaryOptions {
   errorTitle?: string;
   /**
-   * `separate` registers the count and the analytics with the layout on their
-   * own, so one can fail or load while the other shows. `combined` registers
-   * them as one unit: loading if either loads, with data only when both have
-   * it, and a retry runs both.
+   * `separate` registers the count and the analytics with the layout on their own, so one can fail
+   * or load while the other shows. `combined` registers them as one unit: loading if either loads,
+   * with data only when both have it, and a retry runs both.
    */
   registration: "separate" | "combined";
   /**
-   * While false neither query runs and both read as empty and idle: an
-   * analytics call the viewer's scopes do not allow would 403 and replace the
-   * page with an error.
+   * While false neither query runs and both read as empty and idle: an analytics call the viewer's
+   * scopes do not allow would 403 and replace the page with an error.
    */
   enabled?: () => boolean;
 }
@@ -30,13 +25,10 @@ const withheld = {
 };
 
 /**
- * The reading count and the range analytics a report summarises, as resources
- * registered with the layout's guard. Call from component initialisation.
+ * The reading count and the range analytics a report summarises, as resources registered with the
+ * layout's guard. Call from component initialisation.
  */
-export function rangeSummaryResources(
-  params: ReportsParamsReturn,
-  options: RangeSummaryOptions
-) {
+export function rangeSummaryResources(params: ReportsParamsReturn, options: RangeSummaryOptions) {
   const { errorTitle, registration, enabled = () => true } = options;
   const active = registration === "combined" ? () => false : undefined;
 

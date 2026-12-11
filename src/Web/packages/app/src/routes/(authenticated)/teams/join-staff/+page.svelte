@@ -31,9 +31,15 @@
   {/snippet}
   {#snippet details(invite)}
     <div class="space-y-2 text-sm">
-      <p>As staff, you see the sites that the team has access to and that let you in. You cannot manage the team.</p>
       <p>
-        Your access: <StaffNarrowing narrowing={invite.narrowing} roles={invite.suggestableRoles ?? []} />
+        As staff, you see the sites that the team has access to and that let you in. You cannot
+        manage the team.
+      </p>
+      <p>
+        Your access: <StaffNarrowing
+          narrowing={invite.narrowing}
+          roles={invite.suggestableRoles ?? []}
+        />
       </p>
       <p class="text-muted-foreground">
         At some sites, an owner must approve you before you can see the site.

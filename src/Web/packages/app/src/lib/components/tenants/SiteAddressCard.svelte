@@ -55,18 +55,16 @@
 
   const availability = createSlugAvailability(
     () => newSlug,
-    (slug) => validateSlug({ slug }),
+    (slug) => validateSlug({ slug })
   );
 
   const newAddress = $derived(
     availability.normalized && subdomain?.baseDomain
       ? `https://${availability.normalized}.${subdomain.baseDomain}`
-      : null,
+      : null
   );
 
-  const canSave = $derived(
-    availability.current.state === "available" && understood && !saving,
-  );
+  const canSave = $derived(availability.current.state === "available" && understood && !saving);
 
   function openDialog() {
     newSlug = "";
@@ -128,16 +126,18 @@
     </dl>
 
     {#if subdomain?.canChange && !isDemo}
-      <Button variant="outline" onclick={openDialog} disabled={waitUntil !== null}>Change address</Button>
+      <Button variant="outline" onclick={openDialog} disabled={waitUntil !== null}
+        >Change address</Button
+      >
       {#if waitUntil}
         <p class="text-sm text-muted-foreground">
-          You can change the address one time each hour. You can change it again at {formatClock(waitUntil)}.
+          You can change the address one time each hour. You can change it again at {formatClock(
+            waitUntil
+          )}.
         </p>
       {/if}
     {:else if subdomain}
-      <p class="text-sm text-muted-foreground">
-        You cannot change the address of this site.
-      </p>
+      <p class="text-sm text-muted-foreground">You cannot change the address of this site.</p>
     {/if}
   </Card.Content>
 </Card.Root>
@@ -147,13 +147,15 @@
     <Dialog.Header>
       <Dialog.Title>Change the site address</Dialog.Title>
       <Dialog.Description>
-        The site moves to the new address at once. Nothing sends people from the old address to the new one.
+        The site moves to the new address at once. Nothing sends people from the old address to the
+        new one.
       </Dialog.Description>
     </Dialog.Header>
 
     <Alert.Root variant="destructive">
       <AlertTriangle class="h-4 w-4" />
-      <Alert.Title>WARNING: Apps that use the old address stop sending and showing data</Alert.Title>
+      <Alert.Title>WARNING: Apps that use the old address stop sending and showing data</Alert.Title
+      >
       <Alert.Description>
         <p>After the change, put the new address into each of these:</p>
         <ul class="mt-2 list-disc space-y-1 pl-5">
@@ -161,7 +163,9 @@
           <li>Apps and watch faces that show your glucose to you or to followers.</li>
           <li>Bookmarks, and links that you gave to other people.</li>
         </ul>
-        <p class="mt-2">Until you do this, these apps do not get or send data, and alarms in them do not sound.</p>
+        <p class="mt-2">
+          Until you do this, these apps do not get or send data, and alarms in them do not sound.
+        </p>
       </Alert.Description>
     </Alert.Root>
 

@@ -127,6 +127,8 @@ type TestStore = StoreInternals &
     | "initialize"
     | "inAppNotifications"
     | "removeNotification"
+    | "markNotificationsRead"
+    | "setShownInBell"
   >;
 
 /** Store instance with an empty socket URL, so nothing connects. */
@@ -146,7 +148,10 @@ function fallback(kind: LegacyConsumableKind, ageHours: number): LegacyFallbackD
   return { kind, ageHours };
 }
 
-function read(fallbacks: LegacyFallbackDto[], covered: LegacyCoverageDto[] = []): LegacyFallbacksDto {
+function read(
+  fallbacks: LegacyFallbackDto[],
+  covered: LegacyCoverageDto[] = []
+): LegacyFallbacksDto {
   return { fallbacks, covered };
 }
 
@@ -188,8 +193,10 @@ describe("RealtimeStore connection presentation", () => {
     store.websocketClient.eventHandlers.disconnect?.("transport close");
   }
 
-  /** An initialized store on a page whose visibility the test flips, driving the
-   *  store's own `visibilitychange` listener. */
+  /**
+   * An initialized store on a page whose visibility the test flips, driving the store's own
+   * `visibilitychange` listener.
+   */
   async function onPage(): Promise<{ store: TestStore; show(): void; hide(): void }> {
     const page = {
       visibilityState: "visible",
@@ -342,7 +349,10 @@ describe("RealtimeStore connection presentation", () => {
       const { store } = await hiddenTab();
 
       for (let minute = 0; minute < 20; minute += 4) {
-        store.handleCreate({ colName: "entries", doc: { _id: `e${minute}`, type: "sgv", sgv: 100, mills: Date.now() } });
+        store.handleCreate({
+          colName: "entries",
+          doc: { _id: `e${minute}`, type: "sgv", sgv: 100, mills: Date.now() },
+        });
         await vi.advanceTimersByTimeAsync(4 * 60_000);
       }
 
@@ -515,7 +525,14 @@ describe("RealtimeStore chart thresholds", () => {
   });
 
   it("keeps the chart thresholds from the therapy state", async () => {
-    const thresholds = { low: 70, high: 180, veryLow: 54, veryHigh: 250, targetLow: 90, targetHigh: 140 };
+    const thresholds = {
+      low: 70,
+      high: 180,
+      veryLow: 54,
+      veryHigh: 250,
+      targetLow: 90,
+      targetHigh: 140,
+    };
     api.getCurrentTherapyState.mockResolvedValue({ reservoir: 42, thresholds });
     const store = makeStore();
     expect(store.chartThresholds).toBeNull();
@@ -544,9 +561,7 @@ describe("RealtimeStore chart thresholds", () => {
 describe("RealtimeStore direction", () => {
   it("passes the reported direction through", () => {
     const store = makeStore();
-    store.entries = [
-      { type: "sgv", mills: 1_000, sgv: 120, direction: "FortyFiveDown" },
-    ];
+    store.entries = [{ type: "sgv", mills: 1_000, sgv: 120, direction: "FortyFiveDown" }];
 
     expect(store.direction).toBe("FortyFiveDown");
 
@@ -555,10 +570,7 @@ describe("RealtimeStore direction", () => {
 
   it.each([
     ["an entry with no direction", [{ type: "sgv", mills: 1_000, sgv: 120 }]],
-    [
-      "an empty direction",
-      [{ type: "sgv", mills: 1_000, sgv: 120, direction: "" }],
-    ],
+    ["an empty direction", [{ type: "sgv", mills: 1_000, sgv: 120, direction: "" }]],
     ["no entries at all", []],
   ])("reports no direction for %s rather than Flat", (_case, entries) => {
     const store = makeStore();
@@ -571,36 +583,33 @@ describe("RealtimeStore direction", () => {
 });
 
 describe("RealtimeStore current reading", () => {
-  it.each(["mbg", "cal"])(
-    "is the newest sgv when a newer %s entry arrives",
-    (type) => {
-      const store = makeStore();
-      store.entries = [
-        { _id: "older-sgv", type: "sgv", sgv: 100, mills: 1_000 },
-        {
-          _id: "newest-sgv",
-          type: "sgv",
-          sgv: 130,
-          mills: 2_000,
-          direction: "SingleUp",
-        },
-        {
-          _id: "meter",
-          type,
-          mbg: 250,
-          mgdl: 250,
-          mills: 3_000,
-          direction: "DoubleDown",
-        },
-      ];
+  it.each(["mbg", "cal"])("is the newest sgv when a newer %s entry arrives", (type) => {
+    const store = makeStore();
+    store.entries = [
+      { _id: "older-sgv", type: "sgv", sgv: 100, mills: 1_000 },
+      {
+        _id: "newest-sgv",
+        type: "sgv",
+        sgv: 130,
+        mills: 2_000,
+        direction: "SingleUp",
+      },
+      {
+        _id: "meter",
+        type,
+        mbg: 250,
+        mgdl: 250,
+        mills: 3_000,
+        direction: "DoubleDown",
+      },
+    ];
 
-      expect(store.currentEntry?._id).toBe("newest-sgv");
-      expect(store.direction).toBe("SingleUp");
-      expect(store.bgDelta).toBe(30);
+    expect(store.currentEntry?._id).toBe("newest-sgv");
+    expect(store.direction).toBe("SingleUp");
+    expect(store.bgDelta).toBe(30);
 
-      store.destroy();
-    }
-  );
+    store.destroy();
+  });
 });
 
 describe("RealtimeStore delta", () => {
@@ -616,9 +625,7 @@ describe("RealtimeStore delta", () => {
 
   it("is the delta the lone reading carries", () => {
     const store = makeStore();
-    store.entries = [
-      { _id: "only", type: "sgv", sgv: 142, mills: 1_000, delta: 6 },
-    ];
+    store.entries = [{ _id: "only", type: "sgv", sgv: 142, mills: 1_000, delta: 6 }];
 
     expect(store.bgDelta).toBe(6);
 
@@ -887,7 +894,11 @@ describe("RealtimeStore native record broadcasts", () => {
 
   it("creates, updates and deletes an APS snapshot by id", () => {
     const store = makeStore();
-    const device = (doc: object): StorageEvent => ({ colName: "device", recordType: "apsSnapshot", doc });
+    const device = (doc: object): StorageEvent => ({
+      colName: "device",
+      recordType: "apsSnapshot",
+      doc,
+    });
 
     store.handleCreate(device({ id: "a1", iob: 1.2, mills: minutesAgo(5) }));
     expect(store.apsSnapshots).toEqual([{ id: "a1", iob: 1.2, mills: minutesAgo(5) }]);
@@ -933,7 +944,11 @@ describe("RealtimeStore native record broadcasts", () => {
     const store = makeStore();
     const boluses = store.boluses;
 
-    store.handleCreate({ colName: "glucose", recordType: "sensorGlucose", doc: { id: "s1", mgdl: 120, mills: minutesAgo(1) } });
+    store.handleCreate({
+      colName: "glucose",
+      recordType: "sensorGlucose",
+      doc: { id: "s1", mgdl: 120, mills: minutesAgo(1) },
+    });
 
     expect(store.boluses).toBe(boluses);
     expect(store.entries).toEqual([]);
@@ -944,7 +959,11 @@ describe("RealtimeStore native record broadcasts", () => {
     const store = makeStore();
     const before = store.treatmentRevision;
 
-    store.handleCreate({ colName: "glucose", recordType: "sensorGlucose", doc: { id: "s1", mgdl: 120, mills: minutesAgo(1) } });
+    store.handleCreate({
+      colName: "glucose",
+      recordType: "sensorGlucose",
+      doc: { id: "s1", mgdl: 120, mills: minutesAgo(1) },
+    });
     store.handleCreate(care("bolus", { id: "old", insulin: 1, mills: minutesAgo(60 * 48) }));
 
     expect(store.treatmentRevision).toBe(before);
@@ -1000,11 +1019,7 @@ describe("RealtimeStore sync progress", () => {
       emit(store, syncEvent("glooko", SyncPhase.Syncing, "FetchingData"));
       emit(
         store,
-        syncEvent(
-          "glooko",
-          phase,
-          phase === SyncPhase.Completed ? "SyncComplete" : "SyncFailed"
-        )
+        syncEvent("glooko", phase, phase === SyncPhase.Completed ? "SyncComplete" : "SyncFailed")
       );
 
       // Still visible while the outcome lingers.
@@ -1051,6 +1066,8 @@ describe("RealtimeStore optimistic notification removal", () => {
     title: id,
     createdAt: "2026-09-21T08:00:00Z",
     readAt,
+    shownInBell: true,
+    raisedOnDevice: false,
   });
 
   function emit(
@@ -1061,6 +1078,60 @@ describe("RealtimeStore optimistic notification removal", () => {
     store.websocketClient.eventHandlers[event]?.(n);
   }
 
+  it("applies a saved bell switch to every listed notification of its type, including one being removed", () => {
+    const store = makeStore();
+    store.inAppNotifications = [
+      { ...notification("a"), type: "meal_matching.suggested_match" },
+      { ...notification("b"), type: "meal_matching.suggested_match" },
+      { ...notification("c"), type: "membership.approved" },
+    ];
+    const removal = store.removeNotification("b");
+
+    store.setShownInBell("meal_matching.suggested_match", false);
+    removal.restore();
+
+    expect(Object.fromEntries(store.inAppNotifications.map((n) => [n.id, n.shownInBell]))).toEqual({
+      a: false,
+      b: false,
+      c: true,
+    });
+    store.destroy();
+  });
+
+  it("marks only the notifications the bell shows read, and restores them when that fails", () => {
+    const store = makeStore();
+    store.inAppNotifications = [
+      notification("shown"),
+      { ...notification("hidden"), shownInBell: false },
+    ];
+
+    const restore = store.markNotificationsRead((n) => n.shownInBell);
+
+    expect(store.inAppNotifications.map((n) => [n.id, Boolean(n.readAt)])).toEqual([
+      ["shown", true],
+      ["hidden", false],
+    ]);
+    restore();
+    expect(store.inAppNotifications.map((n) => Boolean(n.readAt))).toEqual([false, false]);
+    store.destroy();
+  });
+
+  it("takes the bell flag of an update sent after a switch is saved in another tab", () => {
+    const store = makeStore();
+    store.inAppNotifications = [notification("a"), notification("b")];
+
+    emit(store, "notificationUpdated", {
+      ...notification("a"),
+      shownInBell: false,
+    });
+
+    expect(Object.fromEntries(store.inAppNotifications.map((n) => [n.id, n.shownInBell]))).toEqual({
+      a: false,
+      b: true,
+    });
+    store.destroy();
+  });
+
   it("drops a notification from the list when the archive arrives as the server serializes it", () => {
     const store = makeStore();
     store.inAppNotifications = [notification("a"), notification("b")];
@@ -1070,10 +1141,7 @@ describe("RealtimeStore optimistic notification removal", () => {
         on(event: string, handler: (data: unknown) => void): void;
         disconnect(): void;
       };
-      setupEventListeners(handshake: {
-        attempt: number;
-        ticketPresented: boolean;
-      }): void;
+      setupEventListeners(handshake: { attempt: number; ticketPresented: boolean }): void;
     };
     client.socket = {
       on: (event, handler) => void socket.set(event, handler),
@@ -1203,10 +1271,7 @@ describe("RealtimeStore tracker updates", () => {
 
   it("applies an ack from another device to the stored instance", () => {
     const store = makeStore();
-    store.trackerInstances = [
-      trackerInstance("site"),
-      trackerInstance("sensor"),
-    ];
+    store.trackerInstances = [trackerInstance("site"), trackerInstance("sensor")];
 
     const acked = trackerInstance("site", {
       ageHours: 25,
@@ -1228,10 +1293,7 @@ describe("RealtimeStore tracker updates", () => {
     emit(store, { action: TrackerRealtimeAction.Reopen, instance: trackerInstance("site") });
     emit(store, { action: TrackerRealtimeAction.Reopen, instance: trackerInstance("site") });
 
-    expect(store.trackerInstances).toEqual([
-      trackerInstance("site"),
-      trackerInstance("sensor"),
-    ]);
+    expect(store.trackerInstances).toEqual([trackerInstance("site"), trackerInstance("sensor")]);
     expect(toast.info).not.toHaveBeenCalled();
 
     store.destroy();
@@ -1250,10 +1312,7 @@ describe("RealtimeStore tracker updates", () => {
 
   it("drops a completed instance from the active list", () => {
     const store = makeStore();
-    store.trackerInstances = [
-      trackerInstance("site"),
-      trackerInstance("sensor"),
-    ];
+    store.trackerInstances = [trackerInstance("site"), trackerInstance("sensor")];
 
     emit(store, {
       action: TrackerRealtimeAction.Complete,
@@ -1289,7 +1348,11 @@ describe("RealtimeStore tracker updates", () => {
 
 describe("RealtimeStore tracker definition updates", () => {
   const definition = (id: string, name = id): TrackerDefinitionDto => ({ id, name });
-  const instance = (id: string, definitionId: string, definitionName = definitionId): TrackerInstanceDto => ({
+  const instance = (
+    id: string,
+    definitionId: string,
+    definitionName = definitionId
+  ): TrackerInstanceDto => ({
     id,
     definitionId,
     definitionName,
@@ -1375,7 +1438,9 @@ describe("RealtimeStore tracker definition updates", () => {
     const store = makeStore();
     let resolveFirst: (value: TrackerDefinitionDto[]) => void = () => {};
     api.getTrackerDefinitions
-      .mockReturnValueOnce(new Promise<TrackerDefinitionDto[]>((resolve) => (resolveFirst = resolve)))
+      .mockReturnValueOnce(
+        new Promise<TrackerDefinitionDto[]>((resolve) => (resolveFirst = resolve))
+      )
       .mockResolvedValueOnce([definition("sensor")]);
     api.getActiveTrackerInstances.mockResolvedValue([]);
 
@@ -1411,7 +1476,9 @@ describe("RealtimeStore tracker definition updates", () => {
     const store = makeStore();
     let resolveFirst: (value: TrackerDefinitionDto[]) => void = () => {};
     api.getTrackerDefinitions
-      .mockReturnValueOnce(new Promise<TrackerDefinitionDto[]>((resolve) => (resolveFirst = resolve)))
+      .mockReturnValueOnce(
+        new Promise<TrackerDefinitionDto[]>((resolve) => (resolveFirst = resolve))
+      )
       .mockRejectedValueOnce(new Error("offline"));
     api.getActiveTrackerInstances.mockResolvedValue([]);
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -1489,7 +1556,9 @@ describe("RealtimeStore tracker definition updates", () => {
     await settled();
 
     expect(store.legacyFallbacks).toEqual([]);
-    expect(store.legacyCoverage).toEqual([{ kind: LegacyConsumableKind.Site, definitionIds: ["site"] }]);
+    expect(store.legacyCoverage).toEqual([
+      { kind: LegacyConsumableKind.Site, definitionIds: ["site"] },
+    ]);
     expect(store.trackerInstances.map((i) => i.id)).toEqual(["run"]);
 
     store.destroy();
@@ -1517,7 +1586,9 @@ describe("RealtimeStore tracker definition updates", () => {
     const store = makeStore();
     let resolveCombined: (value: LegacyFallbacksDto) => void = () => {};
     api.getLegacyFallbacks
-      .mockReturnValueOnce(new Promise<LegacyFallbacksDto>((resolve) => (resolveCombined = resolve)))
+      .mockReturnValueOnce(
+        new Promise<LegacyFallbacksDto>((resolve) => (resolveCombined = resolve))
+      )
       .mockResolvedValueOnce(read([fallback(LegacyConsumableKind.Sensor, 2)]));
 
     emit(store, "site");
@@ -1535,7 +1606,9 @@ describe("RealtimeStore tracker definition updates", () => {
     const store = makeStore();
     let resolveCombined: (value: LegacyFallbacksDto) => void = () => {};
     api.getLegacyFallbacks
-      .mockReturnValueOnce(new Promise<LegacyFallbacksDto>((resolve) => (resolveCombined = resolve)))
+      .mockReturnValueOnce(
+        new Promise<LegacyFallbacksDto>((resolve) => (resolveCombined = resolve))
+      )
       .mockRejectedValueOnce(new Error("offline"));
     vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -1728,8 +1801,13 @@ describe("RealtimeStore merging", () => {
     const store = makeStore();
     const now = Date.now();
     store.boluses = [{ id: "b1", mills: now - 1_000 }] as typeof store.boluses;
-    const pages = [{ id: "b1", mills: now - 1_000 }, { id: "b2", mills: now - 500 }];
-    api.emptyPage.mockImplementation(async (_from, _to, limit) => ({ data: limit === 500 ? pages : [] }));
+    const pages = [
+      { id: "b1", mills: now - 1_000 },
+      { id: "b2", mills: now - 500 },
+    ];
+    api.emptyPage.mockImplementation(async (_from, _to, limit) => ({
+      data: limit === 500 ? pages : [],
+    }));
 
     await store.performBackfillIfNeeded(true);
 
@@ -1769,23 +1847,36 @@ describe("RealtimeStore backfill cursor", () => {
 
   it.each([
     ["legacy treatments create", { colName: "treatments", doc: { _id: "t1", mills: NOW } }],
-    ["unheld tempBasal create", { colName: "care", recordType: "tempBasal", doc: { id: "tb", mills: NOW } }],
-    ["unheld sensorGlucose create", { colName: "glucose", recordType: "sensorGlucose", doc: { id: "s", mills: NOW } }],
-  ] as [string, StorageEvent][])("keeps the cursor still but the store live on a %s", (_name, event) => {
-    const store = idleStore(10);
-    const cursor = store.backfillCursor;
+    [
+      "unheld tempBasal create",
+      { colName: "care", recordType: "tempBasal", doc: { id: "tb", mills: NOW } },
+    ],
+    [
+      "unheld sensorGlucose create",
+      { colName: "glucose", recordType: "sensorGlucose", doc: { id: "s", mills: NOW } },
+    ],
+  ] as [string, StorageEvent][])(
+    "keeps the cursor still but the store live on a %s",
+    (_name, event) => {
+      const store = idleStore(10);
+      const cursor = store.backfillCursor;
 
-    store.handleCreate(event);
+      store.handleCreate(event);
 
-    expect(store.backfillCursor).toBe(cursor);
-    expect(store.lastEventReceived).toBe(Date.now());
-    store.destroy();
-  });
+      expect(store.backfillCursor).toBe(cursor);
+      expect(store.lastEventReceived).toBe(Date.now());
+      store.destroy();
+    }
+  );
 
   it("moves the cursor when a bolus is merged", () => {
     const store = idleStore(10);
 
-    store.handleCreate({ colName: "care", recordType: "bolus", doc: { id: "b1", insulin: 1, mills: NOW } });
+    store.handleCreate({
+      colName: "care",
+      recordType: "bolus",
+      doc: { id: "b1", insulin: 1, mills: NOW },
+    });
 
     expect(store.backfillCursor).toBe(Date.now());
     store.destroy();
@@ -1795,7 +1886,11 @@ describe("RealtimeStore backfill cursor", () => {
     const store = idleStore(10);
     const cursor = store.backfillCursor;
 
-    store.handleCreate({ colName: "care", recordType: "bolus", doc: { id: "old", insulin: 1, mills: NOW - 48 * 60 * MINUTE } });
+    store.handleCreate({
+      colName: "care",
+      recordType: "bolus",
+      doc: { id: "old", insulin: 1, mills: NOW - 48 * 60 * MINUTE },
+    });
 
     expect(store.backfillCursor).toBe(cursor);
     store.destroy();
@@ -1884,7 +1979,11 @@ describe("RealtimeStore backfill cursor", () => {
   it("moves the cursor when an update merges an unheld bolus", () => {
     const store = idleStore(10);
 
-    store.handleUpdate({ colName: "care", recordType: "bolus", doc: { id: "b1", insulin: 1, mills: NOW } });
+    store.handleUpdate({
+      colName: "care",
+      recordType: "bolus",
+      doc: { id: "b1", insulin: 1, mills: NOW },
+    });
 
     expect(store.boluses.map((bolus) => bolus.id)).toEqual(["b1"]);
     expect(store.backfillCursor).toBe(Date.now());
@@ -1894,7 +1993,11 @@ describe("RealtimeStore backfill cursor", () => {
   it("moves the cursor when an apsSnapshot is created", () => {
     const store = idleStore(10);
 
-    store.handleCreate({ colName: "device", recordType: "apsSnapshot", doc: { id: "a1", iob: 1, mills: NOW } });
+    store.handleCreate({
+      colName: "device",
+      recordType: "apsSnapshot",
+      doc: { id: "a1", iob: 1, mills: NOW },
+    });
 
     expect(store.apsSnapshots).toHaveLength(1);
     expect(store.backfillCursor).toBe(Date.now());
@@ -1905,7 +2008,10 @@ describe("RealtimeStore backfill cursor", () => {
     const store = idleStore(10);
     const cursor = store.backfillCursor;
 
-    store.handleCreate({ colName: "entries", doc: { _id: "e1", type: "sgv", sgv: 100, mills: NOW } });
+    store.handleCreate({
+      colName: "entries",
+      doc: { _id: "e1", type: "sgv", sgv: 100, mills: NOW },
+    });
     expect(store.backfillCursor).toBe(cursor);
     vi.advanceTimersByTime(1_000);
 
@@ -1958,7 +2064,11 @@ describe("RealtimeStore starting reads", () => {
     return { store, connect, prefetchTicket };
   }
 
-  function deferred<T>(): { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void } {
+  function deferred<T>(): {
+    promise: Promise<T>;
+    resolve(value: T): void;
+    reject(error: unknown): void;
+  } {
     let resolve!: (value: T) => void;
     let reject!: (error: unknown) => void;
     const promise = new Promise<T>((res, rej) => {
@@ -2090,9 +2200,15 @@ describe("RealtimeStore starting reads", () => {
   /** A document in the given visibility, with `requestAnimationFrame` held until `frame()` runs it. */
   function onDocument(visibilityState: "visible" | "hidden"): { frame(): void } {
     const frames: FrameRequestCallback[] = [];
-    vi.stubGlobal("document", { visibilityState, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    vi.stubGlobal("document", {
+      visibilityState,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
     vi.stubGlobal("window", { addEventListener: vi.fn(), removeEventListener: vi.fn() });
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+      frames.push(callback)
+    );
     vi.stubGlobal("cancelAnimationFrame", vi.fn());
     return { frame: () => frames.splice(0).forEach((callback) => callback(0)) };
   }
@@ -2159,7 +2275,12 @@ describe("loadInitialGlucose", () => {
   }
 
   const readings = (...mgdl: number[]) => ({
-    data: mgdl.map((value, i) => ({ id: `r${value}`, legacyApiId: `r${value}`, mills: 1000 - i, mgdl: value })),
+    data: mgdl.map((value, i) => ({
+      id: `r${value}`,
+      legacyApiId: `r${value}`,
+      mills: 1000 - i,
+      mgdl: value,
+    })),
   });
 
   it("asks only for the given window when it holds a full recent list", async () => {
@@ -2189,7 +2310,9 @@ describe("loadInitialGlucose", () => {
 
     const entries = await loadInitialGlucose(clientWith(getTrusted as never), glucoseFrom);
 
-    expect(Math.min(...entries.map((e) => e.mills ?? 0))).toBe(NOW - GLUCOSE_WINDOW_HOURS * 3_600_000);
+    expect(Math.min(...entries.map((e) => e.mills ?? 0))).toBe(
+      NOW - GLUCOSE_WINDOW_HOURS * 3_600_000
+    );
     expect(entries).toHaveLength(window.length);
   });
 
@@ -2217,7 +2340,10 @@ describe("loadInitialGlucose", () => {
   });
 
   it("falls back to the newest readings when the window is empty, so a tenant with only old readings has a current one", async () => {
-    const getTrusted = vi.fn().mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce(readings(140));
+    const getTrusted = vi
+      .fn()
+      .mockResolvedValueOnce({ data: [] })
+      .mockResolvedValueOnce(readings(140));
 
     const entries = await loadInitialGlucose(clientWith(getTrusted), FROM);
 

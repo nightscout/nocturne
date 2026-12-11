@@ -36,7 +36,10 @@
   });
 
   function addRule() {
-    localRules = [...localRules, { match: "", field: "device", processing: GlucoseProcessing.Smoothed }];
+    localRules = [
+      ...localRules,
+      { match: "", field: "device", processing: GlucoseProcessing.Smoothed },
+    ];
   }
 
   function removeRule(index: number) {
@@ -53,7 +56,8 @@
     <Dialog.Header>
       <Dialog.Title>Source default rules</Dialog.Title>
       <Dialog.Description>
-        Configure glucose processing defaults per uploading client. Rules are evaluated from top to bottom. The first match wins.
+        Configure glucose processing defaults per uploading client. Rules are evaluated from top to
+        bottom. The first match wins.
       </Dialog.Description>
     </Dialog.Header>
 
@@ -94,7 +98,8 @@
               dragIndex = null;
               dropIndex = null;
             }}
-            class="flex flex-wrap items-center gap-2 rounded-lg border p-2 transition-all @lg:flex-nowrap {dropIndex === index
+            class="flex flex-wrap items-center gap-2 rounded-lg border p-2 transition-all @lg:flex-nowrap {dropIndex ===
+            index
               ? 'border-primary bg-accent'
               : 'border-border'} {dragIndex === index ? 'opacity-50' : ''}"
           >
@@ -133,7 +138,9 @@
                 type="single"
                 value={rule.processing}
                 onValueChange={(value) => {
-                  localRules[index].processing = Object.values(GlucoseProcessing).find((p) => p === value);
+                  localRules[index].processing = Object.values(GlucoseProcessing).find(
+                    (p) => p === value
+                  );
                 }}
               >
                 <SelectTrigger>

@@ -29,8 +29,9 @@
   <ul class="m-0 grid list-none gap-x-10 p-0 @md:grid-cols-2">
     {#each links as link (link.href)}
       <li class="border-b border-border">
-        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- link.href is a literal in-app path from settings-navigation -->
-        <a href={link.href}
+        <!-- eslint-disable svelte/no-navigation-without-resolve -- link.href is a literal in-app path from settings-navigation -->
+        <a
+          href={link.href}
           class="group -mx-2 flex items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-accent/50"
         >
           <link.icon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -43,6 +44,7 @@
             aria-hidden="true"
           />
         </a>
+        <!-- eslint-enable svelte/no-navigation-without-resolve -->
       </li>
     {/each}
   </ul>

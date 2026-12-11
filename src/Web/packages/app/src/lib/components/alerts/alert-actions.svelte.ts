@@ -14,9 +14,9 @@ import { markSeenOnThisDevice, seenHere } from "./seen-here.svelte";
 export const SNOOZE_MINUTES = [5, 15, 30, 60] as const;
 
 /**
- * What the caller may do to an active alert, and the commands that do it, for the banner and
- * the critical takeover. Call during component initialisation: it reads the page's permissions
- * and subscribes to the shared active-alerts query.
+ * What the caller may do to an active alert, and the commands that do it, for the banner and the
+ * critical takeover. Call during component initialisation: it reads the page's permissions and
+ * subscribes to the shared active-alerts query.
  */
 export function createAlertActions() {
   const activeAlerts = getActiveAlerts();

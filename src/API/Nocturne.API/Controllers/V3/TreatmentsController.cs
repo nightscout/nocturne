@@ -422,7 +422,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// semantics. This is critical for AAPS which uses PATCH to update Temp Basal end times and durations.
     /// </remarks>
     /// <response code="200">Treatment patched successfully.</response>
-    /// <response code="400">The patch sets <c>isValid: false</c>, or leaves a value the store can never keep; the refusal is kept in the rejected uploads.</response>
+    /// <response code="400">The patch sets <c>isValid: false</c>; or it cannot be read, as when it names a <c>created_at</c> that gives no time; or it leaves a value the store can never keep, which is kept in the rejected uploads.</response>
     /// <response code="404">Treatment not found.</response>
     /// <response code="410">The treatment was deleted.</response>
     /// <response code="500">Internal server error.</response>

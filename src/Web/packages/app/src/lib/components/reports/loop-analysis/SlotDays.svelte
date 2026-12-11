@@ -20,7 +20,10 @@
     slot: number;
     primary: DailyProfileRange | undefined;
     comparison?: DailyProfileRange | null;
-    /** Move focus to the list as each slot is picked: on a keyboard pick, not a click, which would scroll. */
+    /**
+     * Move focus to the list as each slot is picked: on a keyboard pick, not a click, which would
+     * scroll.
+     */
     focusOnPick?: boolean;
     onclose: () => void;
   }
@@ -33,18 +36,18 @@
     {
       key: "primary",
       label: "This range",
-      days: contributingDays(primary, slot)
+      days: contributingDays(primary, slot),
     },
 
-    ...comparison
+    ...(comparison
       ? [
-        {
-          key: "comparison",
-          label: "Comparison range",
-          days: contributingDays(comparison, slot)
-        }
-      ]
-      : []
+          {
+            key: "comparison",
+            label: "Comparison range",
+            days: contributingDays(comparison, slot),
+          },
+        ]
+      : []),
   ]);
 
   let section = $state<HTMLElement | null>(null);
@@ -73,7 +76,7 @@
 </script>
 
 <!-- The days behind one picked slot, read from each day's coverage bitmaps, each linking to Day in Review. -->
-<svelte:window onkeydown={onkeydown}></svelte:window>
+<svelte:window {onkeydown} />
 
 <section
   bind:this={section}
@@ -82,16 +85,13 @@
 >
   <div class="flex items-start justify-between gap-2">
     <div>
-      <h3
-        id="slot-days-heading"
-        bind:this={heading}
-        tabindex="-1"
-        class="font-medium outline-none"
-      >Days for {time(atMinute(minute))}–{time(atMinute(minute + SLOT_MINUTES))}</h3>
+      <h3 id="slot-days-heading" bind:this={heading} tabindex="-1" class="font-medium outline-none">
+        Days for {time(atMinute(minute))}–{time(atMinute(minute + SLOT_MINUTES))}
+      </h3>
 
       <p class="text-sm text-muted-foreground">
-        These are the days that give the data for this time. Open a day to see it in Day in review at this
-        time. Press Escape to go back to the chart.
+        These are the days that give the data for this time. Open a day to see it in Day in review
+        at this time. Press Escape to go back to the chart.
       </p>
     </div>
     <Button variant="ghost" size="icon-sm" onclick={onclose} aria-label="Close the day list">
@@ -111,10 +111,14 @@
           {#each group.days as entry (entry.day.date)}
             <li>
               <a
-                href={resolve(`reports/day-in-review?date=${entry.day.date}&time=${clockTime(minute)}`)}
+                href={resolve(
+                  `reports/day-in-review?date=${entry.day.date}&time=${clockTime(minute)}`
+                )}
                 class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm hover:bg-muted/50"
               >
-                <span class="min-w-32 font-medium">{formatWeekdayDate(startOfDay(entry.day.date ?? ""))}</span>
+                <span class="min-w-32 font-medium"
+                  >{formatWeekdayDate(startOfDay(entry.day.date ?? ""))}</span
+                >
                 {#if entry.day.complete === false}
                   <Badge variant="secondary">Part of the day</Badge>
                 {/if}

@@ -15,7 +15,7 @@ const iob = (operator: CompareOperator, value: number): ConditionNode => ({ type
 /** The example rules the docs pages load into the simulator, by id. Values are mg/dL, grams and units. */
 export const PRESETS = {
 	"low": { name: "Low", severity: "warning", condition: below(70) },
-	"urgent-low": { name: "Urgent low", severity: "critical", condition: below(55) },
+	"urgent-low": { name: "Urgent low", severity: "critical", condition: below(54) },
 	"sustained-low": { name: "Low for 15 minutes", severity: "warning", condition: sustained(15, below(70)) },
 	"falling-and-low": { name: "Falling toward low", severity: "warning", condition: all(below(100), falling(2)) },
 	"low-or-falling": {

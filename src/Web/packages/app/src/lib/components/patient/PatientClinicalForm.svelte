@@ -8,7 +8,7 @@
   import { diabetesTypeLabels, biologicalSexLabels } from "./labels";
   import { ClinicalState } from "./state.svelte";
   import TimezoneCombobox from "./TimezoneCombobox.svelte";
-    
+
   interface Props {
     onstate?: (state: ClinicalState) => void;
     /** Runs once the record, and the weight if it changed, have saved. */
@@ -50,13 +50,13 @@
   {/if}
 
   <div class="grid gap-4 @sm:grid-cols-2">
-    <FormField
-      label="Diabetes type"
-      id="diabetes-type"
-      {...clinical.guard.field("diabetesType")}
-    >
+    <FormField label="Diabetes type" id="diabetes-type" {...clinical.guard.field("diabetesType")}>
       {#snippet control(field)}
-        <Select.Root type="single" name={clinical.form.fields.diabetesType.as("select").name} bind:value={clinical.diabetesType}>
+        <Select.Root
+          type="single"
+          name={clinical.form.fields.diabetesType.as("select").name}
+          bind:value={clinical.diabetesType}
+        >
           <Select.Trigger
             id={field.id}
             aria-invalid={field["aria-invalid"]}
@@ -119,7 +119,11 @@
       description="Biological sex, used with your age to show sex-specific typical ranges in sleep reports. Separate from pronouns."
     >
       {#snippet control(field)}
-        <Select.Root type="single" name={clinical.form.fields.sex.as("select").name} bind:value={clinical.sex}>
+        <Select.Root
+          type="single"
+          name={clinical.form.fields.sex.as("select").name}
+          bind:value={clinical.sex}
+        >
           <Select.Trigger {...field}>
             {clinical.sex
               ? (labelFor(biologicalSexLabels, clinical.sex) ?? clinical.sex)
@@ -177,11 +181,13 @@
       {#snippet hint()}
         {#if clinical.timezoneAutoDetected}
           <p class="text-xs text-muted-foreground">
-            Detected automatically from your browser. Save to confirm. Alerts with time-of-day rules use this time zone to read window hours in your local time, starting from when you save.
+            Detected automatically from your browser. Save to confirm. Alerts with time-of-day rules
+            use this time zone to read window hours in your local time, starting from when you save.
           </p>
         {:else}
           <p class="text-xs text-muted-foreground">
-            Used by alerts, schedules, and analytics. A change takes effect when you save. Past data is not reinterpreted.
+            Used by alerts, schedules, and analytics. A change takes effect when you save. Past data
+            is not reinterpreted.
           </p>
         {/if}
       {/snippet}

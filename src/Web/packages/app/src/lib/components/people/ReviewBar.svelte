@@ -26,7 +26,10 @@
     class?: string;
     onclick?: (event: MouseEvent) => void;
     onauxclick?: (event: MouseEvent) => void;
-    /** The row's link has keyboard focus. Set to false when the tooltip is closed, so that Escape closes it. */
+    /**
+     * The row's link has keyboard focus. Set to false when the tooltip is closed, so that Escape
+     * closes it.
+     */
     linkFocused?: boolean;
     children?: Snippet;
   }
@@ -82,7 +85,13 @@
           data-hatched={hatch ? "" : undefined}
         >
           <WhenNear class="pointer-events-none size-full">
-            <TIRStackedChart {percentages} orientation="horizontal" compact showLabels={false} summary={false} />
+            <TIRStackedChart
+              {percentages}
+              orientation="horizontal"
+              compact
+              showLabels={false}
+              summary={false}
+            />
           </WhenNear>
           {#if hatch}
             <div

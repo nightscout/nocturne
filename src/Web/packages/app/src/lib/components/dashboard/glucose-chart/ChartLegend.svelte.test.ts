@@ -7,7 +7,7 @@ import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { glucoseChartLabels } from "./chart-labels.svelte";
 
 function createDefaultProps(
-	overrides: Partial<Parameters<typeof ChartLegend>[1]> = {},
+  overrides: Partial<Parameters<typeof ChartLegend>[1]> = {}
 ): Parameters<typeof ChartLegend>[1] {
   return {
     glucoseUnits: "mg/dl",
@@ -148,21 +148,10 @@ describe("ChartLegend", () => {
       })
     );
 
-    for (const bounds of [
-      "3.9–10.0",
-      ">13.9",
-      ">10",
-      "<3.9",
-      "<3",
-      "Range limits 3.9 / 10",
-    ]) {
-      await expect
-        .element(page.getByText(bounds, { exact: true }))
-        .toBeInTheDocument();
+    for (const bounds of ["3.9–10.0", ">13.9", ">10", "<3.9", "<3", "Range limits 3.9 / 10"]) {
+      await expect.element(page.getByText(bounds, { exact: true })).toBeInTheDocument();
     }
-    await expect
-      .element(page.getByText("70–180", { exact: true }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("70–180", { exact: true })).not.toBeInTheDocument();
   });
 
   it("writes the range and target edges with the decimal mark of the regional format", async () => {
@@ -176,9 +165,7 @@ describe("ChartLegend", () => {
       })
     );
 
-    await expect
-      .element(page.getByText("3,9–10,0", { exact: true }))
-      .toBeInTheDocument();
+    await expect.element(page.getByText("3,9–10,0", { exact: true })).toBeInTheDocument();
     await expect.element(page.getByText(/Target 5,0–7,0/)).toBeInTheDocument();
   });
 });

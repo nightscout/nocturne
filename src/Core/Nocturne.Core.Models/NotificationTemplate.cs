@@ -11,7 +11,7 @@ namespace Nocturne.Core.Models;
 public class NotificationTemplate
 {
     /// <summary>
-    /// Dot-delimited type string (e.g., "tracker.unconfigured", "glucose.predicted_low")
+    /// Dot-delimited type string (e.g., "meal_matching.suggested_match", "alert.firing")
     /// </summary>
     public required string Type { get; init; }
 
@@ -40,6 +40,27 @@ public class NotificationTemplate
     /// exactly for the types <see cref="NotificationSubjectNaming.Pointers"/> declares.
     /// </summary>
     public required bool NamesSubject { get; init; }
+
+    /// <summary>
+    /// Why notices of this type always show in the bell, or null when each member chooses whether their bell
+    /// shows them. Turning a type off hides it from the bell only: it is still raised, listed on the
+    /// notifications page, and sent by web push and chat.
+    /// </summary>
+    public AlwaysInBellReason? AlwaysInBell { get; init; }
+
+    /// <summary>
+    /// Whether a device that receives a notice of this type raises it as a system notification, as the
+    /// "this device" delivery of an alert.
+    /// </summary>
+    public bool RaisedOnDevice { get; init; }
+
+    /// <summary>
+    /// Whether a notice of this type is mirrored to the registered native devices of its recipient, when it
+    /// also passes <see cref="ClientDevices.DeviceNotificationMirror.Qualifies"/>. False for a type that reaches
+    /// devices another way: <c>alert.firing</c> goes through <c>device_action</c> channels (rich,
+    /// capability-driven). A type with no template is mirrored.
+    /// </summary>
+    public bool MirroredToDevices { get; init; } = true;
 
     /// <summary>
     /// Default actions available on notifications of this type

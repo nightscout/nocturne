@@ -1,9 +1,9 @@
 <script lang="ts">
   import { Key } from "@nocturne/ui/keys";
   /**
-   * Stacked sleep-stage composition chart for the trends page: one bar per
-   * calendar day across the full selected range (gaps for days with no
-   * recorded night), plus a compact stage-composition reference panel.
+   * Stacked sleep-stage composition chart for the trends page: one bar per calendar day across the
+   * full selected range (gaps for days with no recorded night), plus a compact stage-composition
+   * reference panel.
    */
   import { formatShortDate, formatWeekdayLabel } from "#lib/utils/formatting.js";
   import { Chart, Svg, Axis, Rect, Tooltip } from "layerchart";
@@ -238,7 +238,10 @@
                         />
                       {/if}
                     {/each}
-                    <Tooltip.Item label="Awake" value={formatMinutesDuration(night.awakeMinutes ?? 0)} />
+                    <Tooltip.Item
+                      label="Awake"
+                      value={formatMinutesDuration(night.awakeMinutes ?? 0)}
+                    />
                     {#if night.sleepScore != null}
                       <Tooltip.Separator />
                       <Tooltip.Item
@@ -285,7 +288,10 @@
             <div
               class="absolute left-(--band-left) h-full w-(--band-w) rounded-full bg-muted-foreground/25"
               style:--band-left="{Math.min(row.band.min, 100)}%"
-              style:--band-w="{Math.max(Math.min(row.band.max, 100) - Math.min(row.band.min, 100), 0)}%"
+              style:--band-w="{Math.max(
+                Math.min(row.band.max, 100) - Math.min(row.band.min, 100),
+                0
+              )}%"
             ></div>
             {#if row.meanPct != null}
               <div
@@ -305,9 +311,11 @@
 
     {#if deepMinutesDelta != null}
       <p class="text-xs text-muted-foreground">
-        Deep sleep vs prior 7 nights: {deepMinutesDelta > 0 ? "+" : deepMinutesDelta < 0 ? "−" : "±"}{Math.abs(
-          Math.round(deepMinutesDelta)
-        )}m
+        Deep sleep vs prior 7 nights: {deepMinutesDelta > 0
+          ? "+"
+          : deepMinutesDelta < 0
+            ? "−"
+            : "±"}{Math.abs(Math.round(deepMinutesDelta))}m
       </p>
     {/if}
   </div>

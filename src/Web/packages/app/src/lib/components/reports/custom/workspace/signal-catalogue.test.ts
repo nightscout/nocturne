@@ -3,7 +3,14 @@ import { liveCatalogue } from "./catalogue.fixtures.js";
 import { Report } from "./report.svelte.js";
 import { DEFAULT_STARRED, MAX_RECENT, SignalPicks } from "./signal-picks.svelte.js";
 import { searchSignals } from "./signal-search.js";
-import { searchTermWords, searchWords, sectionLabel, signalDescription, signalGroupLabel, signalLabel } from "./vocabulary-words.svelte.js";
+import {
+  searchTermWords,
+  searchWords,
+  sectionLabel,
+  signalDescription,
+  signalGroupLabel,
+  signalLabel,
+} from "./vocabulary-words.svelte.js";
 import { vocabularyOf } from "./workspace.svelte.js";
 
 const vocab = vocabularyOf(liveCatalogue);
@@ -12,7 +19,12 @@ const wordsOf = (id: string) => {
   const s = vocab.signal(id)!;
   return {
     name: signalLabel(id),
-    other: [signalDescription(id), sectionLabel(s.section), signalGroupLabel(s.group), ...searchWords(s.searchKeys)],
+    other: [
+      signalDescription(id),
+      sectionLabel(s.section),
+      signalGroupLabel(s.group),
+      ...searchWords(s.searchKeys),
+    ],
   };
 };
 const search = (query: string) => searchSignals(query, ids, wordsOf);
@@ -64,11 +76,14 @@ describe("searching the signal catalogue", () => {
   });
 
   it("keeps an English word for every translated one", () => {
-    for (const [key, words] of Object.entries(searchTermWords())) expect(searchWords([key], {})).toEqual(expect.arrayContaining(words));
+    for (const [key, words] of Object.entries(searchTermWords()))
+      expect(searchWords([key], {})).toEqual(expect.arrayContaining(words));
   });
 
   it("finds a signal by its section", () => {
-    expect(search("loop and automation")).toEqual(expect.arrayContaining(["netLoop", "pumpModes", "tempBasals"]));
+    expect(search("loop and automation")).toEqual(
+      expect.arrayContaining(["netLoop", "pumpModes", "tempBasals"])
+    );
   });
 
   it("needs every word typed, and returns every signal in order for no text", () => {
@@ -108,13 +123,27 @@ describe("starred and recently used signals", () => {
   it("keeps each member's picks apart, and none for a page with no one member", () => {
     const storage = new MemoryStorage();
     new SignalPicks(me, storage as unknown as Storage).toggleStar("heartRate");
-    expect(new SignalPicks({ tenant: "dev", subject: "subject-2" }, storage as unknown as Storage).isStarred("heartRate")).toBe(false);
-    expect(new SignalPicks({ tenant: "other", subject: "subject-1" }, storage as unknown as Storage).isStarred("heartRate")).toBe(false);
+    expect(
+      new SignalPicks(
+        { tenant: "dev", subject: "subject-2" },
+        storage as unknown as Storage
+      ).isStarred("heartRate")
+    ).toBe(false);
+    expect(
+      new SignalPicks(
+        { tenant: "other", subject: "subject-1" },
+        storage as unknown as Storage
+      ).isStarred("heartRate")
+    ).toBe(false);
 
     const nobody = new SignalPicks({ tenant: "dev", subject: "" }, storage as unknown as Storage);
     nobody.toggleStar("steps");
     expect(nobody.isStarred("steps")).toBe(true);
-    expect(new SignalPicks({ tenant: "dev", subject: "" }, storage as unknown as Storage).isStarred("steps")).toBe(false);
+    expect(
+      new SignalPicks({ tenant: "dev", subject: "" }, storage as unknown as Storage).isStarred(
+        "steps"
+      )
+    ).toBe(false);
   });
 
   it("keeps working when storage refuses", () => {

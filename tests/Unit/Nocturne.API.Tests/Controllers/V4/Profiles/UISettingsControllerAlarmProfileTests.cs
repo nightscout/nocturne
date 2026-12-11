@@ -176,6 +176,41 @@ public class UISettingsControllerAlarmProfileTests
     }
 
     [Fact]
+    public async Task GetEffectiveAlarm_servesThePatternTheStoredProfileVibrates()
+    {
+        var database = NewDatabase();
+        var controller = NewController(database);
+        await controller.AddOrUpdateAlarmProfile(new AlarmProfileConfiguration
+        {
+            Id = "night-low",
+            AlarmType = AlarmTriggerType.UrgentLow,
+            Vibration = new AlarmVibrationSettings { Pattern = "long" },
+        });
+
+        var alarm = OkValue<EffectiveAlarm>((await controller.GetEffectiveAlarm(AlarmUrgency.Urgent)).Result);
+
+        alarm.VibrationPattern.Should().Equal(600, 200, 600);
+        JsonSerializer.Serialize(alarm).Should().Contain("\"vibrationPattern\":[600,200,600]");
+    }
+
+    [Fact]
+    public async Task GetEffectiveAlarm_servesThePatternOfTheSound_forAStoredProfileThatNamesNone()
+    {
+        var database = NewDatabase();
+        var controller = NewController(database);
+        await controller.AddOrUpdateAlarmProfile(new AlarmProfileConfiguration
+        {
+            Id = "night-low",
+            AlarmType = AlarmTriggerType.UrgentLow,
+            Audio = new AlarmAudioSettings { SoundId = "siren" },
+        });
+
+        var alarm = OkValue<EffectiveAlarm>((await controller.GetEffectiveAlarm(AlarmUrgency.Urgent)).Result);
+
+        alarm.VibrationPattern.Should().Equal(100, 50, 100, 50, 100, 50, 100, 50, 100);
+    }
+
+    [Fact]
     public async Task GetEffectiveAlarm_answersTheGenericProfile_whenTheTenantHasNoneOfTheUrgency()
     {
         var controller = NewController();

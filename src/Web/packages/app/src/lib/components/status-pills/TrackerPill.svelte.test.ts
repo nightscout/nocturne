@@ -32,8 +32,9 @@ const popover = () => page.getByTestId("tracker-pill-popover");
 
 function progress(container: HTMLElement): string | undefined {
   return (
-    container.querySelector<HTMLElement>("[aria-hidden='true'][style]")?.style.getPropertyValue("--progress") ??
-    undefined
+    container
+      .querySelector<HTMLElement>("[aria-hidden='true'][style]")
+      ?.style.getPropertyValue("--progress") ?? undefined
   );
 }
 

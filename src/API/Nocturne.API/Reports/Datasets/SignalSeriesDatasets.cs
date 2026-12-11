@@ -635,7 +635,7 @@ internal sealed class SensorDetailDataset : ReportDataset<SensorDetailParameters
     public override IReadOnlyList<ReportField> Fields { get; } =
     [
         new("time", "Time", ReportFieldKind.Time, null, "When the sensor read it, Unix milliseconds."),
-        new("trendRate", "Glucose rate of change", ReportFieldKind.Number, ReportField.GlucoseUnit + "/min",
+        new("trendRate", "Glucose rate of change", ReportFieldKind.Number, ReportField.GlucoseRateUnit,
             "How fast glucose was changing, as the sensor reported it, per minute. Negative when it was falling.", Color: ChartColor.Chart4,
             Aggregate: ReportAggregate.Mean),
         new("noise", "Sensor noise", ReportFieldKind.Number, null, "The noise level the sensor reported, 0 (none) to 4 (heavy).",

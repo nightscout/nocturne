@@ -78,8 +78,8 @@ export function plot(el: HTMLElement, args: PlotArgs, target: Registry = registr
   target.add(reg);
   return {
     /**
-     * Svelte calls this inside the effect that reads the action's argument, so the registry is
-     * read and written untracked: tracked, the write would run that effect again, without end.
+     * Svelte calls this inside the effect that reads the action's argument, so the registry is read
+     * and written untracked: tracked, the write would run that effect again, without end.
      */
     update(next: PlotArgs) {
       const updated = { el, ...next };

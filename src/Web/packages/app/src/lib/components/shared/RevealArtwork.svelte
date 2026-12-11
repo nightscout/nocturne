@@ -10,13 +10,14 @@
    * delayed warm-up (`warmEngineWhenDue`) and on pages whose layout does not warm the engine.
    *
    * Under `animated`, a player created while the engine is cold draws its still and keeps it (the
-   * library's `stillUntilReady`), so a page's own artwork mounted at hydration never plays. This one
-   * holds its slot empty, warms the engine at the next idle period, and mounts once that settles:
-   * live where there is a GPU, else its still.
+   * library's `stillUntilReady`), so a page's own artwork mounted at hydration never plays. This
+   * one holds its slot empty, warms the engine at the next idle period, and mounts once that
+   * settles: live where there is a GPU, else its still.
    *
    * It mounts at once wherever the player would not run live whatever the engine: the engine
-   * already up, watercolour not wanted (`off`, or the browser saving data), `still`, reduced motion,
-   * or a `mode` other than `auto`. Warming there would only hold the slot and stall frames.
+   * already up, watercolour not wanted (`off`, or the browser saving data), `still`, reduced
+   * motion, or a `mode` other than `auto`. Warming there would only hold the slot and stall
+   * frames.
    */
   let artworkProps: ComponentProps<typeof Artwork> = $props();
 
@@ -48,7 +49,7 @@
             if (current) settled = true;
           });
       },
-      { timeout: WARM_IDLE_TIMEOUT_MS },
+      { timeout: WARM_IDLE_TIMEOUT_MS }
     );
     return () => {
       current = false;

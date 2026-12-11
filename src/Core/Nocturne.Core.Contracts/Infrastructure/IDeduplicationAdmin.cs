@@ -21,12 +21,15 @@ public interface IDeduplicationAdmin
     Task<Guid> StartRunAsync(CancellationToken cancellationToken = default);
 
     /// <returns>The status of the current tenant's run <paramref name="runId"/>, or null when it is not the tenant's latest.</returns>
+    /// <exception cref="UnauthorizedAccessException">The caller's reads are limited to the last 24 hours.</exception>
     Task<DeduplicationJobStatus?> GetRunStatusAsync(Guid runId, CancellationToken cancellationToken = default);
 
     /// <returns>The status of the current tenant's latest run, whatever its state, or null when it has had none.</returns>
+    /// <exception cref="UnauthorizedAccessException">The caller's reads are limited to the last 24 hours.</exception>
     Task<DeduplicationJobStatus?> GetCurrentRunStatusAsync(CancellationToken cancellationToken = default);
 
     /// <returns>False when <paramref name="runId"/> is not the tenant's latest run or has already ended.</returns>
+    /// <exception cref="UnauthorizedAccessException">The caller's reads are limited to the last 24 hours.</exception>
     Task<bool> CancelRunAsync(Guid runId, CancellationToken cancellationToken = default);
 
     /// <summary>

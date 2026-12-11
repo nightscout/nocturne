@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Goals;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Glucose;
@@ -671,7 +672,8 @@ public partial class TenantOverviewService : ITenantOverviewService
         PumpSnapshot? Pump,
         TenantOverviewThresholds Thresholds,
         IReadOnlyList<Goal>? Goals,
-        DateOnly? Today);
+        DateOnly? Today,
+        decimal? GlucoseRate);
 
     /// <summary>
     /// The longest a person's goals are kept for the overview (<see cref="KeptGoals"/>). Every goal write clears the
@@ -779,10 +781,14 @@ public partial class TenantOverviewService : ITenantOverviewService
         // The goals table is not clamped, so a caller limited to 24 hours reads the goals and is told why each has no progress.
         var goals = access.Goals ? await ReadGoalsAsync(services, ct) : null;
 
+        // A rate on a reading older than the gap is not the person's rate now (CurrentStatusDataset.RowOf drops it), so it is not read.
+        var glucoseRate = latest is null || nowUtc - latest.Timestamp > ReadingTrend.MaxGap
+            ? null
+            : (await ReadingTrend.ForAsync(latest, canonical, ct)).Rate;
         return new PersonReads(
             nowUtc, latest, recent, activeAlertCount, highestSeverity, activeAlertNames, trackers, activeTrackers, therapy, onBoard, devices, pump,
             thresholds, goals?.All,
-            goals is { Dated: true } ? GoalJudge.TodayIn(goals.Zone, new DateTimeOffset(nowUtc)) : null);
+            goals is { Dated: true } ? GoalJudge.TodayIn(goals.Zone, new DateTimeOffset(nowUtc)) : null, glucoseRate);
     }
 
     /// <summary>
@@ -814,7 +820,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         if (rules is not null)
         {
             var judged = await rules.JudgeAsync(
-                readable, services, latest, reads.ActiveTrackers, reads.Pump, reads.OnBoard, ct, reads.Goals, reads.Today);
+                readable, services, latest, reads.ActiveTrackers, reads.Pump, reads.OnBoard, ct, reads.Goals, reads.Today, reads.GlucoseRate);
             matchesFilters = judged.MatchesFilters;
             goals = judged.Goals;
             attention = attention
@@ -878,12 +884,7 @@ public partial class TenantOverviewService : ITenantOverviewService
 
         if (activeAlertCount > 0)
         {
-            var level = highestSeverity switch
-            {
-                AlertRuleSeverity.Critical => NotificationUrgency.Urgent,
-                AlertRuleSeverity.Warning => NotificationUrgency.Warn,
-                _ => NotificationUrgency.Info,
-            };
+            var level = highestSeverity.ToUrgency();
             reasons.Add(new(TenantOverviewAttentionKind.ActiveAlert, level) { AlertNames = activeAlertNames });
         }
 

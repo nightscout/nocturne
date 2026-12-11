@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Goals;
+using Nocturne.Core.Models.Identity;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -228,6 +229,22 @@ public partial class FlagFactEvaluatorTests
         view.Steps.Select(s => s.GoalId).Should().Equal(previous.Id, goal.Id);
         view.Steps[0].ReachedAt.Should().Be(reachedAt.AddDays(-10));
         view.Unit.Should().Be("%");
+    }
+
+    [Theory]
+    [InlineData("mean", FlagFactGlucose.Level)]
+    [InlineData("timeInRangePercent", FlagFactGlucose.None)]
+    public async Task A_goal_says_whether_its_fact_is_a_glucose_level(string field, FlagFactGlucose expected)
+    {
+        var harness = new Harness();
+        var person = harness.Follow(new Person(Pattern, TimeSpan.FromDays(30)));
+        var goal = GoalOn(field, GoalComparison.AtMost, 150);
+
+        var judging = (await JudgeGoalsAsync(harness, person, new GoalReader(Reports, false), goal)).Single();
+        var view = GoalViews.Of(goal, judging, new Dictionary<Guid, Goal> { [goal.Id] = goal });
+
+        view.Glucose.Should().Be(expected);
+        GoalViews.FigureOf(goal, judging).Glucose.Should().Be(expected);
     }
 
     [Fact]
@@ -657,7 +674,7 @@ public partial class FlagFactEvaluatorTests
         var fact = new CustomReportFlagFact(
             "glucose_statistics",
             new CustomReportField("cv", "CV", "percent", "%", "CV", null, true, null, null, false),
-            "period", null, [Scope.GlucoseRead, Scope.ReportsRead], 90);
+            "period", null, [Scope.GlucoseRead, Scope.ReportsRead], 90, FlagFactGlucose.None);
         var active = GoalOn("cv", GoalComparison.AtMost, 36);
         IReadOnlyList<Goal> others =
         [

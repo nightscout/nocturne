@@ -48,8 +48,7 @@
     <Dialog.Header>
       <Dialog.Title>Configure authenticator app</Dialog.Title>
       <Dialog.Description>
-        Scan the QR code with your authenticator app, then enter the 6-digit
-        code to verify.
+        Scan the QR code with your authenticator app, then enter the 6-digit code to verify.
       </Dialog.Description>
     </Dialog.Header>
     <div class="space-y-4 py-4">
@@ -63,10 +62,10 @@
 
       {#if secret}
         <div class="space-y-1">
-          <p class="text-xs text-muted-foreground">
-            Or enter this secret manually:
-          </p>
-          <p class="rounded-md border bg-muted/30 px-3 py-2 font-mono text-xs text-center select-all break-all">
+          <p class="text-xs text-muted-foreground">Or enter this secret manually:</p>
+          <p
+            class="rounded-md border bg-muted/30 px-3 py-2 font-mono text-xs text-center select-all break-all"
+          >
             {secret}
           </p>
         </div>
@@ -104,20 +103,17 @@
       </div>
 
       {#if error}
-        <div class="flex items-start gap-3 rounded-md border border-destructive/20 bg-destructive/5 p-3">
+        <div
+          class="flex items-start gap-3 rounded-md border border-destructive/20 bg-destructive/5 p-3"
+        >
           <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
           <p class="text-sm text-destructive">{error}</p>
         </div>
       {/if}
     </div>
     <Dialog.Footer>
-      <Button variant="outline" onclick={handleCancel}>
-        Cancel
-      </Button>
-      <Button
-        disabled={loading || verifyCode.length !== 6}
-        onclick={handleVerify}
-      >
+      <Button variant="outline" onclick={handleCancel}>Cancel</Button>
+      <Button disabled={loading || verifyCode.length !== 6} onclick={handleVerify}>
         {#if loading}
           <Loader2 class="mr-1.5 h-4 w-4 animate-spin" />
         {/if}

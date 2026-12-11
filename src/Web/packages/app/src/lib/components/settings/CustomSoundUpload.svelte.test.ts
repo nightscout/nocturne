@@ -70,10 +70,7 @@ async function writeFromOtherTab(id: string): Promise<void> {
 async function storedIds(): Promise<string[]> {
   const db = await openStore();
   return new Promise((resolve, reject) => {
-    const request = db
-      .transaction(STORE_NAME, "readonly")
-      .objectStore(STORE_NAME)
-      .getAllKeys();
+    const request = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).getAllKeys();
     request.onerror = () => reject(request.error);
     request.onsuccess = () => resolve(request.result.map(String));
   });
@@ -89,22 +86,14 @@ describe("CustomSoundUpload", () => {
   it("says the sounds stay in this browser", async () => {
     render(CustomSoundUpload);
     await expect
-      .element(
-        page.getByText(
-          "Sounds stay in this browser. Your other devices do not get them."
-        )
-      )
+      .element(page.getByText("Sounds stay in this browser. Your other devices do not get them."))
       .toBeVisible();
   });
 
   it("names the accepted formats and the size limit", async () => {
     render(CustomSoundUpload);
     await expect
-      .element(
-        page.getByText(
-          "Formats: MP3, WAV, OGG, FLAC, WebM, M4A, AAC. Size limit: 5 MB."
-        )
-      )
+      .element(page.getByText("Formats: MP3, WAV, OGG, FLAC, WebM, M4A, AAC. Size limit: 5 MB."))
       .toBeVisible();
   });
 
@@ -136,9 +125,7 @@ describe("CustomSoundUpload", () => {
         })
         .click();
       await expect
-        .poll(async () =>
-          (await loadCustomSounds()).some((s) => s.fileName === fileName)
-        )
+        .poll(async () => (await loadCustomSounds()).some((s) => s.fileName === fileName))
         .toBe(false);
       expect(await storedIds()).toContain(otherTab);
     },
@@ -170,9 +157,7 @@ describe("CustomSoundUpload", () => {
         .element(page.getByRole("alert"))
         .toHaveTextContent("Nocturne could not delete the sound. Try again.");
       await expect.element(page.getByText(`${fileName} •`)).toBeVisible();
-      expect(
-        (await loadCustomSounds()).some((s) => s.fileName === fileName)
-      ).toBe(true);
+      expect((await loadCustomSounds()).some((s) => s.fileName === fileName)).toBe(true);
     },
     PROBE_TIMEOUT_MS + 10_000
   );
@@ -187,9 +172,9 @@ describe("CustomSoundUpload", () => {
     await page.getByRole("button", { name: "Upload sound" }).click();
 
     await expect.element(page.getByLabelText("Audio file")).toBeVisible();
-    expect(
-      page.getByText("Choose one of these formats", { exact: false }).elements()
-    ).toHaveLength(0);
+    expect(page.getByText("Choose one of these formats", { exact: false }).elements()).toHaveLength(
+      0
+    );
   });
 
   it(
@@ -211,16 +196,13 @@ describe("CustomSoundUpload", () => {
 
       await expect
         .element(
-          page.getByText(
-            "Nocturne could not save the sound. Delete a sound and try again.",
-            { exact: true }
-          ),
+          page.getByText("Nocturne could not save the sound. Delete a sound and try again.", {
+            exact: true,
+          }),
           { timeout: PROBE_TIMEOUT_MS + 5_000 }
         )
         .toBeVisible();
-      expect(
-        (await loadCustomSounds()).some((s) => s.fileName === fileName)
-      ).toBe(false);
+      expect((await loadCustomSounds()).some((s) => s.fileName === fileName)).toBe(false);
     },
     PROBE_TIMEOUT_MS + 10_000
   );
@@ -234,9 +216,7 @@ describe("CustomSoundUpload", () => {
 
     await expect.element(page.getByLabelText("Audio file")).toBeVisible();
     expect(page.getByText("old-notes.txt (").elements()).toHaveLength(0);
-    await expect
-      .element(page.getByRole("button", { name: "Upload", exact: true }))
-      .toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Upload", exact: true })).toBeDisabled();
     await expect.element(page.getByLabelText("Display name")).toHaveValue("");
   });
 
@@ -245,9 +225,7 @@ describe("CustomSoundUpload", () => {
     async () => {
       const first = `a-${crypto.randomUUID()}`;
       const second = `b-${crypto.randomUUID()}`;
-      await upload(
-        new File([silentWav()], `${first}.wav`, { type: "audio/wav" })
-      );
+      await upload(new File([silentWav()], `${first}.wav`, { type: "audio/wav" }));
       await expect
         .element(page.getByText(`${first}.wav •`), {
           timeout: PROBE_TIMEOUT_MS + 5_000,
@@ -256,9 +234,7 @@ describe("CustomSoundUpload", () => {
       await page.getByRole("button", { name: "Upload sound" }).click();
       await page
         .getByLabelText("Audio file")
-        .upload(
-          new File([silentWav()], `${second}.wav`, { type: "audio/wav" })
-        );
+        .upload(new File([silentWav()], `${second}.wav`, { type: "audio/wav" }));
       await page.getByRole("button", { name: "Upload", exact: true }).click();
       await expect
         .element(page.getByText(`${second}.wav •`), {
@@ -297,21 +273,13 @@ describe("CustomSoundUpload", () => {
 
       const vibrate = vi.spyOn(navigator, "vibrate");
       await page.getByRole("button", { name: `Play ${first}` }).click();
-      await expect
-        .element(page.getByRole("button", { name: "Stop" }))
-        .toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Stop" })).toBeVisible();
       await page.getByRole("button", { name: `Play ${second}` }).click();
       await new Promise((resolve) => setTimeout(resolve, 400));
 
-      await expect
-        .element(page.getByRole("button", { name: `Play ${first}` }))
-        .toBeVisible();
-      await expect
-        .element(page.getByRole("button", { name: "Stop" }))
-        .toBeVisible();
-      expect(
-        page.getByRole("button", { name: `Play ${second}` }).elements()
-      ).toHaveLength(0);
+      await expect.element(page.getByRole("button", { name: `Play ${first}` })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Stop" })).toBeVisible();
+      expect(page.getByRole("button", { name: `Play ${second}` }).elements()).toHaveLength(0);
       expect(vibrate.mock.calls.at(-1)?.[0]).not.toBe(0);
       expect(page.getByRole("alert").elements()).toHaveLength(0);
     },
@@ -330,9 +298,7 @@ describe("CustomSoundUpload", () => {
         })
         .toBeVisible();
 
-      const stored = (await loadCustomSounds()).find(
-        (s) => s.fileName === fileName
-      );
+      const stored = (await loadCustomSounds()).find((s) => s.fileName === fileName);
       expect(stored).toBeDefined();
       expect(stored!.mimeType).toBe("audio/wav");
       expect(stored!.dataUrl).toMatch(/^data:audio\/wav;base64,/);
@@ -359,13 +325,9 @@ describe("CustomSoundUpload", () => {
         .click();
 
       await expect
-        .poll(async () =>
-          (await loadCustomSounds()).some((s) => s.fileName === fileName)
-        )
+        .poll(async () => (await loadCustomSounds()).some((s) => s.fileName === fileName))
         .toBe(false);
-      await expect
-        .element(page.getByText(`${fileName} •`))
-        .not.toBeInTheDocument();
+      await expect.element(page.getByText(`${fileName} •`)).not.toBeInTheDocument();
     },
     PROBE_TIMEOUT_MS + 10_000
   );
@@ -388,9 +350,7 @@ describe("CustomSoundUpload", () => {
         })
         .click();
 
-      expect(
-        (await loadCustomSounds()).some((s) => s.fileName === fileName)
-      ).toBe(true);
+      expect((await loadCustomSounds()).some((s) => s.fileName === fileName)).toBe(true);
       await expect.element(page.getByText(`${fileName} •`)).toBeVisible();
     },
     PROBE_TIMEOUT_MS + 10_000
@@ -399,11 +359,7 @@ describe("CustomSoundUpload", () => {
   it("rejects a file that is not a supported format", async () => {
     await upload(new File(["notes"], "notes.txt", { type: "text/plain" }));
     await expect
-      .element(
-        page.getByText(
-          "Choose one of these formats: MP3, WAV, OGG, FLAC, WebM, M4A, AAC"
-        )
-      )
+      .element(page.getByText("Choose one of these formats: MP3, WAV, OGG, FLAC, WebM, M4A, AAC"))
       .toBeVisible();
   });
 
@@ -413,18 +369,14 @@ describe("CustomSoundUpload", () => {
         type: "audio/mpeg",
       })
     );
-    await expect
-      .element(page.getByText("The file is larger than 5 MB"))
-      .toBeVisible();
+    await expect.element(page.getByText("The file is larger than 5 MB")).toBeVisible();
   });
 
   it("rejects a file the browser cannot decode", async () => {
     await upload(new File(["not audio"], "broken.flac", { type: "" }));
     await expect
       .element(
-        page.getByText(
-          "Nocturne cannot play this file. Make sure it is a valid audio file."
-        )
+        page.getByText("Nocturne cannot play this file. Make sure it is a valid audio file.")
       )
       .toBeVisible();
   });
@@ -446,8 +398,6 @@ describe("CustomSoundUpload", () => {
     await vi.waitFor(() => expect(loading).toBe(true));
     await vi.advanceTimersByTimeAsync(PROBE_TIMEOUT_MS);
 
-    await expect
-      .element(page.getByText("The file took too long to load."))
-      .toBeVisible();
+    await expect.element(page.getByText("The file took too long to load.")).toBeVisible();
   });
 });

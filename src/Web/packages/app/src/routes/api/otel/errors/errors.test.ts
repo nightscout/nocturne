@@ -15,24 +15,21 @@ vi.mock("@opentelemetry/api", () => ({
 const { POST } = await import("./+server");
 
 function post(request: Request) {
-  return (
-    POST as unknown as (event: { request: Request }) => Promise<Response>
-  )({ request });
+  return (POST as unknown as (event: { request: Request }) => Promise<Response>)({ request });
 }
 
 const URL_UNDER_TEST = "https://acme.nocturne.run/api/otel/errors";
 
 /**
- * A request the way a runtime hands it to the handler: Content-Length set from
- * the body. `declaredLength` overrides it to model a caller that lies.
+ * A request the way a runtime hands it to the handler: Content-Length set from the body.
+ * `declaredLength` overrides it to model a caller that lies.
  */
 function request(body: string, declaredLength?: string): Request {
   return new Request(URL_UNDER_TEST, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "content-length":
-        declaredLength ?? String(new TextEncoder().encode(body).byteLength),
+      "content-length": declaredLength ?? String(new TextEncoder().encode(body).byteLength),
     },
     body,
   });
@@ -111,9 +108,7 @@ describe("POST /api/otel/errors", () => {
   });
 
   it("accepts a report whose Content-Length is unparseable", async () => {
-    const response = await post(
-      request(JSON.stringify(REPORT), "not-a-number")
-    );
+    const response = await post(request(JSON.stringify(REPORT), "not-a-number"));
 
     expect(response.status).toBe(204);
     expect(startSpan).toHaveBeenCalledTimes(1);
@@ -123,9 +118,7 @@ describe("POST /api/otel/errors", () => {
     // Anonymous and internet-reachable: a caller-supplied number where a string is
     // declared must not throw inside the handler.
     const response = await post(
-      request(
-        JSON.stringify({ ...REPORT, message: 1, stack: { a: 1 }, route: [] })
-      )
+      request(JSON.stringify({ ...REPORT, message: 1, stack: { a: 1 }, route: [] }))
     );
 
     expect(response.status).toBe(204);
@@ -153,11 +146,7 @@ describe("POST /api/otel/errors", () => {
   });
 
   it("records the route id of a report", async () => {
-    await post(
-      request(
-        JSON.stringify({ ...REPORT, route: "/(unauthenticated)/clock/[id]" })
-      )
-    );
+    await post(request(JSON.stringify({ ...REPORT, route: "/(unauthenticated)/clock/[id]" })));
 
     expect(startSpan.mock.calls[0][1].attributes["error.route"]).toBe(
       "/(unauthenticated)/clock/[id]"
@@ -207,11 +196,7 @@ describe("POST /api/otel/errors", () => {
         })
       )
     );
-    await post(
-      request(
-        JSON.stringify({ ...REPORT, route: "/clock/face-secret-1?token=abc" })
-      )
-    );
+    await post(request(JSON.stringify({ ...REPORT, route: "/clock/face-secret-1?token=abc" })));
 
     expect(startSpan).toHaveBeenCalledTimes(3);
     for (const [, options] of startSpan.mock.calls) {
@@ -237,8 +222,7 @@ describe("POST /api/otel/errors", () => {
   });
 
   describe("Content-Security-Policy reports", () => {
-    const attributes = (): Record<string, string> =>
-      startSpan.mock.calls[0][1].attributes;
+    const attributes = (): Record<string, string> => startSpan.mock.calls[0][1].attributes;
 
     function cspRequest(report: Record<string, unknown>): Request {
       return new Request(URL_UNDER_TEST, {
@@ -314,12 +298,8 @@ describe("POST /api/otel/errors", () => {
         })
       );
 
-      expect(startSpan.mock.calls[0][1].attributes["csp.blocked_uri"]).toBe(
-        "[share-host]"
-      );
-      expect(startSpan.mock.calls[1][1].attributes["csp.blocked_uri"]).toBe(
-        "https://evil.test"
-      );
+      expect(startSpan.mock.calls[0][1].attributes["csp.blocked_uri"]).toBe("[share-host]");
+      expect(startSpan.mock.calls[1][1].attributes["csp.blocked_uri"]).toBe("https://evil.test");
     });
 
     it("keeps a blocked scheme keyword when the document URI cannot be parsed", async () => {
@@ -335,9 +315,7 @@ describe("POST /api/otel/errors", () => {
 
     it("clamps every reported field", async () => {
       const long = "z".repeat(5000);
-      await post(
-        cspRequest({ "violated-directive": long, "effective-directive": long })
-      );
+      await post(cspRequest({ "violated-directive": long, "effective-directive": long }));
 
       expect(attributes()["csp.violated_directive"]).toHaveLength(4096);
       expect(attributes()["csp.effective_directive"]).toHaveLength(4096);

@@ -15,7 +15,11 @@
   let { ondiscard, discardLabel = "Discard changes" }: Props = $props();
 </script>
 
-<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" role="status" data-testid="draft-restored">
+<div
+  class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+  role="status"
+  data-testid="draft-restored"
+>
   <p class="text-muted-foreground">Restored your unsaved changes.</p>
   <Button variant="outline" size="touch-sm" onclick={ondiscard}>
     <Undo2 aria-hidden="true" />

@@ -4,6 +4,7 @@ using Nocturne.API.Services.Wrapped;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 
 namespace Nocturne.API.Services.Identity;
@@ -75,7 +76,8 @@ internal sealed class MadeByStop
         CancellationToken ct)
     {
         var stop = await StageAsync(unit, tenantId, subjectId, now, ct);
-        var revoked = await stop.FinishAsync(grantRevocation, [], capAt: now, ct);
+        var chatLinks = await ChatLinks.OfMemberInTenant(unit.Context, tenantId, subjectId).ToListAsync(ct);
+        var revoked = await stop.FinishAsync(grantRevocation, [], chatLinks, capAt: now, ct);
         await unit.Context.SaveChangesAsync(ct);
         return revoked;
     }
@@ -114,9 +116,9 @@ internal sealed class MadeByStop
     /// Stages the revocation of <paramref name="alsoRevoke"/> and the guest links with every
     /// consequence, revokes the public links, then, when <paramref name="capAt"/> is set, stages the cap
     /// of what else the subject made at that instant. Whatever <paramref name="capAt"/> is, it stops at once
-    /// the channels typed to the subject's chat accounts (<see cref="MemberCreations.StopTypedDestinationsLinkedToAsync"/>),
-    /// since every caller takes away the subject's chat links to the tenant. Saves nothing but the public
-    /// links' routes and images, which go at once.
+    /// the channels typed to <paramref name="chatLinks"/>, the subject's chat accounts linked to the tenant
+    /// (<see cref="MemberCreations.StopTypedDestinationsLinkedToAsync"/>), since every caller takes them away.
+    /// Saves nothing but the public links' routes and images, which go at once.
     /// </summary>
     /// <returns>
     /// The grants it revoked and the grants the cap lowered, for
@@ -125,13 +127,14 @@ internal sealed class MadeByStop
     public async Task<IReadOnlyList<OAuthGrantRecord>> FinishAsync(
         GrantRevocationService grantRevocation,
         IReadOnlyCollection<OAuthGrantRecord> alsoRevoke,
+        IReadOnlyCollection<ChatIdentityDirectoryEntry> chatLinks,
         DateTime? capAt,
         CancellationToken ct)
     {
         var revoked = alsoRevoke.Concat(_guestLinks.ExceptBy(alsoRevoke.Select(g => g.Id), g => g.Id)).ToList();
         await grantRevocation.StageAsync(_unit, revoked, _now, ct);
         await RevokeWrappedLinksAsync(grantRevocation, ct);
-        await MemberCreations.StopTypedDestinationsLinkedToAsync(_unit.Context, _subjectId, _now, ct);
+        await MemberCreations.StopTypedDestinationsLinkedToAsync(_unit.Context, chatLinks, _now, ct);
         var capped = capAt is { } end
             ? await MemberCreations.CapAsync(_unit, _subjectId, end, _now, ct)
             : MemberCreationsCap.None;
