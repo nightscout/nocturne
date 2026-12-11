@@ -8,6 +8,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// Gives <c>alert_deliveries.last_error</c> a length. A value longer than the cap is cut first, per tenant because
     /// the table is under FORCE ROW LEVEL SECURITY, so the narrowing cannot fail on a stored row.
     /// </summary>
+    [NotOverlapSafe("Narrows alert_deliveries.last_error from text to varchar(1000). An older version writes a delivery's error at any length (its report endpoint and its own delivery service accept one), and the database refuses such a write once the column is narrowed. The type change also locks the table while it checks every row.")]
     public partial class CapAlertDeliveryLastError : Migration
     {
         /// <inheritdoc />

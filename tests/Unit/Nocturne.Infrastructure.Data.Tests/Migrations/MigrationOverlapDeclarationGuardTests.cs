@@ -192,7 +192,8 @@ public class MigrationOverlapDeclarationGuardTests
     [InlineData("ConcurrentIndexBuilder.Build(migrationBuilder, \"i\", \"CREATE INDEX CONCURRENTLY i ON t (x)\");")]
     [InlineData("migrationBuilder.CreateTable(name: \"bell\");\nmigrationBuilder.Sql(\"ALTER TABLE bell ENABLE ROW LEVEL SECURITY;\");\nmigrationBuilder.Sql(\"ALTER TABLE bell FORCE ROW LEVEL SECURITY;\");\nmigrationBuilder.Sql(\"\"\"\n    DROP POLICY IF EXISTS tenant_isolation ON bell;\n    -- each tenant sees its own rows\n    CREATE POLICY tenant_isolation ON bell USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);\n    \"\"\");")]
     [InlineData("migrationBuilder.Sql(\"COMMENT ON TABLE t IS 'a; -- b';\");")]
-    [InlineData("migrationBuilder.Sql(\"CREATE INDEX IF NOT EXISTS i ON t (x);\");")]
+    [InlineData("migrationBuilder.CreateTable(name: \"t\");\nmigrationBuilder.Sql(\"CREATE INDEX IF NOT EXISTS i ON t (x);\");")]
+    [InlineData("const string Build = \"CREATE INDEX CONCURRENTLY IF NOT EXISTS i ON t (x);\";\nmigrationBuilder.Sql(Build, suppressTransaction: true);")]
     [InlineData("const string pin = \"NULLIF(current_setting('app.current_subject_id', true), '')::uuid\";\nmigrationBuilder.CreateTable(name: \"views\");\nmigrationBuilder.Sql($\"\"\"\n    CREATE POLICY subject_pin ON views USING (subject_id = {pin}) WITH CHECK (subject_id = {pin});\n    \"\"\");")]
     public void TheGuardPassesAdditiveOperations(string up)
     {
@@ -218,6 +219,8 @@ public class MigrationOverlapDeclarationGuardTests
     [InlineData("RewriteRows(migrationBuilder);")]
     [InlineData("migrationBuilder.AlterColumn<string>(name: \"x\", table: \"t\", type: \"text\", oldType: \"character varying(16)\");")]
     [InlineData("migrationBuilder.DropIndex(name: \"i\", table: \"t\");")]
+    [InlineData("migrationBuilder.Sql(\"CREATE INDEX IF NOT EXISTS i ON t (x);\");")]
+    [InlineData("internal const string Plain = \"CREATE INDEX ix ON t (x);\";\nmigrationBuilder.Sql(Plain);")]
     public void AReasonClearsWhatItMayClear_AndNothingElseDoes(string up)
     {
         Offences(null, up).Should().NotBeEmpty("raw SQL, a helper, a write or a tightening needs a reason");
@@ -458,7 +461,8 @@ public class MigrationOverlapDeclarationGuardTests
         (new(@"^CREATE\s+TABLE\s+(?<table>[^\s(]+)\s*\(", SqlStatement), true),
         (new(@"^ALTER\s+TABLE\s+(?:ONLY\s+)?(?<table>\S+)\s+(?:ENABLE|FORCE)\s+ROW\s+LEVEL\s+SECURITY$", SqlStatement), true),
         (new(@"^(?:CREATE\s+POLICY\s+\S+|DROP\s+POLICY\s+IF\s+EXISTS\s+\S+)\s+ON\s+(?<table>[^\s;]+)(?:\s|$)", SqlStatement), true),
-        (new(@"^CREATE\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?\S+\s+ON\s", SqlStatement), false),
+        (new(@"^CREATE\s+INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?\S+\s+ON\s", SqlStatement), false),
+        (new(@"^CREATE\s+INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?\S+\s+ON\s+(?:ONLY\s+)?(?<table>[^\s(]+)", SqlStatement), true),
         (new(@"^COMMENT\s+ON\s", SqlStatement), false),
     ];
 
