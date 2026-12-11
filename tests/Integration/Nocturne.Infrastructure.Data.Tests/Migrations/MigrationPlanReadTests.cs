@@ -73,7 +73,7 @@ public class MigrationPlanReadTests(MigrationPlanReadTests.Databases databases)
         var plan = await Read(databases.OneShort);
 
         plan.LastApplied.Should().Be(OneBeforeLast);
-        plan.Pending.Should().Equal(MigrationPlan.Of(null, [Last], [], All).Pending);
+        plan.Pending.Should().Equal(MigrationPlan.Of(null, [Last], new UnknownMigrations([], []), All).Pending);
         (await HistoryCountAsync(databases.OneShort)).Should().Be(All.Count - 1, "reading the plan applies nothing");
     }
 

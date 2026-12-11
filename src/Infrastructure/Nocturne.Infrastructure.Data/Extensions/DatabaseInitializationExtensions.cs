@@ -309,8 +309,8 @@ public static class DatabaseInitializationExtensions
             var pending = await PendingMigrationsAsync(context, cancellationToken);
             var lastApplied = (await context.Database.GetAppliedMigrationsAsync(cancellationToken))
                 .Max(StringComparer.Ordinal);
-            var unknownApplied = await UnknownAppliedMigrationsAsync(context, cancellationToken);
-            return MigrationPlan.Of(lastApplied, pending, unknownApplied, context.GetService<IMigrationsAssembly>().Migrations);
+            var unknown = await UnknownAppliedMigrationsAsync(context, cancellationToken);
+            return MigrationPlan.Of(lastApplied, pending, unknown, context.GetService<IMigrationsAssembly>().Migrations);
         }, cancellationToken);
 
     /// <summary>

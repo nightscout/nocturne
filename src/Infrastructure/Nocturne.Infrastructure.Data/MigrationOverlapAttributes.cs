@@ -4,15 +4,15 @@ namespace Nocturne.Infrastructure.Data;
 /// Declares a migration safe to apply while an older version still serves: every version this build
 /// upgrades from keeps reading and writing correctly on the migrated schema, and the rows it writes
 /// afterwards need nothing the migration would have done to them. Adding a nullable column, a column
-/// with a constant default, a table or an index built concurrently is safe. Removing, renaming,
-/// retyping, tightening or rewriting what an older version reads or writes, or changing a policy, is
-/// not (<see cref="NotOverlapSafeAttribute"/>).
+/// with a constant default, a table with its row level security, or an index built concurrently is
+/// safe. Removing, renaming, retyping, tightening or rewriting what an older version reads or writes,
+/// or changing a policy of an existing table, is not (<see cref="NotOverlapSafeAttribute"/>).
 /// </summary>
 /// <remarks>
 /// <c>docs/postgres/overlap-safe-migrations.md</c> states the rule. A migration whose <c>Up</c>
-/// alters, tightens or writes to existing rows, runs raw SQL or calls a helper gives
-/// <see cref="Reason"/>: why an older version is unaffected. No reason makes a removal or a type
-/// change safe.
+/// alters, tightens or writes to existing rows, runs SQL that is not plainly additive or calls a
+/// helper gives <see cref="Reason"/>: why an older version is unaffected. No reason makes a removal,
+/// a dropped unique key or a type change safe.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class OverlapSafeAttribute : Attribute
