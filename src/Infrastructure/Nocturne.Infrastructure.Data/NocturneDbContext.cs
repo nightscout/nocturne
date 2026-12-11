@@ -467,6 +467,11 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<TargetRangeScheduleEntity> TargetRangeSchedules { get; set; }
 
+    public DbSet<RemoteControlRegistrationEntity> RemoteControlRegistrations { get; set; }
+
+    /// <summary>When each tenant's remote-control registrations last changed, deletes included.</summary>
+    public DbSet<RemoteControlChangeEntity> RemoteControlChanges { get; set; }
+
     // V4 Patient Profile Models
 
     public DbSet<PatientRecordEntity> PatientRecords { get; set; }

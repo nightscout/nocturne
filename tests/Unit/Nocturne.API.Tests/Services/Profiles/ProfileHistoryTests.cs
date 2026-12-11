@@ -53,7 +53,8 @@ public class ProfileHistoryTests
             _basalRepo.Object,
             _carbRatioRepo.Object,
             _sensitivityRepo.Object,
-            _targetRangeRepo.Object);
+            _targetRangeRepo.Object,
+            Mock.Of<IRemoteControlRegistrationRepository>());
     }
 
     [Fact]

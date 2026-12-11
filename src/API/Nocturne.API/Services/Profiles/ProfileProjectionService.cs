@@ -14,6 +14,12 @@ namespace Nocturne.API.Services.Profiles;
 /// Queries therapy settings and correlated schedule repositories, then maps
 /// them into the monolithic profile shape expected by V1/V3 API consumers.
 /// </summary>
+/// <remarks>
+/// The newest document also serves the most recently written <see cref="RemoteControlRegistration"/>
+/// (<see cref="RemoteControlAsync"/>), which is where a follower reads it. The stored reads
+/// (<see cref="GetStoredProfileByIdAsync"/>, <see cref="GetStoredProfilesAsync"/>) leave it off, for the
+/// paths that write back what they read.
+/// </remarks>
 public class ProfileProjectionService : IProfileProjectionService
 {
     /// <summary>The units of a profile, or a store, stored without any: V4 holds glucose values in mg/dL.</summary>
@@ -24,19 +30,22 @@ public class ProfileProjectionService : IProfileProjectionService
     private readonly ICarbRatioScheduleRepository _carbRatioRepo;
     private readonly ISensitivityScheduleRepository _sensitivityRepo;
     private readonly ITargetRangeScheduleRepository _targetRangeRepo;
+    private readonly IRemoteControlRegistrationRepository _registrations;
 
     public ProfileProjectionService(
         ITherapySettingsRepository therapyRepo,
         IBasalScheduleRepository basalRepo,
         ICarbRatioScheduleRepository carbRatioRepo,
         ISensitivityScheduleRepository sensitivityRepo,
-        ITargetRangeScheduleRepository targetRangeRepo)
+        ITargetRangeScheduleRepository targetRangeRepo,
+        IRemoteControlRegistrationRepository registrations)
     {
         _therapyRepo = therapyRepo;
         _basalRepo = basalRepo;
         _carbRatioRepo = carbRatioRepo;
         _sensitivityRepo = sensitivityRepo;
         _targetRangeRepo = targetRangeRepo;
+        _registrations = registrations;
     }
 
     /// <inheritdoc />
@@ -44,11 +53,51 @@ public class ProfileProjectionService : IProfileProjectionService
         (await GetProfilesAsync(count: 1, skip: 0, ct: ct)).FirstOrDefault();
 
     /// <inheritdoc />
-    public async Task<Profile?> GetProfileByIdAsync(string id, CancellationToken ct = default) =>
-        await ResolveDocumentIdAsync(id, ct) is { } documentId
-        && await _therapyRepo.GetDocumentRowsAsync(documentId, ct) is { Count: > 0 } rows
-            ? (await AssembleDocumentsAsync([rows], ct))[0]
-            : null;
+    public Task<Profile?> GetProfileByIdAsync(string id, CancellationToken ct = default) =>
+        GetProfileByIdAsync(id, withRemoteControl: true, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, Profile>> GetProfilesByIdAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        var documentIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var id in ids.Distinct(StringComparer.Ordinal))
+        {
+            if (await ResolveDocumentIdAsync(id, ct) is { } documentId)
+                documentIds[id] = documentId;
+        }
+
+        if (documentIds.Count == 0)
+            return new Dictionary<string, Profile>(StringComparer.Ordinal);
+
+        var rows = await _therapyRepo.GetDocumentRowsAsync(
+            [.. documentIds.Values.Distinct(StringComparer.Ordinal)], ct);
+        var documents = rows.Values.Where(r => r.Count > 0).ToList();
+        if (documents.Count == 0)
+            return new Dictionary<string, Profile>(StringComparer.Ordinal);
+
+        var remoteControl = await RemoteControlAsync(newestDocument: null, ct);
+        var assembled = (await AssembleDocumentsAsync(documents, remoteControl, ct))
+            .ToDictionary(p => p.Id!, StringComparer.Ordinal);
+        return documentIds
+            .Where(d => assembled.ContainsKey(d.Value))
+            .ToDictionary(d => d.Key, d => assembled[d.Value], StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
+    public Task<Profile?> GetStoredProfileByIdAsync(string id, CancellationToken ct = default) =>
+        GetProfileByIdAsync(id, withRemoteControl: false, ct);
+
+    private async Task<Profile?> GetProfileByIdAsync(string id, bool withRemoteControl, CancellationToken ct)
+    {
+        if (await ResolveDocumentIdAsync(id, ct) is not { } documentId
+            || await _therapyRepo.GetDocumentRowsAsync(documentId, ct) is not { Count: > 0 } rows)
+            return null;
+
+        var remoteControl = withRemoteControl ? await RemoteControlAsync(newestDocument: null, ct) : null;
+        return (await AssembleDocumentsAsync([rows], remoteControl, ct))[0];
+    }
+
 
     /// <inheritdoc />
     public Task<IReadOnlyList<StoredTombstone>> GetProfileTombstonesAsync(string id, CancellationToken ct = default) =>
@@ -83,8 +132,56 @@ public class ProfileProjectionService : IProfileProjectionService
 
     /// <inheritdoc />
     public async Task<IEnumerable<Profile>> GetProfilesAsync(
-        int count = 10, int skip = 0, bool descending = true, CancellationToken ct = default) =>
-        await AssembleDocumentsAsync(await _therapyRepo.GetDocumentsAsync(count, skip, descending, ct), ct);
+        int count = 10, int skip = 0, bool descending = true, CancellationToken ct = default)
+    {
+        var documents = await _therapyRepo.GetDocumentsAsync(count, skip, descending, ct);
+        if (documents.Count == 0)
+            return [];
+
+        var remoteControl = await RemoteControlAsync(skip == 0 && descending ? documents[0] : null, ct);
+        return await AssembleDocumentsAsync(documents, remoteControl, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<Profile>> GetStoredProfilesAsync(
+        int count = 10, int skip = 0, bool descending = true, CancellationToken ct = default)
+    {
+        var documents = await _therapyRepo.GetDocumentsAsync(count, skip, descending, ct);
+        return documents.Count == 0 ? [] : await AssembleDocumentsAsync(documents, null, ct);
+    }
+
+    /// <summary>
+    /// What the newest document serves of the remote-control registrations, and that document's id; null when
+    /// none was ever written. A caller that holds the newest document's rows passes them as
+    /// <paramref name="newestDocument"/>, which spares the query that ranks the documents.
+    /// </summary>
+    /// <remarks>
+    /// Only the newest document: a follower reads the fields off the document <c>/profile/current</c>
+    /// serves, and an older one carrying them would read as a registration the uploader has replaced.
+    /// The document is stamped modified no earlier than the registrations last changed, a delete included,
+    /// so a follower revalidating it (<c>If-Modified-Since</c>) is not told a deleted token is current.
+    /// The history read (<see cref="GetProfilesModifiedSinceAsync"/>) serves the documents as their rows
+    /// stand, since a registration written alone moves no row it pages by; <c>/api/v3/lastModified</c>
+    /// moves with a registration, and a v3 client refetches through a search or read by id.
+    /// </remarks>
+    private async Task<RemoteControlServed?> RemoteControlAsync(
+        IReadOnlyList<TherapySettings>? newestDocument, CancellationToken ct)
+    {
+        if (await _registrations.GetLastChangedAsync(ct) is not { } changedAt)
+            return null;
+
+        var newest = newestDocument is { Count: > 0 }
+            ? TherapySettings.DocumentIdOf(newestDocument[0])
+            : await _therapyRepo.GetNewestDocumentIdAsync(ct);
+        return newest is null
+            ? null
+            : new RemoteControlServed(newest, await _registrations.GetNewestAsync(ct), changedAt);
+    }
+
+    /// <summary>The newest document's id, the registration it serves (none once every one is deleted), and when they last changed.</summary>
+    private sealed record RemoteControlServed(
+        string DocumentId, RemoteControlRegistration? Registration, DateTime ChangedAt);
+
 
     /// <inheritdoc />
     /// <remarks>
@@ -186,7 +283,7 @@ public class ProfileProjectionService : IProfileProjectionService
                 }
             }
 
-            var profiles = await AssembleDocumentsAsync(documents.Select(d => d.Rows).ToList(), timeline, ct);
+            var profiles = await AssembleDocumentsAsync(documents.Select(d => d.Rows).ToList(), timeline, null, ct);
             var stamped = new Dictionary<string, Profile>(StringComparer.Ordinal);
             foreach (var (document, profile) in documents.Zip(profiles))
             {
@@ -311,7 +408,8 @@ public class ProfileProjectionService : IProfileProjectionService
 
     /// <summary>
     /// One legacy profile document per entry of <paramref name="documents"/>, with a store per row,
-    /// reading each schedule kind for every row at once (<see cref="SchedulesForAsync{TRecord}"/>).
+    /// reading each schedule kind for every row at once (<see cref="SchedulesForAsync{TRecord}"/>), and
+    /// <paramref name="remoteControl"/> on its document (<see cref="AssembleDocument"/>).
     /// </summary>
     /// <remarks>
     /// A document names the store <see cref="Resolvers.ProfileStoreTimeline"/> reads as its default, so
@@ -327,11 +425,13 @@ public class ProfileProjectionService : IProfileProjectionService
     /// saving a Nightscout document back would, and it then replaces the store set.
     /// </remarks>
     private async Task<List<Profile>> AssembleDocumentsAsync(
-        IReadOnlyList<IReadOnlyList<TherapySettings>> documents, CancellationToken ct)
+        IReadOnlyList<IReadOnlyList<TherapySettings>> documents,
+        RemoteControlServed? remoteControl,
+        CancellationToken ct)
     {
         if (documents.Any(WrittenThroughV4))
             return await AssembleDocumentsAsync(
-                documents, ProfileStoreTimeline.From(await _therapyRepo.GetStoreIndexAsync(ct)), ct);
+                documents, ProfileStoreTimeline.From(await _therapyRepo.GetStoreIndexAsync(ct)), remoteControl, ct);
 
         var schedules = PageSchedulesForAsync(documents.SelectMany(d => d).ToList(), ct);
         var storeIndex = _therapyRepo.GetStoreIndexAsync(ct);
@@ -339,16 +439,21 @@ public class ProfileProjectionService : IProfileProjectionService
         await Task.WhenAll(schedules, storeIndex);
 
         var timeline = ProfileStoreTimeline.From(storeIndex.Result);
-        return documents.Select(d => AssembleDocument(d, [], schedules.Result, timeline)).ToList();
+        return documents
+            .Select(d => AssembleDocument(d, [], schedules.Result, timeline, ServedOn(d, remoteControl)))
+            .ToList();
     }
 
     /// <summary>
-    /// <see cref="AssembleDocumentsAsync(IReadOnlyList{IReadOnlyList{TherapySettings}}, CancellationToken)"/>
+    /// <see cref="AssembleDocumentsAsync(IReadOnlyList{IReadOnlyList{TherapySettings}}, RemoteControlServed?, CancellationToken)"/>
     /// against a <paramref name="timeline"/> already read, reading the schedules of the joined stores'
     /// rows in the same round as the documents' own.
     /// </summary>
     private async Task<List<Profile>> AssembleDocumentsAsync(
-        IReadOnlyList<IReadOnlyList<TherapySettings>> documents, ProfileStoreTimeline timeline, CancellationToken ct)
+        IReadOnlyList<IReadOnlyList<TherapySettings>> documents,
+        ProfileStoreTimeline timeline,
+        RemoteControlServed? remoteControl,
+        CancellationToken ct)
     {
         var joined = await JoinedStoresAsync(documents, timeline, ct);
         var rows = documents.SelectMany(d => d)
@@ -358,8 +463,14 @@ public class ProfileProjectionService : IProfileProjectionService
             .ToList();
         var schedules = await PageSchedulesForAsync(rows, ct);
 
-        return documents.Select((d, i) => AssembleDocument(d, joined[i], schedules, timeline)).ToList();
+        return documents
+            .Select((d, i) => AssembleDocument(d, joined[i], schedules, timeline, ServedOn(d, remoteControl)))
+            .ToList();
     }
+
+    /// <summary><paramref name="remoteControl"/> when <paramref name="rows"/> are the document it is served on.</summary>
+    private static RemoteControlServed? ServedOn(IReadOnlyList<TherapySettings> rows, RemoteControlServed? remoteControl) =>
+        remoteControl is { } served && TherapySettings.DocumentIdOf(rows[0]) == served.DocumentId ? served : null;
 
     /// <summary>Whether <paramref name="rows"/> are a row written on its own through the V4 API.</summary>
     private static bool WrittenThroughV4(IReadOnlyList<TherapySettings> rows) =>
@@ -436,16 +547,24 @@ public class ProfileProjectionService : IProfileProjectionService
     /// units, read off another row, may not be.
     /// </param>
     /// <remarks>
+    /// <para>
     /// An own store keeps the units it was stored with. A document's own rows come from one upload,
     /// whose units the decomposer gives every store that has none, so one stored without units came
     /// without any in a document without any, and is served as it was uploaded. A row written on its
     /// own through the V4 API is its document's only own row, whose units the document reads.
+    /// </para>
+    /// <para>
+    /// <c>remoteControl</c> is set on the newest document. Its registration is served unless the document carries the
+    /// fields itself from an upload newer than the registration (<see cref="ProfileUploaderFields.RemoteControlWrittenAtKey"/>;
+    /// one stored before that stamp counts as older): whichever was written last is served.
+    /// </para>
     /// </remarks>
     private static Profile AssembleDocument(
         IReadOnlyList<TherapySettings> rows,
         IReadOnlyList<TherapySettings> joined,
         PageSchedules schedules,
-        ProfileStoreTimeline timeline)
+        ProfileStoreTimeline timeline,
+        RemoteControlServed? remoteControl)
     {
         var ordered = rows
             .OrderByDescending(r => r.IsDefault)
@@ -495,6 +614,17 @@ public class ProfileProjectionService : IProfileProjectionService
             Store = store,
         };
         ProfileUploaderFields.Restore(profile, head.AdditionalProperties);
+
+        if (remoteControl is null)
+            return profile;
+
+        if (remoteControl.Registration is { } registration
+            && (!ProfileUploaderFields.CarriesRemoteControl(profile)
+                || ProfileUploaderFields.RemoteControlWrittenAt(head.AdditionalProperties) is not { } uploadedAt
+                || registration.ModifiedAt.ToMills() >= uploadedAt))
+            ProfileUploaderFields.Overlay(profile, registration);
+
+        profile.SrvModified = Math.Max(profile.SrvModified ?? long.MinValue, remoteControl.ChangedAt.ToMills());
         return profile;
     }
 

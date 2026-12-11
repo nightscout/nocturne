@@ -34,6 +34,8 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     private readonly ILoopClosedLoopStamper _closedLoop;
     private readonly IProfileProjectionService _projection;
     private readonly IAuditContext _auditContext;
+    private readonly IRemoteControlRegistrationRepository _registrations;
+    private readonly TimeProvider _time;
 
     /// <param name="therapySettingsRepo">Repository for <see cref="V4Models.TherapySettings"/> records.</param>
     /// <param name="basalScheduleRepo">Repository for <see cref="V4Models.BasalSchedule"/> records.</param>
@@ -45,6 +47,8 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// <param name="projection">Resolves the document an id sent with <c>isValid: false</c> names.</param>
     /// <param name="auditContext">Mutation audit context used for reconciliation deletes.</param>
     /// <param name="logger">Logger instance for this decomposer.</param>
+    /// <param name="registrations">The registration reads serve, which a document sent back as read echoes.</param>
+    /// <param name="time">When remote-control fields are written (<see cref="ProfileUploaderFields.RemoteControlWrittenAtKey"/>).</param>
     public ProfileDecomposer(
         ITherapySettingsRepository therapySettingsRepo,
         IBasalScheduleRepository basalScheduleRepo,
@@ -55,7 +59,9 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         ILoopClosedLoopStamper closedLoop,
         IProfileProjectionService projection,
         IAuditContext auditContext,
-        ILogger<ProfileDecomposer> logger)
+        ILogger<ProfileDecomposer> logger,
+        IRemoteControlRegistrationRepository registrations,
+        TimeProvider time)
         : base(logger)
     {
         _therapySettingsRepo = therapySettingsRepo;
@@ -67,24 +73,38 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         _closedLoop = closedLoop;
         _projection = projection;
         _auditContext = auditContext;
+        _registrations = registrations;
+        _time = time;
     }
 
     /// <inheritdoc />
+    public Task<V4Models.InvalidatingDecomposition<Profile>> DecomposeBatchAsync(
+        IReadOnlyList<Profile> profiles, WriteOrigin origin, CancellationToken ct = default) =>
+        DecomposeBatchAsync(profiles, origin, StampOf(origin), ct);
+
+    /// <inheritdoc />
     public async Task<V4Models.InvalidatingDecomposition<Profile>> DecomposeBatchAsync(
-        IReadOnlyList<Profile> profiles, WriteOrigin origin, CancellationToken ct = default)
+        IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp, CancellationToken ct = default)
     {
         var result = new V4Models.InvalidatingDecomposition<Profile>();
         if (!profiles.Any(p => p.IsValid == false))
         {
-            await DecomposeBatchAsync(profiles, origin, result, into: null, ct);
+            await DecomposeBatchAsync(profiles, origin, stamp, result, into: null, ct);
             return result;
         }
 
         var writing = await SettleInvalidAsync(profiles, origin, result, ct);
         if (writing.Count > 0)
-            await DecomposeBatchAsync(writing, origin, result, into: null, ct);
+            await DecomposeBatchAsync(writing, origin, stamp, result, into: null, ct);
         return result;
     }
+
+    /// <summary>
+    /// How a write of <paramref name="origin"/> stamps the remote-control fields when its caller does not say: an
+    /// import is history, not stamped, and any other write is the uploader's own, stamped when received.
+    /// </summary>
+    private static RemoteControlStamp StampOf(WriteOrigin origin) =>
+        origin == WriteOrigin.Backfill ? RemoteControlStamp.None : RemoteControlStamp.Received;
 
     /// <summary>
     /// Settles the documents of <paramref name="profiles"/> sent with <c>isValid: false</c> by
@@ -189,11 +209,11 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
     /// </para>
     /// </remarks>
     private async Task DecomposeBatchAsync(
-        IReadOnlyList<Profile> profiles, WriteOrigin origin, V4Models.DecompositionResult result,
+        IReadOnlyList<Profile> profiles, WriteOrigin origin, RemoteControlStamp stamp, V4Models.DecompositionResult result,
         ScheduleChanges? into, CancellationToken ct)
     {
         var changes = into ?? new ScheduleChanges();
-        await WriteStoresAsync(profiles, origin, result, changes, ct);
+        await WriteStoresAsync(profiles, origin, stamp, result, changes, ct);
         if (into is null)
             await FollowAsync(changes, ct);
     }
@@ -208,10 +228,11 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
 
     private static readonly Regex ProfileSwitchStoreName = new("@@@@@[0-9]+$", RegexOptions.Compiled);
 
-    /// <summary>The write phases of <see cref="DecomposeBatchAsync(IReadOnlyList{Profile}, WriteOrigin, V4Models.DecompositionResult, ScheduleChanges?, CancellationToken)"/>.</summary>
+    /// <summary>The write phases of <see cref="DecomposeBatchAsync(IReadOnlyList{Profile}, WriteOrigin, RemoteControlStamp, V4Models.DecompositionResult, ScheduleChanges?, CancellationToken)"/>.</summary>
     private async Task WriteStoresAsync(
         IReadOnlyList<Profile> profiles,
         WriteOrigin origin,
+        RemoteControlStamp stamp,
         V4Models.DecompositionResult result,
         ScheduleChanges changes,
         CancellationToken ct)
@@ -229,11 +250,15 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             : (await _therapySettingsRepo.GetDefaultsAsync(ct))
                 .Select(d => d.LegacyId).OfType<string>().ToHashSet(StringComparer.Ordinal);
 
+        var registration = await _registrations.GetNewestAsync(ct);
+        var savedBack = await SavedBackAsync(profiles, ct);
+        var now = _time.GetUtcNow().UtcDateTime;
         var anchors = await _therapySettingsRepo.BulkUpsertByLegacyIdAsync(
             entries.Select(e => MapToTherapySettings(
                 e.Profile, e.Data, e.StoreName, e.LegacyId,
                 claim.Claims ? e.LegacyId == claim.LegacyId : storedDefaults.Contains(e.LegacyId),
-                e.MintedCorrelationId)).ToList(),
+                e.MintedCorrelationId, WrittenAt(e.Profile, stamp, now), registration,
+                e.Profile.Id is { } id && savedBack.Replacing.Contains(id) ? savedBack.Echoes : null)).ToList(),
             origin, preserveStoredCorrelationId: true, ct);
         Record(result, anchors);
         var changedSettings = Changed(anchors).ToList();
@@ -277,6 +302,24 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             origin, ct: ct));
 
         changes.Versions.AddRange(Changed(basal).Select(VersionKey));
+    }
+
+    /// <summary>
+    /// What past registrations served (<see cref="ProfileUploaderFields.Keep"/>), and which of <paramref name="profiles"/>
+    /// carrying remote-control fields replace a document already stored: a read saved back can only be such a write
+    /// (a PUT, a socket <c>dbUpdate</c>, or a POST or <c>dbAdd</c> of a stored <c>_id</c>), and an upload of a new
+    /// document is never one.
+    /// </summary>
+    private async Task<(IReadOnlyList<V4Models.RemoteControlEcho> Echoes, IReadOnlySet<string> Replacing)> SavedBackAsync(
+        IReadOnlyList<Profile> profiles, CancellationToken ct)
+    {
+        var ids = profiles.Where(ProfileUploaderFields.CarriesRemoteControl)
+            .Select(p => p.Id).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        if (ids.Count == 0 || await _registrations.GetServedEchoesAsync(ct) is not { Count: > 0 } echoes)
+            return ([], new HashSet<string>());
+
+        var stored = await _therapySettingsRepo.GetDocumentRowsAsync(ids, ct);
+        return (echoes, stored.Keys.ToHashSet(StringComparer.Ordinal));
     }
 
     /// <summary>The stores of <paramref name="profiles"/>, leaving out profile-switch snapshots.</summary>
@@ -436,13 +479,35 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         return UploaderTimestamp.ParseUtcDateTime(profile.CreatedAt) ?? DateTime.UnixEpoch;
     }
 
+    /// <summary>
+    /// When <paramref name="profile"/>'s remote-control fields count as written (<see cref="RemoteControlStamp"/>), or
+    /// null for none. A document's own time is the later of its <c>srvModified</c> (or, without one, its <c>mills</c> or
+    /// <c>startDate</c>) and its <c>created_at</c>, which an uploader sets when it uploads, and never later than now.
+    /// </summary>
+    internal static DateTime? WrittenAt(Profile profile, RemoteControlStamp stamp, DateTime now) =>
+        stamp switch
+        {
+            RemoteControlStamp.Received => now,
+            RemoteControlStamp.DocumentTime => new[]
+                {
+                    profile.SrvModified?.ToUtcDateTime(), UploaderTimestamp.ParseUtcDateTime(profile.CreatedAt),
+                }.Max() is { } written
+                ? (written < now ? written : now)
+                : null,
+            RemoteControlStamp.None => null,
+            _ => throw new ArgumentOutOfRangeException(nameof(stamp), stamp, null),
+        };
+
     internal static V4Models.TherapySettings MapToTherapySettings(
         Profile profile,
         ProfileData profileData,
         string storeName,
         string legacyId,
         bool isDefault,
-        Guid? correlationId)
+        Guid? correlationId,
+        DateTime? writtenAt = null,
+        V4Models.RemoteControlRegistration? registration = null,
+        IReadOnlyCollection<V4Models.RemoteControlEcho>? servedBefore = null)
     {
         return new V4Models.TherapySettings
         {
@@ -462,10 +527,10 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
             DelayMedium = profileData.DelayMedium,
             DelayLow = profileData.DelayLow,
             LoopSettings = profile.LoopSettings,
-            IsAPNSProduction = profile.IsAPNSProduction,
+            IsAPNSProduction = ProfileUploaderFields.StoredApnsProduction(profile, registration, servedBefore),
             App = profile.App,
             UtcOffset = profile.UtcOffset,
-            AdditionalProperties = ProfileUploaderFields.Keep(null, profile),
+            AdditionalProperties = ProfileUploaderFields.Keep(null, profile, writtenAt, registration, servedBefore),
             IsDefault = isDefault,
             DocumentDefaultProfile = profile.DefaultProfile,
             EnteredBy = profile.EnteredBy,
@@ -747,7 +812,7 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         var changes = new ScheduleChanges();
         changes.LoopSettings.AddRange(stored.Select(row => row.Start));
         var result = new V4Models.DecompositionResult();
-        await DecomposeBatchAsync([profile], origin, result, changes, ct);
+        await DecomposeBatchAsync([profile], origin, StampOf(origin), result, changes, ct);
         var kept = result.StoredRecords.OfType<V4Models.TherapySettings>().Count();
         if (kept < stores.Count)
         {

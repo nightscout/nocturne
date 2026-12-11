@@ -298,6 +298,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICarbRatioScheduleRepository, CarbRatioScheduleRepository>();
         services.AddScoped<ISensitivityScheduleRepository, SensitivityScheduleRepository>();
         services.AddScoped<ITargetRangeScheduleRepository, TargetRangeScheduleRepository>();
+        services.AddScoped<IRemoteControlRegistrationRepository, RemoteControlRegistrationRepository>();
 
         services.AddScoped<IPatientRecordRepository, PatientRecordRepository>();
         services.AddScoped<IPatientDeviceRepository, PatientDeviceRepository>();

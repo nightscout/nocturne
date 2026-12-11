@@ -155,9 +155,20 @@ public class MetadataPublisherTests
 
         result.Should().BeTrue();
         _mockProfileDataService.Verify(
-            s => s.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), It.IsAny<CancellationToken>()),
+            s => s.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), RemoteControlStamp.DocumentTime, It.IsAny<CancellationToken>()),
             Times.Once
         );
+    }
+
+    [Fact]
+    public async Task PublishProfilesAsync_OfAFirstFullSync_LeavesTheRemoteControlFieldsUnstamped()
+    {
+        var publisher = CreatePublisher();
+        (await publisher.PublishProfilesAsync([new Profile()], "test-source", WriteOrigin.Backfill)).Should().BeTrue();
+
+        _mockProfileDataService.Verify(
+            s => s.CreateProfilesAsync(It.IsAny<IEnumerable<Profile>>(), RemoteControlStamp.None, It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]

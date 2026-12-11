@@ -47,6 +47,15 @@ public static class ColumnLengths
         public const int StartDate = 50;
     }
 
+    /// <summary>The string columns of a remote-control registration that a client sets.</summary>
+    public static class RemoteControlRegistration
+    {
+        public const int DeviceToken = 512;
+        public const int BundleIdentifier = 256;
+        public const int TeamId = 64;
+        public const int ScheduledSwitchesFingerprint = 256;
+    }
+
     /// <summary>The string columns of a profile activation that a client sets.</summary>
     public static class ProfileActivation
     {
