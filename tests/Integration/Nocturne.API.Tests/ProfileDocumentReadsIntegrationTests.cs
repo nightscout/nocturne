@@ -27,6 +27,7 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
 {
     private const string OlderId = "5f8d0c1e8a7b4c3d9e5f0101";
     private const string NewerId = "5f8d0c1e8a7b4c3d9e5f0102";
+    private const string NewestId = "5f8d0c1e8a7b4c3d9e5f0103";
 
     public ProfileDocumentReadsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
         : base(fixture, output) { }
@@ -247,6 +248,446 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
         ShouldBeTheSeededDocument(await GetAsync(client, "/api/v1/profile/current"));
+    }
+
+    /// <summary>A store written on its own through V4, as Trio uploads one; returns its id.</summary>
+    private static async Task<string> CreateV4StoreAsync(
+        HttpClient client, string profileName, DateTimeOffset timestamp, bool isDefault = false, double dia = 3,
+        string? units = null)
+    {
+        var response = await client.PostAsJsonAsync("/api/v4/profile/settings", new
+        {
+            timestamp = timestamp.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            profileName,
+            isDefault,
+            dia,
+            units,
+            dataSource = "trio",
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+    }
+
+    /// <summary>A schedule of <paramref name="kind"/> filed under <paramref name="profileName"/> alone, as V4 reads it for every row of that name.</summary>
+    private static async Task CreateV4ScheduleAsync(HttpClient client, string kind, string profileName, object entries) =>
+        (await client.PostAsJsonAsync($"/api/v4/profile/{kind}", new
+        {
+            timestamp = DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            profileName,
+            entries,
+            dataSource = "trio",
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+    private static object Entry(double value) => new[] { new { time = "00:00", value, timeAsSeconds = 0 } };
+
+    /// <summary>A schedule of every kind filed under <paramref name="profileName"/>, newer than any a document uploads.</summary>
+    private static async Task CreateEveryV4ScheduleAsync(HttpClient client, string profileName)
+    {
+        await CreateV4ScheduleAsync(client, "basal", profileName, Entry(1));
+        await CreateV4ScheduleAsync(client, "carb-ratio", profileName, Entry(10));
+        await CreateV4ScheduleAsync(client, "sensitivity", profileName, Entry(50));
+        await CreateV4ScheduleAsync(
+            client, "target-range", profileName, new[] { new { time = "00:00", low = 100, high = 120, timeAsSeconds = 0 } });
+    }
+
+    private static async Task SetDiaAsync(HttpClient client, string id, double dia)
+    {
+        var row = JsonNode.Parse((await GetAsync(client, $"/api/v4/profile/settings/{id}")).GetRawText())!;
+        row["dia"] = dia;
+        (await client.PutAsJsonAsync($"/api/v4/profile/settings/{id}", row)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private static double DiaOf(JsonElement profile, string store) =>
+        profile.GetProperty("store").GetProperty(store).GetProperty("dia").GetDouble();
+
+    private static double FirstValue(JsonElement profile, string store, string schedule) =>
+        profile.GetProperty("store").GetProperty(store).GetProperty(schedule)[0].GetProperty("value").GetDouble();
+
+    private static long SrvModifiedOf(JsonElement profile) => profile.GetProperty("srvModified").GetInt64();
+
+    /// <summary>The v3 history cursor a client holds once it has read everything written so far.</summary>
+    private async Task<long> SyncedCursorAsync(HttpClient client)
+    {
+        await SettleHistoryAsync();
+        return (await GetV3Async(client, "/api/v3/profile/history/0?limit=100")).EnumerateArray().Max(SrvModifiedOf);
+    }
+
+    private async Task<List<JsonElement>> HistorySinceAsync(HttpClient client, long cursor)
+    {
+        await SettleHistoryAsync();
+        return (await GetV3Async(client, $"/api/v3/profile/history/{cursor}?limit=100")).EnumerateArray().ToList();
+    }
+
+    /// <summary>
+    /// Every document a client syncing through v3 history from <paramref name="cursor"/> receives,
+    /// <paramref name="limit"/> at a time, each page's newest stamp being the next cursor.
+    /// </summary>
+    private async Task<List<JsonElement>> SyncAsync(HttpClient client, long cursor, int limit)
+    {
+        await SettleHistoryAsync();
+        var received = new List<JsonElement>();
+        for (var pages = 0; pages < 20; pages++)
+        {
+            var page = (await GetV3Async(client, $"/api/v3/profile/history/{cursor}?limit={limit}")).EnumerateArray().ToList();
+            if (page.Count == 0)
+                return received;
+            received.AddRange(page);
+            cursor = page.Max(SrvModifiedOf);
+        }
+
+        throw new InvalidOperationException("The history read did not reach its end in 20 pages.");
+    }
+
+    /// <summary>The newest copy of the document written at <paramref name="at"/> a sync received.</summary>
+    private static JsonElement LastWrittenAt(IEnumerable<JsonElement> received, DateTimeOffset at) =>
+        received.Where(p => p.GetProperty("mills").GetInt64() == at.ToUnixTimeMilliseconds())
+            .Should().NotBeEmpty("the client must receive the document").And.Subject.Last();
+
+    private static async Task<string> IdByNameAsync(HttpClient client, string profileName) =>
+        (await GetAsync(client, $"/api/v4/profile/settings/by-name/{profileName}"))
+            .EnumerateArray().Single().GetProperty("id").GetString()!;
+
+    /// <summary>The one document of <paramref name="profiles"/> written at <paramref name="at"/>.</summary>
+    private static JsonElement WrittenAt(IEnumerable<JsonElement> profiles, DateTimeOffset at) =>
+        profiles.Should().ContainSingle(p => p.GetProperty("mills").GetInt64() == at.ToUnixTimeMilliseconds()).Subject;
+
+    [Fact]
+    public async Task V1Current_ForAnUploaderWritingEachStoreThroughV4_ServesEveryStoreAndTheDefault()
+    {
+        var client = CreateAuthenticatedClient();
+        var at = DateTimeOffset.UtcNow.AddMinutes(-5);
+        await CreateV4StoreAsync(client, "Night", at, isDefault: true);
+        await CreateV4StoreAsync(client, "Day", at);
+        await CreateV4StoreAsync(client, "Weekend", at);
+
+        var current = await GetAsync(client, "/api/v1/profile/current");
+
+        StoresOf(current).Should().BeEquivalentTo("Day", "Night", "Weekend");
+        current.GetProperty("defaultProfile").GetString().Should().Be("Night");
+    }
+
+    [Fact]
+    public async Task V1Current_AfterOneStoreIsUploadedAgainThroughV4_ServesItsNewVersionWithTheOthers()
+    {
+        var client = CreateAuthenticatedClient();
+        var at = DateTimeOffset.UtcNow.AddHours(-1);
+        await CreateV4StoreAsync(client, "Night", at, isDefault: true);
+        await CreateV4StoreAsync(client, "Day", at);
+        await CreateV4StoreAsync(client, "Day", at.AddMinutes(30), dia: 5);
+
+        var current = await GetAsync(client, "/api/v1/profile/current");
+
+        StoresOf(current).Should().BeEquivalentTo("Day", "Night");
+        current.GetProperty("defaultProfile").GetString().Should().Be("Night");
+        current.GetProperty("store").GetProperty("Day").GetProperty("dia").GetDouble().Should().Be(5);
+    }
+
+    [Fact]
+    public async Task AStoreWrittenThroughV4_JoinsTheDocumentInForce_UntilTheNextDocumentReplacesIt()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await PostAsync(client, "/api/v1/profile", Document(OlderId, "Night", now.AddHours(-3), "Day", "Night"));
+        await CreateV4StoreAsync(client, "Exercise", now.AddHours(-2));
+        await PostAsync(client, "/api/v1/profile", Document(NewerId, "Day", now.AddHours(-1), "Day"));
+        await CreateV4StoreAsync(client, "Sick", now.AddMinutes(-30));
+
+        var documents = (await GetAsync(client, "/api/v1/profile")).EnumerateArray().ToList();
+
+        documents.Select(StoresOf).Should().SatisfyRespectively(
+            sick => sick.Should().BeEquivalentTo("Day", "Sick"),
+            newer => newer.Should().BeEquivalentTo("Day"),
+            exercise => exercise.Should().BeEquivalentTo("Day", "Night", "Exercise"),
+            older => older.Should().BeEquivalentTo("Day", "Night"));
+        documents[0].GetProperty("defaultProfile").GetString().Should().Be("Day");
+        documents[2].GetProperty("defaultProfile").GetString().Should().Be("Night");
+    }
+
+    [Fact]
+    public async Task AJoinedStore_ServesTheSchedulesFiledUnderItsName()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-2), isDefault: true);
+        await CreateV4StoreAsync(client, "Day", now.AddHours(-1));
+        await CreateV4ScheduleAsync(client, "basal", "Night", Entry(0.7));
+        await CreateV4ScheduleAsync(client, "basal", "Day", Entry(1.3));
+
+        var current = await GetAsync(client, "/api/v1/profile/current");
+
+        FirstValue(current, "Night", "basal").Should().Be(0.7);
+        FirstValue(current, "Day", "basal").Should().Be(1.3);
+    }
+
+    [Fact]
+    public async Task AJoinedStore_IsTheVersionInForceAtTheDocument_NotAnOlderOrNewerOne()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-4), isDefault: true, dia: 3);
+        var earlyDay = now.AddHours(-3);
+        await CreateV4StoreAsync(client, "Day", earlyDay);
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-2), dia: 5);
+        var lateDay = now.AddHours(-1);
+        await CreateV4StoreAsync(client, "Day", lateDay);
+
+        var documents = (await GetAsync(client, "/api/v1/profile")).EnumerateArray().ToList();
+
+        DiaOf(WrittenAt(documents, earlyDay), "Night").Should().Be(3);
+        DiaOf(WrittenAt(documents, lateDay), "Night").Should().Be(5);
+    }
+
+    [Fact]
+    public async Task AJoinedStoreWithoutUnits_IsServedInMgdl_UnderADocumentInMmol()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-2), isDefault: true);
+        await CreateV4StoreAsync(client, "Day", now.AddHours(-1), units: "mmol/L");
+        await CreateV4ScheduleAsync(client, "sensitivity", "Night", Entry(54));
+        await CreateV4ScheduleAsync(client, "sensitivity", "Day", Entry(54));
+
+        var current = await GetAsync(client, "/api/v1/profile/current");
+
+        current.GetProperty("units").GetString().Should().Be("mmol/L");
+        var night = current.GetProperty("store").GetProperty("Night");
+        night.GetProperty("units").GetString().Should().Be("mg/dL");
+        FirstValue(current, "Night", "sens").Should().Be(54);
+        FirstValue(current, "Day", "sens").Should().Be(3);
+    }
+
+    [Fact]
+    public async Task V3AndDData_ForATenantWritingOnlyThroughV4_ServeEveryStoreAndTheDefault()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-2), isDefault: true, dia: 4);
+        var day = now.AddHours(-1);
+        await CreateV4StoreAsync(client, "Day", day);
+
+        var searched = (await GetV3Async(client, "/api/v3/profile?limit=1&sort$desc=created_at")).EnumerateArray().Single();
+        var identifier = searched.GetProperty("identifier").GetString();
+        var byId = await GetV3Async(client, $"/api/v3/profile/{identifier}");
+        var ddata = WrittenAt((await GetAsync(client, "/api/v2/ddata")).GetProperty("profiles").EnumerateArray(), day);
+
+        foreach (var profile in new[] { searched, byId, ddata })
+        {
+            StoresOf(profile).Should().BeEquivalentTo("Day", "Night");
+            profile.GetProperty("defaultProfile").GetString().Should().Be("Night");
+            DiaOf(profile, "Night").Should().Be(4);
+        }
+    }
+
+    [Fact]
+    public async Task V3History_AfterAJoinedStoreIsEdited_ReSendsTheDocumentJoiningIt_StampedByTheEdit()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        var night = await CreateV4StoreAsync(client, "Night", now.AddHours(-2), isDefault: true, dia: 3);
+        var day = now.AddHours(-1);
+        await CreateV4StoreAsync(client, "Day", day);
+        var cursor = await SyncedCursorAsync(client);
+
+        await SetDiaAsync(client, night, 6);
+
+        var resent = WrittenAt(await HistorySinceAsync(client, cursor), day);
+        DiaOf(resent, "Night").Should().Be(6);
+        SrvModifiedOf(resent).Should().BeGreaterThan(cursor);
+        var searched = (await GetV3Async(client, "/api/v3/profile?limit=1&sort$desc=created_at")).EnumerateArray().Single();
+        SrvModifiedOf(searched).Should().Be(SrvModifiedOf(resent), "a read and the history agree on what stamps it");
+    }
+
+    [Fact]
+    public async Task V3History_AfterAScheduleIsWrittenForAJoinedStore_ReSendsTheDocumentJoiningIt()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-2), isDefault: true);
+        var day = now.AddHours(-1);
+        await CreateV4StoreAsync(client, "Day", day);
+        var cursor = await SyncedCursorAsync(client);
+
+        await CreateV4ScheduleAsync(client, "basal", "Night", Entry(0.4));
+
+        var resent = WrittenAt(await HistorySinceAsync(client, cursor), day);
+        FirstValue(resent, "Night", "basal").Should().Be(0.4);
+        SrvModifiedOf(resent).Should().BeGreaterThan(cursor);
+    }
+
+    [Fact]
+    public async Task AJoinedStoreDeleted_FallsBackToTheVersionBeforeIt_AndV3HistoryReSendsTheDocumentStampedByTheDelete()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-3), isDefault: true, dia: 3);
+        var newerNight = await CreateV4StoreAsync(client, "Night", now.AddHours(-2), dia: 5);
+        var day = now.AddHours(-1);
+        await CreateV4StoreAsync(client, "Day", day);
+        var cursor = await SyncedCursorAsync(client);
+
+        (await client.DeleteAsync($"/api/v4/profile/settings/{newerNight}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        DiaOf(await GetAsync(client, "/api/v1/profile/current"), "Night").Should().Be(3);
+        var history = await HistorySinceAsync(client, cursor);
+        var deleted = history.Where(p => p.TryGetProperty("isValid", out var valid) && !valid.GetBoolean())
+            .Should().ContainSingle().Subject;
+        var resent = WrittenAt(history, day);
+        DiaOf(resent, "Night").Should().Be(3);
+        SrvModifiedOf(resent).Should().Be(SrvModifiedOf(deleted));
+    }
+
+    [Fact]
+    public async Task V3History_AfterABackdatedVersionOfAJoinedStore_ReSendsTheDocumentJoiningIt()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-3), isDefault: true, dia: 3);
+        var day = now.AddHours(-1);
+        await CreateV4StoreAsync(client, "Day", day);
+        var cursor = await SyncedCursorAsync(client);
+
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-2), dia: 5);
+
+        var resent = WrittenAt(await HistorySinceAsync(client, cursor), day);
+        DiaOf(resent, "Night").Should().Be(5);
+        SrvModifiedOf(resent).Should().BeGreaterThan(cursor);
+    }
+
+    [Fact]
+    public async Task V3History_AfterABackdatedDocumentReplacesTheStoreSet_ReSendsTheRowsWrittenAfterIt()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await PostAsync(client, "/api/v1/profile", Document(OlderId, "Night", now.AddHours(-3), "Day", "Night"));
+        var exercise = now.AddHours(-1);
+        await CreateV4StoreAsync(client, "Exercise", exercise);
+        // So the document's own schedules for the store, older, do not reach the row through its name.
+        await CreateEveryV4ScheduleAsync(client, "Exercise");
+        var cursor = await SyncedCursorAsync(client);
+
+        await PostAsync(client, "/api/v1/profile", Document(NewerId, "Exercise", now.AddHours(-2), "Exercise"));
+
+        var resent = WrittenAt(await HistorySinceAsync(client, cursor), exercise);
+        StoresOf(resent).Should().Contain("Exercise").And.NotContain("Day");
+        SrvModifiedOf(resent).Should().BeGreaterThan(cursor);
+    }
+
+    [Fact]
+    public async Task V3History_AfterTheDefaultRowIsDeleted_ReSendsTheNewestDocument_WhoseDefaultItInherited()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        var firstDay = await CreateV4StoreAsync(client, "Day", now.AddHours(-4), isDefault: true);
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-3));
+        await CreateV4StoreAsync(client, "Day", now.AddHours(-2));
+        var exercise = now.AddHours(-1);
+        await CreateV4StoreAsync(client, "Exercise", exercise);
+        var cursor = await SyncedCursorAsync(client);
+
+        (await client.DeleteAsync($"/api/v4/profile/settings/{firstDay}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await GetAsync(client, "/api/v1/profile/current")).GetProperty("defaultProfile").GetString().Should().Be("Night");
+        var resent = WrittenAt(await HistorySinceAsync(client, cursor), exercise);
+        resent.GetProperty("defaultProfile").GetString().Should().Be("Night");
+        SrvModifiedOf(resent).Should().BeGreaterThan(cursor);
+    }
+
+    [Fact]
+    public async Task V3History_AfterTheDefaultMovesToAnotherStore_ReSendsAnOlderDocumentWhoseDefaultItInherited()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-5));
+        await CreateV4StoreAsync(client, "Day", now.AddHours(-4), isDefault: true);
+        var day = now.AddHours(-3);
+        await CreateV4StoreAsync(client, "Day", day);
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-2));
+        await CreateV4StoreAsync(client, "Exercise", now.AddHours(-1));
+        var cursor = await SyncedCursorAsync(client);
+        WrittenAt(await HistorySinceAsync(client, 0), day).GetProperty("defaultProfile").GetString().Should().Be("Day");
+
+        (await client.PostAsync("/api/v4/profile/set-default/Night", null)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var resent = WrittenAt(await HistorySinceAsync(client, cursor), day);
+        resent.GetProperty("defaultProfile").GetString().Should().Be("Night");
+        SrvModifiedOf(resent).Should().BeGreaterThan(cursor);
+    }
+
+    [Fact]
+    public async Task V3SearchAndById_AfterAJoinedStoresNewestVersionIsDeleted_DoNotAnswerNotModified()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-3), isDefault: true, dia: 3);
+        var newerNight = await CreateV4StoreAsync(client, "Night", now.AddHours(-2), dia: 5);
+        await CreateV4StoreAsync(client, "Day", now.AddHours(-1));
+        const string search = "/api/v3/profile?limit=1&sort$desc=created_at";
+        var before = await client.GetAsync(search);
+        var etag = before.Headers.ETag!.ToString();
+        var etagMills = long.Parse(before.Headers.ETag.Tag.Trim('"'));
+        var since = DateTimeOffset.FromUnixTimeMilliseconds(etagMills).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+        var identifier = (await before.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("result").EnumerateArray().Single().GetProperty("identifier").GetString();
+        (await client.GetAsync($"{search}&if-none-match={Uri.EscapeDataString(etag)}"))
+            .StatusCode.Should().Be(HttpStatusCode.NotModified, "nothing has changed yet");
+
+        (await client.DeleteAsync($"/api/v4/profile/settings/{newerNight}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        foreach (var path in new[]
+        {
+            $"{search}&if-none-match={Uri.EscapeDataString(etag)}",
+            $"{search}&if-modified-since={since}",
+            $"/api/v3/profile/{identifier}?if-none-match={Uri.EscapeDataString(etag)}&if-modified-since={since}",
+        })
+        {
+            var result = await GetV3Async(client, path);
+            DiaOf(result.ValueKind == JsonValueKind.Array ? result.EnumerateArray().Single() : result, "Night")
+                .Should().Be(3, path);
+        }
+    }
+
+    [Fact]
+    public async Task V3History_ReadTwoAtATime_DeliversAJoinedStoreEdit_PastAnUnrelatedLaterWriteAndAFullSchedulePage()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await PostAsync(client, "/api/v1/profile", Document(OlderId, "Base", now.AddHours(-5), "Base"));
+        var night = await CreateV4StoreAsync(client, "Night", now.AddHours(-4), dia: 3);
+        var day = now.AddHours(-3);
+        await CreateV4StoreAsync(client, "Day", day);
+        await PostAsync(client, "/api/v1/profile", Document(NewerId, "A", now.AddHours(-2), "A"));
+        await PostAsync(client, "/api/v1/profile", Document(NewestId, "C", now.AddHours(-1), "C"));
+        var cursor = await SyncedCursorAsync(client);
+
+        // The edit, two schedule writes that fill a page of two first, then a write no V4 row depends on.
+        await SetDiaAsync(client, night, 6);
+        await CreateV4ScheduleAsync(client, "basal", "Unrelated", Entry(1));
+        await CreateV4ScheduleAsync(client, "basal", "Unrelated", Entry(2));
+        await SetDiaAsync(client, await IdByNameAsync(client, "C"), 4);
+
+        var received = await SyncAsync(client, cursor, limit: 2);
+
+        DiaOf(LastWrittenAt(received, day), "Night").Should().Be(6);
+    }
+
+    [Fact]
+    public async Task V3History_TwoDeletesOnOnePage_ReSendTheDocumentThatJoinedTheFirstFromBehindTheSecond()
+    {
+        var client = CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        await CreateV4StoreAsync(client, "Night", now.AddHours(-4), isDefault: true, dia: 3);
+        var middle = await CreateV4StoreAsync(client, "Night", now.AddHours(-3), dia: 5);
+        var newest = await CreateV4StoreAsync(client, "Night", now.AddHours(-2), dia: 7);
+        var day = now.AddHours(-1);
+        await CreateV4StoreAsync(client, "Day", day);
+        var cursor = await SyncedCursorAsync(client);
+
+        (await client.DeleteAsync($"/api/v4/profile/settings/{newest}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await client.DeleteAsync($"/api/v4/profile/settings/{middle}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var onePage = WrittenAt(await HistorySinceAsync(client, cursor), day);
+        DiaOf(onePage, "Night").Should().Be(3);
+        DiaOf(LastWrittenAt(await SyncAsync(client, cursor, limit: 1), day), "Night").Should().Be(3);
     }
 
     private async Task SeedTwelveDocumentsAndTwelveSwitchesAsync(HttpClient client)
