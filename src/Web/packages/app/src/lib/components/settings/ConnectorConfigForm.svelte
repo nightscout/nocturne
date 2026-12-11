@@ -362,23 +362,15 @@
     return propSchema.enum?.find((option) => String(option) === selected) ?? selected;
   }
 
-  /**
-   * Whether a property that is on needs a secret that is neither stored nor
-   * typed.
-   */
-  function lacksNeededSecret(
-    propName: string,
-    propSchema: JsonSchemaProperty
-  ): boolean {
+  /** Whether a property that is on needs a secret that is neither stored nor typed. */
+  function lacksNeededSecret(propName: string, propSchema: JsonSchemaProperty): boolean {
     const needed = propSchema["x-needsSecret"];
     return (
       needed !== undefined &&
       needed in schema.properties &&
       Boolean(getPropertyValue(propName)) &&
       !getSecretValue(needed) &&
-      !storedSecrets.some(
-        (stored) => stored.toLowerCase() === needed.toLowerCase()
-      )
+      !storedSecrets.some((stored) => stored.toLowerCase() === needed.toLowerCase())
     );
   }
 
@@ -604,10 +596,7 @@
           {/if}
           {@render envVarHint(propSchema["x-envVar"])}
           {#if lacksNeededSecret(propName, propSchema)}
-            <p
-              class="text-sm text-warning"
-              data-testid="needs-secret-{propName}"
-            >
+            <p class="text-sm text-warning" data-testid="needs-secret-{propName}">
               Write-back needs an API secret. Enter one in the {getPropertyMeta(
                 propSchema["x-needsSecret"] ?? ""
               ).label} field.

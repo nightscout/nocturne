@@ -2,11 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { page as pageState } from "$app/state";
-import {
-  ConnectorWriteBackPause,
-  HistoryReachUnit,
-  SyncDataType,
-} from "@nocturne/api-client";
+import { ConnectorWriteBackPause, HistoryReachUnit, SyncDataType } from "@nocturne/api-client";
 import { SyncRequestSchema } from "@nocturne/api-client/schemas";
 
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
@@ -469,13 +465,9 @@ describe("ConnectorDetailsDialog", () => {
     it("says a blank secret is needed, and that reading still works", async () => {
       renderPaused(ConnectorWriteBackPause.NeedsApiSecret);
 
+      await expect.element(page.getByText("Write-back is paused", { exact: true })).toBeVisible();
       await expect
-        .element(page.getByText("Write-back is paused", { exact: true }))
-        .toBeVisible();
-      await expect
-        .element(
-          page.getByText("because no API secret is set", { exact: false })
-        )
+        .element(page.getByText("because no API secret is set", { exact: false }))
         .toBeVisible();
       await expect
         .element(
@@ -493,13 +485,9 @@ describe("ConnectorDetailsDialog", () => {
         isHealthy: false,
       });
 
-      await expect
-        .element(page.getByText("Write-back is paused", { exact: true }))
-        .toBeVisible();
+      await expect.element(page.getByText("Write-back is paused", { exact: true })).toBeVisible();
       expect(
-        page
-          .getByText("Reading from the source still works.", { exact: false })
-          .elements()
+        page.getByText("Reading from the source still works.", { exact: false }).elements()
       ).toHaveLength(0);
     });
 
@@ -514,9 +502,7 @@ describe("ConnectorDetailsDialog", () => {
         )
         .toBeVisible();
       expect(
-        page
-          .getByText("because no API secret is set", { exact: false })
-          .elements()
+        page.getByText("because no API secret is set", { exact: false }).elements()
       ).toHaveLength(0);
     });
 
@@ -524,9 +510,7 @@ describe("ConnectorDetailsDialog", () => {
       renderPaused(undefined);
 
       await expect.element(page.getByText("Healthy")).toBeVisible();
-      expect(
-        page.getByText("Write-back is paused", { exact: true }).elements()
-      ).toHaveLength(0);
+      expect(page.getByText("Write-back is paused", { exact: true }).elements()).toHaveLength(0);
     });
   });
 });
