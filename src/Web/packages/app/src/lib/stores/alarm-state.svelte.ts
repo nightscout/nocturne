@@ -9,10 +9,11 @@
 // mid-render.
 import { browser } from "$app/env";
 import {
-  playAlarmSound,
+  startAlarmSound,
   vibrateAlarm,
   stopAlarmSound,
-  stopAlarmSoundUpTo,
+  type AlarmPlayback,
+  type AlarmSoundOptions,
 } from "#lib/audio/alarm-sounds.js";
 import { URGENCY_RANK } from "#lib/audio/alarm-urgency.js";
 import type { AlarmEvent } from "#lib/websocket/types.js";
@@ -32,6 +33,8 @@ export interface ActiveAlarm {
   event: AlarmEvent;
   profile: AlarmProfileConfiguration | null;
   emergencyContacts: EmergencyContactConfig[];
+  /** What the server's answer said the alarm vibrates; absent without one. */
+  vibrationPattern?: number[];
   triggeredAt: number;
 }
 
@@ -55,6 +58,7 @@ let heldEvent: AlarmEvent | null = null;
 let isFlashing = $state(false);
 let flashInterval = $state<ReturnType<typeof setInterval> | null>(null);
 let triggerSequence = 0;
+let ownPlayback: AlarmPlayback | null = null;
 
 /**
  * The last answer said alarms are switched off, so a new alarm waits for its
@@ -165,6 +169,7 @@ export async function trigger(event: AlarmEvent) {
     event,
     profile: previous?.profile ?? null,
     emergencyContacts: previous?.emergencyContacts ?? [],
+    vibrationPattern: previous?.vibrationPattern,
     triggeredAt,
   };
   if (!alarmsOff) activeAlarm = carried;
@@ -181,20 +186,20 @@ export async function trigger(event: AlarmEvent) {
     activeAlarm = carried;
     const profile = carried.profile;
     if (!profile) {
-      void playSound(FAILED_READ_SOUND_ID, {
+      playSound(FAILED_READ_SOUND_ID, {
         urgency,
         volume: FAILED_READ_VOLUME,
       });
       return;
     }
-    playProfileSound(profile, urgency);
+    playProfileSound(profile, urgency, carried.vibrationPattern);
     startFlashing(profile);
     return;
   }
 
   alarmsOff = answer.fire === false;
   if (alarmsOff) {
-    stopAlarmSoundUpTo(urgency);
+    stopOwnPlayback();
     stopFlashing();
     activeAlarm = null;
     return;
@@ -204,12 +209,14 @@ export async function trigger(event: AlarmEvent) {
     event,
     profile: answer.profile,
     emergencyContacts: answer.emergencyContacts ?? [],
+    vibrationPattern: answer.vibrationPattern,
     triggeredAt,
   };
   if (answer.playSound !== false)
-    playProfileSound(answer.profile, urgency, answer);
-  else if (answer.vibrate) void vibrateWithoutSound(answer.profile, urgency);
-  else stopAlarmSoundUpTo(urgency);
+    playProfileSound(answer.profile, urgency, answer.vibrationPattern, answer);
+  else if (answer.vibrate)
+    vibrateWithoutSound(urgency, answer.vibrationPattern);
+  else ownPlayback?.stopUpTo(urgency);
   startFlashing(answer.profile);
 }
 
@@ -221,45 +228,68 @@ export async function trigger(event: AlarmEvent) {
 function playProfileSound(
   profile: AlarmProfileConfiguration,
   urgency: AlarmUrgency,
+  vibrationPattern: number[] | undefined,
   served?: Pick<EffectiveAlarm, "maxVolume" | "startVolume" | "vibrate">
 ) {
-  void playSound(profile.audio?.soundId ?? FAILED_READ_SOUND_ID, {
+  playSound(profile.audio?.soundId ?? FAILED_READ_SOUND_ID, {
     urgency,
     volume: served ? served.maxVolume : profile.audio?.maxVolume,
     ascending: profile.audio?.ascendingVolume,
     startVolume: served ? served.startVolume : profile.audio?.startVolume,
     ascendDurationSeconds: profile.audio?.ascendDurationSeconds,
     vibrate: served ? served.vibrate : profile.vibration?.enabled,
+    vibrationPattern,
   });
 }
 
 /** The server's answer can ask for vibration with the sound off. */
-async function vibrateWithoutSound(
-  profile: AlarmProfileConfiguration,
-  urgency: AlarmUrgency
+function vibrateWithoutSound(
+  urgency: AlarmUrgency,
+  vibrationPattern: number[] | undefined
 ) {
-  try {
-    await vibrateAlarm(profile.audio?.soundId ?? FAILED_READ_SOUND_ID, {
-      urgency,
-    });
-  } catch (error) {
-    console.error("The alarm could not vibrate", error);
-  }
+  own(
+    vibrateAlarm({ urgency, vibrationPattern }),
+    urgency,
+    "The alarm could not vibrate"
+  );
+}
+
+function playSound(soundId: string, options: AlarmSoundOptions) {
+  own(
+    startAlarmSound(soundId, options),
+    options.urgency,
+    "The alarm sound could not be played"
+  );
 }
 
 /**
- * Resolves only when the sound has played every loop; a rejection is logged,
- * never thrown.
+ * Keeps the handle of a playback this state started and logs its failure, never
+ * throws it. A playback that was dropped or never started ends the one this
+ * state started before only up to its own urgency, as a playback that replaced
+ * it would ({@link AlarmPlayback.stopUpTo}).
  */
-async function playSound(
-  soundId: string,
-  options: Parameters<typeof playAlarmSound>[1]
+function own(
+  playback: AlarmPlayback | null,
+  urgency: AlarmUrgency,
+  failure: string
 ) {
-  try {
-    await playAlarmSound(soundId, options);
-  } catch (error) {
-    console.error("The alarm sound could not be played", error);
+  if (!playback) {
+    ownPlayback?.stopUpTo(urgency);
+    return;
   }
+  ownPlayback = playback;
+  playback.done.catch((error: unknown) => console.error(failure, error));
+}
+
+/**
+ * Stops only the playback this state started, so the sound of another caller,
+ * such as the critical alert takeover, plays on. A clear and the alarms-off
+ * answer stop it whatever its urgency: they leave no alarm on screen that could
+ * be dismissed.
+ */
+function stopOwnPlayback() {
+  ownPlayback?.stop();
+  ownPlayback = null;
 }
 
 /**
@@ -279,6 +309,7 @@ export function snooze(minutes?: number) {
   if (activeAlarm) snoozedUrgency = urgencyOf(activeAlarm.event);
   triggerSequence++;
   stopAlarmSound();
+  ownPlayback = null;
   stopFlashing();
   activeAlarm = null;
   isSnoozed = true;
@@ -319,13 +350,12 @@ export function closeEmergencyContacts() {
 
 /**
  * Clears the alarm on a server all-clear. That is not the person's own dismiss,
- * so it stops sound only up to the urgency of the alarm it clears, and none
- * when no alarm shows, as {@link stopAlarmSoundUpTo} says.
+ * so it stops only the playback this state started.
  */
 export function clear() {
   if (!browser) return;
   triggerSequence++;
-  if (activeAlarm) stopAlarmSoundUpTo(urgencyOf(activeAlarm.event));
+  stopOwnPlayback();
   stopFlashing();
   activeAlarm = null;
   alarmsOff = false;

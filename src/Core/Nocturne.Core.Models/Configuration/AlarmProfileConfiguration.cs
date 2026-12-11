@@ -250,13 +250,15 @@ public class AlarmVibrationSettings
     public bool Enabled { get; set; } = true;
 
     /// <summary>
-    /// Vibration pattern: "short", "long", "sos", "continuous", or custom pattern
+    /// The named pattern: <see cref="AlarmVibrationPatterns.Sound"/>, "short", "long", "sos" or "continuous".
+    /// <see cref="AlarmVibrationPatterns.For"/> reads it.
     /// </summary>
     [JsonPropertyName("pattern")]
-    public string Pattern { get; set; } = "short";
+    public string Pattern { get; set; } = AlarmVibrationPatterns.Sound;
 
     /// <summary>
-    /// Custom vibration pattern as array of milliseconds [vibrate, pause, vibrate, pause, ...]
+    /// Custom vibration pattern as array of milliseconds [vibrate, pause, vibrate, pause, ...], which wins
+    /// over <see cref="Pattern"/>.
     /// </summary>
     [JsonPropertyName("customPattern")]
     public List<int>? CustomPattern { get; set; }

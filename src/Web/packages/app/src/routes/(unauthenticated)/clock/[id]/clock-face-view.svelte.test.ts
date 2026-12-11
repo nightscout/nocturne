@@ -9,8 +9,11 @@ const face = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }));
 const store = vi.hoisted(() => ({ alerts: [] as unknown[], missing: false }));
 const audio = vi.hoisted(() => ({
   unlockAlarmAudio: vi.fn(async () => true),
-  playAlarmSound: vi.fn((id: string) => (id === "chime" ? Promise.resolve() : new Promise<void>(() => {}))),
-  stopAlarmSound: vi.fn(),
+  startAlarmSound: vi.fn((id: string) => ({
+    done: id === "chime" ? Promise.resolve() : new Promise<void>(() => {}),
+    stop: () => {},
+    stopUpTo: () => {},
+  })),
   watchAlarmAudio: vi.fn(() => () => {}),
 }));
 vi.mock("#lib/audio/alarm-sounds.js", () => audio);
@@ -81,7 +84,7 @@ describe("clock face view", () => {
     store.alerts = [];
     store.missing = false;
     page.url = new URL("http://localhost/clock/11111111-1111-1111-1111-111111111111");
-    audio.playAlarmSound.mockClear();
+    audio.startAlarmSound.mockClear();
     localStorage.removeItem("nocturne:clock-sound-on");
   });
 
@@ -179,7 +182,10 @@ describe("clock face view", () => {
     await browserPage.getByRole("button", { name: /Sound on this screen/ }).click();
 
     await vi.waitFor(() =>
-      expect(audio.playAlarmSound).toHaveBeenCalledWith("alarm-urgent", expect.anything())
+      expect(audio.startAlarmSound).toHaveBeenCalledWith(
+        "alarm-urgent",
+        expect.anything()
+      )
     );
   });
 

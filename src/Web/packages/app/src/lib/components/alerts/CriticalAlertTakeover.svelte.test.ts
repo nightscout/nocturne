@@ -18,6 +18,7 @@ const calls = vi.hoisted(() => ({
 	sounds: [] as string[],
   urgencies: [] as unknown[],
 	stops: 0,
+  dropped: false,
 }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
@@ -37,13 +38,16 @@ vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/audio/alarm-sounds.js", () => ({
-  playAlarmSound: (id: string, options: { urgency: unknown }) => {
+  startAlarmSound: (id: string, options: { urgency: unknown }) => {
     calls.sounds.push(id);
     calls.urgencies.push(options.urgency);
-    return Promise.resolve();
-  },
-  stopAlarmSound: () => {
-    calls.stops++;
+    if (calls.dropped) return null;
+    return {
+      done: Promise.resolve(),
+      stop: () => {
+        calls.stops++;
+      },
+    };
   },
 }));
 
@@ -76,6 +80,7 @@ describe("CriticalAlertTakeover", () => {
 		calls.sounds = [];
     calls.urgencies = [];
 		calls.stops = 0;
+    calls.dropped = false;
 	});
 
 	it("covers the app for a critical alert and plays the urgent sound", async () => {
@@ -156,6 +161,20 @@ describe("CriticalAlertTakeover", () => {
 		await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
 		expect(calls.stops).toBe(1);
 	});
+
+  it("still covers the app and goes cleanly when its sound is dropped", async () => {
+    calls.dropped = true;
+    activeAlerts = [excursion("a")];
+
+    render(CriticalAlertTakeover);
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+
+    activeAlerts = [];
+    flushSync();
+
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(calls.stops).toBe(0);
+  });
 
 	it("plays the sound once for each alert, not on each poll", async () => {
 		activeAlerts = [excursion("a")];
