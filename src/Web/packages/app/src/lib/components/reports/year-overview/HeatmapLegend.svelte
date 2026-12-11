@@ -132,7 +132,7 @@
           {units}
           {unit}
           {windowEditable}
-        {onWindowChange}
+          {onWindowChange}
           {onRangeChange}
           {onBoundariesChange}
           {onEndsChange}

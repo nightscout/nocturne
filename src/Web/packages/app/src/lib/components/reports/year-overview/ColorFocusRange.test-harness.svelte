@@ -42,7 +42,16 @@
   const scale = $derived(
     glucose
       ? glucoseScale(focusWindow, boundaries, dim, ends, colorRange)
-      : intensityScale("--insulin", limits, observedMax, focusWindow, boundaries, dim, ends, colorRange)
+      : intensityScale(
+          "--insulin",
+          limits,
+          observedMax,
+          focusWindow,
+          boundaries,
+          dim,
+          ends,
+          colorRange
+        )
   );
 </script>
 

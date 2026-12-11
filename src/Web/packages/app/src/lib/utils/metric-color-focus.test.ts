@@ -291,7 +291,10 @@ describe("glucoseScale", () => {
     expect(scaleColor(70, scale)).toBe(GLUCOSE_RAMP[0].color);
     expect(scaleColor(180, scale)).toBe(GLUCOSE_RAMP.at(-1)!.color);
     expect(isOutsideWindow(90, scale)).toBe(true);
-    expect(buildGlucoseScale([70, 180], null, 90).domain).toEqual([GLUCOSE_COLOR_MIN, GLUCOSE_COLOR_MAX]);
+    expect(buildGlucoseScale([70, 180], null, 90).domain).toEqual([
+      GLUCOSE_COLOR_MIN,
+      GLUCOSE_COLOR_MAX,
+    ]);
   });
 
   it("keeps an intensity ramp on its color range when the window narrows", () => {
@@ -301,7 +304,9 @@ describe("glucoseScale", () => {
   });
 
   it("spans an intensity ramp across a window saved without a color range, as before the range existed", () => {
-    expect(intensityScale("--insulin", [0, Infinity], 50, [10, 20], null, 90).domain).toEqual([10, 20]);
+    expect(intensityScale("--insulin", [0, Infinity], 50, [10, 20], null, 90).domain).toEqual([
+      10, 20,
+    ]);
     expect(intensityScale("--insulin", [0, Infinity], 50, null, null, 90).domain).toEqual([0, 50]);
   });
 

@@ -26,7 +26,8 @@ const boundaryInput = (n: number, metric = "TDD") =>
 const boundarySlider = (n: number, metric = "TDD") =>
   page.getByRole("slider", { name: `${metric} color boundary ${n}`, exact: true });
 const addBoundary = () => page.getByRole("button", { name: "Color boundary", exact: true });
-const selected = (what: "window" | "range" | "boundaries" | "ends") => page.getByTestId(`selected-${what}`);
+const selected = (what: "window" | "range" | "boundaries" | "ends") =>
+  page.getByTestId(`selected-${what}`);
 function pick(label: string, hex: string) {
   const input = elementOf(page.getByLabelText(label, { exact: true }), HTMLInputElement);
   input.value = hex;
@@ -37,7 +38,12 @@ const gradient = (id = "color-focus-track") =>
 
 describe("year overview color focus", () => {
   it("keeps a boundary at a color endpoint in a separate hit lane", async () => {
-    render(Harness, { glucose: true, metricLabel: "Avg glucose", initialRange: [70, 180], initialBoundaries: [{ value: 180, position: 0.5 }] });
+    render(Harness, {
+      glucose: true,
+      metricLabel: "Avg glucose",
+      initialRange: [70, 180],
+      initialBoundaries: [{ value: 180, position: 0.5 }],
+    });
     await expect.element(boundarySlider(1, "Avg glucose")).toBeVisible();
     const end = page.getByTestId("color-range-high-handle").element().getBoundingClientRect();
     const boundary = boundarySlider(1, "Avg glucose").element().getBoundingClientRect();
@@ -202,9 +208,12 @@ describe("year overview color focus", () => {
       expect(bounds.width).toBeGreaterThan(300);
 
       await page.screenshot({ path: "test-results/color-focus-mobile.png" });
-        const focusBounds = maximumSlider().element().getBoundingClientRect();
-        const colorBounds = page.getByTestId("color-range-high-handle").element().getBoundingClientRect();
-        expect(focusBounds.bottom).toBeLessThanOrEqual(colorBounds.top);
+      const focusBounds = maximumSlider().element().getBoundingClientRect();
+      const colorBounds = page
+        .getByTestId("color-range-high-handle")
+        .element()
+        .getBoundingClientRect();
+      expect(focusBounds.bottom).toBeLessThanOrEqual(colorBounds.top);
       await userEvent.dragAndDrop(maximumSlider(), track, {
         targetPosition: { x: bounds.width * 0.6, y: bounds.height / 2 },
       });
@@ -259,7 +268,10 @@ describe("year overview color focus", () => {
     expect(follows(outside, low)).toBe(true);
     expect(follows(low, inside)).toBe(true);
     expect(follows(inside, high)).toBe(true);
-    const swatch = elementOf(page.getByLabelText("TDD color boundary 1 color", { exact: true }), HTMLInputElement);
+    const swatch = elementOf(
+      page.getByLabelText("TDD color boundary 1 color", { exact: true }),
+      HTMLInputElement
+    );
     expect(getComputedStyle(swatch.parentElement!).backgroundColor).toBe("rgb(255, 0, 0)");
     await expect.element(addBoundary()).toBeEnabled();
     await addBoundary().click();
@@ -362,7 +374,11 @@ describe("year overview color focus", () => {
   });
 
   it("offers no swap, and puts the labeled add button and the unit in the color row", async () => {
-    render(Harness, { initialWindow: [10, 70], initialRange: [10, 70], initialBoundaries: [{ value: 20, position: 0.3 }] });
+    render(Harness, {
+      initialWindow: [10, 70],
+      initialRange: [10, 70],
+      initialBoundaries: [{ value: 20, position: 0.3 }],
+    });
     await expect.element(minimumInput()).toBeInTheDocument();
     expect(page.getByRole("button", { name: /Swap/ }).elements()).toHaveLength(0);
     const add = addBoundary().element();
