@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { oneOfOr } from "#lib/utils/type-guards.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Slider } from "#lib/components/ui/slider/index.js";
@@ -8,14 +9,15 @@
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
   import {
-    COLOR_OPTIONS,
+    COLOR_VALUES,
     CUSTOM_COLOR_OPTION,
     DEFAULT_ELEMENT_COLOR,
     elementInfo,
-    FONT_OPTIONS,
-    FONT_WEIGHT_OPTIONS,
+    FONT_VALUES,
+    FONT_WEIGHT_VALUES,
     type InternalElement,
   } from "#lib/clock-builder/index.js";
+  import { colorLabel, fontLabel, fontWeightLabel } from "#lib/clock-builder/labels.svelte.js";
   import type { ClockElement } from "#lib/api/index.js";
 
   interface Props {
@@ -32,7 +34,7 @@
   const info = $derived(elementInfo(element.type));
 
   const colorOption = $derived(
-    COLOR_OPTIONS.find((o) => o.value === element.style?.color)?.value ?? CUSTOM_COLOR_OPTION
+    COLOR_VALUES.find((v) => v === element.style?.color) ?? CUSTOM_COLOR_OPTION
   );
   const customColor = $derived(
     colorOption === CUSTOM_COLOR_OPTION
@@ -67,11 +69,11 @@
       onValueChange={(v) => onUpdateStyle({ font: v })}
     >
       <Select.Trigger>
-        {FONT_OPTIONS.find((f) => f.value === (element.style?.font || "system"))?.label ?? "System"}
+        {fontLabel(oneOfOr(FONT_VALUES, element.style?.font, "system"))}
       </Select.Trigger>
       <Select.Content>
-        {#each FONT_OPTIONS as opt (opt.value)}
-          <Select.Item value={opt.value}>{opt.label}</Select.Item>
+        {#each FONT_VALUES as value (value)}
+          <Select.Item {value}>{fontLabel(value)}</Select.Item>
         {/each}
       </Select.Content>
     </Select.Root>
@@ -85,12 +87,11 @@
       onValueChange={(v) => onUpdateStyle({ fontWeight: v })}
     >
       <Select.Trigger>
-        {FONT_WEIGHT_OPTIONS.find((f) => f.value === (element.style?.fontWeight || "medium"))
-          ?.label ?? "Medium"}
+        {fontWeightLabel(oneOfOr(FONT_WEIGHT_VALUES, element.style?.fontWeight, "medium"))}
       </Select.Trigger>
       <Select.Content>
-        {#each FONT_WEIGHT_OPTIONS as opt (opt.value)}
-          <Select.Item value={opt.value}>{opt.label}</Select.Item>
+        {#each FONT_WEIGHT_VALUES as value (value)}
+          <Select.Item {value}>{fontWeightLabel(value)}</Select.Item>
         {/each}
       </Select.Content>
     </Select.Root>
@@ -107,11 +108,11 @@
         })}
     >
       <Select.Trigger>
-        {COLOR_OPTIONS.find((o) => o.value === colorOption)?.label ?? "Custom"}
+        {colorLabel(colorOption)}
       </Select.Trigger>
       <Select.Content>
-        {#each COLOR_OPTIONS as opt (opt.value)}
-          <Select.Item value={opt.value}>{opt.label}</Select.Item>
+        {#each COLOR_VALUES as value (value)}
+          <Select.Item {value}>{colorLabel(value)}</Select.Item>
         {/each}
       </Select.Content>
     </Select.Root>

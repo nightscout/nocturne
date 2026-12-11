@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { notConfigurableDescription } from "./connector-schema-copy.svelte.js";
 import { isRecord } from "./type-guards";
 
 /** Malformed optional keywords are dropped rather than failing the whole schema. */
@@ -58,8 +59,7 @@ export function normalizeConnectorJsonSchema(result: unknown, connectorName: str
     return {
       type: "object",
       title: connectorName,
-      description:
-        "This connector does not support runtime configuration. Configure via environment variables.",
+      description: notConfigurableDescription(),
       properties: {},
       required: [],
       categories: {},

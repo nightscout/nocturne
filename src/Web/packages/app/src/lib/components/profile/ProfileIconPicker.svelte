@@ -2,7 +2,12 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
-  import { PROFILE_ICONS } from "#lib/constants/profile-icons.js";
+  import {
+    PROFILE_ICON_IDS,
+    profileIconIdOf,
+    type ProfileIconId,
+  } from "#lib/constants/profile-icons.js";
+  import { profileIconName } from "#lib/constants/profile-icon-labels.svelte.js";
   import type { Icon } from "@lucide/svelte";
   import User from "@lucide/svelte/icons/user";
   import UserCircle from "@lucide/svelte/icons/circle-user";
@@ -45,7 +50,7 @@
   let open = $state(false);
 
   // Map icon IDs to Lucide components
-  const iconComponents: Record<string, typeof Icon> = {
+  const iconComponents: Record<ProfileIconId, typeof Icon> = {
     user: User,
     "user-circle": UserCircle,
     heart: Heart,
@@ -84,8 +89,8 @@
   }
 
   // Get current icon component
-  let CurrentIcon = $derived(iconComponents[selectedIcon] ?? User);
-  let currentIconName = $derived(PROFILE_ICONS.find((i) => i.id === selectedIcon)?.name ?? "User");
+  let CurrentIcon = $derived(iconComponents[profileIconIdOf(selectedIcon)]);
+  let currentIconName = $derived(profileIconName(profileIconIdOf(selectedIcon)));
 </script>
 
 <Popover.Root bind:open>
@@ -108,9 +113,14 @@
         value={selectedIcon}
         onValueChange={(v: string) => v && selectIcon(v)}
       >
-        {#each PROFILE_ICONS as icon (icon.id)}
-          {@const IconComponent = iconComponents[icon.id] ?? User}
-          <ToggleGroup.Item value={icon.id} class="w-9" title={icon.name} aria-label={icon.name}>
+        {#each PROFILE_ICON_IDS as id (id)}
+          {@const IconComponent = iconComponents[id]}
+          <ToggleGroup.Item
+            value={id}
+            class="w-9"
+            title={profileIconName(id)}
+            aria-label={profileIconName(id)}
+          >
             <IconComponent class="h-4 w-4" />
           </ToggleGroup.Item>
         {/each}

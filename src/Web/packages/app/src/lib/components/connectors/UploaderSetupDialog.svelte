@@ -20,7 +20,7 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
-  import { getUploaderName, getUploaderDescription } from "#lib/utils/uploader-labels.js";
+  import { getUploaderName, getUploaderDescription } from "#lib/utils/uploader-labels.svelte.js";
 
   let {
     open = $bindable(false),

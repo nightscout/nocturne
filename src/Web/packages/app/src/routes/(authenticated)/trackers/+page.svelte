@@ -148,19 +148,6 @@
   // Derived counts
   const activeCount = $derived(activeInstances.length);
 
-  // Category labels
-  const categoryLabels: Record<TrackerCategory, string> = {
-    [TrackerCategory.Consumable]: "Consumable",
-    [TrackerCategory.Reservoir]: "Reservoir",
-    [TrackerCategory.Appointment]: "Appointment",
-    [TrackerCategory.Reminder]: "Reminder",
-    [TrackerCategory.Custom]: "Custom",
-    [TrackerCategory.Sensor]: "Sensor",
-    [TrackerCategory.Cannula]: "Cannula",
-    [TrackerCategory.Battery]: "Battery",
-    [TrackerCategory.Pod]: "Pod",
-  };
-
   // Completion reason labels
   const completionReasonLabels: Record<CompletionReason, string> = {
     [CompletionReason.Completed]: "Completed",
@@ -445,7 +432,6 @@
       <!-- Definitions Tab -->
       <TrackerDefinitionsTab
         {definitions}
-        {categoryLabels}
         {categoryColors}
         {openStartDialog}
         {openEditDefinition}
@@ -469,7 +455,6 @@
     bind:open={isDefinitionDialogOpen}
     definition={editingDefinition}
     bind:draft={editDraft}
-    {categoryLabels}
   />
 {/if}
 

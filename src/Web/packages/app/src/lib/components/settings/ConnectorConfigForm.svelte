@@ -35,11 +35,11 @@
     type JsonSchema,
     type JsonSchemaProperty,
   } from "#lib/utils/connector-json-schema.js";
+  import type { PropertyCategory } from "#lib/config/connectorPropertyMeta.js";
   import {
     getPropertyMeta,
-    type PropertyCategory,
     type PropertyMeta,
-  } from "#lib/config/connectorPropertyMeta.js";
+  } from "#lib/config/connector-property-labels.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import type { ConnectorConfigurationResponse } from "@nocturne/api-client";
 
