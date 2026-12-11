@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Legacy;
+using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
@@ -226,7 +227,8 @@ public class LegacyPostBodyTests
             Mock.Of<IProfileProjectionService>(),
             ProfileWriter(profiles),
             Mock.Of<IDocumentProcessingService>(),
-            NullLogger<LegacyV3.ProfileController>.Instance));
+            NullLogger<LegacyV3.ProfileController>.Instance,
+            Mock.Of<ICollectionLastModifiedReader>()));
         return new Handler(
             $$"""{"DefaultProfile":"Default","Mills":{{Millis}}}""",
             """{"DefaultProfile":"Default","Store":"x"}""",
