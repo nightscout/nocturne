@@ -40,6 +40,14 @@ public class AlarmProfileConfigurationTests
         AlarmProfileConfiguration.DefaultFor(type).Threshold.Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData(AlarmTriggerType.RisingFast)]
+    [InlineData(AlarmTriggerType.FallingFast)]
+    public void EachFastTrendAlarmStartsFromTheDoubleArrowRate(AlarmTriggerType type)
+    {
+        AlarmProfileConfiguration.DefaultFor(type).Threshold.Should().Be((int)GlucoseConstants.DoubleArrowMgdlPerMinute);
+    }
+
     [Fact]
     public void TheConsensusEdgesAreWholeNumbersOfMilligramsPerDecilitre()
     {
