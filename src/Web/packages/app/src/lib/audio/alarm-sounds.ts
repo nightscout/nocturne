@@ -1,5 +1,5 @@
 import { randomUUID } from "#lib/utils/index.js";
-import { requestScreenWakeLock } from "#lib/utils/screen-wake-lock.svelte.js";
+import { ScreenWakeLock } from "#lib/utils/screen-wake-lock.svelte.js";
 import { AlarmUrgency } from "#lib/api/index.js";
 import { URGENCY_RANK } from "./alarm-urgency.js";
 
@@ -253,7 +253,7 @@ function startPlayback(
     },
   };
 }
-let wakeLock: WakeLockSentinel | null = null;
+let wakeLock: ScreenWakeLock | null = null;
 let activeNotification: Notification | null = null;
 
 function audioContextClass(): typeof AudioContext | undefined {
@@ -373,37 +373,10 @@ function stopVibration(): void {
   }
 }
 
-/** Request a wake lock to prevent the screen from sleeping */
-async function requestWakeLock(): Promise<WakeLockSentinel | null> {
-  // Runs before the first tone, so no wake lock failure may stop the alarm.
-  try {
-    return await requestScreenWakeLock();
-  } catch (err) {
-    console.debug("Wake lock request failed:", err);
-    return null;
-  }
-}
-
-function holdWakeLock(lock: WakeLockSentinel | null): void {
-  wakeLock = lock;
-  lock?.addEventListener("release", () => {
-    if (wakeLock === lock) wakeLock = null;
-  });
-}
-
-async function dropWakeLock(lock: WakeLockSentinel | null): Promise<void> {
-  if (!lock) return;
-  try {
-    await lock.release();
-  } catch {
-    // An alarm must not fail because a wake lock could not be released.
-  }
-  if (wakeLock === lock) wakeLock = null;
-}
-
-/** Release the wake lock */
-function releaseWakeLock(): Promise<void> {
-  return dropWakeLock(wakeLock);
+/** Releases the wake lock */
+function releaseWakeLock(): void {
+  wakeLock?.stop();
+  wakeLock = null;
 }
 
 /**
@@ -552,7 +525,7 @@ async function playBuiltIn(
 
   let gainNode: GainNode | undefined;
   try {
-    const begun = await beginPlayback(playback, options, repeatVibration, {
+    const begun = beginPlayback(playback, options, repeatVibration, {
       title: definition.name,
       body: definition.description,
       tag: `alarm-${soundId}`,
@@ -614,7 +587,7 @@ async function playBuiltIn(
     if (playback === playbackGeneration) {
       currentGainNode = null;
       stopRequested = false;
-      await endSound(playback);
+      endSound(playback);
     }
     // Note: We don't close notification here - let user dismiss it
   }
@@ -628,22 +601,19 @@ interface PlaybackNotice {
 
 /**
  * Takes the wake lock, shows the notification and starts the vibration the options ask for. False
- * when the playback ended while its wake lock was requested; it then holds none and starts
- * nothing.
+ * when the playback has ended; it then holds nothing and starts nothing.
  */
-async function beginPlayback(
+function beginPlayback(
   playback: number,
   options: Omit<AlarmSoundOptions, "urgency">,
   repeatVibration: boolean,
   notice?: PlaybackNotice
-): Promise<boolean> {
+): boolean {
+  if (playbackEnded(playback)) return false;
   if (options.preventSleep !== false) {
-    const lock = await requestWakeLock();
-    if (playbackEnded(playback)) {
-      await dropWakeLock(lock);
-      return false;
-    }
-    holdWakeLock(lock);
+    releaseWakeLock();
+    wakeLock = new ScreenWakeLock();
+    wakeLock.start();
   }
 
   if (options.showNotification && notice) {
@@ -664,15 +634,11 @@ async function beginPlayback(
   return true;
 }
 
-/**
- * Releases the wake lock and the vibration, unless the vibration repeats. Both stops act on
- * whatever holds them now, so they run before any await: a newer playback can claim the channel
- * during one.
- */
-async function endSound(playback: number): Promise<void> {
+/** Releases the wake lock and the vibration, unless the vibration repeats. */
+function endSound(playback: number): void {
   if (vibrationRepeats(playback)) return;
   stopVibration();
-  await releaseWakeLock();
+  releaseWakeLock();
 }
 
 /**
@@ -687,7 +653,7 @@ export function vibrateAlarm(
   if (!vibrates(pattern)) return null;
   const repeat = repeatsVibration(options.urgency);
   return startPlayback(options.urgency, async (playback) => {
-    await beginPlayback(playback, { vibrationPattern: pattern, preventSleep: repeat }, repeat);
+    beginPlayback(playback, { vibrationPattern: pattern, preventSleep: repeat }, repeat);
   });
 }
 
@@ -1099,7 +1065,7 @@ async function playCustom(
   let audio: HTMLAudioElement | undefined;
   let checkStop: ReturnType<typeof setInterval> | undefined;
   try {
-    const begun = await beginPlayback(playback, options, repeatVibration, {
+    const begun = beginPlayback(playback, options, repeatVibration, {
       title: "Alarm",
       body: "Custom alarm sound",
       tag: "alarm-custom",
@@ -1166,7 +1132,7 @@ async function playCustom(
 
     if (playback === playbackGeneration) {
       stopRequested = false;
-      await endSound(playback);
+      endSound(playback);
     }
   }
 }
