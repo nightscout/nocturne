@@ -2,10 +2,23 @@ import type { MyPermissionsResponse } from "#lib/api/index.js";
 import { isApiOutage } from "#lib/server/api-outage.js";
 
 /**
+ * Puts the grant a session read returned on locals, where {@link readPermissions} and the page
+ * guards read it.
+ */
+export function applyGrant(locals: App.Locals, grant: MyPermissionsResponse | undefined): void {
+  if (!grant) return;
+  locals.effectivePermissions = grant.scopes ?? [];
+  locals.limitTo24Hours = grant.limitTo24Hours ?? false;
+  locals.refusedAsDemoSubject = grant.refusedAsDemoSubject ?? false;
+  locals.refusedStaffWritesAsDemoSubject = grant.refusedStaffWritesAsDemoSubject ?? false;
+  locals.demoPersona = grant.demoPersona ?? null;
+}
+
+/**
  * The viewer's granted scopes and history window, which the UI uses to offer only what the viewer
- * can load. `authHandle` resolves them for a signed-in member; a public share link and a guest link
- * never reach that branch, so their grant (the share's shareable read categories, or the scopes on
- * the guest grant) is resolved here instead. Failure leaves the viewer with nothing rather than an
+ * can load. `authHandle` and `authenticateGuestSession` put a signed-in person's grant on locals
+ * (`applyGrant`); a public share link never reaches them, so its grant (the share's shareable read
+ * categories) is resolved here instead. Failure leaves the viewer with nothing rather than an
  * over-offer.
  */
 export async function resolvePermissions(locals: App.Locals): Promise<MyPermissionsResponse> {
@@ -30,7 +43,7 @@ export async function readPermissions(locals: App.Locals): Promise<MyPermissions
       demoPersona: locals.demoPersona ?? undefined,
     };
   }
-  if (!locals.isShareHost && !locals.isGuestSession) return {};
+  if (!locals.isShareHost) return {};
 
   try {
     return await locals.apiClient.myPermissions.getMyPermissions();
