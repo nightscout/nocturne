@@ -35,13 +35,15 @@
   let pending: AbortController | null = null;
 
   const connected = $derived(!!link && !link.needsRelink);
-  const expiryMinutes = $derived(flow ? Math.max(1, Math.round((flow.expiresAt - Date.now()) / 60_000)) : 0);
+  const expiryTime = $derived(
+    flow ? new Date(flow.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "",
+  );
 
   async function connect() {
     error = null;
     const origin = serverOrigin(address);
     if (!origin) {
-      error = "Type the address of your Nocturne site, for example rhys.nocturne.run.";
+      error = "Type the address of your Nocturne site, for example nocturne.example.com.";
       return;
     }
     // The browser asks the person here, so this must be the first await of the click.
@@ -141,7 +143,7 @@
           <p>A tab of your site is open. Sign in there if necessary, then make sure it shows this code and approve:</p>
           <p class="font-mono text-2xl tracking-widest">{flow.userCode}</p>
           <p class="text-muted-foreground">
-            The code expires in {expiryMinutes} min. Keep this page open until you approve.
+            The code expires at {expiryTime}. Keep this page open until you approve.
           </p>
         </div>
         <div class="flex gap-2">
@@ -163,7 +165,7 @@
         >
           <Label for="server">Site address</Label>
           <div class="flex gap-2">
-            <Input id="server" bind:value={address} placeholder="rhys.nocturne.run" disabled={busy} />
+            <Input id="server" bind:value={address} placeholder="nocturne.example.com" disabled={busy} />
             <Button type="submit" disabled={busy || !address.trim()}>
               {#if busy}
                 <Loader2 class="h-4 w-4 animate-spin" />

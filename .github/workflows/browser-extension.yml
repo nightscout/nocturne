@@ -81,7 +81,7 @@ jobs:
 
   chrome-web-store:
     needs: package
-    if: github.ref_type == 'tag' || inputs.publish
+    if: github.event_name == 'push' || inputs.publish
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -110,7 +110,7 @@ jobs:
 
   addons-mozilla-org:
     needs: package
-    if: github.ref_type == 'tag' || inputs.publish
+    if: github.event_name == 'push' || inputs.publish
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

@@ -67,15 +67,24 @@ export async function ensureRealtime(server: string, handlers: RealtimeHandlers)
   // The server copies the subject's non-alert notifications to its devices; the extension
   // already follows every one of them through the events above.
   hub.on("device_notification", () => {});
-  hub.onreconnected(async () => {
-    await authorize(hub);
-    handlers.reconnected();
+  // A hub that is not authorized joins no groups and gets no events, so it is stopped. The next
+  // ensureRealtime, at the latest the minute alarm, replaces a stopped hub.
+  hub.onreconnected(() => {
+    void authorize(hub).then(
+      () => handlers.reconnected(),
+      () => hub.stop(),
+    );
   });
 
   connection = hub;
   connectedServer = server;
-  await hub.start();
-  await authorize(hub);
+  try {
+    await hub.start();
+    await authorize(hub);
+  } catch (error) {
+    if (connection === hub) await stopRealtime();
+    throw error;
+  }
 }
 
 export async function stopRealtime(): Promise<void> {

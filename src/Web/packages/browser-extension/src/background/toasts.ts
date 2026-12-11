@@ -8,16 +8,6 @@ import { resolveNotificationLabel } from "@nocturne/app/utils/notification-label
 import type { Settings } from "../lib/settings";
 import type { NotificationFeatures } from "../lib/target";
 
-/**
- * The in-app notification types an alert rule delivers to this person's own account, as the
- * app raises them as system notifications (`alert-notifications.svelte.ts`).
- */
-const ALERT_TYPES = new Set<string>([
-  InAppNotificationType.AlertFiring,
-  InAppNotificationType.AlertUnevaluable,
-  InAppNotificationType.AlertHeld,
-]);
-
 const EXTERNAL_TYPES = new Set<string>([InAppNotificationType.ExternalOperator, InAppNotificationType.ExternalApp]);
 
 /** Chrome shows two buttons at most; Firefox shows none. */
@@ -29,8 +19,9 @@ export interface Toast {
   actions: string[];
 }
 
+/** Whether the server says a device raises this notification, as the app does (`alert-notifications.svelte.ts`). */
 export function isAlertNotification(notification: InAppNotificationDto): boolean {
-  return ALERT_TYPES.has(notification.type ?? "");
+  return notification.raisedOnDevice;
 }
 
 const PRIORITY: Record<NotificationUrgency, number> = {
@@ -42,7 +33,7 @@ const PRIORITY: Record<NotificationUrgency, number> = {
 
 /**
  * The browser notification for an in-app notification, or null when the person turned that kind
- * off. Where the browser can, an alert stays on screen until the person acts on it or closes it,
+ * off, here or in the site's bell settings. Where the browser can, an alert stays on screen until the person acts on it or closes it,
  * and the notification's actions are its buttons. An option the browser lacks is left out, since
  * Firefox refuses a notification that names one.
  */
@@ -53,7 +44,7 @@ export function toastFor(
   features: NotificationFeatures,
 ): Toast | null {
   const alert = isAlertNotification(notification);
-  if (alert ? !settings.alertNotifications : !settings.otherNotifications) return null;
+  if (alert ? !settings.alertNotifications : !settings.otherNotifications || !notification.shownInBell) return null;
 
   const external = EXTERNAL_TYPES.has(notification.type ?? "");
   const senderName = notification.metadata?.["senderName"]?.toString();

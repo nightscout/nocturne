@@ -17,7 +17,15 @@ const api = {
 };
 
 function notification(type: InAppNotificationType): InAppNotificationDto {
-  return { id: "n1", type, urgency: NotificationUrgency.Info, title: "Title", actions: [] };
+  return {
+    id: "n1",
+    type,
+    urgency: NotificationUrgency.Info,
+    title: "Title",
+    actions: [],
+    shownInBell: true,
+    raisedOnDevice: false,
+  };
 }
 
 beforeEach(() => {
@@ -28,6 +36,19 @@ beforeEach(() => {
 describe("runNotificationAction", () => {
   it("archives a dismissed notification through the endpoint that needs no scope", async () => {
     const page = await runNotificationAction(api, notification(InAppNotificationType.ExternalApp), NotificationActionId.Dismiss);
+
+    expect(page).toBeNull();
+    expect(api.notifications.dismissNotification).toHaveBeenCalledWith("n1");
+    expect(api.notifications.executeAction).not.toHaveBeenCalled();
+  });
+
+  it("archives an external notification after its link opens, and opens no other page", async () => {
+    const page = await runNotificationAction(
+      api,
+      notification(InAppNotificationType.ExternalApp),
+      NotificationActionId.Navigate,
+      { rendersLinks: true },
+    );
 
     expect(page).toBeNull();
     expect(api.notifications.dismissNotification).toHaveBeenCalledWith("n1");

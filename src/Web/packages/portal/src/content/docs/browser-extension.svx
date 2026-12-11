@@ -81,7 +81,7 @@ When an alert starts on your site, the extension shows it as a browser notificat
 - **In Firefox**, notifications have no buttons. To acknowledge an alert, select the
   Nocturne icon on the toolbar and select **Acknowledge** in the popup.
 
-Select a notification to open the related page on your site.
+Select a notification to open your site.
 
 If no notification shows, make sure that your operating system lets the browser show
 notifications. On the settings page, select **Show a test notification** to do a check.

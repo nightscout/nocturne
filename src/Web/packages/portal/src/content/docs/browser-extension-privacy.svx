@@ -52,14 +52,15 @@ The extension keeps this data in the storage that the browser gives to extension
 - The client identifier that your site gave the extension when it connected
 - The units, theme and color palette that you set on your site, and the colors of the
   glucose ranges, to draw the toolbar icon
-- The notifications that it shows on the screen, until they close
+- The notifications from your site that are active, until your site archives them. An alert
+  notification contains the name of the alert and the glucose value at the time of the alert.
 
 It keeps your three settings (alert notifications, other notifications, and the glucose on
 the toolbar icon) in the browser's synced storage. If you sign in to the browser, the
 browser copies these settings to your other computers. The settings contain no health data.
 
-The extension does not keep glucose readings, treatments or alerts. It gets them from your
-site each time that it shows them.
+Other than in those notifications, the extension does not keep glucose readings, treatments
+or alerts. It gets them from your site each time that it shows them.
 
 ## Sign-in
 

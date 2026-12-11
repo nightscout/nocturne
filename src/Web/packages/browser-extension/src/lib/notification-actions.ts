@@ -28,10 +28,10 @@ export async function runNotificationAction(
   if (!destination) {
     // The extension's credential holds device.notify, not alerts.readwrite, so the server runs an
     // action only on an alert.firing notification for it (NotificationsController.ExecuteAction).
-    // For this credential the dismiss action only archives, which the archive endpoint does
-    // without a scope. Any other action opens the site's notifications page, where the person's
-    // own session runs it.
-    if (actionId === NotificationActionId.Dismiss) {
+    // On the server the dismiss and navigate actions only archive, which the archive endpoint does
+    // without a scope (the item's link has opened the navigate action's page). Any other action
+    // opens the site's notifications page, where the person's own session runs it.
+    if (actionId === NotificationActionId.Dismiss || actionId === NotificationActionId.Navigate) {
       await api.notifications.dismissNotification(id);
       return null;
     }
@@ -46,14 +46,11 @@ export async function runNotificationAction(
   return destination.kind === "dialog" ? resolve("notifications") : destination.href;
 }
 
-/** Opens a page, in a tab already showing that site if there is one. */
+/**
+ * Opens a page in a new tab. Not in a tab already on that site: `tabs.query` ignores its `url`
+ * filter for a site the extension has no access to, and a tab of the person's own site may hold
+ * unsaved work.
+ */
 export async function openServerPage(url: string): Promise<void> {
-  const origin = new URL(url).origin;
-  const [existing] = await chrome.tabs.query({ url: `${origin}/*` });
-  if (existing?.id !== undefined) {
-    await chrome.tabs.update(existing.id, { url, active: true });
-    if (existing.windowId !== undefined) await chrome.windows.update(existing.windowId, { focused: true });
-    return;
-  }
   await chrome.tabs.create({ url });
 }

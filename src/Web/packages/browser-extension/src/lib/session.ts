@@ -93,7 +93,7 @@ export function sameConnection(a: Link | null, b: Link | null): boolean {
 }
 
 /**
- * The origin of what the person typed: `rhys.nocturne.run` becomes `https://rhys.nocturne.run`.
+ * The origin of what the person typed: `nocturne.example.com` becomes `https://nocturne.example.com`.
  * Null when it is not a web address.
  */
 export function serverOrigin(input: string): string | null {

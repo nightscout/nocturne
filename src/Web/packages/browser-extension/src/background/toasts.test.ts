@@ -27,6 +27,8 @@ function notification(overrides: Partial<InAppNotificationDto>): InAppNotificati
     subtitle: "3.4 mmol/L and falling",
     createdAt: "2026-12-10T10:00:00Z",
     actions: [{ actionId: NotificationActionId.Ack, label: "Acknowledge" }],
+    shownInBell: true,
+    raisedOnDevice: true,
     ...overrides,
   };
 }
@@ -49,9 +51,20 @@ describe("toastFor", () => {
 
   it("raises nothing for a kind the person turned off", () => {
     expect(toastFor(notification({}), { ...DEFAULT_SETTINGS, alertNotifications: false }, ICON, CHROME)).toBeNull();
-    const other = notification({ type: InAppNotificationType.SystemUpdateAvailable, urgency: NotificationUrgency.Info });
+    const other = notification({
+      type: InAppNotificationType.SystemUpdateAvailable,
+      urgency: NotificationUrgency.Info,
+      raisedOnDevice: false,
+    });
     expect(toastFor(other, { ...DEFAULT_SETTINGS, otherNotifications: false }, ICON, CHROME)).toBeNull();
     expect(toastFor(other, { ...DEFAULT_SETTINGS, alertNotifications: false }, ICON, CHROME)).not.toBeNull();
+    expect(toastFor({ ...other, shownInBell: false }, DEFAULT_SETTINGS, ICON, CHROME)).toBeNull();
+  });
+
+  it("treats a notification as an alert when the server says a device raises it", () => {
+    const notRaised = notification({ raisedOnDevice: false });
+    expect(toastFor(notRaised, { ...DEFAULT_SETTINGS, alertNotifications: false }, ICON, CHROME)).not.toBeNull();
+    expect(toastFor(notRaised, { ...DEFAULT_SETTINGS, otherNotifications: false }, ICON, CHROME)).toBeNull();
   });
 
   it("writes the text of a label key, as the app shows it", () => {
@@ -59,6 +72,7 @@ describe("toastFor", () => {
       notification({
         type: InAppNotificationType.SharingLinkRotated,
         urgency: NotificationUrgency.Warn,
+        raisedOnDevice: false,
         title: NotificationLabel.ShareLinkRotated,
         subtitle: undefined,
         actions: [{ actionId: NotificationActionId.Dismiss, label: NotificationLabel.Dismiss }],
@@ -96,6 +110,7 @@ describe("toastFor", () => {
       notification({
         type: InAppNotificationType.ExternalApp,
         urgency: NotificationUrgency.Info,
+        raisedOnDevice: false,
         title: NotificationLabel.Review,
         subtitle: "Body text",
         metadata: { senderName: "Clinic" },

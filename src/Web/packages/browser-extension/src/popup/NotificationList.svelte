@@ -20,8 +20,8 @@
 
   let error = $state<string | null>(null);
 
-  const sorted = $derived(sortNotifications(notifications));
-  const unreadCount = $derived(notifications.filter((n) => !n.readAt).length);
+  const sorted = $derived(sortNotifications(notifications.filter((n) => n.shownInBell)));
+  const unreadCount = $derived(sorted.filter((n) => !n.readAt).length);
 
   async function handleAction(notification: InAppNotificationDto, actionId: string) {
     error = null;

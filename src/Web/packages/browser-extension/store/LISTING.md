@@ -108,7 +108,9 @@ creditworthiness or for lending.
 ## addons.mozilla.org
 
 Upload `artifacts/nocturne-firefox-<version>.zip` and, when AMO asks for the source code,
-`artifacts/nocturne-source-<version>.zip`. Select **Firefox** only (not Firefox for Android).
+`artifacts/nocturne-source-<version>.zip`. Select **Firefox** only (not Firefox for Android). The manifest names a Firefox for Android
+version because the linter asks for one, so AMO can select Firefox for Android for you: clear
+it.
 
 ### Listing
 
