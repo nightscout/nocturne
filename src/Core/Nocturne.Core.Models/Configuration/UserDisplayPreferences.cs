@@ -120,9 +120,10 @@ public class UserDisplayPreferences
         {
             return "chart.areaOpacity: must be between 0 and 1";
         }
-        if (Prediction?.Minutes is { } minutes && minutes < 0)
+        if (Prediction?.Minutes is { } minutes
+            && ClockElement.CheckPredictionMinutes("prediction.minutes", minutes) is { } minutesError)
         {
-            return "prediction.minutes: must be non-negative";
+            return minutesError;
         }
         if (Chart?.Lookback is { } lookback && lookback <= 0)
         {
