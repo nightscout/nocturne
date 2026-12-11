@@ -60129,3 +60129,11 @@ msgstr "Always on"
 #: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "Show in the bell"
 msgstr "Show in the bell"
+
+#: src/lib/stores/alarm-state.svelte.ts
+msgid "The alarm could not vibrate"
+msgstr "The alarm could not vibrate"
+
+#: src/lib/stores/alarm-state.svelte.ts
+msgid "The alarm sound could not be played"
+msgstr "The alarm sound could not be played"

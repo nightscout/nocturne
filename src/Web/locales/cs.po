@@ -60174,3 +60174,11 @@ msgstr ""
 #: src/routes/(authenticated)/settings/notifications/+page.svelte
 msgid "Show in the bell"
 msgstr ""
+
+#: src/lib/stores/alarm-state.svelte.ts
+msgid "The alarm could not vibrate"
+msgstr ""
+
+#: src/lib/stores/alarm-state.svelte.ts
+msgid "The alarm sound could not be played"
+msgstr ""
