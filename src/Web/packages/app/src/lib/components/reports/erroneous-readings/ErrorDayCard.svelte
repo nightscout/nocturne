@@ -1,9 +1,8 @@
 <script lang="ts">
   /**
-   * One day with readings the sensor marked invalid, or periods a person marked
-   * as not accurate: its episodes, and the day's chart when it is the expanded
-   * day. A caller with glucose write marks a period by dragging the chart's
-   * handles, and changes or removes a mark the same way.
+   * One day with readings the sensor marked invalid, or periods a person marked as not accurate:
+   * its episodes, and the day's chart when it is the expanded day. A caller with glucose write
+   * marks a period by dragging the chart's handles, and changes or removes a mark the same way.
    */
   import { toast } from "svelte-sonner";
   import Pencil from "@lucide/svelte/icons/pencil";
@@ -15,9 +14,19 @@
     updateMark,
   } from "#lib/api/generated/erroneousReadings.generated.remote.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
+  import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+  } from "#lib/components/ui/card/index.js";
   import * as Table from "#lib/components/ui/table/index.js";
-  import { ErroneousEpisodeKind, type ErroneousReadingEpisode, type ErroneousReadingsDay } from "#lib/api/index.js";
+  import {
+    ErroneousEpisodeKind,
+    type ErroneousReadingEpisode,
+    type ErroneousReadingsDay,
+  } from "#lib/api/index.js";
   import { bg, bgLabel, formatLocale, time } from "#lib/utils/formatting.js";
   import ReportGlucoseChart from "#lib/components/reports/ReportGlucoseChart.svelte";
   import SelectedRange from "#lib/components/reports/SelectedRange.svelte";
@@ -34,7 +43,10 @@
     onExpand: () => void;
     /** True once the chart's data has arrived, false again when the chart closes. */
     onChartReady?: (ready: boolean) => void;
-    /** False when the caller cannot read glucose: then nothing is known of the readings after a note. */
+    /**
+     * False when the caller cannot read glucose: then nothing is known of the readings after a
+     * note.
+     */
     readingsIncluded?: boolean;
     /** True when the caller has glucose write, which marking needs. */
     canMark?: boolean;
@@ -52,13 +64,8 @@
     onMarksChanged,
   }: Props = $props();
 
-  /**
-   * The period the chart's handles select: a new mark when id is null, else the
-   * mark being changed.
-   */
-  let editing = $state<{ id: string | null; domain: [Date, Date] } | null>(
-    null
-  );
+  /** The period the chart's handles select: a new mark when id is null, else the mark being changed. */
+  let editing = $state<{ id: string | null; domain: [Date, Date] } | null>(null);
   let saving = $state(false);
 
   $effect(() => {
@@ -84,8 +91,8 @@
     })
   );
   /**
-   * A mark by its id; any other episode by its kind and start, and its place
-   * for two that start together.
+   * A mark by its id; any other episode by its kind and start, and its place for two that start
+   * together.
    */
   function episodeKey(e: ErroneousReadingEpisode, index: number): string {
     return e.kind === ErroneousEpisodeKind.Marked && e.id
@@ -93,9 +100,7 @@
       : `${e.kind}-${e.startMills}-${index}`;
   }
 
-  const marks = $derived(
-    episodes.filter((e) => e.kind === ErroneousEpisodeKind.Marked)
-  );
+  const marks = $derived(episodes.filter((e) => e.kind === ErroneousEpisodeKind.Marked));
   const hasMarks = $derived(marks.length > 0);
   // The API sends a null id on an episode that is not a mark, so only a mark's
   // own id leaves its band out while the handles move it.
@@ -112,44 +117,28 @@
   );
   const markBands = $derived(spans.filter((s) => s.marked).length);
   const sensorBands = $derived(spans.length - markBands);
-  const endsInFuture = $derived(
-    editing != null && editing.domain[1].getTime() > Date.now()
-  );
+  const endsInFuture = $derived(editing != null && editing.domain[1].getTime() > Date.now());
 
   function marked(at: number): boolean {
-    return marks.some(
-      (m) => (m.startMills ?? 0) <= at && at < (m.endMills ?? Infinity)
-    );
+    return marks.some((m) => (m.startMills ?? 0) <= at && at < (m.endMills ?? Infinity));
   }
 
   /**
-   * The first sensor episode of the day that no mark covers yet, else an hour
-   * in the middle of the day so far.
+   * The first sensor episode of the day that no mark covers yet, else an hour in the middle of the
+   * day so far.
    */
   function firstPeriod(): [Date, Date] {
     const first = episodes.find(
-      (e) =>
-        e.kind !== ErroneousEpisodeKind.Marked &&
-        e.startMills != null &&
-        !marked(e.startMills)
+      (e) => e.kind !== ErroneousEpisodeKind.Marked && e.startMills != null && !marked(e.startMills)
     );
     if (first?.startMills != null) {
-      const end = Math.max(
-        first.endMills ?? first.startMills,
-        first.startMills + 15 * MINUTE_MS
-      );
+      const end = Math.max(first.endMills ?? first.startMills, first.startMills + 15 * MINUTE_MS);
       return [new Date(first.startMills), new Date(end)];
     }
     const from = day.fromMills ?? 0;
-    const to = Math.max(
-      from + 60 * MINUTE_MS,
-      Math.min(day.toMills ?? 0, Date.now())
-    );
+    const to = Math.max(from + 60 * MINUTE_MS, Math.min(day.toMills ?? 0, Date.now()));
     const middle = (from + to) / 2;
-    return [
-      new Date(middle - 30 * MINUTE_MS),
-      new Date(middle + 30 * MINUTE_MS),
-    ];
+    return [new Date(middle - 30 * MINUTE_MS), new Date(middle + 30 * MINUTE_MS)];
   }
 
   function startMarking(id: string | null, domain: [Date, Date]) {
@@ -206,9 +195,7 @@
             await createMark(request);
             onMarksChanged?.();
           } catch (err) {
-            toast.error(
-              permissionGatedMutationError(err, NEEDS_GLUCOSE_READWRITE)
-            );
+            toast.error(permissionGatedMutationError(err, NEEDS_GLUCOSE_READWRITE));
           }
         },
       },
@@ -229,7 +216,9 @@
 
   function withoutReadings(episode: ErroneousReadingEpisode): string {
     if (episode.kind === ErroneousEpisodeKind.Span)
-      return episode.source ? `No readings: sensor error from ${episode.source}` : "No readings: sensor error";
+      return episode.source
+        ? `No readings: sensor error from ${episode.source}`
+        : "No readings: sensor error";
     if (!readingsIncluded) return "Trio reported a sensor problem";
     return episode.endMills != null
       ? "No readings: Trio reported a sensor problem until the next reading"
@@ -247,18 +236,12 @@
     </div>
     <div class="flex shrink-0 gap-2 print:hidden">
       {#if canMark && !editing}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => startMarking(null, firstPeriod())}
-        >
+        <Button variant="outline" size="sm" onclick={() => startMarking(null, firstPeriod())}>
           Mark a period
         </Button>
       {/if}
       {#if !expanded}
-        <Button variant="outline" size="sm" onclick={onExpand}>
-          Show chart
-        </Button>
+        <Button variant="outline" size="sm" onclick={onExpand}>Show chart</Button>
       {/if}
     </div>
   </CardHeader>
@@ -316,12 +299,7 @@
             adjustable
           />
           <div class="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={saving}
-              onclick={() => (editing = null)}
-            >
+            <Button variant="outline" size="sm" disabled={saving} onclick={() => (editing = null)}>
               Cancel
             </Button>
             <Button size="sm" disabled={saving || endsInFuture} onclick={save}>
@@ -331,14 +309,12 @@
         </div>
         {#if endsInFuture}
           <p class="mt-2 text-sm text-destructive print:hidden">
-            The period must not end after the current time. Move the end handle
-            to the left.
+            The period must not end after the current time. Move the end handle to the left.
           </p>
         {/if}
         <p class="mt-2 text-sm text-muted-foreground print:hidden">
-          Statistics, including the time in range on the dashboard, do not use
-          the readings in a marked period. Nocturne keeps the readings. Alerts
-          and the glucose chart still use them.
+          Statistics, including the time in range on the dashboard, do not use the readings in a
+          marked period. Nocturne keeps the readings. Alerts and the glucose chart still use them.
         </p>
       {/if}
     {/if}
@@ -366,14 +342,16 @@
               {#if episode.kind === ErroneousEpisodeKind.Readings}
                 <Table.Cell class="text-right tabular-nums">
                   {episode.invalidCount}{#if (episode.uncertainCount ?? 0) > 0}
-                    <span class="text-muted-foreground"> · {episode.uncertainCount} uncertain</span>{/if}
+                    <span class="text-muted-foreground">
+                      · {episode.uncertainCount} uncertain</span
+                    >{/if}
                 </Table.Cell>
                 <Table.Cell class="text-right tabular-nums">{values(episode)}</Table.Cell>
-                <Table.Cell class="text-right tabular-nums">{minutes(episode.excludedMinutes ?? 0)}</Table.Cell>
+                <Table.Cell class="text-right tabular-nums"
+                  >{minutes(episode.excludedMinutes ?? 0)}</Table.Cell
+                >
               {:else if episode.kind === ErroneousEpisodeKind.Marked}
-                <Table.Cell colspan={2} variant="muted">
-                  Marked as not accurate
-                </Table.Cell>
+                <Table.Cell colspan={2} variant="muted">Marked as not accurate</Table.Cell>
                 <Table.Cell class="text-right tabular-nums">
                   {minutes(episode.excludedMinutes ?? 0)}
                 </Table.Cell>
@@ -396,9 +374,7 @@
                         onclick={() =>
                           startMarking(id, [
                             new Date(episode.startMills ?? 0),
-                            new Date(
-                              episode.endMills ?? episode.startMills ?? 0
-                            ),
+                            new Date(episode.endMills ?? episode.startMills ?? 0),
                           ])}
                       >
                         <Pencil class="h-4 w-4" />

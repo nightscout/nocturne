@@ -59,15 +59,24 @@
   ];
 
   const ZOOM_PRESETS: { key: string; label: string; months: number | null }[] = [
-    { key: "3m",
+    {
+      key: "3m",
       // @wc-include
-      label: "3 months", months: 3 },
-    { key: "6m",
+      label: "3 months",
+      months: 3,
+    },
+    {
+      key: "6m",
       // @wc-include
-      label: "6 months", months: 6 },
-    { key: "1y",
+      label: "6 months",
+      months: 6,
+    },
+    {
+      key: "1y",
       // @wc-include
-      label: "1 year", months: 12 },
+      label: "1 year",
+      months: 12,
+    },
     { key: "all", label: "All", months: null },
   ];
 
@@ -155,18 +164,11 @@
           a1cDisplayValue(
             i === 0
               ? references?.minimum
-              : [references?.healthy, references?.target, references?.elevated][
-                  i - 1
-                ]
+              : [references?.healthy, references?.target, references?.elevated][i - 1]
           ) ?? 0,
         yMax:
           a1cDisplayValue(
-            [
-              references?.healthy,
-              references?.target,
-              references?.elevated,
-              references?.veryHigh,
-            ][i]
+            [references?.healthy, references?.target, references?.elevated, references?.veryHigh][i]
           ) ?? 0,
       };
     })
@@ -182,13 +184,13 @@
   const yDomain = $derived.by((): [number, number] => {
     const values = [...chartData, ...labChartPoints].map((p) => a1cDisplayValue(p.a1cDisplay) ?? 0);
     const dataMax =
-      values.length > 0
-        ? Math.max(...values)
-        : (a1cDisplayValue(references?.target) ?? 0);
-    const padding =
-      a1cUnits.current === "percent" ? 0.5 : (references?.mmolMolPadding ?? 0);
+      values.length > 0 ? Math.max(...values) : (a1cDisplayValue(references?.target) ?? 0);
+    const padding = a1cUnits.current === "percent" ? 0.5 : (references?.mmolMolPadding ?? 0);
     return [
-      Math.min(a1cDisplayValue(references?.minimum) ?? 0, ...values.map((value) => value - padding)),
+      Math.min(
+        a1cDisplayValue(references?.minimum) ?? 0,
+        ...values.map((value) => value - padding)
+      ),
       Math.max(dataMax + padding, a1cDisplayValue(references?.target) ?? 0),
     ];
   });
@@ -216,7 +218,9 @@
     const from = new SvelteDate(last.getFullYear(), last.getMonth() - months, 1);
     const lastDay = new Date(from.getFullYear(), from.getMonth() + 1, 0).getDate();
     from.setDate(Math.min(last.getDate(), lastDay));
-    return from.getTime() <= Math.min(...dates) ? null : [from, new Date(last.getTime() + 12 * 60 * 60 * 1000)];
+    return from.getTime() <= Math.min(...dates)
+      ? null
+      : [from, new Date(last.getTime() + 12 * 60 * 60 * 1000)];
   }
 
   function isPresetActive(months: number | null): boolean {
@@ -237,14 +241,12 @@
       labResults = results ?? [];
       const timelineReasons: (TimeZoneUnavailableReason | undefined)[] = [];
       const pointResults = await Promise.all(
-        (years?.length ? years : [new Date().getFullYear()]).map(
-          async (year) => {
-            const response = await fresh(getEHbA1cTimeline({ year }));
-            references = response.a1cReferences;
-            timelineReasons.push(response.timeZoneUnavailableReason);
-            return [year, response.points ?? []] as const;
-          }
-        )
+        (years?.length ? years : [new Date().getFullYear()]).map(async (year) => {
+          const response = await fresh(getEHbA1cTimeline({ year }));
+          references = response.a1cReferences;
+          timelineReasons.push(response.timeZoneUnavailableReason);
+          return [year, response.points ?? []] as const;
+        })
       );
       pointsByYear = new Map(pointResults);
       timeZoneReason = timeZoneUnavailableReason ?? timelineReasons.find((reason) => reason);
@@ -256,8 +258,10 @@
     }
   }
 
-  /** Lab draws are shown as standalone markers — never connected by a line and never fed back
-   * into the eHbA1c calculation, which only ever reads SensorGlucose/MeterGlucose. */
+  /**
+   * Lab draws are shown as standalone markers — never connected by a line and never fed back into
+   * the eHbA1c calculation, which only ever reads SensorGlucose/MeterGlucose.
+   */
   const labChartPoints = $derived(
     labResults.map((r) => ({
       id: r.id,
@@ -270,17 +274,16 @@
   );
 
   /**
-   * CSS pixels around a lab marker, across and up or down, within which the tooltip shows
-   * that lab draw. Kept tight so the days around a lab draw, and the date axis below it, stay
-   * readable.
+   * CSS pixels around a lab marker, across and up or down, within which the tooltip shows that lab
+   * draw. Kept tight so the days around a lab draw, and the date axis below it, stay readable.
    */
   const LAB_SNAP_PX = { fine: 12, coarse: 16 };
   const coarsePointer = new MediaQuery("pointer: coarse");
 
   /**
-   * A lab draw is one day wide on a year of daily estimates, so the tooltip snaps to the
-   * nearest lab marker when the pointer is within {@link LAB_SNAP_PX} of it, and shows lab
-   * results only then. `pointerX` and `pointerY` are in the plot coordinates of the scales.
+   * A lab draw is one day wide on a year of daily estimates, so the tooltip snaps to the nearest
+   * lab marker when the pointer is within {@link LAB_SNAP_PX} of it, and shows lab results only
+   * then. `pointerX` and `pointerY` are in the plot coordinates of the scales.
    */
   function snapToLab(
     hovered: Date,
@@ -305,8 +308,10 @@
     const key = dateKey(nearest);
     return {
       date: nearest,
-      labs: labChartPoints.filter((point) => dateKey(point.date) === key
-        && (!zoom || (point.date >= zoom[0] && point.date <= zoom[1]))),
+      labs: labChartPoints.filter(
+        (point) =>
+          dateKey(point.date) === key && (!zoom || (point.date >= zoom[0] && point.date <= zoom[1]))
+      ),
     };
   }
 
@@ -320,16 +325,14 @@
       return null;
     }
     const nextIndex = chartData.findIndex((point) => point.date.getTime() >= timestamp);
-    if (nextIndex === 0)
-      return a1cDisplayValue(chartData[0].a1cDisplay) ?? null;
+    if (nextIndex === 0) return a1cDisplayValue(chartData[0].a1cDisplay) ?? null;
     if (nextIndex === -1)
-      return (
-        a1cDisplayValue(chartData[chartData.length - 1].a1cDisplay) ?? null
-      );
+      return a1cDisplayValue(chartData[chartData.length - 1].a1cDisplay) ?? null;
 
     const previous = chartData[nextIndex - 1];
     const next = chartData[nextIndex];
-    const progress = (timestamp - previous.date.getTime()) / (next.date.getTime() - previous.date.getTime());
+    const progress =
+      (timestamp - previous.date.getTime()) / (next.date.getTime() - previous.date.getTime());
     const previousValue = a1cDisplayValue(previous.a1cDisplay) ?? 0;
     const nextValue = a1cDisplayValue(next.a1cDisplay) ?? 0;
     return previousValue + (nextValue - previousValue) * progress;
@@ -406,18 +409,17 @@
           Estimated {a1cLabel()} ({a1cLabel(true)})
         </Card.Title>
         <Card.Description>
-          {a1cLabel(true)} estimates what a lab {a1cLabel()} test would read on a
-          given day. For each day, it takes the average glucose from every reading
-          in the trailing 90 days and weights each day's contribution by recency.
-          The most recent ~30 days count for roughly half the estimate. The weight tapers off exponentially for older days. This is similar to how glycated hemoglobin reflects glucose exposure over a red blood cell's ~90–120 day lifespan. That weighted
-          average glucose is then converted to NGSP percent with the ADAG formula:
+          {a1cLabel(true)} estimates what a lab {a1cLabel()} test would read on a given day. For each
+          day, it takes the average glucose from every reading in the trailing 90 days and weights each
+          day's contribution by recency. The most recent ~30 days count for roughly half the estimate.
+          The weight tapers off exponentially for older days. This is similar to how glycated hemoglobin
+          reflects glucose exposure over a red blood cell's ~90–120 day lifespan. That weighted average
+          glucose is then converted to NGSP percent with the ADAG formula:
           {a1cLabel(true)} (%) = (average glucose in mg/dL + 46.7) / 28.7.
         </Card.Description>
       </div>
       <p class="hidden shrink-0 text-sm text-muted-foreground print:block">
-        {a1cUnits.current === "percent"
-          ? "Shown in % (NGSP)"
-          : "Shown in mmol/mol (IFCC)"}
+        {a1cUnits.current === "percent" ? "Shown in % (NGSP)" : "Shown in mmol/mol (IFCC)"}
       </p>
     </Card.Header>
     <Card.Content>
@@ -456,20 +458,29 @@
               </span>
             </div>
             <div class="text-sm text-muted-foreground">
-              Weighted mean glucose: {bg(latest.weightedAverageGlucoseMgdl)} {bgLabel()}
+              Weighted mean glucose: {bg(latest.weightedAverageGlucoseMgdl)}
+              {bgLabel()}
             </div>
             <div class="text-sm text-muted-foreground">
-              Highest: <span class="font-medium text-foreground">{formatA1c(extremes.highest.a1cDisplay)}</span>
+              Highest: <span class="font-medium text-foreground"
+                >{formatA1c(extremes.highest.a1cDisplay)}</span
+              >
               ({formatLongDate(extremes.highest.date)})
             </div>
             <div class="text-sm text-muted-foreground">
-              Lowest: <span class="font-medium text-foreground">{formatA1c(extremes.lowest.a1cDisplay)}</span>
+              Lowest: <span class="font-medium text-foreground"
+                >{formatA1c(extremes.lowest.a1cDisplay)}</span
+              >
               ({formatLongDate(extremes.lowest.date)})
             </div>
           </div>
         {/if}
 
-        <div class="mb-3 flex flex-wrap items-center justify-end gap-1 print:hidden" role="group" aria-label="Period">
+        <div
+          class="mb-3 flex flex-wrap items-center justify-end gap-1 print:hidden"
+          role="group"
+          aria-label="Period"
+        >
           {#each ZOOM_PRESETS as preset (preset.key)}
             <Button
               size="sm"
@@ -497,20 +508,25 @@
           onZoom={(domain) => (zoom = domain)}
         >
           {#snippet tooltip(context)}
-              <Tooltip.Root {context} class="bg-popover text-popover-foreground rounded-md border p-3 shadow-lg [&:not(:has([data-testid=ehba1c-tooltip]))]:hidden">
-                {#snippet children({ data })}
-                  {@const snapped = snapToLab(
-                    context.x(data),
-                    context.tooltip.x - context.padding.left,
-                    context.tooltip.y - context.padding.top,
-                    context.xScale,
-                    context.yScale
-                  )}
-                  {@const hoveredDate = snapped.date}
-                  {@const hoveredDateKey = dateKey(hoveredDate)}
-                  {@const eHbA1cPoint = chartData.find((point) => dateKey(point.date) === hoveredDateKey)}
-                  {@const labResultsForDate = snapped.labs}
-                  {#if eHbA1cPoint || labResultsForDate.length > 0}
+            <Tooltip.Root
+              {context}
+              class="bg-popover text-popover-foreground rounded-md border p-3 shadow-lg [&:not(:has([data-testid=ehba1c-tooltip]))]:hidden"
+            >
+              {#snippet children({ data })}
+                {@const snapped = snapToLab(
+                  context.x(data),
+                  context.tooltip.x - context.padding.left,
+                  context.tooltip.y - context.padding.top,
+                  context.xScale,
+                  context.yScale
+                )}
+                {@const hoveredDate = snapped.date}
+                {@const hoveredDateKey = dateKey(hoveredDate)}
+                {@const eHbA1cPoint = chartData.find(
+                  (point) => dateKey(point.date) === hoveredDateKey
+                )}
+                {@const labResultsForDate = snapped.labs}
+                {#if eHbA1cPoint || labResultsForDate.length > 0}
                   <div class="mb-2 text-sm font-semibold">{formatLongDate(hoveredDate)}</div>
                   <div class="min-w-56 space-y-1.5 text-sm" data-testid="ehba1c-tooltip">
                     {#if eHbA1cPoint}
@@ -518,48 +534,70 @@
                         <span class="flex min-w-0 items-center gap-2 text-muted-foreground">
                           <span
                             class="h-2 w-2 shrink-0 rounded-full bg-(--zone-color)"
-                            style:--zone-color={zoneColorOf(a1cDisplayValue(eHbA1cPoint.a1cDisplay) ?? 0)}
+                            style:--zone-color={zoneColorOf(
+                              a1cDisplayValue(eHbA1cPoint.a1cDisplay) ?? 0
+                            )}
                           ></span>
                           <span>{a1cLabel(true)}</span>
                         </span>
-                        <span class="font-mono font-medium tabular-nums">{formatA1c(eHbA1cPoint.a1cDisplay)}</span>
+                        <span class="font-mono font-medium tabular-nums"
+                          >{formatA1c(eHbA1cPoint.a1cDisplay)}</span
+                        >
                       </div>
                     {/if}
                     {#each labResultsForDate as labResult (labResult.id)}
                       <div class="grid grid-cols-[1fr_auto] items-center gap-x-4">
                         <span class="flex min-w-0 items-center gap-2 text-muted-foreground">
-                          <span class="h-0 w-0 shrink-0 border-x-4 border-b-8 border-x-transparent border-b-foreground"></span>
+                          <span
+                            class="h-0 w-0 shrink-0 border-x-4 border-b-8 border-x-transparent border-b-foreground"
+                          ></span>
                           <span>Lab result</span>
                         </span>
-                        <span class="font-mono font-medium tabular-nums">{formatA1c(labResult.a1cDisplay)}</span>
+                        <span class="font-mono font-medium tabular-nums"
+                          >{formatA1c(labResult.a1cDisplay)}</span
+                        >
                         {#if labResult.note}
-                          <span class="col-span-2 truncate text-xs text-muted-foreground">{labResult.note}</span>
+                          <span class="col-span-2 truncate text-xs text-muted-foreground"
+                            >{labResult.note}</span
+                          >
                         {/if}
                       </div>
                     {/each}
                   </div>
-                  {/if}
-                {/snippet}
-              </Tooltip.Root>
+                {/if}
+              {/snippet}
+            </Tooltip.Root>
           {/snippet}
         </EHbA1cTimelineChart>
 
         <div class="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm">
           {#each zoneBands as band (band.key)}
             <div class="flex items-center gap-1.5" data-testid="ehba1c-zone-key">
-              <span class="inline-block h-1 w-5 rounded-full bg-(--zone-color)" style:--zone-color={band.swatch}></span>
+              <span
+                class="inline-block h-1 w-5 rounded-full bg-(--zone-color)"
+                style:--zone-color={band.swatch}
+              ></span>
               <span>{band.label} ({formatZoneRange(band)})</span>
             </div>
           {/each}
           <div class="flex items-center gap-1.5">
             <svg width="20" height="4" aria-hidden="true" class="text-muted-foreground">
-              <line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3" />
+              <line
+                x1="0"
+                y1="2"
+                x2="20"
+                y2="2"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-dasharray="4 3"
+              />
             </svg>
             <span>Boundary: the lower limit of the range in its color</span>
           </div>
           {#if labChartPoints.length > 0}
             <div class="flex items-center gap-1.5">
-              <span class="inline-block h-0 w-0 border-x-4 border-b-7 border-x-transparent border-b-foreground"
+              <span
+                class="inline-block h-0 w-0 border-x-4 border-b-7 border-x-transparent border-b-foreground"
               ></span>
               <span>Lab result (not included in the calculation)</span>
             </div>
@@ -573,16 +611,14 @@
     <Card.Header>
       <Card.Title>Lab results</Card.Title>
       <p class="hidden text-sm text-muted-foreground print:block">
-        Lab {a1cLabel()} draws, shown as triangles on the chart above. They are not
-        included in the
+        Lab {a1cLabel()} draws, shown as triangles on the chart above. They are not included in the
         {a1cLabel(true)} calculation.
       </p>
       <Card.Description class="print:hidden">
-        Enter a lab {a1cLabel()} result here. It shows as a triangle marker on the chart
-        above, so you can see how closely the {a1cLabel(true)} estimate tracks an
-        actual lab draw. Lab results are not included in the {a1cLabel(true)} calculation
-        itself. The date below is the date the blood was drawn, not the date you enter
-        it here.
+        Enter a lab {a1cLabel()} result here. It shows as a triangle marker on the chart above, so you
+        can see how closely the {a1cLabel(true)} estimate tracks an actual lab draw. Lab results are not
+        included in the {a1cLabel(true)} calculation itself. The date below is the date the blood was
+        drawn, not the date you enter it here.
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
@@ -590,12 +626,14 @@
         <EmptyState art={labResultArtwork} size="compact" title="No lab results added yet" />
       {:else}
         <ul class="divide-border divide-y">
-          {#each [...labResults].sort((a, b) => (b.measuredAt ?? "").localeCompare(a.measuredAt ?? "")) as result (result.id)}
+          {#each [...labResults].sort( (a, b) => (b.measuredAt ?? "").localeCompare(a.measuredAt ?? "") ) as result (result.id)}
             <li class="flex items-center justify-between gap-3 py-2">
               <div>
                 <div class="text-sm font-medium">
                   {formatA1c(result.a1cDisplay)}
-                  {#if result.note}<span class="text-muted-foreground font-normal"> — {result.note}</span>{/if}
+                  {#if result.note}<span class="text-muted-foreground font-normal">
+                      — {result.note}</span
+                    >{/if}
                 </div>
                 <div class="text-xs text-muted-foreground">
                   {formatLongDate(labDay(result.measuredAt))}
@@ -621,20 +659,25 @@
           <Input id="lab-date" type="date" bind:value={newLabDate} />
         </div>
         <div class="space-y-1.5">
-          <Label for="lab-value">Result ({a1cUnits.current === "percent" ? "%" : "mmol/mol"})</Label>
+          <Label for="lab-value">Result ({a1cUnits.current === "percent" ? "%" : "mmol/mol"})</Label
+          >
           <Input
             id="lab-value"
             type="number"
             step={a1cUnits.current === "percent" ? "0.01" : "0.1"}
             bind:value={newLabValue}
-            placeholder={a1cUnits.current === "percent"
-              ? "e.g. 6.54"
-              : "e.g. 50.3"}
+            placeholder={a1cUnits.current === "percent" ? "e.g. 6.54" : "e.g. 50.3"}
           />
         </div>
         <div class="space-y-1.5">
           <Label for="lab-note">Note (optional)</Label>
-          <Input id="lab-note" type="text" maxlength={500} bind:value={newLabNote} placeholder="e.g. GP lab" />
+          <Input
+            id="lab-note"
+            type="text"
+            maxlength={500}
+            bind:value={newLabNote}
+            placeholder="e.g. GP lab"
+          />
         </div>
       </div>
 
@@ -660,7 +703,9 @@
 
 <ConfirmDialog
   open={pendingDeleteLabResult !== null}
-  onOpenChange={(o) => { if (!o) pendingDeleteLabResult = null; }}
+  onOpenChange={(o) => {
+    if (!o) pendingDeleteLabResult = null;
+  }}
   title="Delete this lab result?"
   confirmLabel="Delete"
   onConfirm={confirmDeleteLabResult}

@@ -17,7 +17,10 @@ function notice(state: string, metadata: Record<string, unknown> = {}): InAppNot
   const [title, subtitle] =
     state === "stopped"
       ? [NotificationLabel.AlertChannelStopped, NotificationLabel.AlertChannelStoppedSubtitle]
-      : [NotificationLabel.AlertChannelNoRecipient, NotificationLabel.AlertChannelNoRecipientSubtitle];
+      : [
+          NotificationLabel.AlertChannelNoRecipient,
+          NotificationLabel.AlertChannelNoRecipientSubtitle,
+        ];
   return {
     id: "n1",
     type: InAppNotificationType.AlertChannelNotSending,
@@ -25,6 +28,8 @@ function notice(state: string, metadata: Record<string, unknown> = {}): InAppNot
     title,
     subtitle,
     createdAt: new Date().toISOString(),
+    shownInBell: true,
+    raisedOnDevice: false,
     metadata: {
       alertRuleId: RULE,
       channelType: "webhook",
@@ -108,7 +113,11 @@ describe("NotificationItem team rename notice", () => {
 describe("NotificationItem team staff notice", () => {
   const TEAM = "0199a1b2-0000-7000-8000-0000000000bb";
 
-  function staffNotice(type: string, title: string, metadata: Record<string, unknown>): InAppNotificationDto {
+  function staffNotice(
+    type: string,
+    title: string,
+    metadata: Record<string, unknown>
+  ): InAppNotificationDto {
     return {
       id: "n3",
       type,
@@ -120,7 +129,11 @@ describe("NotificationItem team staff notice", () => {
   }
 
   const waiting = (metadata: Record<string, unknown>) =>
-    staffNotice(InAppNotificationType.TeamStaffWaiting, NotificationLabel.TeamStaffWaiting, metadata);
+    staffNotice(
+      InAppNotificationType.TeamStaffWaiting,
+      NotificationLabel.TeamStaffWaiting,
+      metadata
+    );
 
   it("says that one staff member waits", async () => {
     render(NotificationItem, { notification: waiting({ team: "Ward 4", teamId: TEAM, count: 1 }) });
@@ -129,30 +142,39 @@ describe("NotificationItem team staff notice", () => {
     await expect
       .element(
         page.getByText(
-          "Team Ward 4: 1 staff member is waiting for your approval. They cannot see this site's data until an owner approves them.",
-        ),
+          "Team Ward 4: 1 staff member is waiting for your approval. They cannot see this site's data until an owner approves them."
+        )
       )
       .toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "Open the team" }))
-      .toHaveAttribute("href", expect.stringMatching(new RegExp(`/settings/members\\?team=${TEAM}$`)));
+      .toHaveAttribute(
+        "href",
+        expect.stringMatching(new RegExp(`/settings/members\\?team=${TEAM}$`))
+      );
   });
 
   it("says how many staff members wait", async () => {
-    render(NotificationItem, { notification: waiting({ team: "Ward 4", teamId: TEAM, count: 11 }) });
+    render(NotificationItem, {
+      notification: waiting({ team: "Ward 4", teamId: TEAM, count: 11 }),
+    });
 
     await expect
       .element(
         page.getByText(
-          "Team Ward 4: 11 staff members are waiting for your approval. They cannot see this site's data until an owner approves them.",
-        ),
+          "Team Ward 4: 11 staff members are waiting for your approval. They cannot see this site's data until an owner approves them."
+        )
       )
       .toBeVisible();
   });
 
   it("says that the team has new staff who can see the site", async () => {
     render(NotificationItem, {
-      notification: staffNotice(InAppNotificationType.TeamStaffJoined, NotificationLabel.TeamStaffJoined, { team: "Ward 4", teamId: TEAM }),
+      notification: staffNotice(
+        InAppNotificationType.TeamStaffJoined,
+        NotificationLabel.TeamStaffJoined,
+        { team: "Ward 4", teamId: TEAM }
+      ),
     });
 
     await expect.element(page.getByText("A team has new staff")).toBeVisible();
@@ -175,7 +197,7 @@ describe("NotificationItem team staff notice", () => {
 describe("NotificationItem external notice", () => {
   function external(
     type: InAppNotificationType.ExternalOperator | InAppNotificationType.ExternalApp,
-    metadata: Record<string, unknown>,
+    metadata: Record<string, unknown>
   ): InAppNotificationDto {
     return {
       id: "n4",
@@ -190,7 +212,10 @@ describe("NotificationItem external notice", () => {
 
   it("shows the operator's text as written, under the operator's name", async () => {
     render(NotificationItem, {
-      notification: external(InAppNotificationType.ExternalOperator, { senderKind: "operator", senderName: "Nocturne.run" }),
+      notification: external(InAppNotificationType.ExternalOperator, {
+        senderKind: "operator",
+        senderName: "Nocturne.run",
+      }),
     });
 
     await expect.element(page.getByText(NotificationLabel.UpdateAvailable)).toBeVisible();
@@ -201,7 +226,10 @@ describe("NotificationItem external notice", () => {
 
   it("marks an app's notice as from a connected app", async () => {
     render(NotificationItem, {
-      notification: external(InAppNotificationType.ExternalApp, { senderKind: "app", senderName: "Sugarmate" }),
+      notification: external(InAppNotificationType.ExternalApp, {
+        senderKind: "app",
+        senderName: "Sugarmate",
+      }),
     });
 
     await expect.element(page.getByText("From Sugarmate · connected app")).toBeVisible();

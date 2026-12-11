@@ -3,7 +3,11 @@
   import { page } from "$app/state";
   import * as Popover from "#lib/components/ui/popover/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { TrackerCategory, type LegacyConsumableKind, type LegacyFallbackDto } from "#lib/api/index.js";
+  import {
+    TrackerCategory,
+    type LegacyConsumableKind,
+    type LegacyFallbackDto,
+  } from "#lib/api/index.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { hiddenLegacyFallbacks } from "#lib/stores/appearance-store.svelte.js";
   import { formatLocale } from "#lib/utils/formatting.js";
@@ -13,11 +17,7 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { TrackerCategoryIcon } from "#lib/components/icons/index.js";
   import { reachedUrgency } from "#lib/components/trackers/schedule.js";
-  import {
-    ageHoursSince,
-    formatAge,
-    formatLifespan,
-  } from "#lib/components/trackers/age.svelte.js";
+  import { ageHoursSince, formatAge, formatLifespan } from "#lib/components/trackers/age.svelte.js";
   import { legacyKindLabel } from "#lib/components/trackers/legacy-kind-label.svelte.js";
   import {
     VALUE_TONE,
@@ -105,7 +105,10 @@
       <TrackerCategoryIcon {category} class="size-3" />
       {label}
     </span>
-    <span class="flex items-center gap-1 text-sm font-medium tabular-nums {VALUE_TONE[level]}" data-pill-value>
+    <span
+      class="flex items-center gap-1 text-sm font-medium tabular-nums {VALUE_TONE[level]}"
+      data-pill-value
+    >
       {#if alertPrefix}
         <TriangleAlert class="size-3.5" aria-hidden="true" />
         <span class="sr-only">{alertPrefix}</span>

@@ -44,19 +44,25 @@ const props = (style: Partial<Props["style"]> = {}, rest: Partial<Props> = {}): 
 });
 
 const snapshot = (p: Props) => render(PlotSnapshot, { props: p }).body;
-const circleXs = (html: string) => [...html.matchAll(/<circle cx="([-\d.]+)"/g)].map((m) => Number(m[1]));
+const circleXs = (html: string) =>
+  [...html.matchAll(/<circle cx="([-\d.]+)"/g)].map((m) => Number(m[1]));
 
 describe("PlotSnapshot", () => {
   it("draws the glucose line at the reported size, with a point per reading", () => {
     const html = snapshot(props());
 
     expect(html).toMatch(/<svg width="1118" height="450"/);
-    expect(html).toMatch(/<path d="M[-\d.]+,[-\d.]+C[^"]*" stroke="url\(#[^)]+\)" class="lc-path stroke-2 fill-none"/);
+    expect(html).toMatch(
+      /<path d="M[-\d.]+,[-\d.]+C[^"]*" stroke="url\(#[^)]+\)" class="lc-path stroke-2 fill-none"/
+    );
     expect(circleXs(html)).toHaveLength(readings.length);
   });
 
   it("draws the readings in the window and the two either side of it", () => {
-    const twoDays = Array.from({ length: 48 * 12 }, (_, i) => ({ time: now - i * 5 * 60 * 1000, sgv: 120 }));
+    const twoDays = Array.from({ length: 48 * 12 }, (_, i) => ({
+      time: now - i * 5 * 60 * 1000,
+      sgv: 120,
+    }));
     const html = snapshot(
       props(
         {},
@@ -86,7 +92,9 @@ describe("PlotSnapshot", () => {
   });
 
   it("strokes a single-colour line flat and leaves points out when they are off", () => {
-    const html = snapshot(props({ lineColorMode: "single", lineColor: "#123456", showPoints: false }));
+    const html = snapshot(
+      props({ lineColorMode: "single", lineColor: "#123456", showPoints: false })
+    );
 
     expect(html).toContain('stroke="#123456"');
     expect(html).not.toContain("<linearGradient");
@@ -94,9 +102,9 @@ describe("PlotSnapshot", () => {
   });
 
   it("labels the glucose axis in the viewer's units", () => {
-    const labels = [...snapshot(props({ units: "mmol" })).matchAll(/class="lc-text-tspan">([^<]*)</g)].map((m) =>
-      m[1].trim()
-    );
+    const labels = [
+      ...snapshot(props({ units: "mmol" })).matchAll(/class="lc-text-tspan">([^<]*)</g),
+    ].map((m) => m[1].trim());
     expect(labels.slice(0, 4)).toEqual(["0", "2.8", "5.5", "8.3"]);
   });
 
@@ -114,6 +122,8 @@ describe("PlotSnapshot", () => {
   it("leaves the forecast's room at the right of the window", () => {
     const latest = (html: string) => Math.max(...circleXs(html));
 
-    expect(latest(snapshot(props({}, { forecastMinutes: 60 })))).toBeLessThan(latest(snapshot(props())));
+    expect(latest(snapshot(props({}, { forecastMinutes: 60 })))).toBeLessThan(
+      latest(snapshot(props()))
+    );
   });
 });

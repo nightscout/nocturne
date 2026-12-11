@@ -22,6 +22,16 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
   getPredictionStatus: vi.fn(() => predictionStatus.next),
 }));
 
+vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
+  return {
+    getChartOptions: () => ({
+      current: {
+        predictionMinutes: [15, 30, 60, 120, 180, 240],
+      },
+    }),
+  };
+});
+
 import Harness from "./DeferredPlotHarness.test.svelte";
 
 const plotArea = () => page.getByTestId("glucose-plot").element();

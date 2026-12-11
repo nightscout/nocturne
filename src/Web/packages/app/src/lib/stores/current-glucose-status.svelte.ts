@@ -1,10 +1,7 @@
 import { untrack } from "svelte";
 import type { MissingTherapySetting } from "@nocturne/charts";
 import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
-import type {
-  GlucoseStatus,
-  V4BasalInjectionStatus,
-} from "@nocturne/api-client";
+import type { GlucoseStatus, V4BasalInjectionStatus } from "@nocturne/api-client";
 import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
 
 /** Longest a superseded reading stays on screen while the summary catches up. */
@@ -14,14 +11,12 @@ export const PAIR_HOLD_MS = 5000;
 let failedRefreshMills = $state<number | undefined>();
 
 /**
- * Re-reads the shared summary once per new reading, so its server
- * classification follows the realtime store's newest entry. Call exactly once,
- * from the layout that creates the store: every reader of
- * {@link currentGlucoseStatus} sees the refreshed query.
+ * Re-reads the shared summary once per new reading, so its server classification follows the
+ * realtime store's newest entry. Call exactly once, from the layout that creates the store: every
+ * reader of {@link currentGlucoseStatus} sees the refreshed query.
  *
- * While `enabled`, the first load starts straight away rather than once the
- * store has a reading, so it runs alongside the store's own initial load
- * instead of a round-trip after it.
+ * While `enabled`, the first load starts straight away rather than once the store has a reading, so
+ * it runs alongside the store's own initial load instead of a round-trip after it.
  */
 export function refreshSummaryOnNewReading(
   currentMills: () => number | undefined,
@@ -39,8 +34,7 @@ export function refreshSummaryOnNewReading(
       // The first load reads the newest reading when it lands; refreshing it now would be a
       // second request. A later refresh in flight may predate this reading, so it does not count.
       const firstLoadInFlight = !firstLoadSettled && summary.loading;
-      if (firstLoadInFlight || summary.current?.current?.mills === mills)
-        return;
+      if (firstLoadInFlight || summary.current?.current?.mills === mills) return;
       // The tile falls back to neutral until a later reading retries; there is nothing to report.
       summary.refresh().catch(() => {
         failedRefreshMills = mills;
@@ -50,23 +44,20 @@ export function refreshSummaryOnNewReading(
 }
 
 /**
- * The server's status for the reading at `mills`. Undefined while the summary
- * still describes another reading, so a new value never wears the previous
- * one's colour.
+ * The server's status for the reading at `mills`. Undefined while the summary still describes
+ * another reading, so a new value never wears the previous one's colour.
  */
-export function currentGlucoseStatus(
-  mills: number | undefined
-): GlucoseStatus | undefined {
+export function currentGlucoseStatus(mills: number | undefined): GlucoseStatus | undefined {
   if (!mills) return undefined;
   const current = getSummary().current?.current;
   return current?.mills === mills ? current.status : undefined;
 }
 
 /**
- * The IOB the server calculated from treatments, as of the summary's last refresh (once per
- * new reading). Undefined when the server has no IOB to report (none in the window, a failed
- * calculation, or redacted), so a 0 here is a real zero. Callers still check the treatments
- * scope before showing it.
+ * The IOB the server calculated from treatments, as of the summary's last refresh (once per new
+ * reading). Undefined when the server has no IOB to report (none in the window, a failed
+ * calculation, or redacted), so a 0 here is a real zero. Callers still check the treatments scope
+ * before showing it.
  */
 export function calculatedIob(): number | undefined {
   const summary = getSummary().current;
@@ -74,27 +65,25 @@ export function calculatedIob(): number | undefined {
 }
 
 /**
- * Whether the server has no IOB because no insulin action time is set, as of
- * the summary's last refresh. Callers still check the treatments scope before
- * showing it.
+ * Whether the server has no IOB because no insulin action time is set, as of the summary's last
+ * refresh. Callers still check the treatments scope before showing it.
  */
 export function noInsulinActionTime(): boolean {
   return getSummary().current?.noInsulinActionTime === true;
 }
 
 /**
- * The settings whose absence leaves the server with no COB, as of the summary's
- * last refresh. Callers still check the treatments scope before showing them.
+ * The settings whose absence leaves the server with no COB, as of the summary's last refresh.
+ * Callers still check the treatments scope before showing them.
  */
 export function cobMissingSettings(): readonly MissingTherapySetting[] {
   return getSummary().current?.cobMissingSettings ?? [];
 }
 
 /**
- * The COB the server calculated from treatments, as of the summary's last refresh (once per
- * new reading). Undefined when the server has no COB to report (a failed calculation or
- * redacted), so a 0 here is a real zero. Callers still check the treatments
- * scope before showing it.
+ * The COB the server calculated from treatments, as of the summary's last refresh (once per new
+ * reading). Undefined when the server has no COB to report (a failed calculation or redacted), so a
+ * 0 here is a real zero. Callers still check the treatments scope before showing it.
  */
 export function calculatedCob(): number | undefined {
   const summary = getSummary().current;
@@ -103,8 +92,8 @@ export function calculatedCob(): number | undefined {
 
 /**
  * The last long-acting dose the server read for a tenant on multiple daily injections, as of the
- * summary's last refresh. The summary drops a redacted dose, so callers check the treatments
- * scope before showing it.
+ * summary's last refresh. The summary drops a redacted dose, so callers check the treatments scope
+ * before showing it.
  */
 export function calculatedBasalInjection(): V4BasalInjectionStatus | undefined {
   return getSummary().current?.basalInjection;
@@ -114,9 +103,9 @@ export interface DisplayedGlucose {
   readonly mills: number | undefined;
   readonly currentBG: number;
   /**
-   * The reading's value in mg/dL. Null when there is no reading, or when the newest reading has
-   * no value (stored as 0, as a legacy `sgv` entry without one is), so a surface shows
-   * no reading rather than a reading of 0.
+   * The reading's value in mg/dL. Null when there is no reading, or when the newest reading has no
+   * value (stored as 0, as a legacy `sgv` entry without one is), so a surface shows no reading
+   * rather than a reading of 0.
    */
   readonly value: number | null;
   readonly bgDelta: number | null;
@@ -132,22 +121,20 @@ interface GlucoseSource {
 }
 
 /**
- * A reading's value, trend and server status as one unit, so a tile never shows
- * a new number in another reading's colour. While the summary refresh for a
- * newer reading is in flight the reading displayed just before it stays up, for
- * at most {@link PAIR_HOLD_MS} (a hidden tab throttles the timer, so the wall
- * clock is re-checked on visibilitychange and focus). A hold that expires or
- * whose refresh fails discards the pair for good, so an older reading can never
- * come back after the tile has moved on. Accepts an absent store. Call during
- * component initialisation.
+ * A reading's value, trend and server status as one unit, so a tile never shows a new number in
+ * another reading's colour. While the summary refresh for a newer reading is in flight the reading
+ * displayed just before it stays up, for at most {@link PAIR_HOLD_MS} (a hidden tab throttles the
+ * timer, so the wall clock is re-checked on visibilitychange and focus). A hold that expires or
+ * whose refresh fails discards the pair for good, so an older reading can never come back after the
+ * tile has moved on. Accepts an absent store. Call during component initialisation.
  */
-export function displayedGlucose(
-  store: GlucoseSource | null | undefined
-): DisplayedGlucose {
-  let lastPaired = $state.raw<Omit<DisplayedGlucose, "status" | "value"> & {
-    mills: number;
-    status: GlucoseStatus;
-  }>();
+export function displayedGlucose(store: GlucoseSource | null | undefined): DisplayedGlucose {
+  let lastPaired = $state.raw<
+    Omit<DisplayedGlucose, "status" | "value"> & {
+      mills: number;
+      status: GlucoseStatus;
+    }
+  >();
   let holdExpiredFor = $state<number | undefined>();
   let arrivedMills: number | undefined;
   let previousMills: number | undefined;

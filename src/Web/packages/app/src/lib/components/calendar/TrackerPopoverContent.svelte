@@ -22,40 +22,30 @@
     category: TrackerCategory;
     startTime: string | null;
     level: string;
-    openCompletionDialog: (instance: TrackerInstanceDto, def: TrackerDefinitionDto | undefined, date: string) => void;
+    openCompletionDialog: (
+      instance: TrackerInstanceDto,
+      def: TrackerDefinitionDto | undefined,
+      date: string
+    ) => void;
     def: TrackerDefinitionDto | undefined;
   }
 
-  let {
-    event,
-    category,
-    startTime,
-    level,
-    openCompletionDialog,
-    def,
-  }: Props = $props();
+  let { event, category, startTime, level, openCompletionDialog, def }: Props = $props();
 </script>
 
 <div class="space-y-2">
   <div class="flex items-center gap-2">
-    <TrackerCategoryIcon
-      {category}
-      class="h-4 w-4 text-muted-foreground"
-    />
+    <TrackerCategoryIcon {category} class="h-4 w-4 text-muted-foreground" />
     <span class="font-medium text-sm">
       {event.instance.definitionName}
     </span>
   </div>
   <div class="text-xs space-y-1">
     {#if event.eventType === "start"}
-      <div
-        class="flex items-center gap-1 text-success"
-      >
+      <div class="flex items-center gap-1 text-success">
         <Play class="h-3 w-3" />
         <span>
-          {startTime
-            ? `Started at ${startTime}`
-            : "Started on this day"}
+          {startTime ? `Started at ${startTime}` : "Started on this day"}
         </span>
       </div>
       {#if event.instance.startNotes}
@@ -64,9 +54,7 @@
         </div>
       {/if}
     {:else if event.eventType === "completed"}
-      <div
-        class="flex items-center gap-1 text-muted-foreground"
-      >
+      <div class="flex items-center gap-1 text-muted-foreground">
         <CheckCircle class="h-3 w-3" />
         <span>Completed on this day</span>
       </div>
@@ -98,12 +86,7 @@
         size="xs"
         variant="outline"
         class="mt-2 w-full"
-        onclick={() =>
-          openCompletionDialog(
-            event.instance,
-            def,
-            event.date
-          )}
+        onclick={() => openCompletionDialog(event.instance, def, event.date)}
       >
         <Check class="h-3 w-3 mr-1" />
         Complete

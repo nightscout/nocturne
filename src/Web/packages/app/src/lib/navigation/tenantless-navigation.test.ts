@@ -57,18 +57,27 @@ describe("filterTenantlessNav", () => {
   });
 
   it("does not admit paths that only resemble the teams pages", () => {
-    for (const href of ["/settings/teams/a/b", "/settings/teams/", "/teams", "/teams/join/x", "/teams/join-staff/x", "/teams/access/x", "/teams/accessx", "/teams/access/", "/people", "/people/teams", "/people/teams/a/wall", "/people/teams/a/groups/b/c", "/people/teams/a/people/b"]) {
+    for (const href of [
+      "/settings/teams/a/b",
+      "/settings/teams/",
+      "/teams",
+      "/teams/join/x",
+      "/teams/join-staff/x",
+      "/teams/access/x",
+      "/teams/accessx",
+      "/teams/access/",
+      "/people",
+      "/people/teams",
+      "/people/teams/a/wall",
+      "/people/teams/a/groups/b/c",
+      "/people/teams/a/people/b",
+    ]) {
       expect(isTenantlessRoute(href)).toBe(false);
     }
   });
 
   it("keeps the rest of settings off a tenantless host", () => {
-    for (const href of [
-      "/settings",
-      "/settings/members",
-      "/settings/profile",
-      "/trackers",
-    ]) {
+    for (const href of ["/settings", "/settings/members", "/settings/profile", "/trackers"]) {
       expect(isTenantlessRoute(href)).toBe(false);
     }
   });
@@ -88,9 +97,7 @@ describe("filterTenantlessNav", () => {
   });
 
   it("does not mutate the input", () => {
-    const items = [
-      { title: "Settings", children: [{ title: "Setup", href: "/setup" }] },
-    ];
+    const items = [{ title: "Settings", children: [{ title: "Setup", href: "/setup" }] }];
 
     filterTenantlessNav(items);
 

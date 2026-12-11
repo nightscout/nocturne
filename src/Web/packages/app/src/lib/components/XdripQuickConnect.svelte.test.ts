@@ -126,7 +126,9 @@ describe("XdripQuickConnect", () => {
       const realNow = Date.now();
       vi.spyOn(Date, "now").mockReturnValue(realNow + 61_000);
       await vi.advanceTimersByTimeAsync(10_000);
-      await expect.element(page.getByText("No data from xDrip+ yet.", { exact: false })).toBeVisible();
+      await expect
+        .element(page.getByText("No data from xDrip+ yet.", { exact: false }))
+        .toBeVisible();
       const afterTimeout = checks();
 
       await vi.advanceTimersByTimeAsync(60_000);

@@ -19,7 +19,9 @@ import AuthorizePage from "./+page.svelte";
 
 describe("confirming a chat link", () => {
   beforeEach(() => {
-    page.url = new URL("http://localhost/auth/bot/authorize?state=pending-token") as typeof page.url;
+    page.url = new URL(
+      "http://localhost/auth/bot/authorize?state=pending-token"
+    ) as typeof page.url;
     page.data.isHandedOffSession = false;
     claim_link.mockReset();
   });
@@ -42,7 +44,9 @@ describe("confirming a chat link", () => {
     page.data.isHandedOffSession = true;
     render(AuthorizePage);
 
-    await expect.element(browser_page.getByText("Sign in again to connect your chat account.")).toBeVisible();
+    await expect
+      .element(browser_page.getByText("Sign in again to connect your chat account."))
+      .toBeVisible();
     expect(browser_page.getByRole("button", { name: "Connect" }).elements()).toHaveLength(0);
     expect(claim_link).not.toHaveBeenCalled();
   });

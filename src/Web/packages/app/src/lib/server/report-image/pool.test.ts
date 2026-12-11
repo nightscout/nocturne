@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { RenderPool, RenderPoolBusyError } from "./pool.js";
 
-/** A worker that answers each job after `job.ms` with the bytes of `job.text`, or stops when told to. */
+/**
+ * A worker that answers each job after `job.ms` with the bytes of `job.text`, or stops when told
+ * to.
+ */
 const script = join(mkdtempSync(join(tmpdir(), "render-pool-")), "worker.mjs");
 writeFileSync(
   script,
@@ -13,7 +16,7 @@ writeFileSync(
      if (job.exit) process.exit(1);
      if (job.fail) return parentPort.postMessage({ id, error: "drawing failed" });
      setTimeout(() => parentPort.postMessage({ id, png: new TextEncoder().encode(job.text) }), job.ms ?? 0);
-   });`,
+   });`
 );
 
 type Job = { text?: string; ms?: number; fail?: boolean; exit?: boolean };

@@ -14,9 +14,7 @@ const healthReads = [
   "sleep.read",
   "food.read",
 ];
-const healthWrites = healthReads.map((scope) =>
-  scope.replace(".read", ".readwrite")
-);
+const healthWrites = healthReads.map((scope) => scope.replace(".read", ".readwrite"));
 const requestable = [
   ...healthReads,
   ...healthWrites,
@@ -61,8 +59,7 @@ const caretaker: DirectGrantScopeOptions = {
 };
 
 const onlyRead = /^\s*Read\s*$/;
-const level = (row: string) =>
-  page.getByRole("button", { name: row, exact: true });
+const level = (row: string) => page.getByRole("button", { name: row, exact: true });
 
 async function choose(row: string, option: string) {
   await level(row).click();
@@ -88,9 +85,7 @@ describe("TokenScopeSelector", () => {
       "All health data",
       "All permissions",
     ]) {
-      await expect
-        .element(page.getByText(label, { exact: true }))
-        .toBeVisible();
+      await expect.element(page.getByText(label, { exact: true })).toBeVisible();
     }
   });
 
@@ -99,9 +94,7 @@ describe("TokenScopeSelector", () => {
 
     await expect.element(level("Blood glucose")).toHaveTextContent(onlyRead);
     await expect.element(level("Sleep")).toHaveTextContent(onlyRead);
-    await expect
-      .element(page.getByText("Covered by All health data").first())
-      .toBeVisible();
+    await expect.element(page.getByText("Covered by All health data").first()).toBeVisible();
 
     await level("Blood glucose").click();
     await expect
@@ -118,9 +111,7 @@ describe("TokenScopeSelector", () => {
       options: owner,
     });
 
-    await expect
-      .element(level("Blood glucose"))
-      .toHaveTextContent("Read & write");
+    await expect.element(level("Blood glucose")).toHaveTextContent("Read & write");
     await expect.element(level("Blood glucose")).toBeDisabled();
     await expect.element(level("Food & meals")).toBeDisabled();
     await expect.element(level("Data sources")).toBeEnabled();
@@ -132,9 +123,7 @@ describe("TokenScopeSelector", () => {
       options: owner,
     });
 
-    await expect
-      .element(level("All health data"))
-      .toHaveTextContent("Read & write");
+    await expect.element(level("All health data")).toHaveTextContent("Read & write");
     await expect.element(level("Treatments")).toHaveTextContent("Read & write");
     await expect.element(level("Treatments")).toBeDisabled();
   });
@@ -144,9 +133,7 @@ describe("TokenScopeSelector", () => {
       selected: ["health.read", "health.readwrite", "glucose.read"],
       options: owner,
     });
-    await expect
-      .element(level("Blood glucose"))
-      .toHaveTextContent("Read & write");
+    await expect.element(level("Blood glucose")).toHaveTextContent("Read & write");
 
     await choose("All health data", "No access");
 
@@ -158,9 +145,7 @@ describe("TokenScopeSelector", () => {
   it("locks every row under all permissions", async () => {
     render(TokenScopeSelector, { selected: ["*"], options: owner });
 
-    await expect
-      .element(level("Data sources"))
-      .toHaveTextContent("Read & write");
+    await expect.element(level("Data sources")).toHaveTextContent("Read & write");
     await expect.element(level("Data sources")).toBeDisabled();
     await expect.element(level("All permissions")).toBeEnabled();
   });
@@ -178,9 +163,7 @@ describe("TokenScopeSelector", () => {
     await level("Data sources").click();
     const write = page.getByRole("option", { name: /^Read & write/ });
     await expect.element(write).toHaveAttribute("data-disabled");
-    await expect
-      .element(write)
-      .toHaveTextContent("You do not have this access.");
+    await expect.element(write).toHaveTextContent("You do not have this access.");
     await expect
       .element(page.getByRole("option", { name: "Read", exact: true }))
       .not.toHaveAttribute("data-disabled");

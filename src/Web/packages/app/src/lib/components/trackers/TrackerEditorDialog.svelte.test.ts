@@ -16,7 +16,9 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", async () => {
   const { formCoerce } = await import("#lib/api/generated/form-utils.generated.js");
   const { UpdateTrackerDefinitionRequestSchema } = await import("@nocturne/api-client/schemas");
   const { z } = await import("zod");
-  const update = formCoerce(z.object({ id: z.string(), request: UpdateTrackerDefinitionRequestSchema }));
+  const update = formCoerce(
+    z.object({ id: z.string(), request: UpdateTrackerDefinitionRequestSchema })
+  );
   return {
     getTriggerEventTypes: () => remoteQuery(() => ["Pod Change", "Pod Activated", "Site Change"]),
     getEndEventTypes: () => remoteQuery(() => ["Sensor Stop", "Pod Deactivated"]),
@@ -26,7 +28,8 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", async () => {
         "~standard": {
           vendor: "test",
           version: 1,
-          validate: (data: unknown) => ((schemaFor.update ?? update) as typeof update)["~standard"].validate(data),
+          validate: (data: unknown) =>
+            ((schemaFor.update ?? update) as typeof update)["~standard"].validate(data),
         },
       },
       updateDefinition
@@ -54,7 +57,9 @@ function open(category: TrackerCategory, definition: TrackerDefinitionDto = {}) 
 }
 
 const postedCovers = () =>
-  [...document.querySelectorAll<HTMLInputElement>('input[name^="request.covers["]')].map((i) => i.value);
+  [...document.querySelectorAll<HTMLInputElement>('input[name^="request.covers["]')].map(
+    (i) => i.value
+  );
 
 async function tooLongAName() {
   const { formCoerce } = await import("#lib/api/generated/form-utils.generated.js");
@@ -129,17 +134,20 @@ describe("TrackerEditorDialog save", () => {
     await expect.element(page.getByTestId("tracker-editor")).not.toBeInTheDocument();
   });
 
-  it.each(["", "   "])("does not save a name of only %j, and says why before the click", async (name) => {
-    open(TrackerCategory.Sensor);
-    await expect.element(page.getByRole("button", { name: "Save" })).toBeEnabled();
-    await expect.element(page.getByText("Enter a name.")).not.toBeInTheDocument();
+  it.each(["", "   "])(
+    "does not save a name of only %j, and says why before the click",
+    async (name) => {
+      open(TrackerCategory.Sensor);
+      await expect.element(page.getByRole("button", { name: "Save" })).toBeEnabled();
+      await expect.element(page.getByText("Enter a name.")).not.toBeInTheDocument();
 
-    await page.getByLabelText("Name").fill(name);
+      await page.getByLabelText("Name").fill(name);
 
-    await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();
-    await expect.element(page.getByRole("status")).toHaveTextContent("Enter a name.");
-    expect(updateDefinition).not.toHaveBeenCalled();
-  });
+      await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();
+      await expect.element(page.getByRole("status")).toHaveTextContent("Enter a name.");
+      expect(updateDefinition).not.toHaveBeenCalled();
+    }
+  );
 
   it("refuses a lifespan that is not a whole number of hours, which the schema cannot take", async () => {
     open(TrackerCategory.Sensor);
@@ -169,7 +177,9 @@ describe("TrackerEditorDialog save", () => {
     await page.getByLabelText("Expected lifespan").fill("4.1x30");
 
     await expect.element(page.getByText("Use a whole number of hours.")).not.toBeInTheDocument();
-    expect(document.querySelector<HTMLInputElement>('input[name="n:request.lifespanHours"]')?.value).toBe("123");
+    expect(
+      document.querySelector<HTMLInputElement>('input[name="n:request.lifespanHours"]')?.value
+    ).toBe("123");
   });
 
   it("shows why the server refused the change, and stays open", async () => {
@@ -228,7 +238,9 @@ describe("TrackerEditorDialog device events", () => {
     await page.getByTestId("startEventType").click();
     await expect.element(page.getByRole("listbox")).toBeVisible();
 
-    const options = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.trim());
+    const options = [...document.querySelectorAll('[role="option"]')].map((o) =>
+      o.textContent?.trim()
+    );
     expect(options).toEqual(["None", "Sensor start", "Sensor stop", "Pod change"]);
   });
 

@@ -182,7 +182,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnName("is_test");
 
                     b.Property<string>("LastError")
-                        .HasColumnType("text")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
                         .HasColumnName("last_error");
 
                     b.Property<string>("Payload")
@@ -1185,10 +1186,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(8)
                         .HasColumnType("character varying(8)")
                         .HasColumnName("display_unit");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_active");
 
                     b.Property<bool>("IsDefault")
                         .HasColumnType("boolean")
@@ -3831,6 +3828,38 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDatabaseName("ix_myfitnesspal_matching_settings_tenant_id");
 
                     b.ToTable("myfitnesspal_matching_settings");
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.NotificationBellMuteEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("NotificationType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("notification_type");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SubjectId");
+
+                    b.HasIndex("TenantId", "SubjectId", "NotificationType")
+                        .IsUnique()
+                        .HasDatabaseName("ix_notification_bell_mutes_tenant_subject_type");
+
+                    b.ToTable("notification_bell_mutes");
                 });
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.OAuthAuthorizationCodeEntity", b =>
@@ -8513,6 +8542,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<string>("Notifications")
                         .HasColumnType("jsonb")
                         .HasColumnName("notifications");
+
+                    b.Property<Guid?>("SensorDetectionStepPending")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sensor_detection_step_pending");
 
                     b.Property<string>("Services")
                         .HasColumnType("jsonb")
@@ -13443,6 +13476,21 @@ namespace Nocturne.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.MyFitnessPalMatchingSettingsEntity", b =>
                 {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nocturne.Infrastructure.Data.Entities.NotificationBellMuteEntity", b =>
+                {
+                    b.HasOne("Nocturne.Infrastructure.Data.Entities.SubjectEntity", null)
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("Nocturne.Infrastructure.Data.Entities.TenantEntity", null)
                         .WithMany()
                         .HasForeignKey("TenantId")

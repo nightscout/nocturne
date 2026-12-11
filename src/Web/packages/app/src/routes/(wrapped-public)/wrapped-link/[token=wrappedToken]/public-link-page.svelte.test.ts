@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { WrappedChapter, WrappedLinkKind, WrappedSlideKind, WrappedUnit, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
+import {
+  WrappedChapter,
+  WrappedLinkKind,
+  WrappedSlideKind,
+  WrappedUnit,
+  type WrappedSlide,
+  type WrappedStory,
+} from "@nocturne/api-client";
 import { playableLink, type PlayableLink } from "#lib/components/wrapped/public/public-link.js";
 
 vi.mock("water-ui", async () => {
@@ -15,7 +22,12 @@ import Page from "./+page.svelte";
 const TOKEN = "0123456789abcdef";
 const REFERRAL = "https://nocturne.run/r/k3x9m2pq7z";
 
-const readings: WrappedSlide = { kind: WrappedSlideKind.Readings, chapter: WrappedChapter.Numbers, seconds: 7, readings: { count: 104812 } };
+const readings: WrappedSlide = {
+  kind: WrappedSlideKind.Readings,
+  chapter: WrappedChapter.Numbers,
+  seconds: 7,
+  readings: { count: 104812 },
+};
 
 const story: WrappedStory = {
   year: 2026,
@@ -25,11 +37,31 @@ const story: WrappedStory = {
   rangeLowMgdl: 70,
   rangeHighMgdl: 180,
   dots: Array.from({ length: 12 }, (_, i) => ({ day: i, minute: 300, mgdl: 100 + i })),
-  days: Array.from({ length: 12 }, (_, i) => ({ day: i, date: `2026-01-${String(i + 1).padStart(2, "0")}`, tirPercent: 80, coverage: 1 })),
+  days: Array.from({ length: 12 }, (_, i) => ({
+    day: i,
+    date: `2026-01-${String(i + 1).padStart(2, "0")}`,
+    tirPercent: 80,
+    coverage: 1,
+  })),
   slides: [
-    { kind: WrappedSlideKind.Cover, chapter: WrappedChapter.Cover, seconds: 10, cover: { chapters: [WrappedChapter.Crew] } },
-    { kind: WrappedSlideKind.Crew, chapter: WrappedChapter.Crew, seconds: 8, crew: { total: 3, people: [], alerts: 12 } },
-    { kind: WrappedSlideKind.Coda, chapter: WrappedChapter.Coda, seconds: 30, coda: { tirPercent: 72, readings: 104812, headlines: [] } },
+    {
+      kind: WrappedSlideKind.Cover,
+      chapter: WrappedChapter.Cover,
+      seconds: 10,
+      cover: { chapters: [WrappedChapter.Crew] },
+    },
+    {
+      kind: WrappedSlideKind.Crew,
+      chapter: WrappedChapter.Crew,
+      seconds: 8,
+      crew: { total: 3, people: [], alerts: 12 },
+    },
+    {
+      kind: WrappedSlideKind.Coda,
+      chapter: WrappedChapter.Coda,
+      seconds: 30,
+      coda: { tirPercent: 72, readings: 104812, headlines: [] },
+    },
   ],
 };
 
@@ -52,7 +84,9 @@ describe("the public story", () => {
   it("is labelled as a shared year in review, with no share and no close", async () => {
     renderLink({ kind: WrappedLinkKind.Story, year: 2026, story, referralLink: null });
 
-    await expect.element(page.getByRole("main", { name: "A shared year in review" })).toBeInTheDocument();
+    await expect
+      .element(page.getByRole("main", { name: "A shared year in review" }))
+      .toBeInTheDocument();
     await expect.element(page.getByText("A shared year in review")).toBeVisible();
     expect(page.getByRole("button", { name: "Share this slide" }).query()).toBeNull();
     expect(page.getByRole("link", { name: "Close" }).query()).toBeNull();
@@ -63,7 +97,9 @@ describe("the public story", () => {
     await next(2);
 
     await expect.element(page.getByText("3 people")).toBeVisible();
-    await expect.element(page.getByText("You did not do this alone.", { exact: false })).toBeVisible();
+    await expect
+      .element(page.getByText("You did not do this alone.", { exact: false }))
+      .toBeVisible();
     expect(document.querySelector("ul.people")).toBeNull();
   });
 
@@ -72,11 +108,21 @@ describe("the public story", () => {
       ...story,
       slides: story.slides!.map((s) =>
         s.kind === WrappedSlideKind.Crew
-          ? { ...s, crew: { total: 3, people: [{ name: "Alex Rivers" }, { name: "Sam Lee" }], alerts: 12, hero: { name: "Alex Rivers", times: 9, medianSeconds: 40 } } }
-          : s,
+          ? {
+              ...s,
+              crew: {
+                total: 3,
+                people: [{ name: "Alex Rivers" }, { name: "Sam Lee" }],
+                alerts: 12,
+                hero: { name: "Alex Rivers", times: 9, medianSeconds: 40 },
+              },
+            }
+          : s
       ),
     };
-    renderLink(playableLink({ kind: WrappedLinkKind.Story, formatVersion: 1, year: 2026, story: named })!);
+    renderLink(
+      playableLink({ kind: WrappedLinkKind.Story, formatVersion: 1, year: 2026, story: named })!
+    );
     await next(2);
 
     await expect.element(page.getByText("3 people")).toBeVisible();
@@ -88,8 +134,12 @@ describe("the public story", () => {
     renderLink({ kind: WrappedLinkKind.Story, year: 2026, story, referralLink: REFERRAL });
     await next(4);
 
-    await expect.element(page.getByRole("heading", { name: "Make your own year in review" })).toBeVisible();
-    await expect.element(page.getByRole("link", { name: "Get Nocturne" })).toHaveAttribute("href", REFERRAL);
+    await expect
+      .element(page.getByRole("heading", { name: "Make your own year in review" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Get Nocturne" }))
+      .toHaveAttribute("href", REFERRAL);
   });
 
   it("ends on the coda when there is no referral link", async () => {
@@ -102,7 +152,15 @@ describe("the public story", () => {
 });
 
 describe("the public card", () => {
-  const card = { year: 2026, unit: WrappedUnit.Mgdl, hour12: false, rangeLowMgdl: 70, rangeHighMgdl: 180, dayCount: 365, slide: readings };
+  const card = {
+    year: 2026,
+    unit: WrappedUnit.Mgdl,
+    hour12: false,
+    rangeLowMgdl: 70,
+    rangeHighMgdl: 180,
+    dayCount: 365,
+    slide: readings,
+  };
 
   it("shows the card image with its words as the alternative text", async () => {
     renderLink({ kind: WrappedLinkKind.Card, year: 2026, card, referralLink: null });
@@ -119,7 +177,7 @@ describe("the public card", () => {
     renderLink({ kind: WrappedLinkKind.Card, year: 2026, card, referralLink: null });
 
     const shown = [...document.querySelectorAll<HTMLImageElement>('img[src^="/logos/"]')].filter(
-      (img) => getComputedStyle(img).display !== "none",
+      (img) => getComputedStyle(img).display !== "none"
     );
     document.documentElement.classList.toggle("dark", wasDark);
     expect(shown.map((img) => new URL(img.src).pathname)).toEqual(["/logos/nocturne.png"]);
@@ -128,6 +186,8 @@ describe("the public card", () => {
   it("shows the call to action under the card only with a referral link", async () => {
     renderLink({ kind: WrappedLinkKind.Card, year: 2026, card, referralLink: REFERRAL });
 
-    await expect.element(page.getByRole("link", { name: "Get Nocturne" })).toHaveAttribute("href", REFERRAL);
+    await expect
+      .element(page.getByRole("link", { name: "Get Nocturne" }))
+      .toHaveAttribute("href", REFERRAL);
   });
 });

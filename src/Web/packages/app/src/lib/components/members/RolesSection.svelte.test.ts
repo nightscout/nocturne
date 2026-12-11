@@ -115,7 +115,8 @@ describe("RolesSection", () => {
   });
 
   it("shows the translated sentence for a role name that is taken, not the server's text", async () => {
-    createImpl = async () => error(409, "A role with this name already exists.", { code: "role_name_taken" });
+    createImpl = async () =>
+      error(409, "A role with this name already exists.", { code: "role_name_taken" });
 
     render(RolesSection);
     await page.getByRole("button", { name: "Create role" }).click();
@@ -128,7 +129,8 @@ describe("RolesSection", () => {
   });
 
   it("shows the translated sentence for a rename to a taken name", async () => {
-    updateImpl = async () => error(409, "A role with this name already exists.", { code: "role_name_taken" });
+    updateImpl = async () =>
+      error(409, "A role with this name already exists.", { code: "role_name_taken" });
 
     await openEditAndRename("Owner");
     await page.getByRole("button", { name: "Save" }).click();
@@ -233,7 +235,7 @@ describe("RolesSection", () => {
     await expect.element(page.getByRole("button", { name: "Edit" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Delete role" })).toBeVisible();
     expect(
-      page.getByText("A member whose access lasts longer than yours has this role.").elements(),
+      page.getByText("A member whose access lasts longer than yours has this role.").elements()
     ).toHaveLength(0);
   });
 });
@@ -254,7 +256,9 @@ describe("RolesSection roles a team holds", () => {
     await expect.element(page.getByText("Held by a team")).toBeVisible();
     await expect
       .element(
-        page.getByText("A team has this role. It cannot be deleted, and it can hold only permissions for data."),
+        page.getByText(
+          "A team has this role. It cannot be deleted, and it can hold only permissions for data."
+        )
       )
       .toBeVisible();
     const remove = page.getByRole("button", { name: "Delete role" });
@@ -280,7 +284,9 @@ describe("RolesSection roles a team holds", () => {
     await page.getByRole("button", { name: "Edit" }).click();
     await expect
       .element(page.getByRole("dialog"))
-      .toHaveTextContent("You can remove permissions from it, and only an owner can add permissions.");
+      .toHaveTextContent(
+        "You can remove permissions from it, and only an owner can add permissions."
+      );
   });
 
   it("does not say only an owner can add permissions to an owner", async () => {
@@ -288,12 +294,20 @@ describe("RolesSection roles a team holds", () => {
     render(RolesSection);
 
     await expect.element(page.getByText("Held by a team")).toBeVisible();
-    expect(page.getByText("Only an owner can add permissions", { exact: false }).elements()).toHaveLength(0);
+    expect(
+      page.getByText("Only an owner can add permissions", { exact: false }).elements()
+    ).toHaveLength(0);
   });
 
   it.each([
-    ["role_held_by_team", "A team has this role, so it can hold only permissions for data and you cannot delete it."],
-    ["role_held_by_team_owner_only", "A team has this role, so only an owner can add permissions to it."],
+    [
+      "role_held_by_team",
+      "A team has this role, so it can hold only permissions for data and you cannot delete it.",
+    ],
+    [
+      "role_held_by_team_owner_only",
+      "A team has this role, so only an owner can add permissions to it.",
+    ],
   ])("words a refused save with the code %s", async (code, sentence) => {
     roles = [held];
     updateImpl = async () => {
@@ -367,4 +381,3 @@ describe("RolesSection what a caller may choose for a role a team holds", () => 
     await expect.element(option("Read")).not.toHaveAttribute("data-disabled");
   });
 });
-

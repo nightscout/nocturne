@@ -32,7 +32,9 @@
   // engine the way a page data prop does.
   onengine(
     createChartDataEngine(
-      new Proxy({} as ChartDataEngineOptions, { get: (_, key) => options[key as keyof ChartDataEngineOptions] })
+      new Proxy({} as ChartDataEngineOptions, {
+        get: (_, key) => options[key as keyof ChartDataEngineOptions],
+      })
     )
   );
 </script>

@@ -7,7 +7,13 @@ import TimeOfDayEditor from "./TimeOfDayEditor.svelte";
 function editor(from: number, to: number) {
   const changes: [number, number][] = [];
   const onclear = vi.fn();
-  render(TimeOfDayEditor, { id: "t", from, to, onchange: (f: number, t: number) => changes.push([f, t]), onclear });
+  render(TimeOfDayEditor, {
+    id: "t",
+    from,
+    to,
+    onchange: (f: number, t: number) => changes.push([f, t]),
+    onclear,
+  });
   return { changes, onclear };
 }
 
@@ -22,15 +28,21 @@ describe("the time of day of a group of events", () => {
   it("says a window that runs past midnight, and marks its part of the day", async () => {
     editor(1320, 360);
 
-    await expect.element(page.getByTestId("time-of-day-window")).toHaveTextContent(`${minuteLabel(1320)} to ${minuteLabel(360)}, past midnight`);
-    await expect.element(page.getByRole("radio", { name: "Overnight" })).toHaveAttribute("aria-checked", "true");
+    await expect
+      .element(page.getByTestId("time-of-day-window"))
+      .toHaveTextContent(`${minuteLabel(1320)} to ${minuteLabel(360)}, past midnight`);
+    await expect
+      .element(page.getByRole("radio", { name: "Overnight" }))
+      .toHaveAttribute("aria-checked", "true");
   });
 
   it("sets an end before the start, and cannot set the end to the start", async () => {
     const { changes } = editor(1320, 1380);
     await page.getByLabelText("End", { exact: true }).click();
 
-    await expect.element(page.getByRole("option", { name: minuteLabel(1320), exact: true })).toHaveAttribute("data-disabled");
+    await expect
+      .element(page.getByRole("option", { name: minuteLabel(1320), exact: true }))
+      .toHaveAttribute("data-disabled");
     await page.getByRole("option", { name: minuteLabel(360), exact: true }).click();
     expect(changes).toEqual([[1320, 360]]);
   });
@@ -39,7 +51,9 @@ describe("the time of day of a group of events", () => {
     const { changes } = editor(1080, 0);
     await page.getByLabelText("Start", { exact: true }).click();
 
-    await expect.element(page.getByRole("option", { name: minuteLabel(0), exact: true })).toHaveAttribute("data-disabled");
+    await expect
+      .element(page.getByRole("option", { name: minuteLabel(0), exact: true }))
+      .toHaveAttribute("data-disabled");
     expect(changes).toEqual([]);
   });
 
@@ -63,7 +77,11 @@ describe("the time of day of a group of events", () => {
     await page.viewport(390, 844);
     editor(360, 600);
 
-    expect(page.getByRole("radio", { name: "Evening" }).element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    expect(page.getByLabelText("Start", { exact: true }).element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    expect(
+      page.getByRole("radio", { name: "Evening" }).element().getBoundingClientRect().height
+    ).toBeGreaterThanOrEqual(44);
+    expect(
+      page.getByLabelText("Start", { exact: true }).element().getBoundingClientRect().height
+    ).toBeGreaterThanOrEqual(44);
   });
 });

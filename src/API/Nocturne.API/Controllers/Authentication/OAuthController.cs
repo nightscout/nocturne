@@ -490,12 +490,9 @@ public class OAuthController : ControllerBase
         // Create device code pair
         var result = await _deviceCodeService.CreateDeviceCodeAsync(client_id, normalizedScopes);
 
-        // Build verification URI - points to frontend device approval page
-        // The frontend runs on a different port, so we use the Origin header if available
-        // or fall back to the current request with the frontend path
-        var baseUrl = Request.Headers.Origin.FirstOrDefault()
-            ?? $"{Request.PublicScheme()}://{Request.Host}";
-        var verificationUri = $"{baseUrl}/oauth/device";
+        // The approval page is on this site, whoever asked: a cross-origin caller's Origin (another
+        // site, or chrome-extension://) names a place that has no approval page.
+        var verificationUri = $"{Request.PublicScheme()}://{Request.Host}/oauth/device";
         var verificationUriComplete = $"{verificationUri}?user_code={Uri.EscapeDataString(result.UserCode)}";
 
         _logger.LogInformation(

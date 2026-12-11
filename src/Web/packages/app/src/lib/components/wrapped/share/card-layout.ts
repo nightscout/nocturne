@@ -26,11 +26,44 @@ export interface CardSize {
 }
 
 /** 9:16, for a story on Instagram or TikTok. */
-export const STORY: CardSize = { id: "story", w: 1080, h: 1920, pad: 96, top: 230, bottom: 1730, gap: 56, titleY: 140, markY: 1838, type: 1 };
+export const STORY: CardSize = {
+  id: "story",
+  w: 1080,
+  h: 1920,
+  pad: 96,
+  top: 230,
+  bottom: 1730,
+  gap: 56,
+  titleY: 140,
+  markY: 1838,
+  type: 1,
+};
 /** 4:5, for a post in a feed, and the image a public link shows. */
-export const FEED: CardSize = { id: "feed", w: 1080, h: 1350, pad: 88, top: 196, bottom: 1176, gap: 44, titleY: 124, markY: 1286, type: 1 };
+export const FEED: CardSize = {
+  id: "feed",
+  w: 1080,
+  h: 1350,
+  pad: 88,
+  top: 196,
+  bottom: 1176,
+  gap: 44,
+  titleY: 124,
+  markY: 1286,
+  type: 1,
+};
 /** About 1.91:1, the link preview other sites show. Its words and chart sit side by side. */
-export const PREVIEW: CardSize = { id: "preview", w: 1200, h: 630, pad: 56, top: 120, bottom: 560, gap: 32, titleY: 78, markY: 600, type: 0.6 };
+export const PREVIEW: CardSize = {
+  id: "preview",
+  w: 1200,
+  h: 630,
+  pad: 56,
+  top: 120,
+  bottom: 560,
+  gap: 32,
+  titleY: 78,
+  markY: 600,
+  type: 0.6,
+};
 
 export const CARD_SIZES: readonly CardSize[] = [STORY, FEED, PREVIEW];
 
@@ -104,7 +137,8 @@ export type Measure = (text: string, font: string) => number;
 
 /**
  * A label the slide sets on or beside its chart, such as an axis's hours, in the pixels of the
- * chart's box on screen: `x` is its left edge and `y` its baseline, from the box's top left corner.
+ * chart's box on screen: `x` is its left edge and `y` its baseline, from the box's top left
+ * corner.
  */
 export interface CardLabel {
   text: string;
@@ -144,15 +178,21 @@ export interface SummaryCardInput extends CardBase {
   summary: CardSummary;
 }
 
+// @wc-ignore
+// CSS font stacks, not copy.
 const FAMILIES: Record<Family, string> = {
   brand: "Montserrat, sans-serif",
   body: "Cabin, sans-serif",
 };
 
-export const fontOf = (style: RunStyle) => `${style.weight} ${style.size}px ${FAMILIES[style.family]}`;
+export const fontOf = (style: RunStyle) =>
+  `${style.weight} ${style.size}px ${FAMILIES[style.family]}`;
 
 /** The lead split where the slide sets its words in the accent. */
-export function markParts(lead: string, marks: readonly string[]): { text: string; accent: boolean }[] {
+export function markParts(
+  lead: string,
+  marks: readonly string[]
+): { text: string; accent: boolean }[] {
   const parts: { text: string; accent: boolean }[] = [];
   let from = 0;
   for (const mark of marks) {
@@ -184,7 +224,8 @@ function run(text: string, style: RunStyle, measure: Measure): TextRun {
 /** A line's runs with the space at its end dropped, and its width. */
 function closeLine(runs: TextRun[], measure: Measure): { runs: TextRun[]; width: number } {
   const last = runs[runs.length - 1];
-  if (last && last.text.endsWith(" ")) runs[runs.length - 1] = run(last.text.trimEnd(), last, measure);
+  if (last && last.text.endsWith(" "))
+    runs[runs.length - 1] = run(last.text.trimEnd(), last, measure);
   const kept = runs.filter((r) => r.text.length > 0);
   return { runs: kept, width: kept.reduce((sum, r) => sum + r.width, 0) };
 }
@@ -198,7 +239,12 @@ function paragraph(
   parts: readonly { text: string; style: RunStyle }[],
   maxWidth: number,
   measure: Measure,
-  opts: { lineHeight: number; maxLines: number; scales: readonly number[]; align: "left" | "center" },
+  opts: {
+    lineHeight: number;
+    maxLines: number;
+    scales: readonly number[];
+    align: "left" | "center";
+  }
 ): Block {
   const scales = opts.scales.length ? opts.scales : [1];
   for (let k = 0; k < scales.length; k++) {
@@ -217,7 +263,10 @@ function paragraph(
     const lines: TextRun[][] = [[]];
     let width = 0;
     let widest = 0;
-    /** Where the words that may not be parted, the last one with those glued to it, start on the line. */
+    /**
+     * Where the words that may not be parted, the last one with those glued to it, start on the
+     * line.
+     */
     let wordStart = 0;
     for (const { run: word, glued } of words) {
       let line = lines[lines.length - 1]!;
@@ -273,7 +322,13 @@ function merge(words: readonly TextRun[], measure: Measure): TextRun[] {
   const out: TextRun[] = [];
   for (const word of words) {
     const prev = out[out.length - 1];
-    if (prev && prev.size === word.size && prev.weight === word.weight && prev.family === word.family && prev.tone === word.tone) {
+    if (
+      prev &&
+      prev.size === word.size &&
+      prev.weight === word.weight &&
+      prev.family === word.family &&
+      prev.tone === word.tone
+    ) {
       out[out.length - 1] = run(prev.text + word.text, prev, measure);
     } else {
       out.push(word);
@@ -313,25 +368,53 @@ const OVER: RunStyle = { size: 52, weight: 220, family: "brand", tone: "muted" }
 const NOTE: RunStyle = { size: 40, weight: 400, family: "body", tone: "muted" };
 
 /** `style` at a card's type scale. */
-const typed = (style: RunStyle, type: number): RunStyle => ({ ...style, size: Math.round(style.size * type) });
+const typed = (style: RunStyle, type: number): RunStyle => ({
+  ...style,
+  size: Math.round(style.size * type),
+});
 
 const LEAD_SCALES = [1, 0.88, 0.76, 0.66];
 /** Smaller lead sizes, tried one by one when a card's words alone overrun it. */
 const LEAD_OVERRUN_SCALES = [0.6, 0.54, 0.48, 0.42];
 
-function leadBlock(text: CardText, width: number, measure: Measure, type: number, scales: readonly number[]): Block {
-  const parts = markParts(text.lead, text.marks).map((p) => ({ text: p.text, style: typed(p.accent ? LEAD_MARK : LEAD, type) }));
+function leadBlock(
+  text: CardText,
+  width: number,
+  measure: Measure,
+  type: number,
+  scales: readonly number[]
+): Block {
+  const parts = markParts(text.lead, text.marks).map((p) => ({
+    text: p.text,
+    style: typed(p.accent ? LEAD_MARK : LEAD, type),
+  }));
   return paragraph(parts, width, measure, { lineHeight: 1.14, maxLines: 5, scales, align: "left" });
 }
 
 /** One figure: the line over it, the value with its unit beside it, and the line under it. */
-function figureColumn(figure: CardFigure, width: number, start: number, measure: Measure, type: number): Block {
+function figureColumn(
+  figure: CardFigure,
+  width: number,
+  start: number,
+  measure: Measure,
+  type: number
+): Block {
   const over = figure.over
-    ? paragraph([{ text: figure.over, style: typed(OVER, type) }], width, measure, { lineHeight: 1.3, maxLines: 2, scales: [1], align: "left" })
+    ? paragraph([{ text: figure.over, style: typed(OVER, type) }], width, measure, {
+        lineHeight: 1.3,
+        maxLines: 2,
+        scales: [1],
+        align: "left",
+      })
     : emptyBlock();
 
   const unit = figure.unit ? run(` ${figure.unit}`, typed(FIGURE_UNIT, type), measure) : null;
-  const value = fitted(figure.value, typed({ ...FIGURE, size: start }, type), width - (unit?.width ?? 0), measure);
+  const value = fitted(
+    figure.value,
+    typed({ ...FIGURE, size: start }, type),
+    width - (unit?.width ?? 0),
+    measure
+  );
   const runs = unit ? [value, unit] : [value];
   const valueBlock: Block = {
     lines: [{ runs, x: 0, y: value.size * 0.8, width: runs.reduce((sum, r) => sum + r.width, 0) }],
@@ -339,13 +422,23 @@ function figureColumn(figure: CardFigure, width: number, start: number, measure:
   };
 
   const label = figure.label
-    ? paragraph([{ text: figure.label, style: typed(LABEL, type) }], width, measure, { lineHeight: 1.3, maxLines: 3, scales: [1, 0.85], align: "left" })
+    ? paragraph([{ text: figure.label, style: typed(LABEL, type) }], width, measure, {
+        lineHeight: 1.3,
+        maxLines: 3,
+        scales: [1, 0.85],
+        align: "left",
+      })
     : emptyBlock();
   return stack([over, valueBlock, label], 14 * type);
 }
 
 /** The figures side by side, at most two. */
-function figureBlock(figures: readonly CardFigure[], width: number, measure: Measure, type: number): Block {
+function figureBlock(
+  figures: readonly CardFigure[],
+  width: number,
+  measure: Measure,
+  type: number
+): Block {
   const shown = figures.slice(0, 2);
   if (shown.length === 0) return emptyBlock();
   const gap = 48 * type;
@@ -374,7 +467,12 @@ function frame(title: string, chapter: ChapterId, measure: Measure, size: CardSi
 /** The words of `lines`, a line at a time. */
 const spoken = (lines: readonly CardLine[]) =>
   lines
-    .map((line) => line.runs.map((r) => r.text).join("").trim())
+    .map((line) =>
+      line.runs
+        .map((r) => r.text)
+        .join("")
+        .trim()
+    )
     .filter(Boolean)
     .join(" ");
 
@@ -387,7 +485,10 @@ function wordmarkDot(lines: readonly CardLine[]): CardDot {
 /** Below this size on the card a chart's labels cannot be read, so the card leaves them out. */
 const MIN_LABEL_SIZE = 18;
 
-/** The chart's box with its labels, fitted: the scale, the size of both, and where the box sits in it. */
+/**
+ * The chart's box with its labels, fitted: the scale, the size of both, and where the box sits in
+ * it.
+ */
 interface PlotFit {
   s: number;
   w: number;
@@ -398,7 +499,11 @@ interface PlotFit {
 }
 
 /** The slide's chart box and the labels around it, scaled to fit `room`. */
-function fitPlot(plot: CardPlot | null, room: { w: number; h: number }, measure: Measure): PlotFit | null {
+function fitPlot(
+  plot: CardPlot | null,
+  room: { w: number; h: number },
+  measure: Measure
+): PlotFit | null {
   if (!plot || plot.box.w <= 0 || plot.box.h <= 0 || room.h < MIN_PLOT_HEIGHT) return null;
   const fitted = (labels: readonly CardLabel[]): PlotFit => {
     let left = 0;
@@ -418,16 +523,37 @@ function fitPlot(plot: CardPlot | null, room: { w: number; h: number }, measure:
   };
   const labels = plot.labels ?? [];
   const fit = fitted(labels);
-  if (labels.length === 0 || Math.min(...labels.map((l) => l.size)) * fit.s >= MIN_LABEL_SIZE) return fit;
+  if (labels.length === 0 || Math.min(...labels.map((l) => l.size)) * fit.s >= MIN_LABEL_SIZE)
+    return fit;
   return fitted([]);
 }
 
 /** The chart box placed with its labels' area at (`x`, `y`), and the labels as lines of the card. */
-function placePlot(fit: PlotFit, plot: CardPlot, x: number, y: number, measure: Measure): { rect: Rect; lines: CardLine[] } {
+function placePlot(
+  fit: PlotFit,
+  plot: CardPlot,
+  x: number,
+  y: number,
+  measure: Measure
+): { rect: Rect; lines: CardLine[] } {
   const rect = { x: x + fit.dx, y: y + fit.dy, w: plot.box.w * fit.s, h: plot.box.h * fit.s };
   const lines = fit.labels.map((label): CardLine => {
-    const r = run(label.text, { size: Math.round(label.size * fit.s), weight: label.weight, family: "body", tone: label.tone }, measure);
-    return { runs: [r], x: Math.min(rect.x + label.x * fit.s, x + fit.w - r.width), y: rect.y + label.y * fit.s, width: r.width };
+    const r = run(
+      label.text,
+      {
+        size: Math.round(label.size * fit.s),
+        weight: label.weight,
+        family: "body",
+        tone: label.tone,
+      },
+      measure
+    );
+    return {
+      runs: [r],
+      x: Math.min(rect.x + label.x * fit.s, x + fit.w - r.width),
+      y: rect.y + label.y * fit.s,
+      width: r.width,
+    };
   });
   return { rect, lines };
 }
@@ -459,9 +585,10 @@ export function placeDots(input: CardBase, rect: Rect | null, scale: number): Ca
   const out: CardDot[] = [];
   dots.forEach((_, i) => {
     const t = targets[i];
-    const dot: CardDot = t && rect
-      ? { x: rect.x + t.x * scale, y: rect.y + t.y * scale, r: t.r * scale, c: t.c, a: t.a }
-      : { ...starAt(i), r: stars[i]!.r * STAR_SIZE, c: "white", a: stars[i]!.a * starFade };
+    const dot: CardDot =
+      t && rect
+        ? { x: rect.x + t.x * scale, y: rect.y + t.y * scale, r: t.r * scale, c: t.c, a: t.a }
+        : { ...starAt(i), r: stars[i]!.r * STAR_SIZE, c: "white", a: stars[i]!.a * starFade };
     if (dot.a < 0.01 || dot.x < 0 || dot.x > size.w || dot.y < 0 || dot.y > size.h) return;
     out.push(dot);
   });
@@ -469,7 +596,13 @@ export function placeDots(input: CardBase, rect: Rect | null, scale: number): Ca
 }
 
 /** The card around its body: the top line, the wordmark, the chart's labels and the dots. */
-function framed(input: CardBase, body: CardLine[], rect: Rect | null, scale: number, labels: CardLine[] = []): CardLayout {
+function framed(
+  input: CardBase,
+  body: CardLine[],
+  rect: Rect | null,
+  scale: number,
+  labels: CardLine[] = []
+): CardLayout {
   const chrome = frame(input.title, input.chapter, input.measure, input.size);
   return {
     size: input.size,
@@ -489,7 +622,12 @@ interface SlideWords {
 }
 
 /** The slide's note, set under its chart and its figures. */
-function noteBlock(note: string | null | undefined, width: number, measure: Measure, type: number): Block {
+function noteBlock(
+  note: string | null | undefined,
+  width: number,
+  measure: Measure,
+  type: number
+): Block {
   if (!note) return emptyBlock();
   return paragraph([{ text: note, style: typed(NOTE, type) }], width, measure, {
     lineHeight: 1.3,
@@ -499,14 +637,17 @@ function noteBlock(note: string | null | undefined, width: number, measure: Meas
   });
 }
 
-/** A slide's words in `width`, the lead made smaller until they fit `space` if they alone overrun it. */
+/**
+ * A slide's words in `width`, the lead made smaller until they fit `space` if they alone overrun
+ * it.
+ */
 function slideWords(
   text: CardText,
   note: string | null | undefined,
   width: number,
   space: number,
   measure: Measure,
-  size: CardSize,
+  size: CardSize
 ): SlideWords {
   const figures = figureBlock(text.figures, width, measure, size.type);
   const under = noteBlock(note, width, measure, size.type);
@@ -530,7 +671,11 @@ function slideWords(
 const TYPE_OVERRUN_SCALES = [0.9, 0.8, 0.7, 0.6, 0.5];
 
 /** `lay` at the card's type, then at each smaller type until its words fit `space`. */
-function fitType<T extends { height: number }>(size: CardSize, space: number, lay: (size: CardSize) => T): T {
+function fitType<T extends { height: number }>(
+  size: CardSize,
+  space: number,
+  lay: (size: CardSize) => T
+): T {
   let set = lay(size);
   for (const scale of TYPE_OVERRUN_SCALES) {
     if (set.height <= space) break;
@@ -544,35 +689,70 @@ function summaryWords(
   summary: CardSummary,
   width: number,
   measure: Measure,
-  size: CardSize,
+  size: CardSize
 ): { name: Block; facts: Block; height: number } {
   const type = size.type;
   const name = summary.archetype
     ? stack(
         [
-          paragraph([{ text: summary.you, style: typed(OVER, type) }], width, measure, { lineHeight: 1.3, maxLines: 2, scales: [1], align: "center" }),
+          paragraph([{ text: summary.you, style: typed(OVER, type) }], width, measure, {
+            lineHeight: 1.3,
+            maxLines: 2,
+            scales: [1],
+            align: "center",
+          }),
           (() => {
-            const value = fitted(summary.archetype, typed({ size: 112, weight: 700, family: "body", tone: "accent" }, type), width, measure);
-            return { lines: [{ runs: [value], x: (width - value.width) / 2, y: value.size * 0.8, width: value.width }], height: value.size };
+            const value = fitted(
+              summary.archetype,
+              typed({ size: 112, weight: 700, family: "body", tone: "accent" }, type),
+              width,
+              measure
+            );
+            return {
+              lines: [
+                {
+                  runs: [value],
+                  x: (width - value.width) / 2,
+                  y: value.size * 0.8,
+                  width: value.width,
+                },
+              ],
+              height: value.size,
+            };
           })(),
         ],
-        10 * type,
+        10 * type
       )
     : emptyBlock();
 
   const rows: Block[] = summary.facts.slice(0, 5).map((fact) => {
-    const value = fitted(fact.value, typed({ size: 52, weight: 700, family: "body", tone: "ink" }, type), width * 0.5, measure);
-    const label = paragraph([{ text: fact.label, style: typed({ ...LABEL, size: 40 }, type) }], width - value.width - 40 * type, measure, {
-      lineHeight: 1.25,
-      maxLines: 2,
-      scales: [1, 0.85],
-      align: "left",
-    });
+    const value = fitted(
+      fact.value,
+      typed({ size: 52, weight: 700, family: "body", tone: "ink" }, type),
+      width * 0.5,
+      measure
+    );
+    const label = paragraph(
+      [{ text: fact.label, style: typed({ ...LABEL, size: 40 }, type) }],
+      width - value.width - 40 * type,
+      measure,
+      {
+        lineHeight: 1.25,
+        maxLines: 2,
+        scales: [1, 0.85],
+        align: "left",
+      }
+    );
     const height = Math.max(label.height, value.size);
     return {
       lines: [
         ...offset(label, 0, (height - label.height) / 2),
-        { runs: [value], x: width - value.width, y: (height - value.size) / 2 + value.size * 0.8, width: value.width },
+        {
+          runs: [value],
+          x: width - value.width,
+          y: (height - value.size) / 2 + value.size * 0.8,
+          width: value.width,
+        },
       ],
       height,
     };
@@ -587,7 +767,9 @@ export function layoutSlideCard(input: SlideCardInput): CardLayout {
   const inner = size.w - size.pad * 2;
   const space = size.bottom - size.top;
   // The chart only takes the room the words leave, so only the words alone can overrun the card.
-  const set = fitType(size, space, (typed) => slideWords(input.text, input.note, inner, space, input.measure, typed));
+  const set = fitType(size, space, (typed) =>
+    slideWords(input.text, input.note, inner, space, input.measure, typed)
+  );
   const { above, below } = set;
   const room = space - above.height - below.height - size.gap * 2;
   const fit = fitPlot(input.plot, { w: inner, h: room }, input.measure);
@@ -611,7 +793,9 @@ export function layoutSummaryCard(input: SummaryCardInput): CardLayout {
   const { size } = input;
   const inner = size.w - size.pad * 2;
   const space = size.bottom - size.top;
-  const { name, facts } = fitType(size, space, (typed) => summaryWords(input.summary, inner, input.measure, typed));
+  const { name, facts } = fitType(size, space, (typed) =>
+    summaryWords(input.summary, inner, input.measure, typed)
+  );
 
   const room = space - name.height - facts.height - size.gap * 2;
   const fit = fitPlot(input.plot, { w: inner * 0.8, h: room }, input.measure);
@@ -656,7 +840,13 @@ export function layoutPreviewCard(input: SlideCardInput | SummaryCardInput): Car
   const lines = offset(body, size.pad, size.top + Math.max(0, (space - body.height) / 2));
   const placed =
     fit && input.plot
-      ? placePlot(fit, input.plot, size.pad + wordsW + size.gap + (plotW - fit.w) / 2, size.top + (space - fit.h) / 2, measure)
+      ? placePlot(
+          fit,
+          input.plot,
+          size.pad + wordsW + size.gap + (plotW - fit.w) / 2,
+          size.top + (space - fit.h) / 2,
+          measure
+        )
       : null;
   return framed(input, lines, placed?.rect ?? null, fit?.s ?? 1, placed?.lines);
 }
@@ -692,7 +882,13 @@ function toneColour(tone: Tone, paints: Record<Paint, Rgb>): string {
 /** The sky's gradient: top, then mid at this share of the height, then low at the bottom. */
 const SKY_MID = 0.58;
 /** The glow low on the horizon: an ellipse centred below the bottom edge of a card of `size`. */
-const glowOf = ({ w, h }: CardSize) => ({ x: w * 0.64, y: h * 1.06, rx: w * 0.95, ry: h * 0.42, fade: 0.65 });
+const glowOf = ({ w, h }: CardSize) => ({
+  x: w * 0.64,
+  y: h * 1.06,
+  rx: w * 0.95,
+  ry: h * 0.42,
+  fade: 0.65,
+});
 const glowAlpha = (light: number) => 0.45 + light * 0.55;
 /**
  * The night blue laid over the sky, deeper toward the bottom, so white type holds its contrast on
@@ -725,9 +921,10 @@ export function skyColourAt(chapter: ChapterId, size: CardSize, x: number, y: nu
   const sky = CHAPTERS[chapter].sky;
   const t = Math.min(1, Math.max(0, y / size.h));
   const halo = glowOf(size);
-  let c = t <= SKY_MID
-    ? mixRgb(hexRgb(sky.top), hexRgb(sky.mid), t / SKY_MID)
-    : mixRgb(hexRgb(sky.mid), hexRgb(sky.low), (t - SKY_MID) / (1 - SKY_MID));
+  let c =
+    t <= SKY_MID
+      ? mixRgb(hexRgb(sky.top), hexRgb(sky.mid), t / SKY_MID)
+      : mixRgb(hexRgb(sky.mid), hexRgb(sky.low), (t - SKY_MID) / (1 - SKY_MID));
   const d = Math.hypot(x - halo.x, (y - halo.y) * (halo.rx / halo.ry)) / halo.rx;
   c = mixRgb(c, hexRgb(sky.glow), Math.max(0, 1 - d / halo.fade) * glowAlpha(sky.light));
   return mixRgb(c, SCRIM, scrimAlpha(t) * scrimStrength(sky.light));

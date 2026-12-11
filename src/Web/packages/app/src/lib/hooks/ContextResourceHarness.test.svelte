@@ -9,10 +9,7 @@
     refresh: () => void;
   }
 
-  let {
-    query,
-    dateParams,
-  }: { query: QueryLike; dateParams: ReportsParamsReturn } = $props();
+  let { query, dateParams }: { query: QueryLike; dateParams: ReportsParamsReturn } = $props();
 
   // Mirrors a report page: one resource, asked for with `dateParams` so it also
   // exposes `date`. Both props are read once here, exactly as a page reads its

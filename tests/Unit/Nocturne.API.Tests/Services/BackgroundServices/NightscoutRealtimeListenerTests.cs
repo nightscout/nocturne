@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -181,6 +182,69 @@ public class NightscoutRealtimeListenerTests
         // Act & Assert — should skip the tenant without throwing
         await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
     }
+
+    /// <summary>
+    /// A store that is down is the one failure of the configuration load a listener skips the tenant
+    /// for. A defect, and the service's own cancellation, are not.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_StoreDownLoadingTheConfiguration_LogsItAndSkipsTenant()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var serviceProvider = BuildServiceProvider(
+            db, loadFailure: () => new ConnectorStoreUnavailableException("connection refused", new InvalidOperationException()));
+        var sut = NewService(serviceProvider, logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        logger.Entries.Should().Contain(e => e.Message.Contains("Failed to load Nightscout config"));
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_DefectLoadingTheConfiguration_IsNotLoggedAsAFailedLoad()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var serviceProvider = BuildServiceProvider(db, loadFailure: () => new InvalidOperationException("a bug"));
+        var sut = NewService(serviceProvider, logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to load Nightscout config"));
+        logger.Entries.Should().Contain(e => e.Message.Contains("Unexpected error starting real-time listener"));
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_CancelledLoadingTheConfiguration_Propagates()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        using var cts = new CancellationTokenSource();
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var serviceProvider = BuildServiceProvider(db, loadFailure: () =>
+        {
+            cts.Cancel();
+            return new OperationCanceledException(cts.Token);
+        });
+        var sut = NewService(serviceProvider, logger);
+
+        var start = () => InvokeStartRealtimeListenersAsync(sut, cts.Token);
+
+        await start.Should().ThrowAsync<OperationCanceledException>();
+        logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to load Nightscout config"));
+    }
+
+    private static NightscoutConnectorBackgroundService NewService(
+        IServiceProvider serviceProvider, ILogger<NightscoutConnectorBackgroundService> logger) =>
+        new(
+            serviceProvider,
+            new ConnectorSyncBudget(),
+            Mock.Of<IJobLedger>(),
+            serviceProvider.GetRequiredService<ActiveTenantSnapshot>(),
+            logger, TimeProvider.System)
+        {
+            ConnectTimeout = ConnectBudget,
+        };
 
     /// <summary>
     /// SocketIOClient bounds the whole connect-with-retries operation with
@@ -1118,7 +1182,8 @@ public class NightscoutRealtimeListenerTests
         ConcurrentQueue<string>? sent = null,
         bool connectorClient = true,
         Func<DelegatingHandler>? network = null,
-        IConnectorConfigurationService? stored = null)
+        IConnectorConfigurationService? stored = null,
+        Func<Exception>? loadFailure = null)
     {
         var services = new ServiceCollection();
 
@@ -1139,6 +1204,11 @@ public class NightscoutRealtimeListenerTests
             services.AddKeyedSingleton(
                 ConnectorServiceKeys.Configuration, ConnectorStoreFailures<IConnectorConfigurationService>.Over(stored));
             services.TryAddSingleton(TimeProvider.System);
+        }
+        else if (loadFailure != null)
+        {
+            services.AddScoped<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>(
+                _ => new FailingConfigLoader(loadFailure));
         }
         else if (config != null)
         {
@@ -1214,6 +1284,13 @@ public class NightscoutRealtimeListenerTests
             sent.Enqueue($"{request.Method.Method.ToUpperInvariant()} {request.RequestUri!.PathAndQuery}");
             return base.SendAsync(request, cancellationToken);
         }
+    }
+
+    private sealed class FailingConfigLoader(Func<Exception> failure)
+        : IConnectorConfigurationLoader<NightscoutConnectorConfiguration>
+    {
+        public Task<NightscoutConnectorConfiguration> LoadForTenantAsync(CancellationToken ct)
+            => Task.FromException<NightscoutConnectorConfiguration>(failure());
     }
 
     private sealed class StaticConfigLoader(NightscoutConnectorConfiguration config)
