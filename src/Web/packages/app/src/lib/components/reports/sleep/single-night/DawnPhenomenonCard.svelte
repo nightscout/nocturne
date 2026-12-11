@@ -38,13 +38,15 @@
       <div>
         <div class="text-muted-foreground">Net change</div>
         <div class="font-medium tabular-nums">
-          {bgDelta(dawnPhenomenon.deltaBg ?? 0, true)} {bgLabel()}
+          {bgDelta(dawnPhenomenon.deltaBg ?? 0, true)}
+          {bgLabel()}
         </div>
       </div>
       <div>
         <div class="text-muted-foreground">Rate of climb</div>
         <div class="font-medium tabular-nums">
-          {bgDelta(dawnPhenomenon.rateOfClimbPerHour ?? 0, true)} {bgLabel()}/h
+          {bgDelta(dawnPhenomenon.rateOfClimbPerHour ?? 0, true)}
+          {bgLabel()}/h
         </div>
       </div>
     </div>

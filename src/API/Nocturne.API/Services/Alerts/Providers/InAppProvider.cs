@@ -1,3 +1,4 @@
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -56,13 +57,10 @@ internal sealed class InAppProvider(
         _ => null,
     };
 
-    public const string AckActionId = "ack";
-    public const string DismissActionId = "dismiss";
-
     private static readonly List<NotificationActionDto> AlertActions = new()
     {
-        new NotificationActionDto { ActionId = AckActionId, Label = "Acknowledge" },
-        new NotificationActionDto { ActionId = DismissActionId, Label = "Dismiss" },
+        new NotificationActionDto { ActionId = NotificationActionId.Ack.ToWireString(), Label = "Acknowledge" },
+        new NotificationActionDto { ActionId = NotificationActionId.Dismiss.ToWireString(), Label = "Dismiss" },
     };
 
     /// <summary>
@@ -111,12 +109,12 @@ internal sealed class InAppProvider(
     private static string? TrendArrow(decimal? trendRate) => trendRate switch
     {
         null => null,
-        >= 3m => "↑↑",
-        >= 1m => "↑",
-        >= 0.5m => "↗",
-        > -0.5m => "→",
-        > -1m => "↘",
-        > -3m => "↓",
+        > GlucoseConstants.DoubleArrowMgdlPerMinute => "↑↑",
+        > GlucoseConstants.SingleArrowMgdlPerMinute => "↑",
+        > GlucoseConstants.AngledArrowMgdlPerMinute => "↗",
+        >= -GlucoseConstants.AngledArrowMgdlPerMinute => "→",
+        >= -GlucoseConstants.SingleArrowMgdlPerMinute => "↘",
+        >= -GlucoseConstants.DoubleArrowMgdlPerMinute => "↓",
         _ => "↓↓",
     };
 }

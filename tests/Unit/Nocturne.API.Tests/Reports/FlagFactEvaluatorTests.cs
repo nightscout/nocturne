@@ -12,14 +12,17 @@ using Moq;
 using Nocturne.API.Filters;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
@@ -93,6 +96,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         private int _latestReads;
         private int _scheduleReads;
         private int _roundTrips;
+        private readonly List<(int Count, TaskCompletionSource Reached)> _atOnceWaits = [];
         private int _glucoseReadsAtOnce;
         private int _mostGlucoseReadsAtOnce;
         private readonly ReadAccessLogWriter _writer;
@@ -157,10 +161,27 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         public Func<Task>? DuringGlucoseRead { get; set; }
 
         /// <summary>The most glucose reads that were running at one time.</summary>
-        public int MostGlucoseReadsAtOnce => Volatile.Read(ref _mostGlucoseReadsAtOnce);
+        public int MostGlucoseReadsAtOnce
+        {
+            get
+            {
+                lock (_atOnceWaits)
+                    return _mostGlucoseReadsAtOnce;
+            }
+        }
 
-        /// <summary>The glucose reads running now.</summary>
-        public int GlucoseReadsAtOnce => Volatile.Read(ref _glucoseReadsAtOnce);
+        /// <summary>Completes once <paramref name="count"/> glucose reads run at one time.</summary>
+        public Task GlucoseReadsAtOnceReach(int count)
+        {
+            lock (_atOnceWaits)
+            {
+                if (_mostGlucoseReadsAtOnce >= count)
+                    return Task.CompletedTask;
+                var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _atOnceWaits.Add((count, reached));
+                return reached.Task;
+            }
+        }
 
         /// <summary>When set, reading this person's pump snapshots fails as the database fails.</summary>
         public Guid? PumpFailsFor { get; set; }
@@ -326,11 +347,13 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
 
         private async Task<IEnumerable<SensorGlucose>> Counted(Func<Task> during, Func<IReadOnlyList<SensorGlucose>> readings)
         {
-            var atOnce = Interlocked.Increment(ref _glucoseReadsAtOnce);
-            int most;
-            while (atOnce > (most = Volatile.Read(ref _mostGlucoseReadsAtOnce))
-                && Interlocked.CompareExchange(ref _mostGlucoseReadsAtOnce, atOnce, most) != most)
+            lock (_atOnceWaits)
             {
+                _glucoseReadsAtOnce++;
+                _mostGlucoseReadsAtOnce = Math.Max(_mostGlucoseReadsAtOnce, _glucoseReadsAtOnce);
+                foreach (var wait in _atOnceWaits.Where(w => w.Count <= _glucoseReadsAtOnce))
+                    wait.Reached.SetResult();
+                _atOnceWaits.RemoveAll(w => w.Count <= _glucoseReadsAtOnce);
             }
             try
             {
@@ -339,7 +362,8 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
             }
             finally
             {
-                Interlocked.Decrement(ref _glucoseReadsAtOnce);
+                lock (_atOnceWaits)
+                    _glucoseReadsAtOnce--;
             }
         }
 
@@ -473,7 +497,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
                     ? Owners.TryGetValue(evaluator, out var owner) ? owner.Data[person.Tenant.Id].OnBoard : null
                     : null;
                 judged.Add(await judging.JudgeAsync(
-                    person, scope.ServiceProvider, new FlagLiveReads(latest, [], pump, onBoard), [.. conditions.Select((_, i) => i)],
+                    person, scope.ServiceProvider, new FlagLiveReads(latest, [], pump, onBoard, null), [.. conditions.Select((_, i) => i)],
                     cancellationToken));
             }
             judging.Finish();
@@ -562,6 +586,19 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public void The_demo_clinics_rising_rule_flags_a_rise_faster_than_the_double_up_arrow_and_not_one_at_it()
+    {
+        var rule = DemoClinicSeeds.TeamRules.Single(r => r.Field == CurrentStatusDataset.GlucoseRate);
+        var condition = new Harness().Condition(rule.Dataset, rule.Field, rule.Days, FlagComparison.Above, rule.Value, "mg/dL/min");
+        const decimal justAbove = GlucoseConstants.DoubleArrowMgdlPerMinute + 0.01m;
+
+        rule.Comparison.Should().Be(FlagRuleComparison.Above);
+        ReadingTrend.BucketOf(justAbove).Should().Be(TrendBucket.RisingFast);
+        condition.Matches((double)justAbove).Should().BeTrue();
+        condition.Matches((double)GlucoseConstants.DoubleArrowMgdlPerMinute).Should().BeFalse("a rise at the arrow's rate is not faster than it");
+    }
+
     private static FlagFactCondition TimeBelow(Harness harness, int days = 14, double value = 5) =>
         harness.Condition("glucose_statistics", "timeBelow", days, FlagComparison.Above, value, "%");
 
@@ -601,7 +638,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         };
         var taken = Of(LiveFactDouble.Taken);
         var kept = Of(LiveFactDouble.Kept);
-        var live = new FlagLiveReads(new SensorGlucose { Timestamp = Start.UtcDateTime, Mgdl = 140 }, null, null, null);
+        var live = new FlagLiveReads(new SensorGlucose { Timestamp = Start.UtcDateTime, Mgdl = 140 }, null, null, null, null);
         await using var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, historyClamped: false, "test");
 
         FlagFactEvaluator.JudgedOnOwnReads(taken).Should().BeTrue();

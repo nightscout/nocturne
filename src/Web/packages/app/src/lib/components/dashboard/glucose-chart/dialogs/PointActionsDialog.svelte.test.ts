@@ -76,9 +76,7 @@ describe("PointActionsDialog", () => {
     await expect.element(reading).toHaveTextContent("Fingerstick BG");
     await expect.element(reading).toHaveTextContent("126 mg/dL");
     expect(reading.element().querySelector("button")).toBeNull();
-    expect(
-      reading.element().querySelector("svg.lucide-chevron-right")
-    ).toBeNull();
+    expect(reading.element().querySelector("svg.lucide-chevron-right")).toBeNull();
   });
 
   it("lists the reading as data to inspect when it is all there is", async () => {
@@ -92,9 +90,7 @@ describe("PointActionsDialog", () => {
       })
     );
 
-    await expect
-      .element(page.getByText("Select data to inspect.", { exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByText("Select data to inspect.", { exact: true })).toBeVisible();
     await expect.element(page.getByTestId("point-bg-check")).toBeVisible();
   });
 });

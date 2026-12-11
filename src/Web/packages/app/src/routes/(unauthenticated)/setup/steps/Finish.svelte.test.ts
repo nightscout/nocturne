@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import Finish, { type ImportResult, type SourceResult } from "./Finish.svelte";
 import { PatientRelationship } from "#lib/api/index.js";
 import { patientVoice, type PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
+import { words } from "#lib/test-utils/words.js";
 
 const noop = () => {};
 
@@ -30,9 +31,7 @@ describe("Finish", () => {
   it("does not claim a data source when none was connected", async () => {
     renderFinish("fresh");
 
-    await expect
-      .element(page.getByText(/have not connected a data source yet/))
-      .toBeVisible();
+    await expect.element(page.getByText(/have not connected a data source yet/)).toBeVisible();
     await expect.element(page.getByText(/CGM is connected/)).not.toBeInTheDocument();
     await expect.element(page.getByText(/target range/)).not.toBeInTheDocument();
   });
@@ -40,25 +39,21 @@ describe("Finish", () => {
   it("says a saved connector has yet to sync", async () => {
     renderFinish("fresh", { source: "connector-saved" });
 
-    await expect
-      .element(page.getByText(/after its first sync/))
-      .toBeVisible();
+    await expect.element(page.getByText(words("after its first sync"))).toBeVisible();
   });
 
   it("says an uploader is sending only once it is", async () => {
     renderFinish("fresh", { source: "uploader-receiving" });
 
-    await expect
-      .element(page.getByText(/is sending readings to Nocturne/))
-      .toBeVisible();
+    await expect.element(page.getByText(/is sending readings to Nocturne/)).toBeVisible();
   });
 
   it.each([
-    [null, /has not been imported yet/],
-    ["failed", /some or all of the history is missing/],
-    ["running", /may still be\s+running/],
-    ["partial", /not all of it/],
-    ["complete", /now has a copy of/],
+    [null, words("has not been imported yet")],
+    ["failed", words("some or all of the history is missing")],
+    ["running", words("may still be running")],
+    ["partial", words("not all of it")],
+    ["complete", words("now has a copy of")],
   ] as const)("describes a %s import as it ended", async (importResult, lead) => {
     renderFinish("migration", { importResult });
 

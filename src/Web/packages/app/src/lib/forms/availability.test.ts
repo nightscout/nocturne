@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 /**
- * `debounceOverride` stands in for "the debounce hasn't settled on the current
- * keystroke yet"; null means it has settled on the latest value.
+ * `debounceOverride` stands in for "the debounce hasn't settled on the current keystroke yet"; null
+ * means it has settled on the latest value.
  */
 let debounceOverride: string | null = null;
 
@@ -192,9 +192,13 @@ describe("useAvailability", () => {
   });
 
   it("holds back a value too short to ask about", () => {
-    const availability = useAvailability(() => "ab", () => query({}), {
-      label: "Slug",
-    });
+    const availability = useAvailability(
+      () => "ab",
+      () => query({}),
+      {
+        label: "Slug",
+      }
+    );
 
     expect(availability.submittable).toBe(false);
   });

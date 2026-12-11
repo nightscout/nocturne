@@ -166,8 +166,8 @@
                   </span>
                 </Label>
                 <p class="text-xs text-muted-foreground">
-                  Lifespan: {formatLifespan(fallback.spec?.lifespanHours)}. Starts from the
-                  last change: {lastChange(fallback.latestEventAt)}.
+                  Lifespan: {formatLifespan(fallback.spec?.lifespanHours)}. Starts from the last
+                  change: {lastChange(fallback.latestEventAt)}.
                 </p>
               </div>
             </li>

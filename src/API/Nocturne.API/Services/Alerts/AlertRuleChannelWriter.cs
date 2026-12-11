@@ -1,12 +1,12 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Models.Requests.V4;
-using Nocturne.API.Services.Chat;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts;
@@ -201,7 +201,7 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
             return null;
         }
 
-        return await ChatIdentityDirectoryService.ReachableLinksOfTenant(db, db.TenantId)
+        return await ChatLinks.ReachableOfTenant(db, db.TenantId)
             .Where(d => d.NocturneUserId == subjectId.Value && d.Platform == platform)
             .OrderBy(d => d.CreatedAt)
             .Select(d => d.PlatformUserId)
@@ -272,15 +272,10 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
         CancellationToken ct)
     {
         var channels = requests.ToList();
-        var links = new Dictionary<(string Platform, string PlatformUserId), Guid>();
+        IReadOnlyDictionary<(string Platform, string PlatformUserId), Guid> links =
+            new Dictionary<(string, string), Guid>();
         if (channels.Any(c => ChannelDestinations.ResolvesFromLinkedIdentity(c.ChannelType)))
-        {
-            foreach (var link in await ChatIdentityDirectoryService.LinksOfTenant(db, db.TenantId)
-                         .AsNoTracking()
-                         .Select(d => new { d.Platform, d.PlatformUserId, d.NocturneUserId })
-                         .ToListAsync(ct))
-                links.TryAdd((link.Platform, link.PlatformUserId), link.NocturneUserId);
-        }
+            links = await ChatLinks.KeyMapOfTenantAsync(db, db.TenantId, reachableOnly: false, ct);
 
         return channels.Select(req =>
         {

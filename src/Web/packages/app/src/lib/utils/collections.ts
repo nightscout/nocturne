@@ -38,10 +38,7 @@ export function groupBy<T, K extends PropertyKey>(
   return groups;
 }
 
-/**
- * Each key mapped to the value of the last item carrying it; items without a
- * key are dropped.
- */
+/** Each key mapped to the value of the last item carrying it; items without a key are dropped. */
 export function indexBy<T, K extends PropertyKey, V>(
   items: Iterable<T>,
   key: (item: T) => K | null | undefined,
@@ -56,8 +53,8 @@ export function indexBy<T, K extends PropertyKey, V>(
 }
 
 /**
- * A copy of `set` with `value` added or removed: flipped when `present` is
- * omitted. A `$state` Set is updated by assigning the copy.
+ * A copy of `set` with `value` added or removed: flipped when `present` is omitted. A `$state` Set
+ * is updated by assigning the copy.
  */
 export function toggled<T>(set: ReadonlySet<T>, value: T, present = !set.has(value)): Set<T> {
   const next = new Set(set);

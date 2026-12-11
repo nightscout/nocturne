@@ -272,6 +272,7 @@ internal static class WidgetSummaryReadScopeGuard
             data.Current = null;
             data.History = [];
             data.Predictions = null;
+            data.Thresholds = null;
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))

@@ -34,7 +34,9 @@ vi.mock("#lib/api/generated/wrappeds.generated.remote.js", () => ({
 vi.mock("#lib/api/generated/coachMarks.generated.remote.js", () => ({
   getAll: () => {
     remote.marksAsked += 1;
-    return remote.marksFail ? remoteQueryError(new Error("offline")) : remoteQuery(() => remote.marks);
+    return remote.marksFail
+      ? remoteQueryError(new Error("offline"))
+      : remoteQuery(() => remote.marks);
   },
   updateStatus: (arg: unknown) => remote.updateStatus(arg),
 }));

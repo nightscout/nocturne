@@ -16,18 +16,27 @@ import {
   type TenantOverviewItem,
   type TenantOverviewResponse,
 } from "@nocturne/api-client";
-import { PeopleOverviewRequestSchema, TenantOverviewResponseSchema } from "@nocturne/api-client/schemas";
+import {
+  PeopleOverviewRequestSchema,
+  TenantOverviewResponseSchema,
+} from "@nocturne/api-client/schemas";
 import { bg, bgLabel, time } from "#lib/utils/formatting.js";
 import { wallStep } from "./wall-layout.js";
 import { OVERLAY_REVEAL_MS } from "#lib/utils/overlay-reveal.svelte.js";
 import { OVERVIEW_PING_DEBOUNCE_MS } from "./live-overview.svelte.js";
 import { answerOf, crowd as clinic, nextPoll } from "./people-crowd-fixtures.js";
 import { makePerson } from "./people-fixtures.js";
-import { overviewFeed as feed, overviewSockets as clients } from "./people-socket-fixture.svelte.js";
+import {
+  overviewFeed as feed,
+  overviewSockets as clients,
+} from "./people-socket-fixture.svelte.js";
 import { handlers } from "./people-overview-mock.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
-/** What the API answers: `data` and `error` for everyone, `groupReads` and `groupErrors` for each group. */
+/**
+ * What the API answers: `data` and `error` for everyone, `groupReads` and `groupErrors` for each
+ * group.
+ */
 const overview = $state<{
   data: TenantOverviewResponse | undefined;
   error: unknown;
@@ -35,9 +44,19 @@ const overview = $state<{
   groupsError: unknown;
   groupReads: Record<string, TenantOverviewResponse | undefined>;
   groupErrors: Record<string, unknown>;
-}>({ data: undefined, error: undefined, groups: [], groupsError: undefined, groupReads: {}, groupErrors: {} });
+}>({
+  data: undefined,
+  error: undefined,
+  groups: [],
+  groupsError: undefined,
+  groupReads: {},
+  groupErrors: {},
+});
 /** The viewer's views, or the error their read gave. */
-const views = $state<{ list: PeopleViewSummary[] | undefined; error: unknown }>({ list: [], error: undefined });
+const views = $state<{ list: PeopleViewSummary[] | undefined; error: unknown }>({
+  list: [],
+  error: undefined,
+});
 const refreshes = vi.hoisted(() => ({ count: 0, run: async () => {}, reads: [] as unknown[] }));
 const navigation = vi.hoisted(() => ({
   goto: vi.fn(async () => {}),
@@ -65,38 +84,34 @@ vi.mock("./person.js", async (importOriginal) => {
   };
 });
 vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({ refreshOnVisible: () => {} }));
-vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
+vi.mock(
+  "#lib/websocket/websocket-client.svelte.js",
+  () => import("./people-socket-fixture.svelte.js")
+);
 vi.mock(
   "#lib/api/generated/myTenants.generated.remote.js",
   () => import("./people-overview-mock.js")
 );
 
-handlers.groups = () =>
-  remoteQuery(() => overview.groups, { error: () => overview.groupsError });
+handlers.groups = () => remoteQuery(() => overview.groups, { error: () => overview.groupsError });
 handlers.overview = (args) => {
   refreshes.reads.push(args);
   const group = args?.group;
-  return remoteQuery(
-    () => (group ? overview.groupReads[group] : overview.data),
-    {
-      error: () => (group ? overview.groupErrors[group] : overview.error),
-      refresh: async () => {
-        refreshes.count++;
-        await refreshes.run();
-      },
-    }
-  );
+  return remoteQuery(() => (group ? overview.groupReads[group] : overview.data), {
+    error: () => (group ? overview.groupErrors[group] : overview.error),
+    refresh: async () => {
+      refreshes.count++;
+      await refreshes.run();
+    },
+  });
 };
 
 vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({
   getPeopleViews: () =>
-    remoteQuery(
-      () => (views.list ? { views: views.list, limit: 20 } : undefined),
-      {
-        error: () => views.error,
-        refresh: async () => {},
-      }
-    ),
+    remoteQuery(() => (views.list ? { views: views.list, limit: 20 } : undefined), {
+      error: () => views.error,
+      refresh: async () => {},
+    }),
 }));
 
 import PeopleWall from "./PeopleWall.svelte";
@@ -123,7 +138,12 @@ function flaggedMany(index: number) {
     attention: [
       { kind: TenantOverviewAttentionKind.GlucoseOutOfRange, level: NotificationUrgency.Urgent },
       { kind: TenantOverviewAttentionKind.ActiveAlert, level: NotificationUrgency.Warn },
-      { kind: TenantOverviewAttentionKind.TrackerDue, level: NotificationUrgency.Warn, trackerName: "Sensor", hoursUntilEvent: 0 },
+      {
+        kind: TenantOverviewAttentionKind.TrackerDue,
+        level: NotificationUrgency.Warn,
+        trackerName: "Sensor",
+        hoursUntilEvent: 0,
+      },
     ],
   });
 }
@@ -155,10 +175,15 @@ const wall = () => page.getByTestId("people-wall");
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
-/** Resolves once the tiles have held their places for ten frames, as the band is measured after the first draw. */
+/**
+ * Resolves once the tiles have held their places for ten frames, as the band is measured after the
+ * first draw.
+ */
 async function laidOut() {
   const layout = () =>
-    `${page.getByTestId("wall-flagged").elements().length}|${allNameElements().map((name) => name.title).join(",")}`;
+    `${page.getByTestId("wall-flagged").elements().length}|${allNameElements()
+      .map((name) => name.title)
+      .join(",")}`;
   let last = layout();
   for (let steady = 0; steady < 10; ) {
     await frame();
@@ -214,7 +239,9 @@ describe("People wall display", () => {
     overview.data = { tenants: [named(1)], ruleTeams: [] };
     render(PeopleWall);
 
-    await expect.element(page.getByTestId("wall-rules")).toHaveTextContent("Flagged by Nocturne's fixed rules.");
+    await expect
+      .element(page.getByTestId("wall-rules"))
+      .toHaveTextContent("Flagged by Nocturne's fixed rules.");
   });
 
   it("names the one team whose rules applied", async () => {
@@ -239,7 +266,9 @@ describe("People wall display", () => {
 
     await expect
       .element(page.getByTestId("wall-rules"))
-      .toHaveTextContent("Flagged by Nocturne's fixed rules and the rules of 3 teams: Ward 4, Ward 5, and Clinic.");
+      .toHaveTextContent(
+        "Flagged by Nocturne's fixed rules and the rules of 3 teams: Ward 4, Ward 5, and Clinic."
+      );
   });
 
   describe("leaving", () => {
@@ -316,7 +345,8 @@ describe("People wall display", () => {
       render(PeopleWall);
       await expect.element(page.getByText("Person 008")).toBeVisible();
 
-      const lists = () => page.getByTestId("wall-columns").element().querySelectorAll(":scope > ul");
+      const lists = () =>
+        page.getByTestId("wall-columns").element().querySelectorAll(":scope > ul");
       await expect.poll(() => lists().length).toBe(4);
       expect(namesIn("wall-columns")).toEqual(
         Array.from({ length: 8 }, (_, i) => `Person 00${i + 1}`)
@@ -354,7 +384,9 @@ describe("People wall display", () => {
       const [current, stale] = page.getByTestId("wall-line").elements();
       expect(current.innerHTML).toContain("bg-glucose-in-range");
       expect(stale.innerHTML).not.toContain("bg-glucose-");
-      expect(stale.querySelector("[data-testid='reading-age']")?.textContent?.trim()).toBe("3h ago");
+      expect(stale.querySelector("[data-testid='reading-age']")?.textContent?.trim()).toBe(
+        "3h ago"
+      );
     });
 
     it("shows No reading for a person with no reading", async () => {
@@ -600,9 +632,7 @@ describe("People wall display", () => {
 
       const last = page.getByTestId("wall-line").last().element();
       expect(last.querySelector("[data-testid='attention-reasons'] svg")).not.toBeNull();
-      expect(last.querySelector("[data-testid='attention-reasons']")?.textContent).toContain(
-        "Low"
-      );
+      expect(last.querySelector("[data-testid='attention-reasons']")?.textContent).toContain("Low");
       expect(last.querySelectorAll("[data-testid='attention-reasons'] li")).toHaveLength(1);
     });
 
@@ -664,7 +694,10 @@ describe("People wall display", () => {
       it(`keeps the footer on screen and counts every person with three reasons each at ${width} by ${height}`, async () => {
         await page.viewport(width, height);
         overview.data = {
-          tenants: [...Array.from({ length: 6 }, (_, i) => flaggedMany(i)), ...Array.from({ length: 42 }, (_, i) => named(i + 6))],
+          tenants: [
+            ...Array.from({ length: 6 }, (_, i) => flaggedMany(i)),
+            ...Array.from({ length: 42 }, (_, i) => named(i + 6)),
+          ],
         };
         render(PeopleWall);
         await expect.element(page.getByTestId("wall-clock")).toBeVisible();
@@ -677,7 +710,9 @@ describe("People wall display", () => {
         await expect.poll(clippedCards).toBe(0);
         expect(page.getByTestId("wall-flagged").elements().length).toBeGreaterThanOrEqual(1);
         const text = page.getByTestId("wall-not-shown").elements()[0]?.textContent ?? "";
-        const hidden = Number(/(\d+) more (?:people are|person is) not shown\./.exec(text)?.[1] ?? 0);
+        const hidden = Number(
+          /(\d+) more (?:people are|person is) not shown\./.exec(text)?.[1] ?? 0
+        );
         expect(allNameElements().length + hidden, text).toBe(48);
       });
     }
@@ -889,9 +924,24 @@ describe("People wall display", () => {
   });
 });
 
-const birch: StaffGroup = { id: "0193b6a0-0000-7000-8000-000000000001", name: "Birch cabin", teamName: "Camp Wren", sharesName: false };
-const oak: StaffGroup = { id: "0193b6a0-0000-7000-8000-000000000002", name: "Oak cabin", teamName: "Camp Wren", sharesName: false };
-const pine: StaffGroup = { id: "0193b6a0-0000-7000-8000-000000000003", name: "Pine cabin", teamName: "Camp Wren", sharesName: false };
+const birch: StaffGroup = {
+  id: "0193b6a0-0000-7000-8000-000000000001",
+  name: "Birch cabin",
+  teamName: "Camp Wren",
+  sharesName: false,
+};
+const oak: StaffGroup = {
+  id: "0193b6a0-0000-7000-8000-000000000002",
+  name: "Oak cabin",
+  teamName: "Camp Wren",
+  sharesName: false,
+};
+const pine: StaffGroup = {
+  id: "0193b6a0-0000-7000-8000-000000000003",
+  name: "Pine cabin",
+  teamName: "Camp Wren",
+  sharesName: false,
+};
 
 /** A query's `error` is the unwrapped body, never an `HttpError`. */
 function notFound() {
@@ -900,12 +950,13 @@ function notFound() {
 
 /** Each column's rows, top to bottom: a heading's text in brackets, or a person's name. */
 function columnRows() {
-  return [...page.getByTestId("wall-columns").element().querySelectorAll(":scope > ul")].map((list) =>
-    [...list.children].map((row) =>
-      row.getAttribute("data-testid") === "wall-heading"
-        ? `[${row.textContent?.replace(/\s+/g, " ").trim()}]`
-        : row.querySelector("p[title]")?.textContent?.trim()
-    )
+  return [...page.getByTestId("wall-columns").element().querySelectorAll(":scope > ul")].map(
+    (list) =>
+      [...list.children].map((row) =>
+        row.getAttribute("data-testid") === "wall-heading"
+          ? `[${row.textContent?.replace(/\s+/g, " ").trim()}]`
+          : row.querySelector("p[title]")?.textContent?.trim()
+      )
   );
 }
 
@@ -926,7 +977,8 @@ describe("a group's wall", () => {
     expect(refreshes.reads).toContainEqual({ group: birch.id, rules: OverviewRuleSet.Team });
     expect(
       refreshes.reads.filter(
-        (read) => JSON.stringify(read) !== JSON.stringify({ group: birch.id, rules: OverviewRuleSet.Team })
+        (read) =>
+          JSON.stringify(read) !== JSON.stringify({ group: birch.id, rules: OverviewRuleSet.Team })
       )
     ).toEqual([]);
     expect(namesIn("wall-band")).toEqual(["Person 001"]);
@@ -936,7 +988,9 @@ describe("a group's wall", () => {
     await expect
       .element(page.getByTestId("wall-hidden-in-group"))
       .toHaveTextContent("You cannot see 2 people in this group.");
-    await expect.element(page.getByTestId("wall-rules")).toHaveTextContent("Flagged by Nocturne's fixed rules.");
+    await expect
+      .element(page.getByTestId("wall-rules"))
+      .toHaveTextContent("Flagged by Nocturne's fixed rules.");
     expect(navigation.address.searchParams.get("group")).toBe(birch.id);
   });
 
@@ -948,7 +1002,9 @@ describe("a group's wall", () => {
     await expect.element(page.getByText("Person 002")).toBeVisible();
 
     expect(refreshes.reads.length).toBeGreaterThan(0);
-    expect(refreshes.reads).toEqual(refreshes.reads.map(() => ({ group: birch.id, rules: OverviewRuleSet.Team })));
+    expect(refreshes.reads).toEqual(
+      refreshes.reads.map(() => ({ group: birch.id, rules: OverviewRuleSet.Team }))
+    );
   });
 
   it("lists the same people whatever else the address holds", async () => {
@@ -961,7 +1017,8 @@ describe("a group's wall", () => {
     expect(refreshes.reads).toContainEqual({ group: birch.id, rules: OverviewRuleSet.Team });
     expect(
       refreshes.reads.filter(
-        (read) => JSON.stringify(read) !== JSON.stringify({ group: birch.id, rules: OverviewRuleSet.Team })
+        (read) =>
+          JSON.stringify(read) !== JSON.stringify({ group: birch.id, rules: OverviewRuleSet.Team })
       )
     ).toEqual([]);
     expect(columnRows().flat()).toEqual(["Person 002", "Person 003"]);
@@ -1002,7 +1059,9 @@ describe("a group's wall", () => {
     render(PeopleWall);
 
     await expect.element(page.getByText("Person 001")).toBeVisible();
-    await expect.element(page.getByTestId("wall-fallback")).toHaveTextContent(/^You are not in that group\./);
+    await expect
+      .element(page.getByTestId("wall-fallback"))
+      .toHaveTextContent(/^You are not in that group\./);
     expect(page.getByText("The list of people did not load.").elements()).toHaveLength(0);
     expect(navigation.address.searchParams.has("group")).toBe(false);
   });
@@ -1046,7 +1105,9 @@ describe("a group's wall", () => {
 
     await userEvent.keyboard("{Escape}");
 
-    expect(navigation.goto).toHaveBeenCalledWith(`/people?group=${birch.id}`, { replaceState: true });
+    expect(navigation.goto).toHaveBeenCalledWith(`/people?group=${birch.id}`, {
+      replaceState: true,
+    });
   });
 });
 
@@ -1077,11 +1138,15 @@ describe("a view's wall", () => {
     await expect.element(page.getByText("Person 003")).toBeVisible();
 
     expect(refreshes.reads).toContainEqual(viewRead);
-    expect(refreshes.reads.filter((read) => JSON.stringify(read) !== JSON.stringify(viewRead))).toEqual([]);
+    expect(
+      refreshes.reads.filter((read) => JSON.stringify(read) !== JSON.stringify(viewRead))
+    ).toEqual([]);
     expect(PeopleOverviewRequestSchema.safeParse(viewRead).success).toBe(true);
     await expect.element(page.getByTestId("wall-view")).toHaveTextContent("Lows");
     expect(page.getByTestId("wall-group").elements()).toHaveLength(0);
-    await expect.element(page.getByTestId("wall-rules")).toHaveTextContent("Flagged by Nocturne's fixed rules.");
+    await expect
+      .element(page.getByTestId("wall-rules"))
+      .toHaveTextContent("Flagged by Nocturne's fixed rules.");
   });
 
   it("lists the view's people flat, in the API's order, under no group heading", async () => {
@@ -1089,7 +1154,12 @@ describe("a view's wall", () => {
     overview.groups = [birch, oak];
     views.list = [lows];
     overview.data = {
-      tenants: [named(5, { firstGroupId: oak.id }), named(2, { firstGroupId: birch.id }), named(4), named(1, { firstGroupId: oak.id })],
+      tenants: [
+        named(5, { firstGroupId: oak.id }),
+        named(2, { firstGroupId: birch.id }),
+        named(4),
+        named(1, { firstGroupId: oak.id }),
+      ],
     };
     render(PeopleWall);
     await expect.element(page.getByText("Person 001")).toBeVisible();
@@ -1134,19 +1204,25 @@ describe("a view's wall", () => {
 
     await userEvent.keyboard("{Escape}");
 
-    expect(navigation.goto).toHaveBeenCalledWith(`/people?view=${LOWS}&q=ann`, { replaceState: true });
+    expect(navigation.goto).toHaveBeenCalledWith(`/people?view=${LOWS}&q=ann`, {
+      replaceState: true,
+    });
   });
 
   it("lists a sorted wall of everyone flat, in the API's order", async () => {
     openAt("?sort=glucose.desc");
     overview.groups = [birch, oak];
-    overview.data = { tenants: [named(2, { firstGroupId: oak.id }), named(1, { firstGroupId: birch.id }), named(3)] };
+    overview.data = {
+      tenants: [named(2, { firstGroupId: oak.id }), named(1, { firstGroupId: birch.id }), named(3)],
+    };
     render(PeopleWall);
     await expect.element(page.getByText("Person 003")).toBeVisible();
 
     expect(refreshes.reads).toContainEqual({
       rules: OverviewRuleSet.Team,
-      query: { sort: { column: PeopleSortColumn.Glucose, direction: PeopleSortDirection.Descending } },
+      query: {
+        sort: { column: PeopleSortColumn.Glucose, direction: PeopleSortDirection.Descending },
+      },
     });
     expect(columnRows().flat()).toEqual(["Person 002", "Person 001", "Person 003"]);
   });
@@ -1179,14 +1255,20 @@ describe("headings on the wall of everyone", () => {
       "[Not in your groups]",
       "Person 004",
     ]);
-    await expect.element(page.getByTestId("wall-rules")).toHaveTextContent("Flagged by Nocturne's fixed rules.");
+    await expect
+      .element(page.getByTestId("wall-rules"))
+      .toHaveTextContent("Flagged by Nocturne's fixed rules.");
   });
 
   it("shows no headings when only one heading would have people under it", async () => {
     overview.groups = [birch, oak];
     for (const firstGroupId of [birch.id, undefined]) {
       overview.data = {
-        tenants: [flagged(1, { firstGroupId: oak.id }), named(2, { firstGroupId }), named(3, { firstGroupId })],
+        tenants: [
+          flagged(1, { firstGroupId: oak.id }),
+          named(2, { firstGroupId }),
+          named(3, { firstGroupId }),
+        ],
       };
       const view = render(PeopleWall);
       await expect.element(page.getByText("Person 003")).toBeVisible();
@@ -1251,9 +1333,14 @@ describe("headings on the wall of everyone", () => {
     const headings = page.getByTestId("wall-heading").elements();
     const announced = headings.filter((heading) => heading.getAttribute("aria-hidden") !== "true");
     const hidden = headings.filter((heading) => heading.getAttribute("aria-hidden") === "true");
-    expect(announced.map((heading) => heading.textContent?.trim())).toEqual(["Birch cabin", "Oak cabin"]);
+    expect(announced.map((heading) => heading.textContent?.trim())).toEqual([
+      "Birch cabin",
+      "Oak cabin",
+    ]);
     expect(hidden.length).toBeGreaterThan(0);
-    expect(new Set(hidden.map((heading) => heading.textContent?.trim()))).toEqual(new Set(["Birch cabin"]));
+    expect(new Set(hidden.map((heading) => heading.textContent?.trim()))).toEqual(
+      new Set(["Birch cabin"])
+    );
     expect(announced[0]).toBe(headings[0]);
   });
 
@@ -1261,7 +1348,9 @@ describe("headings on the wall of everyone", () => {
     await page.viewport(1280, 150);
     overview.groups = [birch, oak];
     overview.data = {
-      tenants: Array.from({ length: 12 }, (_, i) => named(i, { firstGroupId: [birch.id, oak.id, undefined][i % 3] })),
+      tenants: Array.from({ length: 12 }, (_, i) =>
+        named(i, { firstGroupId: [birch.id, oak.id, undefined][i % 3] })
+      ),
     };
     render(PeopleWall);
     await expect.element(page.getByTestId("wall-columns")).toBeVisible();
@@ -1317,7 +1406,9 @@ describe("the overview through its generated schema", () => {
       peopleWithRulesPending: 0,
       ruleTeams: [{ id: "0193b6a0-0000-7000-8000-0000000000b1", name: "Ward 4" }],
     });
-    expect(response.ruleTeams).toEqual([{ id: "0193b6a0-0000-7000-8000-0000000000b1", name: "Ward 4" }]);
+    expect(response.ruleTeams).toEqual([
+      { id: "0193b6a0-0000-7000-8000-0000000000b1", name: "Ward 4" },
+    ]);
 
     overview.data = response;
     render(PeopleWall);
@@ -1330,7 +1421,10 @@ describe("the overview through its generated schema", () => {
   it("reads a person in none of the viewer's groups as under the last heading", async () => {
     const response = TenantOverviewResponseSchema.parse({
       tenants: [
-        named(1, { tenantId: "0193b6a0-0000-7000-8000-0000000000a1", firstGroupId: null as unknown as undefined }),
+        named(1, {
+          tenantId: "0193b6a0-0000-7000-8000-0000000000a1",
+          firstGroupId: null as unknown as undefined,
+        }),
         named(2, { tenantId: "0193b6a0-0000-7000-8000-0000000000a2", firstGroupId: birch.id }),
       ],
       hiddenCount: null,
@@ -1343,6 +1437,11 @@ describe("the overview through its generated schema", () => {
     render(PeopleWall);
     await expect.element(page.getByText("Person 002")).toBeVisible();
 
-    expect(columnRows().flat()).toEqual(["[Birch cabin]", "Person 002", "[Not in your groups]", "Person 001"]);
+    expect(columnRows().flat()).toEqual([
+      "[Birch cabin]",
+      "Person 002",
+      "[Not in your groups]",
+      "Person 001",
+    ]);
   });
 });

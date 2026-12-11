@@ -30,7 +30,10 @@ const COHORT_NUMBERS = [1, 2, 3] as const;
 export const ISOLATED_ONLY = "isolatedOnly";
 export const REQUIRE_CORROBORATION = "requireCorroboration";
 const OPTION_PARAMS = [ISOLATED_ONLY, REQUIRE_CORROBORATION] as const;
-/** The cohort food filters, as a response's unavailable filters name them, without the cohort number. */
+/**
+ * The cohort food filters, as a response's unavailable filters name them, without the cohort
+ * number.
+ */
 export const FOOD_IDS = "foodIds";
 export const FOOD_CATEGORY = "foodCategory";
 const WINDOW_PARAMS = ["minutesBefore", "minutesAfter"] as const;
@@ -106,7 +109,10 @@ export function readEventResponse(search: ReadonlyURLSearchParams): EventRespons
 }
 
 /** The search params with the builder written into them, every other parameter left as it was. */
-export function writeEventResponse(state: EventResponseState, search: ReadonlyURLSearchParams): URLSearchParams {
+export function writeEventResponse(
+  state: EventResponseState,
+  search: ReadonlyURLSearchParams
+): URLSearchParams {
   const next = new URLSearchParams(search.toString());
   for (const name of EVENT_PARAM_NAMES) next.delete(name);
   for (const [name, value] of Object.entries(eventParameters(state))) {
@@ -126,8 +132,12 @@ export function sameTimes(cohort: EventCohortDefinition): boolean {
  * window whose start and end are the same minute dropped, and no grams or foods on a cohort that is
  * not meals.
  */
-export function normalisedCohort(cohort: EventCohortDefinition, maxGrams: number): EventCohortDefinition {
-  const clamp = (g: number | undefined) => (g == null ? undefined : Math.min(maxGrams, Math.max(0, g)));
+export function normalisedCohort(
+  cohort: EventCohortDefinition,
+  maxGrams: number
+): EventCohortDefinition {
+  const clamp = (g: number | undefined) =>
+    g == null ? undefined : Math.min(maxGrams, Math.max(0, g));
   let min = clamp(cohort.minGrams);
   let max = clamp(cohort.maxGrams);
   if (min != null && max != null && min > max) [min, max] = [max, min];
@@ -141,7 +151,8 @@ export function normalisedCohort(cohort: EventCohortDefinition, maxGrams: number
     maxGrams: meal ? max : undefined,
     foodIds: meal && (cohort.foodIds?.length ?? 0) > 0 ? cohort.foodIds : undefined,
     foodCategory: meal ? toText(cohort.foodCategory) : undefined,
-    daysOfWeek: (cohort.daysOfWeek?.length ?? 0) > 0 ? toWeekdays(cohort.daysOfWeek ?? []) : undefined,
+    daysOfWeek:
+      (cohort.daysOfWeek?.length ?? 0) > 0 ? toWeekdays(cohort.daysOfWeek ?? []) : undefined,
   };
 }
 
@@ -198,7 +209,11 @@ export function withoutUnavailableEvents(
       const category = filters.has(FOOD_CATEGORY) && !!c.foodCategory;
       if (!ids && !category) return c;
       foodsDropped = true;
-      return { ...c, foodIds: ids ? undefined : c.foodIds, foodCategory: category ? undefined : c.foodCategory };
+      return {
+        ...c,
+        foodIds: ids ? undefined : c.foodIds,
+        foodCategory: category ? undefined : c.foodCategory,
+      };
     });
   const isolatedOnly = state.isolatedOnly && !filters.has(ISOLATED_ONLY);
   const requireCorroboration = state.requireCorroboration && !filters.has(REQUIRE_CORROBORATION);
@@ -213,8 +228,8 @@ export function withoutUnavailableEvents(
 }
 
 /**
- * The state without the window and grams the response's limits do not allow, which the API
- * ignored, with the parameter names it dropped as the API names them; or null when it holds none.
+ * The state without the window and grams the response's limits do not allow, which the API ignored,
+ * with the parameter names it dropped as the API names them; or null when it holds none.
  */
 export function withinLimits(
   state: EventResponseState,

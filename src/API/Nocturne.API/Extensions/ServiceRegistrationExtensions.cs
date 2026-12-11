@@ -1235,6 +1235,7 @@ public static class ServiceRegistrationExtensions
 
         // In-app notifications
         services.AddScoped<IInAppNotificationService, InAppNotificationService>();
+        services.AddScoped<INotificationBell, NotificationBell>();
         services.AddScheduledJob<NotificationResolutionJob>();
         services.AddScheduledJob<NotificationCleanupJob>();
 

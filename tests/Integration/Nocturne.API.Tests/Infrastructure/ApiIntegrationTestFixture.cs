@@ -428,6 +428,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "tracker_presets",
         "tracker_definitions",
         "in_app_notifications",
+        "notification_bell_mutes",
         "settings",
         "ui_settings",
         "myfitnesspal_matching_settings",

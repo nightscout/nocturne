@@ -1,11 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
-import {
-  HourlyComparison,
-  type HourlyPattern,
-  type HourlyPatterns,
-} from "@nocturne/api-client";
+import { HourlyComparison, type HourlyPattern, type HourlyPatterns } from "@nocturne/api-client";
 import HourlyGlance from "./HourlyGlance.svelte";
 
 const hour = (h: number, inRange: number): HourlyPattern => ({
@@ -36,18 +32,26 @@ describe("HourlyGlance", () => {
     render(HourlyGlance, { props: { report: report({ worstHours: [hour(23, 50)] }) } });
 
     const bestColumn = page.getByTestId("best-hours");
-    await expect.element(bestColumn.getByText(/No hour stood out on its own above the rest/)).toBeVisible();
+    await expect
+      .element(bestColumn.getByText(/No hour stood out on its own above the rest/))
+      .toBeVisible();
     await expect.element(bestColumn.getByRole("listitem")).not.toBeInTheDocument();
-    await expect.element(page.getByTestId("worst-hours").getByText("50.0%", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByTestId("worst-hours").getByText("50.0%", { exact: true }))
+      .toBeVisible();
   });
 
   it("says no hour stood out below the rest when only best hours are named", async () => {
     render(HourlyGlance, { props: { report: report({ bestHours: [hour(4, 100)] }) } });
 
     const worstColumn = page.getByTestId("worst-hours");
-    await expect.element(worstColumn.getByText(/No hour stood out on its own below the rest/)).toBeVisible();
+    await expect
+      .element(worstColumn.getByText(/No hour stood out on its own below the rest/))
+      .toBeVisible();
     await expect.element(worstColumn.getByRole("listitem")).not.toBeInTheDocument();
-    await expect.element(page.getByTestId("best-hours").getByText("100.0%", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByTestId("best-hours").getByText("100.0%", { exact: true }))
+      .toBeVisible();
   });
 
   it("says the hours were too close to call when neither end is named", async () => {

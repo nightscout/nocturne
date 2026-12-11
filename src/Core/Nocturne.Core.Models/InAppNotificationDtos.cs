@@ -66,6 +66,21 @@ public class InAppNotificationDto
     /// Available actions the user can take on this notification
     /// </summary>
     public List<NotificationActionDto> Actions { get; set; } = new();
+
+    /// <summary>
+    /// Whether the recipient's bell shows this notification, from their settings for its type
+    /// (<see cref="NotificationTemplate.AlwaysInBell"/>). The notifications page lists it either way. False on
+    /// a notification sent as archived or removed, which no bell shows.
+    /// </summary>
+    [Required]
+    public bool ShownInBell { get; set; }
+
+    /// <summary>
+    /// Whether a device that receives this notification raises it as a system notification
+    /// (<see cref="NotificationTemplate.RaisedOnDevice"/>). False on a notification sent as archived or removed.
+    /// </summary>
+    [Required]
+    public bool RaisedOnDevice { get; set; }
 }
 
 /// <summary>

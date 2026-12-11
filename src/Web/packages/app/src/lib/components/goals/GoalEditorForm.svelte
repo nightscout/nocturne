@@ -59,7 +59,14 @@
     type GoalDraft,
     type GoalFieldErrors,
   } from "./goal-editor.js";
-  import { figureParts, goalRule, measureName, setStepLine, unitLabel, type PinnedGoal } from "./goal-phrases.svelte.js";
+  import {
+    figureParts,
+    goalRule,
+    measureName,
+    setStepLine,
+    unitLabel,
+    type PinnedGoal,
+  } from "./goal-phrases.svelte.js";
 
   interface Props {
     /** An owner sets a goal, in force at once; any other reader proposes one. */
@@ -76,7 +83,9 @@
 
   // The form edits its own draft, from the goal it was mounted to follow.
   // svelte-ignore state_referenced_locally
-  let draft = $state<GoalDraft | null>(follows ? draftOfNextStep(follows, glucoseUnits.current) : null);
+  let draft = $state<GoalDraft | null>(
+    follows ? draftOfNextStep(follows, glucoseUnits.current) : null
+  );
   let busy = $state(false);
   let fieldErrors = $state<GoalFieldErrors | null>(null);
   let failure = $state<string | null>(null);
@@ -86,8 +95,8 @@
   const granted = $derived(page.data.effectivePermissions ?? []);
 
   /**
-   * Why the reader cannot write a new goal on the fact, or null when they can. A fact with a goal in force takes only
-   * that goal's next step.
+   * Why the reader cannot write a new goal on the fact, or null when they can. A fact with a goal
+   * in force takes only that goal's next step.
    */
   function unavailable(listed: GoalFact): string | null {
     const scope = missingScopeOf(listed.fact, granted);
@@ -106,11 +115,22 @@
   );
 
   function presetRule(preset: GoalPreset, fact: CustomReportFlagFact): string {
-    return goalRule({ unit: fact.field.unit, comparison: preset.comparison, value: preset.value, dueOn: undefined });
+    return goalRule({
+      unit: fact.field.unit,
+      comparison: preset.comparison,
+      value: preset.value,
+      dueOn: undefined,
+    });
   }
 
   const figureQuery = $derived(
-    draft ? getGoalFigure({ dataset: draft.measure.dataset, field: draft.measure.field, days: draft.days }) : null
+    draft
+      ? getGoalFigure({
+          dataset: draft.measure.dataset,
+          field: draft.measure.field,
+          days: draft.days,
+        })
+      : null
   );
   const figure = $derived(figureQuery?.current);
   const stored = $derived(draft ? storedValue(draft, glucoseUnits.current) : null);
@@ -133,7 +153,10 @@
           ? undefined
           : {
               value: figure.value,
-              outcome: figure.data === GoalFigureData.TooLittleData ? GoalOutcome.TooLittleData : undefined,
+              outcome:
+                figure.data === GoalFigureData.TooLittleData
+                  ? GoalOutcome.TooLittleData
+                  : undefined,
             },
     };
   });
@@ -153,7 +176,11 @@
     } catch (err) {
       fieldErrors = fieldErrorsOf(err);
       if (!fieldErrors)
-        failure = describeSubmitError(err, "Could not save the goal. Try again.", goalRefusals(isOwner));
+        failure = describeSubmitError(
+          err,
+          "Could not save the goal. Try again.",
+          goalRefusals(isOwner)
+        );
       else if (fieldErrors.other.length > 0) failure = fieldErrors.other.join(" ");
     }
     busy = false;
@@ -166,7 +193,12 @@
   {/if}
 {/snippet}
 
-{#snippet factRow(listed: GoalFact, detail: { rule: string } | { unit: string }, onpick: () => void, testid: string)}
+{#snippet factRow(
+  listed: GoalFact,
+  detail: { rule: string } | { unit: string },
+  onpick: () => void,
+  testid: string
+)}
   {@const fact = listed.fact}
   {@const reason = unavailable(listed)}
   {@const reasonId = `${testid}-${fact.dataset}-${fact.field.name}-unavailable`}
@@ -192,7 +224,9 @@
       </Item.Content>
     </Item.Root>
     {#if reason}
-      <p id={reasonId} class="px-4 pb-2 text-xs text-pretty" data-testid="goal-unavailable">{reason}</p>
+      <p id={reasonId} class="px-4 pb-2 text-xs text-pretty" data-testid="goal-unavailable">
+        {reason}
+      </p>
     {/if}
   </li>
 {/snippet}
@@ -208,7 +242,8 @@
     {:else}
       {#if catalogue.historyLimited}
         <p class="rounded-lg border px-3 py-2 text-sm" data-testid="goal-history-limited">
-          Your access includes only the last 24 hours. This page cannot show the value now for a goal.
+          Your access includes only the last 24 hours. This page cannot show the value now for a
+          goal.
         </p>
       {/if}
       {#each presetSets as { set, choices } (set.id)}
@@ -233,7 +268,12 @@
         <h3 class="px-3 text-sm font-medium">All measures</h3>
         <ul>
           {#each catalogue.facts as listed (listed.fact.dataset + listed.fact.field.name)}
-            {@render factRow(listed, { unit: unitLabel({ unit: listed.fact.field.unit }) }, () => (draft = draftOfFact(listed.fact)), "goal-fact")}
+            {@render factRow(
+              listed,
+              { unit: unitLabel({ unit: listed.fact.field.unit }) },
+              () => (draft = draftOfFact(listed.fact)),
+              "goal-fact"
+            )}
           {/each}
         </ul>
       </section>
@@ -249,7 +289,9 @@
             <p class="text-sm font-medium" data-testid="goal-measure">{draft.measure.label}</p>
           </div>
           {#if !follows}
-            <Button type="button" variant="ghost" size="sm" onclick={() => (draft = null)}>Change</Button>
+            <Button type="button" variant="ghost" size="sm" onclick={() => (draft = null)}
+              >Change</Button
+            >
           {/if}
         </div>
         {@render fieldError("goal-measure-error", fieldErrors?.measure)}
@@ -333,10 +375,10 @@
 
       <div class="space-y-2 rounded-xl border px-4 py-3" data-testid="goal-preview">
         <p class="text-xs text-muted-foreground">
-          {figure ? measureName(figure) : draft.measure.label}, last {plural(
-            draft.days,
-            ["# day", "# days"]
-          )}
+          {figure ? measureName(figure) : draft.measure.label}, last {plural(draft.days, [
+            "# day",
+            "# days",
+          ])}
         </p>
         {#if figureQuery?.error}
           <p class="text-sm" role="alert">
@@ -349,18 +391,30 @@
           {#if figure.value != null}
             {@const now = figureParts({ unit: figure.unit, value: figure.value }, figure.value)}
             <p class="flex items-baseline gap-1">
-              <span class="text-xl font-semibold tabular-nums" data-testid="goal-preview-value">{now.value}</span>
+              <span class="text-xl font-semibold tabular-nums" data-testid="goal-preview-value"
+                >{now.value}</span
+              >
               <span class="text-xs text-muted-foreground">{now.unit} now</span>
             </p>
           {/if}
           {#if note}
-            <p class="text-xs text-pretty text-muted-foreground" data-testid="goal-preview-note">{note}</p>
+            <p class="text-xs text-pretty text-muted-foreground" data-testid="goal-preview-note">
+              {note}
+            </p>
           {/if}
           {#if pinned}
             <GoalPin goal={pinned} decorative />
-            <p class="flex items-center gap-1.5 text-xs font-medium" data-testid="goal-preview-rule">
+            <p
+              class="flex items-center gap-1.5 text-xs font-medium"
+              data-testid="goal-preview-rule"
+            >
               <CircleDashed class="size-2.5 shrink-0 stroke-3" aria-hidden="true" />
-              {goalRule({ unit: pinned.unit, comparison: pinned.comparison, value: pinned.value, dueOn: pinned.dueOn })}
+              {goalRule({
+                unit: pinned.unit,
+                comparison: pinned.comparison,
+                value: pinned.value,
+                dueOn: pinned.dueOn,
+              })}
             </p>
           {/if}
         {/if}
@@ -373,7 +427,9 @@
           An owner of this site must accept the goal before it is in force.
         </p>
       {:else if follows}
-        <p class="text-xs text-muted-foreground" data-testid="goal-step-note">{setStepLine(follows)}</p>
+        <p class="text-xs text-muted-foreground" data-testid="goal-step-note">
+          {setStepLine(follows)}
+        </p>
       {/if}
       {#if failure}
         <p class="text-sm text-destructive" role="alert" data-testid="goal-save-error">{failure}</p>

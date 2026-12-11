@@ -26,9 +26,8 @@ import { FormGuard } from "#lib/forms/form-guard.svelte.js";
 import { WeightState } from "./state.svelte";
 
 /**
- * Instantiate WeightState inside an effect root (its constructor registers a
- * $effect) and flush so the loaded BodyWeight lands in the field before
- * assertions run.
+ * Instantiate WeightState inside an effect root (its constructor registers a $effect) and flush so
+ * the loaded BodyWeight lands in the field before assertions run.
  */
 function makeWeightState(): { w: WeightState; cleanup: () => void } {
   let w!: WeightState;

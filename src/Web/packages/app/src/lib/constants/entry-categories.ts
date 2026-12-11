@@ -50,8 +50,8 @@ export const ENTRY_CATEGORIES = {
 export type EntryCategoryId = keyof typeof ENTRY_CATEGORIES;
 
 /**
- * The English category names the backend's `TreatmentLogFilter` puts in each record's search
- * text. Not display copy: the app shows `entryCategoryName`.
+ * The English category names the backend's `TreatmentLogFilter` puts in each record's search text.
+ * Not display copy: the app shows `entryCategoryName`.
  */
 const CATEGORY_SEARCH_NAMES: Record<EntryCategoryId, string> = {
   bolus: "Insulin",
@@ -135,9 +135,9 @@ export const TREATMENT_LOG_CATEGORY: Record<EntryCategoryFilter, TreatmentLogCat
 };
 
 /**
- * The rows a Treatment Log filter keeps. Mirrors the backend's `TreatmentLogFilter`,
- * which selects the records behind the stats card, so the rows and the card's
- * figures cover the same records; a change to one must be made to the other.
+ * The rows a Treatment Log filter keeps. Mirrors the backend's `TreatmentLogFilter`, which selects
+ * the records behind the stats card, so the rows and the card's figures cover the same records; a
+ * change to one must be made to the other.
  */
 export function filterEntryRecords(records: EntryRecord[], filter: EntryFilter): EntryRecord[] {
   let filtered = records;

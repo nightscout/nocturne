@@ -37,16 +37,28 @@
     busy: boolean;
     onSave: (request: FlagRuleRequest) => void;
     onCancel: () => void;
-    /** A rule carries a level; a filter on the People page is the same fact, range and value with none. */
+    /**
+     * A rule carries a level; a filter on the People page is the same fact, range and value with
+     * none.
+     */
     mode?: "rule" | "filter";
     /**
-     * Whose rule it would be, to count the people it flags as it is edited: the team's id, or null for the viewer's
-     * own. Left out, nothing is counted.
+     * Whose rule it would be, to count the people it flags as it is edited: the team's id, or null
+     * for the viewer's own. Left out, nothing is counted.
      */
     previewTeamId?: string | null;
   }
 
-  const { facts, presets, initial, busy, onSave, onCancel, mode = "rule", previewTeamId }: Props = $props();
+  const {
+    facts,
+    presets,
+    initial,
+    busy,
+    onSave,
+    onCancel,
+    mode = "rule",
+    previewTeamId,
+  }: Props = $props();
 
   // The form edits its own copy; a changed `initial` is a new form, keyed by the caller.
   // svelte-ignore state_referenced_locally
@@ -234,7 +246,9 @@
             bind:value={draft.value}
           />
           {#if unitOf(fact)}
-            <span class="text-sm text-muted-foreground" data-testid="flag-rule-unit">{unitOf(fact)}</span>
+            <span class="text-sm text-muted-foreground" data-testid="flag-rule-unit"
+              >{unitOf(fact)}</span
+            >
           {/if}
         </div>
       </div>
@@ -249,7 +263,9 @@
               if (draft && level) draft.level = level;
             }}
           >
-            <Select.Trigger id="flag-rule-level" class="w-36">{ruleLevelLabel(draft.level)}</Select.Trigger>
+            <Select.Trigger id="flag-rule-level" class="w-36"
+              >{ruleLevelLabel(draft.level)}</Select.Trigger
+            >
             <Select.Content>
               {#each RULE_LEVELS as level (level)}
                 <Select.Item value={level} label={ruleLevelLabel(level)} />

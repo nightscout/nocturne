@@ -5,7 +5,12 @@
 <script lang="ts">
   import { formatList } from "#lib/utils/formatting.js";
   import { before, removeThenFocus } from "./refocus.js";
-  import { anchorGroupLabel, anchorLabel, anchorPhrase, scopeWord } from "./vocabulary-words.svelte.js";
+  import {
+    anchorGroupLabel,
+    anchorLabel,
+    anchorPhrase,
+    scopeWord,
+  } from "./vocabulary-words.svelte.js";
   import type { ReportResult } from "@nocturne/charts/core";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -51,13 +56,7 @@
 
   let { ws, report }: Props = $props();
 
-  type Narrowing =
-    | "timeOfDay"
-    | "weekdays"
-    | "foods"
-    | "foodCategory"
-    | "grams"
-    | ConditionKind;
+  type Narrowing = "timeOfDay" | "weekdays" | "foods" | "foodCategory" | "grams" | ConditionKind;
 
   const NARROWINGS: {
     kind: Narrowing;
@@ -150,9 +149,7 @@
   }
 
   function used(moment: Moment): Narrowing[] {
-    return NARROWINGS.filter((n) => moment[n.kind] !== undefined).map(
-      (n) => n.kind
-    );
+    return NARROWINGS.filter((n) => moment[n.kind] !== undefined).map((n) => n.kind);
   }
 
   function offered(moment: Moment) {
@@ -172,7 +169,9 @@
   function leftOut(index: number): string[] {
     const lines: string[] = [];
     for (const ref of ws.cohortsOf(index)) {
-      const omitted = findLayer(report, ref.layer)?.cohorts?.find((c) => c.number === ref.cohort)?.omitted;
+      const omitted = findLayer(report, ref.layer)?.cohorts?.find(
+        (c) => c.number === ref.cohort
+      )?.omitted;
       if (!omitted) continue;
       const line =
         omitted.reason === "scope"
@@ -186,7 +185,9 @@
   /** A rule's first sentence, and the rest behind "More". */
   function ruleParts(rule: string): { first: string; rest: string } {
     const at = rule.indexOf(". ");
-    return at < 0 ? { first: rule, rest: "" } : { first: rule.slice(0, at + 1), rest: rule.slice(at + 2) };
+    return at < 0
+      ? { first: rule, rest: "" }
+      : { first: rule.slice(0, at + 1), rest: rule.slice(at + 2) };
   }
 
   const STARTS: Record<Narrowing, MomentPatch> = $derived({
@@ -214,10 +215,17 @@
     return !b || (b.min === undefined && b.max === undefined);
   }
 
-  /** Closes a chip's popover; a condition closed with no value is removed, and the focus goes to the group's "Narrow". */
+  /**
+   * Closes a chip's popover; a condition closed with no value is removed, and the focus goes to the
+   * group's "Narrow".
+   */
   function setOpen(index: number, moment: Moment, kind: Narrowing, o: boolean) {
     open = o ? `${moment.key}:${kind}` : null;
-    if (!o && unset(moment, kind)) void removeThenFocus(() => rowOf(moment)?.querySelector("[data-narrow-add]"), () => remove(index, kind));
+    if (!o && unset(moment, kind))
+      void removeThenFocus(
+        () => rowOf(moment)?.querySelector("[data-narrow-add]"),
+        () => remove(index, kind)
+      );
   }
 
   function rowOf(moment: Moment): HTMLElement | null {
@@ -228,17 +236,20 @@
   function removeNarrowing(index: number, moment: Moment, kind: Narrowing) {
     const row = rowOf(moment);
     const chips = [...(row?.querySelectorAll("[data-narrowing]") ?? [])];
-    const target = before(chips, row?.querySelector(`[data-narrowing="${kind}"]`) ?? null, () => rowOf(moment)?.querySelector("[data-narrow-add]"));
+    const target = before(chips, row?.querySelector(`[data-narrowing="${kind}"]`) ?? null, () =>
+      rowOf(moment)?.querySelector("[data-narrow-add]")
+    );
     void removeThenFocus(target, () => remove(index, kind));
   }
 
   /** Removes a group; the focus goes to the group before it, else to "Compare with another group". */
   function removeGroup(index: number, moment: Moment) {
     const groups = [...document.querySelectorAll("[data-group-focus]")];
-    const target = before(groups, rowOf(moment)?.querySelector("[data-group-focus]") ?? null, () => document.querySelector("[data-group-add]"));
+    const target = before(groups, rowOf(moment)?.querySelector("[data-group-focus]") ?? null, () =>
+      document.querySelector("[data-group-add]")
+    );
     void removeThenFocus(target, () => ws.removeMoment(index));
   }
-
 
   function chipText(moment: Moment, kind: Narrowing): string {
     switch (kind) {
@@ -251,7 +262,10 @@
       }
       case "foods":
         return moment.foods && moment.foods.length > 0
-          ? formatList(moment.foods.map((f) => f.name), "disjunction")
+          ? formatList(
+              moment.foods.map((f) => f.name),
+              "disjunction"
+            )
           : "Pick a food";
       case "foodCategory":
         return moment.foodCategory?.trim()
@@ -259,29 +273,20 @@
           : "Pick a category";
       case "grams": {
         const g = moment.grams ?? {};
-        if (g.min !== undefined && g.max !== undefined)
-          return `${g.min} to ${g.max} g`;
+        if (g.min !== undefined && g.max !== undefined) return `${g.min} to ${g.max} g`;
         if (g.min !== undefined) return `At least ${g.min} g`;
         if (g.max !== undefined) return `At most ${g.max} g`;
         return "Any size";
       }
       case "minutesSinceMeal":
-        return (
-          sinceMealHeading(moment.minutesSinceMeal) ??
-          "Time since the last carbs: not set"
-        );
+        return sinceMealHeading(moment.minutesSinceMeal) ?? "Time since the last carbs: not set";
       case "startGlucose": {
-        const text = boundsText(
-          toDisplay(moment.startGlucose, ws.glucoseUnits),
-          ws.glucoseUnit
-        );
+        const text = boundsText(toDisplay(moment.startGlucose, ws.glucoseUnits), ws.glucoseUnit);
         return text ? `Glucose ${text}` : "Glucose at the event: not set";
       }
       case "insulinOnBoard": {
         const text = boundsText(moment.insulinOnBoard, "U");
-        return text
-          ? `Insulin on board ${text}`
-          : "Insulin on board at the event: not set";
+        return text ? `Insulin on board ${text}` : "Insulin on board at the event: not set";
       }
     }
   }
@@ -295,12 +300,7 @@
   }
 </script>
 
-<section
-  aria-labelledby="events-heading"
-  class="space-y-2"
-  id="compare-strip"
-  tabindex="-1"
->
+<section aria-labelledby="events-heading" class="space-y-2" id="compare-strip" tabindex="-1">
   <h3 id="events-heading" class="text-sm font-medium">Events</h3>
   <ul class="divide-y divide-border border-y border-border">
     {#each ws.momentViews as moment, i (moment.key)}
@@ -311,9 +311,7 @@
       )}
       <li class="py-2" data-testid="moment-row" data-moment-key={moment.key}>
         <div class="flex flex-wrap items-center gap-2">
-          <span
-            class="flex w-8 shrink-0 items-center gap-1.5 text-sm font-medium"
-          >
+          <span class="flex w-8 shrink-0 items-center gap-1.5 text-sm font-medium">
             <Swatch
               swatch={ws.show === "each"
                 ? layerSwatchOf(report, moment.cohorts[0]?.layer ?? "")
@@ -331,7 +329,9 @@
                         (moment.cohorts[0]?.cohort ?? i + 1) - 1
                       )}
             />
-            <span aria-hidden="true">{LETTERS[i]}</span><span class="sr-only">Group {LETTERS[i]}</span>
+            <span aria-hidden="true">{LETTERS[i]}</span><span class="sr-only"
+              >Group {LETTERS[i]}</span
+            >
           </span>
           {#if moment.everythingElse}
             <Badge variant="outline">
@@ -359,9 +359,7 @@
                 data-testid="anchor-menu"
               >
                 <DropdownMenu.RadioGroup
-                  bind:value={
-                    () => moment.what, (what: string) => setAnchor(i, what)
-                  }
+                  bind:value={() => moment.what, (what: string) => setAnchor(i, what)}
                 >
                   {#each ws.vocab.anchorGroups as heading (heading)}
                     <DropdownMenu.Label>{anchorGroupLabel(heading)}</DropdownMenu.Label>
@@ -390,11 +388,7 @@
                   }
                 >
                   <Popover.Trigger>
-                    {#snippet child({
-                      props,
-                    }: {
-                      props: Record<string, unknown>;
-                    })}
+                    {#snippet child({ props }: { props: Record<string, unknown> })}
                       <Button
                         {...props}
                         variant="outline"
@@ -440,8 +434,7 @@
                         <FoodCategoryInput
                           id="moment-{moment.key}-category"
                           value={moment.foodCategory}
-                          onchange={(value) =>
-                            update(i, { foodCategory: value ?? "" })}
+                          onchange={(value) => update(i, { foodCategory: value ?? "" })}
                         />
                       </div>
                     {:else if kind === "grams"}
@@ -456,8 +449,7 @@
                         id="moment-{moment.key}-since"
                         value={moment.minutesSinceMeal ?? {}}
                         highest={ws.conditionLimits("minutesSinceMeal").max}
-                        onchange={(minutesSinceMeal) =>
-                          update(i, { minutesSinceMeal })}
+                        onchange={(minutesSinceMeal) => update(i, { minutesSinceMeal })}
                       />
                     {:else if kind === "startGlucose"}
                       {@const limits = toDisplay(
@@ -488,8 +480,7 @@
                         lowest={limits.min}
                         highest={limits.max}
                         step={0.1}
-                        onchange={(insulinOnBoard) =>
-                          update(i, { insulinOnBoard })}
+                        onchange={(insulinOnBoard) => update(i, { insulinOnBoard })}
                       />
                     {/if}
                   </Popover.Content>
@@ -507,11 +498,7 @@
             {#if offered(moment).length > 0}
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger>
-                  {#snippet child({
-                    props,
-                  }: {
-                    props: Record<string, unknown>;
-                  })}
+                  {#snippet child({ props }: { props: Record<string, unknown> })}
                     <Button {...props} variant="ghost" size="xs" data-narrow-add>
                       <Plus aria-hidden="true" />
                       Narrow

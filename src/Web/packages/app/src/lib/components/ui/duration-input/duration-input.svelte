@@ -96,9 +96,7 @@
     }
     // Multiplication expression: 7x24, 7*24, 7 x 24, 7 * 24
     else {
-      const multiplyMatch = absExpr.match(
-        /^(\d+(?:\.\d+)?)\s*[x*×]\s*(\d+(?:\.\d+)?)$/
-      );
+      const multiplyMatch = absExpr.match(/^(\d+(?:\.\d+)?)\s*[x*×]\s*(\d+(?:\.\d+)?)$/);
       if (multiplyMatch) {
         result = parseFloat(multiplyMatch[1]) * parseFloat(multiplyMatch[2]);
       }
@@ -150,10 +148,11 @@
   }
 
   /**
-   * Format hours with smart day/hour display
-   * <= 48 hours: show hours only
-   * < 360 hours (15 days): show days + hours
-   * >= 360 hours: show days only
+   * Format hours with smart day/hour display:
+   *
+   * - Up to 48 hours: show hours only.
+   * - Under 360 hours (15 days): show days and hours.
+   * - 360 hours or more: show days only.
    */
   function formatHours(hours: number): string {
     const absHours = Math.abs(hours);
@@ -236,32 +235,27 @@
         <p class="font-medium mb-1">Supported formats:</p>
         <ul class="text-sm space-y-0.5">
           <li>
-            <code class="bg-muted px-1 rounded">168</code>:
-            plain hours
+            <code class="bg-muted px-1 rounded">168</code>: plain hours
           </li>
           <li>
             <code class="bg-muted px-1 rounded">7x24</code>
             or
-            <code class="bg-muted px-1 rounded">7*24</code>:
-            multiplication
+            <code class="bg-muted px-1 rounded">7*24</code>: multiplication
           </li>
           <li>
             <code class="bg-muted px-1 rounded">7d</code>
             or
-            <code class="bg-muted px-1 rounded">7 days</code>:
-            days to hours
+            <code class="bg-muted px-1 rounded">7 days</code>: days to hours
           </li>
           <li>
             <code class="bg-muted px-1 rounded">1w</code>
             or
-            <code class="bg-muted px-1 rounded">1 week</code>:
-            weeks to hours
+            <code class="bg-muted px-1 rounded">1 week</code>: weeks to hours
           </li>
           <li>
             <code class="bg-muted px-1 rounded">-24</code>
             or
-            <code class="bg-muted px-1 rounded">-2d</code>:
-            before expiration/event
+            <code class="bg-muted px-1 rounded">-2d</code>: before expiration/event
           </li>
         </ul>
       </Tooltip.Content>
@@ -286,9 +280,7 @@
     </p>
   {/if}
   {#if exceedsLifespan}
-    <p class="text-sm text-destructive px-1">
-      Exceeds tracker lifespan
-    </p>
+    <p class="text-sm text-destructive px-1">Exceeds tracker lifespan</p>
   {:else if parseErrorMessage}
     <p class="text-sm text-destructive px-1">
       {parseErrorMessage}

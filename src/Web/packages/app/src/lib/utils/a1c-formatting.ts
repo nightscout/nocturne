@@ -16,9 +16,7 @@ export function a1cDisplayValue<T>(
   return a1cUnits.current === "percent" ? value?.percent : value?.mmolMol;
 }
 
-export function formatA1cValue(
-  value: A1cDisplayValue | null | undefined
-): string {
+export function formatA1cValue(value: A1cDisplayValue | null | undefined): string {
   return formatA1cNumber(a1cDisplayValue(value));
 }
 

@@ -96,8 +96,10 @@ describe("flag rule request bodies", () => {
 
   it("refuses a level the generated schema does not know", () => {
     expect(
-      FlagRuleRequestSchema.safeParse({ ...requestOf(draftOfFact(timeBelow), timeBelow, "mg/dl"), level: "Severe" })
-        .success
+      FlagRuleRequestSchema.safeParse({
+        ...requestOf(draftOfFact(timeBelow), timeBelow, "mg/dl"),
+        level: "Severe",
+      }).success
     ).toBe(false);
   });
 });

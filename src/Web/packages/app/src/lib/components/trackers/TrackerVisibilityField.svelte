@@ -48,7 +48,5 @@
       {/each}
     </Select.Content>
   </Select.Root>
-  <p class="text-xs text-muted-foreground">
-    When to show this tracker as a pill on the dashboard
-  </p>
+  <p class="text-xs text-muted-foreground">When to show this tracker as a pill on the dashboard</p>
 </div>

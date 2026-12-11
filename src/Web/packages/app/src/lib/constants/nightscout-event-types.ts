@@ -27,5 +27,4 @@ export const NightscoutEventType = {
   DadAlert: "D.A.D. Alert",
 } as const;
 
-export type NightscoutEventType =
-  (typeof NightscoutEventType)[keyof typeof NightscoutEventType];
+export type NightscoutEventType = (typeof NightscoutEventType)[keyof typeof NightscoutEventType];

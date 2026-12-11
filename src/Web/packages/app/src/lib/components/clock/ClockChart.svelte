@@ -51,13 +51,10 @@
       DEFAULT_CHART_SETTINGS.predictionDisplayMode) as PredictionDisplayMode
   );
   const lineColorMode = $derived(
-    (chartConfig?.lineColorMode ??
-      DEFAULT_CHART_SETTINGS.lineColorMode) as LineColorMode
+    (chartConfig?.lineColorMode ?? DEFAULT_CHART_SETTINGS.lineColorMode) as LineColorMode
   );
   /* eslint-enable @typescript-eslint/consistent-type-assertions */
-  const lineColor = $derived(
-    chartConfig?.lineColor ?? DEFAULT_CHART_SETTINGS.lineColor
-  );
+  const lineColor = $derived(chartConfig?.lineColor ?? DEFAULT_CHART_SETTINGS.lineColor);
   const lookbackHours = $derived(hours || DEFAULT_ELEMENT_HOURS);
   const showPredictions = $derived(
     (chartConfig?.showPredictions ?? false) && source.predictions !== null
@@ -68,9 +65,7 @@
   });
   const withPredictions = $derived({
     from: displayDateRange.from,
-    to: showPredictions
-      ? new Date(nowMinute + predictionMinutes * 60 * 1000)
-      : displayDateRange.to,
+    to: showPredictions ? new Date(nowMinute + predictionMinutes * 60 * 1000) : displayDateRange.to,
   });
 
   const view = createChartDataView({

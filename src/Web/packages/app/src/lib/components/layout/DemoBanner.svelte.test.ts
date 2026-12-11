@@ -3,12 +3,8 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import DemoBanner from "./DemoBanner.svelte";
 
-const IN_TWENTY_MINUTES = new Date(
-  Date.now() + 20 * 60_000 + 30_000
-).toISOString();
-const IN_TWO_HOURS = new Date(
-  Date.now() + 2 * 60 * 60_000 + 30_000
-).toISOString();
+const IN_TWENTY_MINUTES = new Date(Date.now() + 20 * 60_000 + 30_000).toISOString();
+const IN_TWO_HOURS = new Date(Date.now() + 2 * 60 * 60_000 + 30_000).toISOString();
 
 describe("DemoBanner", () => {
   it("names the personal persona and links to the clinic view through the session endpoint", async () => {
@@ -20,15 +16,10 @@ describe("DemoBanner", () => {
       },
     });
 
-    await expect
-      .element(page.getByText("Demo, synthetic data", { exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByText("Demo, synthetic data", { exact: true })).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "See it as a clinic" }))
-      .toHaveAttribute(
-        "href",
-        "/api/v4/demo/session?as=clinic&redirect=/people"
-      );
+      .toHaveAttribute("href", "/api/v4/demo/session?as=clinic&redirect=/people");
     await expect.element(page.getByText("Resets in 2h", { exact: true })).toBeVisible();
   });
 
@@ -122,7 +113,9 @@ describe("DemoBanner countdown", () => {
 
   it("holds no timer once it is gone", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-    const screen = render(DemoBanner, { props: props(new Date(Date.now() + 3_600_000).toISOString()) });
+    const screen = render(DemoBanner, {
+      props: props(new Date(Date.now() + 3_600_000).toISOString()),
+    });
     await expect.element(page.getByText("Resets in 1h", { exact: true })).toBeVisible();
     expect(vi.getTimerCount()).toBe(1);
 

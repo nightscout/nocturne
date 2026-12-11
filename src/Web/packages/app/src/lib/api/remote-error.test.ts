@@ -2,8 +2,7 @@ import { describe, it, expect } from "vitest";
 import { missingItemError, rateLimitedError } from "../forms/submit-messages.svelte";
 import { remoteErrorMessage } from "./remote-error";
 
-const NEEDS_ALERTS_READWRITE =
-  "Changing alerts requires the alerts.readwrite permission.";
+const NEEDS_ALERTS_READWRITE = "Changing alerts requires the alerts.readwrite permission.";
 
 describe("remoteErrorMessage", () => {
   it("answers a scope refusal with the permission the caller named", () => {
@@ -25,9 +24,7 @@ describe("remoteErrorMessage", () => {
   });
 
   it("answers a throttled read as throttled", () => {
-    expect(remoteErrorMessage({ status: 429 }, NEEDS_ALERTS_READWRITE)).toBe(
-      rateLimitedError()
-    );
+    expect(remoteErrorMessage({ status: 429 }, NEEDS_ALERTS_READWRITE)).toBe(rateLimitedError());
   });
 
   it("answers a stale id as a missing item, not a missing permission", () => {
@@ -58,11 +55,7 @@ describe("remoteErrorMessage", () => {
     expect(remoteErrorMessage(new Error("fetch failed"), NEEDS_ALERTS_READWRITE)).toBe(
       NEEDS_ALERTS_READWRITE
     );
-    expect(remoteErrorMessage("string throw", NEEDS_ALERTS_READWRITE)).toBe(
-      NEEDS_ALERTS_READWRITE
-    );
-    expect(remoteErrorMessage(null, NEEDS_ALERTS_READWRITE)).toBe(
-      NEEDS_ALERTS_READWRITE
-    );
+    expect(remoteErrorMessage("string throw", NEEDS_ALERTS_READWRITE)).toBe(NEEDS_ALERTS_READWRITE);
+    expect(remoteErrorMessage(null, NEEDS_ALERTS_READWRITE)).toBe(NEEDS_ALERTS_READWRITE);
   });
 });

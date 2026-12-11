@@ -2,10 +2,20 @@ import { describe, expect, it } from "vitest";
 import { wrappedHostAllows } from "./wrapped-host-gate";
 
 const PAGE_ROUTE = "/(wrapped-public)/wrapped-link/[token=wrappedToken]";
-const at = (isWrappedHost: boolean, requestPathname: string, routeId: string | null = null, method = "GET") =>
-  wrappedHostAllows({ isWrappedHost, requestPathname, routeId, isRemoteRequest: false, method });
+const at = (
+  isWrappedHost: boolean,
+  requestPathname: string,
+  routeId: string | null = null,
+  method = "GET"
+) => wrappedHostAllows({ isWrappedHost, requestPathname, routeId, isRemoteRequest: false, method });
 const remote = (requestPathname: string, routeId: string | null, method = "POST") =>
-  wrappedHostAllows({ isWrappedHost: true, requestPathname, routeId, isRemoteRequest: true, method });
+  wrappedHostAllows({
+    isWrappedHost: true,
+    requestPathname,
+    routeId,
+    isRemoteRequest: true,
+    method,
+  });
 
 describe("wrappedHostAllows on the wrapped host", () => {
   it("serves its own routes, the build assets and reads of the public API prefix", () => {
@@ -14,7 +24,9 @@ describe("wrappedHostAllows on the wrapped host", () => {
     expect(at(true, "/robots.txt", "/(wrapped-public)/robots.txt")).toBe(true);
     expect(at(true, "/_app/immutable/entry/start.js")).toBe(true);
     expect(at(true, "/api/v4/public/wrapped/0123456789abcdef")).toBe(true);
-    expect(at(true, "/api/v4/public/wrapped/0123456789abcdef/images/card", null, "HEAD")).toBe(true);
+    expect(at(true, "/api/v4/public/wrapped/0123456789abcdef/images/card", null, "HEAD")).toBe(
+      true
+    );
   });
 
   it("refuses every app page, remote function and other API path", () => {

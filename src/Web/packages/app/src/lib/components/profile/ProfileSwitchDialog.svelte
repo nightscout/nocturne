@@ -44,16 +44,12 @@
   const timeshiftValid = $derived(
     Number.isInteger(timeshiftHours) && timeshiftHours >= -23 && timeshiftHours <= 23
   );
-  const durationMinutes = $derived(
-    durationUnit === "hours" ? durationValue * 60 : durationValue
-  );
+  const durationMinutes = $derived(durationUnit === "hours" ? durationValue * 60 : durationValue);
   const durationValid = $derived(
     !temporary ||
       (Number.isInteger(durationMinutes) && durationMinutes > 0 && durationMinutes <= 10080)
   );
-  const canSubmit = $derived(
-    percentageValid && timeshiftValid && durationValid && !submitting
-  );
+  const canSubmit = $derived(percentageValid && timeshiftValid && durationValid && !submitting);
 
   function reset() {
     percentage = 100;
@@ -91,7 +87,12 @@
   }
 </script>
 
-<Dialog.Root bind:open onOpenChange={(next: boolean) => { if (!next) reset(); }}>
+<Dialog.Root
+  bind:open
+  onOpenChange={(next: boolean) => {
+    if (!next) reset();
+  }}
+>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>Switch to {profileName}</Dialog.Title>
@@ -112,9 +113,9 @@
       <Alert.Root variant="warning">
         <TriangleAlert class="h-4 w-4" />
         <Alert.Description>
-          {profileActivationSource(reported) ?? "An AID system"} is reporting the profile your pump
-          runs. The switch will be recorded, but Nocturne's calculations follow the reported profile
-          while it does.
+          {profileActivationSource(reported) ?? "An AID system"} is reporting the profile your pump runs.
+          The switch will be recorded, but Nocturne's calculations follow the reported profile while it
+          does.
         </Alert.Description>
       </Alert.Root>
     {/if}
@@ -186,7 +187,9 @@
             <p class="text-xs text-destructive">Enter a length from 1 minute to 7 days.</p>
           {/if}
         {:else}
-          <p class="text-xs text-muted-foreground">Runs until another switch replaces it or it is ended.</p>
+          <p class="text-xs text-muted-foreground">
+            Runs until another switch replaces it or it is ended.
+          </p>
         {/if}
       </div>
 

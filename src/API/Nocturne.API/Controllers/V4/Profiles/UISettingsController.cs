@@ -371,6 +371,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     [HttpGet("notifications/alarms")]
     [DenyNoAccountViewer]
     [RequireScope(Scope.AlertsRead)]
+    [RemoteQuery]
     [ProducesResponseType(typeof(UserAlarmConfiguration), 200)]
     [ProducesResponseType(500)]
     public async Task<ActionResult<UserAlarmConfiguration>> GetAlarmConfiguration(
@@ -464,6 +465,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     /// <returns>The saved alarm configuration</returns>
     [HttpPut("notifications/alarms")]
     [RequireDeclaredWriteScope]
+    [RemoteCommand(Invalidates = [nameof(GetAlarmConfiguration)])]
     [ProducesResponseType(typeof(UserAlarmConfiguration), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(500)]
@@ -498,6 +500,7 @@ public class UISettingsController : ControllerBase, IWriteScopedController
     /// <returns>The saved alarm configuration</returns>
     [HttpPost("notifications/alarms/profiles")]
     [RequireDeclaredWriteScope]
+    [RemoteCommand(Invalidates = [nameof(GetAlarmConfiguration)])]
     [ProducesResponseType(typeof(UserAlarmConfiguration), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(500)]

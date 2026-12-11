@@ -20,7 +20,10 @@
 
   const { goal, decorative = false, size = "md", class: className = "" }: Props = $props();
 
-  /** A place along the bar, as a percent of the fact's scale; null for a fact the API gives no scale. */
+  /**
+   * A place along the bar, as a percent of the fact's scale; null for a fact the API gives no
+   * scale.
+   */
   const along = (value: number) =>
     goal.scaleMax ? Math.min(Math.max((value / goal.scaleMax) * 100, 0), 100) : null;
 
@@ -69,11 +72,15 @@
     >
       {#if judged}
         <span
-          class="shrink-0 rounded-full border-2 border-foreground {size === 'sm' ? 'size-2.5' : 'size-3'}
+          class="shrink-0 rounded-full border-2 border-foreground {size === 'sm'
+            ? 'size-2.5'
+            : 'size-3'}
             {met ? 'bg-foreground' : 'bg-background'}"
         ></span>
       {:else}
-        <span class="flex shrink-0 rounded-full bg-background {size === 'sm' ? 'size-2.5' : 'size-3'}">
+        <span
+          class="flex shrink-0 rounded-full bg-background {size === 'sm' ? 'size-2.5' : 'size-3'}"
+        >
           <CircleDashed class="size-full stroke-3" />
         </span>
       {/if}

@@ -15,7 +15,7 @@ const EXCURSION = "33333333-3333-3333-3333-333333333333";
 
 function adapterOver(
   outcome: AlertAcknowledgementOutcome | undefined,
-  extra: { acknowledgedBy?: string; alreadyAcknowledged?: boolean } = {},
+  extra: { acknowledgedBy?: string; alreadyAcknowledged?: boolean } = {}
 ) {
   const acknowledgeAsLinkedMember = vi.fn().mockResolvedValue({ outcome, ...extra });
   const acknowledge = vi.fn();
@@ -44,17 +44,16 @@ describe("buildBotApiClient acknowledgeAsLinkedMember", () => {
     [AlertAcknowledgementOutcome.Muted, "muted"],
     [AlertAcknowledgementOutcome.Closed, "closed"],
   ])("acknowledges through the linked member and reports %s", async (wire, expected) => {
-    const { bot, acknowledgeAsLinkedMember, acknowledge, acknowledgeExcursion } =
-      adapterOver(wire);
+    const { bot, acknowledgeAsLinkedMember, acknowledge, acknowledgeExcursion } = adapterOver(wire);
 
-    await expect(
-      bot.alerts.acknowledgeAsLinkedMember(LINK, request(EXCURSION)),
-    ).resolves.toEqual({ outcome: expected });
+    await expect(bot.alerts.acknowledgeAsLinkedMember(LINK, request(EXCURSION))).resolves.toEqual({
+      outcome: expected,
+    });
 
     expect(acknowledgeAsLinkedMember).toHaveBeenCalledExactlyOnceWith(
       LINK,
       request(EXCURSION),
-      undefined,
+      undefined
     );
     expect(acknowledge).not.toHaveBeenCalled();
     expect(acknowledgeExcursion).not.toHaveBeenCalled();
@@ -66,9 +65,7 @@ describe("buildBotApiClient acknowledgeAsLinkedMember", () => {
       alreadyAcknowledged: true,
     });
 
-    await expect(
-      bot.alerts.acknowledgeAsLinkedMember(LINK, request(EXCURSION)),
-    ).resolves.toEqual({
+    await expect(bot.alerts.acknowledgeAsLinkedMember(LINK, request(EXCURSION))).resolves.toEqual({
       outcome: "acknowledged",
       acknowledgedBy: "Alex Owner",
       alreadyAcknowledged: true,
@@ -76,24 +73,22 @@ describe("buildBotApiClient acknowledgeAsLinkedMember", () => {
   });
 
   it("sends no excursion for a request addressing the whole tenant", async () => {
-    const { bot, acknowledgeAsLinkedMember } = adapterOver(
-      AlertAcknowledgementOutcome.Muted,
-    );
+    const { bot, acknowledgeAsLinkedMember } = adapterOver(AlertAcknowledgementOutcome.Muted);
 
     await bot.alerts.acknowledgeAsLinkedMember(LINK, request(undefined));
 
     expect(acknowledgeAsLinkedMember).toHaveBeenCalledExactlyOnceWith(
       LINK,
       request(undefined),
-      undefined,
+      undefined
     );
   });
 
   it("fails rather than guess when the response carries no outcome", async () => {
     const { bot } = adapterOver(undefined);
 
-    await expect(
-      bot.alerts.acknowledgeAsLinkedMember(LINK, request(EXCURSION)),
-    ).rejects.toThrow("Acknowledge response carried no outcome");
+    await expect(bot.alerts.acknowledgeAsLinkedMember(LINK, request(EXCURSION))).rejects.toThrow(
+      "Acknowledge response carried no outcome"
+    );
   });
 });
