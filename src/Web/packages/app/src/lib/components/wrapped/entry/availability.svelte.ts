@@ -18,7 +18,10 @@ export function openWrapped(allowed: () => boolean) {
   const availability = $derived(query?.current);
 
   return {
-    /** Whether `year` is the answer rather than a placeholder: the viewer may not read reports, or the server has answered. */
+    /**
+     * Whether `year` is the answer rather than a placeholder: the viewer may not read reports, or
+     * the server has answered.
+     */
     get known(): boolean {
       return !allowed() || availability !== undefined || query?.error !== undefined;
     },

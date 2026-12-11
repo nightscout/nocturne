@@ -115,7 +115,9 @@
 
       {#if toSee.length > 0}
         <section aria-labelledby={toSeeHeadingId} class="border-b" data-testid="to-see">
-          <h5 id={toSeeHeadingId} class="px-3 pt-3 text-xs font-medium text-muted-foreground">To see</h5>
+          <h5 id={toSeeHeadingId} class="px-3 pt-3 text-xs font-medium text-muted-foreground">
+            To see
+          </h5>
           <ul>
             {#each toSee as item (item.id)}
               <li class="flex items-start gap-3 p-3">

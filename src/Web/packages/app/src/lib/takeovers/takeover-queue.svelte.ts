@@ -19,8 +19,8 @@ const RANK: Record<TakeoverId, number> = { coach: 1, wrapped: 2 };
 const ANNOUNCEMENTS: ReadonlySet<TakeoverId> = new Set(["wrapped"]);
 
 /**
- * Surfaces a hold pauses while they are open. The coach's tips draw at the top of the page and would
- * cover the hold; a dialog stays, under a critical alert's top layer.
+ * Surfaces a hold pauses while they are open. The coach's tips draw at the top of the page and
+ * would cover the hold; a dialog stays, under a critical alert's top layer.
  */
 const PAUSED_BY_HOLD: ReadonlySet<TakeoverId> = new Set(["coach"]);
 
@@ -134,7 +134,8 @@ export class TakeoverQueue {
       };
     });
 
-    const granted = () => this.#open === request.id && !(PAUSED_BY_HOLD.has(request.id) && this.#holds.length > 0);
+    const granted = () =>
+      this.#open === request.id && !(PAUSED_BY_HOLD.has(request.id) && this.#holds.length > 0);
     const deferred = () => this.#isDeferred(request);
     return {
       get granted() {

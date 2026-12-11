@@ -16,7 +16,13 @@ vi.mock("#lib/utils/when-idle.js", () => ({
 
 vi.mock("#lib/api/generated/wrappeds.generated.remote.js", () => ({
   getAvailability: () =>
-    remoteQuery(() => ({ available: true, year: 2026, final: false, opensOn: "2026-12-01", closesOn: "2027-01-31" })),
+    remoteQuery(() => ({
+      available: true,
+      year: 2026,
+      final: false,
+      opensOn: "2026-12-01",
+      closesOn: "2027-01-31",
+    })),
 }));
 
 vi.mock("#lib/api/generated/coachMarks.generated.remote.js", () => ({
@@ -99,11 +105,15 @@ describe("first-run takeovers on a new site with imported history", () => {
     watch.stop();
 
     const first = watch.samples.find((s) => s.wrapped || s.tour);
-    expect.soft(first, "the first takeover on screen").toMatchObject({ tour: true, wrapped: false });
-    expect.soft(
-      watch.samples.filter((s) => s.wrapped && s.tour).length,
-      "frames with both takeovers on screen",
-    ).toBe(0);
+    expect
+      .soft(first, "the first takeover on screen")
+      .toMatchObject({ tour: true, wrapped: false });
+    expect
+      .soft(
+        watch.samples.filter((s) => s.wrapped && s.tour).length,
+        "frames with both takeovers on screen"
+      )
+      .toBe(0);
     expect.soft(watch.focusMoves(), "focus moves into a takeover").toEqual(["tour"]);
   });
 

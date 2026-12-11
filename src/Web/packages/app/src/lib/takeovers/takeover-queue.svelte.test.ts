@@ -16,7 +16,10 @@ let cleanups: (() => void)[] = [];
 
 function start(options: { onboarding?: boolean } = {}) {
   const shell = $state({ onboarding: options.onboarding ?? true });
-  const surfaces = $state<Record<TakeoverId, Surface>>({ coach: { wants: undefined }, wrapped: { wants: undefined } });
+  const surfaces = $state<Record<TakeoverId, Surface>>({
+    coach: { wants: undefined },
+    wrapped: { wants: undefined },
+  });
   const slots = {} as Record<TakeoverId, TakeoverSlot>;
   const dismissed: TakeoverId[] = [];
   let queue!: TakeoverQueue;
@@ -28,10 +31,15 @@ function start(options: { onboarding?: boolean } = {}) {
         slots[id] = queue.request({
           id,
           wants: () => surfaces[id].wants,
-          offer: () => ({ title: `${id} title`, description: `${id} text`, open: () => {}, dismiss: () => dismissed.push(id) }),
+          offer: () => ({
+            title: `${id} title`,
+            description: `${id} text`,
+            open: () => {},
+            dismiss: () => dismissed.push(id),
+          }),
         });
       }
-    }),
+    })
   );
   flushSync();
 

@@ -5,7 +5,12 @@
   stored coach marks, as a slow API does while an import from Nightscout fills the database.
 -->
 <script lang="ts">
-  import { CoachMarkProvider, coachmark, type CoachMarkAdapter, type MarkState } from "@nocturne/coach";
+  import {
+    CoachMarkProvider,
+    coachmark,
+    type CoachMarkAdapter,
+    type MarkState,
+  } from "@nocturne/coach";
   import "@nocturne/coach/theme.css";
   import { ONBOARDING_CORE_GATE, sequences } from "#lib/coach-marks/sequences.js";
   import { coachFor, coachLabels } from "#lib/coach-marks/copy.svelte.js";
@@ -15,7 +20,10 @@
   import { createTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
   import WrappedAnnouncement from "./WrappedAnnouncement.svelte";
 
-  let { marksDelayMs = 0, importWatcher }: { marksDelayMs?: number; importWatcher?: ImportWatcher } = $props();
+  let {
+    marksDelayMs = 0,
+    importWatcher,
+  }: { marksDelayMs?: number; importWatcher?: ImportWatcher } = $props();
 
   const adapter: CoachMarkAdapter = {
     fetchAll: () => new Promise<MarkState[]>((done) => setTimeout(() => done([]), marksDelayMs)),

@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoachMarkContext } from "@nocturne/coach";
-import type { CoachMarkAdapter, MarkRegistration, MarkState, SequenceConfig } from "@nocturne/coach";
+import type {
+  CoachMarkAdapter,
+  MarkRegistration,
+  MarkState,
+  SequenceConfig,
+} from "@nocturne/coach";
 import { coachLabels } from "./copy.svelte";
 
 const SETTLE = 10;
@@ -85,7 +90,10 @@ describe("a held coach context", () => {
 
 describe("pending", () => {
   it("is false before the stored states load and once every mark on the page is done", async () => {
-    const context = create(async () => [stored("tour.one", "completed"), stored("tour.two", "dismissed")]);
+    const context = create(async () => [
+      stored("tour.one", "completed"),
+      stored("tour.two", "dismissed"),
+    ]);
     context.register(registration("tour.one"));
     context.register(registration("tour.two"));
     expect(context.pending).toBe(false);
