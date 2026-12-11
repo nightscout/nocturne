@@ -20,6 +20,27 @@ public class AlarmProfileConfigurationTests
     }
 
     [Fact]
+    public void TheDefaultThresholdsAreTheConsensusEdgesOfTheDefaultTargetGroupAndTheLevelTwoLimits()
+    {
+        var consensus = ClinicalTargets.ForPopulation(TargetGroups.Default);
+
+        DefaultGlucoseThresholds.Low.Should().Be((int)consensus.TargetLow).And.Be(70);
+        DefaultGlucoseThresholds.High.Should().Be((int)consensus.TargetHigh).And.Be(180);
+        DefaultGlucoseThresholds.UrgentLow.Should().Be((int)GlucoseConstants.VeryLowMgdl).And.Be(54);
+        DefaultGlucoseThresholds.UrgentHigh.Should().Be((int)GlucoseConstants.VeryHighMgdl).And.Be(250);
+    }
+
+    [Theory]
+    [InlineData(AlarmTriggerType.Low, 70)]
+    [InlineData(AlarmTriggerType.High, 180)]
+    [InlineData(AlarmTriggerType.UrgentLow, 54)]
+    [InlineData(AlarmTriggerType.UrgentHigh, 250)]
+    public void EachGenericAlarmStartsFromTheDefaultThreshold(AlarmTriggerType type, int expected)
+    {
+        AlarmProfileConfiguration.DefaultFor(type).Threshold.Should().Be(expected);
+    }
+
+    [Fact]
     public void TheConsensusEdgesAreWholeNumbersOfMilligramsPerDecilitre()
     {
         var consensus = ClinicalTargets.ForPopulation(TargetGroups.Default);
