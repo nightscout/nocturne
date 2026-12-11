@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
-import { lazyComponent } from "./lazy-component.svelte";
+import { lazyComponent, type LazyComponentOptions } from "./lazy-component.svelte";
 
 const Stub = (() => {}) as never;
 
-function setup(loader: () => Promise<{ default: never }>) {
+function setup(loader: () => Promise<{ default: never }>, options?: LazyComponentOptions) {
   let lazy!: ReturnType<typeof lazyComponent<never>>;
   const cleanup = $effect.root(() => {
-    lazy = lazyComponent(loader);
+    lazy = lazyComponent(loader, options);
   });
   flushSync();
   return {
@@ -133,6 +133,37 @@ describe("lazyComponent", () => {
       await advance(0);
       expect(loader).toHaveBeenCalledTimes(5);
       expect(lazy.component).toBe(Stub);
+      cleanup();
+    });
+
+    it("tells its owner once, after open has dropped, when the last retry fails", async () => {
+      const loader = vi.fn<() => Promise<{ default: never }>>().mockRejectedValue(failure);
+      let openWhenTold: boolean | undefined;
+      const onGiveUp = vi.fn(() => (openWhenTold = lazy.open));
+      const { lazy, cleanup, setOpen } = setup(loader, { onGiveUp });
+      setOpen(true);
+      await advance(1000 + 2000 + 4000 - 1);
+      expect(onGiveUp).not.toHaveBeenCalled();
+      await advance(1);
+      expect(onGiveUp).toHaveBeenCalledOnce();
+      expect(openWhenTold).toBe(false);
+      await advance(60_000);
+      expect(onGiveUp).toHaveBeenCalledOnce();
+      cleanup();
+    });
+
+    it("does not tell its owner of a failure that is retried or abandoned", async () => {
+      const loader = vi
+        .fn<() => Promise<{ default: never }>>()
+        .mockRejectedValueOnce(failure)
+        .mockResolvedValue({ default: Stub });
+      const onGiveUp = vi.fn();
+      const { cleanup, setOpen } = setup(loader, { onGiveUp });
+      setOpen(true);
+      await advance(1000);
+      setOpen(false);
+      await advance(60_000);
+      expect(onGiveUp).not.toHaveBeenCalled();
       cleanup();
     });
 

@@ -1,31 +1,42 @@
+import { version } from "$app/env";
 import type { ClientInit, HandleClientError } from "@sveltejs/kit/hooks";
 import { createRemoteSignInFetch } from "#lib/api/auth-interceptor.js";
 import { clearIfSignedOut } from "#lib/stores/member-storage.js";
+import { holdsUnsavedSignIn } from "#lib/components/auth/unsaved-sign-in.js";
 import { isWrappedHostDocument } from "#lib/wrapped-host-document.js";
 
-const PRELOAD_RELOAD_KEY = "nocturne:preload-error-reload";
-const PRELOAD_RELOAD_WINDOW_MS = 10_000;
+const RELOADED_CHUNKS_KEY = "nocturne:preload-error-reloaded";
+
+/**
+ * What names the chunk a `vite:preloadError` is about: the build the tab runs and the error's
+ * message, which carries the chunk's URL in Chrome and Firefox.
+ */
+function failedChunk(event: Event): string {
+  const payload = "payload" in event ? event.payload : undefined;
+  return `${version}|${payload instanceof Error ? payload.message : String(payload)}`;
+}
 
 /**
  * Clears what the browser kept for a member who signed out, sends a person whose command is refused
- * with 401 to sign in ({@link createRemoteSignInFetch}), and reloads the tab once after a chunk
- * fails to load.
+ * with 401 to sign in ({@link createRemoteSignInFetch}), and reloads the tab after a chunk fails to
+ * load.
  *
  * A chunk that fails to load after a deploy usually belongs to the build this tab started on, so
- * one reload fetches the current one. The window slides from the last failure: a failure that
- * follows another within it is left to surface, so an import a page retries reloads the tab at most
- * once. A missing chunk whose first failure on each page comes later than the window still reloads
- * every time (#5612).
+ * one reload fetches the current one. The tab reloads at most once per failing chunk URL per build
+ * per tab session, whenever the failure comes. A later deploy's chunk is a new key, so it may
+ * reload again. WebKit's message names no URL, so there it is once per build. No reload happens
+ * while {@link holdsUnsavedSignIn} is true; the failure is left to surface.
  */
 export const init: ClientInit = () => {
   clearIfSignedOut();
   window.fetch = createRemoteSignInFetch(window.fetch.bind(window));
-  window.addEventListener("vite:preloadError", () => {
+  window.addEventListener("vite:preloadError", (event) => {
+    if (holdsUnsavedSignIn()) return;
     try {
-      const now = Date.now();
-      const last = Number(sessionStorage.getItem(PRELOAD_RELOAD_KEY));
-      sessionStorage.setItem(PRELOAD_RELOAD_KEY, String(now));
-      if (now - last < PRELOAD_RELOAD_WINDOW_MS) return;
+      const chunk = failedChunk(event);
+      const reloaded: string[] = JSON.parse(sessionStorage.getItem(RELOADED_CHUNKS_KEY) ?? "[]");
+      if (reloaded.includes(chunk)) return;
+      sessionStorage.setItem(RELOADED_CHUNKS_KEY, JSON.stringify([...reloaded, chunk]));
     } catch {
       return;
     }
