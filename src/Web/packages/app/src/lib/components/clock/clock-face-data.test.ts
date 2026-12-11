@@ -26,8 +26,18 @@ const SENSOR = "0196c3a0-0000-7000-8000-000000000002";
 
 const data: ClockFaceData = {
   trackers: [
-    { definitionId: SITE, name: "Site", category: TrackerCategory.Cannula, urgency: NotificationUrgency.Info },
-    { definitionId: SENSOR, name: "Sensor", category: TrackerCategory.Sensor, urgency: NotificationUrgency.Hazard },
+    {
+      definitionId: SITE,
+      name: "Site",
+      category: TrackerCategory.Cannula,
+      urgency: NotificationUrgency.Info,
+    },
+    {
+      definitionId: SENSOR,
+      name: "Sensor",
+      category: TrackerCategory.Sensor,
+      urgency: NotificationUrgency.Hazard,
+    },
   ],
 };
 
@@ -48,17 +58,14 @@ describe("visibleTrackers", () => {
   it("hides a tracker below the element's visibility threshold", () => {
     expect(names({ type: "trackers", visibilityThreshold: "warn" })).toEqual(["Sensor"]);
     expect(names({ type: "trackers", visibilityThreshold: "urgent" })).toEqual([]);
-    expect(names({ type: "tracker", definitionId: SITE, visibilityThreshold: "always" })).toEqual(["Site"]);
+    expect(names({ type: "tracker", definitionId: SITE, visibilityThreshold: "always" })).toEqual([
+      "Site",
+    ]);
   });
 
   it("shows a tracker at exactly the element's visibility threshold", () => {
-    expect(names({ type: "trackers", visibilityThreshold: "hazard" })).toEqual([
-      "Sensor",
-    ]);
-    expect(names({ type: "trackers", visibilityThreshold: "info" })).toEqual([
-      "Site",
-      "Sensor",
-    ]);
+    expect(names({ type: "trackers", visibilityThreshold: "hazard" })).toEqual(["Sensor"]);
+    expect(names({ type: "trackers", visibilityThreshold: "info" })).toEqual(["Site", "Sensor"]);
   });
 
   it("shows a tracker with no urgency only when the threshold is always", () => {
@@ -66,12 +73,19 @@ describe("visibleTrackers", () => {
       trackers: [{ definitionId: SITE, name: "Site" }],
     };
     expect(visibleTrackers({ type: "trackers" }, unscheduled)).toHaveLength(1);
-    expect(
-      visibleTrackers(
-        { type: "trackers", visibilityThreshold: "info" },
-        unscheduled
-      )
-    ).toEqual([]);
+    expect(visibleTrackers({ type: "trackers", visibilityThreshold: "info" }, unscheduled)).toEqual(
+      []
+    );
+  });
+
+  it("reads the stored threshold in any letter case, and an unknown one as always", () => {
+    expect(names({ type: "trackers", visibilityThreshold: "Hazard" })).toEqual(["Sensor"]);
+    expect(names({ type: "trackers", visibilityThreshold: "" })).toEqual(["Site", "Sensor"]);
+    expect(names({ type: "trackers", visibilityThreshold: "severe" })).toEqual(["Site", "Sensor"]);
+  });
+
+  it("shows nothing at an off threshold", () => {
+    expect(names({ type: "trackers", visibilityThreshold: "off" })).toEqual([]);
   });
 
   it("shows nothing before the face's values are read", () => {
@@ -117,7 +131,9 @@ describe("dataShapeOf", () => {
   it("tells a face with values or a chart from one with neither", () => {
     expect(faceReadsData(face)).toBe(true);
     expect(faceDrawsChart(face)).toBe(true);
-    expect(faceReadsData({ rows: [{ elements: [{ type: "sg" }, { type: "chart" }] }] })).toBe(false);
+    expect(faceReadsData({ rows: [{ elements: [{ type: "sg" }, { type: "chart" }] }] })).toBe(
+      false
+    );
     expect(faceDrawsChart({ rows: [{ elements: [{ type: "iob" }] }] })).toBe(false);
   });
 });
@@ -150,11 +166,9 @@ describe("chartShapeOf", () => {
     expect(JSON.stringify(chartShapeOf(restyled))).toBe(JSON.stringify(chartShapeOf(face)));
   });
 
-  it("ignores the drawing settings and the background flag, which the server does not read", () => {
+  it("ignores the colour settings and the background flag, which the server does not read", () => {
     const restyled = structuredClone(face);
     Object.assign(restyled.rows![0].elements![1].chartConfig!, {
-      predictionMinutes: 120,
-      predictionDisplayMode: "lines",
       lineColorMode: "single",
       lineColor: "#ff0000",
       asBackground: true,
@@ -163,22 +177,39 @@ describe("chartShapeOf", () => {
     expect(chartShapeOf(restyled)).toEqual(chartShapeOf(face));
   });
 
+  it("keeps the forecast's minutes and mode, which the server cuts the forecast by", () => {
+    const forecast = structuredClone(face);
+    Object.assign(forecast.rows![0].elements![1].chartConfig!, {
+      predictionMinutes: 120,
+      predictionDisplayMode: "lines",
+    });
+
+    expect(chartShapeOf(forecast).rows![0].elements![0].chartConfig).toMatchObject({
+      predictionMinutes: 120,
+      predictionDisplayMode: "lines",
+    });
+  });
+
   it("reads a chart saved without a chart config as one with no flags", () => {
-    expect(
-      chartShapeOf({ rows: [{ elements: [{ type: "chart", hours: 3 }] }] })
-    ).toStrictEqual({
+    expect(chartShapeOf({ rows: [{ elements: [{ type: "chart", hours: 3 }] }] })).toStrictEqual({
       rows: [{ elements: [{ type: "chart", hours: 3, chartConfig: {} }] }],
     });
   });
 
-  it("changes with the hours or a track flag", () => {
+  it("changes with the hours, a track flag, or the forecast's minutes or mode", () => {
     const hours = structuredClone(face);
     hours.rows![0].elements![1].hours = 12;
     const flag = structuredClone(face);
     flag.rows![0].elements![1].chartConfig!.showIob = true;
+    const minutes = structuredClone(face);
+    minutes.rows![0].elements![1].chartConfig!.predictionMinutes = 120;
+    const mode = structuredClone(face);
+    mode.rows![0].elements![1].chartConfig!.predictionDisplayMode = "lines";
 
     expect(chartShapeOf(hours)).not.toEqual(chartShapeOf(face));
     expect(chartShapeOf(flag)).not.toEqual(chartShapeOf(face));
+    expect(chartShapeOf(minutes)).not.toEqual(chartShapeOf(face));
+    expect(chartShapeOf(mode)).not.toEqual(chartShapeOf(face));
   });
 });
 
@@ -209,6 +240,8 @@ describe("missingScopeFor", () => {
   });
 
   it("names the permission the caller needs", () => {
-    expect(missingScopeReason("treatments.read")).toBe('You need the "View treatments" permission.');
+    expect(missingScopeReason("treatments.read")).toBe(
+      'You need the "View treatments" permission.'
+    );
   });
 });

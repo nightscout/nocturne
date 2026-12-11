@@ -7,10 +7,12 @@
   let {
     notifications,
     waiting,
+    observe,
   }: {
     notifications: InAppNotificationDto[];
     /** A deferred announcement in the shell's takeover queue, with what its tray entry calls. */
     waiting?: { open: () => void; dismiss: () => void };
+    observe?: (store: ReturnType<typeof createTestRealtimeStore>) => void;
   } = $props();
 
   // The notifications are set on the store directly.
@@ -35,6 +37,8 @@
       }),
     });
   }
+  // svelte-ignore state_referenced_locally
+  observe?.(store);
 </script>
 
 <SidebarNotifications />

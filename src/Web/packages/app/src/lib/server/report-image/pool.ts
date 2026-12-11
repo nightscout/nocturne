@@ -28,9 +28,9 @@ export interface RenderPoolOptions {
 }
 
 /**
- * A fixed set of worker threads, each drawing one job at a time, with a bounded queue. A canvas render
- * is synchronous and can take seconds, so it runs here rather than on the web app's event loop, and
- * the queue bounds how much waits in memory.
+ * A fixed set of worker threads, each drawing one job at a time, with a bounded queue. A canvas
+ * render is synchronous and can take seconds, so it runs here rather than on the web app's event
+ * loop, and the queue bounds how much waits in memory.
  */
 export class RenderPool<J> {
   private readonly slots: Slot[] = [];
@@ -39,10 +39,13 @@ export class RenderPool<J> {
 
   constructor(
     private readonly script: URL | string,
-    private readonly options: RenderPoolOptions,
+    private readonly options: RenderPoolOptions
   ) {}
 
-  /** The job's PNG; refuses with RenderPoolBusyError when every worker is drawing and the queue is full. */
+  /**
+   * The job's PNG; refuses with RenderPoolBusyError when every worker is drawing and the queue is
+   * full.
+   */
   run(job: J): Promise<Uint8Array> {
     if (this.queue.length >= this.options.queueLimit && !this.idleSlot())
       return Promise.reject(new RenderPoolBusyError());
@@ -98,15 +101,23 @@ export class RenderPool<J> {
     };
     const onMessage = (message: { id: number; png?: Uint8Array; error?: string }) => {
       if (message.id !== id) return;
-      settle(() => (message.png ? pending.resolve(message.png) : pending.reject(new Error(message.error ?? "The render failed."))));
+      settle(() =>
+        message.png
+          ? pending.resolve(message.png)
+          : pending.reject(new Error(message.error ?? "The render failed."))
+      );
     };
     const onFailure = (err: unknown) => {
       replace();
-      settle(() => pending.reject(err instanceof Error ? err : new Error("The render worker stopped.")));
+      settle(() =>
+        pending.reject(err instanceof Error ? err : new Error("The render worker stopped."))
+      );
     };
     const timer = setTimeout(() => {
       replace();
-      settle(() => pending.reject(new Error(`The render took longer than ${this.options.timeoutMs} ms.`)));
+      settle(() =>
+        pending.reject(new Error(`The render took longer than ${this.options.timeoutMs} ms.`))
+      );
     }, this.options.timeoutMs);
     slot.worker.on("message", onMessage);
     slot.worker.once("error", onFailure);

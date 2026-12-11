@@ -5,7 +5,10 @@
 -->
 <script lang="ts">
   import { TenantOverviewAttentionKind, type TenantOverviewItem } from "@nocturne/api-client";
-  import { VALUE_TONE, alertLevel } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
+  import {
+    VALUE_TONE,
+    alertLevel,
+  } from "#lib/components/status-pills/tracker-pill-style.svelte.js";
   import { formatNumber } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import Lock from "@lucide/svelte/icons/lock";
@@ -51,7 +54,9 @@
   >
     {#snippet trigger()}
       {#if count > 1}
-        <span class="tabular-nums {tone}" aria-hidden="true" data-testid="alert-count">{formatNumber(count)}</span>
+        <span class="tabular-nums {tone}" aria-hidden="true" data-testid="alert-count"
+          >{formatNumber(count)}</span
+        >
       {/if}
       <TriangleAlert class="size-4 {tone}" aria-hidden="true" data-testid="alert-mark" />
     {/snippet}

@@ -27,8 +27,7 @@ const deduplication = vi.hoisted(() => ({
   requested: vi.fn(),
 }));
 vi.mock("#lib/api/generated/deduplications.generated.remote.js", async () => {
-  const { reactiveFields } =
-    await import("#lib/test-stubs/reactive-fields.svelte.js");
+  const { reactiveFields } = await import("#lib/test-stubs/reactive-fields.svelte.js");
   deduplication.query = reactiveFields<CurrentRun>({ current: undefined });
   return {
     getCurrentJobStatus: () => {
@@ -56,9 +55,7 @@ describe("DataMaintenanceCard", () => {
     };
     render(DataMaintenanceCard);
 
-    await expect
-      .element(browser.getByTestId("deduplicate-records"))
-      .toBeVisible();
+    await expect.element(browser.getByTestId("deduplicate-records")).toBeVisible();
     await expect
       .element(browser.getByTestId("deduplication-unavailable"))
       .toHaveTextContent(
@@ -79,9 +76,7 @@ describe("DataMaintenanceCard", () => {
 
     await expect.element(browser.getByText("Run deduplication")).toBeVisible();
     expect(deduplication.requested).toHaveBeenCalled();
-    expect(
-      document.querySelector('[data-testid="deduplication-unavailable"]')
-    ).toBeNull();
+    expect(document.querySelector('[data-testid="deduplication-unavailable"]')).toBeNull();
   });
 
   it.each(["Pending", "Running"])(
@@ -91,31 +86,20 @@ describe("DataMaintenanceCard", () => {
       deduplication.query.current = { run: { state } };
       render(DataMaintenanceCard);
 
-      await expect
-        .element(browser.getByText("Deduplication running..."))
-        .toBeVisible();
+      await expect.element(browser.getByText("Deduplication running...")).toBeVisible();
       expect(document.body.textContent).not.toContain("Run deduplication");
     }
   );
 
-  it.each([
-    null,
-    { state: "Completed" },
-    { state: "Failed" },
-    { state: "Cancelled" },
-  ])(
+  it.each([null, { state: "Completed" }, { state: "Failed" }, { state: "Cancelled" }])(
     "offers to run deduplication when the tenant's current run is %j",
     async (run) => {
       page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
       deduplication.query.current = { run };
       render(DataMaintenanceCard);
 
-      await expect
-        .element(browser.getByText("Run deduplication"))
-        .toBeVisible();
-      expect(document.body.textContent).not.toContain(
-        "Deduplication running..."
-      );
+      await expect.element(browser.getByText("Run deduplication")).toBeVisible();
+      expect(document.body.textContent).not.toContain("Deduplication running...");
     }
   );
 
@@ -128,9 +112,7 @@ describe("DataMaintenanceCard", () => {
     };
     render(DataMaintenanceCard);
 
-    expect(
-      document.querySelector('[data-testid="deduplicate-records"]')
-    ).toBeNull();
+    expect(document.querySelector('[data-testid="deduplicate-records"]')).toBeNull();
     expect(document.body.textContent).not.toContain("Remove demo data");
   });
 
@@ -138,9 +120,7 @@ describe("DataMaintenanceCard", () => {
     page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
     render(DataMaintenanceCard);
 
-    await expect
-      .element(browser.getByTestId("deduplicate-records"))
-      .toBeVisible();
+    await expect.element(browser.getByTestId("deduplicate-records")).toBeVisible();
     expect(document.body.textContent).toContain("Remove demo data");
   });
 
@@ -153,9 +133,7 @@ describe("DataMaintenanceCard", () => {
     };
     render(DataMaintenanceCard);
 
-    expect(
-      document.querySelector('[data-testid="deduplicate-records"]')
-    ).toBeNull();
+    expect(document.querySelector('[data-testid="deduplicate-records"]')).toBeNull();
     expect(document.body.textContent).toContain("Remove demo data");
   });
 
@@ -164,9 +142,7 @@ describe("DataMaintenanceCard", () => {
     page.data = { effectivePermissions: ["*"], isPlatformAdmin: false };
     render(DataMaintenanceCard);
 
-    await expect
-      .element(browser.getByTestId("deduplicate-records"))
-      .toBeVisible();
+    await expect.element(browser.getByTestId("deduplicate-records")).toBeVisible();
     expect(document.body.textContent).not.toContain("Remove demo data");
   });
 

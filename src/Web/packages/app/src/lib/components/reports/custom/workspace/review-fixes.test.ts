@@ -28,7 +28,8 @@ describe("the lens switch", () => {
     ws.toggleSignal("glucose");
     expect(ws.setDayGroupPreset("fridayAndWeekend")).toBeNull();
     ws.setLens("timeline");
-    for (const id of ["target", "iob", "cob", "basal", "carbs", "boluses"] as const) ws.toggleSignal(id);
+    for (const id of ["target", "iob", "cob", "basal", "carbs", "boluses"] as const)
+      ws.toggleSignal(id);
 
     const reason = ws.lensReason("typical_day");
     expect(reason).toMatch(/too many signals and options/);
@@ -54,7 +55,9 @@ function claims(ws: Workspace): { claim: string; holds: boolean }[] {
     const word = words.leaveOutPhrase(l.id);
     const said = new RegExp(`without [^,]*\\b${word}\\b`).test(text);
     if (!said) continue;
-    const sent = json.includes(`"${l.parameter}":true`) || (defaults[l.id] && !json.includes(`"${l.parameter}":false`));
+    const sent =
+      json.includes(`"${l.parameter}":true`) ||
+      (defaults[l.id] && !json.includes(`"${l.parameter}":false`));
     out.push({ claim: `without ${word}`, holds: sent });
   }
   return out;
@@ -78,7 +81,8 @@ describe("the caption never claims what the spec does not send", () => {
           if (!optionsFirst) options();
           // An empty chart shows no caption.
           if (ws.toSpec() === null) continue;
-          for (const c of claims(ws)) expect(c.holds, `${s.id} ${lens} ${show}: ${c.claim}`).toBe(true);
+          for (const c of claims(ws))
+            expect(c.holds, `${s.id} ${lens} ${show}: ${c.claim}`).toBe(true);
         }
   });
 });
@@ -106,7 +110,8 @@ describe("small multiples", () => {
 describe("glucose in words", () => {
   it("writes glucose at the event in the tenant's unit in a table's caption too", () => {
     const mmol: CustomReportCatalogue = structuredClone(liveCatalogue);
-    for (const d of mmol.datasets) for (const f of d.fields) if (f.unit === "mg/dL") f.unit = "mmol/L";
+    for (const d of mmol.datasets)
+      for (const f of d.fields) if (f.unit === "mg/dL") f.unit = "mmol/L";
     const report = new Report(mmol);
     report.add("table");
     const table = report.blocks[1];
@@ -126,39 +131,131 @@ describe("the words of the vocabulary", () => {
     const check = (kind: string, ids: readonly string[], words: Record<string, string>) => {
       for (const id of ids) if (!Object.hasOwn(words, id)) missing.push(`${kind} ${id}`);
     };
-    check("signal", ws.signals.map((s) => s.id), words.signalLabels());
-    check("signal in a sentence", ws.signals.map((s) => s.id), words.signalPhrases());
-    check("signal description", ws.signals.map((s) => s.id), words.signalDescriptions());
-    check("section", [...ws.sections.map((s) => s.id), ...ws.signals.map((s) => s.section)], words.sectionLabels());
-    check("signal group", [...ws.sections.flatMap((s) => s.groups), ...ws.signals.map((s) => s.group)], words.signalGroupLabels());
-    check("search key", ws.signals.flatMap((s) => s.searchKeys), Object.fromEntries(Object.keys(words.searchTermWords()).map((k) => [k, k])));
+    check(
+      "signal",
+      ws.signals.map((s) => s.id),
+      words.signalLabels()
+    );
+    check(
+      "signal in a sentence",
+      ws.signals.map((s) => s.id),
+      words.signalPhrases()
+    );
+    check(
+      "signal description",
+      ws.signals.map((s) => s.id),
+      words.signalDescriptions()
+    );
+    check(
+      "section",
+      [...ws.sections.map((s) => s.id), ...ws.signals.map((s) => s.section)],
+      words.sectionLabels()
+    );
+    check(
+      "signal group",
+      [...ws.sections.flatMap((s) => s.groups), ...ws.signals.map((s) => s.group)],
+      words.signalGroupLabels()
+    );
+    check(
+      "search key",
+      ws.signals.flatMap((s) => s.searchKeys),
+      Object.fromEntries(Object.keys(words.searchTermWords()).map((k) => [k, k]))
+    );
     check("lens", ws.lenses, words.lensLabels());
     check("lens in a sentence", ws.lenses, words.lensPhrases());
     check("lens description", ws.lenses, words.lensDescriptions());
-    check("family", ws.families.map((f) => f.id), words.familyLabels());
-    check("kind of event", ws.anchors.map((a) => a.id), words.anchorLabels());
-    check("kind of event at the start of a sentence", ws.anchors.map((a) => a.id), words.anchorHeadings());
-    check("kind of event in a sentence", ws.anchors.map((a) => a.id), words.anchorPhrases());
-    check("verb of a kind of event", ws.anchors.map((a) => a.id), words.anchorVerbs());
+    check(
+      "family",
+      ws.families.map((f) => f.id),
+      words.familyLabels()
+    );
+    check(
+      "kind of event",
+      ws.anchors.map((a) => a.id),
+      words.anchorLabels()
+    );
+    check(
+      "kind of event at the start of a sentence",
+      ws.anchors.map((a) => a.id),
+      words.anchorHeadings()
+    );
+    check(
+      "kind of event in a sentence",
+      ws.anchors.map((a) => a.id),
+      words.anchorPhrases()
+    );
+    check(
+      "verb of a kind of event",
+      ws.anchors.map((a) => a.id),
+      words.anchorVerbs()
+    );
     check("group of kinds of event", ws.anchorGroups, words.anchorGroupLabels());
-    check("day kind", ws.dayKinds.map((k) => k.id), words.dayKindLabels());
-    check("day group preset", ws.dayGroupPresets.map((p) => p.id), words.dayGroupPresetLabels());
-    check("leave out", ws.leaveOuts.map((l) => l.id), words.leaveOutLabels());
-    check("leave out in a sentence", ws.leaveOuts.map((l) => l.id), words.leaveOutPhrases());
-    check("range", ws.rangePresets.map((p) => p.id), words.rangeLabels());
-    check("view", ws.events.shows.map((s) => s.id), words.eventShowLabels());
-    check("figure", ws.events.outcomes.map((o) => o.id), words.outcomeLabels());
-    check("figure in a sentence", ws.events.outcomes.map((o) => o.id), words.outcomePhrases());
+    check(
+      "day kind",
+      ws.dayKinds.map((k) => k.id),
+      words.dayKindLabels()
+    );
+    check(
+      "day group preset",
+      ws.dayGroupPresets.map((p) => p.id),
+      words.dayGroupPresetLabels()
+    );
+    check(
+      "leave out",
+      ws.leaveOuts.map((l) => l.id),
+      words.leaveOutLabels()
+    );
+    check(
+      "leave out in a sentence",
+      ws.leaveOuts.map((l) => l.id),
+      words.leaveOutPhrases()
+    );
+    check(
+      "range",
+      ws.rangePresets.map((p) => p.id),
+      words.rangeLabels()
+    );
+    check(
+      "view",
+      ws.events.shows.map((s) => s.id),
+      words.eventShowLabels()
+    );
+    check(
+      "figure",
+      ws.events.outcomes.map((o) => o.id),
+      words.outcomeLabels()
+    );
+    check(
+      "figure in a sentence",
+      ws.events.outcomes.map((o) => o.id),
+      words.outcomePhrases()
+    );
     check("along", ws.events.along, words.alongLabels());
     check("along in a sentence", ws.events.along, words.alongPhrases());
     check("when axis", ws.events.whenAxes, words.whenAxisLabels());
     check("when axis choice", ws.events.whenAxes, words.whenAxisChoices());
-    check("mark", ws.cells.flatMap((c) => [...c.marks, ...(c.fromStartMarks ?? [])].map((m) => m.word)), words.markLabels());
+    check(
+      "mark",
+      ws.cells.flatMap((c) => [...c.marks, ...(c.fromStartMarks ?? [])].map((m) => m.word)),
+      words.markLabels()
+    );
     check("source", [...ws.sources.figures, ...ws.sources.tables], words.sourceLabels());
-    for (const scope of [...ws.cells.flatMap((c) => c.scopes), ...ws.anchors.flatMap((a) => a.scopes), ...ws.dayKinds.flatMap((k) => k.scopes)])
+    for (const scope of [
+      ...ws.cells.flatMap((c) => c.scopes),
+      ...ws.anchors.flatMap((a) => a.scopes),
+      ...ws.dayKinds.flatMap((k) => k.scopes),
+    ])
       if (words.scopeWord(scope) === scope) missing.push(`scope ${scope}`);
-    check("starter", STARTERS.map((s) => s.id), Object.fromEntries(Object.entries(words.starterWords(String)).map(([id, w]) => [id, w.title])));
-    check("starter group", STARTERS.map((s) => s.group), words.starterGroupLabels());
+    check(
+      "starter",
+      STARTERS.map((s) => s.id),
+      Object.fromEntries(Object.entries(words.starterWords(String)).map(([id, w]) => [id, w.title]))
+    );
+    check(
+      "starter group",
+      STARTERS.map((s) => s.group),
+      words.starterGroupLabels()
+    );
     expect([...new Set(missing)]).toEqual([]);
   });
 
@@ -184,7 +281,9 @@ describe("the range a chart can take", () => {
     const reasons = Object.fromEntries(report.ranges.map((r) => [r.id, r.reason]));
 
     expect(reasons["14d"]).toBeNull();
-    expect(reasons["28d"]).toMatch(/^(Insulin on board|Basal delivered|Boluses|Carbs|Modes|Overrides|[A-Z][a-z ,]+) shows at most 14 days\. Choose a shorter range first\.$/);
+    expect(reasons["28d"]).toMatch(
+      /^(Insulin on board|Basal delivered|Boluses|Carbs|Modes|Overrides|[A-Z][a-z ,]+) shows at most 14 days\. Choose a shorter range first\.$/
+    );
     expect(report.setRange(672)).toBe(reasons["28d"]);
     expect(report.rangeHours).toBe(24);
   });
@@ -193,14 +292,16 @@ describe("the range a chart can take", () => {
     for (const s of STARTERS) {
       const report = new Report(liveCatalogue, s);
       for (const block of report.blocks)
-        if (block.kind === "chart") expect(block.ws.reportRangeReason(report.rangeHours), s.id).toBeNull();
+        if (block.kind === "chart")
+          expect(block.ws.reportRangeReason(report.rangeHours), s.id).toBeNull();
     }
   });
 
   it("gives a count of readings no unit, so it takes no unit of a track's two", () => {
     const ws = new Workspace(liveCatalogue);
     ws.setLens("typical_day");
-    for (const id of ["glucose", "ranges", "readings"] as const) expect(ws.toggleSignal(id), id).toBeNull();
+    for (const id of ["glucose", "ranges", "readings"] as const)
+      expect(ws.toggleSignal(id), id).toBeNull();
     const tracks = (ws.toSpec() as { panels: { tracks: { id: string }[] }[] }).panels[0].tracks;
     // Glucose and percent are the lane's two units; the count of readings adds none, so no second track.
     expect(tracks.map((t) => t.id)).toEqual(["lane-glucose"]);
@@ -221,8 +322,14 @@ describe("a name at the start of a sentence and inside one", () => {
     ws.setLens("event");
     ws.addMoment(EventAnchorKind.SleepStart);
     ws.addMoment(EventAnchorKind.Wake);
-    ws.updateMoment(0, { what: EventAnchorKind.SleepStart, timeOfDay: { fromMinute: 1320, toMinute: 1380 } });
-    ws.updateMoment(1, { what: EventAnchorKind.Wake, timeOfDay: { fromMinute: 360, toMinute: 480 } });
+    ws.updateMoment(0, {
+      what: EventAnchorKind.SleepStart,
+      timeOfDay: { fromMinute: 1320, toMinute: 1380 },
+    });
+    ws.updateMoment(1, {
+      what: EventAnchorKind.Wake,
+      timeOfDay: { fromMinute: 360, toMinute: 480 },
+    });
 
     expect(ws.groupHeading(0)).toBe("A: Sleep starts 22:00 to 23:00");
     expect(ws.groupHeading(1)).toBe("B: Wake-ups 06:00 to 08:00");
@@ -233,8 +340,12 @@ describe("a name at the start of a sentence and inside one", () => {
     expect(sinceMealHeading({ min: 240 })).toBe("No carbs in the 4 hours before");
     expect(sinceMealText({ max: 60 })).toBe("carbs in the hour before");
     expect(sinceMealHeading({ max: 60 })).toBe("Carbs in the hour before");
-    expect(sinceMealText({ min: 30, max: 120 })).toBe("the last carbs 30 minutes to 2 hours before");
-    expect(sinceMealHeading({ min: 30, max: 120 })).toBe("The last carbs 30 minutes to 2 hours before");
+    expect(sinceMealText({ min: 30, max: 120 })).toBe(
+      "the last carbs 30 minutes to 2 hours before"
+    );
+    expect(sinceMealHeading({ min: 30, max: 120 })).toBe(
+      "The last carbs 30 minutes to 2 hours before"
+    );
     expect(sinceMealHeading(undefined)).toBeNull();
   });
 
@@ -252,7 +363,9 @@ describe("a name at the start of a sentence and inside one", () => {
     ws.setEvent({ before: 0, after: 120 });
 
     expect(ws.captionText()).toContain("around meals, from the event to 2 hours after");
-    expect(ws.optionsSummary).toBe("from the event to 2 hours after, without illness and manual mode");
+    expect(ws.optionsSummary).toBe(
+      "from the event to 2 hours after, without illness and manual mode"
+    );
   });
 
   it("says what a day had with a capital at the start and in lower case inside", () => {
@@ -263,7 +376,11 @@ describe("a name at the start of a sentence and inside one", () => {
       [{ kind: "low" }, "Days with a low", "days with a low"],
       [{ kind: "lowOvernight" }, "Days with a low from 0h to 6h", "days with a low from 0h to 6h"],
       [{ kind: "carbs" }, "Days by total carbs", "days by total carbs"],
-      [{ kind: "carbs", minCarbs: 100 }, "Days with at least 100 g of carbs", "days with at least 100 g of carbs"],
+      [
+        { kind: "carbs", minCarbs: 100 },
+        "Days with at least 100 g of carbs",
+        "days with at least 100 g of carbs",
+      ],
     ] as const;
     for (const [filter, heading, phrase] of cases) {
       expect(dayFilterText(filter, clock)).toBe(heading);
@@ -291,9 +408,17 @@ describe("a name at the start of a sentence and inside one", () => {
     report.add("figures");
     const figures = report.blocks[1];
     if (figures.kind !== "figures") throw new Error("figures");
-    expect(report.caption(figures)).toMatch(/^Glucose statistics: \d+ figures over the last \d+ days$/);
-    for (const column of report.columns(figures).filter((c) => c.on).slice(1)) report.toggleColumn(report.blocks[1] as typeof figures, column.field);
-    expect(report.caption(report.blocks[1])).toMatch(/^Glucose statistics: 1 figure over the last \d+ days$/);
+    expect(report.caption(figures)).toMatch(
+      /^Glucose statistics: \d+ figures over the last \d+ days$/
+    );
+    for (const column of report
+      .columns(figures)
+      .filter((c) => c.on)
+      .slice(1))
+      report.toggleColumn(report.blocks[1] as typeof figures, column.field);
+    expect(report.caption(report.blocks[1])).toMatch(
+      /^Glucose statistics: 1 figure over the last \d+ days$/
+    );
   });
 
   it("separates the groups and options of a caption as a list, and the clause before them by a space", () => {

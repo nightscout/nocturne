@@ -14,6 +14,7 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 /// <remarks>
 /// A source scan: the offence is the text of a catch clause, which reflection cannot see.
 /// </remarks>
+[Trait("Category", "Guard")]
 public partial class ConnectorCancelTimeoutRuleTests
 {
     private sealed record Allowed(string File, string Member, string Reason);

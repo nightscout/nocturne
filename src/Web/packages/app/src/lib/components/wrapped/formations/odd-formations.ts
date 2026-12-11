@@ -5,9 +5,9 @@ import type { Paint } from "../engine/paints.js";
 import { TAU, paintOf, ringRadius } from "./formations.js";
 
 /**
- * The day as a 24-hour clock with the readings that matched the time lit, each at its own
- * minute and value. `toMgdl` turns a match's displayed value back into the ring's scale. The
- * other dots stay faint at their own time and value.
+ * The day as a 24-hour clock with the readings that matched the time lit, each at its own minute
+ * and value. `toMgdl` turns a match's displayed value back into the ring's scale. The other dots
+ * stay faint at their own time and value.
  */
 export const clockMatches =
   (matches: readonly WrappedClockReading[], toMgdl: (value: number) => number): Build =>
@@ -25,9 +25,21 @@ export const clockMatches =
       const match = i % stride === 0 && k < lit ? matches[k] : undefined;
       if (match) {
         const minute = match.minute ?? 0;
-        return { ...place(minute, toMgdl(match.value ?? 0)), r: 3.2, c: "accent", a: 1, o: minute / 1440 };
+        return {
+          ...place(minute, toMgdl(match.value ?? 0)),
+          r: 3.2,
+          c: "accent",
+          a: 1,
+          o: minute / 1440,
+        };
       }
-      return { ...place(d.minute, d.mgdl), r: 1.2, c: paintOf(d.mgdl, range), a: 0.22, o: d.minute / 1440 };
+      return {
+        ...place(d.minute, d.mgdl),
+        r: 1.2,
+        c: paintOf(d.mgdl, range),
+        a: 0.22,
+        o: d.minute / 1440,
+      };
     });
   };
 
@@ -54,14 +66,23 @@ export const amountBin = (scale: AmountScale, v: number) => {
  * scaled back up to the whole before it is divided into dots of `per` entries.
  */
 export const amountHistogram =
-  (amounts: readonly number[], total: number, scale: AmountScale, favourite: number, per: number, paint: Paint): Build =>
+  (
+    amounts: readonly number[],
+    total: number,
+    scale: AmountScale,
+    favourite: number,
+    per: number,
+    paint: Paint
+  ): Build =>
   ({ w, h, dots }) => {
     const bins = Math.round((scale.hi - scale.lo) / scale.bin);
     const colW = w / bins;
     const counts = new Array<number>(bins).fill(0);
     for (const v of amounts) counts[amountBin(scale, v)]!++;
     const whole = Math.max(total, amounts.length) / Math.max(1, amounts.length);
-    const columns = counts.map((n) => (n > 0 ? Math.max(1, Math.round((n * whole) / Math.max(1, per))) : 0));
+    const columns = counts.map((n) =>
+      n > 0 ? Math.max(1, Math.round((n * whole) / Math.max(1, per))) : 0
+    );
     const across = 2;
     const step = Math.min(colW / across, (h / Math.max(1, ...columns)) * across);
     const lit = amountBin(scale, favourite);
@@ -123,7 +144,9 @@ export const VESSEL = { left: 0.22, right: 0.78, top: 0.1, bottom: 0.94, across:
 
 /** Rows of dots a full vessel holds: as many as the field has dots for, at most a square pitch. */
 export function vesselRows(dotCount: number): number {
-  const square = Math.floor((VESSEL.bottom - VESSEL.top) / ((VESSEL.right - VESSEL.left) / VESSEL.across));
+  const square = Math.floor(
+    (VESSEL.bottom - VESSEL.top) / ((VESSEL.right - VESSEL.left) / VESSEL.across)
+  );
   return Math.max(1, Math.min(square, Math.floor(dotCount / VESSEL.across)));
 }
 

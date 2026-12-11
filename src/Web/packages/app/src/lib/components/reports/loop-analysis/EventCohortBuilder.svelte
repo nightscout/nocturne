@@ -52,7 +52,10 @@
     limits: EventResponseLimits | undefined;
     unavailableAnchors?: EventUnavailableAnchor[] | null;
     unavailableFilters?: LoopAnalysisUnavailableFilter[] | null;
-    /** The food catalogue a meal cohort's foods and category are picked from; null while it loads or when the viewer cannot read it. */
+    /**
+     * The food catalogue a meal cohort's foods and category are picked from; null while it loads or
+     * when the viewer cannot read it.
+     */
     foods?: Food[] | null;
   }
 
@@ -70,8 +73,12 @@
   const options = $derived(eventOptionLabels());
   const windowLabels = $derived(eventWindowLabels());
   const maxGrams = $derived(limits?.maxGrams ?? 0);
-  const anchorScope = $derived(new Map((unavailableAnchors ?? []).map((a) => [a.anchor, a.requiredScope ?? ""])));
-  const filterScope = $derived(new Map((unavailableFilters ?? []).map((f) => [f.filter ?? "", f.requiredScope ?? ""])));
+  const anchorScope = $derived(
+    new Map((unavailableAnchors ?? []).map((a) => [a.anchor, a.requiredScope ?? ""]))
+  );
+  const filterScope = $derived(
+    new Map((unavailableFilters ?? []).map((f) => [f.filter ?? "", f.requiredScope ?? ""]))
+  );
   const available = $derived(ANCHOR_KINDS.filter((kind) => !anchorScope.has(kind)));
 
   const WEEKDAYS = [
@@ -87,12 +94,16 @@
 
   const catalogue = $derived(
     (foods ?? [])
-      .flatMap((f) => (f._id ? [{ id: f._id, name: f.name ?? "", category: f.category?.trim() ?? "" }] : []))
+      .flatMap((f) =>
+        f._id ? [{ id: f._id, name: f.name ?? "", category: f.category?.trim() ?? "" }] : []
+      )
       .toSorted((a, b) => a.name.localeCompare(b.name))
   );
   const foodName = $derived(new Map(catalogue.map((f) => [f.id, f.name])));
   const categories = $derived(
-    [...new Set(catalogue.map((f) => f.category).filter((c) => c !== ""))].toSorted((a, b) => a.localeCompare(b))
+    [...new Set(catalogue.map((f) => f.category).filter((c) => c !== ""))].toSorted((a, b) =>
+      a.localeCompare(b)
+    )
   );
   const ANY_CATEGORY = "";
 
@@ -113,7 +124,9 @@
     const next = { ...cohorts[index], ...patch };
     sameTimesCohort = sameTimes(next) ? index : null;
     if (sameTimesCohort != null) return;
-    update({ cohorts: cohorts.map((c, i) => (i === index ? normalisedCohort(next, maxGrams) : c)) });
+    update({
+      cohorts: cohorts.map((c, i) => (i === index ? normalisedCohort(next, maxGrams) : c)),
+    });
   }
 
   function setAnchor(index: number, value: string) {
@@ -124,11 +137,13 @@
   }
 
   function addCohort() {
-    const anchor = available.find((kind) => !cohorts.some((c) => c.anchor === kind)) ?? available[0];
+    const anchor =
+      available.find((kind) => !cohorts.some((c) => c.anchor === kind)) ?? available[0];
     if (anchor) update({ cohorts: [...cohorts, { cohort: cohorts.length + 1, anchor }] });
   }
 
-  const removeCohort = (index: number) => update({ cohorts: cohorts.filter((_, i) => i !== index) });
+  const removeCohort = (index: number) =>
+    update({ cohorts: cohorts.filter((_, i) => i !== index) });
 
   const grams = (value: string) => (value === "" ? undefined : Math.max(0, Number(value)));
 
@@ -155,7 +170,11 @@
         <CohortDot index={i} class="mb-2 size-3" />
         <div class="space-y-1.5">
           <Label for="event-anchor-{i}" size="sm" variant="muted">Cohort {i + 1}</Label>
-          <Select.Root type="single" value={cohort.anchor} onValueChange={(value) => setAnchor(i, value)}>
+          <Select.Root
+            type="single"
+            value={cohort.anchor}
+            onValueChange={(value) => setAnchor(i, value)}
+          >
             <Select.Trigger id="event-anchor-{i}" class="w-52" size="sm">
               {cohort.anchor ? labels[cohort.anchor] : ""}
             </Select.Trigger>
@@ -233,9 +252,15 @@
               type="multiple"
               value={cohort.foodIds ?? []}
               disabled={foodsScope != null || catalogue.length === 0}
-              onValueChange={(ids: string[]) => setCohort(i, { foodIds: ids.length > 0 ? ids : undefined })}
+              onValueChange={(ids: string[]) =>
+                setCohort(i, { foodIds: ids.length > 0 ? ids : undefined })}
             >
-              <Select.Trigger id="event-foods-{i}" aria-label="Cohort {i + 1} foods" class="w-44" size="sm">
+              <Select.Trigger
+                id="event-foods-{i}"
+                aria-label="Cohort {i + 1} foods"
+                class="w-44"
+                size="sm"
+              >
                 {foodsText(cohort.foodIds)}
               </Select.Trigger>
               <Select.Content>
@@ -251,9 +276,15 @@
               type="single"
               value={cohort.foodCategory ?? ANY_CATEGORY}
               disabled={categoryScope != null || categories.length === 0}
-              onValueChange={(category: string) => setCohort(i, { foodCategory: category === ANY_CATEGORY ? undefined : category })}
+              onValueChange={(category: string) =>
+                setCohort(i, { foodCategory: category === ANY_CATEGORY ? undefined : category })}
             >
-              <Select.Trigger id="event-food-category-{i}" aria-label="Cohort {i + 1} food category" class="w-40" size="sm">
+              <Select.Trigger
+                id="event-food-category-{i}"
+                aria-label="Cohort {i + 1} food category"
+                class="w-40"
+                size="sm"
+              >
                 {cohort.foodCategory ?? "Any category"}
               </Select.Trigger>
               <Select.Content>
@@ -265,7 +296,9 @@
             </Select.Root>
           </div>
           {#if foodsScope != null}
-            <span class="mb-2 text-xs text-muted-foreground">({missingScopeReason(foodsScope)})</span>
+            <span class="mb-2 text-xs text-muted-foreground"
+              >({missingScopeReason(foodsScope)})</span
+            >
           {/if}
         {/if}
         <div class="space-y-1.5">
@@ -283,12 +316,19 @@
             }}
           >
             {#each weekdays as { day, label } (day)}
-              <ToggleGroup.Item value={String(day)} aria-label="Cohort {i + 1} {label}">{label}</ToggleGroup.Item>
+              <ToggleGroup.Item value={String(day)} aria-label="Cohort {i + 1} {label}"
+                >{label}</ToggleGroup.Item
+              >
             {/each}
           </ToggleGroup.Root>
         </div>
         {#if cohorts.length > 1}
-          <Button variant="ghost" size="icon-sm" onclick={() => removeCohort(i)} aria-label="Remove cohort {i + 1}">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onclick={() => removeCohort(i)}
+            aria-label="Remove cohort {i + 1}"
+          >
             <X class="size-4" />
           </Button>
         {/if}
@@ -302,7 +342,9 @@
   </ul>
   {#if cohorts.length === 0}
     <p class="text-sm text-muted-foreground">
-      {available.length > 0 ? "Add a cohort of events to align." : "Your access does not include the events that this page aligns."}
+      {available.length > 0
+        ? "Add a cohort of events to align."
+        : "Your access does not include the events that this page aligns."}
     </p>
   {/if}
 
@@ -321,7 +363,9 @@
         value={String(minutesBefore)}
         onValueChange={(value) => update({ minutesBefore: Number(value) })}
       >
-        <Select.Trigger id="event-before" class="w-28" size="sm">{minutesBefore ?? "–"} min</Select.Trigger>
+        <Select.Trigger id="event-before" class="w-28" size="sm"
+          >{minutesBefore ?? "–"} min</Select.Trigger
+        >
         <Select.Content>
           {#each limits?.minutesBeforeChoices ?? [] as minutes (minutes)}
             <Select.Item value={String(minutes)} label="{minutes} min">{minutes} min</Select.Item>
@@ -336,10 +380,14 @@
         value={String(minutesAfter)}
         onValueChange={(value) => update({ minutesAfter: Number(value) })}
       >
-        <Select.Trigger id="event-after" class="w-28" size="sm">{minutesAfter == null ? "–" : minutesAfter / 60} h</Select.Trigger>
+        <Select.Trigger id="event-after" class="w-28" size="sm"
+          >{minutesAfter == null ? "–" : minutesAfter / 60} h</Select.Trigger
+        >
         <Select.Content>
           {#each limits?.minutesAfterChoices ?? [] as minutes (minutes)}
-            <Select.Item value={String(minutes)} label="{minutes / 60} h">{minutes / 60} h</Select.Item>
+            <Select.Item value={String(minutes)} label="{minutes / 60} h"
+              >{minutes / 60} h</Select.Item
+            >
           {/each}
         </Select.Content>
       </Select.Root>
@@ -354,7 +402,9 @@
       />
       <Label for="event-isolated" variant="option">{options.isolatedOnly}</Label>
       {#if filterScope.has(ISOLATED_ONLY)}
-        <span class="text-xs text-muted-foreground">({missingScopeReason(filterScope.get(ISOLATED_ONLY) ?? "")})</span>
+        <span class="text-xs text-muted-foreground"
+          >({missingScopeReason(filterScope.get(ISOLATED_ONLY) ?? "")})</span
+        >
       {/if}
     </div>
     {#if hasRise}
@@ -367,7 +417,9 @@
         />
         <Label for="event-cluster" variant="option">{options.requireCorroboration}</Label>
         {#if filterScope.has(REQUIRE_CORROBORATION)}
-          <span class="text-xs text-muted-foreground">({missingScopeReason(filterScope.get(REQUIRE_CORROBORATION) ?? "")})</span>
+          <span class="text-xs text-muted-foreground"
+            >({missingScopeReason(filterScope.get(REQUIRE_CORROBORATION) ?? "")})</span
+          >
         {/if}
       </div>
     {/if}

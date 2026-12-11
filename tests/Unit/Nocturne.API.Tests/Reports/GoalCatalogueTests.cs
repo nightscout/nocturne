@@ -130,6 +130,7 @@ public class GoalCatalogueTests
     /// against: each fact in it is the API's own, as the API writes it. A renamed or dropped fact fails here.
     /// </summary>
     [Fact]
+    [Trait("Category", "Guard")]
     public void The_web_apps_goal_facts_fixture_is_what_the_api_lists()
     {
         var fixture = JsonNode.Parse(File.ReadAllText(WebFixture("goal-facts.fixture.json")))!["facts"]!.AsArray();

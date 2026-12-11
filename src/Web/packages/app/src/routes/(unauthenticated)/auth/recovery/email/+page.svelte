@@ -46,13 +46,15 @@
 <div class="flex min-h-screen items-center justify-center p-4">
   <Card.Root class="w-full max-w-md">
     <Card.Header class="text-center">
-      <div class="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
+      <div
+        class="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10"
+      >
         <Mail class="h-6 w-6 text-primary" />
       </div>
       <Card.Title class="text-xl">Cannot sign in?</Card.Title>
       <Card.Description>
-        Enter the email address on your account. If you confirmed it, we send a link that lets
-        you add a new way to sign in.
+        Enter the email address on your account. If you confirmed it, we send a link that lets you
+        add a new way to sign in.
       </Card.Description>
     </Card.Header>
 
@@ -96,13 +98,19 @@
 
       <p class="text-center text-xs text-muted-foreground">
         An administrator of this site can also issue a recovery code.
-        <a href={resolve("auth/recovery")} class="underline hover:text-foreground">Enter a recovery code</a>
+        <a href={resolve("auth/recovery")} class="underline hover:text-foreground"
+          >Enter a recovery code</a
+        >
       </p>
     </Card.Content>
 
     <Card.Footer class="justify-center gap-4">
-      <a href={resolve("auth/login")} class="text-xs text-muted-foreground hover:underline">Back to sign in</a>
-      <a href={resolve("auth/help")} class="text-xs text-muted-foreground hover:underline">Sign-in help</a>
+      <a href={resolve("auth/login")} class="text-xs text-muted-foreground hover:underline"
+        >Back to sign in</a
+      >
+      <a href={resolve("auth/help")} class="text-xs text-muted-foreground hover:underline"
+        >Sign-in help</a
+      >
     </Card.Footer>
   </Card.Root>
 </div>

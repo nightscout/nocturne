@@ -62,8 +62,8 @@ export const DEFAULT_GI: GiValue = 2;
 /**
  * Scale macronutrients based on portion ratio.
  *
- * If a food is defined with 4 servings but the user wants 1 serving,
- * all macros should be divided by 4.
+ * If a food is defined with 4 servings but the user wants 1 serving, all macros should be divided
+ * by 4.
  *
  * @param basePortion - The portion size defined in the food record
  * @param selectedPortion - The portion size the user wants
@@ -79,9 +79,7 @@ export function scaleMacro(
   return (macroValue / basePortion) * selectedPortion;
 }
 
-/**
- * Scale all macronutrients for a food based on portion ratio
- */
+/** Scale all macronutrients for a food based on portion ratio */
 export function scaleAllMacros(
   basePortion: number,
   selectedPortion: number,
@@ -95,9 +93,7 @@ export function scaleAllMacros(
   };
 }
 
-/**
- * Format a macro value for display (rounds to 1 decimal place)
- */
+/** Format a macro value for display (rounds to 1 decimal place) */
 export function formatMacro(value: number): string {
   return value.toFixed(1);
 }

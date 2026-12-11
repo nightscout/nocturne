@@ -26,8 +26,7 @@ const tenantDetail = {
 };
 
 vi.mock("#lib/api/generated/subjectAdmins.generated.remote.js", () => ({
-  setPlatformAdmin: (arg: unknown) =>
-    remoteCommand(mocks.setPlatformAdmin)(arg),
+  setPlatformAdmin: (arg: unknown) => remoteCommand(mocks.setPlatformAdmin)(arg),
 }));
 
 vi.mock("#lib/api/generated/tenants.generated.remote.js", () => ({
@@ -42,8 +41,7 @@ vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/platforms.generated.remote.js", () => ({
-  getTransitionStatus: () =>
-    remoteQuery(() => ({ multitenancyEnabled: false })),
+  getTransitionStatus: () => remoteQuery(() => ({ multitenancyEnabled: false })),
 }));
 
 vi.mock("#lib/api/generated/databaseCapacities.generated.remote.js", () => ({
@@ -68,16 +66,13 @@ describe("tenants page: platform administrator switch", () => {
     mocks.setPlatformAdmin.mockRejectedValue({
       status: 409,
       body: {
-        message:
-          "Cannot demote the last platform admin. Promote another user first.",
+        message: "Cannot demote the last platform admin. Promote another user first.",
         code: "last_platform_admin",
       },
     });
     render(TenantsPage);
 
-    await page
-      .getByRole("switch", { name: "Revoke platform admin from Ada" })
-      .click();
+    await page.getByRole("switch", { name: "Revoke platform admin from Ada" }).click();
 
     await vi.waitFor(() =>
       expect(mocks.setPlatformAdmin).toHaveBeenCalledWith({
@@ -87,9 +82,7 @@ describe("tenants page: platform administrator switch", () => {
     );
     await expect.element(page.getByText(LAST_ADMIN_MESSAGE)).toBeVisible();
     await expect
-      .element(
-        page.getByRole("switch", { name: "Revoke platform admin from Ada" })
-      )
+      .element(page.getByRole("switch", { name: "Revoke platform admin from Ada" }))
       .toBeChecked();
   });
 
@@ -100,13 +93,9 @@ describe("tenants page: platform administrator switch", () => {
     });
     render(TenantsPage);
 
-    await page
-      .getByRole("switch", { name: "Revoke platform admin from Ada" })
-      .click();
+    await page.getByRole("switch", { name: "Revoke platform admin from Ada" }).click();
 
-    await expect
-      .element(page.getByText("Failed to update platform admin status."))
-      .toBeVisible();
+    await expect.element(page.getByText("Failed to update platform admin status.")).toBeVisible();
     expect(page.getByText(LAST_ADMIN_MESSAGE).elements()).toHaveLength(0);
   });
 });

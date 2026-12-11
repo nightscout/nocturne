@@ -23,13 +23,7 @@
     <Droplet class="h-3.5 w-3.5 text-entry-bg-check" />
     Glucose
   </Label>
-  <Input
-    id="glucose"
-    type="number"
-    step="1"
-    min="0"
-    bind:value={form.glucose}
-  />
+  <Input id="glucose" type="number" step="1" min="0" bind:value={form.glucose} />
 </div>
 
 <div class="grid grid-cols-2 gap-4">

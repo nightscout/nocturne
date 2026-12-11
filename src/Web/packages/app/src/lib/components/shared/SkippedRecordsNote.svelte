@@ -12,12 +12,7 @@
     class?: string;
   }
 
-  const {
-    deleted = 0,
-    unsupported = 0,
-    refused = 0,
-    class: className = "",
-  }: Props = $props();
+  const { deleted = 0, unsupported = 0, refused = 0, class: className = "" }: Props = $props();
 </script>
 
 {#if deleted > 0}
@@ -43,10 +38,8 @@
       "# records could not be stored. They are listed under",
     ])}
 
-    <a
-      href={resolve('reports/data-quality/rejected-uploads')}
-      class="underline"
-    >Rejected uploads</a>
+    <a href={resolve("reports/data-quality/rejected-uploads")} class="underline">Rejected uploads</a
+    >
 
     .
   </p>

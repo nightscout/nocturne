@@ -5,6 +5,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Wrapped;
 using Nocturne.API.Tests.Services.Wrapped;
 using Nocturne.Connectors.Core.Utilities;
@@ -21,6 +22,7 @@ using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Security;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -157,11 +159,12 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
             TimeProvider.System, NullLogger<GuestLinkService>.Instance);
     }
 
-    private SubjectDeletion Deletion(IMemoryCache? routes = null)
+    private SubjectDeletion Deletion(
+        IMemoryCache? routes = null, INocturneDbContextFactory? unit = null, SiteNotices? sites = null)
     {
         var contexts = Contexts(Guid.Empty);
         return new SubjectDeletion(
-            contexts,
+            unit ?? contexts,
             new SubjectRepository(contexts, AccountLinkRoutes.Off),
             AccountLinkRoutes.Off,
             new GrantRevocationService(_sessions, routes ?? new MemoryCache(new MemoryCacheOptions())),
@@ -170,7 +173,7 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
                 NullLogger<AuthAuditService>.Instance),
             TimeProvider.System,
             InertTeamStaff.Announcer(),
-            InertTeamStaff.Sites(),
+            sites ?? InertTeamStaff.Sites(),
             NullLogger<SubjectDeletion>.Instance);
     }
 
@@ -510,6 +513,84 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
         (await after.WrappedLinkRoutes.AnyAsync(r => r.LinkId == made)).Should().BeFalse();
         (await after.WrappedLinkRoutes.AnyAsync(r => r.LinkId == kept)).Should().BeTrue();
         (await after.WrappedLinks.SingleAsync(l => l.Id == revoked)).RevokedBySubjectId.Should().BeNull();
+    }
+
+    /// <summary>
+    /// The commit lands and then reports failure, as a lost acknowledgement does. The delete is judged by
+    /// whether its transaction committed, so it is not replayed into a not-found answer, and what follows
+    /// a commit runs once: the sessions of what the person made are evicted, the deletion is audited and
+    /// the notices it removed are broadcast.
+    /// </summary>
+    [Fact]
+    public async Task ADeletionWhoseCommitLandedButReportedFailureStillEvictsAuditsAndBroadcastsOnce()
+    {
+        var site = await SeedSiteAsync("lost-ack");
+        var maker = await SeedMakerAsync("lost-ack", site);
+        var made = await MakeAsync(site, maker);
+        var notice = await SeedNoticeNamingAsync(site, maker);
+        var told = new List<(Guid Tenant, string UserId, Guid NoticeId)>();
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+        var lossy = new SuppliedContextFactory(() => TestContexts.Context(
+            database.AppConnectionString, Guid.Empty, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d))));
+
+        var outcome = await Deletion(
+            unit: lossy,
+            sites: new SiteNotices(
+                new TenantRepository(Contexts(Guid.Empty)),
+                SubjectDeletionTests.Hubs((tenant, userId, removed) => told.Add((tenant, userId, removed.Id))))).DeleteAsync(maker, evenLastOwner: false, Ct);
+
+        fault.Fired.Should().BeTrue();
+        outcome.Change.Should().BeOfType<SubjectChange.Changed>();
+        await using var after = Context(Guid.Empty);
+        (await after.Subjects.AsNoTracking().AnyAsync(s => s.Id == maker)).Should().BeFalse();
+        _sessions.TryGet(site.Tenant, made.GuestLink, out _).Should().BeFalse("the cached session is evicted");
+        (await after.AuthAuditLog.AsNoTracking()
+                .CountAsync(a => a.EventType == AuthAuditEventType.SubjectDeleted && a.TargetSubjectId == maker))
+            .Should().Be(1);
+        told.Should().Equal((site.Tenant, site.Owner.ToString(), notice));
+    }
+
+    /// <summary>A commit that rolled back is replayed, not taken as landed: the delete happens once, by the replay.</summary>
+    [Fact]
+    public async Task ADeletionWhoseCommitRolledBackIsReplayedAndStillEvictsAndAudits()
+    {
+        var site = await SeedSiteAsync("rolled-back");
+        var maker = await SeedMakerAsync("rolled-back", site);
+        var made = await MakeAsync(site, maker);
+        var fault = new FirstTransactionFault(TransactionFault.BeforeCommit);
+        var lossy = new SuppliedContextFactory(() => TestContexts.Context(
+            database.AppConnectionString, Guid.Empty, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d))));
+
+        var outcome = await Deletion(unit: lossy).DeleteAsync(maker, evenLastOwner: false, Ct);
+
+        fault.Fired.Should().BeTrue();
+        outcome.Change.Should().BeOfType<SubjectChange.Changed>();
+        await using var after = Context(Guid.Empty);
+        (await after.Subjects.AsNoTracking().AnyAsync(s => s.Id == maker)).Should().BeFalse("the replay deleted the subject");
+        _sessions.TryGet(site.Tenant, made.GuestLink, out _).Should().BeFalse();
+        (await after.AuthAuditLog.AsNoTracking()
+                .CountAsync(a => a.EventType == AuthAuditEventType.SubjectDeleted && a.TargetSubjectId == maker))
+            .Should().Be(1);
+    }
+
+    /// <summary>A membership request by <paramref name="requester"/> and the owner's notice of it.</summary>
+    private async Task<Guid> SeedNoticeNamingAsync(Site site, Guid requester)
+    {
+        var request = Guid.CreateVersion7();
+        var notice = Guid.CreateVersion7();
+        await using var db = Context(site.Tenant);
+        db.MembershipRequests.Add(new MembershipRequestEntity { Id = request, TenantId = site.Tenant, SubjectId = requester });
+        db.InAppNotifications.Add(new InAppNotificationEntity
+        {
+            Id = notice,
+            TenantId = site.Tenant,
+            UserId = site.Owner.ToString(),
+            Type = InAppNotificationType.MembershipRequested.ToWireString(),
+            Title = "Request",
+            SourceId = request.ToString(),
+        });
+        await db.SaveChangesAsync();
+        return notice;
     }
 
     [Fact]

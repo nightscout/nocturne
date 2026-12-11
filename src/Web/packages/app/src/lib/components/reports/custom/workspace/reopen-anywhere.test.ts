@@ -8,14 +8,17 @@ import { vocabularyOf } from "./workspace.svelte.js";
 const vocab = vocabularyOf(liveCatalogue);
 
 /**
- * A report saved by one member reopens in the workspace for every other only when the spec its state
- * makes does not depend on who opens it: the language of the words, or the clock times are written in.
+ * A report saved by one member reopens in the workspace for every other only when the spec its
+ * state makes does not depend on who opens it: the language of the words, or the clock times are
+ * written in.
  */
 
 type ReportModule = { Report: typeof Report };
 
-const twelveHour = (minute: number) => `${((Math.floor(minute / 60) + 11) % 12) + 1}:${String(minute % 60).padStart(2, "0")} ${minute < 720 ? "AM" : "PM"}`;
-const twentyFourHour = (minute: number) => `${Math.floor(minute / 60)}h${String(minute % 60).padStart(2, "0")}`;
+const twelveHour = (minute: number) =>
+  `${((Math.floor(minute / 60) + 11) % 12) + 1}:${String(minute % 60).padStart(2, "0")} ${minute < 720 ? "AM" : "PM"}`;
+const twentyFourHour = (minute: number) =>
+  `${Math.floor(minute / 60)}h${String(minute % 60).padStart(2, "0")}`;
 
 /** Every starter, then each lens and each view of the events, as one report each. */
 function reports(module: ReportModule, clock: (minute: number) => string) {
@@ -67,7 +70,12 @@ describe("a report saved in one place", () => {
   it("makes the same spec under another clock format", async () => {
     const module = await import("./report.svelte.js");
     for (const { name, report } of reports(module, twelveHour)) {
-      const reopened = module.Report.fromState(liveCatalogue, BUILDER_VERSION, JSON.parse(JSON.stringify(report.toState())), twentyFourHour);
+      const reopened = module.Report.fromState(
+        liveCatalogue,
+        BUILDER_VERSION,
+        JSON.parse(JSON.stringify(report.toState())),
+        twentyFourHour
+      );
       expect(reopened?.spec(), name).toEqual(report.spec());
     }
   });
@@ -91,12 +99,20 @@ describe("a report saved in one place", () => {
             ? Object.fromEntries(Object.keys(value).map((k) => [k, foreign(Reflect.get(value, k))]))
             : value;
       return Object.fromEntries(
-        Object.entries(words).map(([name, fn]) => [name, typeof fn === "function" ? (...args: unknown[]) => foreign(fn(...args)) : fn])
+        Object.entries(words).map(([name, fn]) => [
+          name,
+          typeof fn === "function" ? (...args: unknown[]) => foreign(fn(...args)) : fn,
+        ])
       );
     });
     const other = await import("./report.svelte.js");
     for (const { name, state, spec } of english) {
-      const reopened = other.Report.fromState(liveCatalogue, BUILDER_VERSION, state, twentyFourHour);
+      const reopened = other.Report.fromState(
+        liveCatalogue,
+        BUILDER_VERSION,
+        state,
+        twentyFourHour
+      );
       expect(reopened?.spec(), name).toEqual(spec);
     }
   });

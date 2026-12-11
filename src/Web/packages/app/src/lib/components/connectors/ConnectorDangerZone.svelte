@@ -45,16 +45,10 @@
   }: Props = $props();
 
   const canManage = $derived(
-    canChangeTenantSettings(
-      page.data.effectivePermissions,
-      page.data.refusedAsDemoSubject
-    )
+    canChangeTenantSettings(page.data.effectivePermissions, page.data.refusedAsDemoSubject)
   );
   const canSetUp = $derived(
-    canSetUpConnectors(
-      page.data.effectivePermissions,
-      page.data.refusedAsDemoSubject
-    )
+    canSetUpConnectors(page.data.effectivePermissions, page.data.refusedAsDemoSubject)
   );
 
   let showDeleteConfigDialog = $state(false);
@@ -105,8 +99,10 @@
       deleteDataResult = {
         success: false,
         error: describeSubmitError(e, "Failed to delete data", {
-          sync_running: "A sync is in progress for this connector. Wait until it is complete, then try again.",
-          import_running: "An import is in progress for this connector. Wait until it is complete, then try again.",
+          sync_running:
+            "A sync is in progress for this connector. Wait until it is complete, then try again.",
+          import_running:
+            "An import is in progress for this connector. Wait until it is complete, then try again.",
         }),
       };
     }
@@ -119,19 +115,16 @@
   <Card variant="destructive">
     <CardHeader>
       <CardTitle variant="destructive">Danger zone</CardTitle>
-      <CardDescription>
-        Irreversible actions that affect this connector
-      </CardDescription>
+      <CardDescription>Irreversible actions that affect this connector</CardDescription>
     </CardHeader>
     <CardContent class="@container space-y-4">
       {#if hasExistingConfig}
-        <div
-          class="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between"
-        >
+        <div class="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between">
           <div>
             <p class="font-medium">Delete configuration</p>
             <p class="text-sm text-muted-foreground">
-              Remove this connector's configuration. The connector will need to be configured again to resume syncing.
+              Remove this connector's configuration. The connector will need to be configured again
+              to resume syncing.
             </p>
           </div>
           <Button
@@ -153,9 +146,7 @@
       {/if}
 
       {#if hasData}
-        <div
-          class="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between"
-        >
+        <div class="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between">
           <div>
             <p class="font-medium">Delete synced data</p>
             <p class="text-sm text-muted-foreground">
@@ -171,9 +162,7 @@
               </p>
             {/if}
             {#if dataSummary}
-              <div
-                class="flex items-center gap-4 mt-2 text-xs text-muted-foreground flex-wrap"
-              >
+              <div class="flex items-center gap-4 mt-2 text-xs text-muted-foreground flex-wrap">
                 {#each Object.entries(dataSummary.recordCounts ?? {}) as [key, count], i (key)}
                   <span class="flex items-center gap-1">
                     {#if i === 0}<Database class="h-3 w-3" />{/if}
@@ -214,25 +203,15 @@
     {#snippet result()}
       {#if deleteConfigResult}
         {#if deleteConfigResult.success}
-          <div
-            class="rounded-lg border border-success/30 bg-success/10 p-4 mt-4"
-          >
-            <div
-              class="flex items-center gap-2 text-success"
-            >
+          <div class="rounded-lg border border-success/30 bg-success/10 p-4 mt-4">
+            <div class="flex items-center gap-2 text-success">
               <CheckCircle class="h-5 w-5" />
-              <span class="font-medium">
-                Configuration deleted successfully
-              </span>
+              <span class="font-medium"> Configuration deleted successfully </span>
             </div>
-            <p class="text-sm text-success mt-1">
-              Redirecting...
-            </p>
+            <p class="text-sm text-success mt-1">Redirecting...</p>
           </div>
         {:else}
-          <div
-            class="rounded-lg border border-destructive/30 bg-destructive/10 p-4 mt-4"
-          >
+          <div class="rounded-lg border border-destructive/30 bg-destructive/10 p-4 mt-4">
             <div class="flex items-center gap-2 text-destructive">
               <AlertCircle class="h-5 w-5" />
               <span class="font-medium">Failed to delete configuration</span>
@@ -294,32 +273,22 @@
     {#snippet result()}
       {#if deleteDataResult}
         {#if deleteDataResult.success}
-          <div
-            class="rounded-lg border border-success/30 bg-success/10 p-4 mt-4"
-          >
-            <div
-              class="flex items-center gap-2 text-success"
-            >
+          <div class="rounded-lg border border-success/30 bg-success/10 p-4 mt-4">
+            <div class="flex items-center gap-2 text-success">
               <CheckCircle class="h-5 w-5" />
               <span class="font-medium">Data deleted successfully</span>
             </div>
-            <ul
-              class="text-sm text-success mt-2 space-y-1"
-            >
+            <ul class="text-sm text-success mt-2 space-y-1">
               {#each Object.entries(deleteDataResult.deletedCounts ?? {}) as [key, count] (key)}
                 <li>{dataTypeCount(key, count)}</li>
               {/each}
             </ul>
-            <p
-              class="text-sm font-medium text-success mt-2"
-            >
+            <p class="text-sm font-medium text-success mt-2">
               Total: {formatNumber(deleteDataResult.totalDeleted)} records deleted
             </p>
           </div>
         {:else}
-          <div
-            class="rounded-lg border border-destructive/30 bg-destructive/10 p-4 mt-4"
-          >
+          <div class="rounded-lg border border-destructive/30 bg-destructive/10 p-4 mt-4">
             <div class="flex items-center gap-2 text-destructive">
               <AlertCircle class="h-5 w-5" />
               <span class="font-medium">Failed to delete data</span>

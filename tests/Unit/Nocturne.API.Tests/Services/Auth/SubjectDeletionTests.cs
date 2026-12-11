@@ -200,7 +200,7 @@ public class SubjectDeletionTests : IDisposable
     /// What a site's scope resolves to broadcast with: a hub that hands <paramref name="told"/> the tenant
     /// the scope was opened for, which is the tenant the real hub groups the broadcast under.
     /// </summary>
-    private static ServiceProvider Hubs(Action<Guid, string, InAppNotificationDto> told)
+    internal static ServiceProvider Hubs(Action<Guid, string, InAppNotificationDto> told)
     {
         var services = new ServiceCollection();
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();

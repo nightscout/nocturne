@@ -99,11 +99,8 @@
       data.canViewRealtimeData &&
       satisfiesScope(data.effectivePermissions ?? [], "treatments.read");
     realtimeStore.calculatedIob = canViewTreatments ? calculatedIob() : undefined;
-    realtimeStore.noInsulinActionTime =
-      canViewTreatments && noInsulinActionTime();
-    realtimeStore.cobMissingSettings = canViewTreatments
-      ? cobMissingSettings()
-      : [];
+    realtimeStore.noInsulinActionTime = canViewTreatments && noInsulinActionTime();
+    realtimeStore.cobMissingSettings = canViewTreatments ? cobMissingSettings() : [];
     realtimeStore.calculatedCob = canViewTreatments ? calculatedCob() : undefined;
     realtimeStore.calculatedBasalInjection = canViewTreatments
       ? calculatedBasalInjection()
@@ -134,7 +131,7 @@
   });
 
   const commandPalette = lazyComponent(
-    () => import("#lib/components/command-palette/CommandPalette.svelte"),
+    () => import("#lib/components/command-palette/CommandPalette.svelte")
   );
   // Kept once loaded: the greeting strips the marker it was loaded for.
   const joinWelcome = lazyComponent(() => import("#lib/components/members/JoinWelcome.svelte"));
@@ -163,9 +160,10 @@
   const coachRouter = createCoachRouter();
   // A guest or a share viewer gets only its own short tour, so the queue is for members.
   // svelte-ignore state_referenced_locally
-  const takeovers = !tenantless && audience === "member"
-    ? createTakeoverQueue({ onboardingComplete: () => data.onboardingComplete === true })
-    : undefined;
+  const takeovers =
+    !tenantless && audience === "member"
+      ? createTakeoverQueue({ onboardingComplete: () => data.onboardingComplete === true })
+      : undefined;
 
   // Title/Favicon service for dynamic updates
   const titleFaviconService = getTitleFaviconService();
@@ -186,9 +184,7 @@
   }
 
   // Reactive settings state - reloads when localStorage changes
-  let titleFaviconSettings = $state<TitleFaviconSettings>(
-    loadTitleFaviconSettings()
-  );
+  let titleFaviconSettings = $state<TitleFaviconSettings>(loadTitleFaviconSettings());
 
   function handleCommandPaletteKeydown(e: KeyboardEvent) {
     if ((e.metaKey || e.ctrlKey) && e.key === Key.K) {
@@ -214,7 +210,7 @@
       titleFaviconService.initialize();
     } else if (realtimeRunning) {
       realtimeRunning = false;
-      realtimeStore.destroy();
+      realtimeStore.stop();
       titleFaviconService.destroy();
     }
   });
@@ -240,7 +236,9 @@
     }
   });
 
-  warmEngineWhenDue({ ready: () => !data.canViewRealtimeData || realtimeStore.currentReadingLoaded });
+  warmEngineWhenDue({
+    ready: () => !data.canViewRealtimeData || realtimeStore.currentReadingLoaded,
+  });
 
   // Track current time for stale calculation - use shared store
   const now = $derived(realtimeStore.now);
@@ -289,11 +287,7 @@
 
   $effect(() => {
     const bg = glucose.currentBG;
-    if (
-      bg &&
-      titleFaviconSettings.enabled &&
-      titleFaviconSettings.flashOnAlarm
-    ) {
+    if (bg && titleFaviconSettings.enabled && titleFaviconSettings.flashOnAlarm) {
       titleFaviconService.syncAlarmFlash(glucose.status, alarmVisual);
     }
   });
@@ -328,7 +322,16 @@
     Skip to main content
   </a>
   <Sidebar.Provider open={data.sidebarOpen}>
-    <AppSidebar user={data.user} isPlatformAdmin={data.isPlatformAdmin} isPlatformAccessGrant={data.isPlatformAccessGrant} isGuestSession={data.isGuestSession} currentSlug={data.tenantSlug} baseDomain={data.baseDomain} tenantless={data.tenantless} tenantTargets={data.tenantTargets} />
+    <AppSidebar
+      user={data.user}
+      isPlatformAdmin={data.isPlatformAdmin}
+      isPlatformAccessGrant={data.isPlatformAccessGrant}
+      isGuestSession={data.isGuestSession}
+      currentSlug={data.tenantSlug}
+      baseDomain={data.baseDomain}
+      tenantless={data.tenantless}
+      tenantTargets={data.tenantTargets}
+    />
     <!-- --app-sticky-top is the top of the usable viewport below the app chrome (the visible
          MobileHeader on a phone, where the banner strip scrolls away; the banner strip from md);
          page-level sticky bars pin to it with the header's 300ms transition. -->
@@ -337,33 +340,30 @@
       style="--app-banner-height: {bannerStripHeight}px"
     >
       <MobileHeader />
-      <div
-        class="@container z-40 md:sticky md:top-0"
-        bind:offsetHeight={bannerStripHeight}
-      >
-          {#if data.isDemo}
-            <DemoBanner
-              persona={demoSubjectAccess(data).persona ?? "personal"}
-              nextResetAt={data.nextResetAt}
-              nextVisitorResetAt={data.nextVisitorResetAt}
-              canSwitch={data.demoKind !== "person"}
-            />
-          {/if}
-          {#if data.isGuestSession && data.guestExpiresAt}
-            <div {@attach coachmark(coachFor("guest-tour.access"))}>
-              <GuestBanner expiresAt={data.guestExpiresAt} />
-            </div>
-          {/if}
-          {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
-            <BackupSignInPrompt show={data.showBackupSignInPrompt} />
-            <RecoveryEmailPrompt
-              show={data.showRecoveryEmailPrompt}
-              hasAddress={data.recoveryEmailHasAddress}
-            />
-          {/if}
-          {#if watchesImport}
-            <ImportInBackgroundBanner watcher={importWatcher} />
-          {/if}
+      <div class="@container z-40 md:sticky md:top-0" bind:offsetHeight={bannerStripHeight}>
+        {#if data.isDemo}
+          <DemoBanner
+            persona={demoSubjectAccess(data).persona ?? "personal"}
+            nextResetAt={data.nextResetAt}
+            nextVisitorResetAt={data.nextVisitorResetAt}
+            canSwitch={data.demoKind !== "person"}
+          />
+        {/if}
+        {#if data.isGuestSession && data.guestExpiresAt}
+          <div {@attach coachmark(coachFor("guest-tour.access"))}>
+            <GuestBanner expiresAt={data.guestExpiresAt} />
+          </div>
+        {/if}
+        {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
+          <BackupSignInPrompt show={data.showBackupSignInPrompt} />
+          <RecoveryEmailPrompt
+            show={data.showRecoveryEmailPrompt}
+            hasAddress={data.recoveryEmailHasAddress}
+          />
+        {/if}
+        {#if watchesImport}
+          <ImportInBackgroundBanner watcher={importWatcher} />
+        {/if}
       </div>
       {#if watchesImport}
         <ImportInBackgroundNotice watcher={importWatcher} />
@@ -379,7 +379,11 @@
           importing={watchesImport && importWatcher.following}
         />
       {/if}
-      <main id="main-content" tabindex="-1" class="@container/main flex-1 overflow-x-clip focus:outline-none">
+      <main
+        id="main-content"
+        tabindex="-1"
+        class="@container/main flex-1 overflow-x-clip focus:outline-none"
+      >
         {#if joinWelcome.component}
           <joinWelcome.component />
         {/if}
@@ -387,7 +391,12 @@
           {@render children()}
 
           {#snippet failed(e, reset)}
-            {@const message = e instanceof Error ? e.message : typeof e === 'string' ? e : remoteErrorMessage(e, 'An unexpected error occurred')}
+            {@const message =
+              e instanceof Error
+                ? e.message
+                : typeof e === "string"
+                  ? e
+                  : remoteErrorMessage(e, "An unexpected error occurred")}
             {@const stack = dev && e instanceof Error ? e.stack : undefined}
             <Card.Root class="mx-auto mt-10 max-w-2xl">
               <Card.Header>
@@ -396,7 +405,8 @@
               <Card.Content class="space-y-4">
                 <p class="text-destructive">{message}</p>
                 {#if stack}
-                  <pre class="max-h-48 overflow-auto rounded bg-muted p-3 text-xs text-muted-foreground">{stack}</pre>
+                  <pre
+                    class="max-h-48 overflow-auto rounded bg-muted p-3 text-xs text-muted-foreground">{stack}</pre>
                 {/if}
                 <div class="flex gap-2">
                   <Button variant="outline" onclick={reset}>Retry</Button>

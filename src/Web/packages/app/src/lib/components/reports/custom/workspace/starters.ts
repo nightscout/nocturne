@@ -188,22 +188,14 @@ export const STARTERS: readonly Starter[] = [
     group: "bodyDevices",
     lens: "typical_day",
     rangeHours: 672,
-    signals: [
-      { id: "settingBasal" },
-      { id: "settingIsf" },
-      { id: "settingCarbRatio" },
-    ],
+    signals: [{ id: "settingBasal" }, { id: "settingIsf" }, { id: "settingCarbRatio" }],
   },
   {
     id: "reservoir-batteries",
     group: "bodyDevices",
     lens: "timeline",
     rangeHours: 168,
-    signals: [
-      { id: "reservoir" },
-      { id: "pumpBattery" },
-      { id: "uploaderBattery" },
-    ],
+    signals: [{ id: "reservoir" }, { id: "pumpBattery" }, { id: "uploaderBattery" }],
   },
   {
     id: "days-with-a-low",

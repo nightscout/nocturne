@@ -12,10 +12,7 @@ describe("scope labels", () => {
   });
 
   it("labels only scopes the generated client knows", () => {
-    const known = new Set<string>([
-      ...Object.values(OAuthScope),
-      ...Object.values(PermissionAtom),
-    ]);
+    const known = new Set<string>([...Object.values(OAuthScope), ...Object.values(PermissionAtom)]);
 
     expect(Object.keys(scopeLabels()).filter((scope) => !known.has(scope))).toEqual([]);
   });
@@ -23,7 +20,7 @@ describe("scope labels", () => {
   it("groups only scopes that have a label", () => {
     const labels = scopeLabels();
     const grouped = scopeCategories().flatMap((cat) =>
-      [cat.read, cat.readwrite, cat.full, ...(cat.alsoGrants ?? [])].filter(Boolean),
+      [cat.read, cat.readwrite, cat.full, ...(cat.alsoGrants ?? [])].filter(Boolean)
     );
 
     expect(grouped.length).toBeGreaterThan(0);

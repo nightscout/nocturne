@@ -1,6 +1,7 @@
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Reports.Goals;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Models.Goals;
@@ -36,7 +37,9 @@ internal static class DemoClinicSeeds
     /// <summary>
     /// The clinic team's rules: the suggested rules (<see cref="FlagRuleCatalogue.PresetRules"/>) a clinic reviewing two
     /// weeks of the consensus targets would start from. Time very low and below range warn; time very high and sensor
-    /// wear only inform. No rule gives a hazard, which is kept for what a person needs now.
+    /// wear only inform. A glucose rising faster than the double up arrow's rate
+    /// (<see cref="GlucoseConstants.DoubleArrowMgdlPerMinute"/>) warns, which only Rory's meals do (<c>DemoArchetypeTests</c>
+    /// pins it). No rule gives a hazard, which is kept for what a person needs now.
     /// </summary>
     public static readonly IReadOnlyList<FlagRuleDraft> TeamRules =
     [
@@ -45,6 +48,7 @@ internal static class DemoClinicSeeds
         Preset("timeInRangePercent", NotificationUrgency.Warn),
         Preset("timeVeryHigh", NotificationUrgency.Info),
         Preset(GlucoseStatisticsDataset.CoverageField, NotificationUrgency.Info),
+        new(CurrentStatusParameters.Name, CurrentStatusDataset.GlucoseRate, null, FlagRuleComparison.Above, (double)GlucoseConstants.DoubleArrowMgdlPerMinute, NotificationUrgency.Warn),
     ];
 
     /// <summary>

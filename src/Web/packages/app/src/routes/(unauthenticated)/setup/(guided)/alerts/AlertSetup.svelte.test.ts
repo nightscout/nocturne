@@ -28,7 +28,9 @@ vi.mock("#lib/api/generated/linkedPlatforms.generated.remote.js", () => ({
 }));
 vi.mock("#lib/api/generated/systems.generated.remote.js", () => ({
   getChannelStatuses: () =>
-    remoteQuery(() => ({ channels: [{ channelType: "telegram_dm", offered: true, requiresDestination: false }] })),
+    remoteQuery(() => ({
+      channels: [{ channelType: "telegram_dm", offered: true, requiresDestination: false }],
+    })),
 }));
 vi.mock("#lib/api/generated/clientDevices.generated.remote.js", () => ({
   getCapabilityCatalog: () => remoteQuery(() => ({ kinds: [], capabilities: [] })),
@@ -41,7 +43,12 @@ vi.mock("#lib/stores/alert-notifications.svelte.js", () => ({
   listenForAlertNotifications: api.listen,
 }));
 
-import { AlertRouting, AlertThresholdSource, ChannelType, StarterAlertKind } from "#lib/api/index.js";
+import {
+  AlertRouting,
+  AlertThresholdSource,
+  ChannelType,
+  StarterAlertKind,
+} from "#lib/api/index.js";
 import AlertSetup from "./AlertSetup.svelte";
 
 function status(overrides: Partial<AlertSetupStatus> = {}): AlertSetupStatus {
@@ -88,53 +95,95 @@ describe("alerts guided page", () => {
   });
 
   it("offers the four starter rules at the common starting points, in the owner's units", async () => {
-    render(AlertSetup, { status: status({ glucoseUnits: "mmol", rules: [
-      { kind: StarterAlertKind.UrgentLow, isEnabled: true, threshold: 3.1 },
-      { kind: StarterAlertKind.Low, isEnabled: true, threshold: 3.9 },
-      { kind: StarterAlertKind.High, isEnabled: true, threshold: 13.9 },
-      { kind: StarterAlertKind.NoReadings, isEnabled: true },
-    ] }), voice: self });
+    render(AlertSetup, {
+      status: status({
+        glucoseUnits: "mmol",
+        rules: [
+          { kind: StarterAlertKind.UrgentLow, isEnabled: true, threshold: 3.1 },
+          { kind: StarterAlertKind.Low, isEnabled: true, threshold: 3.9 },
+          { kind: StarterAlertKind.High, isEnabled: true, threshold: 13.9 },
+          { kind: StarterAlertKind.NoReadings, isEnabled: true },
+        ],
+      }),
+      voice: self,
+    });
 
     await expect
-      .element(page.getByText("These are common starting points. Set them to what you and your care team agreed."))
+      .element(
+        page.getByText(
+          "These are common starting points. Set them to what you and your care team agreed."
+        )
+      )
       .toBeVisible();
     expect(document.body.textContent).not.toContain("thresholds from your Nightscout site");
-    await expect.element(page.getByRole("spinbutton", { name: "Urgent low threshold" })).toHaveValue(3.1);
-    await expect.element(page.getByRole("spinbutton", { name: "High threshold" })).toHaveValue(13.9);
-    await expect.element(page.getByRole("switch", { name: "No readings for 20 minutes" })).toBeChecked();
+    await expect
+      .element(page.getByRole("spinbutton", { name: "Urgent low threshold" }))
+      .toHaveValue(3.1);
+    await expect
+      .element(page.getByRole("spinbutton", { name: "High threshold" }))
+      .toHaveValue(13.9);
+    await expect
+      .element(page.getByRole("switch", { name: "No readings for 20 minutes" }))
+      .toBeChecked();
   });
 
   it("says the thresholds came from Nightscout when they did, and shows them", async () => {
-    render(AlertSetup, { status: status({ thresholdsFrom: AlertThresholdSource.Nightscout, rules: [
-      { kind: StarterAlertKind.UrgentLow, isEnabled: true, threshold: 54 },
-      { kind: StarterAlertKind.Low, isEnabled: true, threshold: 80 },
-      { kind: StarterAlertKind.High, isEnabled: false, threshold: 200 },
-      { kind: StarterAlertKind.NoReadings, isEnabled: true },
-    ] }), voice: self });
+    render(AlertSetup, {
+      status: status({
+        thresholdsFrom: AlertThresholdSource.Nightscout,
+        rules: [
+          { kind: StarterAlertKind.UrgentLow, isEnabled: true, threshold: 54 },
+          { kind: StarterAlertKind.Low, isEnabled: true, threshold: 80 },
+          { kind: StarterAlertKind.High, isEnabled: false, threshold: 200 },
+          { kind: StarterAlertKind.NoReadings, isEnabled: true },
+        ],
+      }),
+      voice: self,
+    });
 
     await expect
-      .element(page.getByText("These are the thresholds from your Nightscout site. Check that they are still right."))
+      .element(
+        page.getByText(
+          "These are the thresholds from your Nightscout site. Check that they are still right."
+        )
+      )
       .toBeVisible();
-    await expect.element(page.getByText("These are common starting points.")).not.toBeInTheDocument();
-    await expect.element(page.getByRole("spinbutton", { name: "Low threshold", exact: true })).toHaveValue(80);
+    await expect
+      .element(page.getByText("These are common starting points."))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("spinbutton", { name: "Low threshold", exact: true }))
+      .toHaveValue(80);
     await expect.element(page.getByRole("switch", { name: "High", exact: true })).not.toBeChecked();
   });
 
   it("shows a rule set in the rule editor with no level, and sends no level for it", async () => {
-    render(AlertSetup, { status: status({ saved: true, rules: [
-      { kind: StarterAlertKind.UrgentLow, isEnabled: true, threshold: 55 },
-      { kind: StarterAlertKind.Low, isEnabled: true, setInRuleEditor: true },
-      { kind: StarterAlertKind.High, isEnabled: true, threshold: 250 },
-      { kind: StarterAlertKind.NoReadings, isEnabled: true },
-    ] }), voice: self });
+    render(AlertSetup, {
+      status: status({
+        saved: true,
+        rules: [
+          { kind: StarterAlertKind.UrgentLow, isEnabled: true, threshold: 55 },
+          { kind: StarterAlertKind.Low, isEnabled: true, setInRuleEditor: true },
+          { kind: StarterAlertKind.High, isEnabled: true, threshold: 250 },
+          { kind: StarterAlertKind.NoReadings, isEnabled: true },
+        ],
+      }),
+      voice: self,
+    });
 
-    await expect.element(page.getByTestId("starter-rule-Low-from-editor")).toHaveTextContent("Set in the rule editor");
-    await expect.element(page.getByRole("spinbutton", { name: "Low threshold", exact: true })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByTestId("starter-rule-Low-from-editor"))
+      .toHaveTextContent("Set in the rule editor");
+    await expect
+      .element(page.getByRole("spinbutton", { name: "Low threshold", exact: true }))
+      .not.toBeInTheDocument();
 
     await page.getByRole("button", { name: "Send a test alert" }).click();
 
     expect(api.save).toHaveBeenCalled();
-    const sent = api.save.mock.calls[0][0].rules.find((r: { kind: string }) => r.kind === StarterAlertKind.Low);
+    const sent = api.save.mock.calls[0][0].rules.find(
+      (r: { kind: string }) => r.kind === StarterAlertKind.Low
+    );
     expect(sent).toEqual({ kind: StarterAlertKind.Low, isEnabled: true, threshold: undefined });
   });
 
@@ -177,9 +226,16 @@ describe("alerts guided page", () => {
     api.requestPermission.mockResolvedValue("denied");
     api.send.mockResolvedValue({
       ...sentTest,
-      deliveries: [{ channelType: ChannelType.InApp, status: "failed", lastError: "No destination" }],
+      deliveries: [
+        { channelType: ChannelType.InApp, status: "failed", lastError: "No destination" },
+      ],
     });
-    api.test = { ...sentTest, deliveries: [{ channelType: ChannelType.InApp, status: "failed", lastError: "No destination" }] };
+    api.test = {
+      ...sentTest,
+      deliveries: [
+        { channelType: ChannelType.InApp, status: "failed", lastError: "No destination" },
+      ],
+    };
     render(AlertSetup, { status: status(), voice: self });
 
     await page.getByRole("button", { name: "Send a test alert" }).click();
@@ -187,7 +243,9 @@ describe("alerts guided page", () => {
 
     await expect.element(page.getByTestId("troubleshoot-permission")).toHaveTextContent(/blocked/);
     await expect.element(page.getByText(/Do Not Disturb/)).toBeVisible();
-    await expect.element(page.getByTestId("troubleshoot-delivery")).toHaveTextContent(/could not send it \(No destination\)/);
+    await expect
+      .element(page.getByTestId("troubleshoot-delivery"))
+      .toHaveTextContent(/could not send it \(No destination\)/);
     expect(api.confirm).not.toHaveBeenCalled();
     await expect.element(page.getByRole("button", { name: "Send another test" })).toBeVisible();
   });
@@ -207,10 +265,18 @@ describe("alerts guided page", () => {
 
   it("steers a caregiver to a destination that works while Nocturne is closed before it can be done", async () => {
     api.save.mockImplementation(() =>
-      status({ saved: true, routing: AlertRouting.ToYouAsCaregiver, needsDeliveryWhileClosed: true })
+      status({
+        saved: true,
+        routing: AlertRouting.ToYouAsCaregiver,
+        needsDeliveryWhileClosed: true,
+      })
     );
     render(AlertSetup, {
-      status: status({ routing: AlertRouting.ToYouAsCaregiver, toThisDevice: false, needsDeliveryWhileClosed: true }),
+      status: status({
+        routing: AlertRouting.ToYouAsCaregiver,
+        toThisDevice: false,
+        needsDeliveryWhileClosed: true,
+      }),
       voice: { kind: "named", name: "Sam" },
     });
 
@@ -253,7 +319,9 @@ describe("alerts guided page", () => {
       .element(page.getByText("The person you hand this over to will choose where alerts go"))
       .toBeVisible();
     await expect.element(urgentLowSwitch()).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Send a test alert" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Send a test alert" }))
+      .not.toBeInTheDocument();
   });
 
   it("offers a patient to alert someone else to urgent lows once the rules are saved", async () => {
@@ -265,7 +333,10 @@ describe("alerts guided page", () => {
 
   it("tells a patient what a member added to urgent lows sees, and that it needs Nocturne open", async () => {
     render(AlertSetup, {
-      status: status({ saved: true, members: [{ subjectId: "m1", name: "Partner", alertedToUrgentLows: true }] }),
+      status: status({
+        saved: true,
+        members: [{ subjectId: "m1", name: "Partner", alertedToUrgentLows: true }],
+      }),
       voice: self,
     });
 

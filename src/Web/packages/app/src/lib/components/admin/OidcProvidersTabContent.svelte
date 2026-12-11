@@ -33,16 +33,8 @@
     onToggle: (provider: OidcProviderResponse) => void;
   }
 
-  let {
-    providers,
-    configManaged,
-    loading,
-    error,
-    onAdd,
-    onEdit,
-    onDelete,
-    onToggle,
-  }: Props = $props();
+  let { providers, configManaged, loading, error, onAdd, onEdit, onDelete, onToggle }: Props =
+    $props();
 </script>
 
 {#if !configManaged}
@@ -51,9 +43,7 @@
       <CardHeader class="flex flex-row items-center justify-between">
         <div>
           <CardTitle>Identity providers</CardTitle>
-          <CardDescription>
-            Configure OpenID Connect providers for single sign-on.
-          </CardDescription>
+          <CardDescription>Configure OpenID Connect providers for single sign-on.</CardDescription>
         </div>
         <Button onclick={onAdd}>
           <Plus class="h-4 w-4" />
@@ -71,10 +61,7 @@
             <Alert.Description>{error}</Alert.Description>
           </Alert.Root>
         {:else if providers.length === 0}
-          <EmptyState
-            art={fingerprintArtwork}
-            title="No identity providers configured"
-          />
+          <EmptyState art={fingerprintArtwork} title="No identity providers configured" />
         {:else}
           <div class="space-y-2">
             {#each providers as provider (provider.id)}
@@ -108,12 +95,7 @@
                       <ToggleLeft class="h-4 w-4" />
                     {/if}
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onclick={() => onEdit(provider)}
-                    title="Edit"
-                  >
+                  <Button variant="ghost" size="sm" onclick={() => onEdit(provider)} title="Edit">
                     <Pencil class="h-4 w-4" />
                   </Button>
                   <Button

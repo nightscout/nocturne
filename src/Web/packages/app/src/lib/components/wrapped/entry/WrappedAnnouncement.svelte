@@ -33,8 +33,8 @@
   let answeredHere = $state<string | null>(null);
 
   /**
-   * Undefined until the availability and the coach marks are known. Marks that cannot be read
-   * count as seen, so it never shows twice.
+   * Undefined until the availability and the coach marks are known. Marks that cannot be read count
+   * as seen, so it never shows twice.
    */
   function wants(): boolean | undefined {
     if (importing) return false;
@@ -43,7 +43,10 @@
     if (answeredHere === markKey || marksQuery.error !== undefined) return false;
     const marks = marksQuery.current;
     if (marks === undefined) return undefined;
-    return !marks.some((mark) => mark.markKey === markKey && (mark.status === "dismissed" || mark.status === "completed"));
+    return !marks.some(
+      (mark) =>
+        mark.markKey === markKey && (mark.status === "dismissed" || mark.status === "completed")
+    );
   }
 
   const slot = getTakeoverQueue()?.request({
@@ -83,11 +86,21 @@
 
 {#if wrapped.year}
   <Dialog.Root open={shown} onOpenChange={(open) => !open && answer("dismissed")}>
-    <Dialog.Content class="overflow-hidden sm:max-w-sm" showClose={false} data-testid="wrapped-announcement">
+    <Dialog.Content
+      class="overflow-hidden sm:max-w-sm"
+      showClose={false}
+      data-testid="wrapped-announcement"
+    >
       <div class="relative -mx-6 -mt-6 h-28 bg-(image:--sky)" style:--sky={sky} aria-hidden="true">
         <svg viewBox="0 0 320 112" preserveAspectRatio="none" class="absolute inset-0 size-full">
           {#each stars as star, i (i)}
-            <circle cx={star.u * 320} cy={star.v * 112} r={star.r} class="fill-white" opacity={star.a} />
+            <circle
+              cx={star.u * 320}
+              cy={star.v * 112}
+              r={star.r}
+              class="fill-white"
+              opacity={star.a}
+            />
           {/each}
         </svg>
       </div>

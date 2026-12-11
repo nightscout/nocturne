@@ -112,9 +112,7 @@ const keywordList = (notExercise: boolean): ExerciseAdjustmentList => ({
 
 async function open() {
   render(ExerciseAdjustmentPicker);
-  await page
-    .getByRole("button", { name: "Select what counts as exercise" })
-    .click();
+  await page.getByRole("button", { name: "Select what counts as exercise" }).click();
 }
 
 describe("ExerciseAdjustmentPicker", () => {
@@ -129,9 +127,7 @@ describe("ExerciseAdjustmentPicker", () => {
     render(ExerciseAdjustmentPicker);
     expect(remote.reads).toBe(0);
 
-    await page
-      .getByRole("button", { name: "Select what counts as exercise" })
-      .click();
+    await page.getByRole("button", { name: "Select what counts as exercise" }).click();
 
     await expect.element(page.getByText("Activity")).toBeVisible();
     expect(remote.reads).toBeGreaterThan(0);
@@ -140,18 +136,12 @@ describe("ExerciseAdjustmentPicker", () => {
   it("starts from the suggested rows, and saves the ones ticked", async () => {
     await open();
 
-    await expect
-      .element(page.getByRole("checkbox", { name: "Activity" }))
-      .toBeChecked();
-    await expect
-      .element(page.getByRole("checkbox", { name: "Hypo" }))
-      .not.toBeChecked();
+    await expect.element(page.getByRole("checkbox", { name: "Activity" })).toBeChecked();
+    await expect.element(page.getByRole("checkbox", { name: "Hypo" })).not.toBeChecked();
 
     await page.getByRole("button", { name: "Save" }).click();
 
-    await expect
-      .poll(() => remote.saved)
-      .toEqual([{ marked: [activity], notExercise: [] }]);
+    await expect.poll(() => remote.saved).toEqual([{ marked: [activity], notExercise: [] }]);
   });
 
   it("shows a viewer who cannot manage the settings the list read-only, with the reason first", async () => {
@@ -163,18 +153,10 @@ describe("ExerciseAdjustmentPicker", () => {
 
     await expect
       .element(page.getByTestId("exercise-adjustment-read-only"))
-      .toHaveTextContent(
-        "Only members who can manage this site's settings can change this."
-      );
-    await expect
-      .element(page.getByRole("checkbox", { name: "Activity" }))
-      .toBeDisabled();
-    await expect
-      .element(page.getByRole("checkbox", { name: "Activity" }))
-      .not.toBeChecked();
-    expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(
-      0
-    );
+      .toHaveTextContent("Only members who can manage this site's settings can change this.");
+    await expect.element(page.getByRole("checkbox", { name: "Activity" })).toBeDisabled();
+    await expect.element(page.getByRole("checkbox", { name: "Activity" })).not.toBeChecked();
+    expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(0);
   });
 
   it("tells a member limited to the most recent history, before Save, that it cannot change the choice", async () => {
@@ -190,12 +172,8 @@ describe("ExerciseAdjustmentPicker", () => {
       .toHaveTextContent(
         "You cannot change this, because you can see only the most recent history."
       );
-    await expect
-      .element(page.getByRole("checkbox", { name: "Activity" }))
-      .toBeDisabled();
-    expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(
-      0
-    );
+    await expect.element(page.getByRole("checkbox", { name: "Activity" })).toBeDisabled();
+    expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(0);
   });
 
   it("tells the demo visitor it cannot change the choice", async () => {
@@ -209,9 +187,7 @@ describe("ExerciseAdjustmentPicker", () => {
     await expect
       .element(page.getByTestId("exercise-adjustment-read-only"))
       .toHaveTextContent("You cannot change this in the demo.");
-    expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(
-      0
-    );
+    expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(0);
   });
 
   it("is not offered on a share", () => {
@@ -220,9 +196,7 @@ describe("ExerciseAdjustmentPicker", () => {
     render(ExerciseAdjustmentPicker);
 
     expect(
-      page
-        .getByRole("button", { name: "Select what counts as exercise" })
-        .elements()
+      page.getByRole("button", { name: "Select what counts as exercise" }).elements()
     ).toHaveLength(0);
   });
 
@@ -232,9 +206,7 @@ describe("ExerciseAdjustmentPicker", () => {
 
     const box = page.getByRole("checkbox", { name: "Running" });
     await expect.element(box).toBeChecked();
-    await expect
-      .element(page.getByText("Counts as exercise because of its name."))
-      .toBeVisible();
+    await expect.element(page.getByText("Counts as exercise because of its name.")).toBeVisible();
 
     await box.click();
     await page.getByRole("button", { name: "Save" }).click();
@@ -251,21 +223,13 @@ describe("ExerciseAdjustmentPicker", () => {
     const box = page.getByRole("checkbox", { name: "Running" });
     await expect.element(box).not.toBeChecked();
     await expect
-      .element(
-        page
-          .getByText(
-            "Its name is like an exercise name, but it does not count."
-          )
-          .first()
-      )
+      .element(page.getByText("Its name is like an exercise name, but it does not count.").first())
       .toBeVisible();
 
     await box.click();
     await page.getByRole("button", { name: "Save" }).click();
 
-    await expect
-      .poll(() => remote.saved)
-      .toEqual([{ marked: [activity], notExercise: [gym] }]);
+    await expect.poll(() => remote.saved).toEqual([{ marked: [activity], notExercise: [gym] }]);
   });
 
   it("starts the unsaved list from the rows that count by name as well as the suggested ones", async () => {
@@ -286,13 +250,9 @@ describe("ExerciseAdjustmentPicker", () => {
     };
     await open();
 
-    await expect
-      .element(page.getByRole("checkbox", { name: "Running" }))
-      .toBeChecked();
+    await expect.element(page.getByRole("checkbox", { name: "Running" })).toBeChecked();
     await page.getByRole("button", { name: "Save" }).click();
 
-    await expect
-      .poll(() => remote.saved)
-      .toEqual([{ marked: [activity], notExercise: [] }]);
+    await expect.poll(() => remote.saved).toEqual([{ marked: [activity], notExercise: [] }]);
   });
 });

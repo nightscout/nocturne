@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  AlarmUrgency,
-  ClockAlarmSound as Sound,
-  type ClockAlertDto,
-} from "@nocturne/api-client";
+import { AlarmUrgency, ClockAlarmSound as Sound, type ClockAlertDto } from "@nocturne/api-client";
 
+const stop = vi.hoisted(() => vi.fn());
 const audio = vi.hoisted(() => ({
   unlockAlarmAudio: vi.fn(async () => true),
-  playAlarmSound: vi.fn((_id: string, _options?: unknown) => Promise.resolve()),
-  stopAlarmSound: vi.fn(),
+  startAlarmSound: vi.fn((_id: string, _options?: unknown): ReturnType<typeof playback> | null =>
+    playback(Promise.resolve())
+  ),
   watchAlarmAudio: vi.fn((_onChange: (running: boolean) => void) => () => {}),
 }));
+
+function playback(done: Promise<void>) {
+  return { done, stop, stopUpTo: vi.fn() };
+}
 vi.mock("#lib/audio/alarm-sounds.js", () => audio);
 
 import { ClockAlarmSound, SOUND_ON_KEY } from "./clock-alarm-sound.svelte.js";
@@ -24,15 +26,15 @@ const alert = (overrides: Partial<ClockAlertDto> = {}): ClockAlertDto => ({
 });
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-const played = () => audio.playAlarmSound.mock.calls.map(([id]) => id);
+const played = () => audio.startAlarmSound.mock.calls.map(([id]) => id);
 
-/** A play that lasts until `stopAlarmSound`, as a real alarm tone does. */
+/** A play that lasts until its own handle stops it, as a real alarm tone does. */
 function playUntilStopped() {
-  let stop: (() => void) | null = null;
-  audio.playAlarmSound.mockImplementation((id: string) =>
-    id === "chime" ? Promise.resolve() : new Promise<void>((resolve) => (stop = resolve))
+  let end: (() => void) | null = null;
+  audio.startAlarmSound.mockImplementation((id: string) =>
+    playback(id === "chime" ? Promise.resolve() : new Promise<void>((resolve) => (end = resolve)))
   );
-  audio.stopAlarmSound.mockImplementation(() => stop?.());
+  stop.mockImplementation(() => end?.());
 }
 
 describe("ClockAlarmSound", () => {
@@ -42,9 +44,9 @@ describe("ClockAlarmSound", () => {
     localStorage.removeItem(SOUND_ON_KEY);
     audio.unlockAlarmAudio.mockReset();
     audio.unlockAlarmAudio.mockResolvedValue(true);
-    audio.playAlarmSound.mockReset();
-    audio.playAlarmSound.mockResolvedValue(undefined);
-    audio.stopAlarmSound.mockReset();
+    audio.startAlarmSound.mockReset();
+    audio.startAlarmSound.mockImplementation(() => playback(Promise.resolve()));
+    stop.mockReset();
     audio.watchAlarmAudio.mockReset();
     audio.watchAlarmAudio.mockReturnValue(() => {});
     sound = new ClockAlarmSound();
@@ -57,7 +59,7 @@ describe("ClockAlarmSound", () => {
     await settle();
 
     expect(sound.status).toBe("off");
-    expect(audio.playAlarmSound).not.toHaveBeenCalled();
+    expect(audio.startAlarmSound).not.toHaveBeenCalled();
   });
 
   it("plays a short tone when turned on, then the alarm, leaving the screen and vibration alone", async () => {
@@ -68,7 +70,7 @@ describe("ClockAlarmSound", () => {
 
     expect(sound.status).toBe("on");
     expect(played()).toEqual(["chime", "alarm-default"]);
-    expect(audio.playAlarmSound).toHaveBeenLastCalledWith("alarm-default", {
+    expect(audio.startAlarmSound).toHaveBeenLastCalledWith("alarm-default", {
       preventSleep: false,
       vibrate: false,
       urgency: AlarmUrgency.Warning,
@@ -82,7 +84,7 @@ describe("ClockAlarmSound", () => {
     await settle();
 
     expect(played()).toContain("alarm-urgent");
-    expect(audio.playAlarmSound).toHaveBeenLastCalledWith(
+    expect(audio.startAlarmSound).toHaveBeenLastCalledWith(
       "alarm-urgent",
       expect.objectContaining({ urgency: AlarmUrgency.Urgent })
     );
@@ -112,7 +114,7 @@ describe("ClockAlarmSound", () => {
     await settle();
     sound.update([alert({ sounding: false, sound: undefined, acknowledged: true })]);
 
-    expect(audio.stopAlarmSound).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledOnce();
   });
 
   it("stops when the alarm clears", async () => {
@@ -122,7 +124,19 @@ describe("ClockAlarmSound", () => {
     await settle();
     sound.update([]);
 
-    expect(audio.stopAlarmSound).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it("stops cleanly, with no warning, when a more urgent playback drops its play", async () => {
+    audio.startAlarmSound.mockReturnValue(null);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await sound.enable();
+    sound.update([alert()]);
+    await settle();
+
+    expect(() => sound.update([])).not.toThrow();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("stops when a person turns the sound off, and forgets it for this device", async () => {
@@ -134,7 +148,7 @@ describe("ClockAlarmSound", () => {
     sound.disable();
 
     expect(sound.status).toBe("off");
-    expect(audio.stopAlarmSound).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledOnce();
     expect(localStorage.getItem(SOUND_ON_KEY)).toBeNull();
   });
 
@@ -143,7 +157,7 @@ describe("ClockAlarmSound", () => {
     sound.update([alert()]);
     await sound.enable();
     await settle();
-    const before = audio.playAlarmSound.mock.calls.length;
+    const before = audio.startAlarmSound.mock.calls.length;
 
     sound.disable();
     await sound.enable();
@@ -180,7 +194,7 @@ describe("ClockAlarmSound", () => {
 
     onChange(false);
     expect(sound.status).toBe("interrupted");
-    expect(audio.stopAlarmSound).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledOnce();
 
     onChange(true);
     await settle();
@@ -235,7 +249,7 @@ describe("ClockAlarmSound", () => {
     await sound.enable();
 
     expect(sound.status).toBe("unavailable");
-    expect(audio.playAlarmSound).not.toHaveBeenCalled();
+    expect(audio.startAlarmSound).not.toHaveBeenCalled();
 
     await sound.enable();
     expect(sound.status).toBe("on");

@@ -13,6 +13,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// column default but a literal or the clock.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class HistoryClampLiftAllowlistTests
 {
     private const string Method = "WriteWithHistoryClampLiftedAsync";

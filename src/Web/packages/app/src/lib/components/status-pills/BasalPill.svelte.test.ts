@@ -35,7 +35,10 @@ describe("BasalPill on injections", () => {
 
   it("shows the last dose and how long ago it was given", async () => {
     render(BasalPill, {
-      data: { ...injection(0.75, "Tresiba"), injection: { units: 18, mills: Date.now() - 9 * 3_600_000 } },
+      data: {
+        ...injection(0.75, "Tresiba"),
+        injection: { units: 18, mills: Date.now() - 9 * 3_600_000 },
+      },
     });
 
     await expect.element(page.getByText("18 U · 9h ago")).toBeVisible();
