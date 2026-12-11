@@ -40,20 +40,18 @@ import { resolveCookieDomain } from "../utils/tenant-host";
 import { isRecord } from "../utils/type-guards";
 import { isWrappedHostDocument } from "../wrapped-host-document";
 import { ENERGY_UNITS, type EnergyUnit } from "@nocturne/ui/energy";
+import {
+  COLOR_THEMES,
+  GLUCOSE_RANGE_PALETTES,
+  type ColorTheme,
+  type GlucoseRangePalette,
+} from "./appearance-values";
 
 // ==========================================
 // Type Definitions
 // ==========================================
 
-const COLOR_THEMES = ["nocturne", "trio", "aaps", "classic", "nightscout"] as const;
-
-/** Color theme - visual styling */
-export type ColorTheme = (typeof COLOR_THEMES)[number];
-
-const GLUCOSE_RANGE_PALETTES = ["theme", "clarity"] as const;
-
-/** Glucose range palette: the theme's own range colours, or distinct colours for every band */
-export type GlucoseRangePalette = (typeof GLUCOSE_RANGE_PALETTES)[number];
+export type { ColorTheme, GlucoseRangePalette };
 
 const COLOR_SCHEMES = ["system", "light", "dark"] as const;
 

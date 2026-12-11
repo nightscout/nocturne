@@ -230,7 +230,7 @@ public static class BuiltInNotificationTemplates
             [
                 new NotificationActionDto
                 {
-                    ActionId = InstanceKeyChangeService.OpenPlatformSettingsActionId,
+                    ActionId = NotificationActionId.OpenPlatformSettings.ToWireString(),
                     Label = NotificationLabel.OpenPlatformSettings.ToWireString(),
                     Icon = "key-round",
                     Variant = "default"
@@ -315,7 +315,7 @@ public static class BuiltInNotificationTemplates
 
     private static NotificationActionDto ReleaseNotesAction() => new()
     {
-        ActionId = ReleaseNoticeJob.ReleaseNotesActionId,
+        ActionId = NotificationActionId.ReleaseNotes.ToWireString(),
         Label = NotificationLabel.ReleaseNotes.ToWireString(),
         Icon = "info",
         Variant = "default"

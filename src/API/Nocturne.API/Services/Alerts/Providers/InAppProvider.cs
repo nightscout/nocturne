@@ -57,13 +57,10 @@ internal sealed class InAppProvider(
         _ => null,
     };
 
-    public const string AckActionId = "ack";
-    public const string DismissActionId = "dismiss";
-
     private static readonly List<NotificationActionDto> AlertActions = new()
     {
-        new NotificationActionDto { ActionId = AckActionId, Label = "Acknowledge" },
-        new NotificationActionDto { ActionId = DismissActionId, Label = "Dismiss" },
+        new NotificationActionDto { ActionId = NotificationActionId.Ack.ToWireString(), Label = "Acknowledge" },
+        new NotificationActionDto { ActionId = NotificationActionId.Dismiss.ToWireString(), Label = "Dismiss" },
     };
 
     /// <summary>

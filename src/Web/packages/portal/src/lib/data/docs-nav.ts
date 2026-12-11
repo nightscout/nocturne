@@ -176,6 +176,11 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
         items: [{ href: "/docs/windows-widget", label: "Overview & setup" }],
     },
     {
+        id: "browser-extension",
+        title: "Browser extension",
+        items: [{ href: "/docs/browser-extension", label: "Overview & setup" }],
+    },
+    {
         id: "connecting-apps",
         title: "Connecting apps",
         items: [

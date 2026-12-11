@@ -1,4 +1,4 @@
-import { NotificationUrgency } from "#lib/api/index.js";
+import { NotificationUrgency } from "@nocturne/api-client";
 
 const URGENCY_RANK: Record<NotificationUrgency, number> = {
   [NotificationUrgency.Info]: 0,
