@@ -14,6 +14,7 @@ import {
 } from "#lib/test-stubs/remote-resource.js";
 import { getGoals } from "#lib/api/generated/goals.generated.remote.js";
 import { makeGoal } from "./goal-fixtures.js";
+import { figurePin } from "./goal-note.svelte.js";
 
 /** Midday on 30 Nov 2026, in the browser's time zone. */
 const NOW = new Date(2026, 10, 30, 12).getTime();
@@ -150,6 +151,61 @@ describe.each([
     await expect.element(page.getByText(/Goal (not )?met/)).not.toBeInTheDocument();
   });
 
+  it("pins the goal under its figure, with no judgement of the report's range", async () => {
+    withGoals(makeGoal({ value: 60, scaleMax: 100 }));
+    render(Report);
+
+    await showsNote("Goal: at least 60%, last 14 days");
+    const pins = page.getByTestId("goal-pin");
+    await expect.element(pins).toHaveLength(1);
+    await expect.element(pins).toHaveAttribute("data-head", "dashed");
+    await expect.element(page.getByTestId("goal-pin-mark")).toBeInTheDocument();
+    await expect.element(page.getByTestId("goal-pin-fill")).toBeInTheDocument();
+  });
+
+  it("pins no goal under a figure with none in force", async () => {
+    render(Report);
+
+    await showsNote("Target: ≥70%");
+    await expect.element(page.getByTestId("goal-pin")).not.toBeInTheDocument();
+  });
+
+  it("pins no goal that is only proposed", async () => {
+    withGoals(makeGoal({ state: GoalState.Proposed, scaleMax: 100 }));
+    render(Report);
+
+    await showsNote("Target: ≥70%");
+    await expect.element(page.getByTestId("goal-pin")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      reason: GoalUncheckableReason.MissingScope,
+      missingScope: "glucose.read",
+    },
+    { reason: GoalUncheckableReason.HistoryLimited, missingScope: undefined },
+  ])(
+    "pins no goal the reader cannot check ($reason)",
+    async ({ reason, missingScope }) => {
+      withGoals(makeGoal({ uncheckable: reason, missingScope, scaleMax: 100 }));
+      render(Report);
+
+      await showsNote("Target: ≥70%");
+      await expect
+        .element(page.getByTestId("goal-pin"))
+        .not.toBeInTheDocument();
+    }
+  );
+
+  it("shows the pin when the report prints", async () => {
+    withGoals(makeGoal({ value: 60, scaleMax: 100 }));
+    render(ReportPrintHarness, { report: Report });
+    await printContexts[0].prepare();
+    await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
+
+    await expect.element(page.getByTestId("goal-pin-mark")).toBeVisible();
+  });
+
   it("keeps every consensus target with no goal", async () => {
     render(Report);
 
@@ -261,5 +317,30 @@ describe.each([
     await showsNote("Goal: at least 60%, last 14 days");
     const printed = [...document.querySelectorAll("dl p")].find((p) => p.textContent?.trim() === "Goal: at least 60%, last 14 days");
     await expect.element(page.elementLocator(printed!)).toBeVisible();
+  });
+});
+
+describe("the pin under a figure", () => {
+  const fact = { dataset: "glucose_statistics", field: "timeInRangePercent" };
+
+  it("takes the active goal on the same dataset and field, with the figure as its fill", () => {
+    const pin = figurePin([makeGoal()], fact, 55);
+
+    expect(pin?.progress).toEqual({ value: 55 });
+  });
+
+  it("takes no goal another dataset holds on the same field", () => {
+    expect(figurePin([makeGoal({ dataset: "sensor_detail" })], fact, 55)).toBeUndefined();
+  });
+
+  it("takes no goal on another field", () => {
+    expect(figurePin([makeGoal({ field: "timeBelow" })], fact, 55)).toBeUndefined();
+  });
+
+  it("takes no goal that is not active, that the reader cannot check, or for a report with no figure", () => {
+    expect(figurePin([makeGoal({ state: GoalState.Proposed })], fact, 55)).toBeUndefined();
+    expect(figurePin([makeGoal({ uncheckable: GoalUncheckableReason.MissingScope })], fact, 55)).toBeUndefined();
+    expect(figurePin([makeGoal()], fact, undefined)).toBeUndefined();
+    expect(figurePin(undefined, fact, 55)).toBeUndefined();
   });
 });

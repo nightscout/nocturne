@@ -6,6 +6,7 @@ import { page as pageState } from "$app/state";
 import {
   GoalComparison,
   GoalState,
+  GoalUncheckableReason,
   TimeZoneUnavailableReason,
   type GoalsResponse,
   type GoalView,
@@ -416,6 +417,98 @@ describe("the AGP page's own goals", () => {
     expect(bandRow("above").textContent).not.toContain("Goal: at least");
   });
 
+  it("pins the person's goal under the figure it is on, and nowhere else", async () => {
+    const goal = (field: string, value: number, unit: string) =>
+      ({
+        state: GoalState.Active,
+        dataset: "glucose_statistics",
+        field,
+        comparison: GoalComparison.AtMost,
+        value,
+        unit,
+        days: 14,
+        scaleMax: 100,
+      }) as GoalView;
+    vi.mocked(getGoals).mockImplementation((() =>
+      remoteQuery<GoalsResponse>(() => ({
+        goals: [goal("timeBelow", 4, "%"), goal("cv", 33, "%")],
+        canSet: false,
+        canPropose: false,
+      }))) as unknown as typeof getGoals);
+    render(Agp);
+
+    const pinsIn = (row: Element) =>
+      row.querySelectorAll('[data-testid="goal-pin"]').length;
+    await expect.poll(() => pinsIn(bandRow("below"))).toBe(1);
+    expect(pinsIn(bandRow("above"))).toBe(0);
+    expect(pinsIn(bandRow("target"))).toBe(0);
+    expect(document.querySelectorAll('[data-testid="goal-pin"]')).toHaveLength(
+      2
+    );
+    expect(
+      bandRow("below")
+        .querySelector('[data-testid="goal-pin"]')
+        ?.getAttribute("data-head")
+    ).toBe("dashed");
+  });
+
+  const atMost = (
+    field: string,
+    value: number,
+    uncheckable?: GoalUncheckableReason
+  ) =>
+    ({
+      state: GoalState.Active,
+      dataset: "glucose_statistics",
+      field,
+      comparison: GoalComparison.AtMost,
+      value,
+      unit: "%",
+      days: 14,
+      scaleMax: 100,
+      uncheckable,
+    }) as GoalView;
+
+  /** Renders the page and waits for the goals, which a print waits for too. */
+  async function renderWithGoals(goals: GoalView[]) {
+    vi.mocked(getGoals).mockImplementation((() =>
+      remoteQuery<GoalsResponse>(() => ({
+        goals,
+        canSet: false,
+        canPropose: false,
+      }))) as unknown as typeof getGoals);
+    render(ReportPrintHarness, { report: Agp });
+    await expect.element(page.getByTestId("agp-bands")).toBeInTheDocument();
+    await printContexts[0].prepare();
+  }
+
+  const pins = () => document.querySelectorAll('[data-testid="goal-pin"]');
+
+  it("pins no goal a reader cannot check", async () => {
+    await renderWithGoals([
+      atMost("timeBelow", 4, GoalUncheckableReason.MissingScope),
+    ]);
+
+    expect(pins()).toHaveLength(0);
+  });
+
+  it("pins the goal once the reader can check it, so the absence above is the goal's", async () => {
+    await renderWithGoals([atMost("timeBelow", 4)]);
+
+    expect(pins()).toHaveLength(1);
+  });
+
+  it("pins no goal in a window without readings, where the figures show a dash", async () => {
+    analysis.count = 0;
+    await renderWithGoals([
+      atMost("timeBelow", 4),
+      atMost("timeAbove", 25),
+      atMost("cv", 33),
+    ]);
+
+    expect(pins()).toHaveLength(0);
+  });
+
   it("puts the person's goal on each other figure under that figure", async () => {
     const goal = (field: string, value: number, unit: string) =>
       ({
@@ -723,6 +816,31 @@ describe("the AGP page on paper", () => {
   };
   afterEach(async () => {
     await cdp().send("Emulation.setEmulatedMedia", { media: "screen" });
+  });
+
+  it("prints the pin under a figure with a goal", async () => {
+    vi.mocked(getGoals).mockImplementation((() =>
+      remoteQuery<GoalsResponse>(() => ({
+        goals: [
+          {
+            state: GoalState.Active,
+            dataset: "glucose_statistics",
+            field: "timeBelow",
+            comparison: GoalComparison.AtMost,
+            value: 4,
+            unit: "%",
+            days: 14,
+            scaleMax: 100,
+          } as GoalView,
+        ],
+        canSet: false,
+        canPropose: false,
+      }))) as unknown as typeof getGoals);
+    await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
+    render(ReportPrintHarness, { report: Agp });
+    await printContexts[0].prepare();
+
+    await expect.element(page.getByTestId("goal-pin-mark")).toBeVisible();
   });
 
   it("fits the five sections of a 14-day window on one page of either paper size, under the layout's print header", async () => {

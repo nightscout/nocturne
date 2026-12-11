@@ -2,7 +2,12 @@ import { page } from "$app/state";
 import type { GoalView } from "@nocturne/api-client";
 import { getGoals } from "#lib/api/generated/goals.generated.remote.js";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
-import { figureNote, type GoalFact, type ReportRange } from "./goal-note.svelte.js";
+import {
+  figureNote,
+  figurePin,
+  type GoalFact,
+  type ReportRange,
+} from "./goal-note.svelte.js";
 import { setReportPrintPreparation } from "./print/report-print.svelte.js";
 
 const NO_GOALS: readonly GoalView[] = [];
@@ -32,5 +37,11 @@ export function reportGoals() {
     /** The note under the figure of `fact`: its goal where one is in force, else `fallback`; none while reading. */
     note: (fact: GoalFact, report: ReportRange, fallback?: string) =>
       figureNote(goals, fact, report, Date.now(), fallback),
+    /**
+     * The pin under the figure of `fact`, whose value is `figure`: its goal
+     * where one is in force, else none.
+     */
+    pin: (fact: GoalFact, figure: number | undefined) =>
+      figurePin(goals, fact, figure),
   };
 }
