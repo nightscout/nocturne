@@ -50,7 +50,7 @@ public interface IRequestForwardingService
 /// Nightscout API authentication is added via the SHA-1 hash of the <c>api-secret</c>
 /// configuration value (matching the original Nightscout authentication scheme), only when the
 /// incoming request carries no <c>api-secret</c> of its own: Nightscout reads one value, so the
-/// caller's goes alone.
+/// caller's goes alone. An empty <c>api-secret</c> counts as none and is not forwarded.
 /// </para>
 /// <para>
 /// The <c>NightscoutCircuitBreaker</c> is consulted before each request; when open, the method
@@ -196,6 +196,8 @@ public class RequestForwardingService : IRequestForwardingService
             {
                 if (header.Key.StartsWith("Content-", StringComparison.OrdinalIgnoreCase))
                     continue;
+                if (IsApiSecret(header.Key) && !HasValue(header.Value))
+                    continue;
                 httpRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
             }
 
@@ -284,7 +286,12 @@ public class RequestForwardingService : IRequestForwardingService
     }
 
     private static bool CarriesApiSecret(ClonedRequest request) =>
-        request.Headers.Keys.Any(name => string.Equals(name, ApiSecretHeader, StringComparison.OrdinalIgnoreCase));
+        request.Headers.Any(header => IsApiSecret(header.Key) && HasValue(header.Value));
+
+    private static bool IsApiSecret(string headerName) =>
+        string.Equals(headerName, ApiSecretHeader, StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasValue(string[] values) => values.Any(value => !string.IsNullOrEmpty(value));
 
     private void AddNightscoutAuth(HttpRequestMessage request)
     {

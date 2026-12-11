@@ -63,8 +63,7 @@ public class OverviewHub : Hub
 
             if (!OverviewCredential.Admits(authContext))
             {
-                return OverviewAuthorizeResponse.Failed(
-                    "This credential is bound to a single tenant; the overview hub requires a subject-scoped credential.");
+                return OverviewAuthorizeResponse.Failed("The overview hub admits only a sign-in session.");
             }
 
             var tenants = await _overviewService.GetGlucoseReadTenantsAsync(subjectId, Context.ConnectionAborted);

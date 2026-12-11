@@ -10,8 +10,9 @@ namespace Nocturne.API.Services.Identity;
 /// is an active member of with glucose read permission.
 /// </summary>
 /// <remarks>
-/// Its callers admit only a subject's own login (<see cref="Nocturne.API.Authorization.OverviewCredential"/>), which
-/// carries no scopes of its own, so each tenant's access is what the membership grants its member
+/// Its callers admit only a subject's own login (<see cref="Nocturne.API.Authorization.OverviewCredential"/>, or
+/// <see cref="Nocturne.API.Authorization.RequireInteractiveSessionAttribute"/> on a controller), which carries no
+/// scopes of its own, so each tenant's access is what the membership grants its member
 /// (<see cref="MemberScopeResolver.ResolveForMember"/>).
 /// </remarks>
 /// <seealso cref="TenantOverviewService"/>

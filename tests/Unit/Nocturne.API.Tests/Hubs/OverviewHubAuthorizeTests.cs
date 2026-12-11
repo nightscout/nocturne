@@ -148,7 +148,7 @@ public class OverviewHubAuthorizeTests
 
         OverviewCredential.Admits((AuthContext)httpContext.Items["AuthContext"]!).Should().BeFalse();
         result.Success.Should().BeFalse();
-        result.Error.Should().Contain("bound to a single tenant");
+        result.Error.Should().Be("The overview hub admits only a sign-in session.");
         overview.VerifyNoOtherCalls();
         JoinsNoGroup(groups);
         HubAuthorizationState.Overview(hub.Context).Should().BeNull();
