@@ -29,4 +29,14 @@ public class MetadataControllerChartOptionsTests
         modes.PredictionDisplayModes.Should().Equal(Enum.GetValues<PredictionDisplayMode>());
         modes.ColorModes.Should().Equal(Enum.GetValues<ChartColorMode>());
     }
+
+    [Fact]
+    public void GetAlarmVibrationPatterns_ListsEveryPattern()
+    {
+        var patterns = new MetadataController().GetAlarmVibrationPatterns()
+            .Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<AlarmVibrationPatternsMetadata>().Subject;
+
+        patterns.Patterns.Should().Equal(Enum.GetValues<AlarmVibrationPattern>());
+    }
 }

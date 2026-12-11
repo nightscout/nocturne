@@ -66,6 +66,7 @@ const baseConfig = (): UserAlarmConfiguration => ({
 });
 
 const toggle = (name: string) => page.getByRole("switch", { name, exact: true });
+const pattern = (profileName: string) => page.getByLabelText(`Vibration pattern, ${profileName}`);
 
 describe("alerts/in-app-alarm page", () => {
   const configCalls: unknown[] = [];
@@ -265,7 +266,7 @@ describe("alerts/in-app-alarm page", () => {
 
     render(InAppAlarmPage, {});
 
-    await expect.element(page.getByText("Pat")).toBeVisible();
+    await expect.element(page.getByText("Pat", { exact: true })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Edit Pat" })).not.toBeInTheDocument();
   });
 
@@ -302,6 +303,69 @@ describe("alerts/in-app-alarm page", () => {
       ...nightHigh,
       visual: { showEmergencyContacts: true },
     });
+  });
+
+  it("saves the vibration pattern chosen for a stored profile and shows it once the configuration reloads", async () => {
+    saveProfileImpl = (arg) => {
+      profileCalls.push(arg);
+      configQuery.withOverride((current) => ({
+        ...current,
+        profiles: [arg as AlarmProfileConfiguration],
+      }));
+      return arg;
+    };
+    render(InAppAlarmPage, {});
+    const select = pattern("Night high");
+    await expect.element(select).toHaveTextContent("Same as the sound");
+
+    await select.click();
+    expect(
+      page
+        .getByRole("option")
+        .elements()
+        .map((option) => option.textContent?.trim())
+    ).toEqual(["Same as the sound", "Short", "Long", "SOS", "Continuous"]);
+    await page.getByRole("option", { name: "Continuous", exact: true }).click();
+
+    await vi.waitFor(() => expect(profileCalls).toHaveLength(1));
+    expect(profileCalls[0]).toEqual({ ...nightHigh, vibration: { pattern: "continuous" } });
+    await expect.element(select).toHaveTextContent("Continuous");
+  });
+
+  it("keeps a profile's other vibration settings when it saves a pattern", async () => {
+    config = {
+      ...baseConfig(),
+      profiles: [{ ...nightHigh, vibration: { enabled: false, pattern: "sos" } }],
+    };
+    render(InAppAlarmPage, {});
+    await expect.element(pattern("Night high")).toHaveTextContent("SOS");
+
+    await pattern("Night high").click();
+    await page.getByRole("option", { name: "Long", exact: true }).click();
+
+    await vi.waitFor(() => expect(profileCalls).toHaveLength(1));
+    expect(profileCalls[0]).toEqual({
+      ...nightHigh,
+      vibration: { enabled: false, pattern: "long" },
+    });
+  });
+
+  it("saves the served default with the pattern chosen for an urgency without a stored profile", async () => {
+    render(InAppAlarmPage, {});
+
+    await pattern("Urgent Low").click();
+    await page.getByRole("option", { name: "Short", exact: true }).click();
+
+    await vi.waitFor(() => expect(profileCalls).toHaveLength(1));
+    expect(profileCalls[0]).toEqual({ ...urgentDefault, vibration: { pattern: "short" } });
+  });
+
+  it("shows a pattern name the page does not offer as the sound's pattern, as the server plays it", async () => {
+    config = { ...baseConfig(), profiles: [{ ...nightHigh, vibration: { pattern: "wave" } }] };
+
+    render(InAppAlarmPage, {});
+
+    await expect.element(pattern("Night high")).toHaveTextContent("Same as the sound");
   });
 
   it("shows a row for each urgency without a stored profile and saves the served default with the change", async () => {
@@ -392,6 +456,7 @@ describe("alerts/in-app-alarm page", () => {
         .element(toggle(`Sound and vibration during Do not disturb, ${profileName}`))
         .toBeDisabled();
       await expect.element(toggle(`Show emergency contacts, ${profileName}`)).toBeDisabled();
+      await expect.element(pattern(profileName)).toBeDisabled();
     }
     await expect.element(toggle("Offer Jane")).toBeDisabled();
     await expect.element(page.getByRole("button", { name: "Edit Jane" })).not.toBeInTheDocument();

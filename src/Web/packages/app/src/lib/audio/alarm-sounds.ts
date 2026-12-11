@@ -172,6 +172,12 @@ const ALARM_DEFINITIONS: Record<string, AlarmDefinition> = {
  */
 const UNSERVED_VIBRATION_PATTERN = [200, 100, 200];
 
+/** The built-in sound an alarm plays when it names no sound, or one that cannot be found. */
+const DEFAULT_SOUND_BY_URGENCY: Readonly<Record<AlarmUrgency, string>> = {
+  [AlarmUrgency.Urgent]: "alarm-urgent",
+  [AlarmUrgency.Warning]: "alarm-default",
+};
+
 // Audio context singleton
 let audioContext: AudioContext | null = null;
 let currentOscillator: OscillatorNode | null = null;
@@ -218,8 +224,8 @@ export interface AlarmPlayback {
    */
   readonly done: Promise<void>;
   /**
-   * Stops this playback as {@link stopAlarmSound} does while it owns the channel. Once another
-   * playback has replaced it, it does nothing.
+   * Stops this playback as {@link stopAlarmSound} does while it owns the channel, then lets a
+   * waiting {@link TrackedAlarm} come back. Once another playback has replaced it, it does nothing.
    */
   stop(): void;
   /**
@@ -243,7 +249,10 @@ function startPlayback(
     }
   })();
   const stop = () => {
-    if (playback === playbackGeneration) stopAlarmSound();
+    if (playback !== playbackGeneration) return;
+    channelAlarm = null;
+    stopAlarmSound();
+    bringBack();
   };
   return {
     done,
@@ -253,6 +262,161 @@ function startPlayback(
     },
   };
 }
+
+/**
+ * An alarm a surface shows until the person acknowledges it or it goes: the in-app alarm, the
+ * critical alert takeover and the clock. The channel keeps each one while it is up, so one rule
+ * decides which alarm holds the screen and the sound across them.
+ *
+ * - A less urgent alarm does not take the screen from a more urgent one that is up
+ *   ({@link isOutrankedByAlarm}); its surface puts it up waiting instead.
+ * - An alarm whose sound another playback replaced, or {@link stopAlarmSound} stopped, also waits.
+ * - When a playback stops by its own handle, or an alarm is lowered, the most urgent waiting alarm
+ *   comes back, the one that began to wait last among equals, unless a more urgent alarm is still
+ *   up and not waiting, or a playback at least as urgent still holds the channel. It comes back by
+ *   the `onReturn` given to {@link trackAlarm}, else by playing its last sound or vibration again
+ *   from the beginning.
+ */
+export interface TrackedAlarm {
+  /** Puts the alarm up at this urgency, on screen. It keeps waiting if it waits. */
+  show(urgency: AlarmUrgency): void;
+  /**
+   * Puts up the surface's next alarm in place of the one it showed, at this urgency: the earlier
+   * alarm no longer waits and will not play again.
+   */
+  renew(urgency: AlarmUrgency): void;
+  /** Puts the alarm up at this urgency, waiting for the alarms that outrank it to go. */
+  wait(urgency: AlarmUrgency): void;
+  /**
+   * Shows the alarm and starts its sound as {@link startAlarmSound} does. It waits when a more
+   * urgent playback drops it.
+   */
+  play(soundId: string | null, options: AlarmSoundOptions): AlarmPlayback | null;
+  /** Shows the alarm and starts its vibration as {@link vibrateAlarm} does; it waits as `play` does. */
+  vibrate(options: Pick<AlarmSoundOptions, "urgency" | "vibrationPattern">): AlarmPlayback | null;
+  /**
+   * Stops the alarm's own last playback, the one it played again included, as
+   * {@link AlarmPlayback.stopUpTo} does.
+   */
+  stopUpTo(urgency: AlarmUrgency): void;
+  /** The alarm was acknowledged or went: stops its own sound and lets a waiting alarm come back. */
+  lower(): void;
+  readonly waiting: boolean;
+}
+
+interface AlarmState {
+  urgency: AlarmUrgency;
+  /** The order in which alarms began to wait, null for an alarm that does not wait. */
+  waitingSince: number | null;
+  playback: AlarmPlayback | null;
+  replay: (() => void) | null;
+  onReturn: (() => void) | undefined;
+}
+
+const upAlarms = new Set<AlarmState>();
+let waitSequence = 0;
+// The tracked alarm whose playback owns the channel, null when no tracked alarm's does. It is up,
+// since lowering it clears this, and a new claim of the channel stops it first.
+let channelAlarm: AlarmState | null = null;
+
+/** Starts tracking an alarm for a surface; it is up only once it is shown, waits or plays. */
+export function trackAlarm(onReturn?: () => void): TrackedAlarm {
+  const state: AlarmState = {
+    urgency: AlarmUrgency.Warning,
+    waitingSince: null,
+    playback: null,
+    replay: null,
+    onReturn,
+  };
+  const raise = (urgency: AlarmUrgency) => {
+    state.urgency = urgency;
+    upAlarms.add(state);
+  };
+  const take = (urgency: AlarmUrgency, playback: AlarmPlayback | null, replay: () => void) => {
+    raise(urgency);
+    state.replay = replay;
+    if (playback) {
+      state.waitingSince = null;
+      state.playback = playback;
+      channelAlarm = state;
+    } else if (isOutranked(urgency)) {
+      state.waitingSince ??= ++waitSequence;
+    }
+    return playback;
+  };
+  const alarm: TrackedAlarm = {
+    show: raise,
+    renew: (urgency) => {
+      raise(urgency);
+      state.waitingSince = null;
+      state.replay = null;
+    },
+    wait: (urgency) => {
+      raise(urgency);
+      state.waitingSince ??= ++waitSequence;
+    },
+    play: (soundId, options) =>
+      take(options.urgency, startAlarmSound(soundId, options), () =>
+        logFailure(alarm.play(soundId, options))
+      ),
+    vibrate: (options) =>
+      take(options.urgency, vibrateAlarm(options), () => logFailure(alarm.vibrate(options))),
+    stopUpTo: (urgency) => state.playback?.stopUpTo(urgency),
+    lower: () => {
+      if (!upAlarms.delete(state)) return;
+      state.waitingSince = null;
+      if (channelAlarm === state) {
+        channelAlarm = null;
+        stopAlarmSound();
+      }
+      bringBack();
+    },
+    get waiting() {
+      return state.waitingSince !== null;
+    },
+  };
+  return alarm;
+}
+
+function logFailure(playback: AlarmPlayback | null): void {
+  playback?.done.catch((error: unknown) => console.warn("The alarm did not play again", error));
+}
+
+/** Whether a tracked alarm more urgent than `urgency` is up. {@link TrackedAlarm} states the rule. */
+export function isOutrankedByAlarm(urgency: AlarmUrgency): boolean {
+  return [...upAlarms].some((alarm) => outranks(alarm.urgency, urgency));
+}
+
+/** Marks the tracked alarm that owns the channel as waiting, as another playback ends it. */
+function silenceChannelAlarm(): void {
+  const alarm = channelAlarm;
+  channelAlarm = null;
+  if (alarm && playbackUrgency !== null) alarm.waitingSince = ++waitSequence;
+}
+
+/** Brings back the waiting alarm {@link TrackedAlarm} says comes back, if any. */
+function bringBack(): void {
+  let next: AlarmState | null = null;
+  for (const alarm of upAlarms) {
+    if (alarm.waitingSince === null) continue;
+    if (
+      !next ||
+      outranks(alarm.urgency, next.urgency) ||
+      (alarm.urgency === next.urgency && alarm.waitingSince > (next.waitingSince ?? 0))
+    ) {
+      next = alarm;
+    }
+  }
+  if (!next) return;
+  const comer = next;
+  if (playbackUrgency !== null && !outranks(comer.urgency, playbackUrgency)) return;
+  if ([...upAlarms].some((a) => a.waitingSince === null && outranks(a.urgency, comer.urgency))) {
+    return;
+  }
+  comer.waitingSince = null;
+  (comer.onReturn ?? comer.replay)?.();
+}
+
 let wakeLock: ScreenWakeLock | null = null;
 let activeNotification: Notification | null = null;
 
@@ -328,6 +492,12 @@ function canVibrate(): boolean {
 /** The pause between two passes of a vibration that repeats. */
 const VIBRATION_REPEAT_PAUSE_MS = 1000;
 
+/**
+ * The pause after each pass of a pattern that is one pulse, such as the server's `continuous`,
+ * which would otherwise vibrate as often off as on.
+ */
+const SINGLE_PULSE_REPEAT_PAUSE_MS = 100;
+
 let repeatingVibration: {
   playback: number;
   timer: ReturnType<typeof setTimeout>;
@@ -347,7 +517,7 @@ function startVibration(playback: number, pattern: number[], repeat: boolean): v
     playback,
     timer: setTimeout(
       () => startVibration(playback, pattern, repeat),
-      passMs + VIBRATION_REPEAT_PAUSE_MS
+      passMs + (pattern.length === 1 ? SINGLE_PULSE_REPEAT_PAUSE_MS : VIBRATION_REPEAT_PAUSE_MS)
     ),
   };
 }
@@ -481,8 +651,16 @@ async function playTone(
  * ended too: until then it is an alarm the person has not acknowledged, so it keeps the channel and
  * its wake lock. Any other playback, and a preview, vibrates its pattern once.
  * {@link stopAlarmSound} stops every playback; {@link AlarmPlayback.stop} stops only its own.
+ * {@link TrackedAlarm} states when an alarm whose playback was replaced or stopped comes back.
+ *
+ * A null `soundId` plays the urgency's default sound. So does a sound that cannot be found, such as
+ * a custom sound deleted or stored in another browser, in the same playback, so the alarm still
+ * sounds and vibrates.
  */
-export async function playAlarmSound(soundId: string, options: AlarmSoundOptions): Promise<void> {
+export async function playAlarmSound(
+  soundId: string | null,
+  options: AlarmSoundOptions
+): Promise<void> {
   await startAlarmSound(soundId, options)?.done;
 }
 
@@ -490,38 +668,49 @@ export async function playAlarmSound(soundId: string, options: AlarmSoundOptions
  * Starts a playback as {@link playAlarmSound} does and gives back its handle at once, for a caller
  * that must stop only its own playback. Null when the playback was dropped.
  */
-export function startAlarmSound(soundId: string, options: AlarmSoundOptions): AlarmPlayback | null {
-  return startSound(soundId, options, repeatsVibration(options.urgency));
+export function startAlarmSound(
+  soundId: string | null,
+  options: AlarmSoundOptions
+): AlarmPlayback | null {
+  const fallback = DEFAULT_SOUND_BY_URGENCY[options.urgency];
+  return startSound(soundId ?? fallback, options, repeatsVibration(options.urgency), fallback);
 }
 
+/**
+ * `fallback` is the built-in sound played in place of a sound that cannot be found; with none, such
+ * a playback plays nothing.
+ */
 function startSound(
   soundId: string,
   options: AlarmSoundOptions,
-  repeatVibration: boolean
+  repeatVibration: boolean,
+  fallback: string | null
 ): AlarmPlayback | null {
   if (isCustomSound(soundId)) {
-    return startCustom(soundId, options, repeatVibration);
+    return startPlayback(options.urgency, (playback) =>
+      playCustom(soundId, options, playback, repeatVibration, fallback)
+    );
   }
 
-  const definition = ALARM_DEFINITIONS[soundId];
-  if (!definition) {
-    console.warn(`Unknown alarm sound: ${soundId}`);
-    return null;
+  let builtIn = soundId;
+  if (!ALARM_DEFINITIONS[soundId]) {
+    console.warn(`Alarm sound not found: ${soundId}`);
+    if (fallback === null) return null;
+    builtIn = fallback;
   }
-
   return startPlayback(options.urgency, (playback) =>
-    playBuiltIn(soundId, definition, options, playback, repeatVibration)
+    playBuiltIn(builtIn, options, playback, repeatVibration)
   );
 }
 
 async function playBuiltIn(
   soundId: string,
-  definition: AlarmDefinition,
   options: AlarmSoundOptions,
   playback: number,
   repeatVibration: boolean
 ): Promise<void> {
   const ended = () => playbackEnded(playback);
+  const definition = ALARM_DEFINITIONS[soundId];
 
   let gainNode: GainNode | undefined;
   try {
@@ -659,6 +848,7 @@ export function vibrateAlarm(
 
 /** Stop the currently playing alarm sound and clean up all native API resources */
 export function stopAlarmSound(): void {
+  silenceChannelAlarm();
   stopRequested = true;
   playbackUrgency = null;
 
@@ -724,7 +914,8 @@ export function watchAlarmAudio(onChange: (running: boolean) => void): () => voi
 
 /**
  * A preview is the person's own action, so it replaces whatever plays, an urgent alarm included. It
- * plays as urgent for that reason.
+ * plays as urgent for that reason. A preview of a sound that cannot be found plays nothing rather
+ * than another sound in its place.
  */
 export async function previewAlarmSound(
   soundId: string,
@@ -739,7 +930,8 @@ export async function previewAlarmSound(
       showNotification: options.showNotification ?? false,
       preventSleep: options.preventSleep ?? false,
     },
-    false
+    false,
+    null
   )?.done;
 }
 
@@ -1038,28 +1230,21 @@ async function validateAudioFile(dataUrl: string): Promise<void> {
 
 let currentAudioElement: HTMLAudioElement | null = null;
 
-function startCustom(
-  soundId: string,
-  options: AlarmSoundOptions,
-  repeatVibration: boolean
-): AlarmPlayback | null {
-  return startPlayback(options.urgency, (playback) =>
-    playCustom(soundId, options, playback, repeatVibration)
-  );
-}
-
 async function playCustom(
   soundId: string,
   options: AlarmSoundOptions,
   playback: number,
-  repeatVibration: boolean
+  repeatVibration: boolean,
+  fallback: string | null
 ): Promise<void> {
   const ended = () => playbackEnded(playback);
 
   const sound = await getCustomSound(soundId);
   if (ended()) return;
   if (!sound) {
-    throw new Error(`Custom sound not found: ${soundId}`);
+    if (fallback === null) throw new Error(`Custom sound not found: ${soundId}`);
+    console.warn(`Alarm sound not found: ${soundId}`);
+    return playBuiltIn(fallback, options, playback, repeatVibration);
   }
 
   let audio: HTMLAudioElement | undefined;

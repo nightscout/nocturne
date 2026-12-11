@@ -252,8 +252,7 @@ public class AlarmVibrationSettings
     public bool Enabled { get; set; } = true;
 
     /// <summary>
-    /// The named pattern: <see cref="AlarmVibrationPatterns.Sound"/>, "short", "long", "sos" or "continuous".
-    /// <see cref="AlarmVibrationPatterns.For"/> reads it.
+    /// The wire name of an <see cref="AlarmVibrationPattern"/>. <see cref="AlarmVibrationPatterns.For"/> reads it.
     /// </summary>
     [JsonPropertyName("pattern")]
     public string Pattern { get; set; } = AlarmVibrationPatterns.Sound;
