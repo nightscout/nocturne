@@ -30,6 +30,7 @@
     previewClockFaceChart,
     previewClockFaceData,
   } from "#lib/api/generated/clockFaceDatas.generated.remote.js";
+  import { getChartOptions } from "#lib/api/generated/metadatas.generated.remote.js";
   import { toPredictionData } from "#lib/api/prediction-data.js";
   import { transformChartData } from "@nocturne/charts/core";
   import {
@@ -112,6 +113,12 @@
   const definitionsQuery = getDefinitions({});
   const trackerDefinitions = $derived<TrackerDefinitionDto[]>(definitionsQuery.current ?? []);
 
+  // What the editor may add: a part it may not is disabled with the reason, not refused on save.
+  const partsQuery = getClockFaceParts();
+  const parts = $derived(partsQuery.current);
+  const optionsQuery = getChartOptions();
+  const options = $derived(optionsQuery.current);
+
   // What the face's IOB, COB, basal, forecast, summary and tracker elements would show, read as
   // the editor may read it; refreshed while the face is being edited.
   const previewConfig = $derived(toApiConfig(config));
@@ -127,7 +134,9 @@
 
   // The chart window the face's charts would draw, read the same way.
   const chartQuery = $derived(
-    faceDrawsChart(previewConfig) ? previewClockFaceChart(chartShapeOf(previewConfig)) : null
+    parts && faceDrawsChart(previewConfig)
+      ? previewClockFaceChart(chartShapeOf(previewConfig, parts))
+      : null
   );
   const chartRead = $derived(chartQuery?.current ?? null);
   const previewChart = $derived(chartRead?.chart ? transformChartData(chartRead.chart) : null);
@@ -159,10 +168,6 @@
   const facesQuery = listClockFaces();
   const screen = $derived(facesQuery.current?.find((face) => face.id === clockFaceId)?.screen);
   refreshOnVisible(() => void facesQuery.refresh(), 60_000);
-
-  // What the editor may add: a part it may not is disabled with the reason, not refused on save.
-  const partsQuery = getClockFaceParts();
-  const parts = $derived(partsQuery.current);
 
   // Keyboard shortcuts for undo/redo
   function handleKeydown(e: KeyboardEvent) {
@@ -654,6 +659,7 @@
           {element}
           {trackerDefinitions}
           {parts}
+          {options}
           onClose={() => (selectedElementId = null)}
           onRemove={() => removeElement(rowIndex, element._id)}
           onUpdateElement={(updates) => updateElement(rowIndex, element._id, updates)}

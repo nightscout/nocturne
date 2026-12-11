@@ -12,6 +12,7 @@ import {
 } from "@nocturne/api-client";
 import {
   canAdd,
+  chartFlag,
   chartShapeOf,
   dataShapeOf,
   faceDrawsChart,
@@ -138,7 +139,27 @@ describe("dataShapeOf", () => {
   });
 });
 
+describe("chartFlag", () => {
+  it("reads a flag the chart sets and nothing else", () => {
+    expect(chartFlag({ showBolus: false }, "showBolus")).toBe(false);
+    expect(chartFlag({ showBolus: true }, "showCarbs")).toBeUndefined();
+    expect(chartFlag({ predictionMinutes: 30 }, "predictionMinutes")).toBeUndefined();
+    expect(chartFlag(undefined, "showBolus")).toBeUndefined();
+  });
+});
+
 describe("chartShapeOf", () => {
+  const parts: ClockPartAccessDto[] = [
+    "showBolus",
+    "showCarbs",
+    "showIob",
+    "showCob",
+    "showBasal",
+    "showDeviceEvents",
+    "showTrackers",
+    "showPredictions",
+  ].map((feature) => ({ type: "chart", feature }));
+
   const face: ClockFaceConfig = {
     rows: [
       {
@@ -152,8 +173,41 @@ describe("chartShapeOf", () => {
   };
 
   it("keeps only the charts, with what decides the window they draw", () => {
-    expect(chartShapeOf(face)).toStrictEqual({
+    expect(chartShapeOf(face, parts)).toStrictEqual({
       rows: [{ elements: [{ type: "chart", hours: 6, chartConfig: { showBolus: true } }] }],
+    });
+  });
+
+  it("reads only the flags the server lists for a chart", () => {
+    const listed: ClockPartAccessDto[] = [
+      { type: "chart", feature: "showBolus" },
+      { type: "chart" },
+      { type: "forecast", feature: "showCarbs" },
+    ];
+    const set: ClockFaceConfig = {
+      rows: [
+        {
+          elements: [
+            {
+              type: "chart",
+              hours: 3,
+              chartConfig: { showBolus: true, showCarbs: true, showIob: true },
+            },
+            { type: "chart", hours: 3 },
+          ],
+        },
+      ],
+    };
+
+    expect(chartShapeOf(set, listed)).toStrictEqual({
+      rows: [
+        {
+          elements: [
+            { type: "chart", hours: 3, chartConfig: { showBolus: true } },
+            { type: "chart", hours: 3, chartConfig: {} },
+          ],
+        },
+      ],
     });
   });
 
@@ -163,7 +217,9 @@ describe("chartShapeOf", () => {
     restyled.rows![0].elements![0].size = 30;
     restyled.settings!.glucoseUnits = "mg/dl";
 
-    expect(JSON.stringify(chartShapeOf(restyled))).toBe(JSON.stringify(chartShapeOf(face)));
+    expect(JSON.stringify(chartShapeOf(restyled, parts))).toBe(
+      JSON.stringify(chartShapeOf(face, parts))
+    );
   });
 
   it("ignores the colour settings and the background flag, which the server does not read", () => {
@@ -174,7 +230,7 @@ describe("chartShapeOf", () => {
       asBackground: true,
     });
 
-    expect(chartShapeOf(restyled)).toEqual(chartShapeOf(face));
+    expect(chartShapeOf(restyled, parts)).toEqual(chartShapeOf(face, parts));
   });
 
   it("keeps the forecast's minutes and mode, which the server cuts the forecast by", () => {
@@ -184,14 +240,16 @@ describe("chartShapeOf", () => {
       predictionDisplayMode: "lines",
     });
 
-    expect(chartShapeOf(forecast).rows![0].elements![0].chartConfig).toMatchObject({
+    expect(chartShapeOf(forecast, parts).rows![0].elements![0].chartConfig).toMatchObject({
       predictionMinutes: 120,
       predictionDisplayMode: "lines",
     });
   });
 
   it("reads a chart saved without a chart config as one with no flags", () => {
-    expect(chartShapeOf({ rows: [{ elements: [{ type: "chart", hours: 3 }] }] })).toStrictEqual({
+    expect(
+      chartShapeOf({ rows: [{ elements: [{ type: "chart", hours: 3 }] }] }, parts)
+    ).toStrictEqual({
       rows: [{ elements: [{ type: "chart", hours: 3, chartConfig: {} }] }],
     });
   });
@@ -206,10 +264,27 @@ describe("chartShapeOf", () => {
     const mode = structuredClone(face);
     mode.rows![0].elements![1].chartConfig!.predictionDisplayMode = "lines";
 
-    expect(chartShapeOf(hours)).not.toEqual(chartShapeOf(face));
-    expect(chartShapeOf(flag)).not.toEqual(chartShapeOf(face));
-    expect(chartShapeOf(minutes)).not.toEqual(chartShapeOf(face));
-    expect(chartShapeOf(mode)).not.toEqual(chartShapeOf(face));
+    expect(chartShapeOf(hours, parts)).not.toEqual(chartShapeOf(face, parts));
+    expect(chartShapeOf(flag, parts)).not.toEqual(chartShapeOf(face, parts));
+    expect(chartShapeOf(minutes, parts)).not.toEqual(chartShapeOf(face, parts));
+    expect(chartShapeOf(mode, parts)).not.toEqual(chartShapeOf(face, parts));
+  });
+
+  it("reads the flags the server lists and no others", () => {
+    const listed = [{ type: "chart", feature: "showBolus" }, { type: "iob" }];
+    const flagged = structuredClone(face);
+    Object.assign(flagged.rows![0].elements![1].chartConfig!, {
+      showIob: true,
+      showAlarms: true,
+    });
+
+    expect(chartShapeOf(flagged, listed)).toStrictEqual({
+      rows: [
+        {
+          elements: [{ type: "chart", hours: 6, chartConfig: { showBolus: true } }],
+        },
+      ],
+    });
   });
 });
 

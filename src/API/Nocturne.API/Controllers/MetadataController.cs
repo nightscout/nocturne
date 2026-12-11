@@ -58,6 +58,25 @@ public class MetadataController : ControllerBase
     }
 
     /// <summary>
+    /// The values a chart or clock element setting may take, which the clock editor, the dashboard and
+    /// the appearance settings offer and the checks of a saved preference or clock face accept.
+    /// </summary>
+    [HttpGet("chart-options")]
+    [RemoteQuery]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(ChartOptionsDto), 200)]
+    public ActionResult<ChartOptionsDto> GetChartOptions() => Ok(new ChartOptionsDto());
+
+    /// <summary>
+    /// Exists solely so NSwag generates the TypeScript enums of the chart's prediction display and
+    /// color modes, which the web reads instead of a served list.
+    /// </summary>
+    [HttpGet("chart-modes")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(ChartModesMetadata), 200)]
+    public ActionResult<ChartModesMetadata> GetChartModes() => Ok(new ChartModesMetadata());
+
+    /// <summary>
     /// Get the alert condition tree shape. Exists solely so NSwag generates TypeScript
     /// interfaces for <see cref="ConditionNode"/> and every condition payload record
     /// — they're stored as opaque JSON on the rule entity and not otherwise reachable

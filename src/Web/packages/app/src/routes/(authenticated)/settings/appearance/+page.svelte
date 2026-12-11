@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { GlucoseProcessing } from "#lib/api/index.js";
+  import { ChartColorMode, GlucoseProcessing } from "#lib/api/index.js";
+  import { colorModeLabel } from "#lib/utils/chart-option-labels.svelte.js";
+  import { isStringEnumMember } from "#lib/components/alerts/types.js";
   import { a1cLabel } from "#lib/utils/a1c-formatting.js";
   import { time } from "#lib/utils/formatting.js";
   import {
@@ -821,23 +823,20 @@
                 type="single"
                 value={chartLineColorMode.current}
                 onValueChange={(value: string) => {
-                  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- value is constrained to the line color mode options by the sibling SelectItems
-                  chartLineColorMode.current = value as "single" | "threshold" | "continuous";
+                  if (isStringEnumMember(ChartColorMode, value)) chartLineColorMode.current = value;
                 }}
               >
                 <SelectTrigger>
                   <span>
-                    {chartLineColorMode.current === "threshold"
-                      ? "Threshold bands"
-                      : chartLineColorMode.current === "continuous"
-                        ? "Continuous gradient"
-                        : "Single color"}
+                    {colorModeLabel(chartLineColorMode.current)}
                   </span>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="continuous">Continuous gradient</SelectItem>
-                  <SelectItem value="threshold">Threshold bands</SelectItem>
-                  <SelectItem value="single">Single color</SelectItem>
+                  {#each Object.values(ChartColorMode) as mode (mode)}
+                    <SelectItem value={mode}>
+                      {colorModeLabel(mode)}
+                    </SelectItem>
+                  {/each}
                 </SelectContent>
               </Select>
               {#if chartLineColorMode.current === "single"}
@@ -874,23 +873,21 @@
                   type="single"
                   value={chartPointColorMode.current}
                   onValueChange={(value: string) => {
-                    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- value is constrained to the point color mode options by the sibling SelectItems
-                    chartPointColorMode.current = value as "single" | "threshold" | "continuous";
+                    if (isStringEnumMember(ChartColorMode, value))
+                      chartPointColorMode.current = value;
                   }}
                 >
                   <SelectTrigger>
                     <span>
-                      {chartPointColorMode.current === "threshold"
-                        ? "Threshold bands"
-                        : chartPointColorMode.current === "continuous"
-                          ? "Continuous gradient"
-                          : "Single color"}
+                      {colorModeLabel(chartPointColorMode.current)}
                     </span>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="continuous">Continuous gradient</SelectItem>
-                    <SelectItem value="threshold">Threshold bands</SelectItem>
-                    <SelectItem value="single">Single color</SelectItem>
+                    {#each Object.values(ChartColorMode) as mode (mode)}
+                      <SelectItem value={mode}>
+                        {colorModeLabel(mode)}
+                      </SelectItem>
+                    {/each}
                   </SelectContent>
                 </Select>
                 {#if chartPointColorMode.current === "single"}
