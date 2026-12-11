@@ -19,7 +19,7 @@ export interface LazyComponent<C extends AnyComponent> {
  * Call during component initialization: the import runs from an `$effect`.
  */
 export function lazyComponent<C extends AnyComponent>(
-  loader: () => Promise<{ default: C }>,
+  loader: () => Promise<{ default: C }>
 ): LazyComponent<C> {
   let open = $state(false);
   let component = $state.raw<C | null>(null);
@@ -44,7 +44,7 @@ export function lazyComponent<C extends AnyComponent>(
         if (cancelled) return;
         console.error("[lazyComponent] Failed to load component", error);
         open = false;
-      },
+      }
     );
   });
 

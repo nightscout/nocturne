@@ -37,8 +37,8 @@
 
 <figure class="m-0 space-y-3" aria-labelledby="hourly-bars-caption">
   <figcaption id="hourly-bars-caption" class="sr-only">
-    Stacked bar chart of the share of each hour's readings in each glucose range, one bar per
-    hour from midnight. The table below gives the same figures.
+    Stacked bar chart of the share of each hour's readings in each glucose range, one bar per hour
+    from midnight. The table below gives the same figures.
   </figcaption>
   <div class="h-[240px] w-full @md:h-[300px] print:h-[260px]">
     <BarChart

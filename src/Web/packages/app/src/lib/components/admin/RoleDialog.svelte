@@ -56,12 +56,7 @@
     },
     {
       name: "Careportal",
-      permissions: [
-        "careportal:read",
-        "careportal:create",
-        "careportal:update",
-        "careportal:*",
-      ],
+      permissions: ["careportal:read", "careportal:create", "careportal:update", "careportal:*"],
     },
     {
       name: "Admin",
@@ -120,8 +115,8 @@
       </Dialog.Title>
       <Dialog.Description>
         {#if roleCreatedFromSubjectDialog}
-          Create a role with fine-grained permissions for your subject. After
-          saving, you will return to the subject dialog with this role selected.
+          Create a role with fine-grained permissions for your subject. After saving, you will
+          return to the subject dialog with this role selected.
         {:else if isNewRole}
           Create a new role with specific permissions.
         {:else}
@@ -188,8 +183,7 @@
                 variant="outline"
                 size="sm"
                 onclick={addCustomPermission}
-                disabled={!customPermission.trim() ||
-                  editingRole?.isSystem}
+                disabled={!customPermission.trim() || editingRole?.isSystem}
               >
                 Add
               </Button>
@@ -221,17 +215,8 @@
     </div>
 
     <Dialog.Footer>
-      <Button
-        variant="outline"
-        onclick={() => (open = false)}
-        disabled={roleSaving}
-      >
-        Cancel
-      </Button>
-      <Button
-        onclick={saveRole}
-        disabled={!roleFormName || roleSaving || editingRole?.isSystem}
-      >
+      <Button variant="outline" onclick={() => (open = false)} disabled={roleSaving}>Cancel</Button>
+      <Button onclick={saveRole} disabled={!roleFormName || roleSaving || editingRole?.isSystem}>
         {#if roleSaving}
           <Loader2 class="h-4 w-4 mr-2 animate-spin" />
         {/if}

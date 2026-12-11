@@ -1,8 +1,8 @@
 /**
- * The widget ids this build can render in the top grid, without the components
- * behind them. The appearance store persists a default built from this list and
- * is imported by the portal, so this module must not reach any widget component:
- * the loaders live in widget-registry.ts and are typed against these ids.
+ * The widget ids this build can render in the top grid, without the components behind them. The
+ * appearance store persists a default built from this list and is imported by the portal, so this
+ * module must not reach any widget component: the loaders live in widget-registry.ts and are typed
+ * against these ids.
  */
 
 import { WidgetId } from "@nocturne/api-client";
@@ -29,10 +29,9 @@ export function isTopWidgetId(id: string): id is TopWidgetId {
 }
 
 /**
- * The top grid a user who has never picked one gets. The backend catalogue
- * deliberately carries no default for a top widget: only this build knows which
- * of them it can render, and the selection is a per-user preference rather than
- * tenant settings.
+ * The top grid a user who has never picked one gets. The backend catalogue deliberately carries no
+ * default for a top widget: only this build knows which of them it can render, and the selection is
+ * a per-user preference rather than tenant settings.
  */
 export const DEFAULT_TOP_WIDGETS: TopWidgetId[] = [
   WidgetId.TirChart,
@@ -44,25 +43,18 @@ export const DEFAULT_TOP_WIDGETS: TopWidgetId[] = [
 export const MAX_TOP_WIDGETS = 3;
 
 /**
- * Whether the grid is showing the Current glucose widget (`BgDelta`, kept as the
- * id so stored selections carry over), which then carries the dashboard's
- * reading in place of the header tile.
+ * Whether the grid is showing the Current glucose widget (`BgDelta`, kept as the id so stored
+ * selections carry over), which then carries the dashboard's reading in place of the header tile.
  */
-export function showsCurrentGlucoseWidget(
-  ids: readonly string[] | undefined
-): boolean {
-  return knownTopWidgets(ids)
-    .slice(0, MAX_TOP_WIDGETS)
-    .includes(WidgetId.BgDelta);
+export function showsCurrentGlucoseWidget(ids: readonly string[] | undefined): boolean {
+  return knownTopWidgets(ids).slice(0, MAX_TOP_WIDGETS).includes(WidgetId.BgDelta);
 }
 
 /**
- * Selections persist per user, outlive any one release, and arrive from a
- * cookie any tenant subdomain can write, so a stored list can name an id this
- * build has no component for, or no id at all.
+ * Selections persist per user, outlive any one release, and arrive from a cookie any tenant
+ * subdomain can write, so a stored list can name an id this build has no component for, or no id at
+ * all.
  */
-export function knownTopWidgets(
-  ids: readonly string[] | undefined
-): TopWidgetId[] {
+export function knownTopWidgets(ids: readonly string[] | undefined): TopWidgetId[] {
   return (ids ?? []).filter(isTopWidgetId);
 }

@@ -309,7 +309,7 @@ public class TreatmentSocketCollectionTests
         var found = await _collection.FindAsync(StoredId, CancellationToken.None);
         var matched = await Add($$"""{"created_at":"{{At}}","eventType":"Note"}""");
 
-        found!["data_source"]!.GetValue<string>().Should().Be("loop-connector");
+        found!.Body["data_source"]!.GetValue<string>().Should().Be("loop-connector");
         matched.Single().Document.ContainsKey("data_source").Should().BeFalse();
     }
 
@@ -507,6 +507,31 @@ public class TreatmentSocketCollectionTests
     }
 
     [Fact]
+    public async Task A_dbUpdate_reads_the_stored_treatment_once_and_writes_over_the_one_it_read()
+    {
+        var read = PreBolusCarbHalf();
+        var changedSince = PreBolusCarbHalf();
+        changedSince.Notes = "changed since";
+        _treatments
+            .SetupSequence(t => t.GetTreatmentByIdAsync(StoredId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(read)
+            .ReturnsAsync(changedSince);
+        var service = new LegacySocketWriteService(
+            [_collection], new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+
+        var answer = await service.HandleAsync(
+            LegacySocketEvent.DbUpdate,
+            JsonDocument.Parse($$$"""{"collection":"treatments","_id":"{{{StoredId}}}","data":{"carbs":25}}""").RootElement,
+            authorized: true,
+            new LegacySocketPermissions(Read: true, Write: true, WriteTreatment: true),
+            CancellationToken.None);
+
+        answer.ToJsonString().Should().Be("""{"result":"success"}""");
+        (_saved!.Notes, _saved.Carbs).Should().Be(("before", 25.0));
+        _treatments.Verify(t => t.GetTreatmentByIdAsync(StoredId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task A_dbUpdate_sanitizes_the_text_it_names_whatever_the_case_of_its_key()
     {
         var stored = PreBolusCarbHalf();
@@ -568,6 +593,38 @@ public class TreatmentSocketCollectionTests
 
         _saved!.Mills.Should().Be(T0 + 3_600_000);
         _saved.PreBolusMealId.Should().Be("meal-1");
+    }
+
+    [Fact]
+    public async Task A_dbUpdate_of_mills_alone_does_not_move_the_record()
+    {
+        await Change(PreBolusCarbHalf(), $$"""{"mills":{{T0 + 3_600_000}}}""");
+
+        (_saved!.Mills, _saved.Created_at).Should().Be((T0, At));
+    }
+
+    [Fact]
+    public async Task A_dbUpdate_of_created_at_and_mills_reads_at_created_at()
+    {
+        await Change(PreBolusCarbHalf(), $$"""{"created_at":"2026-12-03T05:00:00.000Z","mills":{{T0 + 7_200_000}}}""");
+
+        (_saved!.Mills, _saved.Created_at).Should().Be((T0 + 3_600_000, "2026-12-03T05:00:00.000Z"));
+    }
+
+    [Theory]
+    [InlineData("""{"utcOffset":120}""", 600, 120)]
+    [InlineData("""{"eventTime":"2026-12-03T05:00:00.000Z"}""", 600, 600)]
+    [InlineData("""{"eventTime":"2026-12-03T05:00:00.000Z"}""", null, null)]
+    [InlineData("""{"date":1795924800000}""", null, null)]
+    public async Task A_dbUpdate_of_another_time_field_keeps_the_offset_it_sends_or_the_stored_one(
+        string set, int? stored, int? offset)
+    {
+        var record = PreBolusCarbHalf();
+        record.UtcOffset = stored;
+
+        await Change(record, set);
+
+        (_saved!.UtcOffset, _saved.Mills).Should().Be((offset, T0));
     }
 
     [Fact]

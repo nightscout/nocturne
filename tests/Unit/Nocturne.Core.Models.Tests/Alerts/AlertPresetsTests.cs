@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Alerts;
 using Xunit;
 
@@ -63,5 +65,47 @@ public class AlertPresetsTests
     {
         AlertPresets.All.Where(p => p.ConditionType == type)
             .Should().NotBeEmpty().And.OnlyContain(p => !p.AutoResolve);
+    }
+
+    [Theory]
+    [InlineData("urgent_low")]
+    [InlineData("urgent_low_soon")]
+    public void AnUrgentLowPresetReadsTheConsensusVeryLowEdge(string id)
+    {
+        var preset = AlertPresets.All.Single(p => p.Id == id);
+
+        using var json = JsonDocument.Parse(preset.ConditionParams!);
+
+        json.RootElement.GetProperty("value").GetDouble().Should().Be(GlucoseConstants.VeryLowMgdl);
+    }
+
+    [Theory]
+    [InlineData("rising_fast", ">", 1)]
+    [InlineData("falling_fast", "<", -1)]
+    public void AFastPresetFiresOnlyBeyondTheDoubleArrowRate(string id, string comparison, int sign)
+    {
+        var preset = AlertPresets.All.Single(p => p.Id == id);
+
+        using var json = JsonDocument.Parse(preset.ConditionParams!);
+
+        json.RootElement.GetProperty("operator").GetString().Should().Be(comparison);
+        json.RootElement.GetProperty("value").GetDecimal().Should().Be(sign * GlucoseConstants.DoubleArrowMgdlPerMinute);
+    }
+
+    [Fact]
+    public void ARateBodyWritesANegativeRateAsJsonInACultureWithAUnicodeMinusSign()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("sv-SE");
+        try
+        {
+            using var json = JsonDocument.Parse(AlertPresets.RateBody("<", -3.0m));
+
+            json.RootElement.GetProperty("value").GetDecimal().Should().Be(-3.0m);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 }

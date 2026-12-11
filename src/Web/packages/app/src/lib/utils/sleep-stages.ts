@@ -1,11 +1,10 @@
 /**
- * Shared sleep-stage taxonomy for the sleep trends page (actogram, composition
- * chart) and the single-night report (hypnogram, stage breakdown).
+ * Shared sleep-stage taxonomy for the sleep trends page (actogram, composition chart) and the
+ * single-night report (hypnogram, stage breakdown).
  *
- * The raw SleepStageType enum has more values than we display; laneForStage
- * collapses it to a display lane. Consumers emit the lane as a `data-lane`
- * attribute and let CSS resolve the swatch (see the [data-lane] rules in
- * @nocturne/ui theme.css) — no colour mapping lives here.
+ * The raw SleepStageType enum has more values than we display; laneForStage collapses it to a
+ * display lane. Consumers emit the lane as a `data-lane` attribute and let CSS resolve the swatch
+ * (see the [data-lane] rules in @nocturne/ui theme.css) — no colour mapping lives here.
  */
 
 import type { TextureKey } from "@nocturne/charts/core";
@@ -22,9 +21,9 @@ export const HYPNOGRAM_LANE_LABELS: Record<string, string> = {
 };
 
 /**
- * Maps a raw SleepStageType value (or an actogram span state) to its display
- * lane. Matching is exact on the lowercased value; every SleepStageType member
- * is covered and anything unrecognised falls through to Unspecified.
+ * Maps a raw SleepStageType value (or an actogram span state) to its display lane. Matching is
+ * exact on the lowercased value; every SleepStageType member is covered and anything unrecognised
+ * falls through to Unspecified.
  */
 export function laneForStage(stage: string | undefined): string {
   const lower = (stage ?? "").toLowerCase();

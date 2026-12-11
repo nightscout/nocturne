@@ -39,7 +39,7 @@
   // nor allowed through DND, for every member. The server gates it on
   // alerts.readwrite.
   const canSetDnd = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite"),
+    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite")
   );
 
   let settings = $state<TenantAlertSettingsResponse | null>(null);
@@ -84,10 +84,7 @@
       settings = r;
       expanded = false;
     } catch (e) {
-      errorMessage = describeSubmitError(
-        e,
-        "Could not change Do not disturb. Try again.",
-      );
+      errorMessage = describeSubmitError(e, "Could not change Do not disturb. Try again.");
     } finally {
       saving = false;
     }
@@ -111,7 +108,7 @@
         ? "Scheduled, on now"
         : isDndScheduleConfigured(settings)
           ? "Scheduled"
-          : "Off",
+          : "Off"
   );
 </script>
 
@@ -126,7 +123,9 @@
             {:else}
               <Bell class="h-4 w-4" />
             {/if}
-            <span class="flex-1 truncate text-sm {inEffect ? 'text-status-info' : ''}">Do not disturb</span>
+            <span class="flex-1 truncate text-sm {inEffect ? 'text-status-info' : ''}"
+              >Do not disturb</span
+            >
             {#if saving}
               <Loader2 class="h-3.5 w-3.5 animate-spin text-muted-foreground" />
             {:else}
@@ -141,7 +140,8 @@
         {:else if isActive}
           <DropdownMenu.Item disabled={saving} onSelect={() => setActive(false)}>
             <Bell class="h-3.5 w-3.5" />
-            Disable </DropdownMenu.Item>
+            Disable
+          </DropdownMenu.Item>
         {:else}
           <div class="px-2 pt-1 pb-1 text-2xs uppercase tracking-wider text-muted-foreground">
             Mute alerts for
@@ -159,7 +159,7 @@
         <DropdownMenu.Item
           onSelect={() => {
             onNavigate?.();
-            goto(resolve('alerts/dnd'));
+            goto(resolve("alerts/dnd"));
           }}
         >
           <SettingsIcon class="h-3.5 w-3.5" /> Configure…

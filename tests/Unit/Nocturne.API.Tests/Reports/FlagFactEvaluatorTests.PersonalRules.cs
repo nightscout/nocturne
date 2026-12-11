@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -216,10 +217,10 @@ public partial class FlagFactEvaluatorTests
         await Task.WhenAll(
                 Harness.JudgeOnceAsync(harness.Evaluator, first, [TimeBelow(harness)], false, CancellationToken.None),
                 Harness.JudgeOnceAsync(harness.For(Guid.NewGuid()), second, [TimeBelow(harness)], false, CancellationToken.None))
-            .WaitAsync(TimeSpan.FromSeconds(10));
-        await WaitUntilAsync(() => harness.GlucoseReadsAtOnce == 2);
+            .WaitAsync(Eventually.DefaultPatience);
+        await harness.GlucoseReadsAtOnceReach(2).WaitAsync(Eventually.DefaultPatience);
         var overview = RulesPassAsync(harness, rules, [devices]);
-        var finished = await Task.WhenAny(overview, Task.Delay(TimeSpan.FromSeconds(10)));
+        var finished = await Task.WhenAny(overview, Task.Delay(Eventually.DefaultPatience));
 
         finished.Should().BeSameAs(overview, "an overview read with live rules completes while the background reads hold every slot");
         (await overview).Pending.Should().Be(1, "the sensor age waits for its background read");
@@ -418,16 +419,6 @@ public partial class FlagFactEvaluatorTests
         var (reasons, pending) = await RulesPassAsync(harness, rules, people);
         pending.Should().Be(0);
         return reasons;
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        var until = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            DateTime.UtcNow.Should().BeBefore(until, "the condition should hold within ten seconds");
-            await Task.Delay(10);
-        }
     }
 
     /// <summary>The viewer's own rules, and the rules of the teams they are a member of, as the store gives them.</summary>

@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 type Refresh = { success: true; expiresAt: string } | { success: false; refused: boolean };
-type Session = { isAuthenticated: boolean; unavailable: boolean; subjectId?: string; expiresAt?: string };
+type Session = {
+  isAuthenticated: boolean;
+  unavailable: boolean;
+  subjectId?: string;
+  expiresAt?: string;
+};
 
 const remote = vi.hoisted(() => ({
   refresh: null as unknown as () => unknown,
@@ -23,7 +28,12 @@ const LATER = "2099-01-01T00:00:00Z";
 let store: AuthStore;
 
 function signedIn(): AuthStore {
-  remote.session = (): Session => ({ isAuthenticated: true, unavailable: false, subjectId: "subject-1", expiresAt: LATER });
+  remote.session = (): Session => ({
+    isAuthenticated: true,
+    unavailable: false,
+    subjectId: "subject-1",
+    expiresAt: LATER,
+  });
   return new AuthStore();
 }
 

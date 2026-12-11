@@ -212,7 +212,8 @@ public class ServicesController : ControllerBase
             return Problem(detail: $"Connector not found: {id}", statusCode: 404, title: "Not Found");
         }
 
-        if (!ConnectorConfigurationService.AdoptsSecret(id))
+        capabilities.AdoptsSecret = ConnectorConfigurationService.AdoptsSecret(id);
+        if (!capabilities.AdoptsSecret)
             return Ok(capabilities);
 
         var ceiling = HttpContext.CallerGrantCeiling() ?? GrantCeiling.Nothing;

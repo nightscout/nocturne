@@ -1,6 +1,6 @@
 /**
- * Every Google Health error code the connector page has a sentence for. Kept out of the
- * translated copy module so a server route can test a code without loading translations.
+ * Every Google Health error code the connector page has a sentence for. Kept out of the translated
+ * copy module so a server route can test a code without loading translations.
  */
 const codes = [
   "configure_first",

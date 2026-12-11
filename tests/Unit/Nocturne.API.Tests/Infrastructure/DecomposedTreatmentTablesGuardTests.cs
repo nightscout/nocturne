@@ -11,6 +11,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// other file of the host names it in code.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class DecomposedTreatmentTablesGuardTests
 {
     private const string Allowed = "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs";

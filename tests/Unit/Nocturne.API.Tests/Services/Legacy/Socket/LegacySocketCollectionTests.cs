@@ -22,8 +22,8 @@ public class LegacySocketCollectionTests
 
         public override string Name => "spy";
 
-        protected override Task<Document?> GetAsync(string id, CancellationToken cancellationToken) =>
-            Task.FromResult<Document?>(new Document { Id = id });
+        protected override Task<IReadOnlyList<Document>> GetAsync(string id, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Document>>([new Document { Id = id }]);
 
         protected override Task<IReadOnlyList<Document>> CreateAsync(Document record, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<Document>>([record]);

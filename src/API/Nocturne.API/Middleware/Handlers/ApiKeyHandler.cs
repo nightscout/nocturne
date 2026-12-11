@@ -172,7 +172,7 @@ public class ApiKeyHandler : IAuthHandler
                 [
                     new NotificationActionDto
                     {
-                        ActionId = "manage-keys",
+                        ActionId = NotificationActionId.ManageKeys.ToWireString(),
                         Label = "Manage Keys",
                     },
                 ]);

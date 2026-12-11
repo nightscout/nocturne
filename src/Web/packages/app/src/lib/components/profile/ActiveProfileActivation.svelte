@@ -30,9 +30,7 @@
 
   // Refetch when a shown activation reaches its end, so a lapsed switch does not stay on screen.
   $effect(() => {
-    const ends = [active?.endMills, recorded?.endMills].filter(
-      (end): end is number => end != null
-    );
+    const ends = [active?.endMills, recorded?.endMills].filter((end): end is number => end != null);
     const timers = ends.map((end) =>
       setTimeout(() => statusQuery.refresh(), Math.max(0, end - Date.now()) + 1000)
     );
@@ -129,8 +127,8 @@
         {@const id = recorded.id}
         {#if status.recordedProfileChanged}
           <p class="text-sm text-muted-foreground">
-            {recorded.baseProfileName} has changed since this switch was recorded. The switch keeps
-            the schedules it was recorded with.
+            {recorded.baseProfileName} has changed since this switch was recorded. The switch keeps the
+            schedules it was recorded with.
           </p>
         {/if}
         <div class="flex flex-wrap gap-2">

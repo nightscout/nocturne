@@ -6,10 +6,7 @@
   import { FormError } from "#lib/forms/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { bgRange } from "#lib/utils/formatting.js";
-  import {
-    targetGroupDescription,
-    targetGroupLabel,
-  } from "#lib/utils/target-group-text.svelte.js";
+  import { targetGroupDescription, targetGroupLabel } from "#lib/utils/target-group-text.svelte.js";
   import type { DiabetesPopulation } from "@nocturne/api-client";
   import {
     getTargetGroup,
@@ -32,21 +29,14 @@
 
   let saving = $state(false);
   let error = $state<string | undefined>(undefined);
-  /**
-   * The group picked here, whose consensus range the card offers until the
-   * person takes it.
-   */
+  /** The group picked here, whose consensus range the card offers until the person takes it. */
   let picked = $state<DiabetesPopulation | undefined>(undefined);
   const offered = $derived(
-    picked === undefined
-      ? undefined
-      : choices.find((choice) => choice.group === picked)?.targets
+    picked === undefined ? undefined : choices.find((choice) => choice.group === picked)?.targets
   );
 
   async function choose(value: string) {
-    const chosen = choices.find(
-      (choice) => String(choice.group) === value
-    )?.group;
+    const chosen = choices.find((choice) => String(choice.group) === value)?.group;
     if (chosen === undefined || chosen === group) return;
     saving = true;
     error = undefined;
@@ -89,10 +79,9 @@
       <Card.Title>Target group</Card.Title>
     </div>
     <Card.Description>
-      The target group sets the consensus targets for the People review, its
-      flags, the report figures and the statistics. The AGP report keeps the
-      standard ranges. Your own target range changes only if you use the
-      consensus range.
+      The target group sets the consensus targets for the People review, its flags, the report
+      figures and the statistics. The AGP report keeps the standard ranges. Your own target range
+      changes only if you use the consensus range.
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">
@@ -105,10 +94,7 @@
     >
       {#each choices as choice (choice.group)}
         {#if choice.group !== undefined}
-          <RadioGroup.Card
-            value={String(choice.group)}
-            data-testid="target-group-{choice.group}"
-          >
+          <RadioGroup.Card value={String(choice.group)} data-testid="target-group-{choice.group}">
             <span class="text-sm font-medium">
               {targetGroupLabel(choice.group)}
             </span>
@@ -123,15 +109,9 @@
     </RadioGroup.Root>
 
     {#if offered?.targetLow != null && offered?.targetHigh != null}
-      <div
-        class="flex flex-wrap items-center gap-3"
-        data-testid="target-group-suggestion"
-      >
+      <div class="flex flex-wrap items-center gap-3" data-testid="target-group-suggestion">
         <p class="text-sm">
-          The consensus range for this group is {bgRange(
-            offered.targetLow,
-            offered.targetHigh
-          )}.
+          The consensus range for this group is {bgRange(offered.targetLow, offered.targetHigh)}.
         </p>
         <Button
           variant="outline"
@@ -143,8 +123,7 @@
         </Button>
         {#if readOnly}
           <p class="text-xs text-muted-foreground">
-            Another app manages this profile, so its target range cannot change
-            here.
+            Another app manages this profile, so its target range cannot change here.
           </p>
         {/if}
       </div>

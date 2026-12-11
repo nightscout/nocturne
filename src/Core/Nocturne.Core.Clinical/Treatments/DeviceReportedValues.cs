@@ -30,6 +30,15 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// <see cref="DeviceClockSkew.ToleranceMs"/> later is the device's clock running ahead of the server's.
 /// At an instant already past, a later snapshot is later data.
 /// </para>
+/// <para>
+/// An IOB or COB the device gave no time for is dated by its status: an IOB by <see cref="DeviceReading.IobTime"/>
+/// and a COB by <see cref="ApsStoredColumns.DeviceCob(double?, long, ApsCobFacts)"/>. A value with no time is no
+/// newer than the status that carried it. Nightscout 15.0.9 dates an undated COB the same way
+/// (<c>lib/client-core/devicestatus/cob.js</c>).
+/// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 dates an undated IOB with <c>moment(undefined)</c>, the time of the request
+/// (<c>lib/plugins/iob.js</c>, <c>fromDeviceStatus</c>), so an undated IOB from an old status sorts as the newest
+/// and looks current.
+/// </para>
 /// </remarks>
 public static class DeviceReportedValues
 {
@@ -97,6 +106,12 @@ public readonly record struct DeviceReading(
             point.CobFacts.Algorithm == AidAlgorithm.Loop ? LoopName : OpenApsName,
             point.Device, point.IobMills, point.IobActivity, cob?.Mills, point.CorrelationId);
     }
+
+    /// <summary>When the IOB holds from: <see cref="IobMills"/>, else the status time, as <see cref="DeviceReportedValues"/> states.</summary>
+    public long IobTime => IobMills ?? Mills;
+
+    /// <summary>When the COB holds from: <see cref="CobMills"/>, which <see cref="FromAps"/> always sets for a reading with a COB, else the status time.</summary>
+    public long CobTime => CobMills ?? Mills;
 
     public static DeviceReading FromPump(PumpIobPoint point) =>
         new(point.Timestamp.ToMills(), DeviceSource.Pump, point.Iob ?? point.BolusIob, BolusIob: point.BolusIob,
@@ -196,11 +211,9 @@ public sealed class DeviceReadings
     }
 
     private static DeviceReading LaterIob(DeviceReading? best, DeviceReading reading) =>
-        best is { } current && (IobMillsOf(current), current.Mills).CompareTo((IobMillsOf(reading), reading.Mills)) > 0
+        best is { } current && (current.IobTime, current.Mills).CompareTo((reading.IobTime, reading.Mills)) > 0
             ? current
             : reading;
-
-    private static long IobMillsOf(DeviceReading reading) => reading.IobMills ?? reading.Mills;
 
     private static DeviceReading? NewestCob(DeviceReading[] readings, long from, long to, long at)
     {
@@ -208,13 +221,11 @@ public sealed class DeviceReadings
         var end = FirstAfter(readings, to);
         for (var i = FirstAtOrAfter(readings, from); i < end; i++)
         {
-            if (readings[i].Cob is not null && (best is null || CobMillsOf(readings[i]) >= CobMillsOf(best.Value)))
+            if (readings[i].Cob is not null && (best is null || readings[i].CobTime >= best.Value.CobTime))
                 best = readings[i];
         }
-        return best is { } found && at - CobMillsOf(found) <= DeviceReportedValues.CobRecencyThresholdMs ? found : null;
+        return best is { } found && at - found.CobTime <= DeviceReportedValues.CobRecencyThresholdMs ? found : null;
     }
-
-    private static long CobMillsOf(DeviceReading reading) => reading.CobMills ?? reading.Mills;
 
     private static int FirstAfter(DeviceReading[] readings, long mills)
     {

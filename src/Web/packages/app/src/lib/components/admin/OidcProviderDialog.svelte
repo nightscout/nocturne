@@ -13,7 +13,11 @@
   import Check from "@lucide/svelte/icons/check";
   import Globe from "@lucide/svelte/icons/globe";
   import { OidcProviderType } from "#lib/api/index.js";
-  import type { OidcProviderResponse, OidcProviderTestResult, TenantRoleDto } from "#lib/api/index.js";
+  import type {
+    OidcProviderResponse,
+    OidcProviderTestResult,
+    TenantRoleDto,
+  } from "#lib/api/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { APPLE_PRESET } from "./oidc-provider-presets.js";
 
@@ -127,11 +131,11 @@
   const isOAuth2 = $derived(providerType === OidcProviderType.OAuth2);
   const isApple = $derived(providerType === OidcProviderType.Apple);
   const appleSettingsMissing = $derived(
-    isApple && (!appleTeamId.trim() || !appleKeyId.trim() || !applePrimaryAppId.trim()),
+    isApple && (!appleTeamId.trim() || !appleKeyId.trim() || !applePrimaryAppId.trim())
   );
 
   const typeLabel = $derived(
-    isApple ? "Sign in with Apple" : isOAuth2 ? "OAuth 2.0" : "OpenID Connect",
+    isApple ? "Sign in with Apple" : isOAuth2 ? "OAuth 2.0" : "OpenID Connect"
   );
 
   // Switching protocol clears the OIDC default scopes when moving to OAuth2 (which has no universal
@@ -185,7 +189,8 @@
     testingProvider = true;
     testResult = null;
     try {
-      const { testUnsaved } = await import("#lib/api/generated/oidcProviderAdmins.generated.remote.js");
+      const { testUnsaved } =
+        await import("#lib/api/generated/oidcProviderAdmins.generated.remote.js");
       testResult = await testUnsaved({
         issuerUrl: providerIssuerUrl,
         clientId: providerClientId,
@@ -359,7 +364,9 @@
           <Alert.Description>
             Register an OAuth app with your provider using the callback URL
             <code>{`{your-domain}`}/api/auth/oidc/callback</code>. Need GitHub?
-            <Button variant="link" size="inline" onclick={applyGithubPreset}>Use GitHub preset</Button>.
+            <Button variant="link" size="inline" onclick={applyGithubPreset}
+              >Use GitHub preset</Button
+            >.
           </Alert.Description>
         </Alert.Root>
       {/if}
@@ -420,9 +427,7 @@
         <div class="space-y-2">
           <Label for="provider-apple-key-id">Key ID</Label>
           <Input id="provider-apple-key-id" bind:value={appleKeyId} placeholder="F6G7H8I9J0" />
-          <p class="text-xs text-muted-foreground">
-            The ID of the Sign in with Apple private key.
-          </p>
+          <p class="text-xs text-muted-foreground">The ID of the Sign in with Apple private key.</p>
         </div>
         <div class="space-y-2">
           <Label for="provider-apple-app-id">Primary App ID</Label>
@@ -474,11 +479,7 @@
 
       <div class="space-y-2">
         <Label for="provider-roles">Default roles</Label>
-        <Input
-          id="provider-roles"
-          bind:value={providerDefaultRoles}
-          placeholder="readable"
-        />
+        <Input id="provider-roles" bind:value={providerDefaultRoles} placeholder="readable" />
         <p class="text-xs text-muted-foreground">
           Comma-separated roles assigned to new users from this provider
         </p>
@@ -495,20 +496,12 @@
 
       <div class="space-y-2">
         <Label for="provider-color">Button color</Label>
-        <Input
-          id="provider-color"
-          bind:value={providerButtonColor}
-          placeholder="#1a73e8"
-        />
+        <Input id="provider-color" bind:value={providerButtonColor} placeholder="#1a73e8" />
       </div>
 
       <div class="space-y-2">
         <Label for="provider-order">Display order</Label>
-        <Input
-          id="provider-order"
-          type="number"
-          bind:value={providerDisplayOrder}
-        />
+        <Input id="provider-order" type="number" bind:value={providerDisplayOrder} />
       </div>
 
       <div class="flex items-center gap-2">
@@ -517,53 +510,51 @@
       </div>
 
       {#if !isOAuth2}
-      <div class="border-t pt-4 space-y-2">
-        <Button
-          variant="outline"
-          onclick={testProviderConnection}
-          disabled={testingProvider || !providerIssuerUrl || !providerClientId}
-        >
-          {#if testingProvider}
-            <Loader2 class="h-4 w-4 animate-spin" />
-          {:else}
-            <Globe class="h-4 w-4" />
+        <div class="border-t pt-4 space-y-2">
+          <Button
+            variant="outline"
+            onclick={testProviderConnection}
+            disabled={testingProvider || !providerIssuerUrl || !providerClientId}
+          >
+            {#if testingProvider}
+              <Loader2 class="h-4 w-4 animate-spin" />
+            {:else}
+              <Globe class="h-4 w-4" />
+            {/if}
+            Test connection
+          </Button>
+          {#if testResult}
+            {#if testResult.success}
+              <Alert.Root>
+                <Check class="h-4 w-4" />
+                <Alert.Description>
+                  Connection successful{testResult.responseTime
+                    ? ` (${testResult.responseTime})`
+                    : ""}.
+                  {#if testResult.warnings && testResult.warnings.length > 0}
+                    <ul class="list-disc list-inside mt-1 text-xs">
+                      {#each testResult.warnings as warn, i (i)}
+                        <li>{warn}</li>
+                      {/each}
+                    </ul>
+                  {/if}
+                </Alert.Description>
+              </Alert.Root>
+            {:else}
+              <Alert.Root variant="destructive">
+                <AlertTriangle class="h-4 w-4" />
+                <Alert.Description>
+                  {testResult.error || "Connection test failed"}
+                </Alert.Description>
+              </Alert.Root>
+            {/if}
           {/if}
-          Test connection
-        </Button>
-        {#if testResult}
-          {#if testResult.success}
-            <Alert.Root>
-              <Check class="h-4 w-4" />
-              <Alert.Description>
-                Connection successful{testResult.responseTime
-                  ? ` (${testResult.responseTime})`
-                  : ""}.
-                {#if testResult.warnings && testResult.warnings.length > 0}
-                  <ul class="list-disc list-inside mt-1 text-xs">
-                    {#each testResult.warnings as warn, i (i)}
-                      <li>{warn}</li>
-                    {/each}
-                  </ul>
-                {/if}
-              </Alert.Description>
-            </Alert.Root>
-          {:else}
-            <Alert.Root variant="destructive">
-              <AlertTriangle class="h-4 w-4" />
-              <Alert.Description>
-                {testResult.error || "Connection test failed"}
-              </Alert.Description>
-            </Alert.Root>
-          {/if}
-        {/if}
-      </div>
+        </div>
       {/if}
     </div>
 
     <Dialog.Footer>
-      <Button variant="outline" onclick={handleCancel}>
-        Cancel
-      </Button>
+      <Button variant="outline" onclick={handleCancel}>Cancel</Button>
       <Button onclick={handleSave} disabled={providerSaving || appleSettingsMissing}>
         {#if providerSaving}
           <Loader2 class="h-4 w-4 animate-spin" />

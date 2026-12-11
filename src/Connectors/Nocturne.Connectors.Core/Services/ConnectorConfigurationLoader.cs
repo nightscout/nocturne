@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 
 namespace Nocturne.Connectors.Core.Services;
@@ -40,7 +41,7 @@ public class ConnectorConfigurationLoader<TConfig>(
 
             await _reader.ApplySecretsAsync(config, null, ct);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or JsonException)
+        catch (JsonException ex)
         {
             logger.LogWarning(ex,
                 "Failed to load database configuration for {ConnectorName}",
@@ -105,7 +106,7 @@ public class ConnectorConfigurationLoader<TConfig>(
                 isHealthy: false,
                 ct: ct);
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, ct))
         {
             logger.LogWarning(ex,
                 "Failed to record incomplete configuration for {ConnectorName}",

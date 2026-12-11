@@ -2,11 +2,11 @@ import { describe, it, expect } from "vitest";
 import type { SensorGlucose, GlucoseCluster } from "#lib/api/index.js";
 import { buildDayBuckets } from "./buckets";
 
-const entry = (
-  mills: number,
-  mgdl = 100,
-  utcOffset?: number
-): SensorGlucose => ({ mills, mgdl, utcOffset });
+const entry = (mills: number, mgdl = 100, utcOffset?: number): SensorGlucose => ({
+  mills,
+  mgdl,
+  utcOffset,
+});
 
 const iso = (value: string) => Date.parse(value);
 

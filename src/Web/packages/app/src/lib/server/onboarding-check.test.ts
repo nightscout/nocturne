@@ -27,11 +27,7 @@ describe("checkOnboarding", () => {
     const { cookies } = createCookies({ "nocturne-setup-complete": "true" });
     const getAuthStatus = vi.fn();
 
-    const result = await checkOnboarding(
-      cookies,
-      { passkey: { getAuthStatus } },
-      true,
-    );
+    const result = await checkOnboarding(cookies, { passkey: { getAuthStatus } }, true);
 
     expect(result).toEqual({ isComplete: true });
     expect(getAuthStatus).not.toHaveBeenCalled();
@@ -39,15 +35,9 @@ describe("checkOnboarding", () => {
 
   it("returns isComplete: true and re-sets the cookie when the API confirms completion", async () => {
     const { cookies, store } = createCookies();
-    const getAuthStatus = vi
-      .fn()
-      .mockResolvedValue({ onboardingCompleted: true });
+    const getAuthStatus = vi.fn().mockResolvedValue({ onboardingCompleted: true });
 
-    const result = await checkOnboarding(
-      cookies,
-      { passkey: { getAuthStatus } },
-      true,
-    );
+    const result = await checkOnboarding(cookies, { passkey: { getAuthStatus } }, true);
 
     expect(result).toEqual({ isComplete: true });
     expect(store.get("nocturne-setup-complete")).toBe("true");
@@ -55,15 +45,9 @@ describe("checkOnboarding", () => {
 
   it("returns isComplete: false when the API explicitly says onboarding is not done", async () => {
     const { cookies, store } = createCookies();
-    const getAuthStatus = vi
-      .fn()
-      .mockResolvedValue({ onboardingCompleted: false });
+    const getAuthStatus = vi.fn().mockResolvedValue({ onboardingCompleted: false });
 
-    const result = await checkOnboarding(
-      cookies,
-      { passkey: { getAuthStatus } },
-      true,
-    );
+    const result = await checkOnboarding(cookies, { passkey: { getAuthStatus } }, true);
 
     expect(result).toEqual({ isComplete: false });
     expect(store.has("nocturne-setup-complete")).toBe(false);
@@ -71,9 +55,7 @@ describe("checkOnboarding", () => {
 
   it("passes an AbortSignal so a hung API can't block the load function (regression for #dashboard-hang)", async () => {
     const { cookies } = createCookies();
-    const getAuthStatus = vi
-      .fn()
-      .mockResolvedValue({ onboardingCompleted: true });
+    const getAuthStatus = vi.fn().mockResolvedValue({ onboardingCompleted: true });
 
     await checkOnboarding(cookies, { passkey: { getAuthStatus } }, true);
 
@@ -86,11 +68,7 @@ describe("checkOnboarding", () => {
     const { cookies } = createCookies();
     const getAuthStatus = vi.fn().mockRejectedValue(new Error("network down"));
 
-    const result = await checkOnboarding(
-      cookies,
-      { passkey: { getAuthStatus } },
-      true,
-    );
+    const result = await checkOnboarding(cookies, { passkey: { getAuthStatus } }, true);
 
     expect(result).toEqual({ isComplete: true });
   });
@@ -101,11 +79,7 @@ describe("checkOnboarding", () => {
     const { cookies } = createCookies();
     const getAuthStatus = vi.fn().mockRejectedValue({ status: 503 });
 
-    const result = await checkOnboarding(
-      cookies,
-      { passkey: { getAuthStatus } },
-      true,
-    );
+    const result = await checkOnboarding(cookies, { passkey: { getAuthStatus } }, true);
 
     expect(result).toEqual({ isComplete: false });
   });
@@ -116,11 +90,7 @@ describe("checkOnboarding", () => {
     const { cookies } = createCookies();
     const getAuthStatus = vi.fn().mockRejectedValue({ status: 404 });
 
-    const result = await checkOnboarding(
-      cookies,
-      { passkey: { getAuthStatus } },
-      true,
-    );
+    const result = await checkOnboarding(cookies, { passkey: { getAuthStatus } }, true);
 
     expect(result).toEqual({ isComplete: true });
   });
@@ -131,16 +101,12 @@ describe("checkOnboarding", () => {
       (signal?: AbortSignal) =>
         new Promise((_resolve, reject) => {
           signal?.addEventListener("abort", () =>
-            reject(new DOMException("aborted", "AbortError")),
+            reject(new DOMException("aborted", "AbortError"))
           );
-        }),
+        })
     );
 
-    const result = await checkOnboarding(
-      cookies,
-      { passkey: { getAuthStatus } },
-      true,
-    );
+    const result = await checkOnboarding(cookies, { passkey: { getAuthStatus } }, true);
 
     expect(result).toEqual({ isComplete: true });
   }, 10_000);

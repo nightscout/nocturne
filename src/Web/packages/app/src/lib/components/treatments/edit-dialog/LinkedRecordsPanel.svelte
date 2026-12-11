@@ -1,9 +1,7 @@
 <script lang="ts">
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
-  import {
-    getEntryStyle,
-  } from "#lib/constants/entry-categories.js";
+  import { getEntryStyle } from "#lib/constants/entry-categories.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Item } from "#lib/components/ui/item/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
@@ -27,13 +25,9 @@
   function getPrimaryValue(r: EntryRecord): string {
     switch (r.kind) {
       case "bolus":
-        return r.data.insulin != null
-          ? `${formatInsulinDisplay(r.data.insulin)}U`
-          : "\u2014";
+        return r.data.insulin != null ? `${formatInsulinDisplay(r.data.insulin)}U` : "\u2014";
       case "carbs":
-        return r.data.carbs != null
-          ? `${formatCarbDisplay(r.data.carbs)}g`
-          : "\u2014";
+        return r.data.carbs != null ? `${formatCarbDisplay(r.data.carbs)}g` : "\u2014";
       case "bgCheck":
         return r.data.mgdl != null ? `${bg(r.data.mgdl)} ${bgLabel()}` : "\u2014";
       case "note":
@@ -41,9 +35,7 @@
       case "deviceEvent":
         return r.data.eventType ?? "\u2014";
       case "basalInjection":
-        return r.data.units != null
-          ? `${formatInsulinDisplay(r.data.units)}U`
-          : "\u2014";
+        return r.data.units != null ? `${formatInsulinDisplay(r.data.units)}U` : "\u2014";
     }
   }
 

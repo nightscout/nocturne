@@ -78,7 +78,8 @@ public class DemoModeConfiguration
     public double BasalRate { get; set; } = 1.0;
 
     /// <summary>
-    /// Target glucose level in mg/dL for the AID system to aim for.
+    /// Target glucose level in mg/dL for the AID system to aim for. The demo's alarm thresholds do not
+    /// follow it: they are the consensus ones of <see cref="Nocturne.Core.Models.Configuration.AlarmProfileConfiguration.DefaultFor"/>.
     /// </summary>
     public double TargetGlucose { get; set; } = 110.0;
 

@@ -11,7 +11,11 @@
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import ScheduleView from "#lib/components/schedule/ScheduleView.svelte";
   import { enterTherapySettings } from "#lib/api/generated/setupTherapies.generated.remote.js";
-  import { TherapyGlucoseField, type InsulinActionTime, type WrongUnitRule } from "#lib/api/index.js";
+  import {
+    TherapyGlucoseField,
+    type InsulinActionTime,
+    type WrongUnitRule,
+  } from "#lib/api/index.js";
   import { InsulinActionTimeNote } from "#lib/components/patient/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getUnitLabel } from "#lib/utils/formatting.js";
@@ -36,9 +40,7 @@
   let basal = $state<{ time?: string; value?: number }[]>([{ time: "00:00" }]);
   let carbRatio = $state<{ time?: string; value?: number }[]>([{ time: "00:00" }]);
   let sensitivity = $state<{ time?: string; value?: number }[]>([{ time: "00:00" }]);
-  let targetRange = $state<{ time?: string; low?: number; high?: number }[]>([
-    { time: "00:00" },
-  ]);
+  let targetRange = $state<{ time?: string; low?: number; high?: number }[]>([{ time: "00:00" }]);
 
   let carbsHr = $state<number | undefined>(undefined);
 
@@ -97,18 +99,18 @@
       </p>
     {:else if voice.kind === "named"}
       <p>
-        Nocturne uses {voice.name}'s basal rates, carb ratios, insulin sensitivity and target
-        range to estimate insulin on board, carbs on board and where {voice.name}'s glucose may
-        be heading. Apps connected to Nocturne may show those estimates.
+        Nocturne uses {voice.name}'s basal rates, carb ratios, insulin sensitivity and target range
+        to estimate insulin on board, carbs on board and where {voice.name}'s glucose may be
+        heading. Apps connected to Nocturne may show those estimates.
       </p>
       <p class="font-medium">
         Enter the values {voice.name}'s care team set. Nocturne never suggests or adjusts doses.
       </p>
     {:else}
       <p>
-        Nocturne uses the basal rates, carb ratios, insulin sensitivity and target range to
-        estimate insulin on board, carbs on board and where glucose may be heading. Apps
-        connected to Nocturne may show those estimates.
+        Nocturne uses the basal rates, carb ratios, insulin sensitivity and target range to estimate
+        insulin on board, carbs on board and where glucose may be heading. Apps connected to
+        Nocturne may show those estimates.
       </p>
       <p class="font-medium">
         Enter the values the care team set. Nocturne never suggests or adjusts doses.
@@ -118,10 +120,9 @@
       This is optional. Glucose values here are in {unitLabel}, the unit chosen during setup.
     </p>
     <p class="text-muted-foreground" data-testid="therapy-defaults">
-      Anything left out stays unset. Insulin on board and carbs on board show as
-      not known until the settings they need are set. With no insulin
-      sensitivity, there is no forecast, and Nocturne does not look for
-      compression lows at times with insulin on board.
+      Anything left out stays unset. Insulin on board and carbs on board show as not known until the
+      settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne
+      does not look for compression lows at times with insulin on board.
     </p>
     {#if actionTime}
       <InsulinActionTimeNote {actionTime} {voice} />

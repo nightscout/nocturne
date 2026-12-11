@@ -27,7 +27,8 @@ vi.mock("#lib/api/generated/wrappeds.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/coachMarks.generated.remote.js", () => ({
-  getAll: () => (remote.marksFail ? remoteQueryError(new Error("offline")) : remoteQuery(() => remote.marks)),
+  getAll: () =>
+    remote.marksFail ? remoteQueryError(new Error("offline")) : remoteQuery(() => remote.marks),
   updateStatus: (arg: unknown) => remote.updateStatus(arg),
 }));
 
@@ -48,7 +49,13 @@ import WrappedAnnouncement from "./WrappedAnnouncement.svelte";
 const announcement = () => page.getByRole("dialog", { name: "Your year in review is ready" });
 
 beforeEach(() => {
-  remote.availability = { available: true, year: 2026, final: false, opensOn: "2026-12-01", closesOn: "2027-01-31" };
+  remote.availability = {
+    available: true,
+    year: 2026,
+    final: false,
+    opensOn: "2026-12-01",
+    closesOn: "2027-01-31",
+  };
   remote.marks = [];
   remote.marksFail = false;
   remote.asked = 0;
@@ -66,7 +73,10 @@ describe("WrappedAnnouncement", () => {
     await announcement().getByRole("button", { name: "Not now" }).click();
 
     await expect.element(announcement()).not.toBeInTheDocument();
-    expect(remote.updateStatus).toHaveBeenCalledExactlyOnceWith({ key: "wrapped.announce.2026", request: { status: "dismissed" } });
+    expect(remote.updateStatus).toHaveBeenCalledExactlyOnceWith({
+      key: "wrapped.announce.2026",
+      request: { status: "dismissed" },
+    });
 
     // The next page load reads the mark back and says nothing.
     view.unmount();
@@ -100,7 +110,10 @@ describe("WrappedAnnouncement", () => {
     await announcement().getByRole("button", { name: "Open" }).click();
 
     await expect.element(announcement()).not.toBeInTheDocument();
-    expect(remote.updateStatus).toHaveBeenCalledExactlyOnceWith({ key: "wrapped.announce.2026", request: { status: "completed" } });
+    expect(remote.updateStatus).toHaveBeenCalledExactlyOnceWith({
+      key: "wrapped.announce.2026",
+      request: { status: "completed" },
+    });
     expect(remote.goto).toHaveBeenCalledWith("/wrapped");
   });
 
@@ -111,7 +124,10 @@ describe("WrappedAnnouncement", () => {
     await userEvent.keyboard("{Escape}");
 
     await expect.element(announcement()).not.toBeInTheDocument();
-    expect(remote.updateStatus).toHaveBeenCalledExactlyOnceWith({ key: "wrapped.announce.2026", request: { status: "dismissed" } });
+    expect(remote.updateStatus).toHaveBeenCalledExactlyOnceWith({
+      key: "wrapped.announce.2026",
+      request: { status: "dismissed" },
+    });
   });
 
   it("says nothing when the person opened the review from it before", async () => {

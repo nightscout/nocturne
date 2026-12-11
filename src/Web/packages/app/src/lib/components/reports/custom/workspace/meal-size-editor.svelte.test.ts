@@ -6,7 +6,16 @@ import MealSizeEditor from "./MealSizeEditor.svelte";
 describe("a range of one value", () => {
   it("keeps a number typed with a decimal point while it is still being typed", async () => {
     const onchange = vi.fn();
-    render(MealSizeEditor, { id: "g", min: undefined, max: undefined, onchange, step: 0.1, unit: "U", lowest: 0, highest: 30 });
+    render(MealSizeEditor, {
+      id: "g",
+      min: undefined,
+      max: undefined,
+      onchange,
+      step: 0.1,
+      unit: "U",
+      lowest: 0,
+      highest: 30,
+    });
     const from = page.getByLabelText("From");
 
     await userEvent.type(from, "2.5");
@@ -18,7 +27,14 @@ describe("a range of one value", () => {
 
   it("keeps a value outside the limits until the field is left, then brings it within them", async () => {
     const onchange = vi.fn();
-    render(MealSizeEditor, { id: "g", min: undefined, max: undefined, onchange, lowest: 20, highest: 200 });
+    render(MealSizeEditor, {
+      id: "g",
+      min: undefined,
+      max: undefined,
+      onchange,
+      lowest: 20,
+      highest: 200,
+    });
     const from = page.getByLabelText("From");
 
     await userEvent.type(from, "2");

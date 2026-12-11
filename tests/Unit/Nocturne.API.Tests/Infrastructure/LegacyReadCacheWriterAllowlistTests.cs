@@ -7,6 +7,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// writer to move onto the publisher.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class LegacyReadCacheWriterAllowlistTests
 {
     private const string Method = "WrittenAsync";

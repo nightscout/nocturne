@@ -10,9 +10,7 @@
 <a href={link.href} class="group block">
   <Card.Root interactive class="h-full">
     <Card.Content class="flex items-center gap-4 p-4">
-      <div
-        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10"
-      >
+      <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
         <link.icon class="h-5 w-5 text-primary" />
       </div>
       <div class="min-w-0 flex-1">

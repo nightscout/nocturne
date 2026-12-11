@@ -1,7 +1,12 @@
 import { createCanvas, GlobalFonts, Path2D } from "@napi-rs/canvas";
 import { renderCapturedChart, type CapturedChart } from "layerchart/server";
 import { render } from "svelte/server";
-import { deserializeChartLabels, type ReportPanel, type ReportResult, type SerializedChartLabels } from "@nocturne/charts/core";
+import {
+  deserializeChartLabels,
+  type ReportPanel,
+  type ReportResult,
+  type SerializedChartLabels,
+} from "@nocturne/charts/core";
 import {
   paint,
   resolveChartTheme,
@@ -30,7 +35,10 @@ export interface DrawJob {
 
 let canvasReady = false;
 
-/** Path2D for layerchart's canvas marks, and the app's Cabin, so text measures the same on every host. */
+/**
+ * Path2D for layerchart's canvas marks, and the app's Cabin, so text measures the same on every
+ * host.
+ */
 function prepareCanvas() {
   if (canvasReady) return;
   if (!("Path2D" in globalThis)) Object.assign(globalThis, { Path2D });
@@ -53,7 +61,8 @@ export function drawPanel(job: DrawJob): Uint8Array {
     capture,
     gradient: (y0, y1, stops) => {
       const gradient = scratch.createLinearGradient(0, y0, 0, y1);
-      for (const [offset, color] of stops) gradient.addColorStop(Math.min(1, Math.max(0, offset)), color);
+      for (const [offset, color] of stops)
+        gradient.addColorStop(Math.min(1, Math.max(0, offset)), color);
       return gradient;
     },
   };
@@ -80,7 +89,7 @@ export function drawPanel(job: DrawJob): Uint8Array {
       devicePixelRatio,
       background: paint(theme, "var(--background)", "#ffffff"),
       createCanvas: (w, h) => createCanvas(w, h),
-    },
+    }
   );
   return new Uint8Array(png.buffer, png.byteOffset, png.byteLength);
 }

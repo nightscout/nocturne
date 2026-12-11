@@ -13,7 +13,10 @@ export interface StorySlide {
   seconds?: number | null;
 }
 
-/** A chapter card the player inserts where the chapter changes. It is presentation, not an API slide. */
+/**
+ * A chapter card the player inserts where the chapter changes. It is presentation, not an API
+ * slide.
+ */
 export interface CardEntry {
   type: "card";
   chapter: ChapterId;
@@ -28,8 +31,8 @@ export interface SlideEntry<T> {
 }
 
 /**
- * One step of the story. Each entry is a fresh object made once per story, so its identity is
- * the key a slide passes to `plot`.
+ * One step of the story. Each entry is a fresh object made once per story, so its identity is the
+ * key a slide passes to `plot`.
  */
 export type StoryEntry<T> = CardEntry | SlideEntry<T>;
 
@@ -45,14 +48,18 @@ export function storyEntries<T extends StorySlide>(slides: readonly T[]): StoryE
     if (chapter !== previous && CHAPTERS[chapter].card) {
       out.push({ type: "card", chapter, seconds: CHAPTER_CARD_SECONDS });
     }
-    const seconds = slide.seconds != null && slide.seconds > 0 ? slide.seconds : DEFAULT_SLIDE_SECONDS;
+    const seconds =
+      slide.seconds != null && slide.seconds > 0 ? slide.seconds : DEFAULT_SLIDE_SECONDS;
     out.push({ type: "slide", chapter, seconds, slide });
     previous = chapter;
   }
   return out;
 }
 
-/** The progress bar's segments: one per chapter run after the cover, each the indexes of its entries. */
+/**
+ * The progress bar's segments: one per chapter run after the cover, each the indexes of its
+ * entries.
+ */
 export function progressGroups(entries: readonly StoryEntry<unknown>[]): number[][] {
   const groups: number[][] = [];
   let previous: ChapterId | undefined;

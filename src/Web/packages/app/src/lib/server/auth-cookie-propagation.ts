@@ -1,15 +1,11 @@
 import { AUTH_COOKIE_NAMES } from "../config/auth-cookies";
 
 /**
- * Minimal subset of SvelteKit's Cookies interface we need for propagation.
- * Kept narrow so this module can be unit-tested without importing SvelteKit.
+ * Minimal subset of SvelteKit's Cookies interface we need for propagation. Kept narrow so this
+ * module can be unit-tested without importing SvelteKit.
  */
 export interface CookieSetter {
-  set(
-    name: string,
-    value: string,
-    opts: CookieSetOptions & { path: string }
-  ): void;
+  set(name: string, value: string, opts: CookieSetOptions & { path: string }): void;
   delete(name: string, opts: { path: string; domain?: string }): void;
 }
 
@@ -47,26 +43,23 @@ const AUTH_COOKIE_SET: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Propagate auth-related Set-Cookie headers from a server-to-server fetch
- * response onto the outgoing SvelteKit response cookies, so the browser
- * actually receives rotated tokens after an internal session refresh.
+ * Propagate auth-related Set-Cookie headers from a server-to-server fetch response onto the
+ * outgoing SvelteKit response cookies, so the browser actually receives rotated tokens after an
+ * internal session refresh.
  *
- * Without this, SSR-initiated calls (authHandle, remote functions, load
- * functions) trigger token rotation on the backend but the rotated cookies
- * never make it back to the browser — causing the next request to fail
- * authentication and redirect to /auth/login.
+ * Without this, SSR-initiated calls (authHandle, remote functions, load functions) trigger token
+ * rotation on the backend but the rotated cookies never make it back to the browser — causing the
+ * next request to fail authentication and redirect to /auth/login.
  *
- * Only auth cookies are propagated; unrelated Set-Cookie headers from the
- * backend are ignored.
+ * Only auth cookies are propagated; unrelated Set-Cookie headers from the backend are ignored.
  *
- * The API deliberately emits some cookies twice under one name: a host-scoped
- * expiry alongside the domain-wide value or expiry, so a browser holding a
- * cookie from before the domain was widened converges on the wide one, and so
- * sign-out clears both. SvelteKit's cookie jar is keyed by name alone and would
- * keep only the last of such a pair — silently defeating both. `emitRaw`
- * receives the host-scoped half verbatim, for a caller to append to the
- * response as its own Set-Cookie header. Without it, only the domain-wide half
- * survives, which is the older behaviour and no worse than it was.
+ * The API deliberately emits some cookies twice under one name: a host-scoped expiry alongside the
+ * domain-wide value or expiry, so a browser holding a cookie from before the domain was widened
+ * converges on the wide one, and so sign-out clears both. SvelteKit's cookie jar is keyed by name
+ * alone and would keep only the last of such a pair — silently defeating both. `emitRaw` receives
+ * the host-scoped half verbatim, for a caller to append to the response as its own Set-Cookie
+ * header. Without it, only the domain-wide half survives, which is the older behaviour and no worse
+ * than it was.
  */
 export function propagateAuthCookies(
   setCookieHeaders: readonly string[],
@@ -114,10 +107,7 @@ export function propagateAuthCookies(
 }
 
 /** Whether another header of the same name carries a Domain attribute. */
-function hasDomainWideSibling(
-  setCookieHeaders: readonly string[],
-  name: string
-): boolean {
+function hasDomainWideSibling(setCookieHeaders: readonly string[], name: string): boolean {
   return setCookieHeaders.some((header) => {
     const parsed = parseSetCookieHeader(header);
     return parsed?.name === name && parsed.domain !== undefined;
@@ -173,11 +163,7 @@ function parseSetCookieHeader(header: string): ParsedSetCookie | null {
         break;
       case "samesite": {
         const normalized = val.toLowerCase();
-        if (
-          normalized === "lax" ||
-          normalized === "strict" ||
-          normalized === "none"
-        ) {
+        if (normalized === "lax" || normalized === "strict" || normalized === "none") {
           result.sameSite = normalized;
         }
         break;
@@ -199,8 +185,7 @@ function parseSetCookieHeader(header: string): ParsedSetCookie | null {
   // empty value plus either Max-Age<=0 or an Expires in the past.
   const now = Date.now();
   const expiredByMaxAge = result.maxAge !== undefined && result.maxAge <= 0;
-  const expiredByExpires =
-    result.expires !== undefined && result.expires.getTime() <= now;
+  const expiredByExpires = result.expires !== undefined && result.expires.getTime() <= now;
   if (value === "" && (expiredByMaxAge || expiredByExpires)) {
     result.isDeletion = true;
   }

@@ -28,7 +28,13 @@
   let { entry, story, chapters, codaActions }: Props = $props();
 
   const K = WrappedSlideKind;
-  const NUMBERS: readonly WrappedSlideKind[] = [K.Readings, K.Kit, K.Decisions, K.Loop, K.SharedWork];
+  const NUMBERS: readonly WrappedSlideKind[] = [
+    K.Readings,
+    K.Kit,
+    K.Decisions,
+    K.Loop,
+    K.SharedWork,
+  ];
   const MOMENTS: readonly WrappedSlideKind[] = [K.BestDay, K.LongestRun, K.FullDays, K.BestMonth];
   const RHYTHM: readonly WrappedSlideKind[] = [K.GoldenHour, K.Weekday, K.TypicalDay, K.Archetype];
   const MEALS: readonly WrappedSlideKind[] = [K.SteadyMeals, K.PreBolus, K.Walks];
@@ -52,7 +58,12 @@
     K.FiveInARow,
     K.NoonMidnight,
   ];
-  const NIGHTS: readonly WrappedSlideKind[] = [K.Compression, K.BestNight, K.SleptSteady, K.BusyNight];
+  const NIGHTS: readonly WrappedSlideKind[] = [
+    K.Compression,
+    K.BestNight,
+    K.SleptSteady,
+    K.BusyNight,
+  ];
   const GROWTH: readonly WrappedSlideKind[] = [K.Growth, K.ComingBack];
   const CREW: readonly WrappedSlideKind[] = [K.Crew, K.Lineup];
 

@@ -124,7 +124,7 @@ public class SetupAlertsIntegrationTests : ApiIntegrationTestBase
         before.GetProperty("glucoseUnits").GetString().Should().Be("mg/dl");
         before.GetProperty("rules").EnumerateArray()
             .Select(r => r.GetProperty("threshold").ValueKind == JsonValueKind.Null ? (decimal?)null : r.GetProperty("threshold").GetDecimal())
-            .Should().Equal(55m, 70m, 250m, null);
+            .Should().Equal(54m, 70m, 250m, null);
 
         var saved = await SaveAsync(Rules(55, 70, 250));
         saved.GetProperty("saved").GetBoolean().Should().BeTrue();
@@ -341,12 +341,12 @@ public class SetupAlertsIntegrationTests : ApiIntegrationTestBase
         before.GetProperty("glucoseUnits").GetString().Should().Be("mmol");
         before.GetProperty("rules").EnumerateArray().Take(3)
             .Select(r => r.GetProperty("threshold").GetDecimal())
-            .Should().Equal(3.1m, 3.9m, 13.9m);
+            .Should().Equal(3.0m, 3.9m, 13.9m);
 
-        await SaveAsync(Rules(3.1m, 3.9m, 14.0m));
+        await SaveAsync(Rules(3.0m, 3.9m, 14.0m));
 
         var rules = await AlertRulesByNameAsync();
-        StoredValue(rules["Urgent low"]).Should().Be(55, "a value read back unchanged keeps the stored mg/dL");
+        StoredValue(rules["Urgent low"]).Should().Be(54, "a value read back unchanged keeps the stored mg/dL");
         StoredValue(rules["Low"]).Should().Be(70);
         StoredValue(rules["High"]).Should().Be(252);
         (await GetSetupAsync()).GetProperty("rules")[2].GetProperty("threshold").GetDecimal().Should().Be(14.0m);

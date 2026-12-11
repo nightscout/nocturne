@@ -1,9 +1,7 @@
 import { DeviceEventType } from "#lib/api/index.js";
 
 /** What an inferred device event of this type was inferred from. */
-export function inferredDeviceEventText(
-  eventType: DeviceEventType | undefined
-): string {
+export function inferredDeviceEventText(eventType: DeviceEventType | undefined): string {
   switch (eventType) {
     case DeviceEventType.ReservoirChange:
       return "Estimated from the reservoir level. The time is approximate.";

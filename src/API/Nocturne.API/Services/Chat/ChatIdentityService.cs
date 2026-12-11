@@ -34,7 +34,7 @@ public sealed class ChatIdentityService(
     TimeProvider time,
     ILogger<ChatIdentityService> logger)
 {
-    /// <summary>Returns all active chat identity links for the specified tenant.</summary>
+    /// <summary>Returns all chat identity links for the specified tenant.</summary>
     public Task<IReadOnlyList<ChatIdentityDirectoryEntry>> GetByTenantAsync(
         Guid tenantId, CancellationToken ct)
         => directory.GetByTenantAsync(tenantId, ct);

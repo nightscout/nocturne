@@ -163,6 +163,7 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
         items: [
             { href: "/docs/configuration", label: "Configuration guide" },
             { href: "/docs/page-counts", label: "Page counts" },
+            { href: "/docs/updates", label: "Database updates as a separate step" },
         ],
     },
     {
@@ -174,6 +175,11 @@ export const DOCS_NAV_SECTIONS: DocsNavSection[] = [
         id: "windows-widget",
         title: "Windows widget",
         items: [{ href: "/docs/windows-widget", label: "Overview & setup" }],
+    },
+    {
+        id: "browser-extension",
+        title: "Browser extension",
+        items: [{ href: "/docs/browser-extension", label: "Overview & setup" }],
     },
     {
         id: "connecting-apps",

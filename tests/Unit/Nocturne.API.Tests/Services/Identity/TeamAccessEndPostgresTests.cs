@@ -281,7 +281,6 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
             Label = "home",
             DisplayName = "home",
             IsDefault = true,
-            IsActive = true,
             CreatedAt = Now,
         });
         await db.SaveChangesAsync(Ct);
@@ -457,7 +456,6 @@ public partial class TeamAccessEndPostgresTests(TeamAccessEndPostgresTests.Datab
                     Label = "home",
                     DisplayName = "home",
                     IsDefault = true,
-                    IsActive = true,
                     CreatedAt = Now,
                 });
             }

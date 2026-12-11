@@ -4,7 +4,12 @@
   import { toastSaved, useToastSubmission } from "#lib/forms/index.js";
   import type { Food } from "#lib/api/index.js";
   import FoodFields from "./FoodFields.svelte";
-  import { DEFAULT_PORTION, DEFAULT_UNIT, DEFAULT_GI, type FoodCategoryMap } from "./food-constants";
+  import {
+    DEFAULT_PORTION,
+    DEFAULT_UNIT,
+    DEFAULT_GI,
+    type FoodCategoryMap,
+  } from "./food-constants";
   import { createFood, updateFood } from "#lib/api/generated/foods.generated.remote.js";
 
   interface Props {
@@ -63,9 +68,7 @@
   const editingFoodId = $derived(draft._id);
   const canSave = $derived((draft.name ?? "").trim() !== "" && !save.busy);
   const dialogTitle = $derived(editingFoodId ? "Edit food" : "Add food");
-  const saveButtonLabel = $derived(
-    save.busy ? "Saving..." : editingFoodId ? "Update" : "Create"
-  );
+  const saveButtonLabel = $derived(save.busy ? "Saving..." : editingFoodId ? "Update" : "Create");
 
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
@@ -104,9 +107,7 @@
       <FoodFields bind:draft {categories} {onCategoryCreate} {onSubcategoryCreate} />
 
       <Dialog.Footer class="mt-4 gap-2">
-        <Button type="button" variant="outline" onclick={handleCancel}>
-          Cancel
-        </Button>
+        <Button type="button" variant="outline" onclick={handleCancel}>Cancel</Button>
         <Button type="submit" disabled={!canSave}>
           {saveButtonLabel}
         </Button>

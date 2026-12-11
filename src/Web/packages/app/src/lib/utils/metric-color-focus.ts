@@ -3,8 +3,8 @@ import { GLUCOSE_HEATMAP_LEGEND_STOPS } from "@nocturne/charts/core";
 export type ColorFocusRange = readonly [number, number];
 
 /**
- * Pins the color `position` (0 to 1) of the way along a ramp to `value`. A `color` replaces
- * the ramp's own color there.
+ * Pins the color `position` (0 to 1) of the way along a ramp to `value`. A `color` replaces the
+ * ramp's own color there.
  */
 export type ColorBoundary = {
   readonly value: number;
@@ -21,7 +21,10 @@ export const MAX_COLOR_BOUNDARIES = 16;
 export const GLUCOSE_COLOR_MIN = GLUCOSE_HEATMAP_LEGEND_STOPS[0].mgdl;
 export const GLUCOSE_COLOR_MAX = GLUCOSE_HEATMAP_LEGEND_STOPS.at(-1)!.mgdl;
 
-/** The heatmap ramp, positioned by its mg/dL anchors so an unwarped scale draws each anchor at its own value. */
+/**
+ * The heatmap ramp, positioned by its mg/dL anchors so an unwarped scale draws each anchor at its
+ * own value.
+ */
 export const GLUCOSE_RAMP: readonly RampStop[] = GLUCOSE_HEATMAP_LEGEND_STOPS.map(
   ({ mgdl, color }) => ({
     position: (mgdl - GLUCOSE_COLOR_MIN) / (GLUCOSE_COLOR_MAX - GLUCOSE_COLOR_MIN),
@@ -54,7 +57,10 @@ export interface MetricScale {
 
 export const GLUCOSE_LIMITS: ColorFocusRange = [GLUCOSE_COLOR_MIN, GLUCOSE_COLOR_MAX];
 
-/** The glucose ramp keeps its fixed mg/dL domain, so a color means the same reading whatever the window. */
+/**
+ * The glucose ramp keeps its fixed mg/dL domain, so a color means the same reading whatever the
+ * window.
+ */
 export function glucoseScale(
   savedWindow: unknown,
   savedBoundaries: unknown,
@@ -75,8 +81,8 @@ export function glucoseScale(
 }
 
 /**
- * A metric with no fixed meaning per value spans its ramp across the window, which defaults to
- * zero through the largest value seen. The axis reaches past a saved window that is smaller.
+ * A metric with no fixed meaning per value spans its ramp across the window, which defaults to zero
+ * through the largest value seen. The axis reaches past a saved window that is smaller.
  */
 export function intensityScale(
   cssVar: string,
@@ -147,9 +153,9 @@ export function resolveColorEnds(candidate: ColorEnds): ColorEnds {
 }
 
 /**
- * The base ramp with the end colors in place of its ends and each colored boundary inside
- * `domain` as a stop of its own. A boundary the domain does not reach is ignored, as
- * {@link rampPosition} ignores it.
+ * The base ramp with the end colors in place of its ends and each colored boundary inside `domain`
+ * as a stop of its own. A boundary the domain does not reach is ignored, as {@link rampPosition}
+ * ignores it.
  */
 export function paintRamp(
   base: readonly RampStop[],
@@ -177,8 +183,8 @@ export function paintRamp(
 }
 
 /**
- * Boundaries strictly inside `limits`, strictly increasing in both value and position, each
- * with at most a hex color.
+ * Boundaries strictly inside `limits`, strictly increasing in both value and position, each with at
+ * most a hex color.
  */
 export function resolveColorBoundaries(
   candidate: unknown,
@@ -245,12 +251,14 @@ export function rampValue(
   const upper = points.findIndex((point) => position <= point.position);
   const lo = points[upper - 1];
   const hi = points[upper];
-  return lo.value + ((position - lo.position) / (hi.position - lo.position)) * (hi.value - lo.value);
+  return (
+    lo.value + ((position - lo.position) / (hi.position - lo.position)) * (hi.value - lo.value)
+  );
 }
 
 /**
- * Blend the two ramp stops bracketing `position`. Mixes in CSS rather than in JS so stops
- * can stay theme variables, as `getGlucoseHeatmapFill` does.
+ * Blend the two ramp stops bracketing `position`. Mixes in CSS rather than in JS so stops can stay
+ * theme variables, as `getGlucoseHeatmapFill` does.
  */
 export function rampColor(ramp: readonly RampStop[], position: number): string {
   const upper = ramp.findIndex((stop) => position <= stop.position);
@@ -279,9 +287,9 @@ export function scaleFill(value: number, scale: MetricScale): string {
 }
 
 /**
- * The scale across its axis as a CSS gradient. Color is piecewise linear in value between
- * the axis ends, the domain ends, the boundaries and the values the ramp stops land on, so
- * stopping the gradient at exactly those points draws it without sampling.
+ * The scale across its axis as a CSS gradient. Color is piecewise linear in value between the axis
+ * ends, the domain ends, the boundaries and the values the ramp stops land on, so stopping the
+ * gradient at exactly those points draws it without sampling.
  */
 export function scaleGradient(scale: MetricScale): string {
   const { axis, domain, boundaries, ramp } = scale;
@@ -305,8 +313,8 @@ export function scaleGradient(scale: MetricScale): string {
 }
 
 /**
- * Pins the color currently drawn at the middle of the widest gap between the window's ends
- * and the boundaries inside it, so adding a boundary leaves the scale unchanged until it moves.
+ * Pins the color currently drawn at the middle of the widest gap between the window's ends and the
+ * boundaries inside it, so adding a boundary leaves the scale unchanged until it moves.
  */
 export function addColorBoundary(
   scale: MetricScale,
@@ -330,7 +338,8 @@ export function addColorBoundary(
 export function insertSliderSteps(base: readonly number[], extra: readonly number[]): number[] {
   const result = [...base];
   for (const value of extra) {
-    let low = 0, high = result.length;
+    let low = 0,
+      high = result.length;
     while (low < high) {
       const middle = (low + high) >>> 1;
       if (result[middle] < value) low = middle + 1;
