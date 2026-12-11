@@ -1120,7 +1120,10 @@ function overDays(catalogue: CustomReportCatalogue, tracks: Record<string, unkno
       layers.every((layer: unknown) => {
         const x = at(at(layer, "bindings"), "x");
         const name = at(at(layer, "dataset"), "name");
-        return catalogue.datasets.find((d) => d.name === name)?.fields.find((f) => f.name === x)?.kind === "day";
+        return (
+          catalogue.datasets.find((d) => d.name === name)?.fields.find((f) => f.name === x)
+            ?.kind === "day"
+        );
       })
     );
   });
