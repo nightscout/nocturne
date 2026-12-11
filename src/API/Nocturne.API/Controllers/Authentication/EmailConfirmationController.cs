@@ -98,7 +98,6 @@ public class EmailConfirmationController(
         await using var db = await contexts.CreateAsync(ct);
         try
         {
-            (Guid SubjectId, string Email, DateTime At)? confirmedNow = null;
             var redeemed = await loginCodes.RedeemAsync(
                 db, request.Code.Trim(), [LoginCodePurpose.EmailConfirm],
                 admits: async (code, token) =>
@@ -108,20 +107,16 @@ public class EmailConfirmationController(
                     if (await subjects.ConfirmEmailAsync(code.SubjectId, code.Email!, DateTime.UtcNow, token)
                         is not EmailConfirmation.Confirmed confirmed)
                         throw new AddressLeftException();
-                    // A retried spend finds the address already confirmed; keep what the first run found.
+                    // The confirmation has committed through its own context, whatever becomes of the
+                    // claim, so it is told now. A retried spend finds it already confirmed and tells
+                    // nothing again.
                     if (confirmed.JustNow)
-                        confirmedNow = (code.SubjectId, code.Email!, confirmed.At);
+                        _ = emailConfirmed.NotifyAsync(code.SubjectId);
                 },
                 HttpContext.GetClientAddress(),
                 Request.Headers.UserAgent.ToString(),
                 ct);
-            if (redeemed is null)
-                return InvalidLink();
-
-            // Told only once the redemption has committed, so a rolled-back claim tells nothing.
-            if (confirmedNow is { } told)
-                _ = emailConfirmed.NotifyAsync(told.SubjectId, told.Email, told.At);
-            return NoContent();
+            return redeemed is null ? InvalidLink() : NoContent();
         }
         catch (AddressLeftException)
         {

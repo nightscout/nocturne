@@ -174,7 +174,7 @@ public class EmailConfirmationTests : IDisposable
         var confirmedAt = (await SubjectAsync(memberId)).EmailConfirmedAt;
         confirmedAt.Should().NotBeNull();
         controller.HttpContext.Response.Headers.SetCookie.Should().BeEmpty("confirming an address starts no session");
-        _notifier.Verify(n => n.NotifyAsync(memberId, Address, confirmedAt!.Value), Times.Once);
+        _notifier.Verify(n => n.NotifyAsync(memberId), Times.Once);
     }
 
     [Fact]

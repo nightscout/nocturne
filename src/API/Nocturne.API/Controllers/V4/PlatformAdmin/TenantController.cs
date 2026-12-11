@@ -1,6 +1,9 @@
+using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
+using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Auth;
@@ -404,30 +407,33 @@ public class TenantController : ControllerBase
                 return Ok(new EmailConfirmedDto(confirmed.At));
             case EmailConfirmation.NotFound:
                 return NotFound();
+            case EmailConfirmation.Contended:
+                return AddressContended();
             default:
-                // An external client branches on this code.
-                return Problem(
-                    detail: "The address named is not the address on this account.",
-                    statusCode: 409,
-                    title: "Conflict",
-                    extensions: new Dictionary<string, object?> { ["error"] = nameof(EmailConfirmation.AddressMismatch) });
+                return EmailConflict(
+                    nameof(EmailConfirmation.AddressMismatch), "The address named is not the address on this account.");
         }
     }
 
     /// <summary>
     /// Sets the address a member holds, confirmed, replacing any address on the account, confirmed or
-    /// not. For an operator that has proved the person controls the new inbox. Setting the address
-    /// already held and confirmed answers the same and keeps the first time. The member is not sent
-    /// anything, and the operator is not told of its own write through
-    /// <c>Operator:EmailConfirmedWebhookUrl</c>.
+    /// not. Only the instance key may call it: a confirmed address receives recovery links. For an
+    /// operator that has proved the person controls the new inbox. Setting the address already held
+    /// and confirmed answers the same and keeps the first time. Nocturne sends nothing to either
+    /// address, so an operator that replaces an address tells the old one itself; nor is the write
+    /// sent back on <see cref="Nocturne.API.Configuration.OperatorConfiguration.EmailConfirmedWebhookUrl"/>.
     /// </summary>
     /// <remarks>
     /// Returns 400 when <see cref="AdminSetEmailRequest.Email"/> is not one bare address (model
-    /// validation, before the action runs), and 404 when
-    /// the subject is not a live member of the tenant, whether or not they ever were one. 409 when the
-    /// account cannot hold an address (a remote account), or its address changed twice while this ran.
+    /// validation, before the action runs), and 404 when the subject is not a live member of the
+    /// tenant, whether or not they ever were one. 409 <c>RemoteAccount</c> when the account is another
+    /// server's and cannot hold an address here, which asking again does not change, and 409
+    /// <c>AddressContended</c> when its address changed twice while this ran, which asking again may
+    /// get past. A write that changed the account is audited, with whether it replaced a confirmed
+    /// address.
     /// </remarks>
     [HttpPut("{id:guid}/members/{subjectId:guid}/email")]
+    [RequireInstanceKeyAuth]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(EmailConfirmedDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -442,32 +448,42 @@ public class TenantController : ControllerBase
         [FromServices] ITenantMemberService tenantMembers,
         CancellationToken ct)
     {
-        if (!await IsCallerTenantOwnerAsync(id, ct))
-            return Forbid();
-
         if (!await tenantMembers.IsMemberAsync(subjectId, id, ct))
             return NotFound();
 
         switch (await subjectService.SetEmailForOperatorAsync(subjectId, request.Email!))
         {
             case EmailConfirmation.Confirmed confirmed:
-                await auditService.LogAsync(
-                    AuthAuditEventType.EmailSetByOperator, subjectId, success: true,
-                    ipAddress: HttpContext.GetClientAddress(),
-                    userAgent: Request.Headers.UserAgent.ToString(),
-                    actor: AuthAuditActor.From(HttpContext.GetAuthContext()),
-                    tenantId: id);
+                if (confirmed.JustNow)
+                    await auditService.LogAsync(
+                        AuthAuditEventType.EmailSetByOperator, subjectId, success: true,
+                        ipAddress: HttpContext.GetClientAddress(),
+                        userAgent: Request.Headers.UserAgent.ToString(),
+                        detailsJson: JsonSerializer.Serialize(new { replacedConfirmed = confirmed.ReplacedConfirmed }),
+                        actor: AuthAuditActor.From(HttpContext.GetAuthContext()),
+                        tenantId: id);
                 return Ok(new EmailConfirmedDto(confirmed.At));
             case EmailConfirmation.NotFound:
                 return NotFound();
+            case EmailConfirmation.Contended:
+                return AddressContended();
+            case EmailConfirmation.RemoteAccount:
+                return EmailConflict(
+                    nameof(EmailConfirmation.RemoteAccount), "The account belongs to another server and holds no address here.");
             default:
-                return Problem(
-                    detail: "The account's address could not be set.",
-                    statusCode: 409,
-                    title: "Conflict",
-                    extensions: new Dictionary<string, object?> { ["error"] = "AddressNotSet" });
+                throw new UnreachableException("Replacing any address never answers a mismatch.");
         }
     }
+
+    private ObjectResult AddressContended() => EmailConflict(
+        "AddressContended", "The account's address changed while this ran. Ask again.");
+
+    // An external client branches on the code.
+    private ObjectResult EmailConflict(string code, string detail) => Problem(
+        detail: detail,
+        statusCode: StatusCodes.Status409Conflict,
+        title: "Conflict",
+        extensions: new Dictionary<string, object?> { ["error"] = code });
 
     /// <param name="id">The tenant the member belongs to; the caller must own it.</param>
     /// <param name="subjectId">The member the code is issued for.</param>

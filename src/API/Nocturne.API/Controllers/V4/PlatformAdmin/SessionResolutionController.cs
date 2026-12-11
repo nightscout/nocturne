@@ -13,7 +13,8 @@ namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 /// Tells an operator whose account a browser's session belongs to. An operator serving pages on
 /// the base domain receives the session cookie Nocturne sets there, and resolves it here to the
 /// account signed in, so that being signed in to a site can count as being signed in with the
-/// operator. Only the instance key may call it.
+/// operator. Only the instance key may call it: a platform admin's own session passes the role
+/// check, and must not read other people's sessions.
 /// </summary>
 [ApiController]
 [System.ComponentModel.DisplayName("Sessions")]
@@ -21,6 +22,7 @@ namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 [Route("api/v4/admin/sessions")]
 [Produces("application/json")]
 [Authorize(Roles = "platform_admin")]
+[RequireInstanceKeyAuth]
 [ErrorEnvelope]
 public class SessionResolutionController(
     IRefreshTokenService refreshTokens,
@@ -45,13 +47,8 @@ public class SessionResolutionController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Resolve([FromBody] ResolveSessionRequest request, CancellationToken ct)
     {
-        // A platform admin's own session passes the role check; only the operator's key may read
-        // other people's sessions.
-        if (HttpContext.GetAuthContext() is not { IsPlatformAdmin: true, AuthType: AuthType.InstanceKey })
-            return Forbid();
-
         if (string.IsNullOrWhiteSpace(request.SessionToken)
-            || await refreshTokens.ValidateRefreshTokenAsync(request.SessionToken.Trim()) is not { HandedOff: false } session
+            || await refreshTokens.FindLiveSessionAsync(request.SessionToken.Trim()) is not { HandedOff: false } session
             || await subjects.GetAsync(session.SubjectId, ct) is not { HoldsStanding: true } subject)
             return NoSession();
 

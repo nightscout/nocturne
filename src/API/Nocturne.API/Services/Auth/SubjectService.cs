@@ -29,7 +29,7 @@ public class SubjectService : ISubjectService
     /// <param name="recoveryCodeService">Service for counting the subject's unused recovery codes.</param>
     /// <param name="logger">Logger for subject and role changes.</param>
     /// <param name="time">Clock for every timestamp the service stamps.</param>
-    /// <param name="emailConfirmed">Tells the operator when the member's own action confirms their address.</param>
+    /// <param name="emailConfirmed">Tells the operator when a provider assertion confirms the member's address.</param>
     public SubjectService(
         ISubjectRepository subjects,
         IAuthAuditService auditService,
@@ -81,27 +81,10 @@ public class SubjectService : ISubjectService
             var existing = match.Subject;
             await _subjects.TouchOidcIdentityAsync(match.Identity.Id, now, email: null, CancellationToken.None);
 
-            var newName = !string.IsNullOrEmpty(name) && existing.Name != name ? name : null;
-
-            // A verified address fills an account with none, or replaces or confirms one that was
-            // never confirmed. A confirmed address is the member's choice and a sign-in never
-            // replaces it: a provider's primary address can be one they do not read.
-            if (verifiedEmail is not null && existing.EmailConfirmedAt is null)
+            if (!string.IsNullOrEmpty(name) && existing.Name != name)
             {
-                var confirmation = await _subjects.SetConfirmedEmailAsync(
-                    existing.Id, verifiedEmail, now, replaceConfirmed: false, CancellationToken.None);
-                if (confirmation is EmailConfirmation.Confirmed { JustNow: true } confirmed)
-                {
-                    if (!EmailAddresses.AreSame(existing.Email, verifiedEmail))
-                        existing = existing with { Email = verifiedEmail.Trim() };
-                    _ = _emailConfirmed.NotifyAsync(existing.Id, existing.Email!, confirmed.At);
-                }
-            }
-
-            if (newName is not null)
-            {
-                await _subjects.UpdateAsync(existing.Id, new SubjectEdit(Name: newName), CancellationToken.None);
-                existing = existing with { Name = newName };
+                await _subjects.UpdateAsync(existing.Id, new SubjectEdit(Name: name), CancellationToken.None);
+                existing = existing with { Name = name };
             }
 
             _logger.LogDebug("Found existing subject {SubjectId} for an OIDC identity", existing.Id);
@@ -118,8 +101,6 @@ public class SubjectService : ISubjectService
             CancellationToken.None);
 
         _logger.LogInformation("Created new subject {SubjectId} for an OIDC identity", subjectId);
-        if (verifiedEmail is not null)
-            _ = _emailConfirmed.NotifyAsync(subjectId, verifiedEmail, now);
         return MapToModel((await _subjects.GetAsync(subjectId, CancellationToken.None))!);
     }
 
@@ -400,15 +381,26 @@ public class SubjectService : ISubjectService
     /// verified and it is the address the subject holds. Linking never changes the address, and an
     /// unverified assertion confirms nothing.
     /// </summary>
-    private async Task ConfirmAssertedEmailAsync(Guid subjectId, string? email, bool emailVerified)
+    private Task ConfirmAssertedEmailAsync(Guid subjectId, string? email, bool emailVerified) =>
+        ConfirmVerifiedEmailAsync(subjectId, email, emailVerified, EmailReplacement.None);
+
+    /// <inheritdoc />
+    public Task AdoptSignInEmailAsync(Guid subjectId, string? email, bool emailVerified) =>
+        ConfirmVerifiedEmailAsync(subjectId, email, emailVerified, EmailReplacement.Empty);
+
+    /// <summary>
+    /// Writes a provider's verified assertion as far as <paramref name="replace"/> allows, and tells
+    /// the operator when it is what confirmed the address.
+    /// </summary>
+    private async Task ConfirmVerifiedEmailAsync(Guid subjectId, string? email, bool emailVerified, EmailReplacement replace)
     {
-        if (emailVerified && !string.IsNullOrEmpty(email))
-        {
-            var result = await _subjects.ConfirmEmailAsync(
-                subjectId, email, _time.GetUtcNow().UtcDateTime, CancellationToken.None);
-            if (result is EmailConfirmation.Confirmed { JustNow: true } confirmed)
-                _ = _emailConfirmed.NotifyAsync(subjectId, email, confirmed.At);
-        }
+        if (!emailVerified || string.IsNullOrWhiteSpace(email))
+            return;
+
+        if (await _subjects.SetConfirmedEmailAsync(
+                subjectId, email, _time.GetUtcNow().UtcDateTime, replace, CancellationToken.None)
+            is EmailConfirmation.Confirmed { JustNow: true })
+            _ = _emailConfirmed.NotifyAsync(subjectId);
     }
 
     /// <inheritdoc />
@@ -418,7 +410,7 @@ public class SubjectService : ISubjectService
     /// <inheritdoc />
     public Task<EmailConfirmation> SetEmailForOperatorAsync(Guid subjectId, string email) =>
         _subjects.SetConfirmedEmailAsync(
-            subjectId, email, _time.GetUtcNow().UtcDateTime, replaceConfirmed: true, CancellationToken.None);
+            subjectId, email, _time.GetUtcNow().UtcDateTime, EmailReplacement.Any, CancellationToken.None);
 
     /// <inheritdoc />
     public async Task<SubjectOidcIdentity?> GetMostRecentlyUsedIdentityAsync(Guid subjectId) =>

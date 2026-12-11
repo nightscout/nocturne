@@ -172,29 +172,31 @@ public interface ISubjectRepository
     Task<SubjectRecord?> UpdateProfileAsync(Guid subjectId, SubjectProfile profile, CancellationToken ct);
 
     /// <summary>
-    /// Confirms the subject's address at <paramref name="now"/> when <paramref name="email"/> is the
-    /// address it holds, compared trimmed and without regard to case. The address the proof was for
-    /// is named, so a proof for an address the account has since left confirms nothing, including
-    /// when the change commits while this call runs: it is one statement conditional on the stored
-    /// address. An address already confirmed keeps its first time. Besides a provider's verified
-    /// assertion at creation or sign-in (<see cref="NewSubject.EmailConfirmedAt"/>,
-    /// <see cref="SubjectEdit.EmailConfirmedAt"/>), this is the only way an address becomes confirmed.
+    /// <see cref="SetConfirmedEmailAsync"/> with <see cref="EmailReplacement.None"/>: confirms the
+    /// address the subject holds, for a proof that names it.
     /// </summary>
     Task<EmailConfirmation> ConfirmEmailAsync(Guid subjectId, string email, DateTime now, CancellationToken ct);
 
     /// <summary>
     /// Stores <paramref name="email"/> as the subject's address, confirmed at <paramref name="now"/>,
-    /// for a caller that holds proof the person controls it. The same address, already confirmed,
-    /// keeps its first time and its stored spelling; the same address unconfirmed keeps its spelling
-    /// and is confirmed. A different address replaces the stored one unless that one is confirmed and
-    /// <paramref name="replaceConfirmed"/> is false, which answers
-    /// <see cref="EmailConfirmation.AddressMismatch"/> and changes nothing. It is one statement
-    /// conditional on the address and confirmation just read, so a change that commits while this
-    /// runs is never overwritten unseen. A remote account stores no address and answers
-    /// <see cref="EmailConfirmation.AddressMismatch"/>.
+    /// for a caller that holds proof the person controls it. The address the account holds
+    /// (compared trimmed, by <see cref="EmailAddresses.AreSame"/>) keeps its stored spelling and, when
+    /// already confirmed, its first time. A different address, or none, is replaced only as far as
+    /// <paramref name="replace"/> allows; otherwise the answer is
+    /// <see cref="EmailConfirmation.AddressMismatch"/> and nothing changes. The address the proof was
+    /// for is named, so a proof for an address the account has since left confirms nothing.
+    /// Besides a provider's verified assertion at creation (<see cref="NewSubject.EmailConfirmedAt"/>),
+    /// this is the only way an address becomes confirmed.
     /// </summary>
+    /// <remarks>
+    /// The rule is decided on the row just read, and the write is one statement conditional on the
+    /// address and confirmation read, so a change that commits while this runs is read again rather
+    /// than overwritten; a second one answers <see cref="EmailConfirmation.Contended"/>. A remote
+    /// account stores no address, and a write that would store one answers
+    /// <see cref="EmailConfirmation.RemoteAccount"/>.
+    /// </remarks>
     Task<EmailConfirmation> SetConfirmedEmailAsync(
-        Guid subjectId, string email, DateTime now, bool replaceConfirmed, CancellationToken ct);
+        Guid subjectId, string email, DateTime now, EmailReplacement replace, CancellationToken ct);
 
     /// <summary>Whether the subject is a demo tenant's visitor; null when there is no such subject.</summary>
     /// <remarks>

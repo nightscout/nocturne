@@ -74,10 +74,24 @@ describe("RecoveryEmailSection", () => {
     current = { available: true, email: "a@example.test", confirmed: true, accountPortalUrl: "https://example.test/account" };
     render(RecoveryEmailSection);
 
-    await expect.element(page.getByText(/this is also the email on your subscription/)).toBeVisible();
+    await expect.element(page.getByText(/use each address that you confirm here for your subscription/)).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "Manage your subscription" }))
       .toHaveAttribute("href", "https://example.test/account");
+  });
+
+  it("says nothing about a subscription while there is no address or the form is open", async () => {
+    current = { available: true, email: null, confirmed: false, accountPortalUrl: "https://example.test/account" };
+    const empty = render(RecoveryEmailSection);
+    await expect.element(page.getByLabelText("Recovery email")).toBeVisible();
+    expect(page.getByText(/subscription/).elements()).toHaveLength(0);
+    empty.unmount();
+
+    current = { available: true, email: "a@example.test", confirmed: true, accountPortalUrl: "https://example.test/account" };
+    render(RecoveryEmailSection);
+    await page.getByRole("button", { name: "Change" }).click();
+    await expect.element(page.getByLabelText("Recovery email")).toBeVisible();
+    expect(page.getByText(/subscription/).elements()).toHaveLength(0);
   });
 
   it("says nothing about a subscription when there is no account page for this caller", async () => {

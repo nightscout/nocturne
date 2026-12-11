@@ -37,7 +37,7 @@ public class RecoveryEmailController(
     ISubjectService subjectService,
     AccountLinkService links,
     IAccountLinkRoute linkRoute,
-    ITenantMembershipRepository members,
+    ITenantService tenants,
     IOptions<OperatorConfiguration> operatorOptions) : ControllerBase
 {
     /// <summary>
@@ -148,16 +148,19 @@ public class RecoveryEmailController(
     }
 
     /// <summary>
-    /// The operator's account page, for an owner of this site: the person who pays for a hosted
-    /// site is one of its owners, and the operator keeps the account's email in step with this one.
+    /// The operator's account page, for an owner of this site while the operator is told of the
+    /// owner's confirmed address (<see cref="OperatorConfiguration.EmailConfirmedWebhookUrl"/>): the
+    /// person who pays for a hosted site is one of its owners.
     /// </summary>
     private async Task<string?> AccountPortalForOwnerAsync(Guid subjectId, CancellationToken ct)
     {
-        if (operatorOptions.Value.Support.AccountPortal?.Url is not { Length: > 0 } url
+        var operatorConfig = operatorOptions.Value;
+        if (operatorConfig.Support.AccountPortal?.Url is not { Length: > 0 } url
+            || string.IsNullOrWhiteSpace(operatorConfig.EmailConfirmedWebhookUrl)
             || HttpContext.GetTenantContext() is not { } tenant)
             return null;
 
-        return await members.FindMemberAsync(tenant.TenantId, subjectId, ct) is { IsOwner: true } ? url : null;
+        return await tenants.IsOwnerAsync(tenant.TenantId, subjectId, ct) ? url : null;
     }
 
     private ObjectResult Unavailable() => this.ProblemWithCode(
@@ -180,9 +183,9 @@ public class RecoveryEmailResponse
     public bool Confirmed { get; set; }
 
     /// <summary>
-    /// The hosting operator's account page, when the caller owns this site and the operator has one
-    /// (<c>Operator:Support:AccountPortal</c>). The operator keeps the email of the account that pays
-    /// for the site the same as this address, so the card says so and links there.
+    /// The hosting operator's account page, when the caller owns this site, the operator has one
+    /// (<c>Operator:Support:AccountPortal</c>), and the operator is told when the caller confirms an
+    /// address (<c>Operator:EmailConfirmedWebhookUrl</c>), so the card says so and links there.
     /// </summary>
     public string? AccountPortalUrl { get; set; }
 }

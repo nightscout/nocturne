@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Nocturne.API.Attributes;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Tests.Authorization;
 
@@ -104,6 +105,7 @@ public class CredentialWriterGuardTests
         "ISubjectRepository.AddOidcIdentityAsync",
         "ISubjectRepository.AddSetupOwnerOidcIdentityAsync",
         "ISubjectRepository.TakeUnclaimedOidcIdentityAsync",
+        "ISubjectService.SetEmailForOperatorAsync",
     ];
 
     /// <summary>
@@ -170,10 +172,14 @@ public class CredentialWriterGuardTests
             ["PasskeyController.TenantInviteOptions"] = RedeemedEnrolment,
             ["PasskeyController.TenantInviteComplete"] = RedeemedEnrolment,
             ["MemberInviteController.StepDown"] = "it only narrows the caller's own roles to caretaker and gives nothing",
+            ["TenantController.SetMemberEmail"] = InstanceKeyOnly,
         };
 
     private const string DevOnlyGate =
         "it lives in the .DevOnly namespace, which is dropped from controller discovery outside Development";
+
+    private const string InstanceKeyOnly =
+        "only the operator's instance key may call it, which belongs to no subject and no session";
 
     private const string FirstRunGate =
         "it makes the instance's first owner and refuses once the instance has one; the caller is an anonymous visitor with no earlier subject to deactivate and no session to end";
@@ -239,6 +245,21 @@ public class CredentialWriterGuardTests
             .ToList();
 
         elsewhere.Should().BeEmpty("the reason holds only for a controller in the .DevOnly namespace");
+    }
+
+    [Fact]
+    public void EveryInstanceKeyOnlyEntryRefusesEveryOtherCredential()
+    {
+        var entries = RefusedElsewhere.Where(entry => entry.Value == InstanceKeyOnly).Select(entry => entry.Key).ToList();
+        var minting = Minting.ToLookup(a => a.Key);
+
+        var unpinned = entries
+            .Where(key => !minting[key].Any() || minting[key].Any(action => !RequiresInstanceKey(action)))
+            .ToList();
+
+        entries.Should().NotBeEmpty();
+        unpinned.Should().BeEmpty(
+            "the reason holds only for an action that carries RequireInstanceKeyAuth, on itself or its controller");
     }
 
     [Fact]
@@ -424,6 +445,16 @@ public class CredentialWriterGuardTests
             "C.cs", "N", "C", "A", ["IDirectGrantService.CreateAsync"], calls.Length == 0 ? [] : [calls]);
 
         IsUnguarded(action, tenantless).Should().Be(unguarded);
+    }
+
+    private static bool RequiresInstanceKey(MintingAction action)
+    {
+        var controller = ControllerActionReflection.GetControllers()
+            .Single(type => type.FullName == $"{action.Namespace}.{action.Type}");
+        return controller.IsDefined(typeof(RequireInstanceKeyAuthAttribute), inherit: false)
+            || ControllerActionReflection.GetActionMethods(controller)
+                .Where(method => method.Name == action.Name)
+                .All(method => method.IsDefined(typeof(RequireInstanceKeyAuthAttribute), inherit: false));
     }
 
     private static bool IsUnguarded(MintingAction action, bool tenantless) =>

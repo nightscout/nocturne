@@ -15,7 +15,8 @@ namespace Nocturne.API.Tests.Services.Auth;
 
 /// <summary>
 /// When a provider's assertion confirms an account's address, and when it must not: only a
-/// verified email, only the address the account holds, never by changing it on a link.
+/// verified email; on a completed sign-in only into an empty address or the same one; on a link
+/// only the address the account holds.
 /// </summary>
 public class SubjectServiceEmailConfirmationTests : IDisposable
 {
@@ -86,7 +87,7 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
     }
 
     [Fact]
-    public async Task SignIn_CreatingAnAccount_WithAVerifiedEmail_StoresItConfirmed()
+    public async Task SignIn_CreatingAnAccount_WithAVerifiedEmail_StoresItConfirmedAndTellsNothing()
     {
         var providerId = await SeedProviderAsync();
 
@@ -96,7 +97,7 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
         var row = await RowAsync(subject.Id);
         row.Email.Should().Be("new@example.test");
         row.EmailConfirmedAt.Should().NotBeNull();
-        _notifier.Verify(n => n.NotifyAsync(subject.Id, "new@example.test", It.IsAny<DateTime>()), Times.Once);
+        _notifier.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -113,88 +114,92 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
         _notifier.VerifyNoOtherCalls();
     }
 
-    // A confirmed address is the member's choice. A provider's primary address can be one they do
-    // not read, so signing in with it must not replace the one they set and confirmed.
+    // The address of an existing account waits for the sign-in to complete (AdoptSignInEmailAsync).
     [Fact]
-    public async Task SignIn_ToAConfirmedAccount_WithADifferentVerifiedEmail_KeepsTheConfirmedAddress()
+    public async Task SignIn_ToAnExistingAccount_RenamesItAndLeavesTheAddress()
     {
         var providerId = await SeedProviderAsync();
-        var subjectId = await SeedLinkedSubjectAsync(providerId, "chosen@example.test", Earlier);
+        var subjectId = await SeedLinkedSubjectAsync(providerId, email: null);
 
-        var subject = await _service.FindOrCreateFromOidcAsync(
-            providerId, "ext-1", Issuer, "provider@example.test", emailVerified: true);
+        await _service.FindOrCreateFromOidcAsync(
+            providerId, "ext-1", Issuer, "new@example.test", emailVerified: true, "New Name");
 
         var row = await RowAsync(subjectId);
-        row.Email.Should().Be("chosen@example.test");
-        row.EmailConfirmedAt.Should().Be(Earlier);
-        subject.Email.Should().Be("chosen@example.test");
+        row.Name.Should().Be("New Name");
+        row.Email.Should().BeNull();
+        row.EmailConfirmedAt.Should().BeNull();
         _notifier.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task SignIn_ToAnAccountWithAnUnconfirmedAddress_WithADifferentVerifiedEmail_AdoptsConfirmsAndTells()
+    public async Task AdoptSignInEmail_ToAnAccountWithNoAddress_StoresItConfirmedAndTells()
     {
-        var providerId = await SeedProviderAsync();
-        var subjectId = await SeedLinkedSubjectAsync(providerId, "typo@example.test");
+        var subjectId = await SeedSubjectAsync();
 
-        var subject = await _service.FindOrCreateFromOidcAsync(
-            providerId, "ext-1", Issuer, "verified@example.test", emailVerified: true);
+        await _service.AdoptSignInEmailAsync(subjectId, " verified@example.test ", emailVerified: true);
 
         var row = await RowAsync(subjectId);
         row.Email.Should().Be("verified@example.test");
         row.EmailConfirmedAt.Should().NotBeNull();
-        subject.Email.Should().Be("verified@example.test");
-        _notifier.Verify(n => n.NotifyAsync(subjectId, "verified@example.test", It.IsAny<DateTime>()), Times.Once);
+        _notifier.Verify(n => n.NotifyAsync(subjectId), Times.Once);
     }
 
-    [Fact]
-    public async Task SignIn_ToAnAccount_WithAVerifiedUnchangedEmail_ConfirmsAnUnconfirmedAddress()
+    // A confirmed address is the member's choice, and an unconfirmed one may have a confirmation
+    // link on its way. A provider's primary address can be one they do not read.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AdoptSignInEmail_WithADifferentVerifiedEmail_KeepsTheAddressOnTheAccount(bool confirmed)
     {
-        var providerId = await SeedProviderAsync();
-        var subjectId = await SeedLinkedSubjectAsync(providerId, "same@example.test");
+        var subjectId = await SeedSubjectAsync("chosen@example.test", confirmed ? Earlier : null);
 
-        await _service.FindOrCreateFromOidcAsync(providerId, "ext-1", Issuer, "same@example.test", emailVerified: true);
+        await _service.AdoptSignInEmailAsync(subjectId, "provider@example.test", emailVerified: true);
 
-        (await RowAsync(subjectId)).EmailConfirmedAt.Should().NotBeNull();
-        _notifier.Verify(n => n.NotifyAsync(subjectId, "same@example.test", It.IsAny<DateTime>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task SignIn_ToAnAccount_WithAVerifiedUnchangedEmail_KeepsTheFirstConfirmation()
-    {
-        var providerId = await SeedProviderAsync();
-        var subjectId = await SeedLinkedSubjectAsync(providerId, "same@example.test", Earlier);
-
-        await _service.FindOrCreateFromOidcAsync(providerId, "ext-1", Issuer, "same@example.test", emailVerified: true);
-
-        (await RowAsync(subjectId)).EmailConfirmedAt.Should().Be(Earlier);
+        var row = await RowAsync(subjectId);
+        row.Email.Should().Be("chosen@example.test");
+        row.EmailConfirmedAt.Should().Be(confirmed ? Earlier : null);
         _notifier.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task SignIn_ToAnAccount_WithAnUnverifiedEmail_ConfirmsNothingAndKeepsTheAddress()
+    public async Task AdoptSignInEmail_OfTheUnconfirmedAddressOnTheAccount_ConfirmsItInItsStoredSpellingAndTells()
     {
-        var providerId = await SeedProviderAsync();
-        var subjectId = await SeedLinkedSubjectAsync(providerId, "mine@example.test");
+        var subjectId = await SeedSubjectAsync("Same@example.test");
 
-        await _service.FindOrCreateFromOidcAsync(providerId, "ext-1", Issuer, "mine@example.test", emailVerified: false);
+        await _service.AdoptSignInEmailAsync(subjectId, "same@example.test", emailVerified: true);
 
         var row = await RowAsync(subjectId);
-        row.Email.Should().Be("mine@example.test");
-        row.EmailConfirmedAt.Should().BeNull();
+        row.Email.Should().Be("Same@example.test");
+        row.EmailConfirmedAt.Should().NotBeNull();
+        _notifier.Verify(n => n.NotifyAsync(subjectId), Times.Once);
     }
 
     [Fact]
-    public async Task SignIn_ToAConfirmedAccount_WithAnUnverifiedClaim_StaysConfirmed()
+    public async Task AdoptSignInEmail_OfTheConfirmedAddressOnTheAccount_KeepsTheFirstConfirmationAndTellsNothing()
     {
-        var providerId = await SeedProviderAsync();
-        var subjectId = await SeedLinkedSubjectAsync(providerId, "mine@example.test", Earlier);
+        var subjectId = await SeedSubjectAsync("mine@example.test", Earlier);
 
-        await _service.FindOrCreateFromOidcAsync(providerId, "ext-1", Issuer, "other@example.test", emailVerified: false);
+        await _service.AdoptSignInEmailAsync(subjectId, "Mine@Example.test", emailVerified: true);
 
         var row = await RowAsync(subjectId);
         row.Email.Should().Be("mine@example.test");
         row.EmailConfirmedAt.Should().Be(Earlier);
+        _notifier.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("mine@example.test")]
+    public async Task AdoptSignInEmail_WithAnUnverifiedClaim_ChangesNothing(string? onAccount)
+    {
+        var subjectId = await SeedSubjectAsync(onAccount);
+
+        await _service.AdoptSignInEmailAsync(subjectId, "mine@example.test", emailVerified: false);
+
+        var row = await RowAsync(subjectId);
+        row.Email.Should().Be(onAccount);
+        row.EmailConfirmedAt.Should().BeNull();
+        _notifier.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -206,7 +211,7 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
         await _service.AttachOidcIdentityAsync(subjectId, providerId, "ext-1", Issuer, "Mine@example.test", emailVerified: true);
 
         (await RowAsync(subjectId)).EmailConfirmedAt.Should().NotBeNull();
-        _notifier.Verify(n => n.NotifyAsync(subjectId, "Mine@example.test", It.IsAny<DateTime>()), Times.Once);
+        _notifier.Verify(n => n.NotifyAsync(subjectId), Times.Once);
     }
 
     [Fact]
@@ -323,7 +328,7 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
 
         var result = await _service.SetEmailForOperatorAsync(entity.Id, "a@example.test");
 
-        result.Should().BeOfType<EmailConfirmation.AddressMismatch>();
+        result.Should().BeOfType<EmailConfirmation.RemoteAccount>();
         var row = await RowAsync(entity.Id);
         row.Email.Should().BeNull();
         row.EmailConfirmedAt.Should().BeNull();
@@ -347,57 +352,12 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
     }
 
     [Fact]
-    public async Task SignIn_ToAnAccount_WithAVerifiedEmailAndANewName_StoresBoth()
-    {
-        var providerId = await SeedProviderAsync();
-        var subjectId = await SeedLinkedSubjectAsync(providerId, email: null);
-
-        await _service.FindOrCreateFromOidcAsync(
-            providerId, "ext-1", Issuer, "new@example.test", emailVerified: true, "New Name");
-
-        var row = await RowAsync(subjectId);
-        row.Name.Should().Be("New Name");
-        row.Email.Should().Be("new@example.test");
-        row.EmailConfirmedAt.Should().NotBeNull();
-    }
-
-    [Fact]
-    public async Task SignIn_ToAConfirmedAccount_WithTheSameAddressInAnotherCase_KeepsTheStoredAddressAndTime()
-    {
-        var providerId = await SeedProviderAsync();
-        var subjectId = await SeedLinkedSubjectAsync(providerId, "mine@example.test", Earlier);
-
-        await _service.FindOrCreateFromOidcAsync(providerId, "ext-1", Issuer, "Mine@Example.test", emailVerified: true);
-
-        var row = await RowAsync(subjectId);
-        row.Email.Should().Be("mine@example.test");
-        row.EmailConfirmedAt.Should().Be(Earlier);
-    }
-
-    [Fact]
-    public async Task SignIn_ToAnAccount_WithAnUnverifiedClaimAndANewName_RenamesWithoutTouchingTheAddress()
-    {
-        var providerId = await SeedProviderAsync();
-        var subjectId = await SeedLinkedSubjectAsync(providerId, "mine@example.test", Earlier);
-
-        await _service.FindOrCreateFromOidcAsync(
-            providerId, "ext-1", Issuer, "other@example.test", emailVerified: false, "New Name");
-
-        var row = await RowAsync(subjectId);
-        row.Name.Should().Be("New Name");
-        row.Email.Should().Be("mine@example.test");
-        row.EmailConfirmedAt.Should().Be(Earlier);
-    }
-
-    [Theory]
-    [InlineData("mine@example.test")]
-    [InlineData("  MINE@Example.test ")]
-    public async Task SignIn_ToAConfirmedAccount_WithTheSameAddress_MakesNoWriteForTheAddress(string asserted)
+    public async Task SignIn_ToAnExistingAccount_MakesNoWriteForTheAddress()
     {
         var subjectId = Guid.CreateVersion7();
         var identity = new SubjectOidcIdentity { Id = Guid.CreateVersion7(), SubjectId = subjectId, OidcSubjectId = "ext-1", Issuer = Issuer };
         var record = new SubjectRecord(
-            subjectId, "alice", null, "Mine@example.test", Earlier, null, true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, false,
+            subjectId, "alice", null, null, null, null, true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, false,
             "Approved", null, null, null, null, Earlier, Earlier, null, []);
         var repository = new Mock<ISubjectRepository>();
         repository
@@ -408,10 +368,10 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
             NullLogger<SubjectService>.Instance,
             TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
 
-        await service.FindOrCreateFromOidcAsync(Guid.NewGuid(), "ext-1", Issuer, asserted, emailVerified: true);
+        await service.FindOrCreateFromOidcAsync(Guid.NewGuid(), "ext-1", Issuer, "a@example.test", emailVerified: true);
 
         repository.Verify(
-            r => r.ConfirmEmailAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            r => r.SetConfirmedEmailAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<EmailReplacement>(), It.IsAny<CancellationToken>()),
             Times.Never);
         repository.Verify(
             r => r.UpdateAsync(It.IsAny<Guid>(), It.IsAny<SubjectEdit>(), It.IsAny<CancellationToken>()),
