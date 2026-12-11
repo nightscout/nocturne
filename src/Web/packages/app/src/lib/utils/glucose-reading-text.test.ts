@@ -28,16 +28,14 @@ describe("glucoseReadingText", () => {
 
   it("takes the range from the status, never from the value", () => {
     expect(
-      glucoseReadingText(reading(GlucoseStatus.High, "Flat", 60), "mg/dl", true)
-        .rangeLabel
+      glucoseReadingText(reading(GlucoseStatus.High, "Flat", 60), "mg/dl", true).rangeLabel
     ).toBe("High");
   });
 
   it("speaks the value in the surface's units", () => {
-    expect(
-      glucoseReadingText(reading(GlucoseStatus.InRange), "mmol", true)
-        .announcement
-    ).toBe("7.9 mmol/L, trend stable, In range");
+    expect(glucoseReadingText(reading(GlucoseStatus.InRange), "mmol", true).announcement).toBe(
+      "7.9 mmol/L, trend stable, In range"
+    );
   });
 
   it.each([
@@ -48,11 +46,7 @@ describe("glucoseReadingText", () => {
     ["NOT COMPUTABLE", "unknown"],
   ])("puts the %s direction in words", (direction, words) => {
     expect(
-      glucoseReadingText(
-        reading(GlucoseStatus.InRange, direction),
-        "mg/dl",
-        true
-      ).announcement
+      glucoseReadingText(reading(GlucoseStatus.InRange, direction), "mg/dl", true).announcement
     ).toContain(`trend ${words}`);
   });
 
@@ -78,26 +72,16 @@ describe("glucoseReadingText", () => {
       true
     );
 
-    expect(announcement).toBe(
-      "142 mg/dL, trend changing too fast to measure, In range"
-    );
+    expect(announcement).toBe("142 mg/dL, trend changing too fast to measure, In range");
     expect(announcement.match(/range/gi)).toHaveLength(1);
   });
 
   it("says nothing for a reading that is not current or has no value", () => {
-    expect(
-      glucoseReadingText(reading(GlucoseStatus.High), "mg/dl", false)
-    ).toEqual({
+    expect(glucoseReadingText(reading(GlucoseStatus.High), "mg/dl", false)).toEqual({
       rangeLabel: undefined,
       announcement: "",
     });
-    expect(
-      glucoseReadingText(
-        reading(GlucoseStatus.High, "Flat", null),
-        "mg/dl",
-        true
-      )
-    ).toEqual({
+    expect(glucoseReadingText(reading(GlucoseStatus.High, "Flat", null), "mg/dl", true)).toEqual({
       rangeLabel: undefined,
       announcement: "",
     });

@@ -22,7 +22,7 @@
   const siteName = $derived(invite.tenantName || "this site");
   const roleNames = $derived(invite.roleNames ?? []);
   const accessEnd = $derived(
-    invite.accessEndsAt ? formatMediumDate(accessEndDate(invite.accessEndsAt)) : null,
+    invite.accessEndsAt ? formatMediumDate(accessEndDate(invite.accessEndsAt)) : null
   );
   const acknowledgesForEveryone = $derived(
     satisfiesScope(invite.permissions ?? [], "alerts.readwrite")
@@ -42,9 +42,7 @@
   </p>
 
   {#if !invite.grantsAccess}
-    <div
-      class="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 p-3"
-    >
+    <div class="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 p-3">
       <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
       <p>
         This invite no longer gives access to anything. Ask
@@ -58,8 +56,8 @@
     </div>
   {:else}
     <p class="text-muted-foreground">
-      Nocturne is a website for viewing diabetes information, such as glucose
-      readings, that someone has chosen to share with you.
+      Nocturne is a website for viewing diabetes information, such as glucose readings, that someone
+      has chosen to share with you.
     </p>
 
     <div class="space-y-2 rounded-md border p-3">
@@ -77,8 +75,8 @@
         <li class="flex items-start gap-2">
           <Eye class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <span>
-            You can view this information. You cannot change records, treatment
-            settings or who has access.
+            You can view this information. You cannot change records, treatment settings or who has
+            access.
           </span>
         </li>
       {/if}
@@ -97,19 +95,20 @@
       <li class="flex items-start gap-2">
         <Bell class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         <span>
-          While Nocturne is open, you will see alerts as they happen. Alerts when Nocturne is not open, for example on your phone, depend on how alerts are configured. Ask the person who invited you.
+          While Nocturne is open, you will see alerts as they happen. Alerts when Nocturne is not
+          open, for example on your phone, depend on how alerts are configured. Ask the person who
+          invited you.
         </span>
       </li>
       <li class="flex items-start gap-2">
         <BellOff class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         <span>
           {#if acknowledgesForEveryone}
-            You can press Acknowledge on an alert to mark it as seen. This stops
-            the alert being passed on to other people.
+            You can press Acknowledge on an alert to mark it as seen. This stops the alert being
+            passed on to other people.
           {:else}
-            You can press Mute for me on an alert to stop it reaching you. Other
-            people keep getting it until someone who manages alerts acknowledges
-            it, or it ends.
+            You can press Mute for me on an alert to stop it reaching you. Other people keep getting
+            it until someone who manages alerts acknowledges it, or it ends.
           {/if}
         </span>
       </li>

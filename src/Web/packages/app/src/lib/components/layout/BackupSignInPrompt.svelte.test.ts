@@ -22,9 +22,7 @@ describe("BackupSignInPrompt", () => {
     render(BackupSignInPrompt, { show: true });
 
     await expect.element(heading()).toBeVisible();
-    await expect
-      .element(page.getByRole("link", { name: "Account settings" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("link", { name: "Account settings" })).toBeVisible();
   });
 
   it("stays out of the way when it is not to be shown", async () => {

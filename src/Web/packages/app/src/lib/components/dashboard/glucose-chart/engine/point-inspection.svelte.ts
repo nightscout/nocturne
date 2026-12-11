@@ -9,21 +9,11 @@ import {
   type MissingTherapySetting,
 } from "@nocturne/charts";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import {
-  bg,
-  bgLabel,
-  formatCarbDisplay,
-  formatInsulinDisplay,
-} from "#lib/utils/formatting.js";
+import { bg, bgLabel, formatCarbDisplay, formatInsulinDisplay } from "#lib/utils/formatting.js";
 
 // ===== Types =====
 
-export type InspectionDialog =
-  | "picker"
-  | "glucose"
-  | "delivery"
-  | "treatment"
-  | null;
+export type InspectionDialog = "picker" | "glucose" | "delivery" | "treatment" | null;
 
 export interface InspectionContext {
   iob?: number;
@@ -73,15 +63,11 @@ export interface PointInspection {
   readonly activeDialog: InspectionDialog;
   readonly pickerOptions: InspectionPickerOption[];
   /**
-   * The fingerstick reading near the point, in the person's unit; it has no
-   * view of its own to open.
+   * The fingerstick reading near the point, in the person's unit; it has no view of its own to
+   * open.
    */
   readonly bgCheckSummary: string | null;
-  inspect(
-    time: Date,
-    glucosePoint: InspectedGlucose,
-    dataSource?: string,
-  ): void;
+  inspect(time: Date, glucosePoint: InspectedGlucose, dataSource?: string): void;
   inspectFromTrack(time: Date): void;
   selectDialog(type: "glucose" | "delivery" | "treatment"): void;
   navigateTo(type: "glucose" | "delivery" | "treatment"): void;
@@ -105,10 +91,10 @@ export function createPointInspection(
   seriesData: InspectionSeriesData,
   glucoseUnits: () => GlucoseUnits | undefined = () => undefined,
   /**
-   * Opens the picker even at a point with only glucose to inspect, because the picker offers
-   * more than inspection there (logging an entry at that time).
+   * Opens the picker even at a point with only glucose to inspect, because the picker offers more
+   * than inspection there (logging an entry at that time).
    */
-  alwaysPick: () => boolean = () => false,
+  alwaysPick: () => boolean = () => false
 ): PointInspection {
   let timestamp = $state<Date | null>(null);
   let glucosePoint = $state<InspectedGlucose | null>(null);
@@ -161,11 +147,7 @@ export function createPointInspection(
       : null
   );
 
-  function gatherContext(
-    time: Date,
-    point: InspectedGlucose,
-    dataSource?: string,
-  ): void {
+  function gatherContext(time: Date, point: InspectedGlucose, dataSource?: string): void {
     timestamp = time;
     glucosePoint = point;
 
@@ -185,11 +167,9 @@ export function createPointInspection(
 
     context = {
       iob: iobVal?.value ?? undefined,
-      noInsulinActionTime:
-        iobVal?.value == null && seriesData.noInsulinActionTime(),
+      noInsulinActionTime: iobVal?.value == null && seriesData.noInsulinActionTime(),
       cob: cobVal?.value ?? undefined,
-      cobMissingSettings:
-        cobVal?.value == null ? seriesData.cobMissingSettings() : undefined,
+      cobMissingSettings: cobVal?.value == null ? seriesData.cobMissingSettings() : undefined,
       basalRate: basal?.rate ?? basalDelivery?.rate,
       scheduledBasalRate: basal?.scheduledRate,
       basalOrigin: basal?.origin ?? basalDelivery?.origin,
@@ -232,11 +212,7 @@ export function createPointInspection(
     }
   }
 
-  function inspect(
-    time: Date,
-    point: InspectedGlucose,
-    dataSource?: string,
-  ): void {
+  function inspect(time: Date, point: InspectedGlucose, dataSource?: string): void {
     gatherContext(time, point, dataSource);
   }
 
@@ -299,7 +275,7 @@ export function createPointInspection(
  */
 export function syncInspectionDialogs(
   inspection: () => PointInspection | undefined,
-  dialogs: Record<"glucose" | "delivery" | "treatment", { open: boolean }>,
+  dialogs: Record<"glucose" | "delivery" | "treatment", { open: boolean }>
 ): void {
   let last: InspectionDialog = null;
 

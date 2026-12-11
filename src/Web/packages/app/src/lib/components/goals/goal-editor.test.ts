@@ -25,7 +25,10 @@ const catalogue = makeFacts();
 const [timeInRange, , , , mean, ownRange] = catalogue.facts.map((listed) => listed.fact);
 
 /** A rejection as a generated command throws it for a 400 with the API's per-field messages. */
-const refused = (fields: Record<string, string[]>) => ({ status: 400, body: { message: "Request rejected", fields } });
+const refused = (fields: Record<string, string[]>) => ({
+  status: 400,
+  body: { message: "Request rejected", fields },
+});
 
 describe("a goal's value in the reader's unit", () => {
   it("shows glucose in the reader's unit and sends it in mg/dL", () => {
@@ -48,7 +51,13 @@ describe("a goal's value in the reader's unit", () => {
   });
 
   it("round-trips a mmol/L reader's next step of a mean glucose goal to mg/dL", () => {
-    const goal = makeGoal({ field: "mean", label: "Mean glucose", unit: "mg/dL", comparison: GoalComparison.AtMost, value: 153 });
+    const goal = makeGoal({
+      field: "mean",
+      label: "Mean glucose",
+      unit: "mg/dL",
+      comparison: GoalComparison.AtMost,
+      value: 153,
+    });
 
     const draft = draftOfNextStep(goal, "mmol");
     expect(draft.value).toBe(8.5);
@@ -60,7 +69,13 @@ describe("a goal's value in the reader's unit", () => {
   });
 
   it("sends a glucose value the reader did not change as the API stores it, not converted there and back", () => {
-    const goal = makeGoal({ field: "mean", label: "Mean glucose", unit: "mg/dL", comparison: GoalComparison.AtMost, value: 161 });
+    const goal = makeGoal({
+      field: "mean",
+      label: "Mean glucose",
+      unit: "mg/dL",
+      comparison: GoalComparison.AtMost,
+      value: 161,
+    });
 
     const draft = draftOfNextStep(goal, "mmol");
 
@@ -78,7 +93,13 @@ describe("a goal's value in the reader's unit", () => {
   });
 
   it("keeps the decimal places of a glucose value for a reader in mg/dL", () => {
-    const goal = makeGoal({ field: "sd", label: "SD", unit: "mg/dL", comparison: GoalComparison.AtMost, value: 40.5 });
+    const goal = makeGoal({
+      field: "sd",
+      label: "SD",
+      unit: "mg/dL",
+      comparison: GoalComparison.AtMost,
+      value: 40.5,
+    });
 
     const draft = draftOfNextStep(goal, "mg/dl");
 
@@ -90,7 +111,13 @@ describe("a goal's value in the reader's unit", () => {
   });
 
   it("opens a glucose preset for a mmol/L reader on the preset's own value", () => {
-    const preset = { dataset: "glucose_statistics", field: "mean", days: 14, comparison: GoalComparison.AtMost, value: 154 };
+    const preset = {
+      dataset: "glucose_statistics",
+      field: "mean",
+      days: 14,
+      comparison: GoalComparison.AtMost,
+      value: 154,
+    };
 
     const draft = draftOfPreset(preset, mean, "mmol");
 
@@ -102,7 +129,12 @@ describe("a goal's value in the reader's unit", () => {
 describe("a goal draft", () => {
   it("starts a preset on its own days, comparison and value, with no due date", () => {
     expect(draftOfPreset(catalogue.presets[0].goals[0], timeInRange, "mmol")).toEqual({
-      measure: { dataset: "glucose_statistics", field: "timeInRangePercent", label: "Time in consensus range", unit: "%" },
+      measure: {
+        dataset: "glucose_statistics",
+        field: "timeInRangePercent",
+        label: "Time in consensus range",
+        unit: "%",
+      },
       comparison: GoalComparison.AtLeast,
       value: 70,
       days: 14,
@@ -205,7 +237,9 @@ describe("the API's messages for a refused goal", () => {
   });
 
   it("is null for a refusal that names no field", () => {
-    expect(fieldErrorsOf({ status: 409, body: { message: "In force", code: "goal_active_for_fact" } })).toBeNull();
+    expect(
+      fieldErrorsOf({ status: 409, body: { message: "In force", code: "goal_active_for_fact" } })
+    ).toBeNull();
     expect(fieldErrorsOf(new Error("offline"))).toBeNull();
   });
 });

@@ -1,8 +1,8 @@
 import { scaleLinear } from "d3-scale";
 
 /**
- * Top of a right-hand carbs axis that starts at zero: the largest value rounded up to a nice
- * tick, and at least 1 g so an all-zero series still has a scale.
+ * Top of a right-hand carbs axis that starts at zero: the largest value rounded up to a nice tick,
+ * and at least 1 g so an all-zero series still has a scale.
  */
 export function carbAxisMax(carbs: readonly number[]): number {
   return scaleLinear()

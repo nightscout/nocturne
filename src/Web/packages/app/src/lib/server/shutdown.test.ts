@@ -125,8 +125,7 @@ describe("the one stop of the web app", () => {
   });
 
   it("still records the deliveries when the server close fails", async () => {
-    const { stopServer, setServerClose, trackDelivery, DRAIN_WAIT_MS } =
-      await load();
+    const { stopServer, setServerClose, trackDelivery, DRAIN_WAIT_MS } = await load();
     const { api, markFailed } = client();
     setServerClose(async () => {
       throw new Error("bridge would not disconnect");

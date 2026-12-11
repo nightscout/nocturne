@@ -1,25 +1,23 @@
 /**
  * Appearance Store - Unified store for all appearance settings
  *
- * Per-user display preferences (units, time format, theme, prediction, chart
- * style, widgets) are backed by a `SyncedPref`: it keeps the reactive `.current`
- * API of runed's PersistedState, but additionally
- *  - hydrates from the `nocturne-prefs` and units cookies / legacy per-key localStorage,
- *  - mirrors every change into those cookies so a returning device
- *    hydrates synchronously at module load (before first paint), avoiding a wait
- *    on the session/API round-trip, and
- *  - writes through to the backend user-preferences endpoint (injected callback)
- *    so a user's choices follow them across devices and tenants.
+ * Per-user display preferences (units, time format, theme, prediction, chart style, widgets) are
+ * backed by a `SyncedPref`: it keeps the reactive `.current` API of runed's PersistedState, but
+ * additionally
  *
- * SSR note: this module's `$state` is shared across requests on the server, so it
- * is NEVER mutated server-side — the cookie is read and applied only in the browser
- * (`if (browser)` at module load). Server-side reads instead resolve from the
- * per-request preference context the root layout provides (see
- * `setPreferencesContext`), so SSR emits the same units/formats hydration will.
+ * - hydrates from the `nocturne-prefs` and units cookies / legacy per-key localStorage,
+ * - mirrors every change into those cookies so a returning device hydrates synchronously at module
+ *   load (before first paint), avoiding a wait on the session/API round-trip, and
+ * - writes through to the backend user-preferences endpoint (injected callback) so a user's choices
+ *   follow them across devices and tenants.
  *
- * Language keeps its own dedicated cookie + backend path (used by SSR locale
- * resolution), so it travels in the request context's own slot rather than as a
- * field of the preferences blob.
+ * SSR note: this module's `$state` is shared across requests on the server, so it is NEVER mutated
+ * server-side — the cookie is read and applied only in the browser (`if (browser)` at module load).
+ * Server-side reads instead resolve from the per-request preference context the root layout
+ * provides (see `setPreferencesContext`), so SSR emits the same units/formats hydration will.
+ *
+ * Language keeps its own dedicated cookie + backend path (used by SSR locale resolution), so it
+ * travels in the request context's own slot rather than as a field of the preferences blob.
  */
 
 import { browser } from "$app/env";
@@ -77,21 +75,40 @@ export type CarbRatioFormat = (typeof CARB_RATIO_FORMATS)[number];
 export type TimeFormat = (typeof TIME_FORMATS)[number];
 
 /**
- * Regional format: a BCP-47 tag driving date ordering, month/weekday names and the
- * first day of the week. Empty string follows the display language.
+ * Regional format: a BCP-47 tag driving date ordering, month/weekday names and the first day of the
+ * week. Empty string follows the display language.
  */
 export type RegionFormat = (typeof REGION_FORMATS)[number];
 
 /**
- * Regional formats offered in settings, mirroring the backend allow-list. Labels are
- * derived at render time from `Intl.DisplayNames` plus a sample date, so a new region
- * only needs its tag added here (and to `AllowedRegionFormats` server-side).
+ * Regional formats offered in settings, mirroring the backend allow-list. Labels are derived at
+ * render time from `Intl.DisplayNames` plus a sample date, so a new region only needs its tag added
+ * here (and to `AllowedRegionFormats` server-side).
  */
 export const REGION_FORMATS = [
   "",
-  "en-US", "en-GB", "en-AU", "en-CA", "en-IE", "en-NZ", "en-ZA",
-  "de-DE", "fr-FR", "es-ES", "it-IT", "nl-NL", "pl-PL", "pt-PT", "pt-BR",
-  "sv-SE", "nb-NO", "da-DK", "fi-FI", "cs-CZ", "ru-RU", "ja-JP",
+  "en-US",
+  "en-GB",
+  "en-AU",
+  "en-CA",
+  "en-IE",
+  "en-NZ",
+  "en-ZA",
+  "de-DE",
+  "fr-FR",
+  "es-ES",
+  "it-IT",
+  "nl-NL",
+  "pl-PL",
+  "pt-PT",
+  "pt-BR",
+  "sv-SE",
+  "nb-NO",
+  "da-DK",
+  "fi-FI",
+  "cs-CZ",
+  "ru-RU",
+  "ja-JP",
 ] as const;
 
 /** Supported locale type - derived from supportedLocales.json */
@@ -101,7 +118,10 @@ export type SupportedLocale = (typeof supportedLocales)[number];
 // Synced preference infrastructure
 // ==========================================
 
-/** Cookie mirroring the per-user synced preferences, written and read client-side for synchronous hydration. */
+/**
+ * Cookie mirroring the per-user synced preferences, written and read client-side for synchronous
+ * hydration.
+ */
 export const PREFS_COOKIE_NAME = "nocturne-prefs";
 const PREFS_COOKIE_MAX_AGE = 31536000; // 1 year
 
@@ -128,9 +148,9 @@ const syncedRegistry = new Map<string, SyncedEntry>();
 const PREFERENCES_CONTEXT_KEY = "nocturne:app:display-preferences";
 
 /**
- * One request's preference sources: the display-preference payloads, highest
- * precedence first and each contributing only the fields it defines, plus the
- * display language, which is stored apart from the blob and so gets its own slot.
+ * One request's preference sources: the display-preference payloads, highest precedence first and
+ * each contributing only the fields it defines, plus the display language, which is stored apart
+ * from the blob and so gets its own slot.
  */
 export interface RequestPreferences {
   layers: UserDisplayPreferences[];
@@ -138,11 +158,10 @@ export interface RequestPreferences {
 }
 
 /**
- * Publish this request's preference sources for the duration of one server render.
- * The store's `$state` is module-scoped and so shared by every concurrent SSR
- * request; reading preferences from component context instead is what keeps one
- * user's units out of another's HTML. Every source mirrors the browser's own
- * resolution order, so SSR output equals the first client render.
+ * Publish this request's preference sources for the duration of one server render. The store's
+ * `$state` is module-scoped and so shared by every concurrent SSR request; reading preferences from
+ * component context instead is what keeps one user's units out of another's HTML. Every source
+ * mirrors the browser's own resolution order, so SSR output equals the first client render.
  */
 export function setPreferencesContext(preferences: () => RequestPreferences): void {
   setContext(PREFERENCES_CONTEXT_KEY, preferences);
@@ -150,10 +169,7 @@ export function setPreferencesContext(preferences: () => RequestPreferences): vo
 
 function requestPreferences(): RequestPreferences | null {
   try {
-    return (
-      getContext<(() => RequestPreferences) | undefined>(PREFERENCES_CONTEXT_KEY)?.() ??
-      null
-    );
+    return getContext<(() => RequestPreferences) | undefined>(PREFERENCES_CONTEXT_KEY)?.() ?? null;
   } catch {
     // getContext throws outside a component — server loads and module scope have no request.
     return null;
@@ -161,12 +177,15 @@ function requestPreferences(): RequestPreferences | null {
 }
 
 /**
- * Backend write-through callback, injected by the app (kept out of this module so
- * the store never imports a server remote directly — mirrors setLanguage's design).
+ * Backend write-through callback, injected by the app (kept out of this module so the store never
+ * imports a server remote directly — mirrors setLanguage's design).
  */
 let writeThrough: ((prefs: UserDisplayPreferences) => unknown) | null = null;
 
-/** Register the backend write-through used to persist synced preferences per-user; null withdraws it. */
+/**
+ * Register the backend write-through used to persist synced preferences per-user; null withdraws
+ * it.
+ */
 export function registerPreferencesWriteThrough(
   fn: ((prefs: UserDisplayPreferences) => unknown) | null
 ): void {
@@ -181,9 +200,7 @@ let preferenceCookieDomain: string | null = null;
  * host-scoped: cookies are written at module load, before the layout can supply the domain. The
  * units cookie stays host-only (see {@link UNITS_COOKIE_NAME}).
  */
-export function registerPreferenceCookieDomain(
-  baseDomain: string | null | undefined
-): void {
+export function registerPreferenceCookieDomain(baseDomain: string | null | undefined): void {
   if (!browser) return;
 
   const domain = resolveCookieDomain(baseDomain);
@@ -195,14 +212,15 @@ export function registerPreferenceCookieDomain(
 }
 
 /**
- * A rejected write leaves the cookie ahead of the backend, so the next load reverts to the
- * stored value; unreported, that surfaces as the preference undoing itself.
+ * A rejected write leaves the cookie ahead of the backend, so the next load reverts to the stored
+ * value; unreported, that surfaces as the preference undoing itself.
  */
 function writeThroughReporting(prefs: UserDisplayPreferences): void {
   try {
     void Promise.resolve(writeThrough?.(prefs))
       .then((saved) => {
-        if (isRecord(saved) && isRecord(saved.preferences)) hydrateResolvedEnergyUnit(saved.preferences);
+        if (isRecord(saved) && isRecord(saved.preferences))
+          hydrateResolvedEnergyUnit(saved.preferences);
       })
       .catch((error: unknown) => {
         console.error("Failed to save display preferences:", error);
@@ -229,20 +247,18 @@ function schedulePersist(): void {
 }
 
 /**
- * Narrows a stored or server-sent value to a preference's type, or `undefined`
- * when it is absent or malformed. localStorage, the cookie and the storage event
- * hold whatever some build of the app last wrote there.
+ * Narrows a stored or server-sent value to a preference's type, or `undefined` when it is absent or
+ * malformed. localStorage, the cookie and the storage event hold whatever some build of the app
+ * last wrote there.
  */
 type PrefParser<T> = (raw: unknown) => T | undefined;
 
-const booleanPref: PrefParser<boolean> = (raw) =>
-  typeof raw === "boolean" ? raw : undefined;
+const booleanPref: PrefParser<boolean> = (raw) => (typeof raw === "boolean" ? raw : undefined);
 
 const numberPref: PrefParser<number> = (raw) =>
   typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
 
-const stringPref: PrefParser<string> = (raw) =>
-  typeof raw === "string" ? raw : undefined;
+const stringPref: PrefParser<string> = (raw) => (typeof raw === "string" ? raw : undefined);
 
 function oneOfPref<T extends string>(values: readonly T[]): PrefParser<T> {
   return (raw) => values.find((value) => value === raw);
@@ -254,7 +270,6 @@ const widgetListPref: PrefParser<WidgetId[]> = (raw) =>
   Array.isArray(raw)
     ? raw.flatMap((id) => WIDGET_IDS.find((known) => known === id) ?? [])
     : undefined;
-
 
 function parseJson(json: string): unknown {
   try {
@@ -281,12 +296,12 @@ function persistLocal<T>(key: string, value: T): void {
 }
 
 /**
- * A per-user preference with the same reactive `.current` surface as runed's
- * PersistedState, so no consumer changes. Writes propagate to localStorage (cache),
- * the device cookies (see {@link writePrefsCookie}), and the backend. `hydrate` sets the value without a
- * backend/cookie echo (used when applying server- or cross-tab-sourced values).
- * `read` locates this preference inside a `UserDisplayPreferences` payload, and is
- * the single mapping used for both hydration and server-side resolution.
+ * A per-user preference with the same reactive `.current` surface as runed's PersistedState, so no
+ * consumer changes. Writes propagate to localStorage (cache), the device cookies (see
+ * {@link writePrefsCookie}), and the backend. `hydrate` sets the value without a backend/cookie echo
+ * (used when applying server- or cross-tab-sourced values). `read` locates this preference inside a
+ * `UserDisplayPreferences` payload, and is the single mapping used for both hydration and
+ * server-side resolution.
  */
 class SyncedPref<T> implements SyncedEntry {
   private _value: T;
@@ -352,10 +367,10 @@ class SyncedPref<T> implements SyncedEntry {
   }
 
   /**
-   * Apply an externally-sourced value (server/cross-tab) without re-persisting outward.
-   * INVARIANT: browser-only. Callers (reconcilePreferences, module-load cookie hydration,
-   * the storage listener) are all `if (browser)`-gated; never call this during SSR — the
-   * `$state` is shared across requests and would leak one user's value into another's render.
+   * Apply an externally-sourced value (server/cross-tab) without re-persisting outward. INVARIANT:
+   * browser-only. Callers (reconcilePreferences, module-load cookie hydration, the storage
+   * listener) are all `if (browser)`-gated; never call this during SSR — the `$state` is shared
+   * across requests and would leak one user's value into another's render.
    */
   hydrate(value: T): void {
     this._value = value;
@@ -417,10 +432,7 @@ class SyncedPref<T> implements SyncedEntry {
 // Persisted State Instances
 // ==========================================
 
-/**
- * Color theme preference (Nocturne vs Trio)
- * Controls the CSS class applied to the document root
- */
+/** Color theme preference (Nocturne vs Trio) Controls the CSS class applied to the document root */
 export const colorTheme = new SyncedPref<ColorTheme>(
   "nocturne-color-theme",
   "nocturne",
@@ -436,8 +448,8 @@ export const glucoseRangePalette = new SyncedPref<GlucoseRangePalette>(
 );
 
 /**
- * Blood glucose units preference. The saved value follows the user across devices and tenants;
- * this device's value stays on one tenant's host (see {@link UNITS_COOKIE_NAME}).
+ * Blood glucose units preference. The saved value follows the user across devices and tenants; this
+ * device's value stays on one tenant's host (see {@link UNITS_COOKIE_NAME}).
  */
 export const glucoseUnits = new SyncedPref<GlucoseUnits>(
   "nocturne-glucose-units",
@@ -459,16 +471,20 @@ export const energyUnit = new SyncedPref<EnergyUnit | null>(
 
 // @wc-ignore
 export const a1cName = new SyncedPref<(typeof A1C_NAMES)[number]>(
-  "nocturne-a1c-name", "HbA1c", (p) => p.a1cName, oneOfPref(A1C_NAMES)
+  "nocturne-a1c-name",
+  "HbA1c",
+  (p) => p.a1cName,
+  oneOfPref(A1C_NAMES)
 );
 // @wc-ignore
 export const a1cUnits = new SyncedPref<(typeof A1C_UNITS)[number]>(
-  "nocturne-a1c-units", "percent", (p) => p.a1cUnits, oneOfPref(A1C_UNITS)
+  "nocturne-a1c-units",
+  "percent",
+  (p) => p.a1cUnits,
+  oneOfPref(A1C_UNITS)
 );
 
-/**
- * Time format preference (12-hour or 24-hour)
- */
+/** Time format preference (12-hour or 24-hour) */
 export const timeFormat = new SyncedPref<TimeFormat>(
   "nocturne-time-format",
   "12",
@@ -478,14 +494,16 @@ export const timeFormat = new SyncedPref<TimeFormat>(
 
 // @wc-ignore
 export const carbRatioFormat = new SyncedPref<CarbRatioFormat>(
-  "nocturne-carb-ratio-format", "1:x", (p) => p.carbRatioFormat, oneOfPref(CARB_RATIO_FORMATS)
+  "nocturne-carb-ratio-format",
+  "1:x",
+  (p) => p.carbRatioFormat,
+  oneOfPref(CARB_RATIO_FORMATS)
 );
 
 /**
- * Regional format preference. Empty (the default) means "follow the display language",
- * which is what a user who never opens this setting gets. Set it to e.g. "en-GB" or
- * "de-DE" for European date ordering and Monday-first calendars while keeping the
- * interface in another language.
+ * Regional format preference. Empty (the default) means "follow the display language", which is
+ * what a user who never opens this setting gets. Set it to e.g. "en-GB" or "de-DE" for European
+ * date ordering and Monday-first calendars while keeping the interface in another language.
  */
 export const regionFormat = new SyncedPref<RegionFormat>(
   "nocturne-region-format",
@@ -494,10 +512,7 @@ export const regionFormat = new SyncedPref<RegionFormat>(
   oneOfPref(REGION_FORMATS)
 );
 
-/**
- * Night mode schedule toggle
- * When enabled, automatically switches to dark mode at night
- */
+/** Night mode schedule toggle When enabled, automatically switches to dark mode at night */
 export const nightModeSchedule = new SyncedPref<boolean>(
   "nocturne-night-mode-schedule",
   false,
@@ -513,7 +528,9 @@ export const calendarShowTirPercent = new SyncedPref<boolean>(
   booleanPref
 );
 
-export const yearOverviewColors = new SyncedPref<NonNullable<UserDisplayPreferences["yearOverviewColors"]>>(
+export const yearOverviewColors = new SyncedPref<
+  NonNullable<UserDisplayPreferences["yearOverviewColors"]>
+>(
   "nocturne-year-overview-colors",
   {},
   (p) => p.yearOverviewColors,
@@ -521,8 +538,8 @@ export const yearOverviewColors = new SyncedPref<NonNullable<UserDisplayPreferen
 );
 
 /**
- * Dashboard top widgets configuration
- * Stores the ordered list of widget IDs displayed in the top widget grid
+ * Dashboard top widgets configuration Stores the ordered list of widget IDs displayed in the top
+ * widget grid
  */
 export const dashboardTopWidgets = new SyncedPref<WidgetId[]>(
   "nocturne-dashboard-top-widgets",
@@ -542,12 +559,11 @@ export const dashboardRail = new SyncedPref<DashboardRailPreference>(
   parseRailPreference
 );
 
-const LEGACY_CONSUMABLE_KINDS: readonly LegacyConsumableKind[] = Object.values(LegacyConsumableKind);
+const LEGACY_CONSUMABLE_KINDS: readonly LegacyConsumableKind[] =
+  Object.values(LegacyConsumableKind);
 
 const legacyKindListPref: PrefParser<LegacyConsumableKind[]> = (raw) =>
-  Array.isArray(raw)
-    ? LEGACY_CONSUMABLE_KINDS.filter((kind) => raw.includes(kind))
-    : undefined;
+  Array.isArray(raw) ? LEGACY_CONSUMABLE_KINDS.filter((kind) => raw.includes(kind)) : undefined;
 
 /** The legacy ages the user hid from the rail's tracker pills. */
 export const hiddenLegacyFallbacks = new SyncedPref<LegacyConsumableKind[]>(
@@ -590,27 +606,21 @@ function applyGlucoseRangePalette(palette: GlucoseRangePalette): void {
   document.documentElement.classList.toggle(RANGE_PALETTE_CLASS, palette === "clarity");
 }
 
-/**
- * Set glucose range palette and apply immediately
- */
+/** Set glucose range palette and apply immediately */
 export function setGlucoseRangePalette(palette: GlucoseRangePalette): void {
   if (glucoseRangePalette.current === palette) return;
   glucoseRangePalette.current = palette;
   applyGlucoseRangePalette(palette);
 }
 
-/**
- * Set color theme and apply immediately
- */
+/** Set color theme and apply immediately */
 export function setColorTheme(theme: ColorTheme): void {
   if (colorTheme.current === theme) return;
   colorTheme.current = theme;
   applyColorTheme(theme);
 }
 
-/**
- * Get current color theme
- */
+/** Get current color theme */
 export function getColorTheme(): ColorTheme {
   return colorTheme.current;
 }
@@ -626,26 +636,22 @@ function applyRootClasses(): void {
 // ==========================================
 
 /**
- * Apply color scheme change using mode-watcher
- * This provides instant visual feedback without page reload
+ * Apply color scheme change using mode-watcher This provides instant visual feedback without page
+ * reload
  */
 export function setColorScheme(value: ColorScheme): void {
   setMode(value);
   rewritePrefsCookie(false);
 }
 
-/**
- * Get the current user-preferred mode from mode-watcher
- * Returns "system", "light", or "dark"
- */
+/** Get the current user-preferred mode from mode-watcher Returns "system", "light", or "dark" */
 export function getColorScheme(): ColorScheme {
   return userPrefersMode.current ?? "system";
 }
 
 /**
- * Re-export mode-watcher's reactive mode store
- * This represents the actual current mode ("light" or "dark"),
- * resolved from system preference when set to "system"
+ * Re-export mode-watcher's reactive mode store This represents the actual current mode ("light" or
+ * "dark"), resolved from system preference when set to "system"
  */
 export { mode, userPrefersMode };
 
@@ -653,16 +659,12 @@ export { mode, userPrefersMode };
 // Glucose Units Helpers
 // ==========================================
 
-/**
- * Get current glucose units
- */
+/** Get current glucose units */
 export function getGlucoseUnits(): GlucoseUnits {
   return glucoseUnits.current;
 }
 
-/**
- * Set glucose units
- */
+/** Set glucose units */
 export function setGlucoseUnits(units: GlucoseUnits): void {
   glucoseUnits.current = units;
 }
@@ -702,10 +704,7 @@ export function getEnergyUnit(): EnergyUnit {
 // Prediction Settings
 // ==========================================
 
-/**
- * Prediction time horizon in minutes
- * Controls how far into the future predictions are shown
- */
+/** Prediction time horizon in minutes Controls how far into the future predictions are shown */
 export const predictionMinutes = new SyncedPref<number>(
   "nocturne-prediction-minutes",
   30,
@@ -713,10 +712,7 @@ export const predictionMinutes = new SyncedPref<number>(
   numberPref
 );
 
-/**
- * Prediction enabled state
- * Controls whether prediction lines are shown on charts
- */
+/** Prediction enabled state Controls whether prediction lines are shown on charts */
 export const predictionEnabled = new SyncedPref<boolean>(
   "nocturne-prediction-enabled",
   true,
@@ -724,30 +720,22 @@ export const predictionEnabled = new SyncedPref<boolean>(
   booleanPref
 );
 
-/**
- * Get current prediction minutes
- */
+/** Get current prediction minutes */
 export function getPredictionMinutes(): number {
   return predictionMinutes.current;
 }
 
-/**
- * Get current prediction enabled state
- */
+/** Get current prediction enabled state */
 export function getPredictionEnabled(): boolean {
   return predictionEnabled.current;
 }
 
-/**
- * Set prediction minutes
- */
+/** Set prediction minutes */
 export function setPredictionMinutes(minutes: number): void {
   predictionMinutes.current = minutes;
 }
 
-/**
- * Set prediction enabled state
- */
+/** Set prediction enabled state */
 export function setPredictionEnabled(enabled: boolean): void {
   predictionEnabled.current = enabled;
 }
@@ -765,9 +753,7 @@ export type LineColorMode = (typeof LINE_COLOR_MODES)[number];
 const AREA_MODES = ["off", "full", "baseline", "deviation"] as const;
 export type AreaMode = (typeof AREA_MODES)[number];
 
-/**
- * Prediction display mode preference
- */
+/** Prediction display mode preference */
 export const predictionDisplayMode = new SyncedPref<PredictionDisplayMode>(
   "nocturne-prediction-display-mode",
   "cone",
@@ -782,9 +768,8 @@ export const predictionDisplayMode = new SyncedPref<PredictionDisplayMode>(
 export type TimeRangeOption = "2" | "4" | "6" | "12" | "24" | "48";
 
 /**
- * Glucose chart lookback hours preference (display window width)
- * This controls the span of time shown, always ending at "now"
- * Can be a preset value or a custom number from brush selection
+ * Glucose chart lookback hours preference (display window width) This controls the span of time
+ * shown, always ending at "now" Can be a preset value or a custom number from brush selection
  */
 export const glucoseChartLookback = new SyncedPref<number>(
   "nocturne-glucose-chart-lookback",
@@ -794,8 +779,8 @@ export const glucoseChartLookback = new SyncedPref<number>(
 );
 
 /**
- * Default fetch range in hours for glucose chart data
- * Always fetches this much data regardless of display range
+ * Default fetch range in hours for glucose chart data Always fetches this much data regardless of
+ * display range
  */
 export const GLUCOSE_CHART_FETCH_HOURS = 48;
 
@@ -853,9 +838,9 @@ export const chartAreaOpacity = new SyncedPref<number>(
 );
 
 /**
- * Always render chart range/category patterns on screen, not just in print.
- * An accessibility aid for colour-blind and low-vision users — textures
- * distinguish series that otherwise rely on colour alone.
+ * Always render chart range/category patterns on screen, not just in print. An accessibility aid
+ * for colour-blind and low-vision users — textures distinguish series that otherwise rely on colour
+ * alone.
  */
 export const chartAlwaysShowPatterns = new SyncedPref<boolean>(
   "nocturne-chart-always-show-patterns",
@@ -869,9 +854,9 @@ export const chartAlwaysShowPatterns = new SyncedPref<boolean>(
 // ==========================================
 
 /**
- * Assemble the per-user preference payload from what this device holds, leaving out any field
- * still on its default or showing the tenant's presentation. Shape mirrors the backend `UserDisplayPreferences` (nested
- * prediction/chart).
+ * Assemble the per-user preference payload from what this device holds, leaving out any field still
+ * on its default or showing the tenant's presentation. Shape mirrors the backend
+ * `UserDisplayPreferences` (nested prediction/chart).
  */
 export function collectPreferences(): UserDisplayPreferences {
   return {
@@ -915,9 +900,9 @@ function hydratePreferences(prefs: UserDisplayPreferences): void {
 }
 
 /**
- * Apply a server- (or cookie-) sourced preference payload to the store without
- * echoing back to the backend. Only fields present in `prefs` are applied.
- * Optionally refreshes the cookie mirror so it matches the applied state.
+ * Apply a server- (or cookie-) sourced preference payload to the store without echoing back to the
+ * backend. Only fields present in `prefs` are applied. Optionally refreshes the cookie mirror so it
+ * matches the applied state.
  */
 export function applyPreferences(
   prefs: UserDisplayPreferences | null | undefined,
@@ -933,8 +918,8 @@ export function applyPreferences(
 
 /**
  * Draw a guest with the tenant's presentation wherever the guest has set nothing themselves. The
- * values are shown, not stored, so the tenant's never become the guest's own and a later change
- * of the owner's reaches them.
+ * values are shown, not stored, so the tenant's never become the guest's own and a later change of
+ * the owner's reaches them.
  */
 export function applyTenantPresentation(prefs: UserDisplayPreferences | null | undefined): void {
   if (!browser) return;
@@ -947,8 +932,8 @@ export function applyTenantPresentation(prefs: UserDisplayPreferences | null | u
 }
 
 /**
- * True when a server preference payload carries at least one saved value. `effectiveEnergyUnit`
- * is resolved on every response, saved or not.
+ * True when a server preference payload carries at least one saved value. `effectiveEnergyUnit` is
+ * resolved on every response, saved or not.
  */
 export function hasStoredPreferences(prefs: UserDisplayPreferences | null | undefined): boolean {
   if (!prefs) return false;
@@ -962,14 +947,15 @@ let preferencesReconciled = false;
 
 /**
  * Reconcile the store against the authenticated user's server preferences on load.
- * - server has values -> apply them (server wins across devices)
- * - server empty AND this device has customizations -> seed the backend from them once
- * Generalizes the language reconciliation previously inlined in +layout.ts.
  *
- * Runs at most once per document load: `+layout.ts`'s universal `load` re-runs on every
- * client navigation, but `data.user` is derived only from `locals` (no url/params dependency),
- * so it stays frozen at the initial snapshot. Re-applying it on each navigation would revert a
- * preference the user just changed in-session, so we guard with `preferencesReconciled`.
+ * - server has values -> apply them (server wins across devices)
+ * - server empty AND this device has customizations -> seed the backend from them once Generalizes
+ *   the language reconciliation previously inlined in +layout.ts.
+ *
+ * Runs at most once per document load: `+layout.ts`'s universal `load` re-runs on every client
+ * navigation, but `data.user` is derived only from `locals` (no url/params dependency), so it stays
+ * frozen at the initial snapshot. Re-applying it on each navigation would revert a preference the
+ * user just changed in-session, so we guard with `preferencesReconciled`.
  */
 export function reconcilePreferences(serverPrefs: UserDisplayPreferences | null | undefined): void {
   if (!browser || preferencesReconciled) return;
@@ -1000,11 +986,11 @@ export function showTenantDefaultUnits(units: string | null | undefined): void {
 }
 
 /**
- * Draw a share as its owner draws it: the owner's presentation, and the default for every field
- * the owner left unset, never the viewer's own preferences, which the base-domain cookie still
- * carries onto the share host. Nothing is stored, so the owner's values never become the viewer's.
- * Once per document load, as {@link reconcilePreferences}, so a change the viewer makes in-session
- * is not reverted on navigation.
+ * Draw a share as its owner draws it: the owner's presentation, and the default for every field the
+ * owner left unset, never the viewer's own preferences, which the base-domain cookie still carries
+ * onto the share host. Nothing is stored, so the owner's values never become the viewer's. Once per
+ * document load, as {@link reconcilePreferences}, so a change the viewer makes in-session is not
+ * reverted on navigation.
  */
 export function presentOwnerPreferences(prefs: UserDisplayPreferences | null | undefined): void {
   if (!browser || preferencesReconciled) return;
@@ -1015,7 +1001,10 @@ export function presentOwnerPreferences(prefs: UserDisplayPreferences | null | u
   applyRootClasses();
 }
 
-/** True if any synced preference has a stored value on this device (legacy localStorage / prior sync). */
+/**
+ * True if any synced preference has a stored value on this device (legacy localStorage / prior
+ * sync).
+ */
 function hasAnyLocalPreference(): boolean {
   if (!browser) return false;
   for (const key of syncedRegistry.keys()) {
@@ -1074,13 +1063,21 @@ const COLOR_SCHEME_COOKIE_KEY = "colorScheme";
 /**
  * The fields of the current `nocturne-prefs` cookie the store has no preference for, at the top
  * level and inside `prediction` and `chart`: written by a newer build, and not the store's to drop.
- * The store's own shape is what {@link collectPreferences} returns, so a field added there is
- * known without a second list.
+ * The store's own shape is what {@link collectPreferences} returns, so a field added there is known
+ * without a second list.
  */
-function unknownCookieFields(): { top: Record<string, unknown>; prediction: object; chart: object } {
+function unknownCookieFields(): {
+  top: Record<string, unknown>;
+  prediction: object;
+  chart: object;
+} {
   const cookie = parsePrefsCookie(readCookie(PREFS_COOKIE_NAME));
   const shape = collectPreferences();
-  const unknownIn = (source: object | null | undefined, known: object, skip?: string): Record<string, unknown> => {
+  const unknownIn = (
+    source: object | null | undefined,
+    known: object,
+    skip?: string
+  ): Record<string, unknown> => {
     const fields: Record<string, unknown> = {};
     if (!isRecord(source)) return fields;
     for (const key of Object.keys(source)) {
@@ -1097,9 +1094,9 @@ function unknownCookieFields(): { top: Record<string, unknown>; prediction: obje
 
 /**
  * Mirror a preference set into this device's cookies: units into the host-only
- * {@link UNITS_COOKIE_NAME}, everything else into `nocturne-prefs` on the base domain. A known
- * field takes the payload's value, absent when the payload has none; a field the cookie holds that
- * the store has no preference for, nested ones included, is carried over.
+ * {@link UNITS_COOKIE_NAME}, everything else into `nocturne-prefs` on the base domain. A known field
+ * takes the payload's value, absent when the payload has none; a field the cookie holds that the
+ * store has no preference for, nested ones included, is carried over.
  */
 function writePrefsCookie(prefs: UserDisplayPreferences): void {
   const { glucoseUnits: units, ...shared } = prefs;
@@ -1120,9 +1117,7 @@ function writePrefsCookie(prefs: UserDisplayPreferences): void {
 }
 
 /** Decode a raw `nocturne-prefs` cookie value. */
-export function parsePrefsCookie(
-  value: string | null | undefined
-): UserDisplayPreferences | null {
+export function parsePrefsCookie(value: string | null | undefined): UserDisplayPreferences | null {
   if (!value) return null;
   try {
     const parsed: unknown = JSON.parse(decodeURIComponent(value));
@@ -1157,9 +1152,7 @@ export function parseDevicePreferences(
  * the widened one.
  */
 export function readCookieFrom(header: string, name: string): string | null {
-  const match = header
-    .split("; ")
-    .findLast((row) => row.startsWith(`${name}=`));
+  const match = header.split("; ").findLast((row) => row.startsWith(`${name}=`));
   return match ? match.slice(name.length + 1) : null;
 }
 
@@ -1204,10 +1197,10 @@ function overlayPreferences(
 /**
  * Rewrites the cookie from its own fields. With `fillFromHeld` the fields this device holds
  * (localStorage, never a default) are laid over them too: a device whose cookie predates a field
- * then renders it on the server as well. Hydration has already applied every cookie field the
- * store can read, so a device value differs from the cookie's only where the cookie lacks the
- * field or holds it unreadably, and there the device's wins. Units stay as the units cookie has
- * them. Call after the cookie has been hydrated.
+ * then renders it on the server as well. Hydration has already applied every cookie field the store
+ * can read, so a device value differs from the cookie's only where the cookie lacks the field or
+ * holds it unreadably, and there the device's wins. Units stay as the units cookie has them. Call
+ * after the cookie has been hydrated.
  */
 function rewritePrefsCookie(fillFromHeld: boolean): void {
   const device = readDevicePreferences() ?? {};
@@ -1256,16 +1249,13 @@ export { supportedLocales };
 const DEFAULT_LANGUAGE: SupportedLocale = "en";
 
 /**
- * Language preference - stored in localStorage and synced to cookie for SSR.
- * Kept out of the display-preferences blob because server-side locale resolution
- * reads its own cookie + subject column; server-side reads therefore take the
- * request context's language slot rather than a `UserDisplayPreferences` field.
+ * Language preference - stored in localStorage and synced to cookie for SSR. Kept out of the
+ * display-preferences blob because server-side locale resolution reads its own cookie + subject
+ * column; server-side reads therefore take the request context's language slot rather than a
+ * `UserDisplayPreferences` field.
  */
 class LanguagePref {
-  private _persisted = new PersistedState<SupportedLocale>(
-    "nocturne-language",
-    DEFAULT_LANGUAGE
-  );
+  private _persisted = new PersistedState<SupportedLocale>("nocturne-language", DEFAULT_LANGUAGE);
 
   get current(): SupportedLocale {
     if (!browser) return requestPreferences()?.language ?? DEFAULT_LANGUAGE;
@@ -1285,13 +1275,11 @@ export const LANGUAGE_COOKIE_NAME = "nocturne-language";
 const LANGUAGE_COOKIE_MAX_AGE = 31536000; // 1 year
 
 /**
- * The language the browser will settle on, from the same sources in the same order:
- * a saved subject preference outranks the cookie that mirrors localStorage. SSR
- * output only matches hydration while this order matches the client's.
+ * The language the browser will settle on, from the same sources in the same order: a saved subject
+ * preference outranks the cookie that mirrors localStorage. SSR output only matches hydration while
+ * this order matches the client's.
  */
-export function resolveLanguage(
-  ...candidates: (string | null | undefined)[]
-): SupportedLocale {
+export function resolveLanguage(...candidates: (string | null | undefined)[]): SupportedLocale {
   for (const candidate of candidates) {
     if (candidate && isSupportedLocale(candidate)) return candidate;
   }
@@ -1299,28 +1287,31 @@ export function resolveLanguage(
 }
 
 /**
- * Check if user has explicitly set a language preference
- * Returns true if the localStorage key exists (user has chosen a language)
+ * Check if user has explicitly set a language preference Returns true if the localStorage key
+ * exists (user has chosen a language)
  */
 export function hasLanguagePreference(): boolean {
   if (!browser) return false;
   return localStorage.getItem("nocturne-language") !== null;
 }
 
-/**
- * Sync language preference to cookie for server-side access
- */
+/** Sync language preference to cookie for server-side access */
 function syncLanguageCookie(locale: SupportedLocale): void {
-  writePreferenceCookie(LANGUAGE_COOKIE_NAME, locale, LANGUAGE_COOKIE_MAX_AGE, preferenceCookieDomain);
+  writePreferenceCookie(
+    LANGUAGE_COOKIE_NAME,
+    locale,
+    LANGUAGE_COOKIE_MAX_AGE,
+    preferenceCookieDomain
+  );
 }
 
 /**
  * The language to start from, given what this origin stored and what the shared cookie carries.
  *
  * localStorage is per-origin while the cookie spans the base domain, so a first visit to a sibling
- * subdomain has no stored value and must adopt the cookie's. Writing the default back instead
- * would destroy the choice on every host, not merely fail to honour it on this one. A stored value
- * is this device's own answer and wins; an unrecognised cookie is ignored.
+ * subdomain has no stored value and must adopt the cookie's. Writing the default back instead would
+ * destroy the choice on every host, not merely fail to honour it on this one. A stored value is
+ * this device's own answer and wins; an unrecognised cookie is ignored.
  */
 export function resolveInitialLanguage(
   stored: string | null,
@@ -1332,14 +1323,12 @@ export function resolveInitialLanguage(
 
 /**
  * Get display name for a language code using Intl.DisplayNames
+ *
  * @param code The language code (e.g., "en", "fr")
  * @param displayIn The language to display the name in (defaults to "en")
  * @returns The display name (e.g., "French" or "Français")
  */
-export function getLanguageLabel(
-  code: SupportedLocale,
-  displayIn: SupportedLocale = "en"
-): string {
+export function getLanguageLabel(code: SupportedLocale, displayIn: SupportedLocale = "en"): string {
   try {
     const displayNames = new Intl.DisplayNames([displayIn], { type: "language" });
     return displayNames.of(code) ?? code;
@@ -1352,10 +1341,10 @@ export function getLanguageLabel(
 const REGION_SAMPLE_DATE = new Date(2026, 11, 31);
 
 /**
- * Label for a regional format: the region's name in the user's own language, then the
- * date it produces and the day its weeks start on. Both samples are spelled out because
- * neither is guessable from a country name — Portugal writes 31/12/2026 but still starts
- * its weeks on Sunday — and nobody picks a calendar style by its BCP-47 tag.
+ * Label for a regional format: the region's name in the user's own language, then the date it
+ * produces and the day its weeks start on. Both samples are spelled out because neither is
+ * guessable from a country name — Portugal writes 31/12/2026 but still starts its weeks on Sunday —
+ * and nobody picks a calendar style by its BCP-47 tag.
  */
 export function regionFormatLabel(tag: RegionFormat): string {
   if (!tag) return "Match my language";
@@ -1363,10 +1352,7 @@ export function regionFormatLabel(tag: RegionFormat): string {
   const region = tag.split("-")[1];
   let name: string = tag;
   try {
-    name =
-      new Intl.DisplayNames([preferredLanguage.current], { type: "region" }).of(
-        region
-      ) ?? tag;
+    name = new Intl.DisplayNames([preferredLanguage.current], { type: "region" }).of(region) ?? tag;
   } catch {
     // Unknown region subtag: the tag itself is still a usable label.
   }
@@ -1378,6 +1364,7 @@ export function regionFormatLabel(tag: RegionFormat): string {
 
 /**
  * Get native language label (language name in its own language)
+ *
  * @param code The language code
  * @returns The native label (e.g., "Français" for "fr")
  */
@@ -1385,16 +1372,15 @@ export function getNativeLanguageLabel(code: SupportedLocale): string {
   return getLanguageLabel(code, code);
 }
 
-/**
- * Check if a locale is supported
- */
+/** Check if a locale is supported */
 export function isSupportedLocale(locale: string): locale is SupportedLocale {
   return supportedLocales.some((supported) => supported === locale);
 }
 
 /**
- * Set language preference and sync to cookie
- * Optionally updates the backend user preference via remote function
+ * Set language preference and sync to cookie Optionally updates the backend user preference via
+ * remote function
+ *
  * @param locale The locale to set
  * @param updateBackend Optional callback to update backend preference
  */
@@ -1428,9 +1414,7 @@ export async function setLanguage(
   }
 }
 
-/**
- * Get current language preference
- */
+/** Get current language preference */
 export function getLanguage(): SupportedLocale {
   return preferredLanguage.current;
 }

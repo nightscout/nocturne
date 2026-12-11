@@ -3,9 +3,9 @@ import { classifyRecoveryError } from "./recovery-error";
 
 describe("classifyRecoveryError", () => {
   it("recognises the rate limiter", () => {
-    expect(
-      classifyRecoveryError({ status: 429, message: "Too Many Requests" })
-    ).toBe("rate-limited");
+    expect(classifyRecoveryError({ status: 429, message: "Too Many Requests" })).toBe(
+      "rate-limited"
+    );
   });
 
   it("does not read the rate limiter's body as a refused code", () => {

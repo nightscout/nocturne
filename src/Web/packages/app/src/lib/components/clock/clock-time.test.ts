@@ -37,17 +37,15 @@ describe("formatClockTime", () => {
   }
 
   it("renders in the face's time format whatever the viewer prefers", () => {
-    withViewerTimeFormat("12", () =>
-      expect(formatClockTime(afternoon, "24")).toBe("14:05"),
-    );
+    withViewerTimeFormat("12", () => expect(formatClockTime(afternoon, "24")).toBe("14:05"));
     withViewerTimeFormat("24", () =>
-      expect(formatClockTime(afternoon, "12")).toMatch(/^02:05\s?[Pp]/),
+      expect(formatClockTime(afternoon, "12")).toMatch(/^02:05\s?[Pp]/)
     );
   });
 
   it("reads a face saved before it carried a time format as 12 hour", () => {
     withViewerTimeFormat("24", () =>
-      expect(formatClockTime(afternoon, undefined)).toMatch(/^02:05\s?[Pp]/),
+      expect(formatClockTime(afternoon, undefined)).toMatch(/^02:05\s?[Pp]/)
     );
   });
 });

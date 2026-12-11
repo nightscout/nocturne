@@ -1,7 +1,7 @@
 /**
- * A goal's trajectory as a custom report run. A query, so the page's server render holds the chart; the generated
- * run is a command, which only a browser calls. The spec is built here from the goal's own terms, and the API runs it
- * under the reader's access as any custom report.
+ * A goal's trajectory as a custom report run. A query, so the page's server render holds the chart;
+ * the generated run is a command, which only a browser calls. The spec is built here from the
+ * goal's own terms, and the API runs it under the reader's access as any custom report.
  */
 import { getRequestEvent, query } from "$app/server";
 import { error } from "@sveltejs/kit";
@@ -20,7 +20,9 @@ const requestSchema = z.object({
 export const getGoalTrajectory = query(requestSchema, async (request) => {
   const { locals } = getRequestEvent();
   try {
-    return await locals.apiClient.customReports.runCustomReport({ spec: goalTrajectorySpec(request, Date.now()) });
+    return await locals.apiClient.customReports.runCustomReport({
+      spec: goalTrajectorySpec(request, Date.now()),
+    });
   } catch (err) {
     const status = errorStatus(err);
     if (status === 401) locals.answerUnauthorizedQuery();

@@ -12,10 +12,9 @@
   import { createAlertActions, SNOOZE_MINUTES } from "./alert-actions.svelte";
 
   /**
-   * Covers the app while a critical alert is outstanding and not snoozed. Only an action
-   * that the server records clears it: acknowledge, mute, snooze, or Seen on a link
-   * without an account. It also goes when the server closes the excursion. Warning and
-   * info alerts stay in the banner.
+   * Covers the app while a critical alert is outstanding and not snoozed. Only an action that the
+   * server records clears it: acknowledge, mute, snooze, or Seen on a link without an account. It
+   * also goes when the server closes the excursion. Warning and info alerts stay in the banner.
    */
   const actions = createAlertActions();
   const clock = new Now();

@@ -9,8 +9,8 @@ const src = join(here, "../../..");
 const ROOTS = [here, join(src, "routes/(authenticated)/people")];
 
 /**
- * Every `.filter(` in the People page's sources, by file, with why it decides neither who is listed nor
- * their order. The API filters, searches and sorts; the page shows what it returns.
+ * Every `.filter(` in the People page's sources, by file, with why it decides neither who is listed
+ * nor their order. The API filters, searches and sorts; the page shows what it returns.
  */
 const ALLOWED_FILTERS: Record<string, { lines: string[]; reason: string }> = {
   "lib/components/people/AttentionReasons.svelte": {
@@ -25,21 +25,22 @@ const ALLOWED_FILTERS: Record<string, { lines: string[]; reason: string }> = {
   "lib/components/people/PeopleRuleStrip.svelte": {
     lines: [
       "teams.filter((team) => team.id).map((team) => ({ team, query: getTeamFlagRules(team.id!) }))",
-      "const failedTeams = $derived(ofTeams.filter(({ query }) => !query.current).map(({ team }) => team));",
+      "ofTeams.filter(({ query }) => !query.current).map(({ team }) => team)",
       ".filter((owner) => owner.cannotCheckCount > 0)",
     ],
     reason: "the flag rules in effect and their owners, not people",
   },
   "lib/components/people/PeopleTabs.svelte": {
-    lines: ["const listedGroups = $derived(groups.filter((group): group is StaffGroup & { id: string } => !!group.id));"],
+    lines: ["groups.filter((group): group is StaffGroup & { id: string } => !!group.id)"],
     reason: "the groups that have a tab, not people",
   },
   "lib/components/people/flag-reasons.ts": {
     lines: [
       ".filter((reason) => reason.kind === TenantOverviewAttentionKind.FlagRule && reason.rule)",
-      ".filter(({ rule }) => !stated.some((fact) => fact.dataset === rule.dataset && fact.field === rule.field));",
+      ".filter(",
     ],
-    reason: "flagReasons: the flags one person's row states, without those a live reason states already",
+    reason:
+      "flagReasons: the flags one person's row states, without those a live reason states already",
   },
   "lib/components/people/PeopleFilters.svelte": {
     lines: [
@@ -70,30 +71,34 @@ const ALLOWED_FILTERS: Record<string, { lines: string[]; reason: string }> = {
   },
   "lib/components/people/wall-groups.ts": {
     lines: [
-      "...(groups ?? []).filter((group) => group.id).map((group) => ({",
+      ".filter((group) => group.id)",
       "people: others.filter((person) => person.firstGroupId === group.id),",
       "{ heading: { group: null }, people: others.filter((person) => !person.firstGroupId) },",
       "].filter((run) => run.people.length > 0);",
       "].filter((section) => section.people.length > 0);",
     ],
-    reason: "puts the API's list under the group heading the API named for each person, in the API's order",
+    reason:
+      "puts the API's list under the group heading the API named for each person, in the API's order",
   },
   "lib/components/people/person.ts": {
     lines: [
       "flagged: people.filter(isFlagged),",
       "others: people.filter((person) => !isFlagged(person)),",
     ],
-    reason: "splitFlagged: the API's list into Flagged and the others by the reasons the API gave, each in the API's order",
+    reason:
+      "splitFlagged: the API's list into Flagged and the others by the reasons the API gave, each in the API's order",
   },
   "lib/components/people/wall-layout.ts": {
-    lines: ["const done = () => ({ columns: laid.filter((column) => column.length > 0), placed });"],
+    lines: [
+      "const done = () => ({ columns: laid.filter((column) => column.length > 0), placed });",
+    ],
     reason: "drops empty wall columns",
   },
 };
 
 /**
- * Every `flatMap(` in the same sources, by file. A `flatMap` that returns `[]` for some items is a filter,
- * so each one is pinned with why it decides neither who is listed nor their order.
+ * Every `flatMap(` in the same sources, by file. A `flatMap` that returns `[]` for some items is a
+ * filter, so each one is pinned with why it decides neither who is listed nor their order.
  */
 const ALLOWED_FLAT_MAPS: Record<string, { lines: string[]; reason: string }> = {
   "lib/components/people/FlagRuleForm.svelte": {
@@ -102,14 +107,17 @@ const ALLOWED_FLAT_MAPS: Record<string, { lines: string[]; reason: string }> = {
   },
   "lib/components/people/PeoplePage.svelte": {
     lines: ["return people.flatMap((person) =>"],
-    reason: "missingIds: the people the review read did not answer for, so that the review is read again",
+    reason:
+      "missingIds: the people the review read did not answer for, so that the review is read again",
   },
   "lib/components/people/PeopleRoster.svelte": {
-    lines: ['(review?.status === "ready" ? (review.response.people ?? []) : []).flatMap('],
+    lines: [
+      '(review?.status === "ready" ? (review.response.people ?? []) : []).flatMap((entry) =>',
+    ],
     reason: "indexes the review's entries by person, for each row's review cells",
   },
   "lib/components/people/PeopleFilters.svelte": {
-    lines: ["(views?.views ?? []).flatMap((summary) => (summary.view.id ? [{ summary, id: summary.view.id }] : []))"],
+    lines: ["(views?.views ?? []).flatMap((summary) =>"],
     reason: "the viewer's saved views the menu lists, in their order, not people",
   },
   "lib/components/people/PeopleViewsManager.svelte": {
@@ -118,37 +126,44 @@ const ALLOWED_FLAT_MAPS: Record<string, { lines: string[]; reason: string }> = {
   },
   "lib/components/people/PeopleWall.svelte": {
     lines: [
-      "laid.flat().flatMap((slot) =>",
+      ".flatMap((slot) =>",
       'new Set(columns.flat().flatMap((slot) => (slot.kind === "person" ? [slot.person] : [])))',
     ],
-    reason: "the wall's person slots, held as the same objects across polls, and the people they placed, to count what does not fit",
+    reason:
+      "the wall's person slots, held as the same objects across polls, and the people they placed, to count what does not fit",
   },
   "lib/components/people/person-trace.ts": {
     lines: ["return (points ?? []).flatMap((point) =>"],
     reason: "one person's readings, not the list of people",
   },
   "lib/components/people/flag-reasons.ts": {
-    lines: ["const stated = all.flatMap((reason) => (reason.kind ? (STATED_BY[reason.kind] ?? []) : []));"],
+    lines: [
+      "const stated = all.flatMap((reason) => (reason.kind ? (STATED_BY[reason.kind] ?? []) : []));",
+    ],
     reason: "the live facts one person's fixed reasons state already",
   },
   "lib/components/people/people-columns.ts": {
     lines: [
       "return LENS_COLUMNS[lens].flatMap((column) => (columns.includes(column) ? [column] : []));",
-      "return LENS_COLUMNS[lens].flatMap((each) => ((each === column ? shown : columns.includes(each)) ? [each] : []));",
-      "return Object.values(PeopleColumn).flatMap((column) => (words.includes(kebab(column)) ? [column] : []));",
+      "return LENS_COLUMNS[lens].flatMap((each) =>",
+      "return Object.values(PeopleColumn).flatMap((column) =>",
       "const headings = [NAME_SORT, ...columns.flatMap((column) => columnSort(column, columns) ?? [])];",
       "return headings.flatMap(({ first, owns }) =>",
       "owns.flatMap((column) => [",
     ],
-    reason: "the table's columns a lens shows, switches or reads from the address, and the sorts their headings reach, not people",
+    reason:
+      "the table's columns a lens shows, switches or reads from the address, and the sorts their headings reach, not people",
   },
   "lib/components/people/people-query.ts": {
-    lines: ["const types = rest.flatMap((word) => {", ".flatMap((part) => decodeFilter(part) ?? [])"],
+    lines: [
+      "const types = rest.flatMap((word) => {",
+      ".flatMap((part) => decodeFilter(part) ?? [])",
+    ],
     reason: "decodes the address's therapy types and filters, which the API applies",
   },
   "lib/components/people/review-lens.ts": {
     lines: [
-      "const byTenant = new Map(people.flatMap((person) => (person.tenantId ? [[person.tenantId, person] as const] : [])));",
+      "people.flatMap((person) => (person.tenantId ? [[person.tenantId, person] as const] : []))",
       "const reviewed = (response.people ?? []).flatMap((entry) => {",
       "return [...reviewed, ...people.flatMap((person) => (placed.has(person) ? [] : [person]))];",
     ],
@@ -175,7 +190,9 @@ describe("the People page leaves who is listed, and their order, to the API", ()
   it("sorts nothing", () => {
     const sorts = files.flatMap((file) =>
       file.lines.flatMap((line, index) =>
-        /\.(sort|toSorted|reverse|toReversed)\(/.test(line) ? [`${file.path}:${index + 1}: ${line.trim()}`] : []
+        /\.(sort|toSorted|reverse|toReversed)\(/.test(line)
+          ? [`${file.path}:${index + 1}: ${line.trim()}`]
+          : []
       )
     );
     expect(sorts).toEqual([]);

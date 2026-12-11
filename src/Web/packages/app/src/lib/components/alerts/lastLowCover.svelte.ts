@@ -5,8 +5,6 @@ export function lastLowCoverMessage(): string {
 }
 
 /** Whether turning the rule off, or deleting it, leaves the tenant with no low alert. */
-export function endsLowCover(
-  rule: Pick<AlertRuleResponse, "isLastLowCover"> | undefined,
-): boolean {
+export function endsLowCover(rule: Pick<AlertRuleResponse, "isLastLowCover"> | undefined): boolean {
   return rule?.isLastLowCover === true;
 }

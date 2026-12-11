@@ -13,7 +13,10 @@ const snapshot = () =>
       maxIob: 0,
       minIob: 0,
       maxCob: 0,
-      glucoseData: Array.from({ length: 36 }, (_, i) => ({ time: now - i * 5 * 60 * 1000, sgv: 120 })),
+      glucoseData: Array.from({ length: 36 }, (_, i) => ({
+        time: now - i * 5 * 60 * 1000,
+        sgv: 120,
+      })),
       thresholds: { low: 70, high: 180, veryLow: 54, veryHigh: 250, glucoseYMax: 300 },
     }),
     nowMs: now,

@@ -27,8 +27,8 @@ vi.mock("$app/server", () => ({
 const { getUiSettings } = await import("./ui-settings.remote");
 
 /**
- * A reading surface forwards a server-written body verbatim, so this has to be
- * a whole sentence with a remedy rather than a placeholder.
+ * A reading surface forwards a server-written body verbatim, so this has to be a whole sentence
+ * with a remedy rather than a placeholder.
  */
 const FIXED = "We couldn't load your settings. Refresh the page to try again.";
 
@@ -49,14 +49,12 @@ async function rejectionFor(failure: unknown): Promise<unknown> {
 }
 
 /** The reason it put in `error(status, message)`, read as `remoteErrorMessage` reads it. */
-const reasonFor = async (failure: unknown) =>
-  errorMessage(await rejectionFor(failure));
+const reasonFor = async (failure: unknown) => errorMessage(await rejectionFor(failure));
 
 /**
- * The settings pages render this query's rejection through `remoteErrorMessage`,
- * whose half of the policy is documented at `RemoteErrorPolicy`. Nothing that
- * stands in for this query can observe what its catch answers with, so the
- * answer is pinned here.
+ * The settings pages render this query's rejection through `remoteErrorMessage`, whose half of the
+ * policy is documented at `RemoteErrorPolicy`. Nothing that stands in for this query can observe
+ * what its catch answers with, so the answer is pinned here.
  */
 describe("a failed UI settings read", () => {
   beforeEach(() => {
@@ -105,11 +103,7 @@ describe("a failed UI settings read", () => {
   it("carries nothing from upstream in the reason it reports", async () => {
     const reasons = [
       await reasonFor(
-        apiException(
-          "A server side error occurred.",
-          500,
-          '{"detail":"npgsql: connection reset"}'
-        )
+        apiException("A server side error occurred.", 500, '{"detail":"npgsql: connection reset"}')
       ),
       await reasonFor(new Error("getaddrinfo ENOTFOUND nocturne.internal")),
     ];
@@ -121,14 +115,11 @@ describe("a failed UI settings read", () => {
   });
 
   /**
-   * The settings pages sit behind the authenticated layout, so reporting an
-   * expired session as a failed read would replace the form with a card
-   * offering no way back to signing in.
+   * The settings pages sit behind the authenticated layout, so reporting an expired session as a
+   * failed read would replace the form with a card offering no way back to signing in.
    */
   it("sends an expired session to sign in, returning to the page", async () => {
-    const rejection = await rejectionFor(
-      apiException("Not authenticated.", 401, "")
-    );
+    const rejection = await rejectionFor(apiException("Not authenticated.", 401, ""));
 
     expect(rejection).toMatchObject({
       status: 302,
@@ -139,9 +130,7 @@ describe("a failed UI settings read", () => {
   it("refuses a share host rather than redirecting it", async () => {
     isShareHost = true;
 
-    const rejection = await rejectionFor(
-      apiException("Not authenticated.", 401, "")
-    );
+    const rejection = await rejectionFor(apiException("Not authenticated.", 401, ""));
 
     expect(rejection).toMatchObject({ status: 401 });
     expect(rejection).not.toHaveProperty("location");

@@ -4,20 +4,18 @@
   import { resolve } from "$app/paths";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
 
-  let { actions, children
+  let {
+    actions,
+    children,
 
-  /** The header's right-hand side, before the signed-in user. */
-   }: { actions?: Snippet; children: Snippet } = $props();
+    /** The header's right-hand side, before the signed-in user. */
+  }: { actions?: Snippet; children: Snippet } = $props();
 
   const userEmail = $derived<string>(page.data?.user?.email ?? "");
-  const userInitials = $derived(
-    userEmail ? userEmail.slice(0, 2).toUpperCase() : "U"
-  );
+  const userInitials = $derived(userEmail ? userEmail.slice(0, 2).toUpperCase() : "U");
 </script>
 
-<div
-  class="relative min-h-screen grid grid-rows-[auto_1fr_auto] bg-background text-foreground"
->
+<div class="relative min-h-screen grid grid-rows-[auto_1fr_auto] bg-background text-foreground">
   <header
     class="relative z-50 flex items-center justify-between px-5 py-3.5 md:px-8 md:py-5.5 border-b bg-background/80 backdrop-blur-md"
   >
@@ -30,9 +28,7 @@
       {@render actions?.()}
 
       {#if userEmail}
-        <div
-          class="flex items-center gap-2.5 rounded-full border bg-muted/50 py-1 pl-1 pr-3"
-        >
+        <div class="flex items-center gap-2.5 rounded-full border bg-muted/50 py-1 pl-1 pr-3">
           <span
             class="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground"
           >
@@ -46,9 +42,7 @@
     </div>
   </header>
 
-  <main
-    class="relative px-5 py-7 pb-10 md:px-8 md:py-12 md:pb-16"
-  >
+  <main class="relative px-5 py-7 pb-10 md:px-8 md:py-12 md:pb-16">
     {@render children()}
   </main>
 
@@ -58,16 +52,9 @@
     <div class="flex flex-wrap items-center gap-5">
       <span>© 2026 Nocturne</span>
 
-      <a
-        href={resolve('privacy')}
-        class="hover:text-foreground"
-      >Privacy</a>
+      <a href={resolve("privacy")} class="hover:text-foreground">Privacy</a>
 
-      <a
-        href="/docs"
-        rel="external"
-        class="hover:text-foreground"
-      >Docs</a>
+      <a href="/docs" rel="external" class="hover:text-foreground">Docs</a>
     </div>
     <a
       href="https://github.com/nightscout/nocturne"

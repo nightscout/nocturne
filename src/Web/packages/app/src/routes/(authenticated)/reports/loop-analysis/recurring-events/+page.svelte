@@ -6,7 +6,9 @@
   import RecurringEventsBody from "#lib/components/reports/loop-analysis/RecurringEventsBody.svelte";
 
   const analysis = getLoopAnalysis();
-  const resource = contextResource(() => getRecurringEvents(analysis.query), { errorTitle: "Cannot load the recurring events" });
+  const resource = contextResource(() => getRecurringEvents(analysis.query), {
+    errorTitle: "Cannot load the recurring events",
+  });
 </script>
 
 {#if resource.current}

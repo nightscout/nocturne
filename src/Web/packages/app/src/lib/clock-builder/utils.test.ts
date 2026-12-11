@@ -1,11 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { ClockElement } from "#lib/api/index.js";
 import { FALLBACK_GLUCOSE_THRESHOLDS } from "@nocturne/charts/core";
-import {
-  buildStyleString,
-  clockBackgroundStyle,
-  getElementColor,
-} from "./utils";
+import { buildStyleString, clockBackgroundStyle, getElementColor } from "./utils";
 
 const fallback = FALLBACK_GLUCOSE_THRESHOLDS;
 const tenant = { veryLow: 60, low: 80, high: 160, veryHigh: 220 };
@@ -73,18 +69,12 @@ describe("buildStyleString", () => {
   });
 
   it("sizes an element that carries no size off its type's default", () => {
-    expect(buildStyleString({ type: "sg" }, null, 1, fallback)).toContain(
-      "font-size: 40px"
-    );
-    expect(buildStyleString({ type: "age" }, null, 1, fallback)).toContain(
-      "font-size: 10px"
-    );
+    expect(buildStyleString({ type: "sg" }, null, 1, fallback)).toContain("font-size: 40px");
+    expect(buildStyleString({ type: "age" }, null, 1, fallback)).toContain("font-size: 10px");
   });
 
   it("sizes an element of an unknown type off the global default", () => {
-    expect(buildStyleString({ type: "wormhole" }, null, 1, fallback)).toContain(
-      "font-size: 20px"
-    );
+    expect(buildStyleString({ type: "wormhole" }, null, 1, fallback)).toContain("font-size: 20px");
   });
 });
 
@@ -110,9 +100,7 @@ describe("clockBackgroundStyle", () => {
   });
 
   it("takes the fallback when the face is not coloured by glucose", () => {
-    expect(clockBackgroundStyle({}, 55, "#0a0a0a", fallback)).toBe(
-      "background-color: #0a0a0a;"
-    );
+    expect(clockBackgroundStyle({}, 55, "#0a0a0a", fallback)).toBe("background-color: #0a0a0a;");
     expect(clockBackgroundStyle(undefined, 55, "#0a0a0a", fallback)).toBe(
       "background-color: #0a0a0a;"
     );
@@ -120,12 +108,7 @@ describe("clockBackgroundStyle", () => {
 
   it("prefers a background image over either", () => {
     expect(
-      clockBackgroundStyle(
-        { bgColor: true, backgroundImage: "/face.png" },
-        55,
-        "#0a0a0a",
-        fallback
-      )
+      clockBackgroundStyle({ bgColor: true, backgroundImage: "/face.png" }, 55, "#0a0a0a", fallback)
     ).toContain("background-image: url(/face.png)");
   });
 });

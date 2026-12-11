@@ -3,10 +3,7 @@ import { toast } from "svelte-sonner";
 import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
 import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
 import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-import {
-  executeAction,
-  markAsRead,
-} from "#lib/api/generated/notifications.generated.remote.js";
+import { executeAction, markAsRead } from "#lib/api/generated/notifications.generated.remote.js";
 import type { InAppNotificationDto } from "@nocturne/api-client";
 import { notificationDestination } from "./notification-destinations.js";
 
@@ -23,20 +20,17 @@ export { sortNotifications } from "./notification-destinations.js";
 export function createNotificationActions(onAction?: () => void) {
   const realtimeStore = tryGetRealtimeStore();
   const mealMatchReviewDialog = lazyComponent(
-    () => import("#lib/components/meal-matching/MealMatchReviewDialog.svelte"),
+    () => import("#lib/components/meal-matching/MealMatchReviewDialog.svelte")
   );
   let reviewNotification = $state<InAppNotificationDto | null>(null);
   const releaseNotesDialog = lazyComponent(
-    () => import("#lib/components/notifications/ReleaseNotesDialog.svelte"),
+    () => import("#lib/components/notifications/ReleaseNotesDialog.svelte")
   );
   let releaseNotification = $state<InAppNotificationDto | null>(null);
 
   // Every action the server runs from here archives the notification, so the list
   // drops it at once; the notificationArchived broadcast confirms it.
-  async function handleAction(
-    notification: InAppNotificationDto,
-    actionId: string
-  ) {
+  async function handleAction(notification: InAppNotificationDto, actionId: string) {
     onAction?.();
     if (!notification.id) return;
 

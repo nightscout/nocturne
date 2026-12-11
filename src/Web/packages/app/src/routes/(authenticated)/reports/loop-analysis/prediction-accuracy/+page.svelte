@@ -6,7 +6,9 @@
   import PredictionAccuracyBody from "#lib/components/reports/loop-analysis/PredictionAccuracyBody.svelte";
 
   const analysis = getLoopAnalysis();
-  const resource = contextResource(() => getPredictionAccuracy(analysis.query), { errorTitle: "Cannot load the prediction accuracy" });
+  const resource = contextResource(() => getPredictionAccuracy(analysis.query), {
+    errorTitle: "Cannot load the prediction accuracy",
+  });
 </script>
 
 {#if resource.current}

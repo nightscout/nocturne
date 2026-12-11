@@ -1,10 +1,5 @@
 <script lang="ts">
-  import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
@@ -28,8 +23,14 @@
     itemStates: ItemState[];
   }
 
-  const { config, icon: Icon, tripDays, avgTdd, eventIntervals, itemStates = $bindable([]) }: Props =
-    $props();
+  const {
+    config,
+    icon: Icon,
+    tripDays,
+    avgTdd,
+    eventIntervals,
+    itemStates = $bindable([]),
+  }: Props = $props();
 
   let expanded = $state(true);
 

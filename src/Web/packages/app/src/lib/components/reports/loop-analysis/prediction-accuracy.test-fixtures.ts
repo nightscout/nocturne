@@ -67,14 +67,24 @@ function curve(kind: PredictionCurve, options: PredictionOptions): PredictionCur
     horizons,
     byHour: Array.from({ length: 24 }, (_, hour) => ({
       hour,
-      horizons: HORIZONS.map((m) => horizon(m, { ...options, shift: (options.shift ?? 0) + (hour - 12) })),
+      horizons: HORIZONS.map((m) =>
+        horizon(m, { ...options, shift: (options.shift ?? 0) + (hour - 12) })
+      ),
     })),
-    byContext: CONTEXTS[kind].map((context) => ({ context, horizons: HORIZONS.map((m) => horizon(m, options)) })),
+    byContext: CONTEXTS[kind].map((context) => ({
+      context,
+      horizons: HORIZONS.map((m) => horizon(m, options)),
+    })),
   };
 }
 
 export function predictionRange(options: PredictionOptions = {}): PredictionAccuracyRange {
-  const curves = options.curves ?? [PredictionCurve.Iob, PredictionCurve.ZeroTemp, PredictionCurve.Cob, PredictionCurve.Uam];
+  const curves = options.curves ?? [
+    PredictionCurve.Iob,
+    PredictionCurve.ZeroTemp,
+    PredictionCurve.Cob,
+    PredictionCurve.Uam,
+  ];
   return {
     from: "2026-10-01T00:00:00Z",
     to: "2026-10-15T00:00:00Z",
@@ -100,7 +110,10 @@ export function predictionsWithheldFor(scopes: readonly string[]): LoopAnalysisS
 }
 
 /** Empties exactly what `LoopAnalysisReadScopeGuard.Narrow` empties for these series. */
-function narrow(range: PredictionAccuracyRange, withheld: Set<LoopAnalysisSeries>): PredictionAccuracyRange {
+function narrow(
+  range: PredictionAccuracyRange,
+  withheld: Set<LoopAnalysisSeries>
+): PredictionAccuracyRange {
   if (withheld.has(S.PredictionCount)) {
     range.predictions = undefined;
     range.algorithms = [];
@@ -115,24 +128,43 @@ function narrow(range: PredictionAccuracyRange, withheld: Set<LoopAnalysisSeries
     range.curves = (range.curves ?? []).filter((c) => !partial(c));
     for (const c of range.curves) {
       c.byContext = [];
-      for (const h of [...(c.horizons ?? []), ...(c.byHour ?? []).flatMap((x) => x.horizons ?? [])]) h.interrupted = undefined;
+      for (const h of [...(c.horizons ?? []), ...(c.byHour ?? []).flatMap((x) => x.horizons ?? [])])
+        h.interrupted = undefined;
     }
   }
   return range;
 }
 
 export function predictionResponse(
-  options: PredictionOptions & { comparison?: boolean; historyClamped?: boolean; scopes?: readonly string[] } = {}
+  options: PredictionOptions & {
+    comparison?: boolean;
+    historyClamped?: boolean;
+    scopes?: readonly string[];
+  } = {}
 ): PredictionAccuracyResponse {
   const scopes = options.scopes ?? ALL_SCOPES;
   const withheld = predictionsWithheldFor(scopes);
   const set = new Set(withheld);
   return {
     primary: narrow(predictionRange(options), set),
-    comparison: options.comparison ? narrow(predictionRange({ ...options, shift: 6 }), set) : undefined,
-    primaryRange: { startDate: "2026-10-01", endDate: "2026-10-14", from: "2026-10-01T00:00:00Z", to: "2026-10-15T00:00:00Z", shortened: false },
+    comparison: options.comparison
+      ? narrow(predictionRange({ ...options, shift: 6 }), set)
+      : undefined,
+    primaryRange: {
+      startDate: "2026-10-01",
+      endDate: "2026-10-14",
+      from: "2026-10-01T00:00:00Z",
+      to: "2026-10-15T00:00:00Z",
+      shortened: false,
+    },
     comparisonRange: options.comparison
-      ? { startDate: "2026-09-17", endDate: "2026-09-30", from: "2026-09-17T00:00:00Z", to: "2026-10-01T00:00:00Z", shortened: false }
+      ? {
+          startDate: "2026-09-17",
+          endDate: "2026-09-30",
+          from: "2026-09-17T00:00:00Z",
+          to: "2026-10-01T00:00:00Z",
+          shortened: false,
+        }
       : undefined,
     historyClamped: options.historyClamped ?? false,
     historyWindowHours: 24,

@@ -16,9 +16,7 @@ export function minutesAgo(minutes: number): string {
   return new Date(Date.now() - minutes * MINUTE_MS).toISOString();
 }
 
-export function makePerson(
-  overrides: Partial<TenantOverviewItem> = {}
-): TenantOverviewItem {
+export function makePerson(overrides: Partial<TenantOverviewItem> = {}): TenantOverviewItem {
   const slug = overrides.slug ?? "alice";
   return {
     tenantId: `id-${slug}`,
@@ -114,9 +112,7 @@ export function makeReviewEntry(
   };
 }
 
-export function makeReview(
-  people: TenantReviewPerson[]
-): TenantReviewResponse {
+export function makeReview(people: TenantReviewPerson[]): TenantReviewResponse {
   return {
     from: "2026-11-07T00:00:00Z",
     to: "2026-11-21T00:00:00Z",
@@ -149,7 +145,10 @@ export function makeDetail(
   };
 }
 
-/** A day that is low overnight, in range by day and very high in the evening, so it reaches every glucose range. */
+/**
+ * A day that is low overnight, in range by day and very high in the evening, so it reaches every
+ * glucose range.
+ */
 export function makeVariedProfile(): TenantReviewHourlyProfile {
   const hours = (at: (hour: number) => number) => Array.from({ length: 24 }, (_, hour) => at(hour));
   const evening = (hour: number) => Math.max(0, 1 - Math.abs(hour - 19) / 5);

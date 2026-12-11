@@ -6,7 +6,7 @@ import { createTerminalRunTracker } from "./terminal-run-tracker";
 function event(
   connectorId: string,
   phase: SyncProgressEvent["phase"],
-  timestamp = "2026-08-21T00:00:00Z",
+  timestamp = "2026-08-21T00:00:00Z"
 ): SyncProgressEvent {
   return {
     connectorId,
@@ -27,21 +27,16 @@ describe("createTerminalRunTracker", () => {
   it("reports nothing while every connector is still syncing", () => {
     const tracker = createTerminalRunTracker();
 
-    expect(tracker.hasNewlyFinishedRun(map(event("glooko", SyncPhase.Syncing)))).toBe(
-      false,
-    );
+    expect(tracker.hasNewlyFinishedRun(map(event("glooko", SyncPhase.Syncing)))).toBe(false);
   });
 
-  it.each([SyncPhase.Completed, SyncPhase.Failed] as const)(
-    "reports a %s run once",
-    (phase) => {
-      const tracker = createTerminalRunTracker();
-      const finished = event("glooko", phase);
+  it.each([SyncPhase.Completed, SyncPhase.Failed] as const)("reports a %s run once", (phase) => {
+    const tracker = createTerminalRunTracker();
+    const finished = event("glooko", phase);
 
-      expect(tracker.hasNewlyFinishedRun(map(finished))).toBe(true);
-      expect(tracker.hasNewlyFinishedRun(map(finished))).toBe(false);
-    },
-  );
+    expect(tracker.hasNewlyFinishedRun(map(finished))).toBe(true);
+    expect(tracker.hasNewlyFinishedRun(map(finished))).toBe(false);
+  });
 
   it("does not re-report while another connector keeps emitting progress", () => {
     const tracker = createTerminalRunTracker();
@@ -53,8 +48,8 @@ describe("createTerminalRunTracker", () => {
     for (const messageNumber of [1, 2, 3]) {
       expect(
         tracker.hasNewlyFinishedRun(
-          map(finished, event("dexcom", SyncPhase.Syncing, `2026-08-21T00:00:0${messageNumber}Z`)),
-        ),
+          map(finished, event("dexcom", SyncPhase.Syncing, `2026-08-21T00:00:0${messageNumber}Z`))
+        )
       ).toBe(false);
     }
   });
@@ -64,9 +59,7 @@ describe("createTerminalRunTracker", () => {
     const glooko = event("glooko", SyncPhase.Completed);
 
     expect(tracker.hasNewlyFinishedRun(map(glooko))).toBe(true);
-    expect(
-      tracker.hasNewlyFinishedRun(map(glooko, event("dexcom", SyncPhase.Failed))),
-    ).toBe(true);
+    expect(tracker.hasNewlyFinishedRun(map(glooko, event("dexcom", SyncPhase.Failed)))).toBe(true);
   });
 
   it("reports a second run of the same connector inside the linger window", () => {

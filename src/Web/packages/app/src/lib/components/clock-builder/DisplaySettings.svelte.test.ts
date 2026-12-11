@@ -36,8 +36,12 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
   it("disables both and says why when the owner may not give alerts.readwrite", async () => {
     show({ parts: parts("alerts.readwrite") });
 
-    await expect.element(page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" })).toBeDisabled();
-    await expect.element(page.getByRole("checkbox", { name: "Let viewers snooze alerts" })).toBeDisabled();
+    await expect
+      .element(page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByRole("checkbox", { name: "Let viewers snooze alerts" }))
+      .toBeDisabled();
     await expect.element(page.getByTestId("clock-allowAcknowledge-missing")).toBeVisible();
     await expect.element(page.getByTestId("clock-allowSnooze-missing")).toBeVisible();
   });
@@ -45,8 +49,12 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
   it("disables both until the API says what the owner may give", async () => {
     show({ parts: undefined });
 
-    await expect.element(page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" })).toBeDisabled();
-    await expect.element(page.getByRole("checkbox", { name: "Let viewers snooze alerts" })).toBeDisabled();
+    await expect
+      .element(page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByRole("checkbox", { name: "Let viewers snooze alerts" }))
+      .toBeDisabled();
   });
 
   it("lets an owner who may give alerts.readwrite turn each on", async () => {
@@ -62,7 +70,11 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
     show({ parts: parts() });
 
     await expect
-      .element(page.getByText("Nocturne can make the snooze longer while glucose goes back to range.", { exact: false }))
+      .element(
+        page.getByText("Nocturne can make the snooze longer while glucose goes back to range.", {
+          exact: false,
+        })
+      )
       .toBeVisible();
   });
 
@@ -82,7 +94,9 @@ describe("DisplaySettings: acknowledge and snooze from the clock", () => {
     await expect.element(acknowledge).toBeEnabled();
     await acknowledge.click();
 
-    expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({ allowAcknowledge: false }));
+    expect(onSettingsChange).toHaveBeenCalledWith(
+      expect.objectContaining({ allowAcknowledge: false })
+    );
   });
 
   it("turns both off with the alerts they act on", async () => {
@@ -145,14 +159,14 @@ describe("DisplaySettings: the snooze a press makes", () => {
       ],
     });
 
-    await expect
-      .element(page.getByText(/snooze an alert for 12 minutes\./))
-      .toBeVisible();
+    await expect.element(page.getByText(/snooze an alert for 12 minutes\./)).toBeVisible();
   });
 
   it("names no length until the API answers", async () => {
     show({ parts: undefined });
 
-    await expect.element(page.getByText(/hold a button to snooze an alert\. This stops/)).toBeVisible();
+    await expect
+      .element(page.getByText(/hold a button to snooze an alert\. This stops/))
+      .toBeVisible();
   });
 });

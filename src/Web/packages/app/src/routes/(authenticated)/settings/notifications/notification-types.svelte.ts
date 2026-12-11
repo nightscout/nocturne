@@ -1,8 +1,5 @@
 import { resolve } from "$app/paths";
-import {
-  InAppNotificationType,
-  NotificationCategory,
-} from "@nocturne/api-client";
+import { InAppNotificationType, NotificationCategory } from "@nocturne/api-client";
 
 /** Where a notification type is set up. */
 export interface SetUpLink {
@@ -28,13 +25,10 @@ export function categoryHeadings(): [NotificationCategory, string][] {
 }
 
 /**
- * The name, description and set-up link of each notification type. Built per
- * call so it reads the current locale.
+ * The name, description and set-up link of each notification type. Built per call so it reads the
+ * current locale.
  */
-export function notificationTypeCopy(): Record<
-  InAppNotificationType,
-  NotificationTypeCopy
-> {
+export function notificationTypeCopy(): Record<InAppNotificationType, NotificationTypeCopy> {
   const alertRules: SetUpLink = {
     label: "Alert rules",
     href: resolve("/(authenticated)/alerts"),
@@ -47,8 +41,7 @@ export function notificationTypeCopy(): Record<
   return {
     [InAppNotificationType.AlertFiring]: {
       name: "Alerts from alert rules",
-      description:
-        "An alert from an alert rule with an in-app channel that sends to you.",
+      description: "An alert from an alert rule with an in-app channel that sends to you.",
       setUp: alertRules,
     },
     [InAppNotificationType.AlertUnevaluable]: {
@@ -57,13 +50,11 @@ export function notificationTypeCopy(): Record<
     },
     [InAppNotificationType.AlertHeld]: {
       name: "Alert rule has no usable data",
-      description:
-        "An alert rule got no usable data for 24 hours, so it cannot send alerts.",
+      description: "An alert rule got no usable data for 24 hours, so it cannot send alerts.",
     },
     [InAppNotificationType.AlertChannelNotSending]: {
       name: "Alert channel does not send",
-      description:
-        "A channel of an alert rule stopped, or it has no recipient.",
+      description: "A channel of an alert rule stopped, or it has no recipient.",
     },
     [InAppNotificationType.AlertsDeviceClockAhead]: {
       name: "Device clock is ahead",
@@ -76,8 +67,7 @@ export function notificationTypeCopy(): Record<
     },
     [InAppNotificationType.TeamStaffWaiting]: {
       name: "Team staff wait for approval",
-      description:
-        "The staff of a team wait for you to approve their access to this site.",
+      description: "The staff of a team wait for you to approve their access to this site.",
     },
     [InAppNotificationType.TeamStaffJoined]: {
       name: "New team staff",
@@ -101,8 +91,7 @@ export function notificationTypeCopy(): Record<
     },
     [InAppNotificationType.SystemInstanceKeyChangedPlatform]: {
       name: "Platform credentials to enter again",
-      description:
-        "Nocturne cannot read some saved credentials of this server.",
+      description: "Nocturne cannot read some saved credentials of this server.",
     },
     [InAppNotificationType.DataRejectedUploads]: {
       name: "Uploads not stored",
@@ -110,8 +99,7 @@ export function notificationTypeCopy(): Record<
     },
     [InAppNotificationType.ProfileRawMmolValues]: {
       name: "Profile values look like mmol/L",
-      description:
-        "Some target or ISF values look like mmol/L values stored as mg/dL.",
+      description: "Some target or ISF values look like mmol/L values stored as mg/dL.",
     },
     [InAppNotificationType.MealMatchingSuggestedMatch]: {
       name: "Meal matches",
@@ -179,8 +167,7 @@ export function notificationTypeCopy(): Record<
     },
     [InAppNotificationType.ConnectorDeviceClockDeviation]: {
       name: "Device clock deviation corrected",
-      description:
-        "Nocturne corrected the times of data from a device with a wrong clock.",
+      description: "Nocturne corrected the times of data from a device with a wrong clock.",
     },
     [InAppNotificationType.ConnectorDeclaredZoneChanged]: {
       name: "Timezone changed",

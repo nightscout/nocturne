@@ -5,9 +5,25 @@
 -->
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
-  import { registry as sharedRegistry, type BuildContext, type FieldDot, type Registry, type Target } from "./dot-field.svelte.js";
+  import {
+    registry as sharedRegistry,
+    type BuildContext,
+    type FieldDot,
+    type Registry,
+    type Target,
+  } from "./dot-field.svelte.js";
   import { DotBatches, RESTING_FRAME_MS, colourAt, flightColours, settleAt } from "./dot-batch.js";
-  import { makeStars, placeAt, planFlight, stateAt, type DotPlace, type DotState, type Flight, type Motion, type Rgb } from "./field.js";
+  import {
+    makeStars,
+    placeAt,
+    planFlight,
+    stateAt,
+    type DotPlace,
+    type DotState,
+    type Flight,
+    type Motion,
+    type Rgb,
+  } from "./field.js";
   import { FrameBudget } from "./frame-budget.js";
   import { readPaints, type Paint } from "./paints.js";
 
@@ -51,12 +67,21 @@
   /** Starts the draw loop again after it stopped at rest. */
   let wake = () => {};
   const budget = new FrameBudget();
-  /** Once a device falls behind: the canvas at 1x and the field at rest drawn less often, for the rest of the story. */
+  /**
+   * Once a device falls behind: the canvas at 1x and the field at rest drawn less often, for the
+   * rest of the story.
+   */
   let cheap = false;
 
   function starState(i: number): DotState {
     const s = stars[i]!;
-    return { x: s.u * innerWidth, y: s.v * innerHeight, r: s.r, c: paints.white ?? [255, 255, 255], a: s.a };
+    return {
+      x: s.u * innerWidth,
+      y: s.v * innerHeight,
+      r: s.r,
+      c: paints.white ?? [255, 255, 255],
+      a: s.a,
+    };
   }
 
   function currentState(i: number, now: number): DotState {
@@ -77,9 +102,14 @@
         dots,
         days,
         range: { low: rangeLowMgdl, high: rangeHighMgdl },
-        skyAt: (i) => ({ x: stars[i]!.u * innerWidth - box.left, y: stars[i]!.v * innerHeight - box.top }),
+        skyAt: (i) => ({
+          x: stars[i]!.u * innerWidth - box.left,
+          y: stars[i]!.v * innerHeight - box.top,
+        }),
       };
-      targets = reg.build(ctx).map((t) => (t ? { ...t, x: t.x + box.left, y: t.y + box.top } : null));
+      targets = reg
+        .build(ctx)
+        .map((t) => (t ? { ...t, x: t.x + box.left, y: t.y + box.top } : null));
     }
     const now = performance.now();
     const viewport = { w: innerWidth, h: innerHeight };
@@ -88,7 +118,13 @@
       const target = targets[i];
       const from = currentState(i, now);
       const to: DotState = target
-        ? { x: target.x, y: target.y, r: target.r, c: paints[target.c] ?? [255, 255, 255], a: target.a }
+        ? {
+            x: target.x,
+            y: target.y,
+            r: target.r,
+            c: paints[target.c] ?? [255, 255, 255],
+            a: target.a,
+          }
         : starState(i);
       next.push(planFlight(from, to, stars[i]!, viewport, target?.o, !target, motion));
     }
@@ -147,7 +183,9 @@
       at.x = st.x;
       at.y = st.y;
       if (flight.sky) {
-        at.a *= starFade * (reduced ? 1 : 0.75 + 0.25 * Math.sin(time * ((Math.PI * 2) / s.period) + s.twinkle));
+        at.a *=
+          starFade *
+          (reduced ? 1 : 0.75 + 0.25 * Math.sin(time * ((Math.PI * 2) / s.period) + s.twinkle));
       } else if (!reduced) {
         at.x += 0.5 * Math.sin(time * ((Math.PI * 2) / s.period) + s.twinkle);
         at.y += 0.5 * Math.cos(time * ((Math.PI * 2) / (s.period * 1.3)) + s.twinkle);

@@ -56,9 +56,7 @@ describe("getCurrentTenantId", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     getMyTenants.mockRejectedValue({ status: 500 });
 
-    const rejection = await getCurrentTenantId().catch(
-      (thrown: unknown) => thrown
-    );
+    const rejection = await getCurrentTenantId().catch((thrown: unknown) => thrown);
 
     expect(rejection).toMatchObject({ status: 500 });
     expect(rejection).not.toHaveProperty("location");

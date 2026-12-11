@@ -109,14 +109,12 @@ describe("settings/profile delete", () => {
     render(ProfilePage, {});
 
     await expect.element(deleteButton()).toBeDisabled();
-    await expect
-      .element(page.getByText(/only profile\. Deleting it would leave/))
-      .toBeVisible();
+    await expect.element(page.getByText(/only profile\. Deleting it would leave/)).toBeVisible();
   });
 
   /**
-   * The profile the delete exists for is relayed by a connector, so removing the stored copy
-   * does not stop it arriving again. Saying so is the difference between a fix and a loop.
+   * The profile the delete exists for is relayed by a connector, so removing the stored copy does
+   * not stop it arriving again. Saying so is the difference between a fix and a loop.
    */
   it("warns that a synced profile will be sent again, naming its source", async () => {
     therapySettings = [
@@ -136,9 +134,7 @@ describe("settings/profile delete", () => {
     await expect
       .element(page.getByText(/nightscout-connector will send this profile again/))
       .toBeVisible();
-    await expect
-      .element(page.getByRole("link", { name: /Manage data sources/ }))
-      .toBeVisible();
+    await expect.element(page.getByRole("link", { name: /Manage data sources/ })).toBeVisible();
   });
 
   it("falls back to the entering app when no data source is recorded", async () => {
@@ -151,9 +147,7 @@ describe("settings/profile delete", () => {
     render(ProfilePage, {});
     await deleteButton().click();
 
-    await expect
-      .element(page.getByText(/Loop will send this profile again/))
-      .toBeVisible();
+    await expect.element(page.getByText(/Loop will send this profile again/)).toBeVisible();
   });
 
   it("does not warn about re-creation for a profile no source manages", async () => {
@@ -193,37 +187,24 @@ describe("settings/profile delete", () => {
 
     render(ProfilePage, {});
 
-    await expect
-      .element(page.getByText(/Synced from nightscout-connector/))
-      .toBeVisible();
+    await expect.element(page.getByText(/Synced from nightscout-connector/)).toBeVisible();
   });
 
   it("says carbs per hour is not set, with no unit, when the profile has none", async () => {
-    therapySettings = [
-      therapy({ profileName: "Default", isDefault: true, carbsHr: undefined }),
-    ];
+    therapySettings = [therapy({ profileName: "Default", isDefault: true, carbsHr: undefined })];
 
     const { container } = render(ProfilePage, {});
 
     await expect.element(page.getByText("Not set").first()).toBeVisible();
     await expect
-      .element(
-        page
-          .getByRole("link", { name: "Set the carbs absorbed per hour" })
-          .first()
-      )
-      .toHaveAttribute(
-        "href",
-        expect.stringContaining("/settings/patient#carb-absorption-rate")
-      );
+      .element(page.getByRole("link", { name: "Set the carbs absorbed per hour" }).first())
+      .toHaveAttribute("href", expect.stringContaining("/settings/patient#carb-absorption-rate"));
     expect(container.textContent).not.toMatch(/-\s*g\/hr/);
     expect(container.textContent).not.toMatch(/undefined|null/);
   });
 
   it("shows the carbs per hour a profile has, with its unit", async () => {
-    therapySettings = [
-      therapy({ profileName: "Default", isDefault: true, carbsHr: 30 }),
-    ];
+    therapySettings = [therapy({ profileName: "Default", isDefault: true, carbsHr: 30 })];
 
     render(ProfilePage, {});
 

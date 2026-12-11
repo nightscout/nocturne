@@ -83,8 +83,14 @@
     </section>
   {/each}
   {#if templates.length > 0 && ontemplate}
-    <section class="space-y-1" aria-labelledby="starters-templates" data-testid="ready-made-reports">
-      <h3 id="starters-templates" class="text-sm font-medium text-muted-foreground">Ready-made reports</h3>
+    <section
+      class="space-y-1"
+      aria-labelledby="starters-templates"
+      data-testid="ready-made-reports"
+    >
+      <h3 id="starters-templates" class="text-sm font-medium text-muted-foreground">
+        Ready-made reports
+      </h3>
       <ul class="divide-y divide-border border-y border-border">
         {#each templates as template (template.id)}
           {@render row(template.name, template.description, () => ontemplate(template))}

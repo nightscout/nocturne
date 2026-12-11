@@ -11,8 +11,8 @@ class AuthInterceptorState {
   private baseDomain: string | null = null;
 
   /**
-   * A guest is not sent to sign in on 401: it holds limited scopes, so some
-   * endpoints are expected to refuse it.
+   * A guest is not sent to sign in on 401: it holds limited scopes, so some endpoints are expected
+   * to refuse it.
    */
   setGuestSession(isGuest: boolean): void {
     this._isGuestSession = isGuest;
@@ -65,9 +65,8 @@ class AuthInterceptorState {
 export const authInterceptorState = new AuthInterceptorState();
 
 /**
- * Sends the person to sign in when the API refuses a browser client's call with
- * 401. A refusal from a sign-in endpoint itself is left to its caller, which
- * would otherwise loop.
+ * Sends the person to sign in when the API refuses a browser client's call with 401. A refusal from
+ * a sign-in endpoint itself is left to its caller, which would otherwise loop.
  */
 export function createAuthenticatedFetch(
   originalFetch: (url: RequestInfo, init?: RequestInit) => Promise<Response>
@@ -77,9 +76,7 @@ export function createAuthenticatedFetch(
     if (response.status !== 401 || !browser) return response;
 
     const urlString = typeof url === "string" ? url : url.toString();
-    const signInCall =
-      urlString.includes("/api/auth/") ||
-      urlString.includes("/api/local-auth/");
+    const signInCall = urlString.includes("/api/auth/") || urlString.includes("/api/local-auth/");
     if (signInCall) return response;
 
     authInterceptorState.redirectToLogin();
@@ -91,9 +88,9 @@ export function createAuthenticatedFetch(
  * Sends the person to sign in when the server refuses a remote command or form with 401.
  *
  * `redirect` is not allowed in a command, so the generated 401 arm throws `error(401)`, which
- * SvelteKit answers with a 200 whose body carries the status, and rejects at the call site.
- * Every command and form posts through the global `fetch`, so this is the one place that sees the
- * refusal for all of them. A query is sent with GET and redirects on the server.
+ * SvelteKit answers with a 200 whose body carries the status, and rejects at the call site. Every
+ * command and form posts through the global `fetch`, so this is the one place that sees the refusal
+ * for all of them. A query is sent with GET and redirects on the server.
  */
 export function createRemoteSignInFetch(originalFetch: typeof fetch): typeof fetch {
   return async (input, init) => {
@@ -111,8 +108,12 @@ function isRemoteCall(input: RequestInfo | URL): boolean {
 }
 
 async function refusedAsUnauthorized(response: Response): Promise<boolean> {
-  const body: unknown = await response.clone().json().catch(() => null);
-  if (typeof body !== "object" || body === null || !("type" in body) || body.type !== "error") return false;
+  const body: unknown = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  if (typeof body !== "object" || body === null || !("type" in body) || body.type !== "error")
+    return false;
   const error = "error" in body ? body.error : null;
   return typeof error === "object" && error !== null && "status" in error && error.status === 401;
 }

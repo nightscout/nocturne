@@ -14,7 +14,9 @@ describe("OvernightLowsCard", () => {
     render(OvernightLowsCard, { lows: [] });
 
     await expect
-      .element(page.getByText("No lows lasting 15 minutes or more during this session", { exact: true }))
+      .element(
+        page.getByText("No lows lasting 15 minutes or more during this session", { exact: true })
+      )
       .toBeVisible();
     await expect.element(page.getByText(/No low readings/)).not.toBeInTheDocument();
     await expect.element(page.getByText(/below range for 15 minutes or more/)).toBeVisible();

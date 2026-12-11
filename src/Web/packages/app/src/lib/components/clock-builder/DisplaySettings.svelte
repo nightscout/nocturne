@@ -67,10 +67,7 @@
       : `A person at this clock can hold a button to snooze an alert for ${minutesText(snoozeMinutes)}. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock.`
   );
 
-  function updateSetting<K extends keyof ClockSettings>(
-    key: K,
-    value: ClockSettings[K]
-  ) {
+  function updateSetting<K extends keyof ClockSettings>(key: K, value: ClockSettings[K]) {
     onSettingsChange({ ...settings, [key]: value });
   }
 </script>
@@ -158,10 +155,7 @@
           placeholder="https://..."
           value={settings.backgroundImage ?? ""}
           oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-            updateSetting(
-              "backgroundImage",
-              e.currentTarget.value || undefined
-            )}
+            updateSetting("backgroundImage", e.currentTarget.value || undefined)}
         />
         {#if hasBackgroundImage}
           <div class="space-y-2">
@@ -209,8 +203,8 @@
               {#if !settings.allowAcknowledge && !settings.allowSnooze}
                 It cannot stop an alert.
               {/if}
-              It makes a sound only after a person selects Sound on this screen on the device.
-              Sound plays only while the clock page is open and the screen is on.
+              It makes a sound only after a person selects Sound on this screen on the device. Sound plays
+              only while the clock page is open and the screen is on.
             </p>
           </div>
           <Checkbox
@@ -230,8 +224,8 @@
           <div class="space-y-1">
             <Label for="clock-allowMarkSeen">Let viewers mark alerts as seen</Label>
             <p class="text-xs text-muted-foreground" data-testid="clock-allowMarkSeen-limits">
-              A person at this clock can select Seen. This records that the clock saw the alert.
-              It does not stop the alert.
+              A person at this clock can select Seen. This records that the clock saw the alert. It
+              does not stop the alert.
             </p>
           </div>
           <Checkbox
@@ -256,12 +250,7 @@
         />
       </div>
       <Separator />
-      <Button
-        variant="outline"
-        size="sm"
-        onclick={onReset}
-        class="w-full"
-      >
+      <Button variant="outline" size="sm" onclick={onReset} class="w-full">
         <RotateCcw class="size-3" />
         Reset to default
       </Button>
