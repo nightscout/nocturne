@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using Nocturne.Core.Constants;
 
 namespace Nocturne.Core.Models.Alerts;
 
@@ -64,13 +63,13 @@ public static class AlertPresets
     public static IReadOnlyList<AlertPreset> All { get; } =
     [
         new("urgent_low", AlertPresetGroup.Common, AlertRuleSeverity.Critical, CanWait: true,
-            AlertConditionType.Threshold, Body($$"""{"operator":"<","value":{{(int)GlucoseConstants.VeryLowMgdl}}}"""), AutoResolve: true)
+            AlertConditionType.Threshold, Body($$"""{"operator":"<","value":{{DefaultGlucoseThresholds.UrgentLow}}}"""), AutoResolve: true)
         {
             StarterKind = StarterAlertKind.UrgentLow,
             Supersedes = ["low", "urgent_low_soon"],
         },
         new("low", AlertPresetGroup.Common, AlertRuleSeverity.Warning, CanWait: true,
-            AlertConditionType.Threshold, Body("""{"operator":"<","value":70}"""), AutoResolve: true)
+            AlertConditionType.Threshold, Body($$"""{"operator":"<","value":{{DefaultGlucoseThresholds.Low}}}"""), AutoResolve: true)
         {
             StarterKind = StarterAlertKind.Low,
         },
@@ -95,7 +94,7 @@ public static class AlertPresets
         // below the level and a point above it: the flipped comparison is not the opposite, and
         // would close the alert on the evaluation that starts it.
         new("urgent_low_soon", AlertPresetGroup.More, AlertRuleSeverity.Critical, CanWait: false,
-            AlertConditionType.Predicted, Body($$"""{"operator":"<=","value":{{(int)GlucoseConstants.VeryLowMgdl}},"within_minutes":20}"""), AutoResolve: false),
+            AlertConditionType.Predicted, Body($$"""{"operator":"<=","value":{{DefaultGlucoseThresholds.UrgentLow}},"within_minutes":20}"""), AutoResolve: false),
         new("reservoir_low", AlertPresetGroup.More, AlertRuleSeverity.Warning, CanWait: false,
             AlertConditionType.Reservoir, Body("""{"operator":"<=","value":20}"""), AutoResolve: true),
         new("pump_battery_low", AlertPresetGroup.More, AlertRuleSeverity.Warning, CanWait: false,
