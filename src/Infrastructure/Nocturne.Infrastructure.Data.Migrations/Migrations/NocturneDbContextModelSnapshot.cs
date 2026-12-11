@@ -182,7 +182,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnName("is_test");
 
                     b.Property<string>("LastError")
-                        .HasColumnType("text")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
                         .HasColumnName("last_error");
 
                     b.Property<string>("Payload")

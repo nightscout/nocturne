@@ -6,6 +6,7 @@ import {
 	runningPlatforms,
 	AlertDeliveryHandler,
 	errorMessage,
+	fitFailureError,
 	type BotOptions,
 } from "@nocturne/bot";
 import type { BotApiClient, AlertDispatchEvent } from "@nocturne/bot";
@@ -166,7 +167,7 @@ export function handleBotDispatch(
       );
       try {
         await api.alerts.markFailed(event.deliveryId, {
-          error: errorMessage(err),
+          error: fitFailureError(errorMessage(err)),
         });
       } catch (reportErr) {
         console.error(
