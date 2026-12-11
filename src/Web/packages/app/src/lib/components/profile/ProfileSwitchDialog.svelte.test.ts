@@ -108,19 +108,13 @@ describe("ProfileSwitchDialog", () => {
     await open_dialog();
 
     await page.getByLabelText("Timeshift (hours)").fill("2");
-    await expect
-      .element(page.getByText("+2 h: your 06:00 settings start at 08:00"))
-      .toBeVisible();
+    await expect.element(page.getByText("+2 h: your 06:00 settings start at 08:00")).toBeVisible();
 
     await page.getByLabelText("Timeshift (hours)").fill("-7");
-    await expect
-      .element(page.getByText("-7 h: your 06:00 settings start at 23:00"))
-      .toBeVisible();
+    await expect.element(page.getByText("-7 h: your 06:00 settings start at 23:00")).toBeVisible();
 
     await page.getByLabelText("Timeshift (hours)").fill("0");
-    expect(
-      page.getByText(/your 06:00 settings start at/).elements()
-    ).toHaveLength(0);
+    expect(page.getByText(/your 06:00 settings start at/).elements()).toHaveLength(0);
   });
 
   it("refuses a percentage outside 30 to 250", async () => {
