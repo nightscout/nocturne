@@ -139,16 +139,16 @@ public class GuardTraitTests
             .Where(helper => HelpersThatFeedARun.ContainsKey(helper.Name) && helper.Identifiers.Contains("RepoTree"))
             .Select(helper => helper.Name)
             .ToHashSet(StringComparer.Ordinal);
-        bool grew;
+        List<string> found;
         do
         {
-            grew = false;
-            foreach (var helper in helpers.Where(helper => !HelpersThatFeedARun.ContainsKey(helper.Name)))
-            {
-                if (!readers.Contains(helper.Name) && helper.Identifiers.Overlaps(readers))
-                    grew |= readers.Add(helper.Name);
-            }
-        } while (grew);
+            found = [.. helpers
+                .Where(helper => !HelpersThatFeedARun.ContainsKey(helper.Name)
+                    && !readers.Contains(helper.Name)
+                    && helper.Identifiers.Overlaps(readers))
+                .Select(helper => helper.Name)];
+            readers.UnionWith(found);
+        } while (found.Count > 0);
 
         var byName = types.ToLookup(type => type.Name, StringComparer.Ordinal);
 
@@ -216,16 +216,15 @@ public class GuardTraitTests
                 StringComparer.Ordinal);
 
         var reading = new HashSet<string>(StringComparer.Ordinal);
-        bool grew;
+        List<string> found;
         do
         {
-            grew = false;
-            foreach (var (name, identifiers) in members)
-            {
-                if (!reading.Contains(name) && (identifiers.Overlaps(readers) || identifiers.Overlaps(reading)))
-                    grew |= reading.Add(name);
-            }
-        } while (grew);
+            found = [.. members
+                .Where(member => !reading.Contains(member.Key)
+                    && (member.Value.Overlaps(readers) || member.Value.Overlaps(reading)))
+                .Select(member => member.Key)];
+            reading.UnionWith(found);
+        } while (found.Count > 0);
 
         return reading;
     }
