@@ -39,14 +39,13 @@
   {#if intro}
     <div class="space-y-2 text-sm">
       <p>
-        The build runs in a private GitHub repository that you own, and the app
-        is signed with your own key. Nocturne starts the build and shows its
-        progress.
+        The build runs in a private GitHub repository that you own, and the app is signed with your
+        own key. Nocturne starts the build and shows its progress.
       </p>
       <p>
-        Your browser locks the signing key before it sends it. The Nocturne
-        server does not receive the key or its passwords. The Nocturne GitHub
-        app has no permission to change the code in your repository.
+        Your browser locks the signing key before it sends it. The Nocturne server does not receive
+        the key or its passwords. The Nocturne GitHub app has no permission to change the code in
+        your repository.
       </p>
     </div>
   {/if}
@@ -58,30 +57,24 @@
     </Button>
   {:else if !createHref || !installHref}
     <p role="alert" class="text-sm text-destructive">
-      Nocturne received a GitHub address that is not secure. Reload the page and
-      try again.
+      Nocturne received a GitHub address that is not secure. Reload the page and try again.
     </p>
   {:else}
     <ol class="list-decimal space-y-4 pl-5 text-sm">
       <li class="space-y-2">
         <p>
-          Make your private copy of the {template} template on GitHub. If you already
-          have a {template} repository, go to step 2.
+          Make your private copy of the {template} template on GitHub. If you already have a {template}
+          repository, go to step 2.
         </p>
-        <Button
-          variant="outline"
-          href={createHref}
-          target="_blank"
-          rel="noreferrer"
-        >
+        <Button variant="outline" href={createHref} target="_blank" rel="noreferrer">
           <ExternalLink class="h-4 w-4" />
           Make the repository
         </Button>
       </li>
       <li class="space-y-2">
         <p>
-          Install the Nocturne GitHub app on that repository only, and approve
-          the request. GitHub then sends you back to this page.
+          Install the Nocturne GitHub app on that repository only, and approve the request. GitHub
+          then sends you back to this page.
         </p>
         <Button href={installHref}>Connect the repository</Button>
       </li>

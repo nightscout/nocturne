@@ -10,10 +10,7 @@
 
   interface Props {
     targetId: string;
-    /**
-     * Poll even with no run in progress: a build was just started and its run
-     * is not listed yet.
-     */
+    /** Poll even with no run in progress: a build was just started and its run is not listed yet. */
     expectingRun?: boolean;
     pollMs?: number;
   }
@@ -24,9 +21,7 @@
   const runs = $derived(runsQuery.current ?? []);
   const inProgress = $derived(
     runs.some(
-      (run) =>
-        run.state === AppBuildRunState.Queued ||
-        run.state === AppBuildRunState.Running
+      (run) => run.state === AppBuildRunState.Queued || run.state === AppBuildRunState.Running
     )
   );
 </script>
@@ -38,8 +33,8 @@
 <div class="space-y-3">
   <h3 class="font-medium">Recent builds</h3>
   <p class="text-sm text-muted-foreground">
-    When a build succeeds, download the APK file from the build page on GitHub.
-    GitHub keeps the file for 14 days.
+    When a build succeeds, download the APK file from the build page on GitHub. GitHub keeps the
+    file for 14 days.
   </p>
   {#if runsQuery.error}
     <p role="alert" class="text-sm text-destructive">

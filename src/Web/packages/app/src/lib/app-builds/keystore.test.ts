@@ -12,10 +12,9 @@ import {
 } from "./keystore";
 
 /**
- * The AAPS Builder workflow's "Read keystore" step: strip whitespace, `base64
- * -d`, then `cut -d'|' -f1..4`. Like the step, it refuses a value under 200
- * characters, one without exactly three separators, and one with an empty alias
- * or key password.
+ * The AAPS Builder workflow's "Read keystore" step: strip whitespace, `base64 -d`, then `cut -d'|'
+ * -f1..4`. Like the step, it refuses a value under 200 characters, one without exactly three
+ * separators, and one with an empty alias or key password.
  */
 function decodeLikeTheWorkflow(secret: string) {
   const value = secret.replace(/[ \r\n]/g, "");
@@ -34,9 +33,7 @@ function decodeLikeTheWorkflow(secret: string) {
 }
 
 const der = (bytes: Uint8Array) =>
-  forge.asn1.fromDer(
-    forge.util.createBuffer(forge.util.binary.raw.encode(bytes))
-  );
+  forge.asn1.fromDer(forge.util.createBuffer(forge.util.binary.raw.encode(bytes)));
 
 async function rsaKey(): Promise<{
   pkcs8: Uint8Array;
@@ -52,9 +49,7 @@ async function rsaKey(): Promise<{
     true,
     ["sign", "verify"]
   );
-  const pkcs8 = new Uint8Array(
-    await crypto.subtle.exportKey("pkcs8", pair.privateKey)
-  );
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
   return {
     pkcs8,
     key: forge.pki.privateKeyFromAsn1(der(pkcs8)) as forge.pki.rsa.PrivateKey,
@@ -73,10 +68,7 @@ function selfSigned(key: forge.pki.rsa.PrivateKey): forge.pki.Certificate {
   return cert;
 }
 
-async function pkcs12Fixture(
-  password: string,
-  alias: string
-): Promise<Uint8Array> {
+async function pkcs12Fixture(password: string, alias: string): Promise<Uint8Array> {
   const { key } = await rsaKey();
   const asn = forge.pkcs12.toPkcs12Asn1(key, [selfSigned(key)], password, {
     algorithm: "3des",
@@ -92,9 +84,7 @@ const sha1 = (...parts: Uint8Array[]) => {
 };
 
 const utf16be = (text: string) =>
-  new Uint8Array(
-    [...text].flatMap((c) => [c.charCodeAt(0) >> 8, c.charCodeAt(0) & 255])
-  );
+  new Uint8Array([...text].flatMap((c) => [c.charCodeAt(0) >> 8, c.charCodeAt(0) & 255]));
 
 function concat(...parts: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -107,19 +97,16 @@ function concat(...parts: Uint8Array[]): Uint8Array {
 }
 
 const u16 = (n: number) => new Uint8Array([n >> 8, n & 255]);
-const u32 = (n: number) =>
-  new Uint8Array([n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255]);
+const u32 = (n: number) => new Uint8Array([n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255]);
 const utf = (text: string) => {
   const bytes = new TextEncoder().encode(text);
   return concat(u16(bytes.length), bytes);
 };
 
 /**
- * A version 2 JKS file with one private-key entry, as
- * `sun.security.provider.JavaKeyStore` writes it. The key is under Sun's
- * KeyProtector (SHA-1 keystream, OID 1.3.6.1.4.1.42.2.17.1.1). The file is
- * under the "Mighty Aphrodite" SHA-1 digest. keytool 17 lists a file built this
- * way.
+ * A version 2 JKS file with one private-key entry, as `sun.security.provider.JavaKeyStore` writes
+ * it. The key is under Sun's KeyProtector (SHA-1 keystream, OID 1.3.6.1.4.1.42.2.17.1.1). The file
+ * is under the "Mighty Aphrodite" SHA-1 digest. keytool 17 lists a file built this way.
  */
 async function jksFixture(
   storePassword: string,
@@ -156,9 +143,7 @@ async function jksFixture(
       forge.util.binary.raw.encode(protectedKey)
     ),
   ]);
-  const keyDer = forge.util.binary.raw.decode(
-    a.toDer(encryptedKeyInfo).getBytes()
-  );
+  const keyDer = forge.util.binary.raw.decode(a.toDer(encryptedKeyInfo).getBytes());
   const certDer = forge.util.binary.raw.decode(
     a.toDer(forge.pki.certificateToAsn1(selfSigned(key))).getBytes()
   );
@@ -179,11 +164,7 @@ async function jksFixture(
   );
   return concat(
     body,
-    sha1(
-      utf16be(storePassword),
-      new TextEncoder().encode("Mighty Aphrodite"),
-      body
-    )
+    sha1(utf16be(storePassword), new TextEncoder().encode("Mighty Aphrodite"), body)
   );
 }
 
@@ -191,15 +172,9 @@ describe("newPasswordProblem", () => {
   it("applies upstream's rules", () => {
     expect(newPasswordProblem("short1!", "short1!")).toBe("too_short");
     expect(newPasswordProblem("longenough", "longenougH")).toBe("mismatch");
-    expect(newPasswordProblem("has space here", "has space here")).toBe(
-      "not_printable_ascii"
-    );
-    expect(newPasswordProblem("pipe|pipe|", "pipe|pipe|")).toBe(
-      "not_printable_ascii"
-    );
-    expect(newPasswordProblem("påssword1", "påssword1")).toBe(
-      "not_printable_ascii"
-    );
+    expect(newPasswordProblem("has space here", "has space here")).toBe("not_printable_ascii");
+    expect(newPasswordProblem("pipe|pipe|", "pipe|pipe|")).toBe("not_printable_ascii");
+    expect(newPasswordProblem("påssword1", "påssword1")).toBe("not_printable_ascii");
     expect(newPasswordProblem("Good#pass1", "Good#pass1")).toBeNull();
   });
 });
@@ -222,12 +197,8 @@ describe("packKeystoreSet", () => {
   });
 
   it("refuses a field the workflow would read back differently", () => {
-    expect(() =>
-      packKeystoreSet({ ...keystore, storePassword: "a|b" })
-    ).toThrow();
-    expect(() =>
-      packKeystoreSet({ ...keystore, keyPassword: "a\nb" })
-    ).toThrow();
+    expect(() => packKeystoreSet({ ...keystore, storePassword: "a|b" })).toThrow();
+    expect(() => packKeystoreSet({ ...keystore, keyPassword: "a\nb" })).toThrow();
     expect(() => packKeystoreSet({ ...keystore, alias: "" })).toThrow();
   });
 });
@@ -244,30 +215,20 @@ describe("createKeystore", () => {
     expect(keystore.storePassword).toBe("Create#Pass1");
     expect(keystore.keyPassword).toBe("Create#Pass1");
 
-    const p12 = forge.pkcs12.pkcs12FromAsn1(
-      der(keystore.bytes),
-      "Create#Pass1"
-    );
+    const p12 = forge.pkcs12.pkcs12FromAsn1(der(keystore.bytes), "Create#Pass1");
     const keyBags = p12.getBags({
       friendlyName: NEW_KEY_ALIAS,
       bagType: forge.pki.oids.pkcs8ShroudedKeyBag,
     });
-    const certBags = p12.getBags({ bagType: forge.pki.oids.certBag })[
-      forge.pki.oids.certBag
-    ]!;
+    const certBags = p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag]!;
     const key = keyBags.friendlyName![0].key as forge.pki.rsa.PrivateKey;
     const cert = certBags[0].cert!;
 
     expect(key.n.bitLength()).toBe(2048);
     expect(cert.publicKey).toMatchObject({ n: key.n });
     expect(cert.subject.getField("CN").value).toBe("AAPS");
-    expect(
-      cert.validity.notAfter.getFullYear() -
-        cert.validity.notBefore.getFullYear()
-    ).toBe(50);
-    expect(() =>
-      forge.pkcs12.pkcs12FromAsn1(der(keystore.bytes), "Wrong#Pass1")
-    ).toThrow(/MAC/);
+    expect(cert.validity.notAfter.getFullYear() - cert.validity.notBefore.getFullYear()).toBe(50);
+    expect(() => forge.pkcs12.pkcs12FromAsn1(der(keystore.bytes), "Wrong#Pass1")).toThrow(/MAC/);
 
     const decoded = decodeLikeTheWorkflow(packKeystoreSet(keystore));
     expect(decoded.keystore).toEqual(keystore.bytes);
@@ -287,12 +248,7 @@ describe("importKeystore", () => {
       kind: "pkcs12",
       aliases: ["upload"],
     });
-    const result = await importKeystore(
-      bytes,
-      "p12#Pass",
-      "Upload",
-      "p12#Pass"
-    );
+    const result = await importKeystore(bytes, "p12#Pass", "Upload", "p12#Pass");
 
     if (!result.ok) throw new Error(result.problem);
     expect(result.checked).toBe(true);
@@ -305,15 +261,11 @@ describe("importKeystore", () => {
   it("refuses a PKCS12 file with a wrong password or an unknown alias", async () => {
     const bytes = await pkcs12Fixture("p12#Pass", "upload");
 
-    expect(
-      await importKeystore(bytes, "wrong#Pass", "upload", "wrong#Pass")
-    ).toEqual({
+    expect(await importKeystore(bytes, "wrong#Pass", "upload", "wrong#Pass")).toEqual({
       ok: false,
       problem: "wrong_store_password",
     });
-    expect(
-      await importKeystore(bytes, "p12#Pass", "other", "p12#Pass")
-    ).toEqual({
+    expect(await importKeystore(bytes, "p12#Pass", "other", "p12#Pass")).toEqual({
       ok: false,
       problem: "alias_not_found",
       aliases: ["upload"],
@@ -325,40 +277,27 @@ describe("importKeystore", () => {
     const bytes = await jksFixture("store#Pass", "mykey", "key#Pass");
 
     expect(keystoreFormat(bytes)).toEqual({ kind: "jks", aliases: ["mykey"] });
-    const result = await importKeystore(
-      bytes,
-      "store#Pass",
-      "MyKey",
-      "key#Pass"
-    );
+    const result = await importKeystore(bytes, "store#Pass", "MyKey", "key#Pass");
 
     if (!result.ok) throw new Error(result.problem);
     expect(result.checked).toBe(true);
     expect(result.keystore.alias).toBe("mykey");
-    expect(
-      decodeLikeTheWorkflow(packKeystoreSet(result.keystore)).keystore
-    ).toEqual(bytes);
+    expect(decodeLikeTheWorkflow(packKeystoreSet(result.keystore)).keystore).toEqual(bytes);
   });
 
   it("refuses a JKS file with a wrong store password, alias or key password", async () => {
     const bytes = await jksFixture("store#Pass", "mykey", "key#Pass");
 
-    expect(
-      await importKeystore(bytes, "wrong#Pass", "mykey", "key#Pass")
-    ).toEqual({
+    expect(await importKeystore(bytes, "wrong#Pass", "mykey", "key#Pass")).toEqual({
       ok: false,
       problem: "wrong_store_password",
     });
-    expect(
-      await importKeystore(bytes, "store#Pass", "other", "key#Pass")
-    ).toEqual({
+    expect(await importKeystore(bytes, "store#Pass", "other", "key#Pass")).toEqual({
       ok: false,
       problem: "alias_not_found",
       aliases: ["mykey"],
     });
-    expect(
-      await importKeystore(bytes, "store#Pass", "mykey", "wrong#Pass")
-    ).toEqual({
+    expect(await importKeystore(bytes, "store#Pass", "mykey", "wrong#Pass")).toEqual({
       ok: false,
       problem: "wrong_key_password",
     });
@@ -367,9 +306,7 @@ describe("importKeystore", () => {
   it("refuses what is not a keystore, empty fields, a separator and an oversized file", async () => {
     const bytes = await pkcs12Fixture("p12#Pass", "upload");
 
-    expect(
-      await importKeystore(new TextEncoder().encode("hello"), "a", "b", "c")
-    ).toEqual({
+    expect(await importKeystore(new TextEncoder().encode("hello"), "a", "b", "c")).toEqual({
       ok: false,
       problem: "not_keystore",
     });
@@ -377,9 +314,7 @@ describe("importKeystore", () => {
       ok: false,
       problem: "empty",
     });
-    expect(
-      await importKeystore(bytes, "p12|Pass", "upload", "p12|Pass")
-    ).toEqual({
+    expect(await importKeystore(bytes, "p12|Pass", "upload", "p12|Pass")).toEqual({
       ok: false,
       problem: "contains_pipe",
     });

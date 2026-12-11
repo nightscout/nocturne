@@ -63,9 +63,7 @@ function link(
     state,
     accountLogin: "octo",
     repositoryFullName:
-      state === AppBuildLinkState.RepositoryNotChosen
-        ? undefined
-        : "octo/my-aaps",
+      state === AppBuildLinkState.RepositoryNotChosen ? undefined : "octo/my-aaps",
     repositoryUrl:
       state === AppBuildLinkState.RepositoryNotChosen
         ? undefined
@@ -99,13 +97,9 @@ function run(
   };
 }
 
-const button = (name: string) =>
-  browserPage.getByRole("button", { name, exact: true });
+const button = (name: string) => browserPage.getByRole("button", { name, exact: true });
 
-/**
- * A refusal as SvelteKit hands a remote command's `error(status, code)` to the
- * browser.
- */
+/** A refusal as SvelteKit hands a remote command's `error(status, code)` to the browser. */
 const refused = (status: number, code: string) => ({
   status,
   body: { message: code },
@@ -128,11 +122,7 @@ describe("App builds page", () => {
     render(AppBuildsPage);
 
     await expect
-      .element(
-        browserPage.getByText(
-          "This Nocturne server has no GitHub app for app builds."
-        )
-      )
+      .element(browserPage.getByText("This Nocturne server has no GitHub app for app builds."))
       .toBeVisible();
     await expect
       .element(
@@ -140,13 +130,8 @@ describe("App builds page", () => {
           name: "How the server operator configures app builds",
         })
       )
-      .toHaveAttribute(
-        "href",
-        expect.stringContaining("/docs/configuration/github-build-app")
-      );
-    await expect
-      .element(button("Connect a repository"))
-      .not.toBeInTheDocument();
+      .toHaveAttribute("href", expect.stringContaining("/docs/configuration/github-build-app"));
+    await expect.element(button("Connect a repository")).not.toBeInTheDocument();
   });
 
   it("explains who owns what and gives the two steps when nothing is linked", async () => {
@@ -159,27 +144,17 @@ describe("App builds page", () => {
 
     await expect
       .element(
-        browserPage.getByText(
-          "The Nocturne server does not receive the key or its passwords."
-        )
+        browserPage.getByText("The Nocturne server does not receive the key or its passwords.")
       )
       .toBeVisible();
     await button("Connect a repository").click();
 
     await expect
       .element(browserPage.getByRole("link", { name: "Make the repository" }))
-      .toHaveAttribute(
-        "href",
-        "https://github.com/new?template_owner=nightscout"
-      );
+      .toHaveAttribute("href", "https://github.com/new?template_owner=nightscout");
     await expect
-      .element(
-        browserPage.getByRole("link", { name: "Connect the repository" })
-      )
-      .toHaveAttribute(
-        "href",
-        "https://github.com/apps/nocturne/installations/new?state=s"
-      );
+      .element(browserPage.getByRole("link", { name: "Connect the repository" }))
+      .toHaveAttribute("href", "https://github.com/apps/nocturne/installations/new?state=s");
     expect(appBuildsMocks.begin).toHaveBeenCalledWith("aaps");
   });
 
@@ -191,9 +166,7 @@ describe("App builds page", () => {
     render(AppBuildsPage);
 
     await expect.element(button("Use this repository")).toBeDisabled();
-    await expect
-      .element(browserPage.getByText("Select a repository").first())
-      .toBeVisible();
+    await expect.element(browserPage.getByText("Select a repository").first()).toBeVisible();
     expect(appBuildsMocks.repositories).toHaveBeenCalledWith("aaps");
   });
 
@@ -201,26 +174,17 @@ describe("App builds page", () => {
     linked(
       link(AppBuildLinkState.Invalid, {
         validation: {
-          problems: [
-            AppBuildRepositoryProblem.NotPrivate,
-            AppBuildRepositoryProblem.WrongTemplate,
-          ],
+          problems: [AppBuildRepositoryProblem.NotPrivate, AppBuildRepositoryProblem.WrongTemplate],
         },
       })
     );
     render(AppBuildsPage);
 
     await expect
-      .element(
-        browserPage.getByText(
-          "The repository is public. Make it private on GitHub."
-        )
-      )
+      .element(browserPage.getByText("The repository is public. Make it private on GitHub."))
       .toBeVisible();
     await expect
-      .element(
-        browserPage.getByText("was not made from the AAPS Builder template")
-      )
+      .element(browserPage.getByText("was not made from the AAPS Builder template"))
       .toBeVisible();
     await expect.element(button("Connect again")).toBeVisible();
   });
@@ -243,9 +207,7 @@ describe("App builds page", () => {
     linked(link(AppBuildLinkState.LinkerNotAdmin));
     render(AppBuildsPage);
 
-    await expect
-      .element(browserPage.getByText("is not an admin of it now"))
-      .toBeVisible();
+    await expect.element(browserPage.getByText("is not an admin of it now")).toBeVisible();
     await expect.element(button("Connect again")).toBeVisible();
   });
 
@@ -255,45 +217,30 @@ describe("App builds page", () => {
 
     await expect.element(button("Import my key")).toBeVisible();
     await expect.element(button("Make a new key")).toBeVisible();
-    await expect
-      .element(browserPage.getByText("import the key that you use now"))
-      .toBeVisible();
+    await expect.element(browserPage.getByText("import the key that you use now")).toBeVisible();
   });
 
   it("starts a build with the target's inputs and lists the runs with their GitHub pages", async () => {
     linked(link(AppBuildLinkState.Ready));
     appBuildsMocks.runs.mockReturnValue(
-      remoteQuery(() => [
-        run(7, AppBuildRunState.Succeeded, "AAPS 3.3.2 fullRelease"),
-      ])
+      remoteQuery(() => [run(7, AppBuildRunState.Succeeded, "AAPS 3.3.2 fullRelease")])
     );
     appBuildsMocks.dispatch.mockResolvedValue({
       runsUrl: "https://github.com/octo/my-aaps/actions",
     });
     render(AppBuildsPage);
 
-    await expect
-      .element(browserPage.getByLabelText("AAPS version"))
-      .toHaveValue("latest");
-    await expect
-      .element(browserPage.getByText("AAPS 3.3.2 fullRelease"))
-      .toBeVisible();
+    await expect.element(browserPage.getByLabelText("AAPS version")).toHaveValue("latest");
+    await expect.element(browserPage.getByText("AAPS 3.3.2 fullRelease")).toBeVisible();
     await expect.element(browserPage.getByText("Succeeded")).toBeVisible();
     await expect
       .element(browserPage.getByRole("link", { name: "Open on GitHub" }))
-      .toHaveAttribute(
-        "href",
-        "https://github.com/octo/my-aaps/actions/runs/7"
-      );
-    await expect
-      .element(browserPage.getByText("GitHub keeps the file for 14 days"))
-      .toBeVisible();
+      .toHaveAttribute("href", "https://github.com/octo/my-aaps/actions/runs/7");
+    await expect.element(browserPage.getByText("GitHub keeps the file for 14 days")).toBeVisible();
 
     await button("Start build").click();
 
-    await expect
-      .element(browserPage.getByText("The build started"))
-      .toBeVisible();
+    await expect.element(browserPage.getByText("The build started")).toBeVisible();
     expect(appBuildsMocks.dispatch).toHaveBeenCalledWith({
       targetId: "aaps",
       request: { inputs: { version: "latest", variant: "fullRelease" } },
@@ -307,9 +254,7 @@ describe("App builds page", () => {
       AppBuildLinkState.Ready,
     ]) {
       linked(link(state, { linkedByCaller: false }));
-      appBuildsMocks.runs.mockReturnValue(
-        remoteQuery(() => [run(3, AppBuildRunState.Failed)])
-      );
+      appBuildsMocks.runs.mockReturnValue(remoteQuery(() => [run(3, AppBuildRunState.Failed)]));
       const screen = render(AppBuildsPage);
 
       await expect
@@ -345,9 +290,7 @@ describe("App builds page", () => {
     await button("Disconnect").click();
 
     await expect
-      .element(
-        browserPage.getByRole("link", { name: "Open the GitHub app settings" })
-      )
+      .element(browserPage.getByRole("link", { name: "Open the GitHub app settings" }))
       .toHaveAttribute("href", "https://github.com/settings/installations/42");
     expect(appBuildsMocks.unlink).toHaveBeenCalledWith("aaps");
   });
@@ -357,33 +300,25 @@ describe("App builds page", () => {
     appBuildsMocks.unlink.mockResolvedValue({
       uninstallUrl: "https://github.com/settings/installations/42",
     });
-    page.url = new URL(
-      "http://localhost/settings/app-builds?target=aaps&linked=success"
-    );
+    page.url = new URL("http://localhost/settings/app-builds?target=aaps&linked=success");
     afterNavigateCallbacks.length = 0;
     render(AppBuildsPage, { linked: "success" });
 
     await expect
-      .element(
-        browserPage.getByText("The repository is connected to Nocturne.")
-      )
+      .element(browserPage.getByText("The repository is connected to Nocturne."))
       .toBeVisible();
     expect(page.url.search).not.toBe("");
     for (const callback of afterNavigateCallbacks) callback({ type: "enter" });
     expect(page.url.search).toBe("");
     await expect
-      .element(
-        browserPage.getByText("The repository is connected to Nocturne.")
-      )
+      .element(browserPage.getByText("The repository is connected to Nocturne."))
       .toBeVisible();
 
     await button("Disconnect the repository").click();
     await button("Disconnect").click();
 
     await expect
-      .element(
-        browserPage.getByText("The repository is connected to Nocturne.")
-      )
+      .element(browserPage.getByText("The repository is connected to Nocturne."))
       .not.toBeInTheDocument();
   });
 
@@ -424,12 +359,8 @@ describe("App builds page", () => {
 
     await button("Replace the signing key").click();
     await button("Make a new key").click();
-    await browserPage
-      .getByLabelText("Password for the new key")
-      .fill("Secret#Pass1");
-    await browserPage
-      .getByLabelText("Type the password again")
-      .fill("Secret#Pass1");
+    await browserPage.getByLabelText("Password for the new key").fill("Secret#Pass1");
+    await browserPage.getByLabelText("Type the password again").fill("Secret#Pass1");
     await button("Make the key").click();
     await button("Download the backup file").click();
     await button("Save the key to GitHub").click();
@@ -437,11 +368,7 @@ describe("App builds page", () => {
     await expect.element(button("Cancel")).toBeDisabled();
     release();
     await expect
-      .element(
-        browserPage.getByText(
-          "The new signing key is saved. The next build uses it."
-        )
-      )
+      .element(browserPage.getByText("The new signing key is saved. The next build uses it."))
       .toBeVisible();
   });
 
@@ -465,12 +392,8 @@ describe("App builds page", () => {
     linked(link(AppBuildLinkState.Ready, { linkedByCaller: false }));
     render(AppBuildsPage);
 
-    await expect
-      .element(browserPage.getByText("Recent builds").first())
-      .toBeVisible();
-    await expect
-      .element(button("Replace the signing key"))
-      .not.toBeInTheDocument();
+    await expect.element(browserPage.getByText("Recent builds").first()).toBeVisible();
+    await expect.element(button("Replace the signing key")).not.toBeInTheDocument();
   });
 
   it("says when no repository can be chosen, and offers to connect again", async () => {
@@ -479,20 +402,14 @@ describe("App builds page", () => {
     render(AppBuildsPage);
 
     await expect
-      .element(
-        browserPage.getByText(
-          "cannot get access to a repository that you are an admin of"
-        )
-      )
+      .element(browserPage.getByText("cannot get access to a repository that you are an admin of"))
       .toBeVisible();
     await expect.element(button("Use this repository")).not.toBeInTheDocument();
     await expect.element(button("Connect again")).toBeVisible();
   });
 
   it("does not render an address that is not https as a link", async () => {
-    linked(
-      link(AppBuildLinkState.Ready, { repositoryUrl: "javascript:alert(1)" })
-    );
+    linked(link(AppBuildLinkState.Ready, { repositoryUrl: "javascript:alert(1)" }));
     appBuildsMocks.runs.mockReturnValue(
       remoteQuery(() => [
         {
@@ -524,9 +441,7 @@ describe("App builds page", () => {
 
     await expect.element(browserPage.getByText("not secure")).toBeVisible();
     await expect
-      .element(
-        browserPage.getByRole("link", { name: "Connect the repository" })
-      )
+      .element(browserPage.getByRole("link", { name: "Connect the repository" }))
       .not.toBeInTheDocument();
   });
 
@@ -544,25 +459,17 @@ describe("App builds page", () => {
     render(AppBuildsPage);
 
     await expect
-      .element(
-        browserPage.getByText(
-          "This page cannot save the signing key for this app."
-        )
-      )
+      .element(browserPage.getByText("This page cannot save the signing key for this app."))
       .toBeVisible();
     await expect.element(button("Make a new key")).not.toBeInTheDocument();
-    await expect
-      .element(browserPage.getByText("AAPS", { exact: true }))
-      .not.toBeInTheDocument();
+    await expect.element(browserPage.getByText("AAPS", { exact: true })).not.toBeInTheDocument();
   });
 
   it("shows the callback outcome", async () => {
     showStatus({ configured: true, targets: [AAPS], links: [] });
     const success = render(AppBuildsPage, { linked: "success" });
     await expect
-      .element(
-        browserPage.getByText("The repository is connected to Nocturne.")
-      )
+      .element(browserPage.getByText("The repository is connected to Nocturne."))
       .toBeVisible();
     success.unmount();
 
@@ -578,11 +485,7 @@ describe("App builds page", () => {
 
     render(AppBuildsPage, { error: "something_new" });
     await expect
-      .element(
-        browserPage.getByText(
-          "Nocturne could not connect the repository. Try again."
-        )
-      )
+      .element(browserPage.getByText("Nocturne could not connect the repository. Try again."))
       .toBeVisible();
   });
 
@@ -593,21 +496,15 @@ describe("App builds page", () => {
 
     await button("Start build").click();
 
-    await expect
-      .element(browserPage.getByText("is not an admin of it now"))
-      .toBeVisible();
+    await expect.element(browserPage.getByText("is not an admin of it now")).toBeVisible();
   });
 
   it("words a status read that failed", async () => {
-    appBuildsMocks.status.mockReturnValue(
-      remoteQueryError(refused(500, "github_unavailable"))
-    );
+    appBuildsMocks.status.mockReturnValue(remoteQueryError(refused(500, "github_unavailable")));
     render(AppBuildsPage);
 
     await expect
-      .element(
-        browserPage.getByText("GitHub did not respond. Try again later.")
-      )
+      .element(browserPage.getByText("GitHub did not respond. Try again later."))
       .toBeVisible();
   });
 
@@ -616,11 +513,7 @@ describe("App builds page", () => {
     render(AppBuildsPage);
 
     await expect
-      .element(
-        browserPage.getByText(
-          "You must have permission to change the site settings"
-        )
-      )
+      .element(browserPage.getByText("You must have permission to change the site settings"))
       .toBeVisible();
     expect(appBuildsMocks.status).not.toHaveBeenCalled();
   });
@@ -639,10 +532,7 @@ describe("Signing key step", () => {
     appBuildsMocks.secretKey.mockReturnValue(
       createQueryResource(async () => ({
         keyId: "568250167242549743",
-        key: sodium.to_base64(
-          repositoryKey.publicKey,
-          sodium.base64_variants.ORIGINAL
-        ),
+        key: sodium.to_base64(repositoryKey.publicKey, sodium.base64_variants.ORIGINAL),
       }))
     );
     appBuildsMocks.put.mockResolvedValue({
@@ -659,9 +549,7 @@ describe("Signing key step", () => {
     await button("Make the key").click();
 
     await expect
-      .element(
-        browserPage.getByText("Nocturne cannot recover the key or its password")
-      )
+      .element(browserPage.getByText("Nocturne cannot recover the key or its password"))
       .toBeVisible();
     await expect.element(button("Save the key to GitHub")).toBeDisabled();
 
@@ -678,18 +566,12 @@ describe("Signing key step", () => {
     };
     expect(argument.targetId).toBe("aaps");
     expect(argument.name).toBe("KEYSTORE_SET");
-    expect(Object.keys(argument.request).sort()).toEqual([
-      "encryptedValue",
-      "keyId",
-    ]);
+    expect(Object.keys(argument.request).sort()).toEqual(["encryptedValue", "keyId"]);
     expect(argument.request.keyId).toBe("568250167242549743");
 
     const packed = sodium.to_string(
       sodium.crypto_box_seal_open(
-        sodium.from_base64(
-          argument.request.encryptedValue,
-          sodium.base64_variants.ORIGINAL
-        ),
+        sodium.from_base64(argument.request.encryptedValue, sodium.base64_variants.ORIGINAL),
         repositoryKey.publicKey,
         repositoryKey.privateKey
       )
@@ -738,12 +620,8 @@ describe("Signing key step", () => {
       })
     );
 
-    await expect
-      .element(browserPage.getByText("This file is not a keystore file."))
-      .toBeVisible();
-    await expect
-      .element(button("Save the key to GitHub"))
-      .not.toBeInTheDocument();
+    await expect.element(browserPage.getByText("This file is not a keystore file.")).toBeVisible();
+    await expect.element(button("Save the key to GitHub")).not.toBeInTheDocument();
   });
 
   it("accepts an existing keystore with its password, and drops the check when a field changes", async () => {
@@ -755,32 +633,22 @@ describe("Signing key step", () => {
     await browserPage
       .getByLabelText(/Keystore file/)
       .upload(new File([existing.bytes.slice()], "upload.p12"));
-    await browserPage
-      .getByLabelText("Keystore password", { exact: true })
-      .fill("Wrong#Pass");
+    await browserPage.getByLabelText("Keystore password", { exact: true }).fill("Wrong#Pass");
     await browserPage.getByLabelText("Key alias").fill("key0");
     await button("Check the key").click();
     await expect
       .element(browserPage.getByText("The keystore password is not correct."))
       .toBeVisible();
 
-    await browserPage
-      .getByLabelText("Keystore password", { exact: true })
-      .fill("Existing#1");
+    await browserPage.getByLabelText("Keystore password", { exact: true }).fill("Existing#1");
     await button("Check the key").click();
     await expect
-      .element(
-        browserPage.getByText("The keystore and the passwords are correct.")
-      )
+      .element(browserPage.getByText("The keystore and the passwords are correct."))
       .toBeVisible();
     await expect.element(button("Save the key to GitHub")).toBeEnabled();
 
-    await browserPage
-      .getByLabelText("Keystore password", { exact: true })
-      .fill("Existing#2");
-    await expect
-      .element(button("Save the key to GitHub"))
-      .not.toBeInTheDocument();
+    await browserPage.getByLabelText("Keystore password", { exact: true }).fill("Existing#2");
+    await expect.element(button("Save the key to GitHub")).not.toBeInTheDocument();
   });
 });
 
@@ -796,9 +664,7 @@ describe("Recent builds", () => {
     appBuildsMocks.runs.mockReturnValue(resource);
     render(BuildRuns, { targetId: "aaps", pollMs: 20 });
 
-    await expect
-      .poll(() => refresh.mock.calls.length)
-      .toBeGreaterThanOrEqual(3);
+    await expect.poll(() => refresh.mock.calls.length).toBeGreaterThanOrEqual(3);
 
     source.runs = [run(1, AppBuildRunState.Succeeded)];
     await expect.element(browserPage.getByText("Succeeded")).toBeVisible();
@@ -830,9 +696,7 @@ describe("Recent builds", () => {
       expectingRun: true,
     });
 
-    await expect
-      .poll(() => refresh.mock.calls.length)
-      .toBeGreaterThanOrEqual(3);
+    await expect.poll(() => refresh.mock.calls.length).toBeGreaterThanOrEqual(3);
 
     await screen.rerender({
       targetId: "aaps",

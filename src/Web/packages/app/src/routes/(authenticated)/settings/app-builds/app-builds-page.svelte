@@ -10,11 +10,7 @@
   import { docsUrl } from "#lib/docs-url.js";
   import { getAppBuildsStatus } from "#lib/api/generated/appBuilds.generated.remote.js";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
-  import {
-    callbackErrorText,
-    describeError,
-    linkedText,
-  } from "./app-builds-copy.svelte";
+  import { callbackErrorText, describeError, linkedText } from "./app-builds-copy.svelte";
   import AppBuildTarget from "./AppBuildTarget.svelte";
 
   interface Props {
@@ -48,12 +44,8 @@
   afterNavigate(() => {
     if (!outcome.linked && !outcome.error) return;
     const url = new URL(page.url.href);
-    if (
-      !["linked", "error", "target"].some((name) => url.searchParams.has(name))
-    )
-      return;
-    for (const name of ["linked", "error", "target"])
-      url.searchParams.delete(name);
+    if (!["linked", "error", "target"].some((name) => url.searchParams.has(name))) return;
+    for (const name of ["linked", "error", "target"]) url.searchParams.delete(name);
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus its query, already resolved
     void replaceState(url, page.state).catch(() => {});
   });
@@ -65,9 +57,7 @@
 
 <div class="@container container mx-auto max-w-4xl space-y-6 p-3 @md:p-6">
   <div class="flex items-center gap-3">
-    <div
-      class="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10"
-    >
+    <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
       <Hammer class="h-5 w-5 text-primary" />
     </div>
     <div>
@@ -108,10 +98,7 @@
       <!-- eslint-disable svelte/no-navigation-without-resolve -- an absolute URL to the docs site, not an app route -->
       <a
         class="inline-block text-sm underline"
-        href={docsUrl(
-          "/docs/configuration/github-build-app",
-          "app-builds-not-configured"
-        )}
+        href={docsUrl("/docs/configuration/github-build-app", "app-builds-not-configured")}
         target="_blank"
         rel="noreferrer"
       >
@@ -123,9 +110,7 @@
     {#each status.targets ?? [] as target (target.id)}
       <AppBuildTarget
         {target}
-        link={status.links?.find(
-          (candidate) => candidate.targetId === target.id
-        )}
+        link={status.links?.find((candidate) => candidate.targetId === target.id)}
         onUnlinked={() => (dismissed = true)}
       />
     {/each}

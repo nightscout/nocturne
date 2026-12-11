@@ -10,9 +10,9 @@ const exceptionSource = readFileSync(
   ),
   "utf8"
 );
-const codes = [
-  ...exceptionSource.matchAll(/public const string \w+ = "([a-z_]+)";/g),
-].map((match) => match[1]);
+const codes = [...exceptionSource.matchAll(/public const string \w+ = "([a-z_]+)";/g)].map(
+  (match) => match[1]
+);
 
 describe("app build error copy", () => {
   it("reads every code AppBuildException declares", () => {
@@ -21,9 +21,7 @@ describe("app build error copy", () => {
 
   it.each(codes)("has a sentence for %s", (code) => {
     expect(errorText(code)).toEqual(expect.any(String));
-    expect(describeError({ status: 400, body: { message: code } })).toBe(
-      errorText(code)
-    );
+    expect(describeError({ status: 400, body: { message: code } })).toBe(errorText(code));
   });
 
   it("answers the statuses the generated wrappers forward without a code", () => {
@@ -33,9 +31,9 @@ describe("app build error copy", () => {
     });
     expect(limited).not.toMatch(/GitHub/);
     expect(limited).toBe(rateLimitedError());
-    expect(
-      describeError({ status: 404, body: { message: "Not found" } })
-    ).toMatch(/Reload the page/);
+    expect(describeError({ status: 404, body: { message: "Not found" } })).toMatch(
+      /Reload the page/
+    );
     expect(describeError(new Error("network"))).toMatch(/Try again/);
   });
 
@@ -47,8 +45,8 @@ describe("app build error copy", () => {
 
   it("does not answer an unknown code with its text", () => {
     expect(errorText("constructor")).toBeUndefined();
-    expect(
-      describeError({ status: 400, body: { message: "a server sentence" } })
-    ).not.toContain("a server sentence");
+    expect(describeError({ status: 400, body: { message: "a server sentence" } })).not.toContain(
+      "a server sentence"
+    );
   });
 });

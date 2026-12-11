@@ -5,10 +5,7 @@ const OWNER: SettingsViewer = { grantedScopes: ["*"], isPlatformAdmin: false };
 
 function hrefs(viewer: SettingsViewer): Record<string, string[]> {
   return Object.fromEntries(
-    visibleSettingsGroups(viewer).map((group) => [
-      group.id,
-      group.links.map((l) => l.href),
-    ])
+    visibleSettingsGroups(viewer).map((group) => [group.id, group.links.map((l) => l.href)])
   );
 }
 
@@ -46,9 +43,7 @@ describe("visibleSettingsGroups", () => {
   });
 
   it("offers a platform admin who holds no site scope the platform group still", () => {
-    expect(
-      Object.keys(hrefs({ grantedScopes: [], isPlatformAdmin: true }))
-    ).toContain("platform");
+    expect(Object.keys(hrefs({ grantedScopes: [], isPlatformAdmin: true }))).toContain("platform");
   });
 
   it("offers each site page only to a member holding one of its scopes", () => {
@@ -66,10 +61,7 @@ describe("visibleSettingsGroups", () => {
   });
 
   it("satisfies a read scope with its readwrite counterpart", () => {
-    expect(
-      hrefs({ grantedScopes: ["therapy.readwrite"], isPlatformAdmin: false })
-        .site
-    ).toEqual([
+    expect(hrefs({ grantedScopes: ["therapy.readwrite"], isPlatformAdmin: false }).site).toEqual([
       "/settings/patient",
       "/settings/profile",
       "/settings/connectors",
@@ -78,9 +70,9 @@ describe("visibleSettingsGroups", () => {
 
   it("offers App builds only to a member who can change the site settings", () => {
     expect(hrefs(OWNER).site).toContain("/settings/app-builds");
-    expect(
-      hrefs({ grantedScopes: ["tenant.settings"], isPlatformAdmin: false }).site
-    ).toContain("/settings/app-builds");
+    expect(hrefs({ grantedScopes: ["tenant.settings"], isPlatformAdmin: false }).site).toContain(
+      "/settings/app-builds"
+    );
     expect(
       hrefs({
         grantedScopes: ["therapy.readwrite", "members.manage"],
@@ -90,21 +82,19 @@ describe("visibleSettingsGroups", () => {
   });
 
   it("offers every member Connectors & apps, where their own apps and API keys are", () => {
-    expect(
-      hrefs({ grantedScopes: ["glucose.read"], isPlatformAdmin: false }).site
-    ).toEqual(["/settings/connectors"]);
+    expect(hrefs({ grantedScopes: ["glucose.read"], isPlatformAdmin: false }).site).toEqual([
+      "/settings/connectors",
+    ]);
   });
 
   it("drops a group left with no links", () => {
-    expect(
-      Object.keys(hrefs({ grantedScopes: [], isPlatformAdmin: false }))
-    ).not.toContain("platform");
+    expect(Object.keys(hrefs({ grantedScopes: [], isPlatformAdmin: false }))).not.toContain(
+      "platform"
+    );
   });
 
   it("does not offer the help pages as settings", () => {
-    const all = Object.values(
-      hrefs({ ...OWNER, isPlatformAdmin: true })
-    ).flat();
+    const all = Object.values(hrefs({ ...OWNER, isPlatformAdmin: true })).flat();
 
     expect(all).not.toContain("/settings/support");
     expect(all).not.toContain("/community");

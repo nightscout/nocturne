@@ -6,10 +6,7 @@ describe("sealSecret", () => {
   it("seals a value that only the repository's private key opens", async () => {
     await sodium.ready;
     const pair = sodium.crypto_box_keypair();
-    const publicKey = sodium.to_base64(
-      pair.publicKey,
-      sodium.base64_variants.ORIGINAL
-    );
+    const publicKey = sodium.to_base64(pair.publicKey, sodium.base64_variants.ORIGINAL);
     const plaintext = "a2V5c3RvcmU=|store#Pass1|key0|store#Pass1";
 
     const sealed = await sealSecret(plaintext, publicKey);
@@ -21,9 +18,7 @@ describe("sealSecret", () => {
 
     expect(sodium.to_string(opened)).toBe(plaintext);
     expect(sealed).not.toContain("store#Pass1");
-    expect(Buffer.from(sealed, "base64").toString("latin1")).not.toContain(
-      "store#Pass1"
-    );
+    expect(Buffer.from(sealed, "base64").toString("latin1")).not.toContain("store#Pass1");
     expect(await sealSecret(plaintext, publicKey)).not.toBe(sealed);
   });
 

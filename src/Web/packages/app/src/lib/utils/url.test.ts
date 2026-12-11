@@ -3,9 +3,7 @@ import { httpsHref } from "./url";
 
 describe("httpsHref", () => {
   it("keeps an absolute https URL", () => {
-    expect(httpsHref("https://github.com/octo/my-aaps")).toBe(
-      "https://github.com/octo/my-aaps"
-    );
+    expect(httpsHref("https://github.com/octo/my-aaps")).toBe("https://github.com/octo/my-aaps");
   });
 
   it("drops every other scheme, a relative address and nothing", () => {

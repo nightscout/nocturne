@@ -1,22 +1,17 @@
 /**
- * The signing keystore for an AAPS Builder repository, made or checked in the
- * browser, and the `KEYSTORE_SET` secret packed from it. Nothing here leaves
- * the browser: the caller seals the packed value (`sealed-secret.ts`) before
- * anything is sent.
+ * The signing keystore for an AAPS Builder repository, made or checked in the browser, and the
+ * `KEYSTORE_SET` secret packed from it. Nothing here leaves the browser: the caller seals the
+ * packed value (`sealed-secret.ts`) before anything is sent.
  *
- * Ported from the inline script of the AAPS documentation's "AAPS Builder setup
- * page".
+ * Ported from the inline script of the AAPS documentation's "AAPS Builder setup page".
  *
- * - Page:
- *   https://androidaps.readthedocs.io/en/latest/SettingUpAaps/BrowserBuildAapsBuilderSetup.html
+ * - Page: https://androidaps.readthedocs.io/en/latest/SettingUpAaps/BrowserBuildAapsBuilderSetup.html
  * - Source: https://github.com/nightscout/AndroidAPSdocs
- * - Based on: AAPS Builder by the AAPS Builder authors,
- *   https://github.com/dio99/aaps-builder
+ * - Based on: AAPS Builder by the AAPS Builder authors, https://github.com/dio99/aaps-builder
  * - Licence: GNU Affero General Public License v3.0 (AGPL-3.0)
  *
- * The checks, password rules, key parameters and packing are upstream's. The
- * Google Drive step is left out, and problems are returned as codes for the
- * page to word.
+ * The checks, password rules, key parameters and packing are upstream's. The Google Drive step is
+ * left out, and problems are returned as codes for the page to word.
  */
 import forge from "node-forge";
 
@@ -24,15 +19,15 @@ import forge from "node-forge";
 export const NEW_KEY_ALIAS = "key0";
 
 /**
- * Upstream's backup file name. The file is PKCS12, which keytool and Android
- * Studio read by content.
+ * Upstream's backup file name. The file is PKCS12, which keytool and Android Studio read by
+ * content.
  */
 export const BACKUP_FILE_NAME = "aaps-keystore.jks";
 
 /**
- * The largest keystore file accepted. Sealed and base64-encoded, the packed
- * secret grows to about 2.4 times the file, and the API refuses a sealed value
- * over 65,536 characters (`SealedAppBuildSecret.EncryptedValue`).
+ * The largest keystore file accepted. Sealed and base64-encoded, the packed secret grows to about
+ * 2.4 times the file, and the API refuses a sealed value over 65,536 characters
+ * (`SealedAppBuildSecret.EncryptedValue`).
  */
 export const MAX_KEYSTORE_BYTES = 24 * 1024;
 
@@ -43,10 +38,7 @@ export interface SigningKeystore {
   keyPassword: string;
 }
 
-export type NewPasswordProblem =
-  | "too_short"
-  | "mismatch"
-  | "not_printable_ascii";
+export type NewPasswordProblem = "too_short" | "mismatch" | "not_printable_ascii";
 
 export type ImportProblem =
   | "not_keystore"
@@ -62,8 +54,8 @@ export type ImportResult =
   | { ok: false; problem: ImportProblem; aliases?: string[] };
 
 /**
- * What a file holds, read without a password: JKS with its key aliases, or (by
- * its DER start) PKCS12.
+ * What a file holds, read without a password: JKS with its key aliases, or (by its DER start)
+ * PKCS12.
  */
 export type KeystoreFormat =
   | { kind: "jks"; aliases: string[] }
@@ -81,10 +73,7 @@ forge.random.getBytes = (count, callback) => {
   return bytes;
 };
 
-/**
- * Upstream's rules for a new password, which is both the store and the key
- * password.
- */
+/** Upstream's rules for a new password, which is both the store and the key password. */
 export function newPasswordProblem(
   password: string,
   confirmation: string
@@ -98,14 +87,11 @@ export function newPasswordProblem(
 }
 
 /**
- * A new RSA 2048 key with a self-signed 50-year certificate, in a PKCS12 store
- * under {@link NEW_KEY_ALIAS}.
+ * A new RSA 2048 key with a self-signed 50-year certificate, in a PKCS12 store under
+ * {@link NEW_KEY_ALIAS}.
  */
-export async function createKeystore(
-  password: string
-): Promise<SigningKeystore> {
-  if (newPasswordProblem(password, password))
-    throw new Error("password_rejected");
+export async function createKeystore(password: string): Promise<SigningKeystore> {
+  if (newPasswordProblem(password, password)) throw new Error("password_rejected");
 
   const pair = await crypto.subtle.generateKey(
     {
@@ -117,20 +103,15 @@ export async function createKeystore(
     true,
     ["sign", "verify"]
   );
-  const pkcs8 = new Uint8Array(
-    await crypto.subtle.exportKey("pkcs8", pair.privateKey)
-  );
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
   const key = forge.pki.privateKeyFromAsn1(fromDer(pkcs8));
 
   const cert = forge.pki.createCertificate();
   cert.publicKey = forge.pki.setRsaPublicKey(key.n, key.e);
-  cert.serialNumber =
-    "01" + forge.util.bytesToHex(forge.random.getBytesSync(8));
+  cert.serialNumber = "01" + forge.util.bytesToHex(forge.random.getBytesSync(8));
   cert.validity.notBefore = new Date();
   cert.validity.notAfter = new Date();
-  cert.validity.notAfter.setFullYear(
-    cert.validity.notBefore.getFullYear() + 50
-  );
+  cert.validity.notAfter.setFullYear(cert.validity.notBefore.getFullYear() + 50);
   const subject = [{ name: "commonName", value: "AAPS" }];
   cert.setSubject(subject);
   cert.setIssuer(subject);
@@ -152,10 +133,8 @@ export async function createKeystore(
 
 export function keystoreFormat(bytes: Uint8Array): KeystoreFormat | null {
   const jks = tryParseJks(bytes);
-  if (jks)
-    return { kind: "jks", aliases: jks.entries.map((entry) => entry.alias) };
-  if (bytes[0] === 0x30)
-    return { kind: "pkcs12", aliases: pkcs12FriendlyNames(bytes) };
+  if (jks) return { kind: "jks", aliases: jks.entries.map((entry) => entry.alias) };
+  if (bytes[0] === 0x30) return { kind: "pkcs12", aliases: pkcs12FriendlyNames(bytes) };
   return null;
 }
 
@@ -163,9 +142,9 @@ const DATA_OID = "1.2.840.113549.1.7.1";
 const FRIENDLY_NAME_OID = "1.2.840.113549.1.9.20";
 
 /**
- * The friendly names a PKCS12 file shows without its password: those of the
- * bags in unencrypted SafeContents, where keytool and forge put the key bag.
- * Empty when there are none or the file cannot be read.
+ * The friendly names a PKCS12 file shows without its password: those of the bags in unencrypted
+ * SafeContents, where keytool and forge put the key bag. Empty when there are none or the file
+ * cannot be read.
  */
 function pkcs12FriendlyNames(bytes: Uint8Array): string[] {
   try {
@@ -195,15 +174,10 @@ function children(node: forge.asn1.Asn1 | undefined): forge.asn1.Asn1[] {
 }
 
 function oidOf(node: forge.asn1.Asn1 | undefined): string | undefined {
-  return node && typeof node.value === "string"
-    ? forge.asn1.derToOid(node.value)
-    : undefined;
+  return node && typeof node.value === "string" ? forge.asn1.derToOid(node.value) : undefined;
 }
 
-/**
- * The OCTET STRING of a `data` ContentInfo's `[0]` content, joined when BER
- * split it into parts.
- */
+/** The OCTET STRING of a `data` ContentInfo's `[0]` content, joined when BER split it into parts. */
 function dataContent(contentInfo: forge.asn1.Asn1 | undefined): string {
   const octets = children(children(contentInfo)[1])[0];
   if (!octets) return "";
@@ -214,22 +188,18 @@ function dataContent(contentInfo: forge.asn1.Asn1 | undefined): string {
 }
 
 function asn1FromOctets(octets: string): forge.asn1.Asn1 | undefined {
-  return octets
-    ? forge.asn1.fromDer(forge.util.createBuffer(octets))
-    : undefined;
+  return octets ? forge.asn1.fromDer(forge.util.createBuffer(octets)) : undefined;
 }
 
 /**
  * Checks an existing keystore as upstream does.
  *
- * - JKS: the store password against the file's digest, then the alias, then the
- *   key password against the key's own check value. The alias match ignores
- *   case and keeps the stored spelling.
- * - PKCS12: the store password against the MAC, and the alias against the bags'
- *   friendly names.
+ * - JKS: the store password against the file's digest, then the alias, then the key password against
+ *   the key's own check value. The alias match ignores case and keeps the stored spelling.
+ * - PKCS12: the store password against the MAC, and the alias against the bags' friendly names.
  *
- * A PKCS12 file forge cannot read for another reason is accepted unchecked
- * (`checked: false`). The build's own `jarsigner` step checks it.
+ * A PKCS12 file forge cannot read for another reason is accepted unchecked (`checked: false`). The
+ * build's own `jarsigner` step checks it.
  */
 export async function importKeystore(
   bytes: Uint8Array,
@@ -237,19 +207,13 @@ export async function importKeystore(
   alias: string,
   keyPassword: string
 ): Promise<ImportResult> {
-  if (bytes.length > MAX_KEYSTORE_BYTES)
-    return { ok: false, problem: "too_large" };
+  if (bytes.length > MAX_KEYSTORE_BYTES) return { ok: false, problem: "too_large" };
   const format = keystoreFormat(bytes);
   if (!format) return { ok: false, problem: "not_keystore" };
 
   alias = alias.trim();
-  if (!storePassword || !alias || !keyPassword)
-    return { ok: false, problem: "empty" };
-  if (
-    [storePassword, alias, keyPassword].some((value) =>
-      value.includes(SEPARATOR)
-    )
-  ) {
+  if (!storePassword || !alias || !keyPassword) return { ok: false, problem: "empty" };
+  if ([storePassword, alias, keyPassword].some((value) => value.includes(SEPARATOR))) {
     return { ok: false, problem: "contains_pipe" };
   }
 
@@ -263,17 +227,10 @@ export async function importKeystore(
     if (format.kind === "jks") {
       const jks = tryParseJks(bytes);
       if (!jks) return { ok: false, problem: "not_keystore" };
-      const digest = await sha1(
-        utf16be(storePassword),
-        utf8("Mighty Aphrodite"),
-        jks.body
-      );
-      if (!equalBytes(digest, jks.digest))
-        return { ok: false, problem: "wrong_store_password" };
+      const digest = await sha1(utf16be(storePassword), utf8("Mighty Aphrodite"), jks.body);
+      if (!equalBytes(digest, jks.digest)) return { ok: false, problem: "wrong_store_password" };
 
-      const entry = jks.entries.find(
-        (e) => e.alias.toLowerCase() === alias.toLowerCase()
-      );
+      const entry = jks.entries.find((e) => e.alias.toLowerCase() === alias.toLowerCase());
       if (!entry) {
         return {
           ok: false,
@@ -300,16 +257,11 @@ export async function importKeystore(
     const names = [
       ...new Set(
         p12.safeContents.flatMap((contents) =>
-          contents.safeBags.flatMap((bag) =>
-            friendlyNames(bag.attributes.friendlyName)
-          )
+          contents.safeBags.flatMap((bag) => friendlyNames(bag.attributes.friendlyName))
         )
       ),
     ];
-    if (
-      names.length > 0 &&
-      !names.some((name) => name.toLowerCase() === alias.toLowerCase())
-    ) {
+    if (names.length > 0 && !names.some((name) => name.toLowerCase() === alias.toLowerCase())) {
       return { ok: false, problem: "alias_not_found", aliases: names };
     }
     return accept(alias, true);
@@ -319,13 +271,11 @@ export async function importKeystore(
 }
 
 /**
- * The `KEYSTORE_SET` value: base64 of
- * `keystoreBase64|storePassword|alias|keyPassword`, which the AAPS Builder
- * workflow splits with `cut -d'|' -f1..4` after `base64 -d`.
+ * The `KEYSTORE_SET` value: base64 of `keystoreBase64|storePassword|alias|keyPassword`, which the
+ * AAPS Builder workflow splits with `cut -d'|' -f1..4` after `base64 -d`.
  *
- * It refuses a field the workflow would read back differently. A separator
- * moves the cut. A line break ends the `$GITHUB_ENV` line that the workflow
- * writes each value to.
+ * It refuses a field the workflow would read back differently. A separator moves the cut. A line
+ * break ends the `$GITHUB_ENV` line that the workflow writes each value to.
  */
 export function packKeystoreSet(keystore: SigningKeystore): string {
   const fields = [keystore.storePassword, keystore.alias, keystore.keyPassword];
@@ -365,9 +315,7 @@ function parseJks(bytes: Uint8Array): JksStore | null {
   const readUtf = () => {
     const length = view.getUint16(offset);
     offset += 2;
-    const text = new TextDecoder().decode(
-      bytes.subarray(offset, offset + length)
-    );
+    const text = new TextDecoder().decode(bytes.subarray(offset, offset + length));
     offset += length;
     return text;
   };
@@ -403,10 +351,7 @@ function parseJks(bytes: Uint8Array): JksStore | null {
   };
 }
 
-/**
- * Sun's JKS KeyProtector: decrypts the key with the SHA-1 keystream and
- * compares its check value.
- */
+/** Sun's JKS KeyProtector: decrypts the key with the SHA-1 keystream and compares its check value. */
 async function jksKeyPasswordMatches(
   encryptedKeyInfo: Uint8Array,
   password: string
@@ -432,15 +377,11 @@ async function jksKeyPasswordMatches(
 }
 
 function fromDer(bytes: Uint8Array): forge.asn1.Asn1 {
-  return forge.asn1.fromDer(
-    forge.util.createBuffer(forge.util.binary.raw.encode(bytes))
-  );
+  return forge.asn1.fromDer(forge.util.createBuffer(forge.util.binary.raw.encode(bytes)));
 }
 
 async function sha1(...parts: Uint8Array[]): Promise<Uint8Array> {
-  const all = new Uint8Array(
-    parts.reduce((total, part) => total + part.length, 0)
-  );
+  const all = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
   let offset = 0;
   for (const part of parts) {
     all.set(part, offset);

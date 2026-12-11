@@ -6,10 +6,7 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Upload from "@lucide/svelte/icons/upload";
   import type { SealedAppBuildSecret } from "#lib/api/index.js";
-  import type {
-    KeystoreFormat,
-    SigningKeystore,
-  } from "#lib/app-builds/keystore.js";
+  import type { KeystoreFormat, SigningKeystore } from "#lib/app-builds/keystore.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
@@ -36,15 +33,11 @@
     /** The app's display name. */
     appName: string;
     onSaved?: () => void;
-    /**
-     * Told whether a check, a new key or a save runs; a save in flight cannot
-     * be called back.
-     */
+    /** Told whether a check, a new key or a save runs; a save in flight cannot be called back. */
     onBusyChange?: (busy: boolean) => void;
   }
 
-  let { targetId, secretName, appName, onSaved, onBusyChange }: Props =
-    $props();
+  let { targetId, secretName, appName, onSaved, onBusyChange }: Props = $props();
 
   // Loaded only here, so node-forge and libsodium stay out of every other page's bundle.
   const keystoreLibrary = () => import("#lib/app-builds/keystore.js");
@@ -59,16 +52,13 @@
   let fileBytes: Uint8Array | null = null;
 
   /**
-   * Bumped whenever the selection changes or the step is left. An async read,
-   * check or key that finishes under an older generation belongs to a selection
-   * that is gone, so it is zeroed and dropped.
+   * Bumped whenever the selection changes or the step is left. An async read, check or key that
+   * finishes under an older generation belongs to a selection that is gone, so it is zeroed and
+   * dropped.
    */
   let generation = 0;
 
-  /**
-   * What is held: a checked or unchecked import, or a new key. Null while
-   * nothing is held.
-   */
+  /** What is held: a checked or unchecked import, or a new key. Null while nothing is held. */
   let heldKind = $state<"checked" | "unchecked" | "created" | null>(null);
 
   let fileInput = $state<HTMLInputElement | null>(null);
@@ -86,13 +76,10 @@
   let message = $state<string | null>(null);
 
   /**
-   * The sealed value, kept so a send that failed for a reason a retry can fix
-   * is sent again without the plaintext. `newKey` says what the user chooses
-   * again if it is dropped.
+   * The sealed value, kept so a send that failed for a reason a retry can fix is sent again without
+   * the plaintext. `newKey` says what the user chooses again if it is dropped.
    */
-  let sealed = $state<(SealedAppBuildSecret & { newKey: boolean }) | null>(
-    null
-  );
+  let sealed = $state<(SealedAppBuildSecret & { newKey: boolean }) | null>(null);
   let saving = $state(false);
   let saveError = $state<string | null>(null);
 
@@ -168,10 +155,7 @@
     }
   }
 
-  /**
-   * A change to a checked field makes the held keystore stale until it is
-   * checked again.
-   */
+  /** A change to a checked field makes the held keystore stale until it is checked again. */
   function dropCheck() {
     generation++;
     if (heldKind !== "checked" && heldKind !== "unchecked") return;
@@ -194,8 +178,7 @@
       );
       if (mine !== generation) {
         // A field edit leaves the file current; only a replaced file's bytes are spent.
-        if (result.ok && result.keystore.bytes !== fileBytes)
-          result.keystore.bytes.fill(0);
+        if (result.ok && result.keystore.bytes !== fileBytes) result.keystore.bytes.fill(0);
         return;
       }
       if (result.ok) {
@@ -208,8 +191,7 @@
       }
     } catch {
       if (mine === generation)
-        message =
-          "Nocturne could not read the keystore in this browser. Try again.";
+        message = "Nocturne could not read the keystore in this browser. Try again.";
     } finally {
       working = false;
     }
@@ -257,10 +239,7 @@
     backupDownloaded = true;
   }
 
-  /**
-   * A 5xx, a 429 or no answer at all; any other refusal is the same on a second
-   * send.
-   */
+  /** A 5xx, a 429 or no answer at all; any other refusal is the same on a second send. */
   function retryable(err: unknown): boolean {
     const status = errorStatus(err);
     return status === undefined || status === 429 || status >= 500;
@@ -285,10 +264,7 @@
         const key = await fresh(getAppBuildSecretKey(targetId));
         if (!current()) return;
         if (!key.key || !key.keyId) throw new Error("no_public_key");
-        const encryptedValue = await sealSecret(
-          packKeystoreSet(keystore),
-          key.key
-        );
+        const encryptedValue = await sealSecret(packKeystoreSet(keystore), key.key);
         if (!current()) return;
         sealed = {
           encryptedValue,
@@ -321,13 +297,12 @@
 <div class="space-y-4">
   <div class="space-y-2 text-sm">
     <p>
-      The build signs the app with your key. Your browser locks the key with the
-      public key of your repository before it sends it. The Nocturne server does
-      not receive the key or its passwords.
+      The build signs the app with your key. Your browser locks the key with the public key of your
+      repository before it sends it. The Nocturne server does not receive the key or its passwords.
     </p>
     <p class="font-medium">
-      If {appName} is already installed on your phone, import the key that you use
-      now. Only an app signed with the same key can update the installed app.
+      If {appName} is already installed on your phone, import the key that you use now. Only an app signed
+      with the same key can update the installed app.
     </p>
   </div>
 
@@ -353,9 +328,7 @@
   {#if mode === "import" && !sealed}
     <div class="space-y-3 rounded-lg border p-4">
       <div class="space-y-2">
-        <Label for="keystore-file">
-          Keystore file (.jks, .keystore, .p12 or .pfx)
-        </Label>
+        <Label for="keystore-file">Keystore file (.jks, .keystore, .p12 or .pfx)</Label>
         <Input
           id="keystore-file"
           bind:ref={fileInput}
@@ -436,13 +409,10 @@
         </Button>
       {/if}
       {#if heldKind === "checked"}
-        <p role="status" class="text-sm">
-          The keystore and the passwords are correct.
-        </p>
+        <p role="status" class="text-sm">The keystore and the passwords are correct.</p>
       {:else if heldKind === "unchecked"}
         <p role="status" class="text-sm">
-          Nocturne could not fully read this keystore. The build checks the
-          passwords.
+          Nocturne could not fully read this keystore. The build checks the passwords.
         </p>
       {/if}
     </div>
@@ -481,15 +451,13 @@
           <Alert.Title>CAUTION</Alert.Title>
           <Alert.Description>
             <p>
-              Download the backup file and keep it with the password in a safe
-              place. Nocturne cannot recover the key or its password.
+              Download the backup file and keep it with the password in a safe place. Nocturne
+              cannot recover the key or its password.
             </p>
+            <p>The alias of the key is key0. Write it down with the password.</p>
             <p>
-              The alias of the key is key0. Write it down with the password.
-            </p>
-            <p>
-              Each later update of the app must be signed with this key. An app
-              signed with a different key cannot update the installed app.
+              Each later update of the app must be signed with this key. An app signed with a
+              different key cannot update the installed app.
             </p>
           </Alert.Description>
         </Alert.Root>

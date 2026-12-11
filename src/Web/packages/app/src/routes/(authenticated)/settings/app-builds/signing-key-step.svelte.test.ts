@@ -15,8 +15,7 @@ vi.mock(
   () => import("#lib/test-stubs/app-builds.js")
 );
 vi.mock("#lib/app-builds/keystore.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("#lib/app-builds/keystore.js")>();
+  const actual = await importOriginal<typeof import("#lib/app-builds/keystore.js")>();
   return {
     ...actual,
     importKeystore: vi.fn(actual.importKeystore),
@@ -24,21 +23,19 @@ vi.mock("#lib/app-builds/keystore.js", async (importOriginal) => {
   };
 });
 vi.mock("#lib/app-builds/sealed-secret.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("#lib/app-builds/sealed-secret.js")>();
+  const actual = await importOriginal<typeof import("#lib/app-builds/sealed-secret.js")>();
   return { sealSecret: vi.fn(actual.sealSecret) };
 });
 
 const PROPS = { targetId: "aaps", secretName: "KEYSTORE_SET", appName: "AAPS" };
 const PASSWORD = "Secret#Pass1";
 
-const button = (name: string) =>
-  page.getByRole("button", { name, exact: true });
+const button = (name: string) => page.getByRole("button", { name, exact: true });
 const isZeroed = (bytes: Uint8Array) => bytes.every((byte) => byte === 0);
 const passwordFieldValues = () =>
-  [
-    ...document.querySelectorAll<HTMLInputElement>('input[type="password"]'),
-  ].map((input) => input.value);
+  [...document.querySelectorAll<HTMLInputElement>('input[type="password"]')].map(
+    (input) => input.value
+  );
 
 /** A promise and the function that settles it, for holding an async step open. */
 function gate() {
@@ -85,18 +82,14 @@ describe("SigningKeyStep", () => {
     await makeKeyAndDownload();
     await button("Save the key to GitHub").click();
 
-    await expect
-      .element(page.getByText("GitHub did not respond. Try again later."))
-      .toBeVisible();
+    await expect.element(page.getByText("GitHub did not respond. Try again later.")).toBeVisible();
     expect(passwordFieldValues().every((value) => value === "")).toBe(true);
     await expect.element(button("Save the key to GitHub")).toBeEnabled();
     await button("Save the key to GitHub").click();
 
     await expect.poll(() => onSaved.mock.calls.length).toBe(1);
     expect(appBuildsMocks.put).toHaveBeenCalledTimes(2);
-    expect(appBuildsMocks.put.mock.calls[1][0]).toEqual(
-      appBuildsMocks.put.mock.calls[0][0]
-    );
+    expect(appBuildsMocks.put.mock.calls[1][0]).toEqual(appBuildsMocks.put.mock.calls[0][0]);
     expect(fetchKey).toHaveBeenCalledTimes(1);
   });
 
@@ -114,9 +107,7 @@ describe("SigningKeyStep", () => {
     await expect
       .element(page.getByText("import the backup file that you downloaded"))
       .toBeVisible();
-    await expect
-      .element(button("Save the key to GitHub"))
-      .not.toBeInTheDocument();
+    await expect.element(button("Save the key to GitHub")).not.toBeInTheDocument();
     expect(appBuildsMocks.put).toHaveBeenCalledTimes(1);
   });
 
@@ -124,29 +115,23 @@ describe("SigningKeyStep", () => {
     const existing = await keystore.createKeystore("Existing#1");
     const hold = gate();
     const actual = vi.mocked(keystore.importKeystore).getMockImplementation()!;
-    vi.mocked(keystore.importKeystore).mockImplementationOnce(
-      async (...args) => {
-        await hold.opened;
-        return actual(...args);
-      }
-    );
+    vi.mocked(keystore.importKeystore).mockImplementationOnce(async (...args) => {
+      await hold.opened;
+      return actual(...args);
+    });
     render(SigningKeyStep, PROPS);
 
     await button("Import my key").click();
     await page
       .getByLabelText(/Keystore file/)
       .upload(new File([existing.bytes.slice()], "upload.p12"));
-    await page
-      .getByLabelText("Keystore password", { exact: true })
-      .fill("Existing#1");
+    await page.getByLabelText("Keystore password", { exact: true }).fill("Existing#1");
     await button("Check the key").click();
 
     await expect.element(page.getByLabelText(/Keystore file/)).toBeDisabled();
     await expect.element(button("Make a new key")).toBeDisabled();
     await expect.element(button("Import my key")).toBeDisabled();
-    await expect
-      .element(page.getByLabelText("Keystore password", { exact: true }))
-      .toBeDisabled();
+    await expect.element(page.getByLabelText("Keystore password", { exact: true })).toBeDisabled();
     await expect.element(page.getByLabelText("Key alias")).toBeDisabled();
     await expect.element(page.getByRole("checkbox")).toBeDisabled();
     hold.open();
@@ -176,9 +161,7 @@ describe("SigningKeyStep", () => {
     await page.getByLabelText("Type the password again").fill(PASSWORD);
     await button("Make the key").click();
 
-    await expect
-      .element(page.getByText("The alias of the key is key0."))
-      .toBeVisible();
+    await expect.element(page.getByText("The alias of the key is key0.")).toBeVisible();
   });
 
   it("zeroes the held keystore on a mode switch and on unmount", async () => {
@@ -197,9 +180,7 @@ describe("SigningKeyStep", () => {
       await page
         .getByLabelText(/Keystore file/)
         .upload(new File([existing.bytes.slice()], "upload.p12"));
-      await page
-        .getByLabelText("Keystore password", { exact: true })
-        .fill("Existing#1");
+      await page.getByLabelText("Keystore password", { exact: true }).fill("Existing#1");
       await button("Check the key").click();
       await expect
         .element(page.getByText("The keystore and the passwords are correct."))
@@ -219,13 +200,11 @@ describe("SigningKeyStep", () => {
     const hold = gate();
     let late: SigningKeystore | undefined;
     const actual = vi.mocked(keystore.createKeystore).getMockImplementation()!;
-    vi.mocked(keystore.createKeystore).mockImplementationOnce(
-      async (password) => {
-        late = await actual(password);
-        await hold.opened;
-        return late;
-      }
-    );
+    vi.mocked(keystore.createKeystore).mockImplementationOnce(async (password) => {
+      late = await actual(password);
+      await hold.opened;
+      return late;
+    });
     const screen = render(SigningKeyStep, PROPS);
 
     await button("Make a new key").click();
@@ -268,9 +247,7 @@ describe("SigningKeyStep", () => {
     await page.getByLabelText(/Keystore file/).upload(file);
 
     await expect
-      .element(
-        page.getByText("This file is too large to be a signing keystore.")
-      )
+      .element(page.getByText("This file is too large to be a signing keystore."))
       .toBeVisible();
     await expect
       .element(page.getByLabelText("Keystore password", { exact: true }))

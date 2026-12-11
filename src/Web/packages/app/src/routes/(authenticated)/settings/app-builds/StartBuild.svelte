@@ -7,11 +7,7 @@
   import { Label } from "#lib/components/ui/label/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { dispatchAppBuild } from "#lib/api/generated/appBuilds.generated.remote.js";
-  import {
-    describeError,
-    inputHelpText,
-    inputLabel,
-  } from "./app-builds-copy.svelte";
+  import { describeError, inputHelpText, inputLabel } from "./app-builds-copy.svelte";
 
   interface Props {
     target: BuildTarget;
@@ -22,8 +18,7 @@
 
   const inputs = $derived(target.inputs ?? []);
   let edited = $state<Record<string, string>>({});
-  const value = (name: string, fallback: string | undefined) =>
-    edited[name] ?? fallback ?? "";
+  const value = (name: string, fallback: string | undefined) => edited[name] ?? fallback ?? "";
 
   let starting = $state(false);
   let started = $state(false);
@@ -35,10 +30,7 @@
     error = null;
     try {
       const values = Object.fromEntries(
-        inputs.map((input) => [
-          input.name ?? "",
-          value(input.name ?? "", input.default),
-        ])
+        inputs.map((input) => [input.name ?? "", value(input.name ?? "", input.default)])
       );
       await dispatchAppBuild({
         targetId: target.id ?? "",
@@ -94,9 +86,7 @@
   </div>
 
   <Button onclick={start} disabled={starting}>
-    {#if starting}<Loader2 class="h-4 w-4 animate-spin" />{:else}<Play
-        class="h-4 w-4"
-      />{/if}
+    {#if starting}<Loader2 class="h-4 w-4 animate-spin" />{:else}<Play class="h-4 w-4" />{/if}
     Start build
   </Button>
 

@@ -1,11 +1,7 @@
 <script lang="ts">
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Unlink from "@lucide/svelte/icons/unlink";
-  import {
-    AppBuildLinkState,
-    type AppBuildLinkStatus,
-    type BuildTarget,
-  } from "#lib/api/index.js";
+  import { AppBuildLinkState, type AppBuildLinkStatus, type BuildTarget } from "#lib/api/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -96,8 +92,8 @@
     {#if uninstallUrl}
       <div role="status" class="space-y-1 rounded-lg border p-3 text-sm">
         <p>
-          Nocturne does not use the repository now. The Nocturne GitHub app
-          stays installed on GitHub until you remove it there.
+          Nocturne does not use the repository now. The Nocturne GitHub app stays installed on
+          GitHub until you remove it there.
         </p>
         <!-- eslint-disable svelte/no-navigation-without-resolve -- a GitHub page, not an app route -->
         <a
@@ -152,8 +148,8 @@
 
       {#if !isLinker}
         <p role="note" class="rounded-lg border p-3 text-sm">
-          Only the person who connected this repository can change it or start a
-          build. You can connect your own repository instead.
+          Only the person who connected this repository can change it or start a build. You can
+          connect your own repository instead.
         </p>
       {/if}
 
@@ -164,8 +160,7 @@
       {:else if link.state === AppBuildLinkState.Invalid}
         <div role="alert" class="space-y-2 text-sm">
           <p>
-            The repository did not pass the checks. Nocturne does not write to
-            it or start builds.
+            The repository did not pass the checks. Nocturne does not write to it or start builds.
           </p>
           <ul class="list-disc pl-5">
             {#each link.validation?.problems ?? [] as problem (problem)}
@@ -184,15 +179,9 @@
         {#if !isLinker}
           <p class="text-sm">The signing key is not saved in the repository.</p>
         {:else if secretName}
-          <SigningKeyStep
-            {targetId}
-            {secretName}
-            appName={targetTitle(target.id)}
-          />
+          <SigningKeyStep {targetId} {secretName} appName={targetTitle(target.id)} />
         {:else}
-          <p class="text-sm">
-            This page cannot save the signing key for this app.
-          </p>
+          <p class="text-sm">This page cannot save the signing key for this app.</p>
         {/if}
       {:else if link.state === AppBuildLinkState.Ready}
         {#if isLinker}
@@ -269,8 +258,8 @@
   onConfirm={unlink}
 >
   <p class="text-sm">
-    Nocturne stops using the repository. The repository, its signing key and its
-    builds stay on GitHub.
+    Nocturne stops using the repository. The repository, its signing key and its builds stay on
+    GitHub.
   </p>
   {#if unlinkError}
     <p role="alert" class="text-sm text-destructive">{unlinkError}</p>

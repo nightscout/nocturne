@@ -49,21 +49,19 @@
     </p>
   {:else if loaded && repositories.length === 0}
     <p class="text-sm">
-      The Nocturne GitHub app cannot get access to a repository that you are an
-      admin of. Give the app access to your {templateName(targetId)} repository on
-      GitHub, then connect again.
+      The Nocturne GitHub app cannot get access to a repository that you are an admin of. Give the
+      app access to your {templateName(targetId)} repository on GitHub, then connect again.
     </p>
     {#if connecting}
       <ConnectRepository {targetId} />
     {:else}
-      <Button variant="outline" onclick={() => (connecting = true)}>
-        Connect again
-      </Button>
+      <Button variant="outline" onclick={() => (connecting = true)}>Connect again</Button>
     {/if}
   {:else}
     <p class="text-sm">
-      The Nocturne GitHub app can get access to more than one repository. Select
-      your {templateName(targetId)} repository.
+      The Nocturne GitHub app can get access to more than one repository. Select your {templateName(
+        targetId
+      )} repository.
     </p>
     <div class="space-y-2">
       <Label for="app-build-repository">Repository</Label>
@@ -73,10 +71,7 @@
         </Select.Trigger>
         <Select.Content>
           {#each repositories as repository (repository.fullName)}
-            <Select.Item
-              value={repository.fullName ?? ""}
-              label={repository.fullName ?? ""}
-            >
+            <Select.Item value={repository.fullName ?? ""} label={repository.fullName ?? ""}>
               {repository.fullName}
               {#if !repository.isPrivate}
                 <span class="text-muted-foreground">(public)</span>

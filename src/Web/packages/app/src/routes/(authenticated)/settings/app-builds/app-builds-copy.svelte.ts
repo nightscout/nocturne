@@ -1,8 +1,4 @@
-import {
-  AppBuildLinkState,
-  AppBuildRepositoryProblem,
-  AppBuildRunState,
-} from "#lib/api/index.js";
+import { AppBuildLinkState, AppBuildRepositoryProblem, AppBuildRunState } from "#lib/api/index.js";
 import {
   describeRemoteError,
   errorMessage,
@@ -10,18 +6,14 @@ import {
   type RemoteErrorPolicy,
 } from "#lib/forms/submit-error.js";
 import { recordApiFailure } from "#lib/support/api-failure-log.js";
-import type {
-  ImportProblem,
-  NewPasswordProblem,
-} from "#lib/app-builds/keystore.js";
+import type { ImportProblem, NewPasswordProblem } from "#lib/app-builds/keystore.js";
 
 // Every string here is behind a function: wuchale turns a translated string in a `.svelte.ts`
 // module into derived state, which a module cannot export.
 
 /**
- * The sentence for each `AppBuildException` code, or undefined for a code this
- * page does not know. The GitHub callback's `?error=` and a refused command
- * both carry these codes.
+ * The sentence for each `AppBuildException` code, or undefined for a code this page does not know.
+ * The GitHub callback's `?error=` and a refused command both carry these codes.
  */
 export function errorText(code: string | null | undefined): string | undefined {
   switch (code) {
@@ -76,35 +68,28 @@ export function errorText(code: string | null | undefined): string | undefined {
 
 /** The banner for the GitHub callback's `?error=` code. */
 export function callbackErrorText(code: string): string {
-  return (
-    errorText(code) ?? "Nocturne could not connect the repository. Try again."
-  );
+  return errorText(code) ?? "Nocturne could not connect the repository. Try again.";
 }
 
 /**
- * The generated wrappers forward the code on 400, 403, 409 and 5xx, and only
- * the status on 404 and 429. A 429 can come from Nocturne's own limiter as well
- * as from GitHub, so the house wording answers it.
+ * The generated wrappers forward the code on 400, 403, 409 and 5xx, and only the status on 404 and
+ * 429. A 429 can come from Nocturne's own limiter as well as from GitHub, so the house wording
+ * answers it.
  */
 const POLICY: RemoteErrorPolicy = {
-  missing: () =>
-    "Nocturne could not find the app build connection. Reload the page.",
+  missing: () => "Nocturne could not find the app build connection. Reload the page.",
   forbiddenReason: true,
   serverError: false,
   fault: () => "Nocturne could not complete the request. Try again.",
 };
 
-/**
- * The sentence for a rejected remote call. Each one is recorded for the support
- * form.
- */
+/** The sentence for a rejected remote call. Each one is recorded for the support form. */
 export function describeError(err: unknown): string {
   const status = errorStatus(err);
   const known =
     status === 429
       ? undefined
-      : (errorText(errorMessage(err)) ??
-        (status === 403 ? errorText("forbidden") : undefined));
+      : (errorText(errorMessage(err)) ?? (status === 403 ? errorText("forbidden") : undefined));
   if (known === undefined) {
     // Only the status goes on: this API's bodies are codes, so an unknown one is not a sentence.
     return describeRemoteError(
@@ -130,9 +115,7 @@ export function targetTitle(targetId: string | undefined): string {
   }
 }
 
-export function targetDescription(
-  targetId: string | undefined
-): string | undefined {
+export function targetDescription(targetId: string | undefined): string | undefined {
   switch (targetId) {
     case "aaps":
       return "AndroidAPS, built by the AAPS Builder workflow in your GitHub repository.";
@@ -203,10 +186,7 @@ export function runStateLabel(state: AppBuildRunState | undefined): string {
   }
 }
 
-export function inputLabel(
-  targetId: string | undefined,
-  name: string | undefined
-): string {
+export function inputLabel(targetId: string | undefined, name: string | undefined): string {
   if (targetId === "aaps" && name === "version") return "AAPS version";
   if (targetId === "aaps" && name === "variant") return "Variant";
   return name ?? "";
@@ -218,8 +198,7 @@ export function inputHelpText(
 ): string | undefined {
   if (targetId === "aaps" && name === "version")
     return "Type latest, or the tag of an AAPS release.";
-  if (targetId === "aaps" && name === "variant")
-    return "Use fullRelease for the usual AAPS app.";
+  if (targetId === "aaps" && name === "variant") return "Use fullRelease for the usual AAPS app.";
   return undefined;
 }
 
@@ -234,10 +213,7 @@ export function newPasswordText(problem: NewPasswordProblem): string {
   }
 }
 
-export function importProblemText(
-  problem: ImportProblem,
-  aliases?: string[]
-): string {
+export function importProblemText(problem: ImportProblem, aliases?: string[]): string {
   switch (problem) {
     case "not_keystore":
       return "This file is not a keystore file.";
@@ -259,8 +235,8 @@ export function importProblemText(
 }
 
 /**
- * After a refusal that a retry cannot fix, the sealed value is gone and the key
- * must be chosen again.
+ * After a refusal that a retry cannot fix, the sealed value is gone and the key must be chosen
+ * again.
  */
 export function chooseKeyAgainText(newKey: boolean): string {
   return newKey
