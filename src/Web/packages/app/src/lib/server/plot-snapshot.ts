@@ -34,7 +34,14 @@ export function hasPlotSize(cookies: Cookies): boolean {
  * hydrates, so the hydration markers the server render leaves in it carry nothing.
  */
 function withoutComments(markup: string): string {
-  return markup.replace(/<!--[\s\S]*?-->/g, "");
+  // Repeated until nothing changes, so no comment can be formed from the pieces a pass leaves.
+  let previous: string;
+  let result = markup;
+  do {
+    previous = result;
+    result = result.replace(/<!--[\s\S]*?-->/g, "");
+  } while (result !== previous);
+  return result;
 }
 
 /**
