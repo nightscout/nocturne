@@ -10,6 +10,11 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// login, and the gate is checked in the type. A new caller is added here with its gate; without one it would hand a
 /// token or a direct grant its subject's whole membership on every tenant.
 /// </summary>
+/// <remarks>
+/// The gate is checked per type, not per call site: a pinned type passes while its gate appears anywhere in it, so a
+/// new method of a pinned type that calls the service without going through that gate stays green. Review has to
+/// catch that case.
+/// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
 public class TenantOverviewCallerGuardTests
@@ -29,7 +34,7 @@ public class TenantOverviewCallerGuardTests
 
         /// <summary>
         /// Re-checks only an admission <c>HubAuthorizationState.GrantOverview</c> recorded, which only a type gated
-        /// by <see cref="OverviewCredential"/> records.
+        /// by <c>OverviewCredential.Admits</c> records.
         /// </summary>
         RecordedAdmission,
     }
