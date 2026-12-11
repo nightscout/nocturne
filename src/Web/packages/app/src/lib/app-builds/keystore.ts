@@ -227,6 +227,8 @@ export async function importKeystore(
     if (format.kind === "jks") {
       const jks = tryParseJks(bytes);
       if (!jks) return { ok: false, problem: "not_keystore" };
+      // @wc-ignore
+      // The fixed salt of a JKS store digest, not copy.
       const digest = await sha1(utf16be(storePassword), utf8("Mighty Aphrodite"), jks.body);
       if (!equalBytes(digest, jks.digest)) return { ok: false, problem: "wrong_store_password" };
 
