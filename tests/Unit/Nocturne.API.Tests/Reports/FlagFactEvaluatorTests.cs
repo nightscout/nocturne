@@ -632,6 +632,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
             Dataset = dataset,
             Parameters = new CurrentStatusParameters(),
             Field = dataset.Fields.Single(f => f.Name == field),
+            Glucose = FlagFactGlucose.None,
             Days = null,
             Comparison = FlagComparison.Above,
             Value = 100,

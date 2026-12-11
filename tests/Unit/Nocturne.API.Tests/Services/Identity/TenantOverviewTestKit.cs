@@ -142,7 +142,7 @@ internal static class TenantOverviewTestKit
         {
             Rule = new TenantOverviewRuleReason(
                 Guid.NewGuid(), team is null ? FlagRuleSource.Yours : FlagRuleSource.Team, team, "glucose_statistics",
-                "timeBelow", "Time below range", "%", "consensus",
+                "timeBelow", "Time below range", "%", FlagFactGlucose.None, "consensus",
                 6.5, FlagRuleComparison.Above, 4, 14, DateTime.UtcNow.AddDays(-14), DateTime.UtcNow, null, null),
         };
 

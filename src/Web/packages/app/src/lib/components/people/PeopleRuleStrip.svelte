@@ -18,7 +18,12 @@
   import Flag from "@lucide/svelte/icons/flag";
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import { findFact } from "./flag-rule-form.js";
-  import { cannotCheckSentence, ruleChipText, ruleSentence } from "./flag-rule-text.svelte.js";
+  import {
+    cannotCheckSentence,
+    measureOf,
+    ruleChipText,
+    ruleSentence,
+  } from "./flag-rule-text.svelte.js";
   import {
     MAX_FILTERS,
     encodeFilters,
@@ -89,7 +94,7 @@
       byKey.set(key, {
         key,
         text: ruleChipText(rule, fact, label),
-        sentence: ruleSentence(rule, label, fact?.field.unit),
+        sentence: ruleSentence(rule, label, measureOf(fact)),
         filter,
         owners: [owner],
       });

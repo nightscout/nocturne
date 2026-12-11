@@ -1,6 +1,5 @@
-import { GoalComparison, GoalState, type GoalView } from "@nocturne/api-client";
+import { FlagFactGlucose, GoalComparison, GoalState, type GoalView } from "@nocturne/api-client";
 import type { PinnedGoal } from "#lib/components/goals/goal-phrases.svelte.js";
-import { GLUCOSE_FACT_UNIT } from "#lib/components/people/flag-rule-text.svelte.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { bg, bgLabel, formatLocale, formatMediumDateRange } from "#lib/utils/formatting.js";
 import { startOfLocalDay } from "#lib/utils/now.js";
@@ -67,9 +66,10 @@ export function figurePin(
  * judges it not met. A glucose value converted to mmol/L takes the figure's own precision, so the
  * two compare as the figure is shown.
  */
-function goalValue(value: number, unit: string | null | undefined): string {
+function goalValue(goal: Pick<GoalView, "value" | "unit" | "glucose">): string {
+  const { value, unit } = goal;
   const stored = (n: number) => n.toLocaleString(formatLocale(), { maximumFractionDigits: 20 });
-  if (unit === GLUCOSE_FACT_UNIT)
+  if (goal.glucose === FlagFactGlucose.Level)
     return glucoseUnits.current === "mmol"
       ? `${bg(value)} ${bgLabel()}`
       : `${stored(value)} ${bgLabel()}`;
@@ -93,7 +93,7 @@ function showsGoalWindow(goal: GoalView, report: ReportRange, now: number): bool
  * over the goal's own window, never the report's range.
  */
 export function goalNote(goal: GoalView, report: ReportRange, now: number): string {
-  const value = goalValue(goal.value, goal.unit);
+  const value = goalValue(goal);
   const window =
     // eslint-disable-next-line count/no-count-guard -- one day is worded "last 24 hours", not counted
     goal.days === 1 ? "last 24 hours" : plural(goal.days, ["last # day", "last # days"]);
