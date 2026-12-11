@@ -34,8 +34,6 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Activity from "@lucide/svelte/icons/activity";
   import { untrack } from "svelte";
-  import { goto } from "$app/navigation";
-  import { signInAddress } from "#lib/navigation/sign-in-address.js";
   import { page } from "$app/state";
   import * as trackersRemote from "#lib/api/generated/trackers.generated.remote.js";
   import { refreshHistoryOnTrackerChange } from "#lib/components/trackers/refresh-history-on-tracker-change.svelte.js";
@@ -53,12 +51,6 @@
     type TrackerInstanceDto,
     type TrackerPresetDto,
   } from "#lib/api/index.js";
-
-  // Auth state from the server-resolved session. This route sits behind the
-  // authenticated layout and its own server guard, so page.data.user is populated for
-  // every visitor. The client auth store is unauthenticated until its async
-  // session load resolves, so gating actions on it bounces fast clicks to login.
-  const isAuthenticated = $derived(!!page.data.user);
 
   // State
   let activeTab = $state("active");
@@ -118,8 +110,6 @@
   });
 
   function openStartDialog(definition: TrackerDefinitionDto) {
-    if (!requireAuth()) return;
-
     startDefinition = definition;
     isStartDialogOpen = true;
   }
@@ -130,8 +120,6 @@
   let completingDefinition = $state<TrackerDefinitionDto | null>(null);
 
   function openCompleteDialog(instanceId: string) {
-    if (!requireAuth()) return;
-
     const instance = activeInstances.find((i) => i.id === instanceId);
     if (!instance) return;
 
@@ -145,7 +133,6 @@
   let isReservoirReportDialogOpen = $state(false);
 
   function openReservoirReportDialog() {
-    if (!requireAuth()) return;
     isReservoirReportDialogOpen = true;
   }
 
@@ -228,19 +215,7 @@
     }
   }
 
-  // Redirect to login if not authenticated
-  function requireAuth(): boolean {
-    if (!isAuthenticated) {
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- the sign-in address is a same-origin path
-      goto(signInAddress(window.location.pathname + window.location.search));
-      return false;
-    }
-    return true;
-  }
-
   function openEditDefinition(def: TrackerDefinitionDto) {
-    if (!requireAuth()) return;
-
     editingDefinition = def;
     editDraft = draftFrom(def);
     isDefinitionDialogOpen = true;
@@ -248,8 +223,6 @@
 
   // Delete definition
   function openDeleteDefinitionDialog(id: string) {
-    if (!requireAuth()) return;
-
     deletingDefinitionId = id;
     isDeleteDefinitionDialogOpen = true;
   }
@@ -278,8 +251,6 @@
 
   // Delete instance
   function openDeleteInstanceDialog(id: string) {
-    if (!requireAuth()) return;
-
     deletingInstanceId = id;
     isDeleteInstanceDialogOpen = true;
   }
@@ -300,8 +271,6 @@
 
   // Apply preset
   async function applyPresetHandler(presetId: string) {
-    if (!requireAuth()) return;
-
     try {
       await trackersRemote.applyPreset({ id: presetId })
         .updates(activeInstancesQuery, historyInstancesQuery);
@@ -312,8 +281,6 @@
 
   // Create preset
   function openNewPreset() {
-    if (!requireAuth()) return;
-
     isNewPreset = true;
     formPresetName = "";
     formPresetDefinitionId = definitions[0]?.id ?? undefined;
@@ -338,8 +305,6 @@
 
   // Delete preset
   function openDeletePresetDialog(id: string) {
-    if (!requireAuth()) return;
-
     deletingPresetId = id;
     isDeletePresetDialogOpen = true;
   }

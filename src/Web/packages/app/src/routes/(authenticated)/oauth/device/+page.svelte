@@ -1,7 +1,5 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { goto } from "$app/navigation";
-  import { signInAddress } from "#lib/navigation/sign-in-address.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -22,14 +20,6 @@
   import DeviceScopeList from "#lib/components/oauth/DeviceScopeList.svelte";
   import DeletionDisclosure from "#lib/components/auth/DeletionDisclosure.svelte";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
-
-  // Auth guard: redirect to login if not authenticated
-  $effect(() => {
-    if (!page.data.isAuthenticated) {
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- the sign-in address is a same-origin path
-      goto(signInAddress(page.url.pathname + page.url.search), { replace: true });
-    }
-  });
 
   // Read the prefilled code from URL instead of server data
   const prefilledCode = $derived(page.url.searchParams.get("user_code") ?? "");

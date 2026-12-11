@@ -1,3 +1,5 @@
+import { redirect } from "@sveltejs/kit";
+import { refuseExpiredGuestLink } from "#lib/navigation/guest-link-expired.js";
 import { signInAddress } from "#lib/navigation/sign-in-address.js";
 import { getOriginalHost, getOriginalProto } from "#lib/server/request-host.js";
 
@@ -42,4 +44,21 @@ function requestPage({ url, request, isRemoteRequest }: PageRequest): string | u
  */
 export function signInAddressForRequest(event: PageRequest): string {
   return signInAddress(requestPage(event));
+}
+
+type GuardLocals = Pick<
+  App.Locals,
+  "isAuthenticated" | "user" | "guestLinkExpired" | "signInAddress"
+>;
+
+/**
+ * The guard of a page only a signed-in person may open: a signed-out visitor
+ * goes to sign in and comes back to the page. A browser whose guest link has
+ * ended has no account to sign into, so it gets the link-expired refusal
+ * instead.
+ */
+export function requireSignedIn(locals: GuardLocals): void {
+  if (locals.isAuthenticated && locals.user) return;
+  if (locals.guestLinkExpired) refuseExpiredGuestLink();
+  redirect(303, locals.signInAddress());
 }

@@ -1,13 +1,10 @@
-import { redirect } from "@sveltejs/kit";
-import { signInAddress } from "#lib/navigation/sign-in-address.js";
+import { requireSignedIn } from "#lib/server/request-sign-in.js";
 import type { LayoutServerLoad } from "./$types";
 
 /**
- * Trackers always require a signed-in member: the share host renders the authenticated shell for
- * an anonymous visitor, and its pages write. Same guard as `settings/+layout.server.ts`.
+ * Trackers always require a signed-in member: the share host renders the
+ * authenticated shell for an anonymous visitor, and its pages write.
  */
-export const load: LayoutServerLoad = async ({ locals, url }) => {
-  if (!locals.isAuthenticated || !locals.user) {
-    throw redirect(303, signInAddress(url.pathname + url.search));
-  }
+export const load: LayoutServerLoad = async ({ locals }) => {
+  requireSignedIn(locals);
 };
