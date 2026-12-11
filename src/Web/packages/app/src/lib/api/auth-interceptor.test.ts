@@ -108,6 +108,26 @@ describe("createRemoteSignInFetch", () => {
     );
   });
 
+  it("leaves a browser whose guest link has ended on the page, where the refusal says so", async () => {
+    const location = on("rhys.nocturne.run", "/reports", "");
+    const expired = {
+      type: "error",
+      error: {
+        status: 401,
+        message: "Guest link expired",
+        code: "guest_link_expired",
+      },
+    };
+
+    const response = await createRemoteSignInFetch(answering(expired))(
+      "/_app/remote/abc123/add",
+      { method: "POST" }
+    );
+
+    expect(location.href).toBe("https://rhys.nocturne.run/reports");
+    expect(await response.json()).toEqual(expired);
+  });
+
   it("leaves a share-host viewer on the page when a command is refused with 401", async () => {
     const location = on("k7m2q9x4r3wt.share.nocturne.run", "/", "");
 

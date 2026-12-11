@@ -46,11 +46,24 @@ function ownSignInAddresses(files = handWrittenRemotes()): Offence[] {
   );
 }
 
-function queryArmsOfTheirOwn(files = handWrittenRemotes()): Offence[] {
+/**
+ * A query answers every 401 it sees. A command or form may read a 401 as a
+ * value it returns, so only a 401 it throws, or answers as a query would, is an
+ * arm of its own.
+ */
+function isOwnArm(kind: string | undefined, arm: string): boolean {
+  if (kind === "query") return !arm.includes("answerUnauthorizedQuery");
+  if (kind === "command" || kind === "form")
+    return /\berror\(\s*401\b|answerUnauthorizedQuery/.test(arm);
+  return false;
+}
+
+function armsOfTheirOwn(files = handWrittenRemotes()): Offence[] {
   return files.flatMap(({ file, source }) =>
     [...source.matchAll(UNAUTHORIZED_ARM)]
-      .filter((match) => enclosingKind(source, match.index!) === "query")
-      .filter((match) => !match[0].includes("answerUnauthorizedQuery"))
+      .filter((match) =>
+        isOwnArm(enclosingKind(source, match.index!), match[0])
+      )
       .map((match) => ({ file, line: lineOf(source, match.index!) }))
   );
 }
@@ -68,17 +81,17 @@ describe("a hand-written remote function refused as unauthenticated", () => {
   );
 
   it(
-    "answers a query through answerUnauthorizedQuery",
+    "answers a query through answerUnauthorizedQuery, and a command or form through answerUnauthorizedCommand",
     () => {
       const files = handWrittenRemotes();
 
       expect(files.length).toBeGreaterThan(20);
-      expect(queryArmsOfTheirOwn(files)).toEqual([]);
+      expect(armsOfTheirOwn(files)).toEqual([]);
     },
     TREE_SCAN_TIMEOUT_MS
   );
 
-  it("sees an arm of a query's own, and leaves a form's alone", () => {
+  it("sees an arm of a query's, a command's or a form's own", () => {
     const source = [
       "export const read = query(async () => {",
       "  if (!locals.isAuthenticated) throw error(401, 'Unauthorized');",
@@ -91,12 +104,19 @@ describe("a hand-written remote function refused as unauthenticated", () => {
       "  if (response.status === 401) throw error(401, 'Unauthorized');",
       "  throw redirect(303, locals.signInAddress());",
       "});",
+      "export const add = command(async () => {",
+      "  if (status === 401) locals.answerUnauthorizedQuery();",
+      "  if (status === 401) locals.answerUnauthorizedCommand();",
+      "  return { refused: errorStatus(err) === 401 };",
+      "});",
     ].join("\n");
     const files = [{ file: "x.remote.ts", source }];
 
-    expect(queryArmsOfTheirOwn(files)).toEqual([
+    expect(armsOfTheirOwn(files)).toEqual([
       { file: "x.remote.ts", line: 2 },
       { file: "x.remote.ts", line: 4 },
+      { file: "x.remote.ts", line: 9 },
+      { file: "x.remote.ts", line: 13 },
     ]);
     expect(ownSignInAddresses(files)).toEqual([
       { file: "x.remote.ts", line: 10 },

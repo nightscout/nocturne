@@ -14,6 +14,7 @@ import {
 } from "./submit-error";
 import {
   genericSubmitError,
+  guestLinkExpiredError,
   missingItemError,
   missingScopeError,
   rateLimitedError,
@@ -21,6 +22,7 @@ import {
 } from "./submit-messages.svelte";
 import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
 import { remoteErrorMessage } from "#lib/api/remote-error.js";
+import { refuseExpiredGuestLink } from "#lib/navigation/guest-link-expired.js";
 
 /**
  * What a 403 looks like by the time a page sees it: the thrown value put
@@ -292,6 +294,39 @@ describe("a sign_in_required refusal", () => {
       )
     ).toBe(false);
     expect(isSignInRequired({ status: 401, body: { code: "sign_in_required" } })).toBe(false);
+  });
+});
+
+describe("a guest_link_expired refusal", () => {
+  function refusal(): unknown {
+    try {
+      refuseExpiredGuestLink();
+    } catch (thrown) {
+      return thrown;
+    }
+    throw new Error("the refusal returned");
+  }
+
+  it("tells a writer the guest link expired, ahead of its fallback and of a sentence it has for the code", () => {
+    expect(
+      describeSubmitError(refusal(), "Could not save the note.", {
+        guest_link_expired: "Other.",
+      })
+    ).toBe(guestLinkExpiredError());
+  });
+
+  it("tells a reader the guest link expired", () => {
+    expect(remoteErrorMessage(refusal(), "Could not load the readings.")).toBe(
+      guestLinkExpiredError()
+    );
+  });
+
+  it("tells the error page the guest link expired, from the status and body it renders", () => {
+    const { status, body } = refusal() as { status: number; body: App.Error };
+
+    expect(describeSubmitError({ status, body }, body.message)).toBe(
+      guestLinkExpiredError()
+    );
   });
 });
 

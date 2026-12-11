@@ -125,10 +125,10 @@
     void authStore.loadSession();
   });
 
-  // Suppress the auth interceptor's login redirect for guest and public
-  // sessions — these have limited scopes so some endpoints return 401/403.
+  // Suppress the auth interceptor's login redirect for a guest, whose limited scopes make some
+  // endpoints refuse it. A public share viewer is exempt by its host.
   $effect(() => {
-    authInterceptorState.setGuestSession(data.isGuestSession || !data.isAuthenticated);
+    authInterceptorState.setGuestSession(data.isGuestSession);
   });
 
   const commandPalette = lazyComponent(

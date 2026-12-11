@@ -102,6 +102,8 @@ const signedIn = {
 
 /** Cookies the hooks set on the outgoing response, in order. */
 const cookieWrites: { name: string; value: string; opts: Record<string, unknown> }[] = [];
+/** Cookies the hooks delete on the outgoing response, in order. */
+const cookieDeletes: string[] = [];
 
 function requestEvent(
   host: string,
@@ -121,7 +123,9 @@ function requestEvent(
       set: (name: string, value: string, opts: Record<string, unknown>) => {
         cookieWrites.push({ name, value, opts });
       },
-      delete: () => {},
+      delete: (name: string) => {
+        cookieDeletes.push(name);
+      },
     },
     locals: {},
     fetch,
@@ -164,6 +168,7 @@ beforeEach(() => {
   getSession.mockResolvedValue({ isAuthenticated: true, subjectId: "s1", name: "Sam" });
   clientOptions.length = 0;
   cookieWrites.length = 0;
+  cookieDeletes.length = 0;
   renderedWith.locales.length = 0;
   renderedWith.rootClassCookies.length = 0;
   env.instanceKey = undefined;
@@ -238,6 +243,164 @@ describe("hooks — the sign-in address a remote function reads from locals", ()
     });
   });
 });
+
+describe("hooks: a guest link that has ended", () => {
+  const MARKER = AUTH_COOKIE_NAMES.guestLinkMarker;
+  const GUEST = AUTH_COOKIE_NAMES.guestSession;
+  const EXPIRES_AT = "2026-12-12T09:00:00.000Z";
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  const markerWrites = () =>
+    cookieWrites.filter((write) => write.name === MARKER);
+
+  beforeEach(() => {
+    getStatus.mockResolvedValue(ready);
+  });
+
+  it("marks a live guest's browser until 30 days after the link ends, and does not refuse it", async () => {
+    getSession.mockResolvedValue({
+      isAuthenticated: true,
+      subjectId: "guest",
+      expiresAt: EXPIRES_AT,
+    });
+    const event = requestEvent(freshHost(), "/", { [GUEST]: "guest" });
+
+    await run(event);
+
+    expect(event.locals.isGuestSession).toBe(true);
+    expect(event.locals.guestLinkExpired).toBe(false);
+    expect(markerWrites()).toEqual([
+      {
+        name: MARKER,
+        value: EXPIRES_AT,
+        opts: expect.objectContaining({
+          path: "/",
+          httpOnly: true,
+          expires: new Date(Date.parse(EXPIRES_AT) + 30 * DAY_MS),
+        }),
+      },
+    ]);
+  });
+
+  it("writes no marker again while the link's end is unchanged, and does not refuse the guest", async () => {
+    getSession.mockResolvedValue({
+      isAuthenticated: true,
+      subjectId: "guest",
+      expiresAt: EXPIRES_AT,
+    });
+    const event = requestEvent(freshHost(), "/", {
+      [GUEST]: "guest",
+      [MARKER]: EXPIRES_AT,
+    });
+
+    await run(event);
+
+    expect(markerWrites()).toEqual([]);
+    expect(event.locals.guestLinkExpired).toBe(false);
+  });
+
+  it.each([
+    ["no expiry", undefined],
+    ["an expiry it cannot read", "not a date"],
+  ])(
+    "writes no marker for a guest session with %s",
+    async (_case, expiresAt) => {
+      getSession.mockResolvedValue({
+        isAuthenticated: true,
+        subjectId: "guest",
+        expiresAt,
+      });
+      const event = requestEvent(freshHost(), "/", { [GUEST]: "guest" });
+
+      await run(event);
+
+      expect(event.locals.isGuestSession).toBe(true);
+      expect(markerWrites()).toEqual([]);
+    }
+  );
+
+  it("knows a link that ran out by time, whose guest cookie the browser has dropped", async () => {
+    const event = requestEvent(freshHost(), "/", { [MARKER]: EXPIRES_AT });
+
+    await run(event);
+
+    expect(event.locals.isAuthenticated).toBe(false);
+    expect(event.locals.guestLinkExpired).toBe(true);
+  });
+
+  it("knows a revoked link, whose guest cookie the API refuses", async () => {
+    getSession.mockResolvedValue({ isAuthenticated: false });
+    const event = requestEvent(freshHost(), "/", {
+      [GUEST]: "guest",
+      [MARKER]: EXPIRES_AT,
+    });
+
+    await run(event);
+
+    expect(event.locals.guestLinkExpired).toBe(true);
+  });
+
+  it("does not take a visitor who never held a guest link for one", async () => {
+    getSession.mockResolvedValue({ isAuthenticated: false });
+    const event = requestEvent(freshHost(), "/", { [GUEST]: "guest" });
+
+    await run(event);
+
+    expect(event.locals.guestLinkExpired).toBe(false);
+  });
+
+  it("does not call the link ended when the API cannot be reached", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    getSession.mockRejectedValue(new TypeError("fetch failed"));
+    const event = requestEvent(freshHost(), "/", {
+      [GUEST]: "guest",
+      [MARKER]: EXPIRES_AT,
+    });
+
+    await run(event);
+
+    expect(event.locals.sessionUnreadable).toBe(true);
+    expect(event.locals.guestLinkExpired).toBe(false);
+  });
+
+  it("clears the marker once the browser holds a session of its own", async () => {
+    const event = requestEvent(freshHost(), "/", {
+      ...signedIn,
+      [MARKER]: EXPIRES_AT,
+    });
+
+    await run(event);
+
+    expect(event.locals.isAuthenticated).toBe(true);
+    expect(event.locals.guestLinkExpired).toBeUndefined();
+    expect(cookieDeletes).toEqual([MARKER]);
+  });
+
+  it("answers a query and a command from an ended link with the link-expired refusal", async () => {
+    const event = requestEvent(freshHost(), "/reports", {
+      [MARKER]: EXPIRES_AT,
+    });
+    const expired = { status: 401, body: { code: "guest_link_expired" } };
+
+    await run(event);
+
+    expect(
+      thrownBy(() => event.locals.answerUnauthorizedQuery())
+    ).toMatchObject(expired);
+    expect(
+      thrownBy(() => event.locals.answerUnauthorizedCommand())
+    ).toMatchObject(expired);
+  });
+});
+
+function thrownBy(answer: () => never): unknown {
+  try {
+    answer();
+  } catch (thrown) {
+    return thrown;
+  }
+  throw new Error("the answer returned without throwing");
+}
 
 describe("hooks — the status probe", () => {
   it("starts the status probe and the session check together", async () => {

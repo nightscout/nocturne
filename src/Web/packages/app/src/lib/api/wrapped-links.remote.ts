@@ -44,7 +44,7 @@ function field(err: unknown, name: "detail" | "title"): string | undefined {
  */
 function refused(err: unknown): never {
   const status = errorStatus(err);
-  if (status === 401) throw error(401, "Unauthorized");
+  if (status === 401) getRequestEvent().locals.answerUnauthorizedCommand();
   const body = parseErrorBody(err);
   const code = parseCode(err && typeof err === "object" && "code" in err ? err.code : undefined) ?? body?.code;
   const coded = code ? { code } : {};

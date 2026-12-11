@@ -12,6 +12,7 @@ import { isRedirect, type Cookies } from "@sveltejs/kit";
 import { classifyHost, isTenantlessHost } from "#lib/server/tenantless-host.js";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
+import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
 import { load } from "./+layout.server";
 import { load as universalLoad } from "./+layout";
 
@@ -55,6 +56,8 @@ interface Situation {
   recoveryEmailPrompt?: { show: boolean; hasAddress?: boolean } | number;
   /** The caller's tenant memberships; a number rejects with that HTTP status. */
   myTenants?: { slug: string; displayName?: string }[] | number;
+  /** Whether the hooks found a guest link this browser held that has ended. */
+  guestLinkExpired?: boolean;
 }
 
 /** URL properties the server load read outside `untrack`, which SvelteKit would re-run it on. */
@@ -108,8 +111,16 @@ async function runLoad(situation: Situation) {
   // its cookies unread (hooks.server.ts, authHandle), so the owner of the data behind the link
   // arrives on it as anonymously as a stranger does.
   const signedIn = !shareHost && (situation.signedIn ?? true);
+  const pageUrl = `https://${situation.host}${situation.pathname ?? "/"}`;
   const locals = {
+    signInAddress: () =>
+      signInAddressForRequest({
+        url: new URL(pageUrl),
+        request: new Request(pageUrl),
+        isRemoteRequest: false,
+      }),
     isGuestSession: false,
+    guestLinkExpired: situation.guestLinkExpired ?? false,
     isShareHost: shareHost,
     isAuthenticated: signedIn,
     user: signedIn ? { subjectId: "s1", name: "Sam" } : null,
@@ -199,6 +210,21 @@ async function redirectLocation(situation: Situation): Promise<string | null> {
     throw err;
   }
 }
+
+/** What the load threw, or null if it returned page data. */
+async function thrownBy(situation: Situation): Promise<unknown> {
+  try {
+    await runLoad(situation);
+    return null;
+  } catch (err) {
+    return err;
+  }
+}
+
+const GUEST_LINK_EXPIRED = {
+  status: 401,
+  body: { code: "guest_link_expired" },
+};
 
 /** A host that resolves no tenant: tenants exist, this host just names none of them. */
 const populatedTenantless = {
@@ -451,6 +477,22 @@ describe("(authenticated) layout load — demo tenant sign-in", () => {
       redirectLocation({ ...demo, status: { status: "ok", isDemo: false } })
     ).resolves.toBe("/auth/login?returnUrl=%2F");
   });
+
+  it("tells a browser whose guest link has ended that it expired, rather than signing it in", async () => {
+    await expect(
+      thrownBy({ ...demo, guestLinkExpired: true })
+    ).resolves.toMatchObject(GUEST_LINK_EXPIRED);
+  });
+
+  it("tells a browser whose guest link has ended that it expired, rather than sending it to login", async () => {
+    await expect(
+      thrownBy({
+        ...demo,
+        status: { status: "ok", isDemo: false },
+        guestLinkExpired: true,
+      })
+    ).resolves.toMatchObject(GUEST_LINK_EXPIRED);
+  });
 });
 
 describe("(authenticated) layout load — realtime data", () => {
@@ -676,10 +718,13 @@ describe("(authenticated) layout load — a session that ended since the server 
     ).resolves.toBeNull();
   });
 
-  it("sends a guest whose link has expired to login", async () => {
+  it("tells a guest whose link has expired that it expired, rather than sending it to login", async () => {
     await expect(
-      locationOf(navigate({ cookie: "", data: guestExpiringIn(-60_000) }))
-    ).resolves.toBe("/auth/login?returnUrl=%2Freports%3Frange%3D7d");
+      navigate({ cookie: "", data: guestExpiringIn(-60_000) })
+    ).rejects.toMatchObject({
+      status: 401,
+      body: { code: "guest_link_expired" },
+    });
   });
 
   it("never checks a guest's expiry on the server", async () => {

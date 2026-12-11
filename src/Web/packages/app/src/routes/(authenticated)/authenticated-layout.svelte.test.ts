@@ -52,6 +52,7 @@ import { SHELL_DATA_KEY, SHELL_REVALIDATE_INTERVAL_MS } from "#lib/constants/she
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
 import { IDLE_TIMEOUT_MS } from "#lib/utils/when-idle.js";
+import { authInterceptorState } from "#lib/api/auth-interceptor.js";
 
 const BASE = new Date("2026-09-21T12:00:00Z").getTime();
 
@@ -154,6 +155,33 @@ describe("authenticated layout", () => {
 
     await expect.element(page.getByRole("dialog", { name: "Read-only access" })).toBeVisible();
   });
+
+  it.each([
+    {
+      who: "a signed-out viewer",
+      overrides: { isAuthenticated: false, user: null },
+      guest: false,
+    },
+    {
+      who: "a guest",
+      overrides: {
+        isGuestSession: true,
+        guestExpiresAt: new Date(BASE + 2 * 60 * 1000).toISOString(),
+      },
+      guest: true,
+    },
+  ])(
+    "exempts $who from the sign-in redirect only when it is a guest",
+    async ({ overrides, guest }) => {
+      authInterceptorState.setGuestSession(!guest);
+
+      render(AuthenticatedLayoutHarness, {
+        props: { data: layoutData(overrides) },
+      });
+
+      await expect.poll(() => authInterceptorState.isGuestSession).toBe(guest);
+    }
+  );
 
   it.each([
     { name: "a top-level page", section: undefined },

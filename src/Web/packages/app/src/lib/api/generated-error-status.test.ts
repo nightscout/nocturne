@@ -438,11 +438,13 @@ describe("the problem code a generated remote function forwards", () => {
 
 /**
  * What a generated function's 401 arm does, run the way the build compiles it,
- * with the locals the hooks leave on a signed-out request to the given host.
+ * with the locals the hooks leave on a signed-out request to the given host,
+ * from a browser whose guest link has ended or not.
  */
 async function answerTo401(
   kind: string,
-  isShareHost: boolean
+  isShareHost: boolean,
+  guestLinkExpired = false
 ): Promise<unknown> {
   const compiled = await transformWithEsbuild(
     `(getRequestEvent, error) => { ${config.errorHandling.on401(kind)}; }`,
@@ -456,7 +458,12 @@ async function answerTo401(
   ) => never = new Function(`return ${source}`)();
 
   try {
-    arm(() => ({ locals: signInLocals(isShareHost, "/people/wall") }), error);
+    arm(
+      () => ({
+        locals: signInLocals(isShareHost, "/people/wall", guestLinkExpired),
+      }),
+      error
+    );
   } catch (thrown) {
     return thrown;
   }
@@ -485,6 +492,19 @@ describe("a generated function refused as unauthenticated", () => {
       const thrown = await answerTo401(kind, false);
 
       expect(isHttpError(thrown) && thrown.status).toBe(401);
+      expect(thrown).not.toHaveProperty("location");
+    }
+  );
+
+  it.each(["query", "command", "form"])(
+    "tells a browser whose guest link has ended that it expired, from a %s",
+    async (kind) => {
+      const thrown = await answerTo401(kind, false, true);
+
+      expect(thrown).toMatchObject({
+        status: 401,
+        body: { code: "guest_link_expired" },
+      });
       expect(thrown).not.toHaveProperty("location");
     }
   );
