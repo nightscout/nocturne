@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Tests.Migrations;
@@ -11,7 +12,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// migrations run as their own step: it starts on a database that has every migration, and refuses
 /// one that lacks any without changing it. A database a newer build migrated is reported, by it and by
 /// <see cref="DatabaseInitializationExtensions.RunMigrationsAsync(string, ILogger, TenantConnectionInterceptor, bool, LockRetry?, CancellationToken)"/>,
-/// which refuses it for the <c>migrate</c> step.
+/// which refuses it for the <c>migrate</c> step. An applied migration older than the build that the
+/// build does not have was removed from the codebase: it is named, and the database is not ahead.
 /// </summary>
 [Trait("Category", "Integration")]
 public class VerifyMigratedTests(VerifyMigratedTests.Databases databases)
@@ -24,15 +26,20 @@ public class VerifyMigratedTests(VerifyMigratedTests.Databases databases)
     /// <summary>A migration the baseline replaced, which a database migrated before the squash still lists.</summary>
     private const string Squashed = "20250101000000_Squashed";
 
+    /// <summary>After the baseline and before the build's newest: it ran, then was folded away.</summary>
+    private const string FoldedAway = "20261101000000_FoldedAway";
+
     /// <summary>
-    /// A migrated database, one a migration short of it, one with no schema, and one whose history also
-    /// holds a squashed migration and one a newer build applied.
+    /// A migrated database, one a migration short of it, one with no schema, one whose history also
+    /// holds a squashed migration and one a newer build applied, and one whose history also holds a
+    /// migration that was removed from the codebase.
     /// </summary>
     public sealed class Databases() : MigratedDatabase("verify_migrated")
     {
         public string OneShort { get; private set; } = string.Empty;
         public string Empty { get; private set; } = string.Empty;
         public string Ahead { get; private set; } = string.Empty;
+        public string Removed { get; private set; } = string.Empty;
 
         public override async Task InitializeAsync()
         {
@@ -48,6 +55,14 @@ public class VerifyMigratedTests(VerifyMigratedTests.Databases databases)
             command.Parameters.AddWithValue("newer", FromANewerBuild);
             command.Parameters.AddWithValue("squashed", Squashed);
             await command.ExecuteNonQueryAsync();
+
+            Removed = (await SharedPostgres.CreateMigratedDatabaseAsync("verify_removed")).MigratorConnectionString;
+            await using var removed = new NpgsqlConnection(Removed);
+            await removed.OpenAsync();
+            await using var insert = new NpgsqlCommand(
+                "INSERT INTO \"__EFMigrationsHistory\" VALUES (@folded, '11.0.0')", removed);
+            insert.Parameters.AddWithValue("folded", FoldedAway);
+            await insert.ExecuteNonQueryAsync();
         }
     }
 
@@ -110,7 +125,48 @@ public class VerifyMigratedTests(VerifyMigratedTests.Databases databases)
             refuseAhead: true, lockRetry: null);
 
         await migrate.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage($"*1 migration(s) this build does not know ({FromANewerBuild})*`migrate`*Nothing was changed.");
+            .WithMessage($"*1 migration(s) newer than this build ({FromANewerBuild})*`migrate`*Nothing was changed.");
+    }
+
+    [Fact]
+    public void The_migration_that_stands_for_a_removed_one_sits_between_the_baseline_and_the_newest()
+    {
+        string.CompareOrdinal(FoldedAway, All[0]).Should().BePositive();
+        string.CompareOrdinal(FoldedAway, All[^1]).Should().BeNegative();
+    }
+
+    [Fact]
+    public async Task A_start_that_applies_migrations_names_a_removed_migration_and_does_not_call_the_database_ahead()
+    {
+        var logger = new ListLogger();
+
+        var ahead = await DatabaseInitializationExtensions.RunMigrationsAsync(
+            databases.Removed, logger, new TenantConnectionInterceptor());
+
+        ahead.Should().BeEmpty("only a newer build's migration leaves the policies and the passes to that build");
+        logger.Warnings.Should().ContainSingle(w => w.Contains(FoldedAway) && w.Contains("removed"));
+    }
+
+    [Fact]
+    public async Task A_Verify_start_names_a_removed_migration_and_does_not_call_the_database_ahead()
+    {
+        var logger = new ListLogger();
+
+        var ahead = await DatabaseInitializationExtensions.VerifyMigratedAsync(
+            databases.Removed, logger, new TenantConnectionInterceptor());
+
+        ahead.Should().BeEmpty();
+        logger.Warnings.Should().ContainSingle(w => w.Contains(FoldedAway));
+    }
+
+    [Fact]
+    public async Task The_migrate_step_runs_on_a_database_that_holds_a_removed_migration()
+    {
+        var migrate = () => DatabaseInitializationExtensions.RunMigrationsAsync(
+            databases.Removed, NullLogger.Instance, new TenantConnectionInterceptor(),
+            refuseAhead: true, lockRetry: null);
+
+        (await migrate.Should().NotThrowAsync()).Which.Should().BeEmpty();
     }
 
     private static Task<IReadOnlyList<string>> Verify(string migratorConnectionString) =>

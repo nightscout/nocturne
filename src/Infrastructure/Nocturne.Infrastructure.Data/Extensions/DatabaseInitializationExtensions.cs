@@ -116,7 +116,7 @@ public static class DatabaseInitializationExtensions
     /// The runtime connection interceptor is attached so the role-attribute
     /// guard runs on the migrator connection too.
     /// </summary>
-    /// <returns>The applied migrations this build does not know (<see cref="UnknownAppliedMigrationsAsync"/>).</returns>
+    /// <returns>The applied migrations newer than this build (<see cref="UnknownMigrations.Ahead"/>).</returns>
     public static Task<IReadOnlyList<string>> RunMigrationsAsync(
         string migratorConnectionString,
         ILogger logger,
@@ -125,8 +125,8 @@ public static class DatabaseInitializationExtensions
         RunMigrationsAsync(migratorConnectionString, logger, interceptor, refuseAhead: false, lockRetry: null, cancellationToken);
 
     /// <inheritdoc cref="RunMigrationsAsync(string, ILogger, TenantConnectionInterceptor, CancellationToken)"/>
-    /// <param name="refuseAhead">Refuse, applying nothing, a database that holds migrations this build
-    /// does not know.</param>
+    /// <param name="refuseAhead">Refuse, applying nothing, a database that holds migrations newer than
+    /// this build.</param>
     /// <param name="lockRetry">The lock timeout of each migration transaction and how often a batch that
     /// hit it is tried again, or null to wait for locks without a limit. A retried batch starts from the
     /// history, so the batches before it stay applied.</param>
@@ -146,13 +146,13 @@ public static class DatabaseInitializationExtensions
             IReadOnlyList<string> ahead;
             using (var context = CreateMigratorContext(dataSource, interceptor, logger))
             {
-                ahead = await UnknownAppliedMigrationsAsync(context, cancellationToken);
+                ahead = await AheadOfBuildAsync(context, logger, cancellationToken);
             }
 
             if (ahead.Count > 0 && refuseAhead)
             {
                 throw new InvalidOperationException(
-                    $"The database holds {ahead.Count} migration(s) this build does not know ({Range(ahead)}): " +
+                    $"The database holds {ahead.Count} migration(s) newer than this build ({Range(ahead)}): " +
                     "a newer build migrated it. Run that build's `migrate`, not this one's. Nothing was changed.");
             }
 
@@ -191,7 +191,7 @@ public static class DatabaseInitializationExtensions
     /// instance whose migrations run as their own step (<see cref="StartupMigrations.Verify"/>): it
     /// must not start on a schema older than its code.
     /// </summary>
-    /// <returns>The applied migrations this build does not know (<see cref="UnknownAppliedMigrationsAsync"/>).</returns>
+    /// <returns>The applied migrations newer than this build (<see cref="UnknownMigrations.Ahead"/>).</returns>
     /// <exception cref="InvalidOperationException">A migration is pending, or the database predates
     /// the baseline.</exception>
     public static Task<IReadOnlyList<string>> VerifyMigratedAsync(
@@ -216,23 +216,48 @@ public static class DatabaseInitializationExtensions
             logger.LogInformation(
                 "The database has every migration this build knows; startup applies none (PostgreSql:StartupMigrations={Mode})",
                 StartupMigrations.Verify);
-            return await UnknownAppliedMigrationsAsync(context, cancellationToken);
+            return await AheadOfBuildAsync(context, logger, cancellationToken);
         }, cancellationToken);
 
     /// <summary>
-    /// The migrations the database's history holds and this build does not, after the baseline: a
-    /// newer build applied them. Ids before the baseline are the migrations it replaced, which a
-    /// database migrated before the squash still lists.
+    /// The migrations the database's history holds and this build does not, after the baseline. Ids
+    /// before the baseline are the migrations it replaced, which a database migrated before the squash
+    /// still lists.
     /// </summary>
-    internal static async Task<IReadOnlyList<string>> UnknownAppliedMigrationsAsync(
+    internal static async Task<UnknownMigrations> UnknownAppliedMigrationsAsync(
         DbContext context, CancellationToken cancellationToken)
     {
         var known = context.GetService<IMigrationsAssembly>().Migrations.Keys.ToHashSet(StringComparer.Ordinal);
         var baseline = known.Min(StringComparer.Ordinal);
-        return (await context.Database.GetAppliedMigrationsAsync(cancellationToken))
+        var newest = known.Max(StringComparer.Ordinal);
+        var unknown = (await context.Database.GetAppliedMigrationsAsync(cancellationToken))
             .Where(id => string.CompareOrdinal(id, baseline) > 0 && !known.Contains(id))
             .Order(StringComparer.Ordinal)
             .ToList();
+        return new UnknownMigrations(
+            Ahead: unknown.Where(id => string.CompareOrdinal(id, newest) > 0).ToList(),
+            Removed: unknown.Where(id => string.CompareOrdinal(id, newest) < 0).ToList());
+    }
+
+    /// <summary>
+    /// The applied migrations newer than this build, after a warning that names those older than its
+    /// newest it does not have, which are not a reason to leave the database to another build.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>> AheadOfBuildAsync(
+        DbContext context, ILogger logger, CancellationToken cancellationToken)
+    {
+        var unknown = await UnknownAppliedMigrationsAsync(context, cancellationToken);
+        if (unknown.Removed.Count > 0)
+        {
+            logger.LogWarning(
+                "The database holds {Count} migration(s) older than this build's newest that it does not have ({Ids}). " +
+                "They ran here and were then removed, folded into another migration or regenerated; this build " +
+                "carries on and brings the database up to itself. If they came from a branch build, check that " +
+                "this build's migrations cover what they changed.",
+                unknown.Removed.Count, string.Join(", ", unknown.Removed));
+        }
+
+        return unknown.Ahead;
     }
 
     /// <summary>One migration id, or the first and last of several.</summary>
@@ -392,9 +417,9 @@ public static class DatabaseInitializationExtensions
     /// expression PostgreSQL stored; a table matches when the comment names this build's SQL and the
     /// stored expression, row level security is enabled and forced, and the policy is the restrictive
     /// SELECT policy for every role. A policy changed by hand, or made by a build that wrote no comment,
-    /// does not match and is made again. The comparison reads only the catalog, as
-    /// <c>polqual::text</c>: <c>pg_get_expr</c> takes a lock on the table, so it would wait behind the
-    /// very transactions an unchanged table must not wait for.
+    /// does not match and is made again. The comparison reads only the catalog, and reads the stored
+    /// expression as <c>polqual::text</c>, the node tree PostgreSQL keeps, rather than the text
+    /// <c>pg_get_expr</c> decompiles from it, whose spelling a PostgreSQL release may change.
     /// </para>
     /// </summary>
     /// <param name="migratorConnectionString">Connection string for the schema-owning migrator role.</param>
@@ -526,7 +551,7 @@ public static class DatabaseInitializationExtensions
             FROM pg_class c
             JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
             LEFT JOIN pg_policy p ON p.polrelid = c.oid AND p.polname = @policy
-            WHERE c.relkind = 'r' AND c.relname = ANY(@tables)
+            WHERE c.relkind IN ('r', 'p') AND c.relname = ANY(@tables)
             """;
         command.Parameters.AddWithValue("policy", ShareRlsPolicy.PolicyName);
         command.Parameters.AddWithValue("tables", tables.ToArray());
@@ -1101,3 +1126,9 @@ public static class DatabaseInitializationExtensions
         }
     }
 }
+
+/// <summary>The applied migrations a build does not have.</summary>
+/// <param name="Ahead">Newer than its newest: a newer build applied them.</param>
+/// <param name="Removed">Older than its newest: they left the codebase after they ran here (folded,
+/// regenerated or reverted), or came from a branch build.</param>
+public sealed record UnknownMigrations(IReadOnlyList<string> Ahead, IReadOnlyList<string> Removed);

@@ -45,7 +45,8 @@ public sealed record LockRetry(TimeSpan Timeout, int Attempts, TimeSpan FirstDel
                 {
                     throw new InvalidOperationException(
                         $"{what} could not take a table lock in {Attempts} attempts of {Timeout.TotalSeconds:0.#}s each: " +
-                        "another session held it. Find the session in pg_stat_activity, then run this again.",
+                        "another session held it, such as a long transaction, a backup or another `migrate` run, which " +
+                        "pg_stat_activity shows. Once it has ended, run `migrate` or start the instance again.",
                         ex);
                 }
 
