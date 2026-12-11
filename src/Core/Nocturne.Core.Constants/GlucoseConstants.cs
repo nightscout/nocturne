@@ -47,6 +47,12 @@ public static class GlucoseConstants
     public const double VeryHighMgdl = 250;
 
     /// <summary>
+    /// The rate of change in mg/dL per minute, either way, at which CGM clients start to show a double arrow: glucose rising
+    /// or falling fast.
+    /// </summary>
+    public const decimal DoubleArrowMgdlPerMinute = 3.0m;
+
+    /// <summary>
     /// Exclusive ceiling in mg/dL for a value to count as a glucose reading in the statistics:
     /// above anything a CGM reports as a number, so a larger value is a sentinel or a unit error.
     /// </summary>

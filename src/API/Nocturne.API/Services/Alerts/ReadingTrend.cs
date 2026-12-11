@@ -1,3 +1,4 @@
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -106,7 +107,7 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
     /// </summary>
     internal static TrendBucket BucketOf(decimal rate) => rate switch
     {
-        >= 3.0m => TrendBucket.RisingFast,
+        >= GlucoseConstants.DoubleArrowMgdlPerMinute => TrendBucket.RisingFast,
         >= 1.0m => TrendBucket.Rising,
         >= -1.0m => TrendBucket.Flat,
         >= -3.0m => TrendBucket.Falling,

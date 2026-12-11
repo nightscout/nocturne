@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Core.Models.Alerts;
 
@@ -83,7 +84,7 @@ public static class AlertPresets
         new("falling_fast", AlertPresetGroup.Common, AlertRuleSeverity.Warning, CanWait: true,
             AlertConditionType.RateOfChange, Body("""{"operator":"<=","value":-3}"""), AutoResolve: false),
         new("rising_fast", AlertPresetGroup.Common, AlertRuleSeverity.Info, CanWait: true,
-            AlertConditionType.RateOfChange, Body("""{"operator":">=","value":3}"""), AutoResolve: false),
+            AlertConditionType.RateOfChange, Body($$"""{"operator":">=","value":{{(int)GlucoseConstants.DoubleArrowMgdlPerMinute}}}"""), AutoResolve: false),
         // No reading says the sensor is back: the condition going false is the only sign of it.
         new("no_readings", AlertPresetGroup.Common, AlertRuleSeverity.Warning, CanWait: false,
             AlertConditionType.SignalLoss, Body("""{"timeout_minutes":20}"""), AutoResolve: false)

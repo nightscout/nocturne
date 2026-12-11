@@ -12,14 +12,17 @@ using Moq;
 using Nocturne.API.Filters;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
@@ -581,6 +584,19 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
                 spec, new ReportRunContext(false, person.AllowedScopes, scope.ServiceProvider, new ReportReadLog()), CancellationToken.None);
             return report.Panels.Single().Rows.Single();
         }
+    }
+
+    [Fact]
+    public void The_demo_clinics_rising_rule_flags_a_rise_faster_than_the_double_up_arrow_and_not_one_at_it()
+    {
+        var rule = DemoClinicSeeds.TeamRules.Single(r => r.Field == CurrentStatusDataset.GlucoseRate);
+        var condition = new Harness().Condition(rule.Dataset, rule.Field, rule.Days, FlagComparison.Above, rule.Value, "mg/dL/min");
+        const decimal justAbove = GlucoseConstants.DoubleArrowMgdlPerMinute + 0.01m;
+
+        rule.Comparison.Should().Be(FlagRuleComparison.Above);
+        ReadingTrend.BucketOf(justAbove).Should().Be(TrendBucket.RisingFast);
+        condition.Matches((double)justAbove).Should().BeTrue();
+        condition.Matches((double)GlucoseConstants.DoubleArrowMgdlPerMinute).Should().BeFalse("a rise at the arrow's rate is not faster than it");
     }
 
     private static FlagFactCondition TimeBelow(Harness harness, int days = 14, double value = 5) =>
