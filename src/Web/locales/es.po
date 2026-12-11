@@ -9627,7 +9627,6 @@ msgstr "Tratamiento"
 #: src/lib/components/settings/DashboardRailConfigurator.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 #: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Trackers"
 msgstr "Seguimientos"
@@ -60825,13 +60824,11 @@ msgstr "El reloj del dispositivo está adelantado"
 msgid "A device sent data with a time after the current time. Alerts do not use this data."
 msgstr "Un dispositivo ha enviado datos con una hora posterior a la actual. Las alertas no utilizan estos datos."
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Predicted low"
-msgstr "Hipoglucemia prevista"
+#~ msgid "Predicted low"
+#~ msgstr "Hipoglucemia prevista"
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Nocturne predicts low glucose."
-msgstr "Nocturne predice una glucemia baja."
+#~ msgid "Nocturne predicts low glucose."
+#~ msgstr "Nocturne predice una glucemia baja."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Team staff wait for approval"
@@ -60941,37 +60938,29 @@ msgstr "Avisos de las aplicaciones"
 msgid "Notices from the apps that you connected."
 msgstr "Avisos de las aplicaciones que has conectado."
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Tracker without settings"
-msgstr "Seguimiento sin configurar"
+#~ msgid "Tracker without settings"
+#~ msgstr "Seguimiento sin configurar"
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "A tracker needs its settings before it can send reminders."
-msgstr "Un seguimiento necesita estar configurado para poder enviar recordatorios."
+#~ msgid "A tracker needs its settings before it can send reminders."
+#~ msgstr "Un seguimiento necesita estar configurado para poder enviar recordatorios."
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Tracker reminders"
-msgstr "Recordatorios de seguimiento"
+#~ msgid "Tracker reminders"
+#~ msgstr "Recordatorios de seguimiento"
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "A tracker is due, for example a site or sensor change."
-msgstr "Ha llegado el momento de realizar una tarea de seguimiento, como un cambio de sitio o de sensor."
+#~ msgid "A tracker is due, for example a site or sensor change."
+#~ msgstr "Ha llegado el momento de realizar una tarea de seguimiento, como un cambio de sitio o de sensor."
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Statistics summary"
-msgstr "Resumen de estadísticas"
+#~ msgid "Statistics summary"
+#~ msgstr "Resumen de estadísticas"
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "A summary of your glucose statistics."
-msgstr "Un resumen de tus estadísticas de glucemia."
+#~ msgid "A summary of your glucose statistics."
+#~ msgstr "Un resumen de tus estadísticas de glucemia."
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Help replies"
-msgstr "Respuestas de ayuda"
+#~ msgid "Help replies"
+#~ msgstr "Respuestas de ayuda"
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "A reply to a help request that you sent."
-msgstr "Una respuesta a una solicitud de ayuda que has enviado."
+#~ msgid "A reply to a help request that you sent."
+#~ msgstr "Una respuesta a una solicitud de ayuda que has enviado."
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A person wants to become a member of this site."

@@ -9449,7 +9449,6 @@ msgstr "Behandlung"
 #: src/lib/components/settings/DashboardRailConfigurator.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 #: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Trackers"
 msgstr "Tracker"
@@ -59886,13 +59885,11 @@ msgstr ""
 msgid "A device sent data with a time after the current time. Alerts do not use this data."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Predicted low"
-msgstr ""
+#~ msgid "Predicted low"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Nocturne predicts low glucose."
-msgstr ""
+#~ msgid "Nocturne predicts low glucose."
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Team staff wait for approval"
@@ -60002,37 +59999,29 @@ msgstr ""
 msgid "Notices from the apps that you connected."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Tracker without settings"
-msgstr ""
+#~ msgid "Tracker without settings"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "A tracker needs its settings before it can send reminders."
-msgstr ""
+#~ msgid "A tracker needs its settings before it can send reminders."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Tracker reminders"
-msgstr ""
+#~ msgid "Tracker reminders"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "A tracker is due, for example a site or sensor change."
-msgstr ""
+#~ msgid "A tracker is due, for example a site or sensor change."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Statistics summary"
-msgstr ""
+#~ msgid "Statistics summary"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "A summary of your glucose statistics."
-msgstr ""
+#~ msgid "A summary of your glucose statistics."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "Help replies"
-msgstr ""
+#~ msgid "Help replies"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
-msgid "A reply to a help request that you sent."
-msgstr ""
+#~ msgid "A reply to a help request that you sent."
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "A person wants to become a member of this site."
