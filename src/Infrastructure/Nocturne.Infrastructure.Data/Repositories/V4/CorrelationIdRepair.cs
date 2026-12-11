@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
@@ -165,7 +166,7 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
     private async Task ReadAsync(string table, bool snapshot, Action<PageRow> each, CancellationToken ct)
     {
         var timestamp = snapshot ? "\"timestamp\"" : "sys_updated_at";
-        var after = (At: DateTime.MinValue.ToUniversalTime(), Id: Guid.Empty);
+        var after = (At: TenantHistoryKeyset.StartAt, Id: Guid.Empty);
         while (true)
         {
             await using var db = await contexts.CreateAsync(ct);
@@ -174,13 +175,13 @@ public sealed class CorrelationIdRepair : ICorrelationIdRepair
                        {{timestamp}} AS "Timestamp", {{ConnectorWrittenRows.SqlPredicate(table)}} AS "Connector"
                 FROM {{table}}
                 WHERE tenant_id = {0} AND correlation_id IS NOT NULL AND legacy_id IS NOT NULL
-                  AND (sys_updated_at, id) > ({1}, {2})
-                ORDER BY sys_updated_at, id
+                  AND {{TenantHistoryKeyset.After(1, 2)}}
+                ORDER BY {{TenantHistoryKeyset.Order}}
                 LIMIT {{rowsPerRead}}
                 """;
             var page = await db.Database.SqlQueryRaw<PageRow>(sql, db.TenantId, after.At, after.Id).ToListAsync(ct);
             foreach (var row in page)
-                each(row);
+                each(row with { LegacyId = LegacyIdCase.Stored(row.LegacyId)! });
             if (page.Count < rowsPerRead)
                 return;
             after = (page[^1].StampedAt, page[^1].Id);

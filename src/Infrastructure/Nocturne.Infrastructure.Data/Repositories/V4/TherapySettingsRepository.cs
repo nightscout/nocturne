@@ -158,13 +158,14 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     )
     {
         var prefix = documentId + ":";
+        var forms = Core.Models.LegacyIdCase.LookupForms(documentId);
         Guid? rowId = Guid.TryParse(documentId, out var parsed) ? parsed : null;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await ctx
             .TherapySettings.AsNoTracking()
             .Where(e => e.LegacyId != null
-                ? e.LegacyId.StartsWith(prefix) || e.LegacyId == documentId
+                ? e.LegacyId.StartsWith(prefix) || forms.Contains(e.LegacyId)
                 : e.Id == rowId)
             .ToListAsync(ct);
         return entities.Select(TherapySettingsMapper.ToDomainModel).ToList();
@@ -198,6 +199,7 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
         string id, CancellationToken ct)
     {
         var prefix = id + ":";
+        var forms = Core.Models.LegacyIdCase.LookupForms(id);
         Guid? rowId = Guid.TryParse(id, out var parsed) ? parsed : null;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -205,7 +207,7 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
         var rows = await ctx.TherapySettings.IncludingDeleted().AsNoTracking()
             .Where(e => e.DeletedAt != null)
             .Where(e => e.LegacyId != null
-                ? e.LegacyId.StartsWith(prefix) || e.LegacyId == id
+                ? e.LegacyId.StartsWith(prefix) || forms.Contains(e.LegacyId)
                 : e.Id == rowId)
             .Select(e => new Core.Models.StoredTombstone(
                 table, e.Id, e.CorrelationId, EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)))

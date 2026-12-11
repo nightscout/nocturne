@@ -30,7 +30,9 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonPropertyName("_id")]
     [JsonConverter(typeof(ObjectIdJsonConverter))]
-    public override string? Id { get; set; }
+    public override string? Id { get => _id; set => _id = LegacyIdCase.Stored(value); }
+
+    private string? _id;
 
     /// <summary>
     /// The legacy id the stored record is keyed by: the <c>_id</c>, <c>syncIdentifier</c> or
@@ -39,7 +41,9 @@ public class Treatment : ProcessableDocumentBase
     /// the wire.
     /// </summary>
     [JsonIgnore]
-    public string? LegacyId { get; set; }
+    public string? LegacyId { get => _legacyId; set => _legacyId = LegacyIdCase.Stored(value); }
+
+    private string? _legacyId;
 
     /// <summary>
     /// The uuid of the stored record the treatment is served from, which <see cref="Id"/> does not
