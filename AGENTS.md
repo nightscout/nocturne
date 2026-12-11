@@ -27,6 +27,10 @@ dotnet build
 scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests "FullyQualifiedName~EntryServiceTests"
 scripts/test-gate.sh web-changed
 
+# Every guard (rules over the repository's files), before every push; the opt-in hook runs it
+scripts/test-gate.sh guards
+git config core.hooksPath .githooks    # once per clone: pre-push runs the guards (--no-verify skips)
+
 # End-to-end suite (CI only for agents): production images in docker compose, vitest API + Playwright web specs
 cd e2e && pnpm install && pnpm e2e     # build changed images, up, run all, down
 cd e2e && pnpm e2e:up                  # leave the stack up; prints URL, token, connection string
@@ -148,6 +152,10 @@ Domain models use **mills-first** timestamps - Unix milliseconds is canonical:
 - **xUnit** + **FluentAssertions** + **Moq**
 - Tests mirror source structure: `tests/Unit/Nocturne.{Project}.Tests/`
 - Use `[Trait("Category", "Integration")]` for integration tests
+- A test that reads the repository (source text, syntax trees, project files, routes) through
+  `RepoTree` or a helper over it is a guard: it carries `[Trait("Category", "Guard")]` beside
+  `Unit`, on the class or on each such method, and lives under `tests/Unit`. `GuardTraitTests`
+  fails on one without it
 - Integration tests use `WebApplicationFactory` (see `ApiFactory`) and `SharedPostgres`
   (`tests/Shared/.../SharedPostgres.cs`, migrated once, cloned per fixture): one Testcontainers
   Postgres per test process, or, with `NOCTURNE_TEST_PG` set, databases of the process's own on
@@ -167,8 +175,16 @@ scripts/test-gate.sh dotnet tests/Integration/Nocturne.API.Tests "FullyQualified
 scripts/test-gate.sh web src/lib/components/Foo.svelte.test.ts   # browser component tests
 scripts/test-gate.sh web-changed                                  # those related to this branch
 scripts/test-gate.sh web-unit src/lib/utils/foo.test.ts           # the app's node unit tests
+scripts/test-gate.sh guards                                       # every guard, before every push
 scripts/test-gate.sh slots                                        # who holds the slots
 ```
+
+Run `scripts/test-gate.sh guards` before every push, or let the pre-push hook run it: enable it
+once per clone with `git config core.hooksPath .githooks` (`git push --no-verify` skips it). It runs
+every .NET test tagged `Guard` and the app's node tests that scan its sources, builds only the test
+projects holding guards, and skips the build when nothing under `src` or `tests` changed since its
+last one. A guard fails on CI about twelve minutes after a push; here the run takes about a minute
+and a half with nothing to build. CI's `guards` job runs the same .NET guards straight after `build`.
 
 The full suites and e2e run in CI, at the same time as the hostile review: do not run them locally
 first. Never run an unfiltered `dotnet test` on a whole solution locally. `full-dotnet` and

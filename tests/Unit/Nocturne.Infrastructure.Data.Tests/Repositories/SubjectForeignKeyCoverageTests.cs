@@ -15,6 +15,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 /// The tables the predicates read come from the SQL of the predicates themselves.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class SubjectForeignKeyCoverageTests
 {
     private static readonly Dictionary<string, string> Exceptions = new()

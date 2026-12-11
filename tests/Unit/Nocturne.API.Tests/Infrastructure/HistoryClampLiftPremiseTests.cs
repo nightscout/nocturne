@@ -10,6 +10,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// that own the setting may write <c>app.history_clamped</c>.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class HistoryClampLiftPremiseTests
 {
     private static readonly IReadOnlyList<(string File, string Text)> Sources = ReadSources();

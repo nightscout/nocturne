@@ -13,6 +13,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// that the face offers the action, may name a clock. A new member is added deliberately or not at all.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ClockFaceAuthorityAllowlistTests
 {
     private const string Actions = "src/API/Nocturne.API/Services/Alerts/ClockAlertActions.cs";

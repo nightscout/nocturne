@@ -11,6 +11,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// which is a manager's direct add and goes through <c>AddDirectMemberAsync</c> itself.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class AddMemberCallerAllowlistTests
 {
     private const string Method = "AddMemberAsync";

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Runs every guard (scripts/test-gate.sh guards) before a push, so a rule CI would fail on fails here
+# in seconds. Opt in once per clone: git config core.hooksPath .githooks
+# git push --no-verify skips it.
+set -uo pipefail
+
+zero=0000000000000000000000000000000000000000
+pushes=0
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  # A deleted branch sends nothing to check.
+  case "$local_sha" in
+    "$zero" | "${zero}000000000000000000000000") ;;
+    *) pushes=$((pushes + 1)) ;;
+  esac
+done
+[ "$pushes" -gt 0 ] || exit 0
+
+root=$(git rev-parse --show-toplevel) || exit 1
+if ! bash "$root/scripts/test-gate.sh" guards; then
+  echo "pre-push: a guard failed; fix it, or push with --no-verify to skip the guards" >&2
+  exit 1
+fi

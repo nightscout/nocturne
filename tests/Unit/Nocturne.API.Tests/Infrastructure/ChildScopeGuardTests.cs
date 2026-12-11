@@ -24,6 +24,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// a delegate or a reflection call that names none of these.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public partial class ChildScopeGuardTests
 {
     private const string JobScope = nameof(TenantJobScope);
