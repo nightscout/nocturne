@@ -1,4 +1,5 @@
 import { GoalComparison, GoalState, type GoalView } from "@nocturne/api-client";
+import type { PinnedGoal } from "#lib/components/goals/goal-phrases.svelte.js";
 import { GLUCOSE_FACT_UNIT } from "#lib/components/people/flag-rule-text.svelte.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { bg, bgLabel, formatLocale, formatMediumDateRange } from "#lib/utils/formatting.js";
@@ -41,6 +42,23 @@ export function activeGoalFor(goals: readonly GoalView[], fact: GoalFact): GoalV
       goal.dataset === fact.dataset &&
       goal.field === fact.field
   );
+}
+
+/**
+ * The pin under a figure: the goal in force on its fact with the report's
+ * figure as the fill, or none where no goal is in force, the reader cannot
+ * check it, or the report has no figure to fill it with. It carries no outcome,
+ * so the pin states no judgement: that is the API's, over the goal's own
+ * window, never the report's range.
+ */
+export function figurePin(
+  goals: readonly GoalView[] | undefined,
+  fact: GoalFact,
+  figure: number | undefined
+): PinnedGoal | undefined {
+  if (figure == null || !goals) return undefined;
+  const goal = activeGoalFor(goals, fact);
+  return goal ? { ...goal, progress: { value: figure } } : undefined;
 }
 
 /**

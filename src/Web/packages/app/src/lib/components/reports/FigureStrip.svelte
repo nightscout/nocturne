@@ -1,5 +1,7 @@
 <script lang="ts">
   import { Card } from "#lib/components/ui/card/index.js";
+  import GoalPin from "#lib/components/goals/GoalPin.svelte";
+  import type { PinnedGoal } from "#lib/components/goals/goal-phrases.svelte.js";
 
   export interface Figure {
     label: string;
@@ -9,6 +11,11 @@
     note?: string;
     /** A second caption line under the note, e.g. a breakdown of the figure. */
     detail?: string;
+    /**
+     * The goal in force on the figure, pinned against its scale; the note says
+     * the same in words.
+     */
+    pin?: PinnedGoal;
     /** What a screen reader says in place of a value that is only a placeholder mark. */
     valueLabel?: string;
   }
@@ -49,6 +56,9 @@
         {/if}
         {#if figure.detail}
           <p class="text-2xs text-muted-foreground">{figure.detail}</p>
+        {/if}
+        {#if figure.pin}
+          <GoalPin goal={figure.pin} decorative size="sm" class="mt-1" />
         {/if}
       </div>
     {/each}

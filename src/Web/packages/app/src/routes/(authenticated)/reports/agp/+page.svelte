@@ -14,6 +14,7 @@
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
+  import GoalPin from "#lib/components/goals/GoalPin.svelte";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import { reportGoals } from "#lib/components/reports/report-goals.svelte.js";
   import { STRIP_FACTS } from "#lib/components/reports/goal-note.svelte.js";
@@ -112,6 +113,10 @@
             value: tir.aboveRange,
             goal: lessThan(targets?.maxTAR),
             personal: goals.note(STRIP_FACTS.timeAbove, range),
+            pin: goals.pin(
+              STRIP_FACTS.timeAbove,
+              hasReadings ? tir.aboveRange : undefined
+            ),
             combined: true,
           },
           {
@@ -125,6 +130,10 @@
                 : `Goal: ${formatNumber(targets.targetTIR)}% or more`,
             detail: "Each 5% increase gives a clinical benefit.",
             personal: goals.note(STRIP_FACTS.timeInRange, range),
+            pin: goals.pin(
+              STRIP_FACTS.timeInRange,
+              hasReadings ? tir.target : undefined
+            ),
           },
           {
             key: "low",
@@ -145,6 +154,10 @@
             value: tir.belowRange,
             goal: lessThan(targets?.maxTBR),
             personal: goals.note(STRIP_FACTS.timeBelow, range),
+            pin: goals.pin(
+              STRIP_FACTS.timeBelow,
+              hasReadings ? tir.belowRange : undefined
+            ),
             combined: true,
           },
         ]
@@ -170,6 +183,10 @@
           ? undefined
           : `Goal: less than ${formatNumber(meanGoal)} ${bgLabel()}`,
       detail: goals.note(STRIP_FACTS.mean, range),
+      pin: goals.pin(
+        STRIP_FACTS.mean,
+        hasReadings ? analysis?.basicStats?.mean : undefined
+      ),
     },
     {
       label: "Glucose management indicator (GMI)",
@@ -191,6 +208,12 @@
           ? undefined
           : `Goal: ${formatNumber(targets.targetCV)}% or less`,
       detail: goals.note(STRIP_FACTS.cv, range),
+      pin: goals.pin(
+        STRIP_FACTS.cv,
+        hasReadings
+          ? analysis?.glycemicVariability?.coefficientOfVariation
+          : undefined
+      ),
     },
   ]);
 
@@ -342,6 +365,12 @@
                     >
                       {band.personal}
                     </p>{/if}
+                  {#if band.pin}<GoalPin
+                      goal={band.pin}
+                      decorative
+                      size="sm"
+                      class="mt-1"
+                    />{/if}
                 </div>
               {/each}
             </dl>

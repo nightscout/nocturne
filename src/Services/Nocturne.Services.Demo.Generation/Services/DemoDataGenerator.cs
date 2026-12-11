@@ -443,7 +443,7 @@ public class DemoDataGenerator : IDemoDataGenerator
                             lastGlucose - DemoNightLow.MaxFallMgdlPerStep);
                     }
 
-                    glucose = Math.Clamp(glucose, lastGlucose - MaxStepMgdl, lastGlucose + MaxStepMgdl);
+                    glucose = Math.Clamp(glucose, lastGlucose - MaxStepMgdl, lastGlucose + archetype.MaxRiseMgdl);
                 }
 
                 // 400 is the CGM reporting ceiling; MaxGlucose bounds the live random walk.

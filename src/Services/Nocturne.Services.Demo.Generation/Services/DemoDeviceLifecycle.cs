@@ -26,7 +26,7 @@ public sealed record TrackerSeedSpec(
 /// battery). Emitted as treatments so the normal decomposer produces
 /// <c>DeviceEvent</c>s — which is what drives the dashboard age pills
 /// (SAGE/CAGE/IAGE/BAGE) and the site-change-impact report. Change days are
-/// anchored to the calendar (day-number modulo cycle), so ages look realistic
+/// anchored to the calendar (day-number modulo cycle, shifted by the person's seed), so ages look realistic
 /// at any seed time and re-seeding reproduces the same schedule.
 /// </summary>
 public static class DemoDeviceLifecycle
@@ -93,12 +93,24 @@ public static class DemoDeviceLifecycle
 
         var day = localDay.Date;
         var dayNumber = (int)(day.Ticks / TimeSpan.TicksPerDay);
-        if ((dayNumber % kind.CycleDays + kind.CycleDays) % kind.CycleDays != kind.Phase)
+        if ((dayNumber % kind.CycleDays + kind.CycleDays) % kind.CycleDays != PhaseOf(kind, archetype))
             return null;
 
         var jitter = DayScenarios.RngFor(day, $"device:{eventType}", archetype);
         return day.AddHours(kind.HourOfDay).AddMinutes(jitter.Next(-90, 90));
     }
+
+    /// <summary>
+    /// The day of the cycle a kind changes on: the host's own, shifted for a person by a roll on their seed, so two people
+    /// do not change sensors and sites on the same days. The roll is on the cycle's length, so the site and the reservoir,
+    /// which share a cycle, still change together.
+    /// </summary>
+    private static int PhaseOf(DeviceKind kind, DemoArchetype? archetype) =>
+        archetype is null
+            ? kind.Phase
+            : (kind.Phase + DayScenarios.Roll(PhaseAnchor, $"device-phase:{kind.CycleDays}", kind.CycleDays, archetype)) % kind.CycleDays;
+
+    private static readonly DateTime PhaseAnchor = new(2000, 1, 1);
 
     /// <summary>
     /// Time since the most recent change of the given kind at or before

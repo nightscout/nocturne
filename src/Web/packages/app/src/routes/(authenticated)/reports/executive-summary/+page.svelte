@@ -123,6 +123,7 @@
                 ? `Target: ≥${formatNumber(targets.targetTIR)}%`
                 : undefined
             ),
+            pin: goals.pin(STRIP_FACTS.timeInRange, tir?.target),
           },
           {
             label: "Below range",
@@ -135,6 +136,7 @@
                 ? `Target: <${formatNumber(targets.maxTBR)}%`
                 : undefined
             ),
+            pin: goals.pin(STRIP_FACTS.timeBelow, tir?.belowRange),
           },
           {
             label: "Above range",
@@ -147,6 +149,7 @@
                 ? `Target: <${formatNumber(targets.maxTAR)}%`
                 : undefined
             ),
+            pin: goals.pin(STRIP_FACTS.timeAbove, tir?.aboveRange),
           },
           {
             label: a1cLabel(true),
@@ -167,6 +170,7 @@
                 ? `Target: ≤${variability.coefficientOfVariationTarget}%`
                 : undefined
             ),
+            pin: goals.pin(STRIP_FACTS.cv, variability?.coefficientOfVariation),
           },
           {
             label: "Average",
@@ -177,6 +181,7 @@
               analysisResource.date,
               plural(dayCount, ["Over # day", "Over # days"])
             ),
+            pin: goals.pin(STRIP_FACTS.mean, stats?.mean),
           },
         ]}
       />

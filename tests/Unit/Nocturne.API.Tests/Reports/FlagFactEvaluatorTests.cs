@@ -494,7 +494,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
                     ? Owners.TryGetValue(evaluator, out var owner) ? owner.Data[person.Tenant.Id].OnBoard : null
                     : null;
                 judged.Add(await judging.JudgeAsync(
-                    person, scope.ServiceProvider, new FlagLiveReads(latest, [], pump, onBoard), [.. conditions.Select((_, i) => i)],
+                    person, scope.ServiceProvider, new FlagLiveReads(latest, [], pump, onBoard, null), [.. conditions.Select((_, i) => i)],
                     cancellationToken));
             }
             judging.Finish();
@@ -622,7 +622,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
         };
         var taken = Of(LiveFactDouble.Taken);
         var kept = Of(LiveFactDouble.Kept);
-        var live = new FlagLiveReads(new SensorGlucose { Timestamp = Start.UtcDateTime, Mgdl = 140 }, null, null, null);
+        var live = new FlagLiveReads(new SensorGlucose { Timestamp = Start.UtcDateTime, Mgdl = 140 }, null, null, null, null);
         await using var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, historyClamped: false, "test");
 
         FlagFactEvaluator.JudgedOnOwnReads(taken).Should().BeTrue();
