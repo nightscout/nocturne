@@ -54,7 +54,7 @@
   );
 
   async function handleMarkAllRead() {
-    const restore = realtimeStore?.markNotificationsRead();
+    const restore = realtimeStore?.markNotificationsRead((n) => n.shownInBell);
     try {
       await markAllAsRead();
     } catch (err) {

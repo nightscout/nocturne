@@ -318,14 +318,15 @@ public class InAppNotificationService : IInAppNotificationService
         CancellationToken cancellationToken = default
     )
     {
-        var updated = await _repository.MarkAllAsReadAsync(userId, cancellationToken);
-        if (updated.Count > 0)
+        var hidden = await _bell.HiddenTypesAsync(userId, cancellationToken);
+        var updated = await _repository.MarkAllAsReadAsync(
+            userId,
+            hidden,
+            cancellationToken);
+        const bool everyMarkedRowIsShown = true;
+        foreach (var notification in updated)
         {
-            var shownInBell = await _bell.ForRecipientAsync(userId, cancellationToken);
-            foreach (var notification in updated)
-            {
-                await BroadcastUpdatedAsync(notification, shownInBell(notification.Type));
-            }
+            await BroadcastUpdatedAsync(notification, everyMarkedRowIsShown);
         }
 
         _logger.LogInformation(

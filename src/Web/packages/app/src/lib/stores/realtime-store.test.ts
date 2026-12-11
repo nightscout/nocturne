@@ -127,6 +127,7 @@ type TestStore = StoreInternals &
     | "initialize"
     | "inAppNotifications"
     | "removeNotification"
+    | "markNotificationsRead"
     | "setShownInBell"
   >;
 
@@ -1084,6 +1085,29 @@ describe("RealtimeStore optimistic notification removal", () => {
       b: false,
       c: true,
     });
+    store.destroy();
+  });
+
+  it("marks only the notifications the bell shows read, and restores them when that fails", () => {
+    const store = makeStore();
+    store.inAppNotifications = [
+      notification("shown"),
+      { ...notification("hidden"), shownInBell: false },
+    ];
+
+    const restore = store.markNotificationsRead((n) => n.shownInBell);
+
+    expect(
+      store.inAppNotifications.map((n) => [n.id, Boolean(n.readAt)])
+    ).toEqual([
+      ["shown", true],
+      ["hidden", false],
+    ]);
+    restore();
+    expect(store.inAppNotifications.map((n) => Boolean(n.readAt))).toEqual([
+      false,
+      false,
+    ]);
     store.destroy();
   });
 

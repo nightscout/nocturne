@@ -77,6 +77,36 @@ public class NotificationBellTests
     }
 
     [Fact]
+    public async Task MarkAllReadLeavesTheTypesTheBellHidesUnread()
+    {
+        var repository = new Mock<IInAppNotificationRepository>();
+        var service = new InAppNotificationService(
+            repository.Object, _broadcast.Object, Templates, _bell, [], NullLogger<InAppNotificationService>.Instance);
+        var user = Member.ToString();
+        await _bell.SetShownInBellAsync(Member, InAppNotificationType.TrackerAlert, false);
+        await _mutes.SetMutedAsync(Member, InAppNotificationType.GlucosePredictedLow.ToWireString(), true);
+        repository.Setup(r => r.MarkAllAsReadAsync(user, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        await service.MarkAllAsReadAsync(user);
+
+        repository.Verify(r => r.MarkAllAsReadAsync(
+            user,
+            It.Is<IReadOnlyCollection<string>>(types => types.Single() == InAppNotificationType.TrackerAlert.ToWireString()),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task TheHiddenTypesAreTheOnesTurnedOffBarThoseThatAlwaysShow()
+    {
+        await _bell.SetShownInBellAsync(Member, InAppNotificationType.TrackerAlert, false);
+        await _mutes.SetMutedAsync(Member, InAppNotificationType.GlucosePredictedLow.ToWireString(), true);
+
+        (await _bell.HiddenTypesAsync(Member.ToString())).Should().Equal(InAppNotificationType.TrackerAlert.ToWireString());
+        (await _bell.HiddenTypesAsync("not-a-subject")).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task TheSettingsListEveryTypeShownUntilTheMemberTurnsItOff()
     {
         await _bell.SetShownInBellAsync(Member, InAppNotificationType.TrackerAlert, false);
@@ -199,7 +229,6 @@ public class NotificationBellTests
         var muted = Stored(user, InAppNotificationType.TrackerAlert);
         var shown = Stored(user, InAppNotificationType.MembershipApproved);
         var safety = Stored(user, InAppNotificationType.GlucosePredictedLow);
-        var mutedToo = Stored(user, InAppNotificationType.TrackerAlert);
         await _bell.SetShownInBellAsync(Member, InAppNotificationType.TrackerAlert, false);
         await _mutes.SetMutedAsync(Member, InAppNotificationType.GlucosePredictedLow.ToWireString(), true);
         _notifications.Setup(r => r.GetActiveAsync(user, It.IsAny<CancellationToken>())).ReturnsAsync([muted, shown, safety]);
@@ -208,7 +237,7 @@ public class NotificationBellTests
             .ReturnsAsync((InAppNotification n, CancellationToken _) => n);
         _notifications.Setup(r => r.GetByIdAsync(muted.Id, It.IsAny<CancellationToken>())).ReturnsAsync(muted);
         _notifications.Setup(r => r.MarkAsReadAsync(muted.Id, It.IsAny<CancellationToken>())).ReturnsAsync(muted);
-        _notifications.Setup(r => r.MarkAllAsReadAsync(user, It.IsAny<CancellationToken>())).ReturnsAsync([mutedToo, shown]);
+        _notifications.Setup(r => r.MarkAllAsReadAsync(user, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([shown]);
 
         var listed = await service.GetActiveNotificationsAsync(user);
         await service.CreateNotificationAsync(user, InAppNotificationType.TrackerAlert.ToWireString(), "due");
@@ -228,8 +257,6 @@ public class NotificationBellTests
             d => d.Type == InAppNotificationType.MembershipApproved.ToWireString() && d.ShownInBell)), Times.Once);
         _broadcast.Verify(b => b.BroadcastNotificationUpdatedAsync(user, It.Is<InAppNotificationDto>(
             d => d.Id == muted.Id && !d.ShownInBell)), Times.Once);
-        _broadcast.Verify(b => b.BroadcastNotificationUpdatedAsync(user, It.Is<InAppNotificationDto>(
-            d => d.Id == mutedToo.Id && !d.ShownInBell)), Times.Once);
         _broadcast.Verify(b => b.BroadcastNotificationUpdatedAsync(user, It.Is<InAppNotificationDto>(
             d => d.Id == shown.Id && d.ShownInBell)), Times.Once);
     }

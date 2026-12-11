@@ -77,10 +77,11 @@ public interface IInAppNotificationRepository
         Guid id,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Marks all of a user's active, unread notifications read.</summary>
+    /// <summary>Marks all of a user's active, unread notifications read, bar those of <paramref name="excludedTypes"/>.</summary>
     /// <returns>The notifications that were updated; empty when none was unread.</returns>
     Task<IReadOnlyList<InAppNotification>> MarkAllAsReadAsync(
         string userId,
+        IReadOnlyCollection<string> excludedTypes,
         CancellationToken cancellationToken = default);
 
     /// <summary>A user's active notifications from <paramref name="source"/>, oldest first.</summary>

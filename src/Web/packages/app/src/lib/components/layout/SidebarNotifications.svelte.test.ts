@@ -1,4 +1,5 @@
 import { render } from "vitest-browser-svelte";
+import type { ComponentProps } from "svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { toast } from "svelte-sonner";
@@ -15,6 +16,7 @@ const server = vi.hoisted(() => ({
   answer: (): Promise<unknown> => Promise.resolve(),
   executed: [] as string[],
   read: [] as string[],
+  markedAll: 0,
 }));
 
 vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
@@ -26,7 +28,10 @@ vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
     server.read.push(id);
     return server.answer();
   },
-  markAllAsRead: () => server.answer(),
+  markAllAsRead: () => {
+    server.markedAll += 1;
+    return server.answer();
+  },
 }));
 
 vi.mock("$app/navigation", async (importOriginal) => ({
@@ -63,6 +68,7 @@ describe("SidebarNotifications", () => {
     server.answer = () => Promise.resolve();
     server.executed = [];
     server.read = [];
+    server.markedAll = 0;
   });
 
   it("opens the notification settings from Manage when the bell lists notifications", async () => {
@@ -363,16 +369,33 @@ describe("SidebarNotifications", () => {
       .toHaveAttribute("href", "/settings/notifications");
   });
 
-  it("marks everything read at once and restores the badge when that fails", async () => {
+  it("marks the notifications the bell shows read at once, leaves the hidden ones unread, and restores the badge when that fails", async () => {
     const answer = pending();
-    render(Harness, { notifications: [changeSite] });
+    let store!: Parameters<
+      NonNullable<ComponentProps<typeof Harness>["observe"]>
+    >[0];
+    render(Harness, {
+      notifications: [
+        changeSite,
+        { ...changeSite, id: "hidden", shownInBell: false },
+      ],
+      observe: (s) => (store = s),
+    });
 
     const bell = page.getByRole("button", { name: "Notifications" });
     await expect.element(bell.getByText("1")).toBeVisible();
     await bell.click();
     await page.getByRole("button", { name: "Mark all read" }).click();
 
+    expect(
+      store.inAppNotifications.map((n) => [n.id, Boolean(n.readAt)])
+    ).toEqual([
+      ["n2", true],
+      ["hidden", false],
+    ]);
+
     await expect.element(page.getByText("Change site")).toBeVisible();
+    expect(server.markedAll).toBe(1);
     expect(bell.getByText("1").elements()).toHaveLength(0);
 
     answer.reject(new Error("offline"));
