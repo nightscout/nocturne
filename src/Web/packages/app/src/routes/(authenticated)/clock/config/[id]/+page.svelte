@@ -44,11 +44,7 @@
   import ClockFaceRenderer from "#lib/components/clock/ClockFaceRenderer.svelte";
   import ClockScreenSetupDialog from "#lib/components/clock/ClockScreenSetupDialog.svelte";
   import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
-  import type {
-    ClockElement,
-    ClockSettings,
-    TrackerDefinitionDto,
-  } from "#lib/api/index.js";
+  import type { ClockElement, ClockSettings, TrackerDefinitionDto } from "#lib/api/index.js";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
 
   // Clock builder imports
@@ -113,10 +109,7 @@
   );
 
   // The editor draws the face with the reading it would show now, from the realtime store.
-  const glucose = clockGlucoseSourceOf(
-    getRealtimeStore(),
-    currentGlucoseStatus
-  );
+  const glucose = clockGlucoseSourceOf(getRealtimeStore(), currentGlucoseStatus);
   setClockGlucoseSource(glucose);
 
   // Tracker definitions

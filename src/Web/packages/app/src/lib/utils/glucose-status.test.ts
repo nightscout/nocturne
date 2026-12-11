@@ -68,9 +68,7 @@ describe("getGlucoseStatusColor", () => {
     expect(getGlucoseStatusColor(GlucoseStatus.Stale)).toBeUndefined();
     expect(getGlucoseStatusColor(GlucoseStatus.Unknown)).toBeUndefined();
     expect(getGlucoseStatusColor(undefined)).toBeUndefined();
-    expect(
-      getGlucoseStatusColor("SomethingNew" as GlucoseStatus)
-    ).toBeUndefined();
+    expect(getGlucoseStatusColor("SomethingNew" as GlucoseStatus)).toBeUndefined();
   });
 });
 

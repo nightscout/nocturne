@@ -159,18 +159,16 @@ describe("ClockFaceRenderer", () => {
   it("colours the reading by the server's range, not by its value", () => {
     const at75 = { ...reading, currentBG: 75 };
 
-    expect(
-      face({ ...at75, status: GlucoseStatus.High }).glucoseColor("75 mg/dL")
-    ).toBe(cssColor("--glucose-high"));
-    expect(
-      face({ ...at75, status: GlucoseStatus.InRange }).glucoseColor("75 mg/dL")
-    ).toBe(cssColor("--glucose-in-range"));
+    expect(face({ ...at75, status: GlucoseStatus.High }).glucoseColor("75 mg/dL")).toBe(
+      cssColor("--glucose-high")
+    );
+    expect(face({ ...at75, status: GlucoseStatus.InRange }).glucoseColor("75 mg/dL")).toBe(
+      cssColor("--glucose-in-range")
+    );
   });
 
   it("shows a reading the server has not classified in the neutral colour", () => {
-    expect(face(reading).glucoseColor("55 mg/dL")).toBe(
-      cssColor("--muted-foreground")
-    );
+    expect(face(reading).glucoseColor("55 mg/dL")).toBe(cssColor("--muted-foreground"));
   });
 
   it("renders in the face's units, not the viewer's", () => {
@@ -282,9 +280,9 @@ describe("ClockFaceRenderer", () => {
     const glucoseColored = { ...config, settings: { bgColor: true } };
     const fallback = cssColor("--background");
 
-    expect(
-      face({ ...reading, status: GlucoseStatus.Low }, glucoseColored).background
-    ).toBe(cssColor("--glucose-low"));
+    expect(face({ ...reading, status: GlucoseStatus.Low }, glucoseColored).background).toBe(
+      cssColor("--glucose-low")
+    );
     expect(face(reading, glucoseColored).background).toBe(fallback);
     expect(face(noReading, glucoseColored).background).toBe(fallback);
   });
@@ -471,9 +469,7 @@ describe("ClockFaceRenderer live reading", () => {
         .toHaveTextContent(`142 mg/dL, trend stable, ${label}`);
       const rangeLabel = page.getByTestId("clock-range-label");
       await expect.element(rangeLabel).toHaveTextContent(label);
-      expect(getComputedStyle(rangeLabel.element()).color).toBe(
-        cssColor(color)
-      );
+      expect(getComputedStyle(rangeLabel.element()).color).toBe(cssColor(color));
       const value = page.getByText("142 mg/dL", { exact: true });
       expect(getComputedStyle(value.element()).color).toBe(cssColor(color));
     }
@@ -499,9 +495,7 @@ describe("ClockFaceRenderer live reading", () => {
     await expect.element(page.getByRole("status")).toHaveTextContent("");
     expect(page.getByTestId("clock-range-label").elements()).toHaveLength(0);
     const value = page.getByText("142 mg/dL", { exact: true });
-    expect(getComputedStyle(value.element()).color).toBe(
-      cssColor("--muted-foreground")
-    );
+    expect(getComputedStyle(value.element()).color).toBe(cssColor("--muted-foreground"));
     expect(getComputedStyle(container.firstElementChild!).backgroundColor).toBe(
       cssColor("--background")
     );

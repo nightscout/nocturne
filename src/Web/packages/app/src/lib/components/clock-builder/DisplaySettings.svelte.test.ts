@@ -7,8 +7,8 @@ import DisplaySettings from "./DisplaySettings.svelte";
 const settings: ClockSettings = { showAlerts: true, glucoseUnits: "mg/dl", timeFormat: "12" };
 
 /**
- * What the API says the caller may turn on: `read` for showing and marking
- * seen, `write` for acting.
+ * What the API says the caller may turn on: `read` for showing and marking seen, `write` for
+ * acting.
  */
 function parts(write?: string, read?: string): ClockPartAccessDto[] {
   return [
@@ -140,12 +140,8 @@ describe("DisplaySettings: a member who may not give alerts.read", () => {
     await expect
       .element(page.getByTestId("clock-showAlerts-missing"))
       .toHaveTextContent(/You need the ".+" permission\./);
-    await expect
-      .element(page.getByTestId("clock-allowMarkSeen-missing"))
-      .toBeVisible();
-    expect(
-      page.getByTestId("clock-showAlerts-not-offered").elements()
-    ).toHaveLength(0);
+    await expect.element(page.getByTestId("clock-allowMarkSeen-missing")).toBeVisible();
+    expect(page.getByTestId("clock-showAlerts-not-offered").elements()).toHaveLength(0);
   });
 
   it("says alerts left on are not offered now, and lets the member turn them off", async () => {
@@ -162,13 +158,9 @@ describe("DisplaySettings: a member who may not give alerts.read", () => {
     await expect
       .element(page.getByTestId("clock-showAlerts-not-offered"))
       .toHaveTextContent("The clock does not offer this now.");
+    await expect.element(page.getByTestId("clock-allowMarkSeen-not-offered")).toBeVisible();
     await expect
-      .element(page.getByTestId("clock-allowMarkSeen-not-offered"))
-      .toBeVisible();
-    await expect
-      .element(
-        page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" })
-      )
+      .element(page.getByRole("checkbox", { name: "Let viewers acknowledge alerts" }))
       .toBeDisabled();
 
     const markSeen = page.getByRole("checkbox", {
@@ -212,9 +204,7 @@ describe("DisplaySettings: a member who may not give alerts.read", () => {
       expect.objectContaining({ allowMarkSeen: true })
     );
     await expect
-      .element(
-        page.getByRole("checkbox", { name: "Let viewers snooze alerts" })
-      )
+      .element(page.getByRole("checkbox", { name: "Let viewers snooze alerts" }))
       .toBeDisabled();
   });
 
@@ -226,12 +216,8 @@ describe("DisplaySettings: a member who may not give alerts.read", () => {
 
     await page.getByRole("checkbox", { name: "Show firing alerts" }).click();
 
-    expect(onSettingsChange).toHaveBeenCalledWith(
-      expect.objectContaining({ showAlerts: true })
-    );
-    expect(
-      page.getByTestId("clock-showAlerts-missing").elements()
-    ).toHaveLength(0);
+    expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({ showAlerts: true }));
+    expect(page.getByTestId("clock-showAlerts-missing").elements()).toHaveLength(0);
   });
 });
 
