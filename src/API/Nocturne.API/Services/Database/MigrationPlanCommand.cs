@@ -110,9 +110,17 @@ internal static class MigrationPlanCommand
         if (plan.UnknownApplied.Count > 0)
         {
             logger.LogError(
-                "The database holds {Count} migration(s) this build does not know: a newer build migrated it. "
+                "The database holds {Count} migration(s) newer than this build: a newer build migrated it. "
                 + "Use that build's image for the update.",
                 plan.UnknownApplied.Count);
+        }
+
+        if (plan.RemovedApplied.Count > 0)
+        {
+            logger.LogWarning(
+                "The database holds {Count} migration(s) older than this build's newest that it does not have ({Ids}): "
+                + "they ran and then left the code. They do not change the plan.",
+                plan.RemovedApplied.Count, string.Join(", ", plan.RemovedApplied));
         }
 
         return ExitCodeFor(plan);
@@ -123,7 +131,7 @@ internal static class MigrationPlanCommand
     internal static async Task Write(MigrationPlan plan, TextWriter output)
     {
         await output.WriteLineAsync(JsonSerializer.Serialize(
-            new { plan.OverlapSafe, plan.LastApplied, plan.Pending, plan.UnknownApplied }, Json));
+            new { plan.OverlapSafe, plan.LastApplied, plan.Pending, plan.UnknownApplied, plan.RemovedApplied }, Json));
         await output.FlushAsync();
     }
 }

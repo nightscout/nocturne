@@ -33,7 +33,7 @@ public class MigrationPlanCommandTests
             new PendingMigration("2_B", MigrationOverlap.Safe, null),
             new PendingMigration("3_C", MigrationOverlap.Unsafe, "Drops a column."),
             new PendingMigration("4_D", MigrationOverlap.Undeclared, null),
-        ], []);
+        ], [], []);
         var output = new StringWriter();
 
         await MigrationPlanCommand.Write(plan, output);
@@ -53,7 +53,7 @@ public class MigrationPlanCommandTests
     {
         var output = new StringWriter();
 
-        await MigrationPlanCommand.Write(new MigrationPlan("1_A", [], []), output);
+        await MigrationPlanCommand.Write(new MigrationPlan("1_A", [], [], []), output);
 
         using var json = JsonDocument.Parse(output.ToString());
         json.RootElement.GetProperty("overlapSafe").GetBoolean().Should().BeTrue();
@@ -64,7 +64,7 @@ public class MigrationPlanCommandTests
     [Fact]
     public async Task Prints_the_migrations_a_newer_build_applied_and_exits_not_overlap_safe()
     {
-        var plan = new MigrationPlan("9_Z", [], ["9_Z"]);
+        var plan = new MigrationPlan("9_Z", [], ["9_Z"], []);
         var output = new StringWriter();
 
         await MigrationPlanCommand.Write(plan, output);
@@ -73,6 +73,20 @@ public class MigrationPlanCommandTests
         json.RootElement.GetProperty("overlapSafe").GetBoolean().Should().BeFalse();
         json.RootElement.GetProperty("unknownApplied").EnumerateArray().Select(e => e.GetString()).Should().Equal("9_Z");
         MigrationPlanCommand.ExitCodeFor(plan).Should().Be(MigrationPlanCommand.NotOverlapSafe);
+    }
+
+    [Fact]
+    public async Task Prints_a_migration_that_left_the_code_without_changing_the_answer()
+    {
+        var plan = new MigrationPlan("9_Z", [], [], ["5_Folded"]);
+        var output = new StringWriter();
+
+        await MigrationPlanCommand.Write(plan, output);
+
+        using var json = JsonDocument.Parse(output.ToString());
+        json.RootElement.GetProperty("overlapSafe").GetBoolean().Should().BeTrue();
+        json.RootElement.GetProperty("removedApplied").EnumerateArray().Select(e => e.GetString()).Should().Equal("5_Folded");
+        MigrationPlanCommand.ExitCodeFor(plan).Should().Be(MigrationPlanCommand.OverlapSafe);
     }
 
     public static TheoryData<Exception> ReadFailures => new()

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json.Serialization;
+using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.Infrastructure.Data;
 
@@ -28,10 +29,16 @@ public sealed record PendingMigration(string Id, MigrationOverlap Overlap, strin
 /// database holds no migration this build does not know.
 /// </summary>
 /// <param name="LastApplied">The newest migration the database holds, or null for an empty database.</param>
-/// <param name="UnknownApplied">The migrations the database holds and this build does not know: a
+/// <param name="UnknownApplied">The migrations the database holds that are newer than this build: a
 /// newer build applied them, so this build's plan, and its <c>migrate</c>, do not apply.</param>
+/// <param name="RemovedApplied">The migrations the database holds that this build lacks and that are
+/// older than its newest: they left the code after they ran (<see cref="UnknownMigrations.Removed"/>).
+/// They do not change the plan.</param>
 public sealed record MigrationPlan(
-    string? LastApplied, IReadOnlyList<PendingMigration> Pending, IReadOnlyList<string> UnknownApplied)
+    string? LastApplied,
+    IReadOnlyList<PendingMigration> Pending,
+    IReadOnlyList<string> UnknownApplied,
+    IReadOnlyList<string> RemovedApplied)
 {
     /// <summary>True when nothing is pending, too, and false when a newer build migrated the database.</summary>
     public bool OverlapSafe =>
@@ -45,9 +52,9 @@ public sealed record MigrationPlan(
     public static MigrationPlan Of(
         string? lastApplied,
         IEnumerable<string> pending,
-        IReadOnlyList<string> unknownApplied,
+        UnknownMigrations unknown,
         IReadOnlyDictionary<string, TypeInfo> migrations) =>
-        new(lastApplied, pending.Select(id => Declared(id, migrations[id])).ToList(), unknownApplied);
+        new(lastApplied, pending.Select(id => Declared(id, migrations[id])).ToList(), unknown.Ahead, unknown.Removed);
 
     /// <summary>Whether <paramref name="migration"/> is declared safe, and only that.</summary>
     /// <exception cref="InvalidOperationException">It carries both declarations.</exception>

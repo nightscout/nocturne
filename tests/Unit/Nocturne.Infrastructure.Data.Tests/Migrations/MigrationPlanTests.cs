@@ -1,4 +1,5 @@
 using System.Reflection;
+using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 
@@ -24,6 +25,8 @@ public class MigrationPlanTests
     [NotOverlapSafe("Both.")]
     private sealed class DeclaredBothWays;
 
+    private static readonly UnknownMigrations None = new([], []);
+
     private static readonly IReadOnlyDictionary<string, TypeInfo> Migrations = new Dictionary<string, TypeInfo>
     {
         ["1_AddsAColumn"] = typeof(AddsAColumn).GetTypeInfo(),
@@ -36,7 +39,7 @@ public class MigrationPlanTests
     [Fact]
     public void Nothing_pending_is_overlap_safe()
     {
-        var plan = MigrationPlan.Of("1_AddsAColumn", [], [], Migrations);
+        var plan = MigrationPlan.Of("1_AddsAColumn", [], None, Migrations);
 
         plan.OverlapSafe.Should().BeTrue();
         plan.Pending.Should().BeEmpty();
@@ -46,7 +49,7 @@ public class MigrationPlanTests
     [Fact]
     public void Migrations_declared_safe_are_overlap_safe_and_keep_their_reasons()
     {
-        var plan = MigrationPlan.Of(null, ["1_AddsAColumn", "2_SafeWithAReason"], [], Migrations);
+        var plan = MigrationPlan.Of(null, ["1_AddsAColumn", "2_SafeWithAReason"], None, Migrations);
 
         plan.OverlapSafe.Should().BeTrue();
         plan.Pending.Should().Equal(
@@ -57,7 +60,7 @@ public class MigrationPlanTests
     [Fact]
     public void One_migration_declared_unsafe_makes_the_plan_unsafe()
     {
-        var plan = MigrationPlan.Of(null, ["1_AddsAColumn", "3_DropsAColumn"], [], Migrations);
+        var plan = MigrationPlan.Of(null, ["1_AddsAColumn", "3_DropsAColumn"], None, Migrations);
 
         plan.OverlapSafe.Should().BeFalse();
         plan.Pending[1].Should().Be(
@@ -67,7 +70,7 @@ public class MigrationPlanTests
     [Fact]
     public void One_undeclared_migration_makes_the_plan_unsafe()
     {
-        var plan = MigrationPlan.Of(null, ["1_AddsAColumn", "4_Undeclared"], [], Migrations);
+        var plan = MigrationPlan.Of(null, ["1_AddsAColumn", "4_Undeclared"], None, Migrations);
 
         plan.OverlapSafe.Should().BeFalse();
         plan.Pending[1].Should().Be(new PendingMigration("4_Undeclared", MigrationOverlap.Undeclared, null));
@@ -76,10 +79,19 @@ public class MigrationPlanTests
     [Fact]
     public void A_database_a_newer_build_migrated_is_not_overlap_safe_even_with_nothing_pending()
     {
-        var plan = MigrationPlan.Of("9_FromANewerBuild", [], ["9_FromANewerBuild"], Migrations);
+        var plan = MigrationPlan.Of("9_FromANewerBuild", [], new UnknownMigrations(["9_FromANewerBuild"], []), Migrations);
 
         plan.OverlapSafe.Should().BeFalse("this build's plan and its migrate do not apply to a newer schema");
         plan.UnknownApplied.Should().Equal("9_FromANewerBuild");
+    }
+
+    [Fact]
+    public void A_migration_that_left_the_code_is_listed_and_does_not_change_the_answer()
+    {
+        var plan = MigrationPlan.Of("1_AddsAColumn", [], new UnknownMigrations([], ["0_Folded"]), Migrations);
+
+        plan.OverlapSafe.Should().BeTrue("only a newer build's migration makes this build's plan not apply");
+        plan.RemovedApplied.Should().Equal("0_Folded");
     }
 
     [Fact]
@@ -95,7 +107,7 @@ public class MigrationPlanTests
     [Fact]
     public void A_migration_declared_both_ways_is_refused()
     {
-        var read = () => MigrationPlan.Of(null, ["5_DeclaredBothWays"], [], Migrations);
+        var read = () => MigrationPlan.Of(null, ["5_DeclaredBothWays"], None, Migrations);
 
         read.Should().Throw<InvalidOperationException>().WithMessage("5_DeclaredBothWays*both*");
     }

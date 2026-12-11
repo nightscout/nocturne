@@ -132,7 +132,8 @@ too.
     { "id": "20261211090000_AddSomeColumn", "overlap": "safe", "reason": null },
     { "id": "20261212090000_DropSomeColumn", "overlap": "unsafe", "reason": "Drops a column that older versions read." }
   ],
-  "unknownApplied": []
+  "unknownApplied": [],
+  "removedApplied": []
 }
 ```
 
@@ -143,7 +144,8 @@ too.
 | `pending` | The migrations that `migrate` will apply, in order. |
 | `overlap` | `safe`, `unsafe`, or `undeclared`. A migration from before the declarations is `undeclared`. |
 | `reason` | What the migration does to an older version. `null` if the migration gives no reason. |
-| `unknownApplied` | Migrations that the database has and this image does not know. A newer version applied them. Use the image of that version. |
+| `unknownApplied` | Migrations that the database has and that are newer than this image. A newer version applied them. Use the image of that version. |
+| `removedApplied` | Migrations that the database has and this image does not have, but that are older than its newest migration. They ran and were then removed from the code. They do not change the answer. |
 
 The exit code gives the same answer:
 
@@ -163,17 +165,20 @@ Each migration has a declaration that its developers wrote: safe, or not safe
 with a reason. Nocturne tests check these things:
 
 - Each new migration has a declaration.
-- A migration that removes, renames, or changes the type of a table or a
-  column is not declared safe.
-- A migration that is declared safe and changes existing data, constraints,
-  access rules, or runs its own SQL gives a reason.
+- A migration that removes, renames, or changes the type of a table, a column
+  or a unique key is not declared safe.
+- A migration that is declared safe and changes existing data, constraints, or
+  access rules, or runs SQL that the tests cannot identify as an addition,
+  gives a reason.
 - A change to the work that `migrate` does in addition to the migrations comes
   with a migration that has a declaration. This work includes the access rules
   for public share links and the conversion of rows.
 
-The tests do not prove that a declaration is correct. A safe declaration is a
-promise from the developers, and a reviewer reads it. If you are not sure, stop
-the old version first.
+The tests read the code of each migration as text. They identify the usual
+forms of these changes, but not all the ways to write SQL. They do not run the
+SQL, and they do not prove that a declaration is correct. A safe declaration is
+a promise from the developers, and a reviewer reads it. If you are not sure,
+stop the old version first.
 
 ### Use the image that you checked
 
