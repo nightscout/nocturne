@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { blockAt, blockSpan, episodeSearch, matchingBlock, valueDomain } from "./settings-evidence-view";
+import {
+  blockAt,
+  blockSpan,
+  episodeSearch,
+  matchingBlock,
+  valueDomain,
+} from "./settings-evidence-view";
 
 describe("settings evidence view", () => {
   it("places a block on the slot axis by the hours the API gave it", () => {
@@ -25,7 +31,9 @@ describe("settings evidence view", () => {
   });
 
   it("fits every value and spread, in the axis's units, from zero up", () => {
-    expect(valueDomain([{ profile: 50, observed: 41, spread: { p25: 37, p75: 60 } }], 40)).toEqual([0, 66]);
+    expect(valueDomain([{ profile: 50, observed: 41, spread: { p25: 37, p75: 60 } }], 40)).toEqual([
+      0, 66,
+    ]);
     expect(valueDomain([], 10)).toEqual([0, 11]);
     const [, high] = valueDomain([{ observed: 54 }], 40, (v) => v / 18);
     expect(high).toBeCloseTo(3.3);

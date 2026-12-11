@@ -3,11 +3,13 @@ import { copyDeferredToClipboard, copyToClipboard } from "#lib/utils/index.js";
 import { toast } from "svelte-sonner";
 import { createCopyFeedback, type CopyFeedback } from "./copy-feedback.svelte";
 
-vi.mock("#lib/utils/index.js", () => ({ copyToClipboard: vi.fn(), copyDeferredToClipboard: vi.fn() }));
+vi.mock("#lib/utils/index.js", () => ({
+  copyToClipboard: vi.fn(),
+  copyDeferredToClipboard: vi.fn(),
+}));
 vi.mock("svelte-sonner", () => ({ toast: { error: vi.fn() } }));
 
-const FAILURE_MESSAGE =
-  "Could not copy to the clipboard. Copy it manually instead.";
+const FAILURE_MESSAGE = "Could not copy to the clipboard. Copy it manually instead.";
 
 const roots: Array<() => void> = [];
 

@@ -21,7 +21,9 @@
 <span
   class={[
     "inline-block shrink-0",
-    texture ? "size-3 rounded-xs bg-(image:--hatch) bg-size-(--hatch-size)" : "size-2.5 rounded-full",
+    texture
+      ? "size-3 rounded-xs bg-(image:--hatch) bg-size-(--hatch-size)"
+      : "size-2.5 rounded-full",
     swatch.kind === "solid" && "bg-(--swatch)",
     swatch.kind === "glucose" &&
       "bg-linear-to-br from-glucose-low via-glucose-in-range to-glucose-high",

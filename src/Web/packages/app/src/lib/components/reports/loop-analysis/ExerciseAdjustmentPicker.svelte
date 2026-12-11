@@ -10,18 +10,14 @@
   import { exerciseRecords } from "./exercise-adjustment-labels.svelte";
 
   let open = $state(false);
-  const offered = $derived(
-    page.data.isShareHost !== true && page.data.isGuestSession !== true
-  );
+  const offered = $derived(page.data.isShareHost !== true && page.data.isGuestSession !== true);
 </script>
 
 {#if offered}
   <Dialog.Root bind:open>
     <Dialog.Trigger>
       {#snippet child({ props }: { props: Record<string, unknown> })}
-        <Button {...props} variant="link" size="inline">
-          Select what counts as exercise
-        </Button>
+        <Button {...props} variant="link" size="inline">Select what counts as exercise</Button>
       {/snippet}
     </Dialog.Trigger>
     <Dialog.Content
@@ -31,10 +27,9 @@
       <Dialog.Header>
         <Dialog.Title>What counts as exercise</Dialog.Title>
         <Dialog.Description>
-          Loop Analysis counts the time of {exerciseRecords()} as exercise. It also
-          counts each override that has an exercise word in its name, such as run,
-          gym or swim. To stop one from counting, clear it here. Select the temporary
-          targets and overrides that you also use for exercise.
+          Loop Analysis counts the time of {exerciseRecords()} as exercise. It also counts each override
+          that has an exercise word in its name, such as run, gym or swim. To stop one from counting,
+          clear it here. Select the temporary targets and overrides that you also use for exercise.
         </Dialog.Description>
       </Dialog.Header>
       <ExerciseAdjustmentChoice onsaved={() => (open = false)} />

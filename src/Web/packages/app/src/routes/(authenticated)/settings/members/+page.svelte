@@ -4,7 +4,11 @@
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { describeSubmitError } from "#lib/forms/index.js";
-  import { describeRemoteError, errorStatus, type ProblemCodeMessages } from "#lib/forms/submit-error.js";
+  import {
+    describeRemoteError,
+    errorStatus,
+    type ProblemCodeMessages,
+  } from "#lib/forms/submit-error.js";
   import { slide } from "svelte/transition";
   import { flip } from "svelte/animate";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -60,29 +64,22 @@
   const canInvite = $derived(satisfiesScope(granted, "members.invite"));
   const handedOff = $derived(isHandedOffSession());
   const canManageMembers = $derived(
-    satisfiesScope(granted, "members.manage") ||
-      satisfiesScope(granted, "sharing.manage"),
+    satisfiesScope(granted, "members.manage") || satisfiesScope(granted, "sharing.manage")
   );
   const canListRoles = $derived(
     canInvite ||
       satisfiesScope(granted, "members.manage") ||
-      satisfiesScope(granted, "roles.manage"),
+      satisfiesScope(granted, "roles.manage")
   );
   const canReviewRequests = $derived(satisfiesScope(granted, "members.manage"));
-  const canEditMemberRoles = $derived(
-    satisfiesScope(granted, "members.manage"),
-  );
-  const canManageSharing = $derived(
-    satisfiesScope(granted, "sharing.manage"),
-  );
+  const canEditMemberRoles = $derived(satisfiesScope(granted, "members.manage"));
+  const canManageSharing = $derived(satisfiesScope(granted, "sharing.manage"));
   const canManageRoles = $derived(satisfiesScope(granted, "roles.manage"));
   const canViewAudit = $derived(satisfiesScope(granted, "audit.read"));
   const canViewMemberHistory = $derived(satisfiesScope(granted, "members.manage"));
   // GuestLinksSection self-gates on this; mirror it so the access-denied card isn't shown to a
   // guest-link-only user who can still use the guest-links section.
-  const canCreateGuestLinks = $derived(
-    satisfiesScope(granted, "sharing.guest"),
-  );
+  const canCreateGuestLinks = $derived(satisfiesScope(granted, "sharing.guest"));
 
   // Queries
   const canListMembers = $derived(canInvite || canManageMembers);
@@ -114,7 +111,7 @@
   const callerAccessEndsAt = $derived(callerRow?.accessEndsAt);
 
   const callerDirect = $derived(
-    (callerRow?.reasons ?? []).find((r) => r.kind === MemberReasonKind.Direct && !r.hasEnded),
+    (callerRow?.reasons ?? []).find((r) => r.kind === MemberReasonKind.Direct && !r.hasEnded)
   );
   /** The owner role is held only directly; the server checks it again on every decision. */
   const callerIsOwner = $derived((callerDirect?.roles ?? []).some((role) => role.slug === "owner"));
@@ -128,7 +125,7 @@
       ? "Members only"
       : share.fullHistory
         ? "Public · all history"
-        : "Public · last 24h",
+        : "Public · last 24h"
   );
 
   const memberProblemMessages: ProblemCodeMessages = {
@@ -136,7 +133,8 @@
       "This member has access only through a team. To change it, stop the team's access to this site.",
     caller_access_from_team:
       "You have access to this site only through a team, so you cannot give access to anyone.",
-    membership_request_own: "You cannot approve your own request. Ask another member to approve it.",
+    membership_request_own:
+      "You cannot approve your own request. Ask another member to approve it.",
   };
 
   // --- UI state ---
@@ -154,9 +152,7 @@
 
   // Visible members — system subjects (e.g. Public) are managed via the
   // public access card above, not as removable/editable cards.
-  const visibleMembers = $derived(
-    allMembers.filter((m) => !m.isSystemSubject),
-  );
+  const visibleMembers = $derived(allMembers.filter((m) => !m.isSystemSubject));
 
   function clearMessages() {
     setTimeout(() => {
@@ -203,7 +199,11 @@
       expandedMember = null;
       clearMessages();
     } catch (e) {
-      memberSaveError = describeSubmitError(e, "Failed to update member. Try again.", memberProblemMessages);
+      memberSaveError = describeSubmitError(
+        e,
+        "Failed to update member. Try again.",
+        memberProblemMessages
+      );
     } finally {
       isSavingMember = false;
     }
@@ -236,7 +236,11 @@
       successMessage = { text: "Membership request approved.", wash: true };
       clearMessages();
     } catch (err) {
-      errorMessage = describeSubmitError(err, "Failed to approve request. Try again.", memberProblemMessages);
+      errorMessage = describeSubmitError(
+        err,
+        "Failed to approve request. Try again.",
+        memberProblemMessages
+      );
       clearMessages();
     }
   }
@@ -274,7 +278,9 @@
     </div>
     <div class="flex flex-wrap items-center gap-2">
       {#if canManageSharing}
-        <span class="inline-flex h-8 items-center gap-2 rounded-full bg-secondary px-3 text-xs font-medium">
+        <span
+          class="inline-flex h-8 items-center gap-2 rounded-full bg-secondary px-3 text-xs font-medium"
+        >
           {#if share?.enabled}
             <Globe class="h-3.5 w-3.5 text-success" />
           {:else}
@@ -284,7 +290,9 @@
         </span>
       {/if}
       {#if canListMembers}
-        <span class="inline-flex h-8 items-center gap-2 rounded-full bg-secondary px-3 text-xs font-medium">
+        <span
+          class="inline-flex h-8 items-center gap-2 rounded-full bg-secondary px-3 text-xs font-medium"
+        >
           <Users class="h-3.5 w-3.5 text-muted-foreground" />
           {plural(memberCount, ["# member", "# members"])}
         </span>
@@ -293,7 +301,9 @@
   </div>
 
   {#if errorMessage}
-    <div class="flex items-start gap-3 rounded-md border border-destructive/20 bg-destructive/5 p-3">
+    <div
+      class="flex items-start gap-3 rounded-md border border-destructive/20 bg-destructive/5 p-3"
+    >
       <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
       <p class="text-sm text-destructive">{errorMessage}</p>
     </div>
@@ -321,57 +331,61 @@
       {/if}
 
       {#if canManageMembers}
-      <!-- Pending Requests -->
-      {#if pendingRequests.length > 0}
-        <PendingRequestsList
-          requests={pendingRequests}
-          roles={allRoles}
-          {callerAccessEndsAt}
-          onApprove={handleApproveRequest}
-          onDeny={handleDenyRequest}
-        />
-      {/if}
+        <!-- Pending Requests -->
+        {#if pendingRequests.length > 0}
+          <PendingRequestsList
+            requests={pendingRequests}
+            roles={allRoles}
+            {callerAccessEndsAt}
+            onApprove={handleApproveRequest}
+            onDeny={handleDenyRequest}
+          />
+        {/if}
 
-      {#if visibleMembers.length === 0}
-        <EmptyState
-          art="people-group"
-          variant="card"
-          title="No members"
-          body="Invite someone to share your data."
-        />
-      {:else}
-        {#each visibleMembers as member (member.subjectId)}
-          <div transition:slide={{ duration: 300 }} animate:flip={{ duration: 300 }}>
-            <MemberCard
-              {member}
-              roles={allRoles}
-              canEditRoles={canEditMemberRoles}
-              canManage={true}
-              canViewHistory={canViewMemberHistory}
-              canSeeRecoveryEmail={canEditMemberRoles}
-              currentSubjectId={page.data.user?.subjectId}
-              {callerAccessEndsAt}
-              isExpanded={expandedMember === member.subjectId}
-              isSaving={isSavingMember}
-              saveError={expandedMember === member.subjectId ? memberSaveError : null}
-              onToggleExpand={() => toggleExpandMember(member.subjectId!)}
-              onSave={(changes) => saveMemberChanges(member.id!, changes)}
-              onRemove={async () => {
-                if (!member.subjectId) return;
-                errorMessage = null;
-                try {
-                  await removeMember(member.subjectId);
-                  successMessage = { text: "Member removed successfully.", wash: false };
-                  clearMessages();
-                } catch (e) {
-                  errorMessage = describeSubmitError(e, "Failed to remove member. Try again.", memberProblemMessages);
-                  clearMessages();
-                }
-              }}
-            />
-          </div>
-        {/each}
-      {/if}
+        {#if visibleMembers.length === 0}
+          <EmptyState
+            art="people-group"
+            variant="card"
+            title="No members"
+            body="Invite someone to share your data."
+          />
+        {:else}
+          {#each visibleMembers as member (member.subjectId)}
+            <div transition:slide={{ duration: 300 }} animate:flip={{ duration: 300 }}>
+              <MemberCard
+                {member}
+                roles={allRoles}
+                canEditRoles={canEditMemberRoles}
+                canManage={true}
+                canViewHistory={canViewMemberHistory}
+                canSeeRecoveryEmail={canEditMemberRoles}
+                currentSubjectId={page.data.user?.subjectId}
+                {callerAccessEndsAt}
+                isExpanded={expandedMember === member.subjectId}
+                isSaving={isSavingMember}
+                saveError={expandedMember === member.subjectId ? memberSaveError : null}
+                onToggleExpand={() => toggleExpandMember(member.subjectId!)}
+                onSave={(changes) => saveMemberChanges(member.id!, changes)}
+                onRemove={async () => {
+                  if (!member.subjectId) return;
+                  errorMessage = null;
+                  try {
+                    await removeMember(member.subjectId);
+                    successMessage = { text: "Member removed successfully.", wash: false };
+                    clearMessages();
+                  } catch (e) {
+                    errorMessage = describeSubmitError(
+                      e,
+                      "Failed to remove member. Try again.",
+                      memberProblemMessages
+                    );
+                    clearMessages();
+                  }
+                }}
+              />
+            </div>
+          {/each}
+        {/if}
       {/if}
 
       <!-- Create Invite Link (inline card) -->
@@ -410,10 +424,7 @@
               successMessage = { text: "Invite revoked successfully.", wash: false };
               clearMessages();
             } catch (err) {
-              errorMessage = describeSubmitError(
-                err,
-                "Failed to revoke invite. Try again."
-              );
+              errorMessage = describeSubmitError(err, "Failed to revoke invite. Try again.");
               clearMessages();
             } finally {
               isRevokingInvite = null;
@@ -421,7 +432,6 @@
           }}
         />
       {/if}
-
     </div>
   {/if}
 
@@ -492,13 +502,15 @@
   {#if !canInvite && !canManageMembers && !canManageSharing && !canManageRoles && !canCreateGuestLinks && !canViewAudit}
     <Card.Root>
       <Card.Content class="flex flex-col items-center justify-center py-12 text-center">
-        <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+        <div
+          class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10"
+        >
           <ShieldAlert class="h-6 w-6 text-destructive" />
         </div>
         <h2 class="text-lg font-semibold">Access denied</h2>
         <p class="mt-2 max-w-sm text-sm text-muted-foreground">
-          You do not have permission to manage sharing or members. Contact your
-          tenant administrator for access.
+          You do not have permission to manage sharing or members. Contact your tenant administrator
+          for access.
         </p>
       </Card.Content>
     </Card.Root>

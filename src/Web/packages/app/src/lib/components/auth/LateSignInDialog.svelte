@@ -9,10 +9,7 @@
 </script>
 
 <!-- Only a close reaches onOpenChange: nothing inside opens the dialog, and codes cannot close it. -->
-<Dialog.Root
-  open={lateSignIn.waiting}
-  onOpenChange={() => lateSignIn.dismissRecoveryEnrolment()}
->
+<Dialog.Root open={lateSignIn.waiting} onOpenChange={() => lateSignIn.dismissRecoveryEnrolment()}>
   <Dialog.Content
     class="sm:max-w-md"
     showClose={!showingCodes}
@@ -35,8 +32,8 @@
       <Dialog.Header>
         <Dialog.Title>Finish your account recovery</Dialog.Title>
         <Dialog.Description>
-          The server accepted your recovery code after the sign-in form closed.
-          You cannot use that code again.
+          The server accepted your recovery code after the sign-in form closed. You cannot use that
+          code again.
         </Dialog.Description>
       </Dialog.Header>
 

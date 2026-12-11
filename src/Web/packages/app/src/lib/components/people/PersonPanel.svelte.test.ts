@@ -45,7 +45,10 @@ vi.mock("$app/navigation", () => ({
   afterNavigate: () => {},
 }));
 
-vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
+vi.mock(
+  "#lib/websocket/websocket-client.svelte.js",
+  () => import("./people-socket-fixture.svelte.js")
+);
 
 vi.mock(
   "#lib/api/generated/myTenants.generated.remote.js",
@@ -78,9 +81,7 @@ import PeoplePage from "./PeoplePage.svelte";
 
 const amy = makePerson({ slug: "amy" });
 const bob = makePerson({ slug: "bob" });
-const others = Array.from({ length: 3 }, (_, i) =>
-  makePerson({ slug: `person${i}` })
-);
+const others = Array.from({ length: 3 }, (_, i) => makePerson({ slug: `person${i}` }));
 
 function openAt(search: string, people = [amy, bob, ...others]) {
   overview.data = { tenants: people };
@@ -152,17 +153,28 @@ describe("selecting a person", () => {
   });
 
   it("reads the open person with their goals, and lists each goal with its value, distance and change", async () => {
-    const goal = makeGoal({ value: 70, progress: makeProgress({ value: 54, distance: -16, previousValue: 66, change: -12 }) });
+    const goal = makeGoal({
+      value: 70,
+      progress: makeProgress({ value: 54, distance: -16, previousValue: 66, change: -12 }),
+    });
     response.data = makeDetail({
       ...bob,
-      goals: { state: TenantOverviewGoalsState.Judged, goals: [goal], met: 0, judged: 1, notJudged: 0 },
+      goals: {
+        state: TenantOverviewGoalsState.Judged,
+        goals: [goal],
+        met: 0,
+        judged: 1,
+        notJudged: 0,
+      },
     });
     openAt("?person=bob");
 
     await expect.element(panel().getByRole("heading", { name: "Goals" })).toBeVisible();
     await expect
       .element(panel().getByTestId("person-goal-statement"))
-      .toHaveTextContent("54%. 16 points below the goal. Down 12 points from the previous 14 days.");
+      .toHaveTextContent(
+        "54%. 16 points below the goal. Down 12 points from the previous 14 days."
+      );
     await expect.element(panel().getByTestId("goal-pin")).toHaveAttribute("data-head", "hollow");
     expect(reads.goals.length).toBeGreaterThan(0);
     expect(reads.goals).toEqual(reads.goals.map(() => true));
@@ -172,7 +184,13 @@ describe("selecting a person", () => {
     const goal = makeGoal({ progress: undefined });
     response.data = makeDetail({
       ...bob,
-      goals: { state: TenantOverviewGoalsState.Pending, goals: [goal], met: 0, judged: 0, notJudged: 1 },
+      goals: {
+        state: TenantOverviewGoalsState.Pending,
+        goals: [goal],
+        met: 0,
+        judged: 0,
+        notJudged: 1,
+      },
     });
     openAt("?person=bob");
 
@@ -213,9 +231,7 @@ describe("selecting a person", () => {
     openAt("?person=nobody");
 
     await expect.element(page.getByText("Person0")).toBeVisible();
-    await new Promise((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(resolve))
-    );
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     await expect.poll(() => nav.address.searchParams.has("person")).toBe(false);
     expect(panel().elements()).toHaveLength(0);
     expect(reads.opened).toHaveLength(0);
@@ -231,9 +247,7 @@ describe("selecting a person", () => {
 
     await expect.poll(() => panel().elements().length).toBe(0);
     expect(nav.address.searchParams.has("person")).toBe(false);
-    expect(document.activeElement).toBe(
-      page.getByRole("heading", { level: 1 }).element()
-    );
+    expect(document.activeElement).toBe(page.getByRole("heading", { level: 1 }).element());
   });
 });
 
@@ -340,18 +354,14 @@ describe("what the panel shows", () => {
     await expect.element(panel().getByText("Last 24 hours")).toBeVisible();
     await expect.element(panel().getByTestId("person-day-trace")).toBeVisible();
     await expect.element(panel().getByText("mg/dL").first()).toBeVisible();
-    expect(
-      panel().getByTestId("person-day-trace").element().querySelector("svg")
-    ).not.toBeNull();
+    expect(panel().getByTestId("person-day-trace").element().querySelector("svg")).not.toBeNull();
   });
 
   it("says there are no readings when the day has none", async () => {
     response.data = makeDetail(amy, { readings: [] });
     openAt("?person=amy");
 
-    await expect
-      .element(panel().getByText("No readings in the last 24 hours."))
-      .toBeVisible();
+    await expect.element(panel().getByText("No readings in the last 24 hours.")).toBeVisible();
     expect(panel().getByTestId("person-day-trace").elements()).toHaveLength(0);
   });
 
@@ -404,7 +414,9 @@ describe("what the panel shows", () => {
     openAt("?person=amy");
 
     await expect.element(panel().getByTestId("person-entries-count")).toHaveTextContent("1");
-    await panel().getByRole("button", { name: /Recent entries/ }).click();
+    await panel()
+      .getByRole("button", { name: /Recent entries/ })
+      .click();
     const entries = panel().getByTestId("person-entries");
     await expect.element(entries).toHaveTextContent("Carbs");
     await expect.element(entries).not.toHaveTextContent("0 g");
@@ -431,10 +443,14 @@ describe("what the panel shows", () => {
     openAt("?person=amy");
 
     const profile = panel().getByTestId("person-profile");
-    await expect.element(profile.getByTestId("person-profile-period")).toHaveTextContent("Last 14 days");
+    await expect
+      .element(profile.getByTestId("person-profile-period"))
+      .toHaveTextContent("Last 14 days");
     expect(reads.reviews.at(-1)).toEqual({ tenantId: amy.tenantId, days: 14 });
     const trace = panel().getByTestId("person-day-trace").element();
-    expect(trace.compareDocumentPosition(profile.element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      trace.compareDocumentPosition(profile.element()) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
   });
 
   it("says there are no entries when the list is empty", async () => {
@@ -451,13 +467,11 @@ describe("what the panel shows", () => {
     openAt("?person=amy");
 
     await expect
-      .element(
-        panel().getByText("You do not have access to this person's treatments.")
-      )
+      .element(panel().getByText("You do not have access to this person's treatments."))
       .toBeVisible();
-    expect(
-      panel().getByText("No boluses or carbs in the last 24 hours.").elements()
-    ).toHaveLength(0);
+    expect(panel().getByText("No boluses or carbs in the last 24 hours.").elements()).toHaveLength(
+      0
+    );
   });
 });
 
@@ -466,9 +480,7 @@ describe("a person without an id", () => {
     const nameless = makePerson({ slug: "amy", tenantId: undefined });
     openAt("?person=amy", [nameless, bob, ...others]);
 
-    await expect
-      .element(page.getByText("This person's data did not load."))
-      .toBeVisible();
+    await expect.element(page.getByText("This person's data did not load.")).toBeVisible();
     expect(page.getByText("Loading…").elements()).toHaveLength(0);
   });
 });
@@ -491,9 +503,7 @@ describe("the link to the person's site", () => {
     openAt("?person=amy");
 
     await expect.element(panel()).toBeVisible();
-    expect(
-      page.getByRole("link", { name: /Open .* site/ }).elements()
-    ).toHaveLength(0);
+    expect(page.getByRole("link", { name: /Open .* site/ }).elements()).toHaveLength(0);
   });
 
   it("links each row to this page with the person open", async () => {
@@ -501,9 +511,7 @@ describe("the link to the person's site", () => {
 
     await expect.element(page.getByText("Person0")).toBeVisible();
     for (const element of page.getByTestId("person-row").elements()) {
-      expect(element.getAttribute("href")).toBe(
-        `/?person=${element.getAttribute("data-person")}`
-      );
+      expect(element.getAttribute("href")).toBe(`/?person=${element.getAttribute("data-person")}`);
     }
   });
 });
@@ -542,9 +550,9 @@ describe("reading the person", () => {
 
     response.data = makeDetail(amy, { entries: [] });
     await expect.element(page.getByText("Loading…")).toBeVisible();
-    expect(
-      panel().getByText("No boluses or carbs in the last 24 hours.").elements()
-    ).toHaveLength(0);
+    expect(panel().getByText("No boluses or carbs in the last 24 hours.").elements()).toHaveLength(
+      0
+    );
 
     response.data = makeDetail(bob);
     await expect.element(panel().getByTestId("person-entries-trigger")).toBeVisible();
@@ -561,9 +569,7 @@ describe("reading the person", () => {
     response.error = new Error("boom");
     openAt("?person=amy");
 
-    await expect
-      .element(page.getByText("This person's data did not load."))
-      .toBeVisible();
+    await expect.element(page.getByText("This person's data did not load.")).toBeVisible();
     await expect.element(panel().getByRole("heading", { name: "Amy" })).toBeVisible();
 
     await page.getByRole("button", { name: "Try again" }).click();
@@ -618,9 +624,7 @@ describe("where the panel sits", () => {
     openAt("?person=amy");
 
     await expect.element(page.getByRole("dialog")).toBeVisible();
-    expect(
-      page.getByRole("dialog").element().contains(panel().element())
-    ).toBe(true);
+    expect(page.getByRole("dialog").element().contains(panel().element())).toBe(true);
     expect(page.getByRole("complementary").elements()).toHaveLength(0);
   });
 

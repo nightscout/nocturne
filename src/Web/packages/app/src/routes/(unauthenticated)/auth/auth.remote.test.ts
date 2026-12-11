@@ -22,8 +22,7 @@ vi.mock("$app/server", () => ({
 
 vi.spyOn(console, "error").mockImplementation(() => {});
 
-const { signInWithAuthenticator, signInWithRecoveryCode } =
-  await import("./auth.remote");
+const { signInWithAuthenticator, signInWithRecoveryCode } = await import("./auth.remote");
 
 type Submission = {
   stepUpToken: string;
@@ -38,8 +37,7 @@ type Handler = (
 
 const issue = { code: (message: string) => ({ message }) };
 
-const NOT_A_MEMBER =
-  "Your account isn't a member here. Go back to sign in, or request membership.";
+const NOT_A_MEMBER = "Your account isn't a member here. Go back to sign in, or request membership.";
 const RATE_LIMITED = "Too many attempts. Wait a few minutes and try again.";
 const NOT_ACCEPTED =
   "The code was not accepted. Type the current code from your app. If this does not work, go back and sign in again.";
@@ -86,9 +84,7 @@ describe("signing in with an authenticator code", () => {
 
     await submit({ trustDevice: true });
 
-    expect(sent).toEqual([
-      { stepUpToken: "step-up", code: "123456", trustDevice: true },
-    ]);
+    expect(sent).toEqual([{ stepUpToken: "step-up", code: "123456", trustDevice: true }]);
   });
 
   it("tells the person a limit turned the attempt away on a 429", async () => {

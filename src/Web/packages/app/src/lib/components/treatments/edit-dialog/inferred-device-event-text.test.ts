@@ -16,8 +16,6 @@ describe("inferredDeviceEventText", () => {
   });
 
   it("says a sensor start is inferred from the warm-up gap", () => {
-    expect(inferredDeviceEventText(DeviceEventType.SensorStart)).toContain(
-      "warm-up gap"
-    );
+    expect(inferredDeviceEventText(DeviceEventType.SensorStart)).toContain("warm-up gap");
   });
 });

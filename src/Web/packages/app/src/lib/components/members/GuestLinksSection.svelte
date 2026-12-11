@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { RemoteCommand } from '$app/server';
+  import type { RemoteCommand } from "$app/server";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import { formatDayTime, formatList, relativeTime } from "#lib/utils/formatting.js";
   import { page } from "$app/state";
@@ -32,10 +32,7 @@
     revokeGuestLink,
     dismissGuestLink,
   } from "#lib/api/generated/guestLinks.generated.remote.js";
-  import {
-    type GuestLinkInfo,
-    GuestLinkStatus,
-  } from "@nocturne/api-client";
+  import { type GuestLinkInfo, GuestLinkStatus } from "@nocturne/api-client";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { describeSubmitError, FormError } from "#lib/forms/index.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
@@ -66,9 +63,7 @@
   );
   retainQuery(() => guestLinksQuery);
   const allLinks = $derived(guestLinksQuery?.current ?? []);
-  const guestLinks = $derived(
-    showDismissed ? allLinks : allLinks.filter((l) => !l.dismissedAt)
-  );
+  const guestLinks = $derived(showDismissed ? allLinks : allLinks.filter((l) => !l.dismissedAt));
   const dismissedCount = $derived(allLinks.filter((l) => l.dismissedAt).length);
   let showCreateForm = $state(false);
   let label = $state("");
@@ -173,10 +168,7 @@
       onCreated?.();
     } catch (err) {
       confirmIdentity.askAfterRefusal(err);
-      createError = describeSubmitError(
-        err,
-        "Failed to create guest link. Try again."
-      );
+      createError = describeSubmitError(err, "Failed to create guest link. Try again.");
     } finally {
       isCreating = false;
     }
@@ -199,26 +191,18 @@
   }
 
   async function handleDismiss(id: string) {
-    await mutateLink(
-      id,
-      dismissGuestLink,
-      "Failed to dismiss the link. Try again."
-    );
+    await mutateLink(id, dismissGuestLink, "Failed to dismiss the link. Try again.");
   }
 
   async function handleRevoke(id: string) {
-    await mutateLink(
-      id,
-      revokeGuestLink,
-      "Failed to revoke the link. Try again."
-    );
+    await mutateLink(id, revokeGuestLink, "Failed to revoke the link. Try again.");
   }
 
   let reissuingId = $state<string | null>(null);
 
   /**
-   * Issue a new code with the same label and scopes. Codes are single-use, so
-   * this is how a guest gets access on another device or after expiry.
+   * Issue a new code with the same label and scopes. Codes are single-use, so this is how a guest
+   * gets access on another device or after expiry.
    */
   async function handleReissue(link: GuestLinkInfo) {
     reissuingId = link.id!;
@@ -272,11 +256,7 @@
         </p>
       </div>
       {#if !showCreateForm && !signInRequired}
-        <Button
-          variant="outline"
-          size="sm"
-          onclick={() => showCreateForm = true}
-        >
+        <Button variant="outline" size="sm" onclick={() => (showCreateForm = true)}>
           <Link class="mr-1.5 h-3.5 w-3.5" />
           Create guest link
         </Button>
@@ -293,9 +273,9 @@
         <Card.Header>
           <Card.Title class="text-lg">Create guest link</Card.Title>
           <Card.Description>
-            Generate a temporary link for read-only access to the categories
-            you choose. The code works once: the first device to enter it stays
-            signed in for 48 hours. For another device, issue a new code.
+            Generate a temporary link for read-only access to the categories you choose. The code
+            works once: the first device to enter it stays signed in for 48 hours. For another
+            device, issue a new code.
           </Card.Description>
         </Card.Header>
         <Card.Content>
@@ -319,11 +299,7 @@
                     >
                       {createdCode}
                     </div>
-                    <CopyButton
-                      text={createdCode}
-                      label="Copy code"
-                      class="shrink-0 self-center"
-                    />
+                    <CopyButton text={createdCode} label="Copy code" class="shrink-0 self-center" />
                   </div>
                 </div>
               {/if}
@@ -332,30 +308,18 @@
                 <div class="space-y-1.5">
                   <Label>Link</Label>
                   <div class="flex gap-2">
-                    <Input
-                      type="text"
-                      value={createdUrl}
-                      readonly
-                      class="font-mono"
-                    />
-                    <CopyButton
-                      text={createdUrl}
-                      label="Copy link"
-                      class="shrink-0"
-                    />
+                    <Input type="text" value={createdUrl} readonly class="font-mono" />
+                    <CopyButton text={createdUrl} label="Copy link" class="shrink-0" />
                   </div>
                 </div>
               {/if}
 
               <p class="text-sm text-muted-foreground">
-                Share this code or link. The code works once: the first device
-                to enter it stays signed in for 48 hours. Use "New code" on the
-                link below to add another device.
+                Share this code or link. The code works once: the first device to enter it stays
+                signed in for 48 hours. Use "New code" on the link below to add another device.
               </p>
 
-              <Button variant="outline" class="w-full" onclick={handleDone}>
-                Done
-              </Button>
+              <Button variant="outline" class="w-full" onclick={handleDone}>Done</Button>
             </div>
           {:else}
             <div class="space-y-4">
@@ -396,7 +360,8 @@
                         </div>
                         <Switch
                           checked={on}
-                          onCheckedChange={() => pickedScopes = [...toggled(new Set(chosenScopes), cat.scope)]}
+                          onCheckedChange={() =>
+                            (pickedScopes = [...toggled(new Set(chosenScopes), cat.scope)])}
                           aria-label={cat.name}
                         />
                       </label>
@@ -408,12 +373,7 @@
               <FormError issues={createError} focusOnShow />
 
               <div class="flex gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  class="flex-1"
-                  onclick={handleCancel}
-                >
+                <Button type="button" variant="outline" class="flex-1" onclick={handleCancel}>
                   Cancel
                 </Button>
                 <Button
@@ -463,9 +423,7 @@
                       {statusLabel(link.status)}
                     </Badge>
                   </div>
-                  <div
-                    class="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground mt-1"
-                  >
+                  <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground mt-1">
                     <span>Created {formatDate(link.createdAt)}</span>
                     {#if categoriesIn(link.scopes).length > 0}
                       <span>
@@ -484,7 +442,7 @@
                     {/if}
                   </div>
                 </div>
-                {#if !signInRequired && (link.status === GuestLinkStatus.Active || isTerminal(link) && !link.dismissedAt)}
+                {#if !signInRequired && (link.status === GuestLinkStatus.Active || (isTerminal(link) && !link.dismissedAt))}
                   <Button
                     variant="ghost-muted"
                     size="sm"
@@ -529,11 +487,9 @@
         {/each}
       </div>
       {#if dismissedCount > 0}
-        <Button
-          variant="ghost-muted"
-          size="xs"
-          onclick={() => showDismissed = !showDismissed}
-        >{showDismissed ? "Hide" : "Show"} {dismissedCount} dismissed</Button>
+        <Button variant="ghost-muted" size="xs" onclick={() => (showDismissed = !showDismissed)}
+          >{showDismissed ? "Hide" : "Show"} {dismissedCount} dismissed</Button
+        >
       {/if}
     {/if}
   </div>

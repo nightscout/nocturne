@@ -63,9 +63,7 @@ describe("lateSignIn", () => {
   it("waits with a recovery session's enrolment address until it is dismissed, refreshing nothing", () => {
     lateSignIn.holdRecoveryEnrolment("/auth/recovery/passkey?username=alex");
 
-    expect(lateSignIn.recoveryEnrolment).toBe(
-      "/auth/recovery/passkey?username=alex"
-    );
+    expect(lateSignIn.recoveryEnrolment).toBe("/auth/recovery/passkey?username=alex");
     expect(lateSignIn.waiting).toBe(true);
     expect(invalidate).not.toHaveBeenCalled();
     expect(goto).not.toHaveBeenCalled();

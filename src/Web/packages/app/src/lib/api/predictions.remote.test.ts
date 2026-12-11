@@ -17,9 +17,7 @@ vi.mock("$app/server", () => ({
 const predictions = await import("./predictions.remote");
 
 const load = () =>
-  (
-    predictions.getPredictions as unknown as (props: object) => Promise<unknown>
-  )({});
+  (predictions.getPredictions as unknown as (props: object) => Promise<unknown>)({});
 
 describe("getPredictions", () => {
   beforeEach(() => {

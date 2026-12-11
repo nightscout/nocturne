@@ -7,14 +7,8 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
-  import {
-    getBotAuthorizeContext,
-    buildTenantRedirectUrl,
-  } from "../bot.remote";
-  import {
-    getPending,
-    claimLink,
-  } from "#lib/api/generated/chatIdentities.generated.remote.js";
+  import { getBotAuthorizeContext, buildTenantRedirectUrl } from "../bot.remote";
+  import { getPending, claimLink } from "#lib/api/generated/chatIdentities.generated.remote.js";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
@@ -62,9 +56,7 @@
   let isClaiming = $state(false);
   let claimError = $state<string | null>(null);
 
-  const returnUrl = $derived(
-    mode === "confirm" ? `/auth/bot/authorize?state=${stateToken}` : "/"
-  );
+  const returnUrl = $derived(mode === "confirm" ? `/auth/bot/authorize?state=${stateToken}` : "/");
   const signInUrl = $derived(signInAddress(returnUrl));
 
   async function handlePickTenant() {
@@ -109,9 +101,7 @@
     <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
   </div>
 {:else if mode === "error"}
-  <div
-    class="flex flex-col items-center justify-center min-h-screen gap-4 p-6 text-center"
-  >
+  <div class="flex flex-col items-center justify-center min-h-screen gap-4 p-6 text-center">
     <h1 class="text-2xl font-bold">Cannot complete this link</h1>
     <p class="text-destructive max-w-md">{errorMessage}</p>
   </div>
@@ -119,8 +109,7 @@
   <div class="flex flex-col items-center justify-center min-h-screen gap-4 p-6">
     <h1 class="text-2xl font-bold">Which Nocturne instance?</h1>
     <p class="text-muted-foreground max-w-md text-center">
-      Enter the slug of the Nocturne instance that you want to link your chat
-      account to.
+      Enter the slug of the Nocturne instance that you want to link your chat account to.
     </p>
     {#if slugError}
       <p class="text-destructive">{slugError}</p>
@@ -171,11 +160,9 @@
           Link the <strong>{pending.platform}</strong>
           account
           <strong>@{pending.platformUserName}</strong>
-          to your Nocturne account? It will be able to read your glucose and acknowledge
-          your alerts.
+          to your Nocturne account? It will be able to read your glucose and acknowledge your alerts.
         {:else}
-          Allow the Nocturne bot to access glucose data on your behalf and send
-          alerts to your
+          Allow the Nocturne bot to access glucose data on your behalf and send alerts to your
           <strong>{pending?.platform}</strong>
           account?
         {/if}

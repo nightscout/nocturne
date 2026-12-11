@@ -98,9 +98,9 @@ export function followsEvents(draft: TrackerDraft): boolean {
 /**
  * Starts an edit of the lifespan and answers the function that sets it. Each new lifespan moves the
  * thresholds that were at the end of the old one, or after it, by the same amount; a threshold
- * before the end counts back from it and needs no change. The move is always from the thresholds
- * as the edit found them, so a lifespan that passes through other values while it is typed ("24"
- * on the way to "240") leaves nothing behind.
+ * before the end counts back from it and needs no change. The move is always from the thresholds as
+ * the edit found them, so a lifespan that passes through other values while it is typed ("24" on
+ * the way to "240") leaves nothing behind.
  */
 export function beginLifespanEdit(draft: TrackerDraft): (hours: number | undefined) => void {
   const before = draft.lifespanHours;
@@ -111,7 +111,7 @@ export function beginLifespanEdit(draft: TrackerDraft): (hours: number | undefin
     draft.notifications = found.map((n) =>
       hours !== undefined && n.hours !== undefined && n.hours >= before
         ? { ...n, hours: n.hours + hours - before }
-        : { ...n },
+        : { ...n }
     );
   };
 }

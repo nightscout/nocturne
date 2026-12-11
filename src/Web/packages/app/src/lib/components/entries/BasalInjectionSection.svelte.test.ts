@@ -27,7 +27,13 @@ describe("BasalInjectionSection", () => {
 
   it("offers only current basal or premix insulins", async () => {
     insulinsCurrent = [
-      { id: "a", name: "Tresiba", role: "Basal", isCurrent: true, insulinCategory: "UltraLongActing" },
+      {
+        id: "a",
+        name: "Tresiba",
+        role: "Basal",
+        isCurrent: true,
+        insulinCategory: "UltraLongActing",
+      },
       { id: "b", name: "Humalog Mix", role: "Both", isCurrent: true, insulinCategory: "Premix" },
       { id: "c", name: "Fiasp", role: "Bolus", isCurrent: true, insulinCategory: "RapidActing" },
       { id: "d", name: "Lantus", role: "Basal", isCurrent: false, insulinCategory: "LongActing" },
@@ -52,6 +58,8 @@ describe("BasalInjectionSection", () => {
   it("asks to confirm a dose above 100 U", async () => {
     render(BasalInjectionSection, { injection: { units: 150 } });
 
-    await expect.element(page.getByText("Confirm the dose. This dose is higher than typical.")).toBeVisible();
+    await expect
+      .element(page.getByText("Confirm the dose. This dose is higher than typical."))
+      .toBeVisible();
   });
 });

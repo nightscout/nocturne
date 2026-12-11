@@ -9,9 +9,9 @@ export {
 } from "#lib/api/generated/supports.generated.remote.js";
 
 /**
- * Shape of the issue form submission. Field names match the `name` attributes
- * in IssueCreatorDialog; `images[]` arrives as a File array. A type alias
- * (not an interface) so it satisfies the RemoteFormInput index constraint.
+ * Shape of the issue form submission. Field names match the `name` attributes in
+ * IssueCreatorDialog; `images[]` arrives as a File array. A type alias (not an interface) so it
+ * satisfies the RemoteFormInput index constraint.
  */
 type IssueFormInput = {
   channel?: "github" | "operator";
@@ -30,9 +30,9 @@ type IssueFormInput = {
 /**
  * Submit a support issue with optional screenshot attachments.
  *
- * This is a `form` remote (not a `command`) because the payload carries File
- * objects: command arguments are devalue-serialised, which cannot represent a
- * File, whereas form submissions transport files natively.
+ * This is a `form` remote (not a `command`) because the payload carries File objects: command
+ * arguments are devalue-serialised, which cannot represent a File, whereas form submissions
+ * transport files natively.
  */
 export const submitIssue = form("unchecked", async (data: IssueFormInput) => {
   const { apiClient } = getRequestEvent().locals;
@@ -59,12 +59,9 @@ export const submitIssue = form("unchecked", async (data: IssueFormInput) => {
     formData.append("template", data.template);
     formData.append("title", data.title);
     formData.append("description", data.description);
-    if (data.stepsToReproduce)
-      formData.append("stepsToReproduce", data.stepsToReproduce);
-    if (data.expectedBehavior)
-      formData.append("expectedBehavior", data.expectedBehavior);
-    if (data.actualBehavior)
-      formData.append("actualBehavior", data.actualBehavior);
+    if (data.stepsToReproduce) formData.append("stepsToReproduce", data.stepsToReproduce);
+    if (data.expectedBehavior) formData.append("expectedBehavior", data.expectedBehavior);
+    if (data.actualBehavior) formData.append("actualBehavior", data.actualBehavior);
     if (data.cgmSource) formData.append("cgmSource", data.cgmSource);
     if (data.timeRange) formData.append("timeRange", data.timeRange);
     formData.append("diagnosticInfo", data.diagnosticInfo);
@@ -79,9 +76,7 @@ export const submitIssue = form("unchecked", async (data: IssueFormInput) => {
     });
 
     if (!response.ok) {
-      console.error(
-        `Error in support.submitIssue: operator endpoint returned ${response.status}`
-      );
+      console.error(`Error in support.submitIssue: operator endpoint returned ${response.status}`);
       throw error(502, "Operator support endpoint rejected the issue");
     }
 

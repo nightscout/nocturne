@@ -25,7 +25,9 @@ const next = "/?welcome=1";
 
 describe("join recovery email step", () => {
   beforeEach(() => {
-    setRecoveryEmail.mockReset().mockResolvedValue({ email: "a@example.test", confirmed: false, sent: true });
+    setRecoveryEmail
+      .mockReset()
+      .mockResolvedValue({ email: "a@example.test", confirmed: false, sent: true });
     updateStatus.mockReset().mockResolvedValue({});
     goto.mockReset().mockResolvedValue(undefined);
   });
@@ -34,7 +36,9 @@ describe("join recovery email step", () => {
     render(Page, { data: { next } as PageData });
 
     await expect.element(page.getByText(/If you lose this device/)).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Save and send confirmation" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Save and send confirmation" }))
+      .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Skip for now" })).toBeVisible();
   });
 
@@ -73,7 +77,10 @@ describe("join recovery email step", () => {
   });
 
   it("shows the outcome and waits for Continue when the link was throttled", async () => {
-    setRecoveryEmail.mockRejectedValue({ status: 429, body: { message: "x", code: "email_link_throttled" } });
+    setRecoveryEmail.mockRejectedValue({
+      status: 429,
+      body: { message: "x", code: "email_link_throttled" },
+    });
     render(Page, { data: { next } as PageData });
 
     await page.getByLabelText("Recovery email").fill("a@example.test");
@@ -87,7 +94,10 @@ describe("join recovery email step", () => {
   });
 
   it("shows the outcome and waits for Continue when the link could not be sent", async () => {
-    setRecoveryEmail.mockRejectedValue({ status: 502, body: { message: "x", code: "email_delivery_failed" } });
+    setRecoveryEmail.mockRejectedValue({
+      status: 502,
+      body: { message: "x", code: "email_delivery_failed" },
+    });
     render(Page, { data: { next } as PageData });
 
     await page.getByLabelText("Recovery email").fill("a@example.test");
@@ -98,7 +108,10 @@ describe("join recovery email step", () => {
   });
 
   it("stays on the step with the reason when the address is refused", async () => {
-    setRecoveryEmail.mockRejectedValue({ status: 400, body: { message: "Enter a valid address." } });
+    setRecoveryEmail.mockRejectedValue({
+      status: 400,
+      body: { message: "Enter a valid address." },
+    });
     render(Page, { data: { next } as PageData });
 
     await page.getByLabelText("Recovery email").fill("a@example.test");

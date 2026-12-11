@@ -54,14 +54,10 @@
   }
 </script>
 
-<div
-  class="flex flex-col items-center justify-center min-h-screen gap-4 p-6 text-center"
->
+<div class="flex flex-col items-center justify-center min-h-screen gap-4 p-6 text-center">
   {#if !claim}
     <h1 class="text-2xl font-bold">Missing link details</h1>
-    <p class="text-destructive max-w-md">
-      Start linking your Discord account again from settings.
-    </p>
+    <p class="text-destructive max-w-md">Start linking your Discord account again from settings.</p>
   {:else if linked}
     <h1 class="text-2xl font-bold">Discord account linked</h1>
     <!-- prettier-ignore -->
@@ -78,8 +74,8 @@
   {:else if pending === null || claimQuery?.error}
     <h1 class="text-2xl font-bold">Cannot complete this link</h1>
     <p class="text-destructive max-w-md">
-      This link has expired, or was started from another browser or account.
-      Start linking your Discord account again from Settings.
+      This link has expired, or was started from another browser or account. Start linking your
+      Discord account again from Settings.
     </p>
     <a
       href={resolve("settings/integrations/discord")}
@@ -94,8 +90,7 @@
         Link the Discord account <strong>@{pending.discordUsername}</strong>
         to your Nocturne account?
       {:else}
-        Link the Discord account you just signed in with to your Nocturne
-        account?
+        Link the Discord account you just signed in with to your Nocturne account?
       {/if}
       It will be able to read your glucose and acknowledge your alerts.
     </p>

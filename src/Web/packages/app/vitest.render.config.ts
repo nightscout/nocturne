@@ -7,11 +7,10 @@ import { WUCHALE_CONFIG_PATH } from "./wuchale.dev.js";
 /**
  * Server rendering, with the translation transform in the pipeline.
  *
- * The other suites compile the app or call its components directly; neither
- * renders a page through the transform wuchale applies. A transform can leave
- * the build green and still change what runs at render time, which is how the
- * sidebar provider's setContext stopped running on the server. These tests
- * render, so they see it.
+ * The other suites compile the app or call its components directly; neither renders a page through
+ * the transform wuchale applies. A transform can leave the build green and still change what runs
+ * at render time, which is how the sidebar provider's setContext stopped running on the server.
+ * These tests render, so they see it.
  */
 export default defineConfig({
   plugins: [
@@ -40,7 +39,9 @@ export default defineConfig({
       // Before `$app/env`, which would otherwise match them as a prefix.
       {
         find: /^\$app\/env\/(private|public)$/,
-        replacement: fileURLToPath(new URL("./src/lib/test-stubs/app-env-vars.ts", import.meta.url)),
+        replacement: fileURLToPath(
+          new URL("./src/lib/test-stubs/app-env-vars.ts", import.meta.url)
+        ),
       },
       {
         find: "$app/env",

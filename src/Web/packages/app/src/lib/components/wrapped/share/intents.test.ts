@@ -12,12 +12,18 @@ const url = "https://wrapped.nocturne.run/ABCDEFGH23456789";
 /** Words with every character an intent must not let through raw. */
 const text = `My 2026 in review & more? #1 50% "quoted" a+b=c/d`;
 
-const hrefOf = (platform: string) => platformIntents(url, text).find((i) => i.platform === platform)!.href;
+const hrefOf = (platform: string) =>
+  platformIntents(url, text).find((i) => i.platform === platform)!.href;
 const params = (href: string) => new URL(href).searchParams;
 
 describe("platformIntents", () => {
   it("gives each site its intent page, in order", () => {
-    expect(platformIntents(url, text).map((i) => [i.platform, new URL(i.href).origin + new URL(i.href).pathname])).toEqual([
+    expect(
+      platformIntents(url, text).map((i) => [
+        i.platform,
+        new URL(i.href).origin + new URL(i.href).pathname,
+      ])
+    ).toEqual([
       ["x", "https://x.com/intent/post"],
       ["bluesky", "https://bsky.app/intent/compose"],
       ["threads", "https://www.threads.com/intent/post"],

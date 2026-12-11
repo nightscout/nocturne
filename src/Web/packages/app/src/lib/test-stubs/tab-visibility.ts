@@ -1,6 +1,6 @@
 /**
- * Hides or shows the tab without telling anyone, as the browser does before it
- * fires `visibilitychange`.
+ * Hides or shows the tab without telling anyone, as the browser does before it fires
+ * `visibilitychange`.
  */
 export function setTabHidden(hidden: boolean) {
   Object.defineProperty(document, "hidden", {

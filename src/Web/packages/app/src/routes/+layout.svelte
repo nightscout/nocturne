@@ -18,7 +18,7 @@
 
   // Mounted here rather than in a group layout so the error page and the setup routes can open it.
   const confirmIdentityDialog = lazyComponent(
-    () => import("#lib/components/auth/ConfirmIdentityDialog.svelte"),
+    () => import("#lib/components/auth/ConfirmIdentityDialog.svelte")
   );
   $effect(() => {
     if (confirmIdentity.open) confirmIdentityDialog.open = true;

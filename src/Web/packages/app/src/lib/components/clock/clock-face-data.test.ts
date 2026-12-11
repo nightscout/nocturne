@@ -26,8 +26,18 @@ const SENSOR = "0196c3a0-0000-7000-8000-000000000002";
 
 const data: ClockFaceData = {
   trackers: [
-    { definitionId: SITE, name: "Site", category: TrackerCategory.Cannula, urgency: NotificationUrgency.Info },
-    { definitionId: SENSOR, name: "Sensor", category: TrackerCategory.Sensor, urgency: NotificationUrgency.Hazard },
+    {
+      definitionId: SITE,
+      name: "Site",
+      category: TrackerCategory.Cannula,
+      urgency: NotificationUrgency.Info,
+    },
+    {
+      definitionId: SENSOR,
+      name: "Sensor",
+      category: TrackerCategory.Sensor,
+      urgency: NotificationUrgency.Hazard,
+    },
   ],
 };
 
@@ -48,17 +58,14 @@ describe("visibleTrackers", () => {
   it("hides a tracker below the element's visibility threshold", () => {
     expect(names({ type: "trackers", visibilityThreshold: "warn" })).toEqual(["Sensor"]);
     expect(names({ type: "trackers", visibilityThreshold: "urgent" })).toEqual([]);
-    expect(names({ type: "tracker", definitionId: SITE, visibilityThreshold: "always" })).toEqual(["Site"]);
+    expect(names({ type: "tracker", definitionId: SITE, visibilityThreshold: "always" })).toEqual([
+      "Site",
+    ]);
   });
 
   it("shows a tracker at exactly the element's visibility threshold", () => {
-    expect(names({ type: "trackers", visibilityThreshold: "hazard" })).toEqual([
-      "Sensor",
-    ]);
-    expect(names({ type: "trackers", visibilityThreshold: "info" })).toEqual([
-      "Site",
-      "Sensor",
-    ]);
+    expect(names({ type: "trackers", visibilityThreshold: "hazard" })).toEqual(["Sensor"]);
+    expect(names({ type: "trackers", visibilityThreshold: "info" })).toEqual(["Site", "Sensor"]);
   });
 
   it("shows a tracker with no urgency only when the threshold is always", () => {
@@ -66,26 +73,15 @@ describe("visibleTrackers", () => {
       trackers: [{ definitionId: SITE, name: "Site" }],
     };
     expect(visibleTrackers({ type: "trackers" }, unscheduled)).toHaveLength(1);
-    expect(
-      visibleTrackers(
-        { type: "trackers", visibilityThreshold: "info" },
-        unscheduled
-      )
-    ).toEqual([]);
+    expect(visibleTrackers({ type: "trackers", visibilityThreshold: "info" }, unscheduled)).toEqual(
+      []
+    );
   });
 
   it("reads the stored threshold in any letter case, and an unknown one as always", () => {
-    expect(names({ type: "trackers", visibilityThreshold: "Hazard" })).toEqual([
-      "Sensor",
-    ]);
-    expect(names({ type: "trackers", visibilityThreshold: "" })).toEqual([
-      "Site",
-      "Sensor",
-    ]);
-    expect(names({ type: "trackers", visibilityThreshold: "severe" })).toEqual([
-      "Site",
-      "Sensor",
-    ]);
+    expect(names({ type: "trackers", visibilityThreshold: "Hazard" })).toEqual(["Sensor"]);
+    expect(names({ type: "trackers", visibilityThreshold: "" })).toEqual(["Site", "Sensor"]);
+    expect(names({ type: "trackers", visibilityThreshold: "severe" })).toEqual(["Site", "Sensor"]);
   });
 
   it("shows nothing at an off threshold", () => {
@@ -135,7 +131,9 @@ describe("dataShapeOf", () => {
   it("tells a face with values or a chart from one with neither", () => {
     expect(faceReadsData(face)).toBe(true);
     expect(faceDrawsChart(face)).toBe(true);
-    expect(faceReadsData({ rows: [{ elements: [{ type: "sg" }, { type: "chart" }] }] })).toBe(false);
+    expect(faceReadsData({ rows: [{ elements: [{ type: "sg" }, { type: "chart" }] }] })).toBe(
+      false
+    );
     expect(faceDrawsChart({ rows: [{ elements: [{ type: "iob" }] }] })).toBe(false);
   });
 });
@@ -186,18 +184,14 @@ describe("chartShapeOf", () => {
       predictionDisplayMode: "lines",
     });
 
-    expect(
-      chartShapeOf(forecast).rows![0].elements![0].chartConfig
-    ).toMatchObject({
+    expect(chartShapeOf(forecast).rows![0].elements![0].chartConfig).toMatchObject({
       predictionMinutes: 120,
       predictionDisplayMode: "lines",
     });
   });
 
   it("reads a chart saved without a chart config as one with no flags", () => {
-    expect(
-      chartShapeOf({ rows: [{ elements: [{ type: "chart", hours: 3 }] }] })
-    ).toStrictEqual({
+    expect(chartShapeOf({ rows: [{ elements: [{ type: "chart", hours: 3 }] }] })).toStrictEqual({
       rows: [{ elements: [{ type: "chart", hours: 3, chartConfig: {} }] }],
     });
   });
@@ -246,6 +240,8 @@ describe("missingScopeFor", () => {
   });
 
   it("names the permission the caller needs", () => {
-    expect(missingScopeReason("treatments.read")).toBe('You need the "View treatments" permission.');
+    expect(missingScopeReason("treatments.read")).toBe(
+      'You need the "View treatments" permission.'
+    );
   });
 });

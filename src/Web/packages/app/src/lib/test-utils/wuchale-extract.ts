@@ -1,14 +1,11 @@
 import ts from "typescript";
 
 /**
- * Wuchale's default script heuristic: a string is extracted when it has a
- * letter, starts with an upper-case letter (or, for a template, with a
- * placeholder followed by words), and is not all capitals.
+ * Wuchale's default script heuristic: a string is extracted when it has a letter, starts with an
+ * upper-case letter (or, for a template, with a placeholder followed by words), and is not all
+ * capitals.
  */
-export function extractable(
-  text: string,
-  startsWithPlaceholder: boolean
-): boolean {
+export function extractable(text: string, startsWithPlaceholder: boolean): boolean {
   if (!/\p{L}/u.test(text)) return false;
   if (/^([A-Z]|\P{L})+$/u.test(text)) return false;
   if (startsWithPlaceholder) return /\s\p{L}/u.test(text);

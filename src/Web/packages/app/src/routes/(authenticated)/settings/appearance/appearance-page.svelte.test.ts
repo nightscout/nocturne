@@ -7,13 +7,15 @@ import { page as appState } from "$app/state";
 import { missingScopeError } from "#lib/forms/submit-messages.svelte.js";
 import { collapsed } from "#lib/test-utils/words.js";
 
-const { patchFeatureSettings, refresh, setPreference, sourceDefaults, toastError } = vi.hoisted(() => ({
-  patchFeatureSettings: vi.fn(),
-  sourceDefaults: { unread: false },
-  refresh: vi.fn(),
-  setPreference: vi.fn(),
-  toastError: vi.fn(),
-}));
+const { patchFeatureSettings, refresh, setPreference, sourceDefaults, toastError } = vi.hoisted(
+  () => ({
+    patchFeatureSettings: vi.fn(),
+    sourceDefaults: { unread: false },
+    refresh: vi.fn(),
+    setPreference: vi.fn(),
+    toastError: vi.fn(),
+  })
+);
 
 vi.mock("svelte-sonner", () => ({
   toast: { error: toastError, success: vi.fn() },
@@ -75,8 +77,7 @@ describe("settings/appearance page", () => {
     page
       .getByText("Display preference", { exact: true })
       .element()
-      .parentElement
-      ?.querySelector<HTMLButtonElement>("[data-slot=select-trigger]");
+      .parentElement?.querySelector<HTMLButtonElement>("[data-slot=select-trigger]");
 
   const notice = "Only members who can manage this site's settings can change glucose processing.";
 

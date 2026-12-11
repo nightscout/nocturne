@@ -64,7 +64,9 @@ describe("MobileHeader", () => {
     summary.current = { mills: store.now, status: GlucoseStatus.Low };
     render(Harness);
 
-    await expect.element(page.getByRole("status")).toHaveTextContent("123 mg/dL, trend stable, Low");
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("123 mg/dL, trend stable, Low");
     await expect.element(page.getByText("Low", { exact: true })).toBeVisible();
   });
 

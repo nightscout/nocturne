@@ -4,7 +4,9 @@ import { page as pageState } from "$app/state";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 /** When each query answers: the mocks read this, so a test can make one arrive after the others. */
-const loads = $state({ permissions: true, configuration: "loaded" as "loaded" | "loading" | 404 | 500,
+const loads = $state({
+  permissions: true,
+  configuration: "loaded" as "loaded" | "loading" | 404 | 500,
   status: "answered" as "answered" | "loading" | "reloading" | "failed",
   capabilities: "answered" as "answered" | "loading" | "reloading" | "failed",
 });
@@ -92,7 +94,10 @@ vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
     },
     get error() {
       return typeof loads.configuration === "number"
-        ? { status: loads.configuration, message: loads.configuration === 404 ? "Not found" : "Internal Error" }
+        ? {
+            status: loads.configuration,
+            message: loads.configuration === 404 ? "Not found" : "Internal Error",
+          }
         : undefined;
     },
   }),
@@ -105,7 +110,9 @@ vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
   saveSecrets: () => Promise.resolve(secretsSave.result),
   setActive: () => {
     calls.activated++;
-    return calls.failActivation ? Promise.reject(new Error("activation failed")) : Promise.resolve({});
+    return calls.failActivation
+      ? Promise.reject(new Error("activation failed"))
+      : Promise.resolve({});
   },
   deleteConfiguration: () => Promise.resolve({}),
 }));
@@ -122,24 +129,20 @@ vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   }),
   getConnectorCapabilities: () => ({
     get current() {
-      return loads.capabilities === "answered" ||
-        loads.capabilities === "reloading"
+      return loads.capabilities === "answered" || loads.capabilities === "reloading"
         ? {
             supportedDataTypes: ["Glucose", "Treatments"],
             supportsHistoricalSync: capabilities.supportsHistoricalSync,
             historyReach: { unit: "Months", amount: 6 },
             supportsManualSync: false,
             savedSecretStopsAt: capabilities.savedSecretStopsAt,
-            savedSecretMakesNoCredential:
-              capabilities.savedSecretMakesNoCredential,
+            savedSecretMakesNoCredential: capabilities.savedSecretMakesNoCredential,
             adoptsSecret: capabilities.adoptsSecret,
           }
         : undefined;
     },
     get loading() {
-      return (
-        loads.capabilities === "loading" || loads.capabilities === "reloading"
-      );
+      return loads.capabilities === "loading" || loads.capabilities === "reloading";
     },
   }),
   getConnectorDataSummary: () => ({ current: { total: 0 }, loading: false }),
@@ -155,9 +158,19 @@ vi.mock("#lib/api/generated/careLinkConnects.generated.remote.js", () => ({
 import ConnectorSetup from "./ConnectorSetup.svelte";
 
 const CARETAKER = [
-  "glucose.read", "treatments.readwrite", "devices.read", "food.read", "heartrate.read",
-  "stepcount.read", "sleep.read", "reports.read", "therapy.read", "alerts.readwrite",
-  "connectors.readwrite", "device.notify", "device.actuate",
+  "glucose.read",
+  "treatments.readwrite",
+  "devices.read",
+  "food.read",
+  "heartrate.read",
+  "stepcount.read",
+  "sleep.read",
+  "reports.read",
+  "therapy.read",
+  "alerts.readwrite",
+  "connectors.readwrite",
+  "device.notify",
+  "device.actuate",
 ];
 const VIEWER = ["glucose.read", "reports.read", "device.notify", "device.actuate"];
 
@@ -209,7 +222,9 @@ describe("ConnectorSetup", () => {
     render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
 
     await page.getByRole("textbox").first().fill("https://new.example");
-    await page.getByPlaceholder("Enter to update (leave blank to keep current)").fill("the-site-secret");
+    await page
+      .getByPlaceholder("Enter to update (leave blank to keep current)")
+      .fill("the-site-secret");
     await page.getByRole("button", { name: "Save" }).click();
 
     await expect
@@ -225,7 +240,9 @@ describe("ConnectorSetup", () => {
     render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
 
     await page.getByRole("textbox").first().fill("https://new.example");
-    await page.getByPlaceholder("Enter to update (leave blank to keep current)").fill("the-site-secret");
+    await page
+      .getByPlaceholder("Enter to update (leave blank to keep current)")
+      .fill("the-site-secret");
     await page.getByRole("button", { name: "Save" }).click();
     await expect.poll(() => calls.saved).toBe(1);
 
@@ -406,7 +423,9 @@ describe("ConnectorSetup", () => {
 
       await expect
         .element(page.getByTestId("connector-secret-makes-no-credential"))
-        .toHaveTextContent("Saving a Nightscout API secret here does not create an API secret for uploaders.");
+        .toHaveTextContent(
+          "Saving a Nightscout API secret here does not create an API secret for uploaders."
+        );
     });
 
     it("is not told so when the API says the secret makes a credential", async () => {
@@ -439,7 +458,9 @@ describe("ConnectorSetup", () => {
 
     it("is told CareLink sign-in needs the site's settings, and a settings holder gets the sign-in", async () => {
       grant.scopes = CARETAKER;
-      const caretaker = render(ConnectorSetup, { props: { connectorId: "carelink", primaryAction: "save-only" } });
+      const caretaker = render(ConnectorSetup, {
+        props: { connectorId: "carelink", primaryAction: "save-only" },
+      });
       await expect.element(page.getByTestId("carelink-read-only")).toBeVisible();
       caretaker.unmount();
 
@@ -572,9 +593,7 @@ describe("ConnectorSetup", () => {
         props: { connectorId: "carelink", primaryAction: "save-only" },
       });
 
-      await expect
-        .element(page.getByText("Sign in again to connect CareLink."))
-        .toBeVisible();
+      await expect.element(page.getByText("Sign in again to connect CareLink.")).toBeVisible();
       expect(page.getByRole("textbox").elements()).toHaveLength(0);
     });
 
@@ -627,17 +646,14 @@ describe("ConnectorSetup", () => {
           status.hasSecrets = true;
         },
       ],
-    ])(
-      "keeps the form on screen while the %s reload",
-      async (_query, reload) => {
-        reload();
-        render(ConnectorSetup, {
-          props: { connectorId: "nightscout", primaryAction: "save-only" },
-        });
+    ])("keeps the form on screen while the %s reload", async (_query, reload) => {
+      reload();
+      render(ConnectorSetup, {
+        props: { connectorId: "nightscout", primaryAction: "save-only" },
+      });
 
-        await expect.element(page.getByRole("textbox").first()).toBeVisible();
-      }
-    );
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    });
 
     it("shows the form while the status loads for a connector that adopts no saved secret", async () => {
       capabilities.adoptsSecret = false;

@@ -41,7 +41,12 @@
     trackers?: TrackerDefinitionDto[];
   }
 
-  let { draft = $bindable(), editor = $bindable(), availableRules, trackers = [] }: Props = $props();
+  let {
+    draft = $bindable(),
+    editor = $bindable(),
+    availableRules,
+    trackers = [],
+  }: Props = $props();
 
   const template = $derived(draft.def);
   const leaf = $derived(draft.leaf);
@@ -60,7 +65,7 @@
       ? "Alert when the infusion site is this old, or older"
       : draft.template === "battery_change_due"
         ? "Alert when the battery is this old, or older"
-        : "Alert when the sensor is this old, or older",
+        : "Alert when the sensor is this old, or older"
   );
 
   const endsNextDay = $derived(draft.hours.enabled && draft.hours.to <= draft.hours.from);
@@ -99,7 +104,8 @@
         suffix={`${bgLabel()} per minute`}
         step={valueStep("rate_of_change")}
         value={payload.value ?? 0}
-        toDisplay={() => String(convertRateToDisplayUnits(rateMagnitude(payload), glucoseUnits.current))}
+        toDisplay={() =>
+          String(convertRateToDisplayUnits(rateMagnitude(payload), glucoseUnits.current))}
         fromDisplay={(shown) => signedRate(payload, fromRate(shown))}
         onChange={(v) => (payload.value = v)}
       />

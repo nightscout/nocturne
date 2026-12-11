@@ -48,7 +48,11 @@
 
   const qrCode = $derived(
     open
-      ? QRCode.toDataURL(link, { width: 240, margin: 2, color: { dark: "#000000", light: "#ffffff" } })
+      ? QRCode.toDataURL(link, {
+          width: 240,
+          margin: 2,
+          color: { dark: "#000000", light: "#ffffff" },
+        })
       : null
   );
 
@@ -75,7 +79,10 @@
       <li>A person at the screen cannot stop the alert.</li>
     {/if}
     {#if face.allowMarkSeen}
-      <li>A person can select Seen. This records that the clock saw the alert. It does not stop the alert.</li>
+      <li>
+        A person can select Seen. This records that the clock saw the alert. It does not stop the
+        alert.
+      </li>
     {/if}
     {#if canAcknowledge}
       <li>
@@ -90,9 +97,7 @@
         {#if snoozeMinutes === null}
           A person can hold a button to snooze the alert.
         {:else}
-          A person can hold a button to snooze the alert for {minutesText(
-            snoozeMinutes
-          )} for each press.
+          A person can hold a button to snooze the alert for {minutesText(snoozeMinutes)} for each press.
         {/if}
         Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be
         snoozed.
@@ -108,7 +113,10 @@
 {/snippet}
 
 <Dialog.Root {open} {onOpenChange}>
-  <Dialog.Content class="max-h-[90dvh] overflow-y-auto sm:max-w-lg" data-testid="clock-screen-setup">
+  <Dialog.Content
+    class="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
+    data-testid="clock-screen-setup"
+  >
     <Dialog.Header>
       <Dialog.Title>Set up a screen</Dialog.Title>
       <Dialog.Description>Open this on the device. It does not need to sign in.</Dialog.Description>

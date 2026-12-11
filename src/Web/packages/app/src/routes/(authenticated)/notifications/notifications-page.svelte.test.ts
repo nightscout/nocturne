@@ -92,9 +92,7 @@ describe("notifications page", () => {
     });
 
     await expect.element(page.getByText("Release notes ready")).toBeVisible();
-    expect(
-      page.getByText("No active notifications or tracker alerts").elements()
-    ).toHaveLength(0);
+    expect(page.getByText("No active notifications or tracker alerts").elements()).toHaveLength(0);
   });
 
   it("runs a notification's action as the bell does", async () => {

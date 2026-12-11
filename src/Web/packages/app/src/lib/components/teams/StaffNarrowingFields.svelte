@@ -39,14 +39,18 @@
   const ceilingLabel = $derived(
     ceiling === NO_CEILING
       ? "Everything the team has"
-      : (roles.find((r) => r.slug === ceiling)?.name ?? "A role that is no longer offered"),
+      : (roles.find((r) => r.slug === ceiling)?.name ?? "A role that is no longer offered")
   );
 </script>
 
 <div class="space-y-2">
   <Label for={`${id}-ceiling`}>Most that the staff member can have at a site</Label>
   <Select.Root type="single" bind:value={ceiling} {disabled}>
-    <Select.Trigger id={`${id}-ceiling`} class="w-full @md:w-72" aria-describedby={`${id}-ceiling-help`}>
+    <Select.Trigger
+      id={`${id}-ceiling`}
+      class="w-full @md:w-72"
+      aria-describedby={`${id}-ceiling-help`}
+    >
       {ceilingLabel}
     </Select.Trigger>
     <Select.Content>

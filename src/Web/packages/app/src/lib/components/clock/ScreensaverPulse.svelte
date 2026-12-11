@@ -5,10 +5,7 @@
     /** Viewport coordinate where the corner hit occurred. */
     x: number;
     y: number;
-    /**
-     * Called when the animation ends or is cancelled, so the owner can remove
-     * the pulse.
-     */
+    /** Called when the animation ends or is cancelled, so the owner can remove the pulse. */
     ondone: () => void;
   }
 
@@ -24,10 +21,7 @@
   }
 </script>
 
-<svg
-  class="pointer-events-none fixed inset-0 z-30 h-full w-full"
-  aria-hidden="true"
->
+<svg class="pointer-events-none fixed inset-0 z-30 h-full w-full" aria-hidden="true">
   <circle
     cx={x}
     cy={y}

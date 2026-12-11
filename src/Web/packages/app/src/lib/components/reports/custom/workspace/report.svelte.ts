@@ -46,7 +46,12 @@ import {
   sourceLabel,
   starterWords,
 } from "./vocabulary-words.svelte.js";
-import { parseSavedReport, withoutNulls, type SavedBlock, type SavedReport } from "./saved-state.js";
+import {
+  parseSavedReport,
+  withoutNulls,
+  type SavedBlock,
+  type SavedReport,
+} from "./saved-state.js";
 import {
   Workspace,
   eventParameters,
@@ -119,7 +124,10 @@ export interface GivenBlock extends BlockBase {
 
 export type Block = ChartBlock | FiguresBlock | TableBlock | ComparisonBlock | GivenBlock;
 
-/** A report range that is not the last N hours: none (each panel's own or its dataset's default), or two instants. */
+/**
+ * A report range that is not the last N hours: none (each panel's own or its dataset's default), or
+ * two instants.
+ */
 export type PinnedRange = "none" | { from: string; to: string };
 
 interface ReportState {
@@ -175,9 +183,9 @@ interface Footprint {
 const COMPARISON_FALLBACK_PRESET = "last14-prior14";
 
 /**
- * A report as the member builds it: a title, a range, and a stack of blocks
- * (charts, figures, tables and comparisons), one open for editing. Every
- * change has a reason it cannot be made now, read before the control is used.
+ * A report as the member builds it: a title, a range, and a stack of blocks (charts, figures,
+ * tables and comparisons), one open for editing. Every change has a reason it cannot be made now,
+ * read before the control is used.
  */
 export class Report {
   state = $state<ReportState>({
@@ -189,8 +197,8 @@ export class Report {
   });
 
   /**
-   * The line a block shows when it took a shorter range than the report's because its data covers no more;
-   * cleared by the next block added. Not saved.
+   * The line a block shows when it took a shorter range than the report's because its data covers
+   * no more; cleared by the next block added. Not saved.
    */
   notice = $state<{ key: number; text: string } | null>(null);
 
@@ -296,7 +304,9 @@ export class Report {
             title: block.title,
             source: block.source,
             columns: [...block.columns],
-            ...(block.source === this.#vocab.eventDataset ? { events: $state.snapshot(block.events.state) } : {}),
+            ...(block.source === this.#vocab.eventDataset
+              ? { events: $state.snapshot(block.events.state) }
+              : {}),
             panelId: block.panelId,
           };
         case "comparison":
@@ -316,13 +326,20 @@ export class Report {
     });
     const pinned = this.state.pinned === null ? undefined : $state.snapshot(this.state.pinned);
     // A JSON round trip drops the keys an optional narrowing leaves undefined, as the saved form has them.
-    return JSON.parse(JSON.stringify({ title: this.state.title, rangeHours: this.state.rangeHours, pinnedRange: pinned, blocks }));
+    return JSON.parse(
+      JSON.stringify({
+        title: this.state.title,
+        rangeHours: this.state.rangeHours,
+        pinnedRange: pinned,
+        blocks,
+      })
+    );
   }
 
   /**
    * The report a spec describes, block by block: a panel of figures, a table or a comparison that a
-   * block of that kind makes exactly opens as one, and every other panel is held as given. Null when
-   * the spec has no panels to read. `mapped: false` holds every panel as given.
+   * block of that kind makes exactly opens as one, and every other panel is held as given. Null
+   * when the spec has no panels to read. `mapped: false` holds every panel as given.
    */
   static fromSpec(
     catalogue: CustomReportCatalogue,
@@ -341,11 +358,19 @@ export class Report {
     const to = typeof range?.to === "string" ? range.to : null;
     const blocks = panels.map((p) => {
       const panel = copyJson(p ?? {});
-      return (mapped ? report.#mapped(panel) : null) ?? { kind: "given" as const, key: freshKey(), range: null, panel };
+      return (
+        (mapped ? report.#mapped(panel) : null) ?? {
+          kind: "given" as const,
+          key: freshKey(),
+          range: null,
+          panel,
+        }
+      );
     });
     report.state = {
       title: typeof given.title === "string" ? given.title.slice(0, catalogue.maxTitleLength) : "",
-      rangeHours: hours ?? (from && to ? Report.#hoursBetween(from, to) : report.#vocab.defaultReportHours),
+      rangeHours:
+        hours ?? (from && to ? Report.#hoursBetween(from, to) : report.#vocab.defaultReportHours),
       pinned: hours !== null ? null : from && to ? { from, to } : "none",
       blocks,
       open: blocks[0]?.key ?? null,
@@ -366,7 +391,8 @@ export class Report {
     if (title !== title.trim()) return null;
     const range = asObject(clean.range);
     const keys = Object.keys(range ?? {});
-    const hours = range && keys.length === 1 && typeof range.hours === "number" ? range.hours : null;
+    const hours =
+      range && keys.length === 1 && typeof range.hours === "number" ? range.hours : null;
     if (range && hours === null) return null;
     const dataset = asObject(clean.dataset) ?? {};
     const name = typeof dataset.name === "string" ? dataset.name : "";
@@ -374,23 +400,48 @@ export class Report {
     const allowed = ["id", "title", "kind", "range", "dataset", "bindings"];
     if (Object.keys(clean).some((k) => !allowed.includes(k))) return null;
     const bindings = asObject(clean.bindings);
-    const columns = Array.isArray(bindings?.columns) ? bindings.columns.filter((c): c is string => typeof c === "string") : null;
+    const columns = Array.isArray(bindings?.columns)
+      ? bindings.columns.filter((c): c is string => typeof c === "string")
+      : null;
     const key = freshKey();
     if (clean.kind === "comparison") {
       if (range || bindings || name !== this.#vocab.comparisonDataset) return null;
       const span = (v: unknown): DateSpan | null => {
         const o = asObject(v);
-        return o && typeof o.from === "string" && typeof o.to === "string" && Object.keys(o).length === 2 ? { from: o.from, to: o.to } : null;
+        return o &&
+          typeof o.from === "string" &&
+          typeof o.to === "string" &&
+          Object.keys(o).length === 2
+          ? { from: o.from, to: o.to }
+          : null;
       };
       const preset = typeof dataset.preset === "string" ? dataset.preset : null;
-      if (preset && extra.length === 1) return { kind: "comparison", key, range: null, title, preset, a: null, b: null, panelId: id };
+      if (preset && extra.length === 1)
+        return {
+          kind: "comparison",
+          key,
+          range: null,
+          title,
+          preset,
+          a: null,
+          b: null,
+          panelId: id,
+        };
       const a = span(dataset.a);
       const b = span(dataset.b);
-      if (!preset && a && b && extra.length === 2) return { kind: "comparison", key, range: null, title, preset: null, a, b, panelId: id };
+      if (!preset && a && b && extra.length === 2)
+        return { kind: "comparison", key, range: null, title, preset: null, a, b, panelId: id };
       return null;
     }
-    if (extra.length > 0 || !columns || columns.length === 0 || Object.keys(bindings ?? {}).length !== 1) return null;
-    const kind = clean.kind === "stat_tiles" ? "stat_tiles" : clean.kind === "table" ? "table" : null;
+    if (
+      extra.length > 0 ||
+      !columns ||
+      columns.length === 0 ||
+      Object.keys(bindings ?? {}).length !== 1
+    )
+      return null;
+    const kind =
+      clean.kind === "stat_tiles" ? "stat_tiles" : clean.kind === "table" ? "table" : null;
     if (!kind) return null;
     const sources = kind === "stat_tiles" ? this.#vocab.figureSources : this.#vocab.tableSources;
     if (!sources.includes(name) || name === this.#vocab.eventDataset) return null;
@@ -398,7 +449,16 @@ export class Report {
     if (columns.some((c, i) => columns.indexOf(c) !== i || !offered.includes(c))) return null;
     return kind === "stat_tiles"
       ? { kind: "figures", key, range: hours, title, source: name, columns, panelId: id }
-      : { kind: "table", key, range: hours, title, source: name, columns, events: this.#eventsEditor(), panelId: id };
+      : {
+          kind: "table",
+          key,
+          range: hours,
+          title,
+          source: name,
+          columns,
+          events: this.#eventsEditor(),
+          panelId: id,
+        };
   }
 
   /**
@@ -416,7 +476,8 @@ export class Report {
     if (!saved || !Report.#withinLimits(catalogue, saved)) return null;
     for (const block of saved.blocks) {
       reserveKey(block.key);
-      const inner = block.kind === "chart" ? block.chart : block.kind === "table" ? block.events : undefined;
+      const inner =
+        block.kind === "chart" ? block.chart : block.kind === "table" ? block.events : undefined;
       for (const m of inner?.moments ?? []) reserveKey(m.key);
       for (const c of inner?.combos ?? []) reserveKey(c.key);
     }
@@ -429,7 +490,9 @@ export class Report {
   static #withinLimits(catalogue: CustomReportCatalogue, saved: SavedReport): boolean {
     const titles = [
       saved.title,
-      ...saved.blocks.map((b) => (b.kind === "chart" ? b.chart.title : b.kind === "given" ? "" : b.title)),
+      ...saved.blocks.map((b) =>
+        b.kind === "chart" ? b.chart.title : b.kind === "given" ? "" : b.title
+      ),
       ...saved.blocks.flatMap((b) => (b.kind === "table" && b.events ? [b.events.title] : [])),
     ];
     return titles.every((t) => t.length <= catalogue.maxTitleLength);
@@ -477,7 +540,8 @@ export class Report {
     if (block.kind === "given") {
       const range = asObject(block.panel.range);
       if (typeof range?.hours === "number") return range.hours;
-      if (typeof range?.from === "string" && typeof range.to === "string") return Report.#hoursBetween(range.from, range.to);
+      if (typeof range?.from === "string" && typeof range.to === "string")
+        return Report.#hoursBetween(range.from, range.to);
     }
     return block.range ?? this.state.rangeHours;
   }
@@ -520,8 +584,7 @@ export class Report {
             dataset: {
               name: block.source,
               ...(block.source === this.#vocab.eventDataset
-                ? eventParameters(block.events.state, this.#vocab, block.events.leaveOutDefaults
-                  )
+                ? eventParameters(block.events.state, this.#vocab, block.events.leaveOutDefaults)
                 : {}),
             },
             bindings: { columns: block.columns },
@@ -552,14 +615,14 @@ export class Report {
   previewSpec(block: Block): Record<string, unknown> | null {
     const panels = this.panelsOf(block);
     if (panels.length === 0) return null;
-    if (block.kind === "given") return { version: 1, ...this.#specRange(), panels: [copyJson(block.panel)] };
+    if (block.kind === "given")
+      return { version: 1, ...this.#specRange(), panels: [copyJson(block.panel)] };
     return { version: 1, range: { hours: this.hoursOf(block) }, panels };
   }
 
   /**
-   * What a block takes of the report's limits: its panels (an empty chart holds
-   * its place as one), the keys of its reads as the run cache counts them, and
-   * whether it is a comparison.
+   * What a block takes of the report's limits: its panels (an empty chart holds its place as one),
+   * the keys of its reads as the run cache counts them, and whether it is a comparison.
    */
   #footprint(block: Block, built?: Built, reportHours?: number): Footprint {
     const own = block.kind === "chart" ? block.ws.ownRange : block.range;
@@ -574,7 +637,8 @@ export class Report {
       };
     }
     if (block.kind === "given") {
-      const own = typeof asObject(block.panel.range)?.hours === "number" || asObject(block.panel.range)?.from;
+      const own =
+        typeof asObject(block.panel.range)?.hours === "number" || asObject(block.panel.range)?.from;
       const at = own ? this.hoursOf(block) : (reportHours ?? this.state.rangeHours);
       return {
         panels: 1,
@@ -596,7 +660,9 @@ export class Report {
     const c = this.#catalogue;
     const panels = footprints.reduce((n, f) => n + f.panels, 0);
     if (panels > c.maxPanels)
-      return this.state.blocks.some((b) => b.kind === "chart" && b.ws.lens === "against" && b.ws.findLag)
+      return this.state.blocks.some(
+        (b) => b.kind === "chart" && b.ws.lens === "against" && b.ws.findLag
+      )
         ? `A report has at most ${c.maxPanels} parts. The lag chart is a part of its own.`
         : `A report has at most ${c.maxPanels} parts.`;
     const all = footprints.flatMap((f) => f.reads);
@@ -611,24 +677,20 @@ export class Report {
   }
 
   #footprints(reportHours?: number): Footprint[] {
-    return this.state.blocks.map((b) =>
-      this.#footprint(b, undefined, reportHours)
-    );
+    return this.state.blocks.map((b) => this.#footprint(b, undefined, reportHours));
   }
 
   #chartBudget(key: number, built: Built): Reason {
     return this.#limit(
-      this.state.blocks.map((b) =>
-        b.key === key ? this.#footprint(b, built) : this.#footprint(b)
-      )
+      this.state.blocks.map((b) => (b.key === key ? this.#footprint(b, built) : this.#footprint(b)))
     );
   }
 
   // Blocks
 
   /**
-   * The range a block reading `source` takes for `range` (null for the report's): the same, or the longest
-   * preset the dataset covers when the asked range is longer.
+   * The range a block reading `source` takes for `range` (null for the report's): the same, or the
+   * longest preset the dataset covers when the asked range is longer.
    */
   #fittedRange(source: string, range: number | null): number | null {
     const max = this.#dataset(source)?.maxRangeHours;
@@ -676,9 +738,7 @@ export class Report {
           key,
           range: null,
           title: "",
-          preset: this.comparisonPresets.some(
-            (p) => p.value === COMPARISON_FALLBACK_PRESET
-          )
+          preset: this.comparisonPresets.some((p) => p.value === COMPARISON_FALLBACK_PRESET)
             ? COMPARISON_FALLBACK_PRESET
             : (this.comparisonPresets[0]?.value ?? null),
           a: null,
@@ -690,7 +750,8 @@ export class Report {
   /** What a new block of `kind` would take, without making one. */
   #newFootprint(kind: BlockKind): Footprint {
     const hours = this.state.rangeHours;
-    const fitted = (source: string | undefined) => (source ? (this.#fittedRange(source, null) ?? hours) : hours);
+    const fitted = (source: string | undefined) =>
+      source ? (this.#fittedRange(source, null) ?? hours) : hours;
     switch (kind) {
       case "chart":
         return { panels: 1, reads: [], comparison: false };
@@ -725,10 +786,7 @@ export class Report {
       return "You cannot read the data for figures.";
     if (kind === "table" && this.tableSources.length === 0)
       return "You cannot read the data for a table.";
-    if (
-      kind === "comparison" &&
-      !this.#dataset(this.#vocab.comparisonDataset)?.permitted
-    )
+    if (kind === "comparison" && !this.#dataset(this.#vocab.comparisonDataset)?.permitted)
       return "You cannot read the data for a comparison.";
     return this.#limit([...this.#footprints(), this.#newFootprint(kind)]);
   }
@@ -748,8 +806,9 @@ export class Report {
   }
 
   /**
-   * Adds a chart at the end that shows the signal under `lens`, and opens it. Its range is the report's, or the
-   * longest preset the signal's data covers when the report's is longer. Nothing changes when it cannot be done.
+   * Adds a chart at the end that shows the signal under `lens`, and opens it. Its range is the
+   * report's, or the longest preset the signal's data covers when the report's is longer. Nothing
+   * changes when it cannot be done.
    */
   addChartWith(id: SignalId, lens: LensId): Reason {
     const reason = this.addReason("chart");
@@ -783,9 +842,7 @@ export class Report {
     if (at < 0) return;
     this.state.blocks.splice(at, 1);
     if (this.state.open === key)
-      this.state.open =
-        this.state.blocks[Math.min(at, this.state.blocks.length - 1)]?.key ??
-        null;
+      this.state.open = this.state.blocks[Math.min(at, this.state.blocks.length - 1)]?.key ?? null;
   }
 
   /**
@@ -836,12 +893,21 @@ export class Report {
 
   /** The report's range presets, each with why it cannot be chosen now. */
   get ranges(): RangeOption[] {
-    return this.#vocab.rangePresets.map((p) => ({ ...p, label: rangeLabel(p.id), reason: this.rangeReason(p.hours) }));
+    return this.#vocab.rangePresets.map((p) => ({
+      ...p,
+      label: rangeLabel(p.id),
+      reason: this.rangeReason(p.hours),
+    }));
   }
 
   rangeReason(hours: number): Reason {
     for (const block of this.state.blocks) {
-      if (block.kind === "given" ? asObject(block.panel.range) !== null : block.range !== null && block.kind !== "chart") continue;
+      if (
+        block.kind === "given"
+          ? asObject(block.panel.range) !== null
+          : block.range !== null && block.kind !== "chart"
+      )
+        continue;
       const reason =
         block.kind === "chart"
           ? block.ws.reportRangeReason(hours)
@@ -872,7 +938,8 @@ export class Report {
   #givenRange(block: GivenBlock): { hours: number } | { from: string; to: string } | null {
     const range = asObject(block.panel.range);
     if (typeof range?.hours === "number") return { hours: range.hours };
-    if (typeof range?.from === "string" && typeof range.to === "string") return { from: range.from, to: range.to };
+    if (typeof range?.from === "string" && typeof range.to === "string")
+      return { from: range.from, to: range.to };
     return null;
   }
 
@@ -898,7 +965,9 @@ export class Report {
                 : this.#withBlock(block, { range: p.hours }),
           }));
     const saved: BlockRangeOption[] =
-      this.blockRangeId(block) === AS_SAVED ? [{ id: AS_SAVED, label: this.#savedRangeLabel(block), hours: null, reason: null }] : [];
+      this.blockRangeId(block) === AS_SAVED
+        ? [{ id: AS_SAVED, label: this.#savedRangeLabel(block), hours: null, reason: null }]
+        : [];
     return [
       ...saved,
       report,
@@ -922,7 +991,8 @@ export class Report {
 
   #savedRangeLabel(block: Block): string {
     const range = block.kind === "given" ? this.#givenRange(block) : null;
-    if (range && "from" in range) return this.dates({ from: range.from.slice(0, 10), to: range.to.slice(0, 10) });
+    if (range && "from" in range)
+      return this.dates({ from: range.from.slice(0, 10), to: range.to.slice(0, 10) });
     return rangeText(this.hoursOf(block), this.#vocab.rangePresets);
   }
 
@@ -944,7 +1014,9 @@ export class Report {
     if (block.kind === "chart") return block.ws.setRange(hours);
     if (block.kind === "given") {
       const panel = { ...copyJson(block.panel), range: hours === null ? null : { hours } };
-      const reason = this.#blockRangeReason(block, hours ?? this.state.rangeHours) ?? this.#withBlock(block, { panel });
+      const reason =
+        this.#blockRangeReason(block, hours ?? this.state.rangeHours) ??
+        this.#withBlock(block, { panel });
       if (!reason) this.#update(block, { panel });
       return reason;
     }
@@ -974,10 +1046,12 @@ export class Report {
   // Figures and tables
 
   #permittedSources(list: readonly string[], kind: string): Source[] {
-    return list.map((dataset) => ({ dataset })).filter((s) => {
-      const d = this.#dataset(s.dataset);
-      return d?.permitted && d.panelKinds.some((k) => k.name === kind);
-    });
+    return list
+      .map((dataset) => ({ dataset }))
+      .filter((s) => {
+        const d = this.#dataset(s.dataset);
+        return d?.permitted && d.panelKinds.some((k) => k.name === kind);
+      });
   }
 
   get figureSources(): Source[] {
@@ -993,24 +1067,28 @@ export class Report {
   }
 
   #defaultColumns(source: string, kind: string): string[] {
-    return [
-      ...(this.#dataset(source)?.panelKinds.find((k) => k.name === kind)
-        ?.columns ?? []),
-    ];
+    return [...(this.#dataset(source)?.panelKinds.find((k) => k.name === kind)?.columns ?? [])];
   }
 
   #fieldLabel(source: string, field: string): string {
-    return (
-      this.#dataset(source)?.fields.find((f) => f.name === field)?.label ??
-      field
-    );
+    return this.#dataset(source)?.fields.find((f) => f.name === field)?.label ?? field;
   }
 
   /** Why the block cannot read `source` now, or null. */
-  /** The block reading `source`: its default columns, and a range its data covers (see `#fittedRange`). */
-  #withSource(block: FiguresBlock | TableBlock, source: string): Partial<Block> & { range: number | null } {
+  /**
+   * The block reading `source`: its default columns, and a range its data covers (see
+   * `#fittedRange`).
+   */
+  #withSource(
+    block: FiguresBlock | TableBlock,
+    source: string
+  ): Partial<Block> & { range: number | null } {
     const kind = block.kind === "figures" ? "stat_tiles" : "table";
-    return { source, columns: this.#defaultColumns(source, kind), range: this.#fittedRange(source, block.range) };
+    return {
+      source,
+      columns: this.#defaultColumns(source, kind),
+      range: this.#fittedRange(source, block.range),
+    };
   }
 
   /** Why the block cannot read `source` now, or null. */
@@ -1025,19 +1103,20 @@ export class Report {
     const patch = this.#withSource(block, source);
     const shortened = patch.range !== null && patch.range !== block.range ? patch.range : null;
     this.#update(block, patch);
-    if (shortened !== null) this.notice = { key: block.key, text: this.#shorterText(source, shortened) };
+    if (shortened !== null)
+      this.notice = { key: block.key, text: this.#shorterText(source, shortened) };
     else if (this.notice?.key === block.key) this.notice = null;
     return null;
   }
 
   #onRequestColumns(source: string, kind: string): string[] {
-    return [
-      ...(this.#dataset(source)?.panelKinds.find((k) => k.name === kind)
-        ?.onRequest ?? []),
-    ];
+    return [...(this.#dataset(source)?.panelKinds.find((k) => k.name === kind)?.onRequest ?? [])];
   }
 
-  /** The block's columns in the catalogue's order, ticked or not: the dataset's own, then those shown only when named. */
+  /**
+   * The block's columns in the catalogue's order, ticked or not: the dataset's own, then those
+   * shown only when named.
+   */
   columns(block: FiguresBlock | TableBlock): Column[] {
     const kind = block.kind === "figures" ? "stat_tiles" : "table";
     const onRequest = this.#onRequestColumns(block.source, kind);
@@ -1059,8 +1138,8 @@ export class Report {
   }
 
   /**
-   * Switches one column, leaving every other named column where it is: a column switched on goes before the first
-   * named column that comes after it in the catalogue's order.
+   * Switches one column, leaving every other named column where it is: a column switched on goes
+   * before the first named column that comes after it in the catalogue's order.
    */
   toggleColumn(block: FiguresBlock | TableBlock, field: string): Reason {
     const columns = this.columns(block);
@@ -1082,9 +1161,8 @@ export class Report {
   // Comparisons
 
   get comparisonPresets(): Choice[] {
-    const preset: Record<string, unknown> | undefined = this.#dataset(
-      this.#vocab.comparisonDataset
-    )?.parameters?.properties?.preset;
+    const preset: Record<string, unknown> | undefined = this.#dataset(this.#vocab.comparisonDataset)
+      ?.parameters?.properties?.preset;
     const given = preset?.enum;
     const givenLabels = preset?.["x-enumLabels"];
     const values: unknown[] = Array.isArray(given) ? given : [];
@@ -1102,18 +1180,15 @@ export class Report {
   }
 
   /** Sets the two periods; the comparison runs once both are given. */
-  setComparisonPeriods(
-    block: ComparisonBlock,
-    a: DateSpan | null,
-    b: DateSpan | null
-  ) {
+  setComparisonPeriods(block: ComparisonBlock, a: DateSpan | null, b: DateSpan | null) {
     this.#update(block, { preset: null, a, b });
   }
 
   // Words
 
   blockTitle(block: Block): string {
-    if (block.kind === "given") return typeof block.panel.title === "string" ? block.panel.title : "";
+    if (block.kind === "given")
+      return typeof block.panel.title === "string" ? block.panel.title : "";
     return block.kind === "chart" ? block.ws.title : block.title;
   }
 
@@ -1137,9 +1212,7 @@ export class Report {
       case "chart":
         return block.ws.empty ? "No signals yet" : block.ws.captionText();
       case "figures": {
-        const labels = block.columns.map((c) =>
-          this.#fieldLabel(block.source, c)
-        );
+        const labels = block.columns.map((c) => this.#fieldLabel(block.source, c));
         const figures = plural(labels.length, ["# figure", "# figures"]);
         // @wc-include
         return `${this.sourceLabel(block)}: ${figures} ${range}`;
@@ -1163,11 +1236,9 @@ export class Report {
       case "comparison": {
         if (block.preset)
           return (
-            this.comparisonPresets.find((p) => p.value === block.preset)
-              ?.label ?? block.preset
+            this.comparisonPresets.find((p) => p.value === block.preset)?.label ?? block.preset
           );
-        if (block.a && block.b)
-          return againstText(this.dates(block.a), this.dates(block.b));
+        if (block.a && block.b) return againstText(this.dates(block.a), this.dates(block.b));
         return "Choose two periods";
       }
     }
@@ -1185,14 +1256,15 @@ export class Report {
       // it. Small multiples are headed by the engine's name for each group.
       return this.panelsOf(block).map((panel, i) => ({
         ...panel,
-        id: block.kind !== "chart" && block.panelId ? block.panelId : `b${block.key}-${String(panel.id)}`,
+        id:
+          block.kind !== "chart" && block.panelId
+            ? block.panelId
+            : `b${block.key}-${String(panel.id)}`,
         ...(panel.group ? { group: `b${block.key}` } : {}),
         ...(block.kind === "chart" && i === 0 && !panel.group && block.ws.title.trim()
           ? { title: block.ws.title.trim() }
           : {}),
-        ...(own !== null && block.kind !== "comparison"
-          ? { range: { hours: own } }
-          : {}),
+        ...(own !== null && block.kind !== "comparison" ? { range: { hours: own } } : {}),
       }));
     });
     return {
@@ -1209,7 +1281,10 @@ export class Report {
     return givenLayers(this.#catalogue, block.panel);
   }
 
-  /** Why the given block, its panel changed to `panel`, does not fit the chart's or the report's limits; null when it does. */
+  /**
+   * Why the given block, its panel changed to `panel`, does not fit the chart's or the report's
+   * limits; null when it does.
+   */
   #givenReason(block: GivenBlock, panel: Json): Reason {
     const c = this.#catalogue;
     if (tracksOf(panel).length > c.maxTracks) return `A chart has at most ${c.maxTracks} scales.`;
@@ -1224,21 +1299,40 @@ export class Report {
   }
 
   renameGivenLayer(block: GivenBlock, layer: GivenLayer, title: string) {
-    this.#update(block, { panel: renameLayer(block.panel, layer.track, layer.index, title.slice(0, this.#catalogue.maxTitleLength)) });
+    this.#update(block, {
+      panel: renameLayer(
+        block.panel,
+        layer.track,
+        layer.index,
+        title.slice(0, this.#catalogue.maxTitleLength)
+      ),
+    });
   }
 
   setGivenMark(block: GivenBlock, layer: GivenLayer, mark: string): Reason {
     if (!layer.marks.includes(mark)) return "It cannot be drawn that way.";
-    return this.#applyGiven(block, setLayerMark(this.#catalogue, block.panel, layer.track, layer.index, mark));
+    return this.#applyGiven(
+      block,
+      setLayerMark(this.#catalogue, block.panel, layer.track, layer.index, mark)
+    );
   }
 
   ownScaleReason(block: GivenBlock, layer: GivenLayer, on: boolean): Reason {
-    return ownScaleReason(this.#catalogue, block.panel, layer.track, layer.index, on, this.#catalogue.maxTracks);
+    return ownScaleReason(
+      this.#catalogue,
+      block.panel,
+      layer.track,
+      layer.index,
+      on,
+      this.#catalogue.maxTracks
+    );
   }
 
   setGivenOwnScale(block: GivenBlock, layer: GivenLayer, on: boolean): Reason {
     const reason = this.ownScaleReason(block, layer, on);
-    return reason ?? this.#applyGiven(block, setOwnScale(block.panel, layer.track, layer.index, on));
+    return (
+      reason ?? this.#applyGiven(block, setOwnScale(block.panel, layer.track, layer.index, on))
+    );
   }
 
   removeGivenLayerReason(block: GivenBlock): Reason {
@@ -1246,7 +1340,10 @@ export class Report {
   }
 
   removeGivenLayer(block: GivenBlock, layer: GivenLayer): Reason {
-    return this.removeGivenLayerReason(block) ?? this.#applyGiven(block, removeLayer(block.panel, layer.track, layer.index));
+    return (
+      this.removeGivenLayerReason(block) ??
+      this.#applyGiven(block, removeLayer(block.panel, layer.track, layer.index))
+    );
   }
 
   setGivenLayerRange(block: GivenBlock, layer: GivenLayer, hours: number | null): Reason {
@@ -1254,14 +1351,29 @@ export class Report {
   }
 
   /** Why a calculated signal of `op` cannot be added now, or null. */
-  calculatedReason(block: GivenBlock, op: CalculatedOp, a: GivenSource | null, b: GivenSource | null, minutes: number | null): Reason {
+  calculatedReason(
+    block: GivenBlock,
+    op: CalculatedOp,
+    a: GivenSource | null,
+    b: GivenSource | null,
+    minutes: number | null
+  ): Reason {
     if (!a) return "Choose the signal to calculate from first.";
-    if ((op === "difference" || op === "ratio" || op === "scatter" || op === "lag_correlation") && !b)
+    if (
+      (op === "difference" || op === "ratio" || op === "scatter" || op === "lag_correlation") &&
+      !b
+    )
       return "Choose the second signal first.";
     return this.#givenReason(block, addCalculated(this.#catalogue, block.panel, op, a, b, minutes));
   }
 
-  addGivenCalculated(block: GivenBlock, op: CalculatedOp, a: GivenSource | null, b: GivenSource | null, minutes: number | null): Reason {
+  addGivenCalculated(
+    block: GivenBlock,
+    op: CalculatedOp,
+    a: GivenSource | null,
+    b: GivenSource | null,
+    minutes: number | null
+  ): Reason {
     const reason = this.calculatedReason(block, op, a, b, minutes);
     if (reason || !a) return reason;
     this.#update(block, { panel: addCalculated(this.#catalogue, block.panel, op, a, b, minutes) });
@@ -1295,7 +1407,12 @@ export class Report {
     const on = columns.filter((c) => c.on).length;
     return columns.map((c) => ({
       ...c,
-      reason: c.on && on === 1 ? (block.panel.kind === "stat_tiles" ? "Keep at least one figure." : "Keep at least one column.") : null,
+      reason:
+        c.on && on === 1
+          ? block.panel.kind === "stat_tiles"
+            ? "Keep at least one figure."
+            : "Keep at least one column."
+          : null,
     }));
   }
 
@@ -1308,17 +1425,30 @@ export class Report {
   }
 
   /** A given comparison's periods: its preset, or the two periods it names. */
-  givenComparison(block: GivenBlock): { preset: string | null; a: DateSpan | null; b: DateSpan | null } {
+  givenComparison(block: GivenBlock): {
+    preset: string | null;
+    a: DateSpan | null;
+    b: DateSpan | null;
+  } {
     const dataset = asObject(block.panel.dataset) ?? {};
     const span = (v: unknown): DateSpan | null => {
       const o = asObject(v);
-      return o && typeof o.from === "string" && typeof o.to === "string" ? { from: o.from, to: o.to } : null;
+      return o && typeof o.from === "string" && typeof o.to === "string"
+        ? { from: o.from, to: o.to }
+        : null;
     };
-    return { preset: typeof dataset.preset === "string" ? dataset.preset : null, a: span(dataset.a), b: span(dataset.b) };
+    return {
+      preset: typeof dataset.preset === "string" ? dataset.preset : null,
+      a: span(dataset.a),
+      b: span(dataset.b),
+    };
   }
 
   /** Sets a given comparison to a preset pair of periods, or to two periods of the member's own. */
-  setGivenComparison(block: GivenBlock, periods: { preset: string } | { a: DateSpan | null; b: DateSpan | null }) {
+  setGivenComparison(
+    block: GivenBlock,
+    periods: { preset: string } | { a: DateSpan | null; b: DateSpan | null }
+  ) {
     const panel = copyJson(block.panel);
     const dataset = asObject(panel.dataset) ?? {};
     panel.dataset =
@@ -1329,32 +1459,46 @@ export class Report {
   }
 
   /**
-   * Replaces a chart of signals with the panels it makes, each held as given, so each of its signals
-   * can be changed on its own. Its view and groups are then fixed as they are. Returns why it cannot,
-   * or the undo: it puts the chart back in place of those blocks while each is as it was made.
+   * Replaces a chart of signals with the panels it makes, each held as given, so each of its
+   * signals can be changed on its own. Its view and groups are then fixed as they are. Returns why
+   * it cannot, or the undo: it puts the chart back in place of those blocks while each is as it was
+   * made.
    */
   changeSignalBySignal(block: ChartBlock): string | (() => Reason) {
     const at = this.state.blocks.findIndex((b) => b.key === block.key);
     if (at < 0 || block.ws.built.panels.length === 0) return "Add a signal first.";
     const own = block.ws.ownRange;
-    const panels = block.ws.built.panels.map((panel, i): Json => ({
-      ...copyJson(panel),
-      id: `b${block.key}-${String(panel.id)}`,
-      ...(panel.group ? { group: `b${block.key}` } : {}),
-      ...(i === 0 && !panel.group && block.ws.title.trim() ? { title: block.ws.title.trim() } : {}),
-      ...(own !== null ? { range: { hours: own } } : {}),
+    const panels = block.ws.built.panels.map(
+      (panel, i): Json => ({
+        ...copyJson(panel),
+        id: `b${block.key}-${String(panel.id)}`,
+        ...(panel.group ? { group: `b${block.key}` } : {}),
+        ...(i === 0 && !panel.group && block.ws.title.trim()
+          ? { title: block.ws.title.trim() }
+          : {}),
+        ...(own !== null ? { range: { hours: own } } : {}),
+      })
+    );
+    const blocks: GivenBlock[] = panels.map((panel) => ({
+      kind: "given",
+      key: freshKey(),
+      range: null,
+      panel,
     }));
-    const blocks: GivenBlock[] = panels.map((panel) => ({ kind: "given", key: freshKey(), range: null, panel }));
     this.state.blocks.splice(at, 1, ...blocks);
     this.state.open = blocks[0].key;
-    const made: Record<number, string> = Object.fromEntries(blocks.map((b) => [b.key, JSON.stringify(b.panel)]));
+    const made: Record<number, string> = Object.fromEntries(
+      blocks.map((b) => [b.key, JSON.stringify(b.panel)])
+    );
     return () => {
       if (this.state.blocks.some((b) => b.key === block.key)) return null;
       const isMade = (b: Block) => Object.hasOwn(made, b.key);
       const current = this.state.blocks.filter(isMade);
       const unchanged =
         current.length === blocks.length &&
-        current.every((b) => b.kind === "given" && b.range === null && JSON.stringify(b.panel) === made[b.key]);
+        current.every(
+          (b) => b.kind === "given" && b.range === null && JSON.stringify(b.panel) === made[b.key]
+        );
       if (!unchanged) return "Could not undo. You changed or removed its blocks after the change.";
       const first = this.state.blocks.findIndex(isMade);
       const rest = this.state.blocks.filter((b) => !isMade(b));
@@ -1370,14 +1514,20 @@ export class Report {
     if (this.state.blocks.every((b) => this.panelsOf(b).length === 0))
       return "Add a signal or a block first.";
     const at = this.state.blocks.findIndex((b) => this.incomplete(b) !== null);
-    if (at >= 0) return `Finish or remove block ${at + 1} first. ${this.incomplete(this.state.blocks[at])}`;
+    if (at >= 0)
+      return `Finish or remove block ${at + 1} first. ${this.incomplete(this.state.blocks[at])}`;
     return null;
   }
 
   /** What the member does next before the block can run, or null. */
   incomplete(block: Block): string | null {
     if (block.kind === "chart") return block.ws.incomplete;
-    const periods = block.kind === "comparison" ? block : block.kind === "given" && block.panel.kind === "comparison" ? this.givenComparison(block) : null;
+    const periods =
+      block.kind === "comparison"
+        ? block
+        : block.kind === "given" && block.panel.kind === "comparison"
+          ? this.givenComparison(block)
+          : null;
     if (periods && !periods.preset && !(periods.a && periods.b)) return "Pick both periods.";
     return null;
   }

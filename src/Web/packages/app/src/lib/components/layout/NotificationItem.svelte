@@ -69,7 +69,9 @@
   const Icon = $derived(resolveNotificationIcon(notification.icon, notification.category));
   const urgencyClasses = $derived(getUrgencyClasses(notification.urgency));
   const isRead = $derived(notification.readAt != null);
-  const channelNotice = $derived(notification.type === InAppNotificationType.AlertChannelNotSending);
+  const channelNotice = $derived(
+    notification.type === InAppNotificationType.AlertChannelNotSending
+  );
   const noticeRuleId = $derived(notification.metadata?.["alertRuleId"]?.toString());
   const subtitle = $derived(
     (channelNotice ? channelNoticeSubtitle(notification.metadata) : null) ??
@@ -86,7 +88,8 @@
   // A notice from outside Nocturne: its title and body are the sender's own plain text, shown
   // as written, under the sender's name.
   const external = $derived(
-    notification.type === InAppNotificationType.ExternalOperator || notification.type === InAppNotificationType.ExternalApp
+    notification.type === InAppNotificationType.ExternalOperator ||
+      notification.type === InAppNotificationType.ExternalApp
   );
   const senderName = $derived(notification.metadata?.["senderName"]?.toString());
   const linkUrl = $derived.by(() => {
@@ -96,19 +99,11 @@
   const linkLabel = $derived(notification.metadata?.["linkLabel"]?.toString());
 </script>
 
-<div
-  class={cn(
-    "flex items-start gap-3 border-b p-3",
-    urgencyClasses,
-    isRead && "opacity-60"
-  )}
->
+<div class={cn("flex items-start gap-3 border-b p-3", urgencyClasses, isRead && "opacity-60")}>
   <div class="shrink-0 mt-0.5 relative">
     <Icon class="h-4 w-4" />
     {#if !isRead}
-      <span
-        class="absolute -left-1.5 top-0.5 h-2 w-2 rounded-full bg-primary"
-        aria-label="Unread"
+      <span class="absolute -left-1.5 top-0.5 h-2 w-2 rounded-full bg-primary" aria-label="Unread"
       ></span>
     {/if}
   </div>
@@ -215,7 +210,11 @@
             {linkLabel}
           </Button>
         {/if}
-        <Button variant="outline" size="sm" onclick={() => onAction?.(NotificationActionId.Dismiss)}>
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => onAction?.(NotificationActionId.Dismiss)}
+        >
           Dismiss
         </Button>
       </div>

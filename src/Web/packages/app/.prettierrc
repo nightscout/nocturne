@@ -9,10 +9,7 @@
   "arrowParens": "always",
   "endOfLine": "lf",
   "jsdocCapitalizeDescription": false,
-  "plugins": [
-    "prettier-plugin-svelte",
-    "./node_modules/prettier-plugin-jsdoc/dist/index.js"
-  ],
+  "plugins": ["prettier-plugin-svelte", "./node_modules/prettier-plugin-jsdoc/dist/index.js"],
   "overrides": [
     {
       "files": "*.svelte",

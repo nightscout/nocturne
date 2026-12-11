@@ -6,7 +6,10 @@
   import { Textarea } from "#lib/components/ui/textarea/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { type InsulinFormulation } from "#lib/api/index.js";
-  import type { createInsulin, updateInsulin } from "#lib/api/generated/patientRecords.generated.remote.js";
+  import type {
+    createInsulin,
+    updateInsulin,
+  } from "#lib/api/generated/patientRecords.generated.remote.js";
   import {
     insulinCategoryLabels,
     insulinCategoryDescriptions,
@@ -73,7 +76,7 @@
       value,
       label,
       description: labelFor(insulinCategoryDescriptions, value) ?? "",
-    })),
+    }))
   );
 
   function handleCategoryChange() {
@@ -97,9 +100,7 @@
         onValueChange={handleCategoryChange}
       >
         <Select.Trigger id="insulin-category">
-          {category
-            ? (labelFor(insulinCategoryLabels, category) ?? category)
-            : "Select category"}
+          {category ? (labelFor(insulinCategoryLabels, category) ?? category) : "Select category"}
         </Select.Trigger>
         <Select.Content>
           {#each insulinCategoryItems as cat (cat.value)}
@@ -124,7 +125,7 @@
         >
           <Select.Trigger id="insulin-formulation">
             {formulationId
-              ? (catalog.find(f => f.id === formulationId)?.name ?? "Select formulation")
+              ? (catalog.find((f) => f.id === formulationId)?.name ?? "Select formulation")
               : "Select formulation"}
           </Select.Trigger>
           <Select.Content>
@@ -212,14 +213,7 @@
     <div class="space-y-2">
       <Label for="insulin-peak">Peak</Label>
       <div class="flex items-center gap-2">
-        <Input
-          id="insulin-peak"
-          type="number"
-          bind:value={peak}
-          step={5}
-          min={0}
-          class="flex-1"
-        />
+        <Input id="insulin-peak" type="number" bind:value={peak} step={5} min={0} class="flex-1" />
         <span class="text-sm text-muted-foreground whitespace-nowrap">min</span>
       </div>
     </div>

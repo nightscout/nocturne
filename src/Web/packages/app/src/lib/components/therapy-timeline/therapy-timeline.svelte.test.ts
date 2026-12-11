@@ -55,7 +55,16 @@ const edit: ProfileChange = {
     },
     {
       attribute: ProfileAttribute.TargetRange,
-      rows: [{ timeAsSeconds: 0, before: 90, beforeHigh: 120, after: 100, afterHigh: 100, changed: true }],
+      rows: [
+        {
+          timeAsSeconds: 0,
+          before: 90,
+          beforeHigh: 120,
+          after: 100,
+          afterHigh: 100,
+          changed: true,
+        },
+      ],
     },
   ],
 };
@@ -84,7 +93,9 @@ function stageProps(overrides: Record<string, unknown> = {}) {
         { mills: from + hour, sensitivityRatio: 0.8, sensitivity: 50 },
         { mills: from + 2 * hour, sensitivityRatio: 1.25, sensitivity: 32 },
       ],
-      temporaryTargets: [{ startMills: from + 3 * hour, endMills: from + 4 * hour, value: 140, high: 160 }],
+      temporaryTargets: [
+        { startMills: from + 3 * hour, endMills: from + 4 * hour, value: 140, high: 160 },
+      ],
     },
     glucose: [
       { mills: from + hour, average: 120, min: 100, max: 140 },
@@ -94,10 +105,26 @@ function stageProps(overrides: Record<string, unknown> = {}) {
       { id: "a", startMills: from, endMills: from + 6 * hour, rate: 0.4 },
       { id: "b", startMills: from + 6 * hour, endMills: to, rate: 1.1 },
     ],
-    pumpModes: [{ id: "pm", label: "Automatic", startMills: from, endMills: to, color: "var(--pump-mode-automatic)" }],
+    pumpModes: [
+      {
+        id: "pm",
+        label: "Automatic",
+        startMills: from,
+        endMills: to,
+        color: "var(--pump-mode-automatic)",
+      },
+    ],
     overrides: [],
     activities: [],
-    sleep: [{ id: "s", label: "", startMills: from, endMills: from + 6 * hour, color: "var(--pump-mode-sleep)" }],
+    sleep: [
+      {
+        id: "s",
+        label: "",
+        startMills: from,
+        endMills: from + 6 * hour,
+        color: "var(--pump-mode-sleep)",
+      },
+    ],
     deviceEvents: [{ id: "site", mills: from + 5 * hour, eventType: DeviceEventType.SiteChange }],
     changes: [edit],
     selectedChange: null,
@@ -112,7 +139,16 @@ describe("therapy timeline stage", () => {
     const onSelectChange = vi.fn();
     const screen = render(TimelineStage, stageProps({ onSelectChange }));
 
-    for (const lane of ["Basal", "Sensitivity", "Carb ratio", "Target", "Glucose", "Pump mode", "Sleep", "Devices"]) {
+    for (const lane of [
+      "Basal",
+      "Sensitivity",
+      "Carb ratio",
+      "Target",
+      "Glucose",
+      "Pump mode",
+      "Sleep",
+      "Devices",
+    ]) {
       await expect.element(screen.getByText(lane, { exact: true })).toBeInTheDocument();
     }
     await expect.element(screen.getByText("Automatic", { exact: true })).toBeInTheDocument();
@@ -143,7 +179,9 @@ describe("therapy timeline stage", () => {
     await expect.element(screen.getByText(/120 mg\/dL|6\.7 mmol\/L/).first()).toBeInTheDocument();
 
     stage.dispatchEvent(new PointerEvent("pointerleave"));
-    await expect.element(screen.getByText("Point at the lanes to read the values at a time.")).toBeInTheDocument();
+    await expect
+      .element(screen.getByText("Point at the lanes to read the values at a time."))
+      .toBeInTheDocument();
   });
 
   it("leaves out a group that is hidden and says when no profile is recorded", async () => {
@@ -155,7 +193,9 @@ describe("therapy timeline stage", () => {
       })
     );
 
-    await expect.element(screen.getByText("No profile is recorded for this time.")).toBeInTheDocument();
+    await expect
+      .element(screen.getByText("No profile is recorded for this time."))
+      .toBeInTheDocument();
     expect(screen.container.textContent).not.toContain("Pump mode");
     expect(screen.container.textContent).not.toContain("Devices");
   });
@@ -240,7 +280,13 @@ describe("change detail", () => {
     const screen = render(ChangeDetail, {
       change: edit,
       glucose: {
-        before: { startMills: from - 7 * 24 * hour, endMills: changeAt, readings: 2000, average: 144, timeInRange: 81.2 },
+        before: {
+          startMills: from - 7 * 24 * hour,
+          endMills: changeAt,
+          readings: 2000,
+          average: 144,
+          timeInRange: 81.2,
+        },
         after: { startMills: changeAt, endMills: changeAt, readings: 0 },
       },
     });
@@ -254,7 +300,9 @@ describe("change detail", () => {
   it("names a switch, its source and its note, and leaves glucose out for a viewer who cannot read it", async () => {
     const screen = render(ChangeDetail, { change: profileSwitch, glucose: null });
 
-    await expect.element(screen.getByRole("heading", { name: "Profile switch" })).toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("heading", { name: "Profile switch" }))
+      .toBeInTheDocument();
     await expect.element(screen.getByText("Source: AAPS")).toBeInTheDocument();
     await expect.element(screen.getByText("Sick day")).toBeInTheDocument();
     await expect

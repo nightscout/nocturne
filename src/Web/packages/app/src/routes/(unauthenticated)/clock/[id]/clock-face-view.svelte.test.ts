@@ -45,7 +45,8 @@ vi.mock("#lib/components/clock/ClockAlertBand.svelte", () => ({ default: () => {
 const remote = vi.hoisted(() => ({ getById: vi.fn() }));
 vi.mock("#lib/api/generated/clockFaces.generated.remote.js", () => remote);
 
-const savedFace = () => remoteQuery(() => ({ id: "f", config: { rows: [], settings: face.settings } }));
+const savedFace = () =>
+  remoteQuery(() => ({ id: "f", config: { rows: [], settings: face.settings } }));
 
 /** A query whose first read and each refresh after it answer the next step, the last one for good. */
 function faceAnswers(...steps: Array<{ fail: unknown } | { face: unknown }>) {
@@ -69,10 +70,15 @@ function faceAnswers(...steps: Array<{ fail: unknown } | { face: unknown }>) {
 /** A remote query's rejection, as the client hands it over. */
 const rejected = (status: number, code?: string) => ({
   status,
-  body: { status, message: status === 404 ? "Not found" : "Bad Gateway", ...(code ? { code } : {}) },
+  body: {
+    status,
+    message: status === 404 ? "Not found" : "Bad Gateway",
+    ...(code ? { code } : {}),
+  },
 });
 
 import ClockFaceView from "./+page@.svelte";
+import { words } from "#lib/test-utils/words.js";
 
 describe("clock face view", () => {
   beforeEach(() => {
@@ -144,7 +150,9 @@ describe("clock face view", () => {
   });
 
   it("keeps the screen on, and says so in the bar", async () => {
-    const request = vi.fn(async () => Object.assign(new EventTarget(), { released: false, release: async () => {} }));
+    const request = vi.fn(async () =>
+      Object.assign(new EventTarget(), { released: false, release: async () => {} })
+    );
     const original = Object.getOwnPropertyDescriptor(navigator, "wakeLock");
     Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request } });
     try {
@@ -182,10 +190,7 @@ describe("clock face view", () => {
     await browserPage.getByRole("button", { name: /Sound on this screen/ }).click();
 
     await vi.waitFor(() =>
-      expect(audio.startAlarmSound).toHaveBeenCalledWith(
-        "alarm-urgent",
-        expect.anything()
-      )
+      expect(audio.startAlarmSound).toHaveBeenCalledWith("alarm-urgent", expect.anything())
     );
   });
 
@@ -201,7 +206,9 @@ describe("clock face view", () => {
       render(ClockFaceView);
 
       await expect.element(browserPage.getByText("This clock cannot be found.")).toBeVisible();
-      await expect.element(browserPage.getByText(/ask the owner of the\s+clock for a new link/)).toBeVisible();
+      await expect
+        .element(browserPage.getByText(words("ask the owner of the clock for a new link")))
+        .toBeVisible();
       expect(browserPage.getByRole("button", { name: /Sound on this screen/ }).query()).toBeNull();
       expect(request).not.toHaveBeenCalled();
     } finally {
@@ -213,23 +220,29 @@ describe("clock face view", () => {
   it.each([
     ["a 404 that does not name the face", rejected(404)],
     ["a server error", rejected(502)],
-  ])("tries the first load again after %s, and shows the face once it loads", async (_, failure) => {
-    page.data.effectivePermissions = ["glucose.read"];
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      const query = faceAnswers({ fail: failure }, { face: { id: "f", config: { rows: [], settings: {} } } });
-      render(ClockFaceView);
+  ])(
+    "tries the first load again after %s, and shows the face once it loads",
+    async (_, failure) => {
+      page.data.effectivePermissions = ["glucose.read"];
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const query = faceAnswers(
+          { fail: failure },
+          { face: { id: "f", config: { rows: [], settings: {} } } }
+        );
+        render(ClockFaceView);
 
-      await expect.element(browserPage.getByTestId("clock-load-failed")).toBeVisible();
-      expect(browserPage.getByText("This clock cannot be found.").query()).toBeNull();
+        await expect.element(browserPage.getByTestId("clock-load-failed")).toBeVisible();
+        expect(browserPage.getByText("This clock cannot be found.").query()).toBeNull();
 
-      await vi.advanceTimersByTimeAsync(10_000);
-      await expect.element(browserPage.getByRole("button", { name: "Back" })).toBeInTheDocument();
-      expect(query.refresh).toHaveBeenCalledOnce();
-    } finally {
-      vi.useRealTimers();
+        await vi.advanceTimersByTimeAsync(10_000);
+        await expect.element(browserPage.getByRole("button", { name: "Back" })).toBeInTheDocument();
+        expect(query.refresh).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
     }
-  });
+  );
 
   it("schedules no new try when the first load fails after the page has gone", async () => {
     page.data.effectivePermissions = ["glucose.read"];
@@ -240,10 +253,8 @@ describe("clock face view", () => {
       const inFlight = new Promise<never>((_, reject) => (failRead = reject));
       const query = {
         refresh: vi.fn(async () => {}),
-        then: (
-          resolve: (value: unknown) => unknown,
-          reject: (reason: unknown) => unknown
-        ) => inFlight.then(resolve, reject),
+        then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+          inFlight.then(resolve, reject),
       };
       remote.getById.mockReturnValue(query);
       const view = render(ClockFaceView);

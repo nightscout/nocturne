@@ -29,7 +29,10 @@
     var responses = new Map();
     window.__nocturneInitialReads = { now: now, responses: responses };
     urls.forEach(function (url) {
-      var response = fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
+      var response = fetch(url, {
+        credentials: "include",
+        headers: { Accept: "application/json" },
+      });
       response.catch(function () {});
       responses.set(url, response);
     });

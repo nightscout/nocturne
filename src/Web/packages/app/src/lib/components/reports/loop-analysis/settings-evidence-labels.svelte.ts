@@ -28,7 +28,10 @@ export function confidenceLabel(confidence: SettingsEvidenceConfidence | undefin
 }
 
 /** Why a figure is less sure than it could be, and what would make it surer. */
-export function reasonText(reason: SettingsEvidenceConfidenceReason): { why: string; raise: string } {
+export function reasonText(reason: SettingsEvidenceConfidenceReason): {
+  why: string;
+  raise: string;
+} {
   switch (reason) {
     case SettingsEvidenceConfidenceReason.FewEpisodes:
       return {
@@ -43,7 +46,8 @@ export function reasonText(reason: SettingsEvidenceConfidenceReason): { why: str
     case SettingsEvidenceConfidenceReason.IsfDependent:
       return {
         why: "The report converted the glucose changes with the ISF from the profile, not with an ISF from your data.",
-        raise: "Confidence increases when your data has correction boluses at this time of day. For each bolus, glucose was steady and no carb entry was near it.",
+        raise:
+          "Confidence increases when your data has correction boluses at this time of day. For each bolus, glucose was steady and no carb entry was near it.",
       };
     case SettingsEvidenceConfidenceReason.BasalDependent:
       return {
@@ -53,7 +57,8 @@ export function reasonText(reason: SettingsEvidenceConfidenceReason): { why: str
     case SettingsEvidenceConfidenceReason.ResidualIob:
       return {
         why: "Much of the insulin was still active at the end of the window, so the figure depends on the insulin curve.",
-        raise: "Confidence increases when your data has episodes with less insulin still active at their end.",
+        raise:
+          "Confidence increases when your data has episodes with less insulin still active at their end.",
       };
     case SettingsEvidenceConfidenceReason.MostNotIsolated:
       return {
@@ -63,7 +68,8 @@ export function reasonText(reason: SettingsEvidenceConfidenceReason): { why: str
     case SettingsEvidenceConfidenceReason.FastingUnverifiable:
       return {
         why: "Only a few days have carb entries, so the fasting time comes from glucose only.",
-        raise: "Confidence increases when more days have carb entries. Then the report can find fasting time from the carb entries.",
+        raise:
+          "Confidence increases when more days have carb entries. Then the report can find fasting time from the carb entries.",
       };
     case SettingsEvidenceConfidenceReason.MoreInsulinOnBorrowedInput:
       return {
@@ -74,12 +80,14 @@ export function reasonText(reason: SettingsEvidenceConfidenceReason): { why: str
     case SettingsEvidenceConfidenceReason.StillMovingAtEnd:
       return {
         why: "Glucose usually still changed at the end of the window, so the figure does not include all of the response.",
-        raise: "Confidence increases when your data has episodes where glucose becomes stable before the end of the window.",
+        raise:
+          "Confidence increases when your data has episodes where glucose becomes stable before the end of the window.",
       };
     case SettingsEvidenceConfidenceReason.CarriedInsulinMaterial:
       return {
         why: "Much of the figure comes from the decrease in insulin on board. Insulin on board is an estimate, from the loop or from the insulin curve.",
-        raise: "Confidence increases when your data has times without food that start and end with little insulin on board.",
+        raise:
+          "Confidence increases when your data has times without food that start and end with little insulin on board.",
       };
     case SettingsEvidenceConfidenceReason.ManyWentLow:
       return {
@@ -102,7 +110,9 @@ export function unavailableText(
 ): string {
   switch (reason) {
     case SettingsEvidenceUnavailableReason.NoCandidates:
-      return section === "isf" ? "No correction boluses in this block" : "No time in this block in the range";
+      return section === "isf"
+        ? "No correction boluses in this block"
+        : "No time in this block in the range";
     case SettingsEvidenceUnavailableReason.NoAnnouncedMeals:
       return "No meal in this block has carbs logged";
     case SettingsEvidenceUnavailableReason.NoneIsolated:
@@ -121,7 +131,10 @@ export function unavailableText(
 }
 
 /** Why the report did not use some candidates, one rule each. */
-export function ruleText(rule: SettingsEvidenceRule | undefined, rules: SettingsEvidenceRules | undefined): string {
+export function ruleText(
+  rule: SettingsEvidenceRule | undefined,
+  rules: SettingsEvidenceRules | undefined
+): string {
   switch (rule) {
     case SettingsEvidenceRule.OpenLoop:
       return "The loop was open";

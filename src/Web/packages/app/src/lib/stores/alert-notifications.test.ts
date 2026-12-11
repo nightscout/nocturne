@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  NotificationLabel,
-  type InAppNotificationDto,
-} from "@nocturne/api-client";
+import { NotificationLabel, type InAppNotificationDto } from "@nocturne/api-client";
 
 const created = vi.hoisted(() => ({ close: vi.fn(), create: vi.fn() }));
 vi.mock("#lib/audio/alarm-sounds.js", () => ({

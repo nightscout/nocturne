@@ -60,9 +60,8 @@ const playback = (done: Promise<void> = Promise.resolve()) => ({
 });
 
 /** The handle of the last playback the state started through `mock`. */
-const lastPlayback = (
-  mock: typeof mocks.play = mocks.play
-): ReturnType<typeof playback> => mock.mock.results.at(-1)?.value;
+const lastPlayback = (mock: typeof mocks.play = mocks.play): ReturnType<typeof playback> =>
+  mock.mock.results.at(-1)?.value;
 
 const profile = (
   overrides: Partial<AlarmProfileConfiguration> = {}
@@ -137,9 +136,7 @@ describe("alarm-state", () => {
   });
 
   it("plays the volumes the server served and vibrates only when it says so", async () => {
-    mocks.read.mockResolvedValue(
-      answer({ maxVolume: 30, startVolume: 5, vibrate: true })
-    );
+    mocks.read.mockResolvedValue(answer({ maxVolume: 30, startVolume: 5, vibrate: true }));
 
     await alarmState.trigger(urgentEvent);
 
@@ -276,9 +273,7 @@ describe("alarm-state", () => {
   });
 
   it("sounds a carried profile with no audio or vibration settings on a failed re-read", async () => {
-    mocks.read.mockResolvedValueOnce(
-      answer({ profile: { id: "bare", name: "Bare" } })
-    );
+    mocks.read.mockResolvedValueOnce(answer({ profile: { id: "bare", name: "Bare" } }));
     await alarmState.trigger(urgentEvent);
     mocks.play.mockClear();
     mocks.read.mockRejectedValue(new Error("offline"));
@@ -298,9 +293,7 @@ describe("alarm-state", () => {
 
   it("does not throw when the sound cannot be played", async () => {
     mocks.read.mockResolvedValue(profile());
-    mocks.play.mockImplementation(() =>
-      playback(Promise.reject(new Error("audio context")))
-    );
+    mocks.play.mockImplementation(() => playback(Promise.reject(new Error("audio context"))));
 
     await expect(alarmState.trigger(urgentEvent)).resolves.toBeUndefined();
 
@@ -378,9 +371,7 @@ describe("alarm-state", () => {
     vi.resetModules();
     const fresh = await import("./alarm-state.svelte");
     let arrive: (a: EffectiveAlarm) => void = () => {};
-    mocks.read.mockReturnValueOnce(
-      new Promise((resolve) => (arrive = resolve))
-    );
+    mocks.read.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
 
     const pending = fresh.trigger(urgentEvent);
 
@@ -450,9 +441,7 @@ describe("alarm-state", () => {
       it("shows the held warning, with its effective read, when the snooze ends", async () => {
         await snoozeUrgent();
         await alarmState.trigger(warnEvent);
-        mocks.read.mockResolvedValueOnce(
-          answer({ profile: profile({ id: "warning" }) })
-        );
+        mocks.read.mockResolvedValueOnce(answer({ profile: profile({ id: "warning" }) }));
 
         await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
 
@@ -506,9 +495,7 @@ describe("alarm-state", () => {
         await alarmState.trigger(warnEvent);
         alarmState.snooze(10);
         await alarmState.trigger(warnEvent);
-        mocks.read.mockResolvedValueOnce(
-          answer({ profile: profile({ id: "urgent" }) })
-        );
+        mocks.read.mockResolvedValueOnce(answer({ profile: profile({ id: "urgent" }) }));
         await alarmState.trigger(urgentEvent);
         mocks.read.mockClear();
 
@@ -666,9 +653,7 @@ describe("alarm-state", () => {
       mocks.read.mockResolvedValueOnce(answer({ fire: false }));
       await alarmState.trigger(urgentEvent);
       let arrive: (a: EffectiveAlarm) => void = () => {};
-      mocks.read.mockReturnValueOnce(
-        new Promise((resolve) => (arrive = resolve))
-      );
+      mocks.read.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
 
       const pending = alarmState.trigger(urgentEvent);
       expect(alarmState.getActiveAlarm()).toBeNull();
@@ -745,9 +730,7 @@ describe("alarm-state", () => {
       await alarmState.trigger(urgentEvent);
       const sounding = lastPlayback();
       mocks.vibrate.mockReturnValueOnce(null);
-      mocks.read.mockResolvedValueOnce(
-        answer({ playSound: false, vibrate: true })
-      );
+      mocks.read.mockResolvedValueOnce(answer({ playSound: false, vibrate: true }));
 
       await alarmState.trigger(urgentEvent);
 
@@ -759,9 +742,7 @@ describe("alarm-state", () => {
       await alarmState.trigger(urgentEvent);
       const sounding = lastPlayback();
       mocks.play.mockClear();
-      mocks.read.mockResolvedValueOnce(
-        answer({ playSound: false, vibrate: false })
-      );
+      mocks.read.mockResolvedValueOnce(answer({ playSound: false, vibrate: false }));
 
       await alarmState.trigger(urgentEvent);
 
@@ -772,17 +753,12 @@ describe("alarm-state", () => {
     });
 
     it("logs a vibration that fails and still shows the alarm", async () => {
-      mocks.vibrate.mockImplementation(() =>
-        playback(Promise.reject(new Error("no vibration")))
-      );
+      mocks.vibrate.mockImplementation(() => playback(Promise.reject(new Error("no vibration"))));
       mocks.read.mockResolvedValue(answer({ playSound: false, vibrate: true }));
 
       await alarmState.trigger(urgentEvent);
 
-      expect(console.error).toHaveBeenCalledWith(
-        "The alarm could not vibrate",
-        expect.any(Error)
-      );
+      expect(console.error).toHaveBeenCalledWith("The alarm could not vibrate", expect.any(Error));
       expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
     });
 
@@ -883,9 +859,7 @@ describe("alarm-state", () => {
     });
 
     it("plays the generic sound for a profile with no audio or vibration settings", async () => {
-      mocks.read.mockResolvedValue(
-        answer({ profile: { id: "bare", name: "Bare" } })
-      );
+      mocks.read.mockResolvedValue(answer({ profile: { id: "bare", name: "Bare" } }));
 
       await alarmState.trigger(urgentEvent);
 
@@ -1009,9 +983,7 @@ describe("alarm-state", () => {
   describe("while the profile is being read", () => {
     const held = () => {
       let arrive: (p: AlarmProfileConfiguration) => void = () => {};
-      const read = new Promise<AlarmProfileConfiguration>(
-        (resolve) => (arrive = resolve)
-      );
+      const read = new Promise<AlarmProfileConfiguration>((resolve) => (arrive = resolve));
       return { read, arrive: (p: AlarmProfileConfiguration) => arrive(p) };
     };
 
@@ -1054,19 +1026,13 @@ describe("alarm-state", () => {
     it("ignores the profile of an earlier alarm that is read after a later one", async () => {
       const first = held();
       const second = held();
-      mocks.read
-        .mockReturnValueOnce(first.read)
-        .mockReturnValueOnce(second.read);
+      mocks.read.mockReturnValueOnce(first.read).mockReturnValueOnce(second.read);
       const a = alarmState.trigger(urgentEvent);
       const b = alarmState.trigger({ level: "warn", title: "Low" });
 
-      second.arrive(
-        profile({ id: "warning", audio: { enabled: true, soundId: "b-sound" } })
-      );
+      second.arrive(profile({ id: "warning", audio: { enabled: true, soundId: "b-sound" } }));
       await b;
-      first.arrive(
-        profile({ id: "urgent", audio: { enabled: true, soundId: "a-sound" } })
-      );
+      first.arrive(profile({ id: "urgent", audio: { enabled: true, soundId: "a-sound" } }));
       await a;
 
       expect(alarmState.getActiveAlarm()?.profile?.id).toBe("warning");
@@ -1079,9 +1045,7 @@ describe("alarm-state", () => {
   it("reads the bridge level as an urgency", () => {
     expect(alarmState.urgencyOf({ level: "urgent" })).toBe(AlarmUrgency.Urgent);
     expect(alarmState.urgencyOf({ level: "warn" })).toBe(AlarmUrgency.Warning);
-    expect(alarmState.urgencyOf({ level: "warning" })).toBe(
-      AlarmUrgency.Warning
-    );
+    expect(alarmState.urgencyOf({ level: "warning" })).toBe(AlarmUrgency.Warning);
   });
 
   it("snoozes for the minutes given and silences the alarm", async () => {
@@ -1173,9 +1137,7 @@ describe("alarm-state", () => {
     expect(alarmState.getActiveAlarm()).toBeNull();
 
     let arrive: (p: AlarmProfileConfiguration) => void = () => {};
-    mocks.read.mockReturnValueOnce(
-      new Promise((resolve) => (arrive = resolve))
-    );
+    mocks.read.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
     mocks.play.mockClear();
     const pending = alarmState.trigger(urgentEvent);
     alarmState.clear();
@@ -1245,9 +1207,7 @@ describe("alarm-state", () => {
     });
 
     it("never toggles faster than every 200 ms, whatever the profile asks", async () => {
-      mocks.read.mockResolvedValue(
-        profile({ visual: { screenFlash: true, flashIntervalMs: 50 } })
-      );
+      mocks.read.mockResolvedValue(profile({ visual: { screenFlash: true, flashIntervalMs: 50 } }));
       await alarmState.trigger(urgentEvent);
 
       vi.advanceTimersByTime(199);

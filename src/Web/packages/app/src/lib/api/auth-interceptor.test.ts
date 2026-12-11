@@ -77,31 +77,28 @@ describe("createRemoteSignInFetch", () => {
   it("sends a person whose command is refused with 401 to sign in, keeping the page they were on", async () => {
     const location = on("rhys.nocturne.run", "/settings/account", "?tab=passkeys");
 
-    const response = await createRemoteSignInFetch(answering(REFUSED))("/_app/remote/abc123/add", { method: "POST" });
+    const response = await createRemoteSignInFetch(answering(REFUSED))("/_app/remote/abc123/add", {
+      method: "POST",
+    });
 
-    expect(location.href).toBe(`/auth/login?returnUrl=${encodeURIComponent("/settings/account?tab=passkeys")}`);
+    expect(location.href).toBe(
+      `/auth/login?returnUrl=${encodeURIComponent("/settings/account?tab=passkeys")}`
+    );
     expect(await response.json()).toEqual(REFUSED);
   });
 
   it("sends a person whose form is refused with 401 to sign in, keeping the page they were on", async () => {
-    const location = on(
-      "rhys.nocturne.run",
-      "/oauth/consent",
-      "?client_id=app&scope=glucose.read"
-    );
+    const location = on("rhys.nocturne.run", "/oauth/consent", "?client_id=app&scope=glucose.read");
 
-    await createRemoteSignInFetch(answering(REFUSED))(
-      "/_app/remote/def456/consentForm",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-sveltekit-formdata",
-          "x-sveltekit-pathname": "/oauth/consent",
-          "x-sveltekit-search": "?client_id=app&scope=glucose.read",
-        },
-        body: new Blob(["form"]),
-      }
-    );
+    await createRemoteSignInFetch(answering(REFUSED))("/_app/remote/def456/consentForm", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-sveltekit-formdata",
+        "x-sveltekit-pathname": "/oauth/consent",
+        "x-sveltekit-search": "?client_id=app&scope=glucose.read",
+      },
+      body: new Blob(["form"]),
+    });
 
     expect(location.href).toBe(
       `/auth/login?returnUrl=${encodeURIComponent("/oauth/consent?client_id=app&scope=glucose.read")}`
@@ -111,7 +108,9 @@ describe("createRemoteSignInFetch", () => {
   it("leaves a share-host viewer on the page when a command is refused with 401", async () => {
     const location = on("k7m2q9x4r3wt.share.nocturne.run", "/", "");
 
-    await createRemoteSignInFetch(answering(REFUSED))("/_app/remote/abc123/add", { method: "POST" });
+    await createRemoteSignInFetch(answering(REFUSED))("/_app/remote/abc123/add", {
+      method: "POST",
+    });
 
     expect(location.href).toBe("https://k7m2q9x4r3wt.share.nocturne.run/");
   });
@@ -119,7 +118,9 @@ describe("createRemoteSignInFetch", () => {
   it("leaves a sign-in or recovery page to answer its own refusal", async () => {
     const location = on("rhys.nocturne.run", "/auth/recovery/passkey", "?username=sam");
 
-    await createRemoteSignInFetch(answering(REFUSED))("/_app/remote/abc123/registerComplete", { method: "POST" });
+    await createRemoteSignInFetch(answering(REFUSED))("/_app/remote/abc123/registerComplete", {
+      method: "POST",
+    });
 
     expect(location.href).toBe("https://rhys.nocturne.run/auth/recovery/passkey?username=sam");
   });
@@ -127,18 +128,21 @@ describe("createRemoteSignInFetch", () => {
   it("sends a person linking a bot account to sign in when their session has ended", async () => {
     const location = on("rhys.nocturne.run", "/auth/bot/authorize", "?token=abc");
 
-    await createRemoteSignInFetch(answering(REFUSED))("/_app/remote/abc123/claimLink", { method: "POST" });
+    await createRemoteSignInFetch(answering(REFUSED))("/_app/remote/abc123/claimLink", {
+      method: "POST",
+    });
 
-    expect(location.href).toBe(`/auth/login?returnUrl=${encodeURIComponent("/auth/bot/authorize?token=abc")}`);
+    expect(location.href).toBe(
+      `/auth/login?returnUrl=${encodeURIComponent("/auth/bot/authorize?token=abc")}`
+    );
   });
 
   it("stays on the page for a command refused with another status", async () => {
     const location = on("rhys.nocturne.run", "/calendar", "");
 
-    await createRemoteSignInFetch(answering({ type: "error", error: { status: 403, message: "Forbidden" } }))(
-      "/_app/remote/abc123/add",
-      { method: "POST" },
-    );
+    await createRemoteSignInFetch(
+      answering({ type: "error", error: { status: 403, message: "Forbidden" } })
+    )("/_app/remote/abc123/add", { method: "POST" });
 
     expect(location.href).toBe("https://rhys.nocturne.run/calendar");
   });
@@ -159,19 +163,14 @@ describe("createAuthenticatedFetch", () => {
     vi.unstubAllGlobals();
   });
 
-  const status = (code: number) =>
-    vi.fn(async () => new Response(null, { status: code }));
+  const status = (code: number) => vi.fn(async () => new Response(null, { status: code }));
 
   it("sends a person whose API call is refused with 401 to sign in, keeping the page they were on", async () => {
     const location = on("rhys.nocturne.run", "/reports", "?days=14");
 
-    const response = await createAuthenticatedFetch(status(401))(
-      "/api/v4/entries"
-    );
+    const response = await createAuthenticatedFetch(status(401))("/api/v4/entries");
 
-    expect(location.href).toBe(
-      `/auth/login?returnUrl=${encodeURIComponent("/reports?days=14")}`
-    );
+    expect(location.href).toBe(`/auth/login?returnUrl=${encodeURIComponent("/reports?days=14")}`);
     expect(response.status).toBe(401);
   });
 

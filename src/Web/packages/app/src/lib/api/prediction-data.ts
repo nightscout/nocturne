@@ -3,9 +3,7 @@ import type { PredictionData, PredictionPoint } from "@nocturne/charts/core";
 
 /** A prediction response as the chart draws it: each curve's values placed at their own times. */
 export function toPredictionData(response: GlucosePredictionResponse): PredictionData {
-  const baseTimestamp = response.timestamp
-    ? new Date(response.timestamp).getTime()
-    : Date.now();
+  const baseTimestamp = response.timestamp ? new Date(response.timestamp).getTime() : Date.now();
   const intervalMs = (response.intervalMinutes || 5) * 60 * 1000;
 
   const toPoints = (predictions: number[] | undefined | null): PredictionPoint[] =>

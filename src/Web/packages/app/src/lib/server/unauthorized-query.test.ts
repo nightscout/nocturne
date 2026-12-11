@@ -6,8 +6,8 @@ import { answerUnauthorizedQuery } from "./unauthorized-query";
 const ENDPOINT = "https://nocturne.test/_app/remote/abc123/getThing";
 
 /**
- * The locals of a query the browser calls, as the hooks leave them. `referer`
- * is the page the browser says made the call.
+ * The locals of a query the browser calls, as the hooks leave them. `referer` is the page the
+ * browser says made the call.
  */
 function browserQuery(isShareHost: boolean, referer?: string) {
   const request = new Request(ENDPOINT, {
@@ -41,9 +41,7 @@ describe("answerUnauthorizedQuery", () => {
   });
 
   it("sends an expired session to sign in, returning to the page it was on", () => {
-    const thrown = answerFor(
-      browserQuery(false, "https://nocturne.test/people/wall?group=family")
-    );
+    const thrown = answerFor(browserQuery(false, "https://nocturne.test/people/wall?group=family"));
 
     expect(isRedirect(thrown)).toBe(true);
     expect(thrown).toMatchObject({
@@ -53,9 +51,7 @@ describe("answerUnauthorizedQuery", () => {
   });
 
   it("sends an expired session to the bare sign-in address when the page is not known", () => {
-    expect(
-      answerFor(browserQuery(false, "https://evil.test/steal"))
-    ).toMatchObject({
+    expect(answerFor(browserQuery(false, "https://evil.test/steal"))).toMatchObject({
       status: 302,
       location: "/auth/login",
     });
