@@ -355,26 +355,20 @@ describe("ConnectionDetailDialog", () => {
     it("asks a session opened from a sign-in link to sign in, and does not offer the keep", async () => {
       renderDialog(camp({ canKeep: true }), SETTINGS, true);
 
-      await expect
-        .element(page.getByText("Sign in again to change this access."))
-        .toBeVisible();
+      await expect.element(page.getByText("Sign in again to change this access.")).toBeVisible();
       await expect
         .element(page.getByRole("button", { name: "Keep this connection" }))
         .toBeDisabled();
     });
 
     it("opens the sign-in prompt when the server refuses the keep for that reason", async () => {
-      const prompt = vi
-        .spyOn(confirmIdentity, "request")
-        .mockResolvedValue(false);
+      const prompt = vi.spyOn(confirmIdentity, "request").mockResolvedValue(false);
       keepDeviceCredential.mockRejectedValueOnce(signInRefusal());
       renderDialog(camp({ canKeep: true }), SETTINGS);
 
       await page.getByRole("button", { name: "Keep this connection" }).click();
 
-      await expect
-        .poll(() => keepDeviceCredential.mock.calls)
-        .toEqual([[campGrant]]);
+      await expect.poll(() => keepDeviceCredential.mock.calls).toEqual([[campGrant]]);
       await expect.poll(() => prompt.mock.calls.length).toBe(1);
       expect(toastSuccess).not.toHaveBeenCalled();
     });
@@ -415,35 +409,24 @@ describe("ConnectionDetailDialog", () => {
     it("asks a session opened from a sign-in link to sign in, and does not offer the revoke", async () => {
       renderDialog(app, SETTINGS, true);
 
-      await expect
-        .element(page.getByText("Sign in again to change this access."))
-        .toBeVisible();
-      await expect
-        .element(page.getByRole("button", { name: "Revoke" }))
-        .toBeDisabled();
+      await expect.element(page.getByText("Sign in again to change this access.")).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Revoke" })).toBeDisabled();
     });
 
     it("offers the revoke to the person's own sign-in", async () => {
       renderDialog(app, SETTINGS);
 
-      await expect
-        .element(page.getByRole("button", { name: "Revoke" }))
-        .toBeEnabled();
+      await expect.element(page.getByRole("button", { name: "Revoke" })).toBeEnabled();
       expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
     });
 
     it("opens the sign-in prompt when the server refuses the revoke for that reason", async () => {
-      const prompt = vi
-        .spyOn(confirmIdentity, "request")
-        .mockResolvedValue(false);
+      const prompt = vi.spyOn(confirmIdentity, "request").mockResolvedValue(false);
       revokeAppGrant.mockRejectedValue(signInRefusal());
       renderDialog(app, SETTINGS);
 
       await page.getByRole("button", { name: "Revoke" }).click();
-      await page
-        .getByRole("alertdialog")
-        .getByRole("button", { name: "Revoke" })
-        .click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Revoke" }).click();
 
       await expect.poll(() => revokeAppGrant.mock.calls).toEqual([[appGrant]]);
       await expect.poll(() => prompt.mock.calls.length).toBe(1);
