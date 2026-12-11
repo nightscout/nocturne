@@ -11,7 +11,7 @@ namespace Nocturne.Core.Models;
 public class NotificationTemplate
 {
     /// <summary>
-    /// Dot-delimited type string (e.g., "tracker.unconfigured", "glucose.predicted_low")
+    /// Dot-delimited type string (e.g., "meal_matching.suggested_match", "alert.firing")
     /// </summary>
     public required string Type { get; init; }
 
@@ -53,6 +53,14 @@ public class NotificationTemplate
     /// "this device" delivery of an alert.
     /// </summary>
     public bool RaisedOnDevice { get; init; }
+
+    /// <summary>
+    /// Whether a notice of this type is mirrored to the registered native devices of its recipient, when it
+    /// also passes <see cref="ClientDevices.DeviceNotificationMirror.Qualifies"/>. False for a type that reaches
+    /// devices another way: <c>alert.firing</c> goes through <c>device_action</c> channels (rich,
+    /// capability-driven). A type with no template is mirrored.
+    /// </summary>
+    public bool MirroredToDevices { get; init; } = true;
 
     /// <summary>
     /// Default actions available on notifications of this type

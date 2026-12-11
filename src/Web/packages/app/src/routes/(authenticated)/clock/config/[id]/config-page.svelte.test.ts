@@ -78,6 +78,9 @@ vi.mock("#lib/api/generated/clockFaceDatas.generated.remote.js", () => ({
     ),
   previewClockFaceChart: () => remoteQuery(() => ({})),
 }));
+vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
+  getChartOptions: () => remoteQuery(() => undefined),
+}));
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
   const { getContext, setContext } = await import("svelte");
   return {

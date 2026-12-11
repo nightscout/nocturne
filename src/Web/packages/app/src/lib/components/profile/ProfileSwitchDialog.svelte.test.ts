@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
+import { CreateProfileActivationRequestSchema } from "@nocturne/api-client/schemas";
 
 let create_impl: () => Promise<unknown>;
 let create_args: unknown[];
@@ -24,6 +25,23 @@ async function open_dialog() {
   render(ProfileSwitchDialog, { props: { open: true, profileName: "Rhys" } });
   await expect.element(page.getByLabelText("Percentage")).toHaveFocus();
 }
+
+const percentageRule = CreateProfileActivationRequestSchema.shape.percentage.unwrap();
+const percentage = {
+  minValue: percentageRule.minValue ?? 0,
+  maxValue: percentageRule.maxValue ?? 0,
+};
+const timeshiftRule = CreateProfileActivationRequestSchema.shape.timeshiftHours.unwrap();
+const timeshift = {
+  minValue: timeshiftRule.minValue ?? 0,
+  maxValue: timeshiftRule.maxValue ?? 0,
+};
+
+const durationRule = CreateProfileActivationRequestSchema.shape.durationMinutes
+  .unwrap()
+  .def.in.unwrap()
+  .unwrap();
+const maxDurationHours = (durationRule.maxValue ?? 0) / 60;
 
 const record = () => page.getByRole("button", { name: "Record switch" });
 
@@ -117,32 +135,63 @@ describe("ProfileSwitchDialog", () => {
     expect(page.getByText(/your 06:00 settings start at/).elements()).toHaveLength(0);
   });
 
-  it("refuses a percentage outside 30 to 250", async () => {
+  it("offers the range the schema allows", async () => {
     await open_dialog();
 
-    await page.getByLabelText("Percentage").fill("300");
+    const percentageField = page.getByLabelText("Percentage");
+    const timeshiftField = page.getByLabelText("Timeshift (hours)");
+    await expect.element(percentageField).toHaveAttribute("min", String(percentage.minValue));
+    await expect.element(percentageField).toHaveAttribute("max", String(percentage.maxValue));
+    await expect.element(timeshiftField).toHaveAttribute("min", String(timeshift.minValue));
+    await expect.element(timeshiftField).toHaveAttribute("max", String(timeshift.maxValue));
+  });
 
-    await expect.element(page.getByText("Enter a whole number from 30 to 250.")).toBeVisible();
+  it("refuses a percentage above the schema's largest", async () => {
+    await open_dialog();
+
+    await page.getByLabelText("Percentage").fill(String(percentage.maxValue + 1));
+
+    await expect
+      .element(
+        page.getByText(
+          `Enter a whole number from ${percentage.minValue} to ${percentage.maxValue}.`
+        )
+      )
+      .toBeVisible();
     await expect.element(record()).toBeDisabled();
   });
 
-  it("refuses a shift beyond 23 hours", async () => {
+  it("accepts a percentage at the schema's smallest", async () => {
     await open_dialog();
 
-    await page.getByLabelText("Timeshift (hours)").fill("24");
+    await page.getByLabelText("Percentage").fill(String(percentage.minValue));
 
-    await expect.element(page.getByText("Enter a whole number from -23 to 23.")).toBeVisible();
+    await expect.element(record()).toBeEnabled();
+  });
+
+  it("refuses a shift beyond the schema's largest", async () => {
+    await open_dialog();
+
+    await page.getByLabelText("Timeshift (hours)").fill(String(timeshift.maxValue + 1));
+
+    await expect
+      .element(
+        page.getByText(`Enter a whole number from ${timeshift.minValue} to ${timeshift.maxValue}.`)
+      )
+      .toBeVisible();
     await expect.element(record()).toBeDisabled();
   });
 
-  it("refuses a temporary length longer than 7 days", async () => {
+  it("refuses a temporary length longer than the schema allows", async () => {
     await open_dialog();
 
     await page.getByLabelText("Temporary").click();
-    await page.getByLabelText("Duration").fill("169");
+    await page.getByLabelText("Duration").fill(String(maxDurationHours + 1));
     await page.getByRole("radio", { name: "Hours" }).click();
 
-    await expect.element(page.getByText("Enter a length from 1 minute to 7 days.")).toBeVisible();
+    await expect
+      .element(page.getByText(`Enter a length from 1 minute to ${maxDurationHours / 24} days.`))
+      .toBeVisible();
     await expect.element(record()).toBeDisabled();
   });
 
