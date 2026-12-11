@@ -483,10 +483,12 @@ export class RealtimeStore {
    * failed hydration does) would read every derived at the value it last held.
    */
   static owned(config: WebSocketConfig): RealtimeStore {
-    let store!: RealtimeStore;
+    let store: RealtimeStore | undefined;
     const release = $effect.root(() => {
       store = untrack(() => new RealtimeStore(config));
     });
+    // A server render never runs an effect root's function, and its deriveds track nothing.
+    if (!store) return new RealtimeStore(config);
     store.releaseReactivity = release;
     return store;
   }
