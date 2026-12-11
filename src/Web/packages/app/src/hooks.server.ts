@@ -8,10 +8,7 @@ import { PUBLIC_DEFAULT_LANGUAGE } from "$app/env/public";
 import { building, dev } from "$app/env";
 import { getApiBaseUrl, createServerApiClient } from "#lib/server/api-client-factory.js";
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
-import {
-  answerUnauthorizedCommand,
-  answerUnauthorizedQuery,
-} from "#lib/server/unauthorized-query.js";
+import { answerUnauthorizedCommand, answerUnauthorizedQuery } from "#lib/server/unauthorized.js";
 import { isApiOutage } from "#lib/server/api-outage.js";
 import { forgetSession, getCachedSession, sessionCacheKey } from "#lib/server/session-cache.js";
 import { authenticateGuestSession } from "#lib/server/guest-session-auth.js";

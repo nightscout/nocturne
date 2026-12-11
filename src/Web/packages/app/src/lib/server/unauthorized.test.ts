@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { isHttpError, isRedirect } from "@sveltejs/kit";
 import { signInAddressForRequest } from "./request-sign-in";
-import { answerUnauthorizedCommand, answerUnauthorizedQuery } from "./unauthorized-query";
+import { answerUnauthorizedCommand, answerUnauthorizedQuery } from "./unauthorized";
 
 const ENDPOINT = "https://nocturne.test/_app/remote/abc123/getThing";
 
