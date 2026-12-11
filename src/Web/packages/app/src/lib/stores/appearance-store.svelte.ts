@@ -26,7 +26,9 @@ import { PersistedState } from "runed";
 import { setMode, mode, userPrefersMode } from "mode-watcher";
 import supportedLocales from "@nocturne/locales";
 import {
+  ChartColorMode,
   LegacyConsumableKind,
+  PredictionDisplayMode as PredictionDisplayModeName,
   WidgetId,
   type DashboardRailPreference,
   type UserDisplayPreferences,
@@ -744,11 +746,12 @@ export function setPredictionEnabled(enabled: boolean): void {
 // Prediction Display Mode
 // ==========================================
 
-const PREDICTION_DISPLAY_MODES = ["cone", "lines", "main", "iob", "zt", "uam", "cob"] as const;
-export type PredictionDisplayMode = (typeof PREDICTION_DISPLAY_MODES)[number];
+export type PredictionDisplayMode = `${PredictionDisplayModeName}`;
+const PREDICTION_DISPLAY_MODES: readonly PredictionDisplayMode[] =
+  Object.values(PredictionDisplayModeName);
 
-const LINE_COLOR_MODES = ["single", "threshold", "continuous"] as const;
-export type LineColorMode = (typeof LINE_COLOR_MODES)[number];
+export type LineColorMode = `${ChartColorMode}`;
+const LINE_COLOR_MODES: readonly LineColorMode[] = Object.values(ChartColorMode);
 
 const AREA_MODES = ["off", "full", "baseline", "deviation"] as const;
 export type AreaMode = (typeof AREA_MODES)[number];
