@@ -535,23 +535,23 @@ describe("authenticated layout", () => {
 
   it("tears realtime down when glucose read is withdrawn and restarts it when restored", async () => {
     const initialize = vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
-    const destroy = vi.spyOn(RealtimeStore.prototype, "destroy").mockImplementation(() => {});
+    const stop = vi.spyOn(RealtimeStore.prototype, "stop").mockImplementation(() => {});
     const screen = render(AuthenticatedLayoutHarness, {
       props: { data: layoutData({ tenantless: false, canViewRealtimeData: true }) },
     });
     await expect.element(page.getByText("page content")).toBeVisible();
     expect(initialize).toHaveBeenCalled();
-    expect(destroy).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
 
     await screen.rerender({ data: layoutData({ tenantless: false, canViewRealtimeData: false }) });
 
-    await vi.waitFor(() => expect(destroy).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
 
     initialize.mockClear();
     await screen.rerender({ data: layoutData({ tenantless: false, canViewRealtimeData: true }) });
     await vi.waitFor(() => expect(initialize).toHaveBeenCalledTimes(1));
 
     await screen.rerender({ data: layoutData({ tenantless: false, canViewRealtimeData: false }) });
-    await vi.waitFor(() => expect(destroy).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(2));
   });
 });

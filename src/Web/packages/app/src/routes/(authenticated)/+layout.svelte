@@ -207,7 +207,7 @@
       titleFaviconService.initialize();
     } else if (realtimeRunning) {
       realtimeRunning = false;
-      realtimeStore.destroy();
+      realtimeStore.stop();
       titleFaviconService.destroy();
     }
   });
