@@ -17,7 +17,6 @@
     TrackerDefinitionDto,
   } from "#lib/api/index.js";
   import {
-    DEFAULT_CHART_SETTINGS,
     canAdd,
     chartFlag,
     missingScopeFor,
@@ -29,7 +28,6 @@
     TRACKER_SHOW_OPTIONS,
     TRACKER_CATEGORIES,
     CHART_FEATURE_LABELS,
-    CHART_FEATURE_DEFAULTS,
     WEB_ONLY_CHART_FEATURES,
     isChartFeatureKey,
     type InternalElement,
@@ -79,14 +77,20 @@
 
   const info = $derived(elementInfo(element.type));
 
-  const chart = $derived({ ...DEFAULT_CHART_SETTINGS, ...element.chartConfig });
+  const chart = $derived({ ...options?.chartDefaults, ...element.chartConfig });
+  const hours = $derived(element.hours || options?.defaultHours);
+  const minutesAhead = $derived(element.minutesAhead || options?.defaultMinutesAhead);
   const chartFeatureKeys = $derived([
     ...(parts ?? []).flatMap((p) =>
       p.type === "chart" && p.feature && isChartFeatureKey(p.feature) ? [p.feature] : []
     ),
     ...WEB_ONLY_CHART_FEATURES,
   ]);
-  const predictionsOn = $derived(chartFlag(element.chartConfig, "showPredictions") ?? false);
+  const predictionsOn = $derived(
+    chartFlag(element.chartConfig, "showPredictions") ??
+      chartFlag(options?.chartDefaults, "showPredictions") ??
+      false
+  );
 
   function updateChart(updates: Partial<ClockChartConfig>) {
     onUpdateElement({ chartConfig: { ...element.chartConfig, ...updates } });
@@ -143,10 +147,12 @@
         <Label>Hours</Label>
         <Select.Root
           type="single"
-          value={String(element.hours || 3)}
+          value={String(hours)}
           onValueChange={(v) => onUpdateElement({ hours: parseInt(v) })}
         >
-          <Select.Trigger>{element.hours || 3}h</Select.Trigger>
+          <Select.Trigger
+            >{#if hours !== undefined}{hours}h{/if}</Select.Trigger
+          >
           <Select.Content>
             {#each options?.hours ?? [] as h (h)}
               <Select.Item value={String(h)}>
@@ -164,10 +170,12 @@
         <Label>Minutes ahead</Label>
         <Select.Root
           type="single"
-          value={String(element.minutesAhead || 30)}
+          value={String(minutesAhead)}
           onValueChange={(v) => onUpdateElement({ minutesAhead: parseInt(v) })}
         >
-          <Select.Trigger>{element.minutesAhead || 30}m</Select.Trigger>
+          <Select.Trigger
+            >{#if minutesAhead !== undefined}{minutesAhead}m{/if}</Select.Trigger
+          >
           <Select.Content>
             {#each options?.minutesAhead ?? [] as m (m)}
               <Select.Item value={String(m)}>{m} min</Select.Item>
@@ -356,10 +364,12 @@
           <Label>Hours</Label>
           <Select.Root
             type="single"
-            value={String(element.hours || 3)}
+            value={String(hours)}
             onValueChange={(v) => onUpdateElement({ hours: parseInt(v) })}
           >
-            <Select.Trigger>{element.hours || 3}h</Select.Trigger>
+            <Select.Trigger
+              >{#if hours !== undefined}{hours}h{/if}</Select.Trigger
+            >
             <Select.Content>
               {#each options?.hours ?? [] as h (h)}
                 <Select.Item value={String(h)}>
@@ -391,7 +401,7 @@
                 {/each}
               </Select.Content>
             </Select.Root>
-            {#if chart.lineColorMode === "single"}
+            {#if chart.lineColorMode === ChartColorMode.Single}
               <!-- eslint-disable-next-line no-restricted-syntax -- native colour picker -->
               <input
                 type="color"
@@ -411,7 +421,9 @@
           <div class="space-y-1">
             {#each chartFeatureKeys as key (key)}
               {@const checked =
-                chartFlag(element.chartConfig, key) ?? CHART_FEATURE_DEFAULTS[key] ?? false}
+                chartFlag(element.chartConfig, key) ??
+                chartFlag(options?.chartDefaults, key) ??
+                false}
               {@const missing = parts ? missingScopeFor(parts, "chart", key) : null}
               <div class="flex items-start gap-2">
                 <Checkbox
@@ -438,7 +450,7 @@
           </div>
         </div>
 
-        {#if predictionsOn}
+        {#if predictionsOn && chart.predictionMinutes !== undefined}
           <div class="space-y-2">
             <Label>Prediction range</Label>
             <Select.Root

@@ -3,7 +3,7 @@ import { render } from "vitest-browser-svelte";
 import { page as browserPage } from "vitest/browser";
 import { page } from "$app/state";
 import { resolveChartThresholds } from "@nocturne/charts/core";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { changeTabVisibility, setTabHidden } from "#lib/test-stubs/tab-visibility.js";
 
 type Navigation = { type: string; to: { url: URL } | null; cancel: () => void };
@@ -31,6 +31,8 @@ const mocks = vi.hoisted(() => ({
   copyDeferred: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  parts: undefined as unknown,
+  options: null as null | (() => unknown),
   gotos: [] as unknown[],
   guards: [] as ((navigation: Navigation) => void)[],
 }));
@@ -70,7 +72,7 @@ vi.mock("#lib/api/generated/clockFaces.generated.remote.js", () => ({
   update: mocks.update,
 }));
 vi.mock("#lib/api/generated/clockFaceDatas.generated.remote.js", () => ({
-  getClockFaceParts: () => remoteQuery(() => undefined),
+  getClockFaceParts: () => remoteQuery(() => mocks.parts),
   previewClockFaceData: () =>
     Object.assign(
       remoteQuery(() => ({})),
@@ -78,9 +80,12 @@ vi.mock("#lib/api/generated/clockFaceDatas.generated.remote.js", () => ({
     ),
   previewClockFaceChart: () => remoteQuery(() => ({})),
 }));
-vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
-  getChartOptions: () => remoteQuery(() => undefined),
-}));
+vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
+  const { servedChartOptions } = await import("#lib/test-fixtures/served-chart-options.js");
+  return {
+    getChartOptions: () => (mocks.options?.() ?? remoteQuery(() => servedChartOptions)) as never,
+  };
+});
 vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
   const { getContext, setContext } = await import("svelte");
   return {
@@ -209,6 +214,8 @@ describe("clock builder page keeping the edits", () => {
     mocks.toastError.mockReset();
     mocks.gotos.length = 0;
     mocks.guards.length = 0;
+    mocks.parts = undefined;
+    mocks.options = null;
   });
 
   it("draws the canvas through the screen's renderer, dark in the light theme", async () => {
@@ -247,6 +254,50 @@ describe("clock builder page keeping the edits", () => {
     expect(last.getBoundingClientRect().right).toBeLessThanOrEqual(
       scroller.getBoundingClientRect().right + 1
     );
+  });
+
+  async function openAddMenu() {
+    const trigger = document.querySelector(".lucide-plus")?.closest("button");
+    (trigger as HTMLButtonElement).click();
+    await expect.element(browserPage.getByText("Add element")).toBeVisible();
+  }
+
+  it("disables adding a chart, with the reason, until the chart settings are read", async () => {
+    mocks.parts = [];
+    mocks.options = () => pendingQuery();
+    await renderLoaded();
+    await openAddMenu();
+
+    await expect.element(browserPage.getByRole("button", { name: "Chart" })).toBeDisabled();
+    await expect.element(browserPage.getByText("The chart settings are loading.")).toBeVisible();
+  });
+
+  it("says the chart settings could not be loaded when the read failed", async () => {
+    mocks.parts = [];
+    mocks.options = () => remoteQueryError(new Error("boom"));
+    await renderLoaded();
+    await openAddMenu();
+
+    await expect.element(browserPage.getByRole("button", { name: "Chart" })).toBeDisabled();
+    await expect
+      .element(browserPage.getByText("The chart settings could not be loaded."))
+      .toBeVisible();
+  });
+
+  it("adds a chart without the tracks its editor may not add", async () => {
+    mocks.parts = [{ type: "chart", feature: "showBolus", missingScope: "treatments.read" }];
+    await renderLoaded();
+    await openAddMenu();
+
+    await browserPage.getByRole("button", { name: "Chart" }).click();
+    await browserPage.getByRole("button", { name: "Save", exact: true }).click();
+
+    const request = mocks.update.mock.calls.at(-1)?.[0].request;
+    const chart = request.config.rows
+      .flatMap((row: { elements: { type: string }[] }) => row.elements)
+      .find((element: { type: string }) => element.type === "chart");
+    expect(chart.chartConfig).toEqual(expect.objectContaining({ showBolus: false }));
+    expect(chart.chartConfig.showCarbs).not.toBe(false);
   });
 
   it("marks the face Unsaved while it has edits, and clears the mark on save", async () => {

@@ -289,12 +289,6 @@ export const CHART_FEATURE_LABELS: Record<ChartFeatureKey, string> = {
   showAlarms: "Alarms",
 };
 
-/** Whether a chart feature is on when a face does not set it. */
-export const CHART_FEATURE_DEFAULTS: Partial<Record<ChartFeatureKey, boolean>> = {
-  showBolus: true,
-  showCarbs: true,
-};
-
 /** The chart features the web draws that the server's chart read does not branch on. */
 export const WEB_ONLY_CHART_FEATURES = ["showAlarms"] as const satisfies readonly ChartFeatureKey[];
 

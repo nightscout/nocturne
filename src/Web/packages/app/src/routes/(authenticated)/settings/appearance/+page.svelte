@@ -1,6 +1,10 @@
 <script lang="ts">
-  import { ChartColorMode, GlucoseProcessing } from "#lib/api/index.js";
-  import { colorModeLabel } from "#lib/utils/chart-option-labels.svelte.js";
+  import { ChartAreaMode, ChartColorMode, GlucoseProcessing } from "#lib/api/index.js";
+  import {
+    areaModeDescription,
+    areaModeLabel,
+    colorModeLabel,
+  } from "#lib/utils/chart-option-labels.svelte.js";
   import { isStringEnumMember } from "#lib/components/alerts/types.js";
   import { a1cLabel } from "#lib/utils/a1c-formatting.js";
   import { time } from "#lib/utils/formatting.js";
@@ -35,7 +39,6 @@
     regionFormat,
     regionFormatLabel,
     REGION_FORMATS,
-    type AreaMode,
     type ColorScheme,
     type RegionFormat,
   } from "#lib/stores/appearance-store.svelte.js";
@@ -839,7 +842,7 @@
                   {/each}
                 </SelectContent>
               </Select>
-              {#if chartLineColorMode.current === "single"}
+              {#if chartLineColorMode.current === ChartColorMode.Single}
                 <!-- eslint-disable-next-line no-restricted-syntax -- native colour picker -->
                 <input
                   type="color"
@@ -890,7 +893,7 @@
                     {/each}
                   </SelectContent>
                 </Select>
-                {#if chartPointColorMode.current === "single"}
+                {#if chartPointColorMode.current === ChartColorMode.Single}
                   <!-- eslint-disable-next-line no-restricted-syntax -- native colour picker -->
                   <input
                     type="color"
@@ -912,42 +915,26 @@
               type="single"
               value={chartAreaMode.current}
               onValueChange={(value: string) => {
-                // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- value is constrained to the area fill options by the sibling SelectItems
-                chartAreaMode.current = value as AreaMode;
+                if (isStringEnumMember(ChartAreaMode, value)) chartAreaMode.current = value;
               }}
             >
               <SelectTrigger>
-                <span>
-                  {chartAreaMode.current === "off"
-                    ? "Off"
-                    : chartAreaMode.current === "full"
-                      ? "Full"
-                      : chartAreaMode.current === "baseline"
-                        ? "Fade (Trio style)"
-                        : "Outside target only"}
-                </span>
+                <span>{areaModeLabel(chartAreaMode.current)}</span>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="off">Off</SelectItem>
-                <SelectItem value="full">Full</SelectItem>
-                <SelectItem value="baseline">Fade (Trio style)</SelectItem>
-                <SelectItem value="deviation">Outside target only</SelectItem>
+                {#each Object.values(ChartAreaMode) as mode (mode)}
+                  <SelectItem value={mode}>{areaModeLabel(mode)}</SelectItem>
+                {/each}
               </SelectContent>
             </Select>
             <p class="text-sm text-muted-foreground">
-              {chartAreaMode.current === "off"
-                ? "No fill under the glucose line."
-                : chartAreaMode.current === "full"
-                  ? "Fills from the glucose line to the bottom of the chart at one opacity."
-                  : chartAreaMode.current === "baseline"
-                    ? "Fills from the glucose line to the bottom of the chart, fading out toward the bottom."
-                    : "Fills only between the glucose line and the target range when it is out of range."}
+              {areaModeDescription(chartAreaMode.current)}
             </p>
           </div>
         </div>
 
         <!-- Area Opacity (visible only when area fill is not off) -->
-        {#if chartAreaMode.current !== "off"}
+        {#if chartAreaMode.current !== ChartAreaMode.Off}
           <div class="mt-4 space-y-2">
             <FormLabel>Area opacity: {Math.round(chartAreaOpacity.current * 100)}%</FormLabel>
             <Slider

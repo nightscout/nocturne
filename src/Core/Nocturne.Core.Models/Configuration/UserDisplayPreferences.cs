@@ -88,7 +88,7 @@ public class UserDisplayPreferences
     private static readonly HashSet<string> AllowedGlucoseRangePalettes = new(StringComparer.Ordinal) { "theme", "clarity" };
     internal static readonly HashSet<string> AllowedPredictionModes = new(EnumWireNames.Names(typeof(PredictionDisplayMode)), StringComparer.Ordinal);
     internal static readonly HashSet<string> AllowedColorModes = new(EnumWireNames.Names(typeof(ChartColorMode)), StringComparer.Ordinal);
-    private static readonly HashSet<string> AllowedAreaModes = new(StringComparer.Ordinal) { "off", "full", "baseline", "deviation" };
+    internal static readonly HashSet<string> AllowedAreaModes = new(EnumWireNames.Names(typeof(ChartAreaMode)), StringComparer.Ordinal);
 
     /// <summary>
     /// Validates the constrained string values and numeric ranges. Returns a "field: message"

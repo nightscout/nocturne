@@ -336,11 +336,11 @@ public class ClockChartConfig
 
     /// <summary>How the chart draws predictions, one of the <see cref="UserDisplayPreferences"/> prediction modes.</summary>
     [JsonPropertyName("predictionDisplayMode")]
-    public string PredictionDisplayMode { get; set; } = "cone";
+    public string PredictionDisplayMode { get; set; } = EnumWireNames<PredictionDisplayMode>.Of(Configuration.PredictionDisplayMode.Cone);
 
     /// <summary>How the glucose line is coloured, one of the <see cref="UserDisplayPreferences"/> color modes.</summary>
     [JsonPropertyName("lineColorMode")]
-    public string LineColorMode { get; set; } = "continuous";
+    public string LineColorMode { get; set; } = EnumWireNames<ChartColorMode>.Of(ChartColorMode.Continuous);
 
     /// <summary>The glucose line colour as a hex string, drawn when <see cref="LineColorMode"/> is "single".</summary>
     [JsonPropertyName("lineColor")]

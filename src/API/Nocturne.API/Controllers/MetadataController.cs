@@ -68,8 +68,8 @@ public class MetadataController : ControllerBase
     public ActionResult<ChartOptionsDto> GetChartOptions() => Ok(new ChartOptionsDto());
 
     /// <summary>
-    /// Exists solely so NSwag generates the TypeScript enums of the chart's prediction display and
-    /// color modes, which the web reads instead of a served list.
+    /// Exists solely so NSwag generates the TypeScript enums of the chart's prediction display,
+    /// color and area modes, which the web reads instead of a served list.
     /// </summary>
     [HttpGet("chart-modes")]
     [ApiExplorerSettings(IgnoreApi = false)]
