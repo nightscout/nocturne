@@ -75,6 +75,36 @@ public class WidgetSummaryServiceStatusTests
     }
 
     [Fact]
+    public async Task Thresholds_areTheBoundsTheCurrentReadingWasClassifiedAgainst()
+    {
+        SeedThresholdRule(">", 140, AlertRuleSeverity.Warning);
+
+        var summary = await NewService(Reading(120, minutesAgo: 2)).GetSummaryAsync();
+
+        summary.Thresholds.Should().NotBeNull();
+        summary.Thresholds!.High.Should().Be(140, "the tenant's rule bounds the range, as it does the status");
+        summary.Thresholds.Low.Should().BeLessThan(summary.Thresholds.High);
+        summary.Thresholds.UrgentLow.Should().BeLessThanOrEqualTo(summary.Thresholds.Low);
+        summary.Thresholds.UrgentHigh.Should().BeGreaterThanOrEqualTo(summary.Thresholds.High);
+    }
+
+    [Fact]
+    public async Task Thresholds_withNoReading_areNotServed()
+    {
+        var summary = await NewService().GetSummaryAsync();
+
+        summary.Thresholds.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task StaleAfterMills_isTheWindowTheStatusIsClassifiedWith()
+    {
+        var summary = await NewService().GetSummaryAsync();
+
+        summary.StaleAfterMills.Should().Be((long)TimeSpan.FromMinutes(25).TotalMilliseconds);
+    }
+
+    [Fact]
     public async Task History_carriesNoStatus()
     {
         var summary = await NewService(Reading(120, minutesAgo: 1), Reading(110, minutesAgo: 6))

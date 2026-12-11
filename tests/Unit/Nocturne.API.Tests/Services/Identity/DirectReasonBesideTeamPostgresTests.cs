@@ -752,7 +752,6 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
                 Label = "home",
                 DisplayName = "home",
                 IsDefault = true,
-                IsActive = true,
                 CreatedAt = Now.UtcDateTime,
             });
             await db.SaveChangesAsync(Ct);

@@ -8,16 +8,10 @@
   import * as Alert from "#lib/components/ui/alert/index.js";
   import EyeOff from "@lucide/svelte/icons/eye-off";
 
-  let {
-    from,
-    to,
-    class: className = "",
-  }: { from: Date; to: Date; class?: string } = $props();
+  let { from, to, class: className = "" }: { from: Date; to: Date; class?: string } = $props();
 
   // The spans are glucose data, so a caller without glucose read sees no note rather than an error.
-  const canRead = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "glucose.read")
-  );
+  const canRead = $derived(satisfiesScope(page.data.effectivePermissions ?? [], "glucose.read"));
   const query = $derived(
     canRead
       ? getExcludedTime({
@@ -30,9 +24,7 @@
   const minutes = $derived(excluded?.minutes ?? 0);
   // A span that exists never reads "0m", as formatElapsedDuration words it.
   // @wc-include
-  const duration = $derived(
-    minutes < 1 ? "< 1m" : formatMinutesDuration(minutes)
-  );
+  const duration = $derived(minutes < 1 ? "< 1m" : formatMinutesDuration(minutes));
 </script>
 
 {#if excluded && minutes > 0}

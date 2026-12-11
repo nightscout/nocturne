@@ -1,8 +1,5 @@
 <script module lang="ts">
-  import type {
-    AvailableConnector,
-    ConnectorStatusDto,
-  } from "@nocturne/api-client";
+  import type { AvailableConnector, ConnectorStatusDto } from "@nocturne/api-client";
 
   export type ConnectorStatusWithDescription = ConnectorStatusDto &
     Pick<AvailableConnector, "description">;
@@ -31,10 +28,7 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Database from "@lucide/svelte/icons/database";
   import Wrench from "@lucide/svelte/icons/wrench";
-  import {
-    SyncDataType,
-    type ConnectorCapabilities,
-  } from "@nocturne/api-client";
+  import { SyncDataType, type ConnectorCapabilities } from "@nocturne/api-client";
   import type { SyncRequestInput } from "@nocturne/api-client/schemas";
   import { formatNumber } from "#lib/utils/formatting.js";
   import ConnectionTime from "./ConnectionTime.svelte";
@@ -47,10 +41,7 @@
     selectedConnectorCapabilities: ConnectorCapabilities | null;
     /** Whether a manual sync of any connector is running. One runs at a time. */
     manualSyncRunning?: boolean;
-    /**
-     * Whether a run of this connector is in progress, scheduled or started
-     * elsewhere.
-     */
+    /** Whether a run of this connector is in progress, scheduled or started elsewhere. */
     syncing?: boolean;
     onSync: (connectorId: string, request: SyncRequestInput) => void;
   }
@@ -65,10 +56,7 @@
   }: Props = $props();
 
   const canSync = $derived(
-    canSetUpConnectors(
-      page.data.effectivePermissions,
-      page.data.refusedAsDemoSubject
-    )
+    canSetUpConnectors(page.data.effectivePermissions, page.data.refusedAsDemoSubject)
   );
 
   let granularSyncFrom = $state("");
@@ -94,13 +82,11 @@
       Number.isNaN(new Date(granularSyncTo).getTime())
   );
   const rangeBackwards = $derived(
-    !rangeMissing &&
-      new Date(granularSyncFrom).getTime() >= new Date(granularSyncTo).getTime()
+    !rangeMissing && new Date(granularSyncFrom).getTime() >= new Date(granularSyncTo).getTime()
   );
   const rangeInvalid = $derived(rangeMissing || rangeBackwards);
   const rangeBlocks = $derived(
-    rangeInvalid &&
-      selectedConnectorCapabilities?.supportsHistoricalSync !== false
+    rangeInvalid && selectedConnectorCapabilities?.supportsHistoricalSync !== false
   );
   const syncBlocked = $derived(manualSyncRunning || syncing);
 
@@ -113,8 +99,7 @@
     const connectorId = selectedConnector?.id;
     if (!connectorId) return;
 
-    const supportsHistoricalSync =
-      selectedConnectorCapabilities?.supportsHistoricalSync ?? true;
+    const supportsHistoricalSync = selectedConnectorCapabilities?.supportsHistoricalSync ?? true;
 
     onSync(connectorId, supportsHistoricalSync ? selectedRange() : {});
   }
@@ -135,9 +120,7 @@
           <Cloud class="h-5 w-5" />
           {selectedConnector.name}
         </Dialog.Title>
-        <Dialog.Description>
-          Connector health and data metrics
-        </Dialog.Description>
+        <Dialog.Description>Connector health and data metrics</Dialog.Description>
       </Dialog.Header>
 
       <div class="space-y-4 py-4">
@@ -176,9 +159,7 @@
           {:else}
             <Badge variant="destructive">
               <AlertCircle class="h-3 w-3 mr-1" />
-              {selectedConnector.stateMessage ??
-                selectedConnector.state ??
-                "Error"}
+              {selectedConnector.stateMessage ?? selectedConnector.state ?? "Error"}
             </Badge>
           {/if}
         </div>
@@ -191,9 +172,7 @@
 
         {#if selectedConnectorCapabilities}
           {#if selectedConnectorCapabilities.supportsHistoricalSync === false}
-            <div
-              class="rounded-lg border border-info/30 bg-info/10 p-3 text-xs text-info"
-            >
+            <div class="rounded-lg border border-info/30 bg-info/10 p-3 text-xs text-info">
               Historical sync is not supported for this connector.
             </div>
           {:else if selectedConnectorCapabilities.supportsHistoricalSync}
@@ -204,17 +183,15 @@
         {/if}
 
         {#if selectedConnector.state === ConnectorState.Disabled}
-          <div
-            class="rounded-lg border border-border bg-muted/50 p-4"
-          >
+          <div class="rounded-lg border border-border bg-muted/50 p-4">
             <div class="flex items-center gap-2 text-muted-foreground">
               <WifiOff class="h-5 w-5" />
               <span class="font-medium">Connector disabled</span>
             </div>
             <p class="text-sm text-muted-foreground mt-1">
-              This connector is not currently enabled, but historical data from
-              previous syncs is still stored. Enable the connector in your
-              server configuration to resume syncing, or delete the data below.
+              This connector is not currently enabled, but historical data from previous syncs is
+              still stored. Enable the connector in your server configuration to resume syncing, or
+              delete the data below.
             </p>
           </div>
         {:else if selectedConnector.state === ConnectorState.Stalled}
@@ -224,22 +201,20 @@
               <span class="font-medium">No new readings</span>
             </div>
             <p class="text-sm text-muted-foreground mt-1">
-              The sync works, but the source sends no glucose readings. Make
-              sure that sharing is on in the app for your sensor, then sync
-              again. Nocturne gets the readings that the source still keeps.
+              The sync works, but the source sends no glucose readings. Make sure that sharing is on
+              in the app for your sensor, then sync again. Nocturne gets the readings that the
+              source still keeps.
             </p>
           </div>
         {:else if selectedConnector.state === ConnectorState.Offline}
-          <div
-            class="rounded-lg border border-border bg-muted/50 p-4"
-          >
+          <div class="rounded-lg border border-border bg-muted/50 p-4">
             <div class="flex items-center gap-2 text-muted-foreground">
               <WifiOff class="h-5 w-5" />
               <span class="font-medium">Connector not running</span>
             </div>
             <p class="text-sm text-muted-foreground mt-1">
-              This connector is not currently running, but data from previous
-              syncs is still stored. You can delete this data below.
+              This connector is not currently running, but data from previous syncs is still stored.
+              You can delete this data below.
             </p>
           </div>
         {/if}
@@ -262,15 +237,10 @@
                     {formatNumber(selectedConnector.totalEntries)}
                   </span>
                 </Tooltip.Trigger>
-                <Tooltip.Content
-                  variant="popover"
-                  class="z-50 overflow-hidden"
-                >
+                <Tooltip.Content variant="popover" class="z-50 overflow-hidden">
                   {#if selectedConnector.totalItemsBreakdown && Object.keys(selectedConnector.totalItemsBreakdown).length > 0}
                     <div class="space-y-1">
-                      <div
-                        class="font-medium text-xs text-muted-foreground mb-1"
-                      >
+                      <div class="font-medium text-xs text-muted-foreground mb-1">
                         Breakdown by type:
                       </div>
                       {#each Object.entries(selectedConnector.totalItemsBreakdown) as [type, count] (type)}
@@ -289,24 +259,17 @@
               </Tooltip.Root>
             </div>
             <div class="flex items-center justify-between">
-              <span class="text-sm text-muted-foreground">
-                Records in last 24 hours
-              </span>
+              <span class="text-sm text-muted-foreground"> Records in last 24 hours </span>
               <Tooltip.Root>
                 <Tooltip.Trigger variant="term">
                   <span class="font-mono font-medium">
                     {formatNumber(selectedConnector.entriesLast24Hours)}
                   </span>
                 </Tooltip.Trigger>
-                <Tooltip.Content
-                  variant="popover"
-                  class="z-50 overflow-hidden"
-                >
+                <Tooltip.Content variant="popover" class="z-50 overflow-hidden">
                   {#if selectedConnector.itemsLast24HoursBreakdown && Object.keys(selectedConnector.itemsLast24HoursBreakdown).length > 0}
                     <div class="space-y-1">
-                      <div
-                        class="font-medium text-xs text-muted-foreground mb-1"
-                      >
+                      <div class="font-medium text-xs text-muted-foreground mb-1">
                         Breakdown by type:
                       </div>
                       {#each Object.entries(selectedConnector.itemsLast24HoursBreakdown) as [type, count] (type)}
@@ -326,9 +289,7 @@
             </div>
             {#if selectedConnector.lastEntryTime}
               <div class="flex items-center justify-between">
-                <span class="text-sm text-muted-foreground">
-                  Last record received
-                </span>
+                <span class="text-sm text-muted-foreground"> Last record received </span>
                 <span class="font-medium">
                   <ConnectionTime at={selectedConnector.lastEntryTime} fallback="Never" />
                 </span>
@@ -336,9 +297,7 @@
             {/if}
             {#if selectedConnector.lastSuccessfulSync}
               <div class="flex items-center justify-between">
-                <span class="text-sm text-muted-foreground">
-                  Last successful sync
-                </span>
+                <span class="text-sm text-muted-foreground"> Last successful sync </span>
                 <span class="font-medium">
                   <ConnectionTime at={selectedConnector.lastSuccessfulSync} fallback="Never" />
                 </span>
@@ -346,9 +305,7 @@
             {/if}
             {#if !selectedConnector.isHealthy && selectedConnector.lastSyncAttempt}
               <div class="flex items-center justify-between">
-                <span class="text-sm text-muted-foreground">
-                  Last sync attempt
-                </span>
+                <span class="text-sm text-muted-foreground"> Last sync attempt </span>
                 <span class="font-medium text-destructive">
                   <ConnectionTime at={selectedConnector.lastSyncAttempt} fallback="Never" />
                 </span>
@@ -356,16 +313,14 @@
             {/if}
           </div>
         {:else if selectedConnector.status === ConnectorReachability.Unreachable}
-          <div
-            class="rounded-lg border border-border bg-muted/50 p-4"
-          >
+          <div class="rounded-lg border border-border bg-muted/50 p-4">
             <div class="flex items-center gap-2 text-muted-foreground">
               <WifiOff class="h-5 w-5" />
               <span class="font-medium">Connector offline</span>
             </div>
             <p class="text-sm text-muted-foreground mt-1">
-              This connector is not currently running or cannot be reached.
-              Check your server configuration and logs.
+              This connector is not currently running or cannot be reached. Check your server
+              configuration and logs.
             </p>
           </div>
         {/if}
@@ -398,9 +353,7 @@
               </p>
               <div class="grid gap-2 @sm:grid-cols-2">
                 <div class="space-y-1">
-                  <label for="granular-sync-from" class="text-xs font-medium">
-                    From
-                  </label>
+                  <label for="granular-sync-from" class="text-xs font-medium"> From </label>
                   <Input
                     type="datetime-local"
                     id="granular-sync-from"
@@ -408,21 +361,12 @@
                   />
                 </div>
                 <div class="space-y-1">
-                  <label for="granular-sync-to" class="text-xs font-medium">
-                    To
-                  </label>
-                  <Input
-                    type="datetime-local"
-                    id="granular-sync-to"
-                    bind:value={granularSyncTo}
-                  />
+                  <label for="granular-sync-to" class="text-xs font-medium"> To </label>
+                  <Input type="datetime-local" id="granular-sync-to" bind:value={granularSyncTo} />
                 </div>
               </div>
               {#if rangeInvalid}
-                <p
-                  id="granular-sync-range-error"
-                  class="text-xs text-destructive"
-                >
+                <p id="granular-sync-range-error" class="text-xs text-destructive">
                   {#if rangeMissing}
                     Enter a start date and an end date.
                   {:else}
@@ -438,9 +382,7 @@
               class="w-full"
               onclick={syncRange}
               disabled={syncBlocked || rangeBlocks}
-              aria-describedby={rangeBlocks
-                ? "granular-sync-range-error"
-                : undefined}
+              aria-describedby={rangeBlocks ? "granular-sync-range-error" : undefined}
             >
               <RefreshCw class="h-3 w-3" />
               {#if selectedConnectorCapabilities?.supportsHistoricalSync === false}
@@ -460,9 +402,8 @@
                 <h4 class="font-medium text-sm">Food definitions</h4>
               </div>
               <p class="text-xs text-muted-foreground">
-                Download food data from MyFitnessPal for the date range above,
-                without creating treatments. Useful for populating your food
-                database.
+                Download food data from MyFitnessPal for the date range above, without creating
+                treatments. Useful for populating your food database.
               </p>
 
               <Button
@@ -471,9 +412,7 @@
                 class="w-full"
                 onclick={syncFoodOnly}
                 disabled={syncBlocked || rangeInvalid}
-                aria-describedby={rangeInvalid
-                  ? "granular-sync-range-error"
-                  : undefined}
+                aria-describedby={rangeInvalid ? "granular-sync-range-error" : undefined}
               >
                 <Download class="h-3 w-3" />
                 Download food definitions
@@ -485,10 +424,7 @@
 
       <Dialog.Footer>
         <Button variant="outline" onclick={() => (open = false)}>Close</Button>
-        <Button
-          variant="outline"
-          href="/settings/connectors/{selectedConnector.id?.toLowerCase()}"
-        >
+        <Button variant="outline" href="/settings/connectors/{selectedConnector.id?.toLowerCase()}">
           <Wrench class="h-4 w-4" />
           Configure
         </Button>

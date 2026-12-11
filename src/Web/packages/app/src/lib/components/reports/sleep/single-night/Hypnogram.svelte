@@ -55,9 +55,7 @@
   const glucosePoints = $derived(
     actogramQuery.error ? [] : (actogramQuery.current?.glucoseData ?? [])
   );
-  const glucoseYMax = $derived(
-    actogramQuery.current?.thresholds?.glucoseYMax || null
-  );
+  const glucoseYMax = $derived(actogramQuery.current?.thresholds?.glucoseYMax || null);
   const hasGlucose = $derived(glucosePoints.length > 0 && glucoseYMax !== null);
 
   const basalPoints = $derived.by(() => {
@@ -66,12 +64,8 @@
       .filter((p) => p.timestamp != null)
       .toSorted((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
   });
-  const maxBasalRate = $derived(
-    basalQuery.error ? undefined : basalQuery.current?.maxBasalRate
-  );
-  const basalAxisMax = $derived(
-    maxBasalRate === undefined ? null : paddedAxisMax(0, maxBasalRate)
-  );
+  const maxBasalRate = $derived(basalQuery.error ? undefined : basalQuery.current?.maxBasalRate);
+  const basalAxisMax = $derived(maxBasalRate === undefined ? null : paddedAxisMax(0, maxBasalRate));
   const hasBasal = $derived(basalPoints.length > 0 && basalAxisMax !== null);
 
   interface StageSpan {
@@ -103,7 +97,9 @@
 
   // Classic hypnogram order top-to-bottom; Unspecified only added when it occurs.
   const lanes = $derived<string[]>(
-    hasStages ? [...HYPNOGRAM_LANE_ORDER, ...(hasUnspecified ? (["unspecified"] as const) : [])] : ["unspecified"]
+    hasStages
+      ? [...HYPNOGRAM_LANE_ORDER, ...(hasUnspecified ? (["unspecified"] as const) : [])]
+      : ["unspecified"]
   );
 
   const laneIndex = $derived(new Map(lanes.map((lane, i) => [lane, i] as const)));
@@ -139,23 +135,24 @@
   // than scheduled and suspended reads faint.
   function basalOpacity(origin: BasalDeliveryOrigin | undefined): number {
     switch (origin) {
-      case BasalDeliveryOrigin.Algorithm: return 0.8;
-      case BasalDeliveryOrigin.Manual: return 0.9;
-      case BasalDeliveryOrigin.Suspended: return 0.5;
-      case BasalDeliveryOrigin.Inferred: return 0.4;
-      default: return 0.6;
+      case BasalDeliveryOrigin.Algorithm:
+        return 0.8;
+      case BasalDeliveryOrigin.Manual:
+        return 0.9;
+      case BasalDeliveryOrigin.Suspended:
+        return 0.5;
+      case BasalDeliveryOrigin.Inferred:
+        return 0.4;
+      default:
+        return 0.6;
     }
   }
 
   /**
-   * Step-after path over scheduledRate, held until the next point (last held to
-   * windowEnd). A point with no scheduled rate has no schedule covering it, so
-   * it breaks the path.
+   * Step-after path over scheduledRate, held until the next point (last held to windowEnd). A point
+   * with no scheduled rate has no schedule covering it, so it breaks the path.
    */
-  function buildScheduledPath(
-    xScale: (d: Date) => number,
-    max: number
-  ): string {
+  function buildScheduledPath(xScale: (d: Date) => number, max: number): string {
     let d = "";
     let inRun = false;
     for (let i = 0; i < basalPoints.length; i++) {
@@ -166,7 +163,9 @@
       }
       const x1 = xScale(new Date(p.timestamp ?? 0));
       const x2 =
-        i < basalPoints.length - 1 ? xScale(new Date(basalPoints[i + 1].timestamp ?? 0)) : xScale(windowEnd);
+        i < basalPoints.length - 1
+          ? xScale(new Date(basalPoints[i + 1].timestamp ?? 0))
+          : xScale(windowEnd);
       const y = basalLaneY(p.scheduledRate, max);
       d += `${inRun ? "L" : "M"} ${x1} ${y} L ${x2} ${y} `;
       inRun = true;
@@ -174,15 +173,11 @@
     return d.trim();
   }
 
-  const hasScheduledBasal = $derived(
-    basalPoints.some((p) => p.scheduledRate != null)
-  );
+  const hasScheduledBasal = $derived(basalPoints.some((p) => p.scheduledRate != null));
 
   // Glucose overlay spans the stage-lane region.
   const glucoseScale = $derived(
-    glucoseYMax === null
-      ? null
-      : scaleLinear([0, glucoseYMax], [stagesHeight, 0])
+    glucoseYMax === null ? null : scaleLinear([0, glucoseYMax], [stagesHeight, 0])
   );
   const glucoseTicks = $derived(
     glucoseScale === null || glucoseYMax === null
@@ -190,15 +185,9 @@
       : glucoseScale.ticks(3).filter((v) => v > 0 && v < glucoseYMax)
   );
 
-  function buildGlucosePath(
-    xScale: (d: Date) => number,
-    scale: (sgv: number) => number
-  ): string {
+  function buildGlucosePath(xScale: (d: Date) => number, scale: (sgv: number) => number): string {
     return glucosePoints
-      .map(
-        (p, i) =>
-          `${i === 0 ? "M" : "L"} ${xScale(new Date(p.mills))} ${scale(p.sgv)}`
-      )
+      .map((p, i) => `${i === 0 ? "M" : "L"} ${xScale(new Date(p.mills))} ${scale(p.sgv)}`)
       .join(" ");
   }
 
@@ -265,7 +254,9 @@
 </script>
 
 <div class="w-full overflow-x-auto print:overflow-visible">
-  <ChartSummary text="Sleep stages through the night, with one lane for each stage. Glucose and basal rate show below when the night has them." />
+  <ChartSummary
+    text="Sleep stages through the night, with one lane for each stage. Glucose and basal rate show below when the night has them."
+  />
   <div class="h-(--chart-h) min-w-[480px]" style:--chart-h="{chartHeight + 28}px">
     <Chart
       data={[]}
@@ -282,7 +273,7 @@
             {@const y = i * LANE_HEIGHT}
             <Rect
               x={context.xScale(windowStart)}
-              y={y}
+              {y}
               width={Math.max(context.xScale(windowEnd) - context.xScale(windowStart), 0)}
               height={LANE_HEIGHT - 2}
               fill="var(--muted)"
@@ -301,7 +292,14 @@
           {#if dawnWindow}
             {@const dx = context.xScale(dawnWindow.start)}
             {@const dw = Math.max(context.xScale(dawnWindow.end) - dx, 0)}
-            <Rect x={dx} y={0} width={dw} height={stagesHeight} fill="var(--chart-4)" class="opacity-10 pointer-events-none" />
+            <Rect
+              x={dx}
+              y={0}
+              width={dw}
+              height={stagesHeight}
+              fill="var(--chart-4)"
+              class="opacity-10 pointer-events-none"
+            />
             <text x={dx + 4} y={10} class="text-2xs fill-muted-foreground pointer-events-none">
               pre-wake window
             </text>
@@ -326,10 +324,7 @@
           <!-- Glucose overlay across the stage-lane region -->
           {#if hasGlucose && glucoseScale}
             <Path
-              pathData={buildGlucosePath(
-                (d) => context.xScale(d),
-                glucoseScale
-              )}
+              pathData={buildGlucosePath((d) => context.xScale(d), glucoseScale)}
               fill="none"
               class="stroke-muted-foreground/50 pointer-events-none"
               strokeWidth={1.5}
@@ -379,9 +374,11 @@
             <!-- Delivered rate, step area colored by origin -->
             {#each basalPoints as point, i (i)}
               {@const segStart = new Date(point.timestamp ?? 0)}
-              {@const segEnd = i < basalPoints.length - 1 ? new Date(basalPoints[i + 1].timestamp ?? 0) : windowEnd}
-              {@const h =
-                basalFloor - basalLaneY(point.rate ?? 0, basalAxisMax)}
+              {@const segEnd =
+                i < basalPoints.length - 1
+                  ? new Date(basalPoints[i + 1].timestamp ?? 0)
+                  : windowEnd}
+              {@const h = basalFloor - basalLaneY(point.rate ?? 0, basalAxisMax)}
               {#if h > 0}
                 {@const x1 = context.xScale(segStart)}
                 {@const x2 = context.xScale(segEnd)}
@@ -399,10 +396,7 @@
             <!-- Scheduled rate, dashed step line -->
             {#if hasScheduledBasal}
               <Path
-                pathData={buildScheduledPath(
-                  (d) => context.xScale(d),
-                  basalAxisMax
-                )}
+                pathData={buildScheduledPath((d) => context.xScale(d), basalAxisMax)}
                 fill="none"
                 class="stroke-muted-foreground/50 pointer-events-none [stroke-dasharray:3_3]"
                 strokeWidth={1}
@@ -438,9 +432,7 @@
           />
         </Svg>
 
-        <Tooltip.Root
-          class="print:hidden rounded-lg border border-border px-2.5 py-1.5 shadow-xl"
-        >
+        <Tooltip.Root class="print:hidden rounded-lg border border-border px-2.5 py-1.5 shadow-xl">
           {#snippet children({ data: tooltipData })}
             {@const d: TooltipData | undefined = tooltipData}
             {#if d}
@@ -451,7 +443,8 @@
                     <div class="size-2 rounded-full bg-(--dot)" style:--dot={d.glucose.color}></div>
                     <span class="text-muted-foreground">Glucose</span>
                     <span class="ml-auto pl-3 font-medium tabular-nums">
-                      {bg(d.glucose.sgv)} {bgLabel()}
+                      {bg(d.glucose.sgv)}
+                      {bgLabel()}
                     </span>
                   </div>
                 {/if}
@@ -459,7 +452,9 @@
                   <div class="flex items-center gap-1.5">
                     <div class="size-2 rounded-full bg-lane" data-lane={d.stageLane}></div>
                     <span class="text-muted-foreground">Stage</span>
-                    <span class="ml-auto pl-3 font-medium">{HYPNOGRAM_LANE_LABELS[d.stageLane]}</span>
+                    <span class="ml-auto pl-3 font-medium"
+                      >{HYPNOGRAM_LANE_LABELS[d.stageLane]}</span
+                    >
                   </div>
                 {/if}
                 {#if d.basalRate != null}

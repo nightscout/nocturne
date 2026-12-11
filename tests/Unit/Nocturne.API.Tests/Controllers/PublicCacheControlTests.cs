@@ -23,6 +23,7 @@ public partial class PublicCacheControlTests
     private static partial Regex PublicCacheControl();
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void OnlyTheAllowlistSetsAPublicCacheControl()
     {
         var setters = RepoSources.Under("src")

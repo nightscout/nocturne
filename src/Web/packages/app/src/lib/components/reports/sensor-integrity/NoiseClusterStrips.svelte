@@ -37,7 +37,10 @@
 
 <div class="space-y-1">
   <!-- Printed rows cannot be expanded to the detailed chart, so the page carries the hour axis. -->
-  <div class="hidden items-center gap-3 px-2 text-2xs text-muted-foreground print:flex" aria-hidden="true">
+  <div
+    class="hidden items-center gap-3 px-2 text-2xs text-muted-foreground print:flex"
+    aria-hidden="true"
+  >
     <div class="w-20 shrink-0"></div>
     <div class="flex min-w-0 flex-1 justify-between">
       {#each ["00:00", "06:00", "12:00", "18:00", "24:00"] as tick (tick)}

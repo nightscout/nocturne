@@ -10,9 +10,7 @@ describe("HistoryLimitNotice", () => {
 
     render(HistoryLimitNotice);
 
-    await expect
-      .element(page.getByText("You can see the last 24 hours only"))
-      .toBeVisible();
+    await expect.element(page.getByText("You can see the last 24 hours only")).toBeVisible();
   });
 
   it("stays out of the way for a viewer with full history", async () => {
@@ -20,8 +18,6 @@ describe("HistoryLimitNotice", () => {
 
     render(HistoryLimitNotice);
 
-    expect(
-      page.getByText("You can see the last 24 hours only").elements()
-    ).toHaveLength(0);
+    expect(page.getByText("You can see the last 24 hours only").elements()).toHaveLength(0);
   });
 });

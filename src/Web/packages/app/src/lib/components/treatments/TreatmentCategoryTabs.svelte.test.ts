@@ -27,19 +27,13 @@ describe("TreatmentCategoryTabs", () => {
       onChange: () => {},
     });
 
-    const tabs = Array.from(
-      document.querySelectorAll<HTMLElement>("[role='tab']")
-    );
+    const tabs = Array.from(document.querySelectorAll<HTMLElement>("[role='tab']"));
     expect(tabs).toHaveLength(7);
-    expect(
-      document
-        .querySelector("[data-slot='tabs-list']")
-        ?.getAttribute("data-variant")
-    ).toBe("tiles");
+    expect(document.querySelector("[data-slot='tabs-list']")?.getAttribute("data-variant")).toBe(
+      "tiles"
+    );
     expect(getComputedStyle(tabs[0]).flexDirection).toBe("column");
-    await expect
-      .element(page.getByRole("tab", { name: /Insulin/ }))
-      .toHaveTextContent("4");
+    await expect.element(page.getByRole("tab", { name: /Insulin/ })).toHaveTextContent("4");
   });
 
   it("keeps every tile inside the page at phone width", async () => {
@@ -50,18 +44,11 @@ describe("TreatmentCategoryTabs", () => {
       onChange: () => {},
     });
 
-    const tabs = Array.from(
-      document.querySelectorAll<HTMLElement>("[role='tab']")
-    );
+    const tabs = Array.from(document.querySelectorAll<HTMLElement>("[role='tab']"));
     for (const tab of tabs) {
-      expect(
-        tab.getBoundingClientRect().right,
-        tab.textContent ?? ""
-      ).toBeLessThanOrEqual(360);
+      expect(tab.getBoundingClientRect().right, tab.textContent ?? "").toBeLessThanOrEqual(360);
     }
-    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
-      window.innerWidth
-    );
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   });
 
   it("reports the category the user picks", async () => {

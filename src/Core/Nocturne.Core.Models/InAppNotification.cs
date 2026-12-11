@@ -15,7 +15,7 @@ public sealed record InAppNotification
     /// <summary>The subject the notification is for.</summary>
     public string UserId { get; init; } = string.Empty;
 
-    /// <summary>Dotted string type for categorisation and handling (e.g. "tracker.alert").</summary>
+    /// <summary>Dotted string type for categorisation and handling (e.g. "meal_matching.suggested_match").</summary>
     public string Type { get; init; } = string.Empty;
 
     public NotificationCategory Category { get; init; }
@@ -53,7 +53,7 @@ public sealed record InAppNotification
 
     public NotificationArchiveReason? ArchiveReason { get; init; }
 
-    public InAppNotificationDto ToDto() => new()
+    public InAppNotificationDto ToDto(bool shownInBell, bool raisedOnDevice) => new()
     {
         Id = Id,
         Type = Type,
@@ -68,5 +68,7 @@ public sealed record InAppNotification
         SourceId = SourceId,
         Metadata = Metadata,
         Actions = [.. Actions],
+        ShownInBell = shownInBell,
+        RaisedOnDevice = raisedOnDevice,
     };
 }

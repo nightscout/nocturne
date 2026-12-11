@@ -972,21 +972,10 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<SetupCredentialCounts> CountSetupCredentialsAsync(Guid tenantId, CancellationToken ct)
+    public virtual async Task<int> CountMembersAsync(Guid tenantId, CancellationToken ct)
     {
         await using var db = await Pinnable.CreateSystemPinnedAsync(tenantId, ct);
-        var members = db.TenantMembers.Where(m => m.TenantId == tenantId);
-        var memberCount = await members.CountAsync(ct);
-        if (memberCount == 0)
-            return new SetupCredentialCounts(0, 0, 0);
-
-        var passkeys = await members
-            .SelectMany(m => db.PasskeyCredentials.Where(c => c.SubjectId == m.SubjectId))
-            .CountAsync(ct);
-        var identities = await members
-            .SelectMany(m => db.SetupIdentities().Where(i => i.SubjectId == m.SubjectId))
-            .CountAsync(ct);
-        return new SetupCredentialCounts(memberCount, passkeys, identities);
+        return await db.TenantMembers.CountAsync(m => m.TenantId == tenantId, ct);
     }
 
     /// <inheritdoc/>

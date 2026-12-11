@@ -29,7 +29,9 @@ describe("CoachParamHandler", () => {
 
     render(CoachParamHandler);
 
-    expect(String(state.replaceState.mock.calls[0][0])).toBe("http://sam.localhost/reports?range=7d");
+    expect(String(state.replaceState.mock.calls[0][0])).toBe(
+      "http://sam.localhost/reports?range=7d"
+    );
     await vi.waitFor(() => expect(state.startSequence).toHaveBeenCalledWith("agp-tour"));
   });
 

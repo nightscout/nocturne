@@ -65,11 +65,7 @@
 
       {#if showEmergencyButton}
         <div class="mt-4 animate-in zoom-in duration-300">
-          <Button
-            variant="outline-destructive"
-            size="xl"
-            onclick={onEmergencyClick}
-          >
+          <Button variant="outline-destructive" size="xl" onclick={onEmergencyClick}>
             <AlertCircle />
             Emergency contacts
           </Button>
@@ -85,11 +81,7 @@
     {#if profile?.snooze?.options?.length}
       <div class="grid grid-cols-2 gap-3">
         {#each profile?.snooze?.options ?? [] as minutes, i (i)}
-          <Button
-            variant="secondary"
-            size="xl"
-            onclick={() => onSnooze(minutes)}
-          >
+          <Button variant="secondary" size="xl" onclick={() => onSnooze(minutes)}>
             <Clock class="h-5 w-5 mr-2" />
             Snooze {minutes}m
           </Button>
@@ -97,12 +89,6 @@
       </div>
     {/if}
 
-    <Button
-      variant="destructive"
-      size="xl"
-      onclick={onDismiss}
-    >
-      Dismiss alarm
-    </Button>
+    <Button variant="destructive" size="xl" onclick={onDismiss}>Dismiss alarm</Button>
   </div>
 </dialog>

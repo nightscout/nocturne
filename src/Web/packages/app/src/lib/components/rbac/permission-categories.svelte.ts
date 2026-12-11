@@ -1,4 +1,8 @@
-import { scopeCategories, type ScopeCategory, type ScopeCategoryGroup } from "#lib/constants/scope-labels.svelte.js";
+import {
+  scopeCategories,
+  type ScopeCategory,
+  type ScopeCategoryGroup,
+} from "#lib/constants/scope-labels.svelte.js";
 
 export interface AccessLevel {
   value: string;

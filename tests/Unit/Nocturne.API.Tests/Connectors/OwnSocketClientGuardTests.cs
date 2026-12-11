@@ -22,6 +22,7 @@ namespace Nocturne.API.Tests.Connectors;
 /// builds itself, read from <c>src/Connectors</c> alone. The desktop tray and the widgets are not
 /// read: they run on a member's device and reach the server that member signed in to.
 /// </remarks>
+[Trait("Category", "Guard")]
 public class OwnSocketClientGuardTests
 {
     private static readonly string[] ServerSources =

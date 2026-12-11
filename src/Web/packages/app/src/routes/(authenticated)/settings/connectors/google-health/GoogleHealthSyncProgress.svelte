@@ -39,7 +39,6 @@
     {/if}
   </div>
   <p class="text-sm">
-    You can keep using Nocturne or leave this page. The server will continue the
-    import.
+    You can keep using Nocturne or leave this page. The server will continue the import.
   </p>
 </div>

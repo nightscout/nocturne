@@ -21,10 +21,7 @@
     onValueChange,
     children,
     ...restProps
-  }: Omit<
-    ToggleGroupPrimitive.RootProps,
-    "type" | "value" | "onValueChange" | "children"
-  > & {
+  }: Omit<ToggleGroupPrimitive.RootProps, "type" | "value" | "onValueChange" | "children"> & {
     value?: string[];
     onValueChange?: (value: string[]) => void;
     children?: Snippet;

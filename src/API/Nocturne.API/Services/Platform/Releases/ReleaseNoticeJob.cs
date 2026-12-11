@@ -40,8 +40,6 @@ public class ReleaseNoticeJob(
 
     public const string Source = "release-check";
 
-    public const string ReleaseNotesActionId = "release_notes";
-
     public const string AvailableKind = "available";
 
     public const string InstalledKind = "installed";

@@ -8,6 +8,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Configuration;
+using Nocturne.API.Helpers;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
@@ -36,6 +38,9 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
 
     private const string At = "2026-01-01T12:00:00.000Z";
+
+    private static readonly DocumentProcessingService Processing =
+        new(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance);
 
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
@@ -107,7 +112,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
 
         _service = new TreatmentService(
             _store, decomposer, Mock.Of<ITreatmentCache>(), Mock.Of<IDataEventSink<Treatment>>(),
-            NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance, Processing);
     }
 
     public void Dispose()
@@ -379,6 +384,60 @@ public class LegacyTreatmentRoundTripTests : IDisposable
             .RootElement.GetProperty("duration").GetRawText().Should().Be(served);
     }
 
+    [Fact]
+    public async Task APatchOfCreatedAtAlone_MovesTheTreatmentToThatTime()
+    {
+        var uploadedAt = DateTimeOffset.Parse(At).ToUnixTimeMilliseconds();
+        var movedTo = uploadedAt + 3_600_000;
+        var created = await UploadAsync(Upload("Note", notes: "walk"));
+
+        await _service.PatchTreatmentAsync(
+            created.Id!, JsonDocument.Parse("""{"created_at":"2026-01-01T13:00:00.000Z"}""").RootElement);
+
+        (await _service.GetTreatmentsByRangeAsync(uploadedAt, uploadedAt)).Should().BeEmpty();
+        var moved = (await _service.GetTreatmentsByRangeAsync(movedTo, movedTo)).Should().ContainSingle().Subject;
+        (moved.Mills, moved.Created_at, moved.Notes).Should().Be((movedTo, "2026-01-01T13:00:00.000Z", "walk"));
+    }
+
+    [Theory]
+    [InlineData("""{"date":1767272400000}""", 1767268800000)]
+    [InlineData("""{"mills":1767272400000}""", 1767268800000)]
+    [InlineData("""{"created_at":"2026-01-01T13:00:00.000Z","mills":1767276000000}""", 1767272400000)]
+    public async Task APatch_IsReadAtTheTimeItsCreatedAtGives_AndAMillsItSendsGivesNone(string patch, long mills)
+    {
+        var created = await UploadAsync(Upload("Note", notes: "walk"));
+
+        await _service.PatchTreatmentAsync(created.Id!, JsonDocument.Parse(patch).RootElement);
+
+        (await ReadAsync()).Should().ContainSingle().Which.Mills.Should().Be(mills);
+    }
+
+    [Theory]
+    [InlineData("""{"created_at":null}""")]
+    [InlineData("""{"created_at":""}""")]
+    [InlineData("""{"created_at":"not a time"}""")]
+    public async Task APatchOfCreatedAtThatGivesNoTime_IsRefused_AndTheTreatmentKeepsItsTime(string patch)
+    {
+        var created = await UploadAsync(Upload("Note", notes: "walk"));
+
+        var patching = () => _service.PatchTreatmentAsync(created.Id!, JsonDocument.Parse(patch).RootElement);
+
+        await patching.Should().ThrowAsync<UnreadablePatchException>();
+        (await ReadAsync()).Should().ContainSingle().Which.Mills.Should().Be(DateTimeOffset.Parse(At).ToUnixTimeMilliseconds());
+    }
+
+    [Fact]
+    public async Task APatchOfCreatedAtWithAnOffset_IsStoredInUtc_WithThatOffset()
+    {
+        var created = await UploadAsync(Upload("Note", notes: "walk"));
+
+        await _service.PatchTreatmentAsync(
+            created.Id!, JsonDocument.Parse("""{"created_at":"2026-01-01T15:00:00+02:00"}""").RootElement);
+
+        var moved = (await ReadAsync()).Should().ContainSingle().Subject;
+        (moved.Mills, moved.Created_at, moved.UtcOffset).Should().Be((1767272400000, "2026-01-01T13:00:00.000Z", (int?)120));
+    }
+
     [Theory]
     [InlineData("""{"reason":"walk"}""", 4.962561716636022)]
     [InlineData("""{"duration":10}""", 10)]
@@ -389,9 +448,21 @@ public class LegacyTreatmentRoundTripTests : IDisposable
             EventType = "Temporary Target", Mills = 1700000000000, Duration = 4.962561716636022, DurationIsUploaded = true,
         };
 
-        TreatmentService.ApplyJsonPatch(stored, JsonDocument.Parse(patch).RootElement);
+        TreatmentService.ApplyJsonPatch(stored, JsonDocument.Parse(patch).RootElement, Processing);
 
         stored.Duration.Should().Be(merged);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    public void APatchThatIsNotAnObject_IsRefusedAsUnreadable(string patch)
+    {
+        var stored = new Treatment { EventType = "Note", Mills = 1700000000000 };
+
+        var apply = () => TreatmentService.ApplyJsonPatch(stored, JsonDocument.Parse(patch).RootElement, Processing);
+
+        apply.Should().Throw<UnreadablePatchException>();
     }
 
     [Fact]
@@ -399,7 +470,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     {
         var stored = new Treatment { EventType = "Temp Basal", Mills = 1700000000000, Duration = 4.962561716636022 };
 
-        TreatmentService.ApplyJsonPatch(stored, JsonDocument.Parse("""{"notes":"walk"}""").RootElement);
+        TreatmentService.ApplyJsonPatch(stored, JsonDocument.Parse("""{"notes":"walk"}""").RootElement, Processing);
 
         stored.DurationOnWire.Should().Be(5);
         stored.DurationIsUploaded.Should().BeFalse();

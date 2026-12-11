@@ -7,7 +7,11 @@ import AddressUses from "./AddressUses.svelte";
 describe("AddressComposer", () => {
   it("frames the subdomain inside the site address", async () => {
     render(AddressComposer, {
-      props: { value: "sam", baseDomain: "example.org", availability: { state: "available", slug: "sam" } },
+      props: {
+        value: "sam",
+        baseDomain: "example.org",
+        availability: { state: "available", slug: "sam" },
+      },
     });
 
     await expect.element(page.getByRole("textbox")).toHaveValue("sam");
@@ -36,7 +40,11 @@ describe("AddressComposer", () => {
       .element(page.getByText("Use 3 to 63 lowercase letters, numbers, and hyphens."))
       .toBeVisible();
 
-    await view.rerender({ value: "sa", baseDomain: "example.org", availability: { state: "checking" } });
+    await view.rerender({
+      value: "sa",
+      baseDomain: "example.org",
+      availability: { state: "checking" },
+    });
     await expect.element(page.getByText("Checking the address...")).toBeVisible();
   });
 
@@ -46,7 +54,11 @@ describe("AddressComposer", () => {
     });
 
     await expect
-      .element(page.getByText("That is the address of the server, and many sites share it.", { exact: false }))
+      .element(
+        page.getByText("That is the address of the server, and many sites share it.", {
+          exact: false,
+        })
+      )
       .toBeVisible();
   });
 });

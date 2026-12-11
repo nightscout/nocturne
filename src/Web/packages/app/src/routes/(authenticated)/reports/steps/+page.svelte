@@ -1,11 +1,6 @@
 <script lang="ts">
   import { formatNumber } from "#lib/utils/formatting.js";
-  import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import Footprints from "@lucide/svelte/icons/footprints";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
@@ -34,7 +29,11 @@
 
   // BG data as GlucosePoints
   const bgPoints = $derived(
-    (actogramResource.current?.glucoseData ?? []).map((g) => ({ mills: g.mills, sgv: g.sgv, color: g.color }))
+    (actogramResource.current?.glucoseData ?? []).map((g) => ({
+      mills: g.mills,
+      sgv: g.sgv,
+      color: g.color,
+    }))
   );
 
   const stepSummary = $derived(actogramResource.current?.stepSummary);
@@ -49,16 +48,26 @@
 
 <div class="@container space-y-6">
   <div class="print:hidden">
-    <p class="text-muted-foreground">
-      Daily step patterns with glucose overlay
-    </p>
+    <p class="text-muted-foreground">Daily step patterns with glucose overlay</p>
   </div>
 
   <FigureStrip
     figures={[
-      { label: "Total steps", value: stepSummary ? formatNumber(stepSummary.totalSteps ?? 0) : "--", unit: "steps" },
-      { label: "Daily average", value: stepSummary ? formatNumber(stepSummary.dailyAverage ?? 0) : "--", unit: "steps/day" },
-      { label: "Period", value: stepSummary ? String(stepSummary.dayCount ?? 0) : "--", unit: "days" },
+      {
+        label: "Total steps",
+        value: stepSummary ? formatNumber(stepSummary.totalSteps ?? 0) : "--",
+        unit: "steps",
+      },
+      {
+        label: "Daily average",
+        value: stepSummary ? formatNumber(stepSummary.dailyAverage ?? 0) : "--",
+        unit: "steps/day",
+      },
+      {
+        label: "Period",
+        value: stepSummary ? String(stepSummary.dayCount ?? 0) : "--",
+        unit: "days",
+      },
     ]}
   />
 
@@ -92,7 +101,8 @@
           <div class="text-right pr-2">
             <div class="text-xs text-muted-foreground">{formatActogramDay(day)}</div>
             <div class="text-xs font-medium tabular-nums" data-testid="day-total">
-              {formatNumber(dayTotals[day.date])} <span class="text-muted-foreground font-normal @max-md/actogram:sr-only">steps</span>
+              {formatNumber(dayTotals[day.date])}
+              <span class="text-muted-foreground font-normal @max-md/actogram:sr-only">steps</span>
             </div>
           </div>
         {/snippet}

@@ -30,13 +30,11 @@
   // Capabilities the catalog allows for the chosen kind.
   const kindCapabilities = $derived(
     (catalog?.capabilities ?? []).filter(
-      (c) => selectedKind !== "" && (c.kinds ?? []).includes(selectedKind),
-    ),
+      (c) => selectedKind !== "" && (c.kinds ?? []).includes(selectedKind)
+    )
   );
 
-  const selectedCapabilities = $derived<string[]>(
-    channel.metadata?.capabilities ?? [],
-  );
+  const selectedCapabilities = $derived<string[]>(channel.metadata?.capabilities ?? []);
 
   function isSelected(key: string): boolean {
     return selectedCapabilities.includes(key);
@@ -46,12 +44,12 @@
   // non-critical soft warning.
   const hasHardwareSelected = $derived(
     (catalog?.capabilities ?? []).some(
-      (c) => c.isHardware === true && selectedCapabilities.includes(c.key ?? ""),
-    ),
+      (c) => c.isHardware === true && selectedCapabilities.includes(c.key ?? "")
+    )
   );
 
   const showHardwareWarning = $derived(
-    hasHardwareSelected && severity !== AlertRuleSeverity.Critical,
+    hasHardwareSelected && severity !== AlertRuleSeverity.Critical
   );
 
   function selectKind(kind: string): void {
@@ -61,7 +59,7 @@
     const allowed = new Set(
       (catalog?.capabilities ?? [])
         .filter((c) => (c.kinds ?? []).includes(kind))
-        .map((c) => c.key ?? ""),
+        .map((c) => c.key ?? "")
     );
     const kept = selectedCapabilities.filter((k) => allowed.has(k));
     if (allowed.has("notify") && !kept.includes("notify")) kept.unshift("notify");
@@ -78,11 +76,7 @@
 <div class="space-y-3">
   <div class="space-y-1.5">
     <Label size="sm" for="device-kind-{index}">Device kind</Label>
-    <Select.Root
-      type="single"
-      value={selectedKind}
-      onValueChange={(v) => selectKind(v)}
-    >
+    <Select.Root type="single" value={selectedKind} onValueChange={(v) => selectKind(v)}>
       <Select.Trigger
         id="device-kind-{index}"
         size="sm"
@@ -97,18 +91,14 @@
         {/each}
       </Select.Content>
     </Select.Root>
-    <p class="text-xs text-muted-foreground">
-      Targets every registered device of this kind.
-    </p>
+    <p class="text-xs text-muted-foreground">Targets every registered device of this kind.</p>
   </div>
 
   {#if selectedKind}
     <div class="space-y-2">
       <Label size="sm">Capabilities</Label>
       {#if kindCapabilities.length === 0}
-        <p class="text-xs text-muted-foreground">
-          No capabilities are available for this kind.
-        </p>
+        <p class="text-xs text-muted-foreground">No capabilities are available for this kind.</p>
       {:else}
         <div class="space-y-2">
           {#each kindCapabilities as cap (cap.key)}
@@ -121,10 +111,7 @@
                 data-testid="device-cap-{key}"
               />
               <div class="grid gap-0.5 leading-none">
-                <Label
-                  variant="option"
-                  for="device-cap-{index}-{key}"
-                >
+                <Label variant="option" for="device-cap-{index}-{key}">
                   {cap.label}
                 </Label>
                 {#if cap.isHardware}
@@ -147,9 +134,7 @@
           data-testid="device-hardware-warning"
         >
           <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>
-            Hardware actuators on a non-critical alert can be disruptive.
-          </span>
+          <span> Hardware actuators on a non-critical alert can be disruptive. </span>
         </div>
       {/if}
     </div>

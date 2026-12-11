@@ -131,6 +131,58 @@ public class NocturneRemoteRealtimeListenerTests
     }
 
     /// <summary>
+    /// A store that is down is the one failure of the configuration load a listener skips the tenant
+    /// for. A defect, and the service's own cancellation, are not.
+    /// </summary>
+    [Fact]
+    public async Task StartRealtimeListenersAsync_StoreDownLoadingTheConfiguration_LogsItAndSkipsTenant()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var serviceProvider = BuildServiceProvider(
+            db, loader: new FailingConfigLoader(() => new ConnectorStoreUnavailableException("connection refused", new InvalidOperationException())));
+        var sut = NewService(serviceProvider, logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        logger.Entries.Should().Contain(e => e.Message.Contains("Failed to load NocturneRemote config"));
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_DefectLoadingTheConfiguration_IsNotLoggedAsAFailedLoad()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var serviceProvider = BuildServiceProvider(db, loader: new FailingConfigLoader(() => new InvalidOperationException("a bug")));
+        var sut = NewService(serviceProvider, logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to load NocturneRemote config"));
+        logger.Entries.Should().Contain(e => e.Message.Contains("Unexpected error starting real-time listener"));
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_CancelledLoadingTheConfiguration_Propagates()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        using var cts = new CancellationTokenSource();
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var serviceProvider = BuildServiceProvider(db, loader: new FailingConfigLoader(() =>
+        {
+            cts.Cancel();
+            return new OperationCanceledException(cts.Token);
+        }));
+        var sut = NewService(serviceProvider, logger);
+
+        var start = () => InvokeStartRealtimeListenersAsync(sut, cts.Token);
+
+        await start.Should().ThrowAsync<OperationCanceledException>();
+        logger.Entries.Should().NotContain(e => e.Message.Contains("Failed to load NocturneRemote config"));
+        logger.Entries.Should().NotContain(e => e.Message.Contains("Unexpected error starting real-time listener"));
+    }
+
+    /// <summary>
     /// When a tenant exists but the connector config has no URL, StartRealtimeListenersAsync
     /// should skip that tenant without throwing.
     /// </summary>
@@ -185,7 +237,30 @@ public class NocturneRemoteRealtimeListenerTests
 
         logger.Entries.Should().Contain(e =>
             e.Message.Contains("Failed to connect SignalR")
-            && e.Message.Contains("https://127.0.0.1:9/hubs/data"));
+            && e.Message.Contains("127.0.0.1:9/…"));
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_AFailedConnection_LogsOnlyTheHostOfTheAddress()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = "https://synthetic-user:synthetic-pass@127.0.0.1:9/synthetic-secret-path",
+            AccessToken = "test-token",
+        };
+
+        var logger = new ListLogger<NocturneRemoteConnectorBackgroundService>();
+        var serviceProvider = BuildServiceProvider(db, config);
+        var sut = NewService(serviceProvider, logger);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        var failure = logger.Entries.Should().ContainSingle(e => e.Message.Contains("Failed to connect SignalR")).Subject;
+        failure.Message.Should().Contain("at 127.0.0.1:9/…,");
+        failure.Message.Should().NotContain("synthetic-user").And.NotContain("synthetic-pass").And.NotContain("synthetic-secret-path");
     }
 
     /// <summary>
@@ -1332,6 +1407,13 @@ public class NocturneRemoteRealtimeListenerTests
             sent.Enqueue($"{request.Method} {request.RequestUri!.PathAndQuery}");
             return base.SendAsync(request, cancellationToken);
         }
+    }
+
+    private sealed class FailingConfigLoader(Func<Exception> failure)
+        : IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>
+    {
+        public Task<NocturneRemoteConnectorConfiguration> LoadForTenantAsync(CancellationToken ct)
+            => Task.FromException<NocturneRemoteConnectorConfiguration>(failure());
     }
 
     private sealed class StaticConfigLoader(NocturneRemoteConnectorConfiguration config)

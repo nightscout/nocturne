@@ -70,7 +70,7 @@ public class ChatIdentityController : ControllerBase
         => ChatLinkScope.ForOwner(_tenantAccessor.TenantId, GetUserIdOrThrow());
 
     /// <summary>
-    /// List active chat identity links for the current tenant, including other members' links.
+    /// List the chat identity links for the current tenant, including other members' links.
     /// The chat account ID is withheld on other members' links, and the default-link label is filled in only for the caller's own.
     /// </summary>
     /// <remarks>
@@ -251,7 +251,6 @@ public class ChatIdentityController : ControllerBase
             DisplayName = e.DisplayName,
             IsDefault = e.IsDefault,
             DisplayUnit = e.DisplayUnit,
-            IsActive = e.IsActive,
             CreatedAt = e.CreatedAt,
         };
 }
@@ -290,7 +289,6 @@ public class ChatIdentityLinkResponse
     public bool IsOwnedByCaller { get; set; }
 
     public string DisplayUnit { get; set; } = "mg/dL";
-    public bool IsActive { get; set; }
     public DateTime CreatedAt { get; set; }
 }
 

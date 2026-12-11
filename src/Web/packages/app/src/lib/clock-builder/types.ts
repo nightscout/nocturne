@@ -1,8 +1,8 @@
 /**
  * Clock Builder Types and Constants
  *
- * This module contains all type definitions and configuration constants
- * for the clock face builder UI.
+ * This module contains all type definitions and configuration constants for the clock face builder
+ * UI.
  */
 
 import type { ClockElement, ClockSettings } from "#lib/api/index.js";

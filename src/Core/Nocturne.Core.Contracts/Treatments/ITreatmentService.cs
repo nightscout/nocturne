@@ -268,6 +268,8 @@ public interface ITreatmentService
     /// <summary>
     /// Partially update a treatment via JSON merge-patch with StateSpan awareness.
     /// If the treatment is a temp basal backed by a StateSpan, the StateSpan is also updated.
+    /// Only a <c>created_at</c> the patch names moves the treatment, as a classic socket update moves
+    /// it; a <c>mills</c> the patch sends gives no time.
     /// </summary>
     /// <param name="patchData">JSON merge-patch data</param>
     /// <returns>Patched treatment if successful, null otherwise</returns>

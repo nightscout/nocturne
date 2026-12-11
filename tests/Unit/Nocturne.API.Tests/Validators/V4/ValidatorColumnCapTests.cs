@@ -31,6 +31,7 @@ namespace Nocturne.API.Tests.Validators.V4;
 /// at most at its column.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ValidatorColumnCapTests
 {
     private static readonly IModel Model =
@@ -241,7 +242,6 @@ public class ValidatorColumnCapTests
         ["CarbRatioSchedule.Entries"] = StoredWhole,
         ["SensitivitySchedule.Entries"] = StoredWhole,
         ["TargetRangeSchedule.Entries"] = StoredWhole,
-        ["MarkFailedRequest.Error"] = "stored as the delivery's last error, an unbounded text column",
         ["UpsertApsSnapshotRequest.SuggestedJson"] = StoredWhole,
         ["UpsertApsSnapshotRequest.EnactedJson"] = StoredWhole,
         ["UpsertApsSnapshotRequest.PredictedDefaultJson"] = StoredWhole,

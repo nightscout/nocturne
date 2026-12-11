@@ -62,7 +62,14 @@ async function readTenantTargets(
   }
 }
 
-export const load: LayoutServerLoad = async ({ locals, cookies, url, untrack, parent, depends }) => {
+export const load: LayoutServerLoad = async ({
+  locals,
+  cookies,
+  url,
+  untrack,
+  parent,
+  depends,
+}) => {
   depends(SHELL_DATA_KEY);
 
   // Untracked, so SvelteKit reuses this load's data across client navigations instead of re-running
@@ -121,11 +128,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, untrack, pa
   if (!locals.isGuestSession && !publicViewAllowed) {
     // If the instance needs setup, redirect there regardless of auth state.
     // This covers fresh installs where no tenant or credentials exist yet.
-    const onboarding = await checkOnboarding(
-      cookies,
-      locals.apiClient,
-      protocol === "https:",
-    );
+    const onboarding = await checkOnboarding(cookies, locals.apiClient, protocol === "https:");
     if (!onboarding.isComplete) {
       throw redirect(303, "/setup");
     }
@@ -159,8 +162,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, untrack, pa
       const endpoint = autoLoginEndpoint(status, locals.isShareHost);
       throw redirect(
         303,
-        (endpoint && autoLoginRedirect(endpoint, returnUrl, origin)) ??
-          signInAddress(returnUrl)
+        (endpoint && autoLoginRedirect(endpoint, returnUrl, origin)) ?? signInAddress(returnUrl)
       );
     }
   }

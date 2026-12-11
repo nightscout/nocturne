@@ -87,7 +87,7 @@
       { basal: false, iob: false, cob: false },
       { pumpMode: false, override: false, profile: false, activity: false },
       0
-    ),
+    )
   );
 
   const ctx = appChartContext({
@@ -106,7 +106,12 @@
   ]);
 </script>
 
-<div class="h-(--harness-h) w-(--harness-w)" style:--harness-w="{width}px" style:--harness-h="{height}px" data-testid="harness-root">
+<div
+  class="h-(--harness-h) w-(--harness-w)"
+  style:--harness-w="{width}px"
+  style:--harness-h="{height}px"
+  data-testid="harness-root"
+>
   <Chart
     data={glucoseData}
     x={(d) => d.time}

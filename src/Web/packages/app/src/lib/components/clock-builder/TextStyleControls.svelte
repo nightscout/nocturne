@@ -32,8 +32,7 @@
   const info = $derived(elementInfo(element.type));
 
   const colorOption = $derived(
-    COLOR_OPTIONS.find((o) => o.value === element.style?.color)?.value ??
-      CUSTOM_COLOR_OPTION
+    COLOR_OPTIONS.find((o) => o.value === element.style?.color)?.value ?? CUSTOM_COLOR_OPTION
   );
   const customColor = $derived(
     colorOption === CUSTOM_COLOR_OPTION
@@ -68,8 +67,7 @@
       onValueChange={(v) => onUpdateStyle({ font: v })}
     >
       <Select.Trigger>
-        {FONT_OPTIONS.find((f) => f.value === (element.style?.font || "system"))
-          ?.label ?? "System"}
+        {FONT_OPTIONS.find((f) => f.value === (element.style?.font || "system"))?.label ?? "System"}
       </Select.Trigger>
       <Select.Content>
         {#each FONT_OPTIONS as opt (opt.value)}
@@ -87,9 +85,8 @@
       onValueChange={(v) => onUpdateStyle({ fontWeight: v })}
     >
       <Select.Trigger>
-        {FONT_WEIGHT_OPTIONS.find(
-          (f) => f.value === (element.style?.fontWeight || "medium")
-        )?.label ?? "Medium"}
+        {FONT_WEIGHT_OPTIONS.find((f) => f.value === (element.style?.fontWeight || "medium"))
+          ?.label ?? "Medium"}
       </Select.Trigger>
       <Select.Content>
         {#each FONT_WEIGHT_OPTIONS as opt (opt.value)}
@@ -219,12 +216,8 @@
         variant="outline"
         size="icon"
         onclick={() => {
-          const propInput = document.getElementById(
-            `new-css-prop-${element._id}`
-          );
-          const valInput = document.getElementById(
-            `new-css-val-${element._id}`
-          );
+          const propInput = document.getElementById(`new-css-prop-${element._id}`);
+          const valInput = document.getElementById(`new-css-val-${element._id}`);
           if (
             propInput instanceof HTMLInputElement &&
             valInput instanceof HTMLInputElement &&

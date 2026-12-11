@@ -7,12 +7,7 @@ import supportedLocales from "@nocturne/locales";
 
 describe("A1c preferences under the production translation transform", () => {
   beforeAll(async () => {
-    await loadLocales(
-      main.key,
-      main.loadCount,
-      main.loadCatalog,
-      supportedLocales
-    );
+    await loadLocales(main.key, main.loadCount, main.loadCatalog, supportedLocales);
   });
   it("keeps persisted preference values and exported stores stable", async () => {
     const body = await runWithLocale("en", async () => {

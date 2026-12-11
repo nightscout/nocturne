@@ -390,8 +390,8 @@ public class EntriesController : ControllerBase
             // written: a refused entry is still echoed, and the echo has to be a well-formed v1
             // object. Doing this before the refusal check cannot change which entries are refused
             // — NormalizeEntry only defaults an empty type to "sgv", which HasMeaningfulData
-            // treats the same as empty, and only fills dateString when mills > 0, which already
-            // made the entry meaningful.
+            // treats the same as empty, only fills dateString when mills > 0, which already
+            // made the entry meaningful, and sets utcOffset, which HasMeaningfulData does not read.
             foreach (var entry in entriesToCreate)
             {
                 NormalizeEntry(entry);
@@ -573,7 +573,7 @@ public class EntriesController : ControllerBase
 
     /// <summary>
     /// Fills in derived entry fields before persistence: a generated id, a date string from mills,
-    /// and a default "sgv" type. Mills itself is not derived here — <see cref="Entry.Mills"/> is the
+    /// the utcOffset a dateString names, and a default "sgv" type. Mills itself is not derived here — <see cref="Entry.Mills"/> is the
     /// source of truth and already computes from the <c>date</c>/<c>dateString</c> fields as UTC, so
     /// the controller must not re-derive it (re-deriving it inconsistently was a latent bug).
     /// </summary>
@@ -588,6 +588,19 @@ public class EntriesController : ControllerBase
         if (string.IsNullOrEmpty(entry.DateString) && entry.Mills > 0)
         {
             entry.DateString = IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(entry.Mills));
+        }
+
+        // A dateString that names an offset sets utcOffset, as on Nightscout 15.0.9's v1 write; v3
+        // and the socket keep the client's. NIGHTSCOUT-COMPAT: 15.0.9 overwrites utcOffset on every
+        // v1 entry write, with the server's offset when the dateString names none or is absent. A
+        // client's utcOffset is the uploader's own and the server's says nothing about the reading,
+        // so a client utcOffset is kept in those cases.
+        if (
+            UploaderTimestamp.TryParse(entry.DateString, out var named, out var zone)
+            && zone == TimestampZone.Offset
+        )
+        {
+            entry.UtcOffset = (int)named.Offset.TotalMinutes;
         }
 
         // Default type to "sgv" if not specified

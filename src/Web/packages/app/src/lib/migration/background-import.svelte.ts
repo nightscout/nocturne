@@ -54,8 +54,8 @@ function writeWatchedImport(watched: WatchedImport | undefined) {
 }
 
 /**
- * Names the import the app follows while it runs. `acknowledged` skips the full-screen notice,
- * for an import started from a page that already shows its progress.
+ * Names the import the app follows while it runs. `acknowledged` skips the full-screen notice, for
+ * an import started from a page that already shows its progress.
  */
 export function watchImport(jobId: string, { acknowledged = false } = {}) {
   const current = readWatchedImport();
@@ -74,15 +74,17 @@ function isLive(state: MigrationJobState | undefined): boolean {
  * Follows the import named by {@link watchImport} until it ends. `status` is set only while the
  * import is live, and `ended` reports how it finished, once.
  */
-export function createImportWatcher(options: {
-  ended?: (state: MigrationJobState, status: MigrationJobStatus) => void;
-} = {}) {
+export function createImportWatcher(
+  options: {
+    ended?: (state: MigrationJobState, status: MigrationJobStatus) => void;
+  } = {}
+) {
   let status = $state<MigrationJobStatus>();
   let acknowledged = $state(false);
 
   /**
-   * Follows the watched import, and one named later in this tab. Returns the function that
-   * stops it.
+   * Follows the watched import, and one named later in this tab. Returns the function that stops
+   * it.
    */
   function start(): () => void {
     let stop = follow();

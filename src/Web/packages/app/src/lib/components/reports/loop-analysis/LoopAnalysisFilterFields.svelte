@@ -46,8 +46,15 @@
     clamped: boolean;
   }
 
-  let { value, onchange, applied = null, appliedExercise = null, unavailable = null, profileNames, clamped }: Props =
-    $props();
+  let {
+    value,
+    onchange,
+    applied = null,
+    appliedExercise = null,
+    unavailable = null,
+    profileNames,
+    clamped,
+  }: Props = $props();
 
   const update = (patch: Partial<LoopAnalysisFilterState>) => onchange({ ...value, ...patch });
 
@@ -72,7 +79,9 @@
   );
 
   const masks = $derived(maskLabels());
-  const requiredScope = $derived(new Map((unavailable ?? []).map((f) => [f.filter ?? "", f.requiredScope ?? ""])));
+  const requiredScope = $derived(
+    new Map((unavailable ?? []).map((f) => [f.filter ?? "", f.requiredScope ?? ""]))
+  );
   const usable = (key: MaskKey | "profileName") => !requiredScope.has(key);
   const reason = (key: MaskKey | "profileName") => missingScopeReason(requiredScope.get(key) ?? "");
 
@@ -104,12 +113,16 @@
       </Select.Trigger>
       <Select.Content>
         {#each Object.values(LoopAnalysisComparison) as option (option)}
-          <Select.Item value={option} label={compareLabels[option]}>{compareLabels[option]}</Select.Item>
+          <Select.Item value={option} label={compareLabels[option]}
+            >{compareLabels[option]}</Select.Item
+          >
         {/each}
       </Select.Content>
     </Select.Root>
     {#if clamped}
-      <p class="text-xs text-muted-foreground">You cannot compare, because you can see only the most recent history.</p>
+      <p class="text-xs text-muted-foreground">
+        You cannot compare, because you can see only the most recent history.
+      </p>
     {/if}
     {#if compare === LoopAnalysisComparison.Custom}
       <div class="grid grid-cols-2 gap-2">
@@ -209,12 +222,15 @@
           checked={enabled && maskChecked(key)}
           disabled={!enabled || maskLoading(key)}
           aria-describedby={enabled ? undefined : `loop-analysis-${key}-reason`}
-          onCheckedChange={(checked) => update({ masks: { ...value.masks, [key]: checked === true } })}
+          onCheckedChange={(checked) =>
+            update({ masks: { ...value.masks, [key]: checked === true } })}
         />
         <div class="grid gap-0.5">
           <Label for="loop-analysis-{key}" variant="option">{masks[key]}</Label>
           {#if !enabled}
-            <span id="loop-analysis-{key}-reason" class="text-xs text-muted-foreground">{reason(key)}</span>
+            <span id="loop-analysis-{key}-reason" class="text-xs text-muted-foreground"
+              >{reason(key)}</span
+            >
           {:else if key === "excludeExercise"}
             <ExerciseDefinition applied={appliedExercise} class="text-xs text-muted-foreground" />
             <ExerciseAdjustmentPicker />

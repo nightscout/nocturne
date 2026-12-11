@@ -161,6 +161,132 @@ public class ClockFaceConfigTests
         config.Validate().Should().BeNull();
     }
 
+    private static ClockFaceConfig ChartFace(ClockChartConfig chart) => new()
+    {
+        Rows = [new ClockRow { Elements = [new ClockElement { Type = "chart", ChartConfig = chart }] }],
+    };
+
+    [Theory]
+    [InlineData(45, "cone", "continuous", "#22c55e", "predictionMinutes")]
+    [InlineData(30, "cloud", "continuous", "#22c55e", "predictionDisplayMode")]
+    [InlineData(30, "cone", "rainbow", "#22c55e", "lineColorMode")]
+    [InlineData(30, "cone", "single", "green", "lineColor")]
+    [InlineData(30, "cone", "single", "#22c55", "lineColor")]
+    public void A_chart_setting_outside_the_offered_values_is_refused(
+        int minutes, string mode, string colorMode, string color, string field)
+    {
+        var chart = new ClockChartConfig
+        {
+            PredictionMinutes = minutes,
+            PredictionDisplayMode = mode,
+            LineColorMode = colorMode,
+            LineColor = color,
+        };
+
+        ChartFace(chart).Validate().Should().StartWith($"{field}:");
+    }
+
+    [Theory]
+    [InlineData(15, "lines", "single", "#FF00aa")]
+    [InlineData(240, "cob", "threshold", "#000000")]
+    public void An_offered_chart_setting_saves(int minutes, string mode, string colorMode, string color)
+    {
+        var chart = new ClockChartConfig
+        {
+            PredictionMinutes = minutes,
+            PredictionDisplayMode = mode,
+            LineColorMode = colorMode,
+            LineColor = color,
+        };
+
+        ChartFace(chart).Validate().Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("cone")]
+    [InlineData("lines")]
+    [InlineData("main")]
+    [InlineData("iob")]
+    [InlineData("zt")]
+    [InlineData("uam")]
+    [InlineData("cob")]
+    public void Every_prediction_style_the_app_offers_saves(string mode) =>
+        ChartFace(new ClockChartConfig { PredictionDisplayMode = mode }).Validate().Should().BeNull();
+
+    [Theory]
+    [InlineData("single")]
+    [InlineData("threshold")]
+    [InlineData("continuous")]
+    public void Every_line_color_mode_the_app_offers_saves(string mode) =>
+        ChartFace(new ClockChartConfig { LineColorMode = mode }).Validate().Should().BeNull();
+
+    [Theory]
+    [InlineData("""{ "lineColorMode": null }""", "lineColorMode:")]
+    [InlineData("""{ "lineColor": null }""", "lineColor:")]
+    public void An_explicit_null_line_setting_is_refused(string chartConfig, string field)
+    {
+        var face = JsonSerializer.Deserialize<ClockFaceConfig>(
+            $$"""{ "rows": [{ "elements": [{ "type": "chart", "chartConfig": {{chartConfig}} }] }] }""",
+            StorageOptions)!;
+
+        face.Validate().Should().StartWith(field);
+    }
+
+    [Fact]
+    public void The_first_chart_setting_outside_the_offered_values_is_the_one_named()
+    {
+        ChartFace(new ClockChartConfig { PredictionMinutes = 45, PredictionDisplayMode = "x", LineColorMode = "x", LineColor = "x" })
+            .Validate().Should().StartWith("predictionMinutes");
+        ChartFace(new ClockChartConfig { PredictionDisplayMode = "x", LineColorMode = "x", LineColor = "x" })
+            .Validate().Should().StartWith("predictionDisplayMode");
+        ChartFace(new ClockChartConfig { LineColorMode = "x", LineColor = "x" })
+            .Validate().Should().StartWith("lineColorMode");
+    }
+
+    [Fact]
+    public void A_refused_prediction_range_names_the_offered_minutes()
+    {
+        ChartFace(new ClockChartConfig { PredictionMinutes = 45 }).Validate()
+            .Should().Be("predictionMinutes: must be one of 15, 30, 60, 120, 180, 240");
+    }
+
+    [Fact]
+    public void A_chart_saved_without_the_settings_holds_the_app_defaults()
+    {
+        var face = JsonSerializer.Deserialize<ClockFaceConfig>(
+            """{ "rows": [{ "elements": [{ "type": "chart", "chartConfig": { "showBolus": true } }] }] }""",
+            StorageOptions)!;
+
+        var chart = face.Rows.Single().Elements.Single().ChartConfig!;
+
+        chart.PredictionMinutes.Should().Be(30);
+        chart.PredictionDisplayMode.Should().Be("cone");
+        chart.LineColorMode.Should().Be("continuous");
+        chart.LineColor.Should().Be("#22c55e");
+        face.Validate().Should().BeNull();
+    }
+
+    [Fact]
+    public void An_explicit_null_chart_setting_is_refused_rather_than_thrown_on()
+    {
+        var face = JsonSerializer.Deserialize<ClockFaceConfig>(
+            """{ "rows": [{ "elements": [{ "type": "chart", "chartConfig": { "predictionDisplayMode": null } }] }] }""",
+            StorageOptions)!;
+
+        face.Validate().Should().StartWith("predictionDisplayMode:");
+    }
+
+    [Fact]
+    public void A_chart_setting_on_an_element_that_is_not_a_chart_is_not_read()
+    {
+        var config = new ClockFaceConfig
+        {
+            Rows = [new ClockRow { Elements = [new ClockElement { Type = "sg", ChartConfig = new ClockChartConfig { PredictionMinutes = 7 } }] }],
+        };
+
+        config.Validate().Should().BeNull();
+    }
+
     [Fact]
     public void A_missing_row_list_or_element_is_refused_rather_than_thrown_on()
     {

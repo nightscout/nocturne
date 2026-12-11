@@ -1,10 +1,6 @@
 <script lang="ts">
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
-  import {
-    directionArrowCount,
-    directionGlyph,
-    directionRotation,
-  } from "@nocturne/ui/glucose";
+  import { directionArrowCount, directionGlyph, directionRotation } from "@nocturne/ui/glucose";
 
   interface Props {
     direction: string;

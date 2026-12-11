@@ -80,6 +80,8 @@ services:
       DemoService__Enabled: "false"
       # Specs read v3 history the moment they write; production keeps the default commit margin.
       PostgreSql__HistoryCommitMarginMilliseconds: "0"
+      # Apply, as every instance does by default; migration-overlap.ts starts this checkout with Verify.
+      PostgreSql__StartupMigrations: ${E2E_STARTUP_MIGRATIONS:-Apply}
       NOCTURNE_ENABLE_DEV_ONLY_ENDPOINTS: "true"
       NOCTURNE_GOOGLE_HEALTH_MOCK: "true"
       NOCTURNE_EVERSENSE_MOCK: "true"

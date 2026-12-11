@@ -171,9 +171,9 @@ falling fast.
 - **Settings:** one direction.
 - **Use it for:** rules that read like the arrow on your CGM app.
 - **Good to know:** the direction is worked out from the rate of change. Rising
-  fast is 3 mg/dL a minute or more. Rising is 1 up to 3. Flat is from falling 1
-  to rising 1 (a fall of exactly 1 counts as flat). Falling is more than 1 up to
-  3 (a fall of exactly 3 counts as falling). Falling fast is more than 3. Use
+  fast is a rise of more than 3 mg/dL a minute. Rising is more than 1, up to and
+  including 3. Flat is from falling 1 to rising 1, both included. Falling is a
+  fall of more than 1, up to and including 3. Falling fast is more than 3. Use
   **Rate of change** when you want a precise number.
 
 ### Sensor stale

@@ -91,6 +91,54 @@ export function compose(project: string, args: string[], extraEnv: NodeJS.Proces
   });
 }
 
+/**
+ * A one-off container of `service` (`docker compose run --rm --no-deps`) beside whatever the project
+ * already runs, with `options` before the service and `command` after it. Removed if it still runs
+ * after `timeoutMs`, which `timedOut` reports.
+ */
+export async function composeRun(
+  project: string,
+  service: string,
+  { options = [], command = [] }: { options?: string[]; command?: string[] },
+  extraEnv: NodeJS.ProcessEnv,
+  timeoutMs: number,
+): Promise<{ code: number; timedOut: boolean }> {
+  const name = `${project}-${service}-run-${Date.now()}`;
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    spawnSync("docker", ["rm", "--force", name], { env, stdio: "ignore" });
+  }, timeoutMs);
+  try {
+    const code = await compose(project, ["run", "--rm", "--no-deps", "--name", name, ...options, service, ...command], extraEnv);
+    return { code, timedOut };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * {@link composeRun} with the container's standard output captured rather than shown; its standard
+ * error is shown. A timed-out run reports code 1.
+ */
+export function composeCapture(
+  project: string,
+  service: string,
+  command: string[],
+  extraEnv: NodeJS.ProcessEnv,
+  timeoutMs: number,
+): { code: number; stdout: string; timedOut: boolean } {
+  const name = `${project}-${service}-run-${Date.now()}`;
+  const result = spawnSync("docker", ["compose", "-p", project, "-f", join(E2E_DIR, "docker-compose.yml"),
+    "run", "--rm", "--no-deps", "--name", name, service, ...command], {
+    env: { ...env, ...extraEnv }, cwd: REPO_ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "inherit"], timeout: timeoutMs,
+  });
+  const timedOut = result.error !== undefined || result.signal !== null;
+  if (timedOut) spawnSync("docker", ["rm", "--force", name], { env, stdio: "ignore" });
+  return { code: result.status ?? 1, stdout: result.stdout ?? "", timedOut };
+}
+
 /** Run before a stack starts, so the artifact holds only this run's crash dumps. */
 export function clearCrashDumps() {
   rmSync(CRASH_DIR, { recursive: true, force: true });

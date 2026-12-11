@@ -10,11 +10,18 @@ let faces: { id: string; name: string; screen?: { state: ClockScreenState } }[] 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn() }));
 
 vi.mock("#lib/api/generated/clockFaces.generated.remote.js", () => ({
-  list: () => Object.assign(remoteQuery(() => faces), { refresh: mocks.refresh }),
+  list: () =>
+    Object.assign(
+      remoteQuery(() => faces),
+      { refresh: mocks.refresh }
+    ),
   create: vi.fn(),
   remove: vi.fn(),
   getById: (id: string) =>
-    remoteQuery(() => ({ id, config: { rows: [], settings: { showAlerts: true, allowAcknowledge: true } } })),
+    remoteQuery(() => ({
+      id,
+      config: { rows: [], settings: { showAlerts: true, allowAcknowledge: true } },
+    })),
 }));
 vi.mock("#lib/api/generated/clockFaceDatas.generated.remote.js", () => ({
   getClockFaceParts: () => remoteQuery(() => []),
@@ -47,7 +54,9 @@ describe("clock page", () => {
 
     await expect.element(browserPage.getByRole("button", { name: "New clock" })).toBeVisible();
     await expect.element(browserPage.getByRole("button", { name: "Edit" })).toBeVisible();
-    await expect.element(browserPage.getByRole("button", { name: "Delete clock face" })).toBeInTheDocument();
+    await expect
+      .element(browserPage.getByRole("button", { name: "Delete clock face" }))
+      .toBeInTheDocument();
   });
 
   it("offers to set up a screen only to a caller holding sharing.manage", async () => {
@@ -58,7 +67,9 @@ describe("clock page", () => {
 
     page.data.effectivePermissions = ["sharing.manage"];
     render(ClockPage);
-    await expect.element(browserPage.getByRole("button", { name: "Set up a screen" })).toBeVisible();
+    await expect
+      .element(browserPage.getByRole("button", { name: "Set up a screen" }))
+      .toBeVisible();
   });
 
   it("opens the setup sheet with the face's link and what its saved settings let the screen do", async () => {
@@ -72,7 +83,9 @@ describe("clock page", () => {
     await expect
       .element(sheet.getByRole("textbox", { name: "Clock link" }))
       .toHaveValue(`${page.url.origin}/clock/face-1`);
-    await expect.element(sheet.getByText(/The screen shows the clock face "Bedside"/)).toBeVisible();
+    await expect
+      .element(sheet.getByText(/The screen shows the clock face "Bedside"/))
+      .toBeVisible();
     await expect.element(sheet.getByText(/hold a button to acknowledge the alert/)).toBeVisible();
   });
 
@@ -85,7 +98,9 @@ describe("clock page", () => {
 
     page.data.effectivePermissions = ["sharing.manage"];
     render(ClockPage);
-    await expect.element(browserPage.getByRole("button", { name: "Create Clock Face" })).toBeVisible();
+    await expect
+      .element(browserPage.getByRole("button", { name: "Create Clock Face" }))
+      .toBeVisible();
   });
 
   it("shows whether a screen is showing each face", async () => {

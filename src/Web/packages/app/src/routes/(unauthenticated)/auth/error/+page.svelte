@@ -25,8 +25,7 @@
   const authStatusQuery = getAuthStatus();
   const emailRecoveryOffered = $derived(authStatusQuery.current?.emailRecoveryOffered ?? false);
   const description = $derived(
-    page.url.searchParams.get("description") ||
-      "An authentication error occurred"
+    page.url.searchParams.get("description") || "An authentication error occurred"
   );
 
   /** Get a user-friendly error title based on error code */

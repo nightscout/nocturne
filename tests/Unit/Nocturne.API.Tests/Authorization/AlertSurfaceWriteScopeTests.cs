@@ -72,6 +72,11 @@ public class AlertSurfaceWriteScopeTests
             ["NotificationsController.MarkAllAsRead"] = "read state on the caller's own rows",
             ["NotificationsController.DismissNotification"] = "archive flag on the caller's own row",
 
+            // Which types the caller's own bell shows. Every alert-rule notice (alert.*, alerts.*) always
+            // shows, so no alert or excursion leaves anyone's bell. A tracker reminder, which can be turned
+            // off, is not alert-rule or excursion state, and delivery by any channel is unchanged.
+            ["NotificationsController.SetBellSetting"] = "the caller's own bell; alert-rule notices always show",
+
             // Gated on alerts.read rather than alerts.readwrite, so a share or guest link holding
             // alerts.read can say it saw a firing alarm. AlertReceiptService appends one receipt per
             // viewer and touches no excursion, instance, mute or delivery, so escalation is unchanged

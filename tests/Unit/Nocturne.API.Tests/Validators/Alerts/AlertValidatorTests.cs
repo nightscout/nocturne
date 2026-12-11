@@ -1,6 +1,7 @@
 using FluentValidation.TestHelper;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Validators.Alerts;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Alerts;
 using Xunit;
 
@@ -50,6 +51,24 @@ public class SnoozeRequestValidatorTests
     {
         var result = _validator.TestValidate(new SnoozeRequest { Minutes = 1 });
         result.ShouldNotHaveAnyValidationErrors();
+    }
+}
+
+public class MarkFailedRequestValidatorTests
+{
+    private readonly MarkFailedRequestValidator _validator = new();
+
+    [Theory]
+    [InlineData(ColumnLengths.AlertDelivery.LastError, false)]
+    [InlineData(ColumnLengths.AlertDelivery.LastError + 1, true)]
+    public void An_error_longer_than_the_column_is_refused(int length, bool refused)
+    {
+        var result = _validator.TestValidate(new MarkFailedRequest { Error = new string('e', length) });
+
+        if (refused)
+            result.ShouldHaveValidationErrorFor(x => x.Error);
+        else
+            result.ShouldNotHaveValidationErrorFor(x => x.Error);
     }
 }
 

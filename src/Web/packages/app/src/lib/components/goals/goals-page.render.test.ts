@@ -6,12 +6,16 @@ import { LayeredChart } from "@nocturne/charts";
 import { readReport } from "@nocturne/charts/core";
 import { makeGoal, makeGoals, makeTrajectoryRun } from "./goal-fixtures.js";
 
-/** A query as the server has it: nothing in `current`, and its value, or its rejection, for whoever awaits it. */
+/**
+ * A query as the server has it: nothing in `current`, and its value, or its rejection, for whoever
+ * awaits it.
+ */
 function serverQuery<T>(read: () => Promise<T>) {
   return {
     current: undefined,
     error: undefined,
-    then: (done: (value: T) => unknown, failed?: (reason: unknown) => unknown) => read().then(done, failed),
+    then: (done: (value: T) => unknown, failed?: (reason: unknown) => unknown) =>
+      read().then(done, failed),
   };
 }
 
@@ -62,7 +66,8 @@ function redirectTo(location: string): unknown {
 }
 
 /** What the kit's `error(status)` rejects a query with. */
-const refused = (status: number) => Promise.reject({ status, body: { message: "Too many requests" } });
+const refused = (status: number) =>
+  Promise.reject({ status, body: { message: "Too many requests" } });
 
 beforeEach(() => {
   reads.goals = async () => makeGoals([makeGoal({ dueOn: "2027-03-01" })]);
@@ -88,7 +93,10 @@ describe("the Goals route's load", () => {
 
   it("sends the reader on where a read answers with a redirect, and keeps any other refusal for the page", async () => {
     reads.goals = () => Promise.reject(redirectTo("/auth/login"));
-    await expect(load({ parent: layout })).rejects.toMatchObject({ status: 302, location: "/auth/login" });
+    await expect(load({ parent: layout })).rejects.toMatchObject({
+      status: 302,
+      location: "/auth/login",
+    });
 
     reads.goals = () => refused(500);
     const { first } = await load({ parent: layout });
@@ -124,7 +132,9 @@ describe("the Goals page in the server's render", () => {
 
   it("waits for no chart for a goal the reader cannot check, and none where no goal is in force", async () => {
     reads.goals = async () =>
-      makeGoals([makeGoal({ progress: undefined, uncheckable: GoalUncheckableReason.HistoryLimited })]);
+      makeGoals([
+        makeGoal({ progress: undefined, uncheckable: GoalUncheckableReason.HistoryLimited }),
+      ]);
     const unchecked = await renderPage();
     reads.goals = async () => makeGoals([]);
     const empty = await renderPage();
@@ -137,7 +147,8 @@ describe("the Goals page in the server's render", () => {
   it("shows the 720 px plot only where the chart's own box is wide enough for it, and keeps the box's height where it is not", async () => {
     const { body } = await renderPage();
 
-    const box = body.match(/<div class="([^"]*)"[^>]*data-testid="report-layered-chart"/)?.[1] ?? "";
+    const box =
+      body.match(/<div class="([^"]*)"[^>]*data-testid="report-layered-chart"/)?.[1] ?? "";
     expect(box).toContain("@max-3xl:invisible");
     expect(box).not.toContain("max-xl:invisible");
     expect(box).toContain("overflow-hidden");
@@ -155,7 +166,9 @@ describe("the Goals page in the server's render", () => {
     expect(body).toContain('role="tablist"');
     expect(body.match(/data-testid="goal-cell"/g)).toHaveLength(1);
     expect(body).toContain('data-testid="goal-record"');
-    expect(body).toMatch(/data-testid="goal-trajectory"[^>]*>\s*(<!--[^>]*-->)*\s*<p class="text-sm" role="alert"/);
+    expect(body).toMatch(
+      /data-testid="goal-trajectory"[^>]*>\s*(<!--[^>]*-->)*\s*<p class="text-sm" role="alert"/
+    );
     expect(body).not.toContain("report-layered-chart");
     expect(body).not.toContain('data-testid="goals-error"');
   });
@@ -177,7 +190,11 @@ describe("the Goals page in the server's render", () => {
     const panel = readReport(makeTrajectoryRun().result)!.panels[0];
     const format = { locale: "en-GB", hour12: false, timeZone: "UTC" };
 
-    expect(render(LayeredChart, { props: { panel, format } }).body).not.toContain("report-layer-step");
-    expect(render(LayeredChart, { props: { panel, format, ssr: true } }).body).toContain("report-layer-step");
+    expect(render(LayeredChart, { props: { panel, format } }).body).not.toContain(
+      "report-layer-step"
+    );
+    expect(render(LayeredChart, { props: { panel, format, ssr: true } }).body).toContain(
+      "report-layer-step"
+    );
   });
 });

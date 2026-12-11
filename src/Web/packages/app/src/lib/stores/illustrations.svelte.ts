@@ -1,10 +1,6 @@
 import { browser } from "$app/env";
 import { prefersReducedMotion } from "svelte/motion";
-import {
-  PRESENTATIONS,
-  setPresentation,
-  type Presentation,
-} from "water-ui";
+import { PRESENTATIONS, setPresentation, type Presentation } from "water-ui";
 
 const STORAGE_KEY = "nocturne-illustrations";
 
@@ -54,8 +50,8 @@ export function artworkMotionReduced(): boolean {
 }
 
 /**
- * Whether watercolour the page could do without is worth loading or booting: not with
- * illustrations off, nor when the browser asks to save data. Reactive on the preference.
+ * Whether watercolour the page could do without is worth loading or booting: not with illustrations
+ * off, nor when the browser asks to save data. Reactive on the preference.
  */
 export function watercolourWanted(): boolean {
   if (illustrations.current === "off") return false;

@@ -466,7 +466,7 @@ public class IobCalculator(
             DeviceBasaliob = reading.Name == DeviceReading.OpenApsName ? reading.BasalIob : null,
             Source = reading.Name,
             Device = reading.Device,
-            Mills = reading.IobMills ?? reading.Mills,
+            Mills = reading.IobTime,
             ReportedByDevice = true,
         };
     }

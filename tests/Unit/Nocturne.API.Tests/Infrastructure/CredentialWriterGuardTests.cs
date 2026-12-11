@@ -33,6 +33,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// way is not seen. A call is not checked to come before the write it guards.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class CredentialWriterGuardTests
 {
     private const string ControllersDirectory = "src/API/Nocturne.API/Controllers";
