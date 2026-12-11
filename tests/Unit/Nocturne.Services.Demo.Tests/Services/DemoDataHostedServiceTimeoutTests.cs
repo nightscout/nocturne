@@ -163,6 +163,27 @@ public class DemoDataHostedServiceTimeoutTests
         api.CountOf(Seed).Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_requested_regeneration_or_reconfigure_seeds_every_person_again(bool reconfigure)
+    {
+        var api = new TimeoutApi(Now);
+        var people = DemoClinic.People.Count;
+
+        await using var run = await RunAsync(api, new DemoModeConfiguration());
+        await run.AdvanceUntilAsync("the people seeded for the start", () => api.CountOf(PersonSeed) >= people);
+
+        if (reconfigure)
+            run.Service.Reconfigure();
+        else
+            run.Service.RequestRegeneration();
+        await Eventually.UntilAsync(
+            "every person seeded again after the request",
+            () => api.CountOf(PersonSeed) >= 2 * people && api.CountOf(Reset) >= 1,
+            patience: TimeSpan.FromSeconds(5));
+    }
+
     [Fact]
     public async Task A_reconfigure_whose_seed_fails_still_resumes()
     {

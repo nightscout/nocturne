@@ -28,6 +28,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// </para>
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public partial class DuplicateFlagWriterGuardTests
 {
     private const string Data = "src/Infrastructure/Nocturne.Infrastructure.Data";

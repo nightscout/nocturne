@@ -9,6 +9,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// health data out of the tenant's rows.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class JobCursorShapeGuardTests
 {
     [Fact]

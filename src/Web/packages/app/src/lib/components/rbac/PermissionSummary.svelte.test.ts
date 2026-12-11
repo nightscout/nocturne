@@ -18,7 +18,9 @@ describe("PermissionSummary", () => {
     render(PermissionSummary, { props: { permissions: ["audit.manage", "audit.read"] } });
 
     await expect.element(page.getByText("Manage audit settings", { exact: true })).toBeVisible();
-    await expect.element(page.getByText("View audit logs", { exact: true })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText("View audit logs", { exact: true }))
+      .not.toBeInTheDocument();
   });
 
   it("collapses a full-access grant to one row", async () => {

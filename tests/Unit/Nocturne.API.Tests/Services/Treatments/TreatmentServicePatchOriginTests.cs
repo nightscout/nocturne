@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Models;
@@ -30,7 +32,8 @@ public class TreatmentServicePatchOriginTests
     {
         var treatment = JsonSerializer.Deserialize<Treatment>(JsonSerializer.Serialize(TempBasalToTreatmentMapper.ToTreatment(Stored())))!;
         using var body = JsonDocument.Parse(patch);
-        TreatmentService.ApplyJsonPatch(treatment, body.RootElement);
+        TreatmentService.ApplyJsonPatch(treatment, body.RootElement,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
         var written = TreatmentDecomposer.MapToTempBasal(treatment, correlationId: null);
         TreatmentDecomposer.SettleEchoedTempBasalOrigin(written, treatment, Stored());
         return written;

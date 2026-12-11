@@ -57,6 +57,7 @@ public class UserPreferencesControllerTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void SupportedLanguages_areTheCodesOfSupportedLocalesJson()
     {
         var path = Path.Combine(RepoTree.Root, "src", "Web", "packages", "locales", "supportedLocales.json");

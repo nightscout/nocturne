@@ -4,7 +4,11 @@
 -->
 <script lang="ts">
   import Lock from "@lucide/svelte/icons/lock";
-  import { TenantOverviewGoalsState, type GoalView, type TenantOverviewGoals } from "@nocturne/api-client";
+  import {
+    TenantOverviewGoalsState,
+    type GoalView,
+    type TenantOverviewGoals,
+  } from "@nocturne/api-client";
   import GoalPin from "#lib/components/goals/GoalPin.svelte";
   import {
     changeLine,
@@ -53,7 +57,10 @@
     </p>
   {:else}
     {#if limited}
-      <p class="flex items-center gap-1.5 text-sm text-muted-foreground" data-testid="person-goals-limited">
+      <p
+        class="flex items-center gap-1.5 text-sm text-muted-foreground"
+        data-testid="person-goals-limited"
+      >
         <Lock class="size-3.5 shrink-0" aria-hidden="true" />
         {uncheckableLine(list[0])}
       </p>
@@ -73,7 +80,9 @@
           </div>
           <GoalPin {goal} size="sm" />
           {#if reason}
-            <p class="text-sm text-pretty text-muted-foreground" data-testid="person-goal-reason">{reason}</p>
+            <p class="text-sm text-pretty text-muted-foreground" data-testid="person-goal-reason">
+              {reason}
+            </p>
           {:else if stated}
             <p class="text-sm text-pretty" data-testid="person-goal-statement">{stated}</p>
           {/if}

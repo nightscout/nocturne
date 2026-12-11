@@ -34,7 +34,12 @@ function teamWith(staff: TenantTeamStaff[]): TenantTeamAccess {
 
 function show(
   staff: TenantTeamStaff[],
-  extra: Partial<{ canDecide: boolean; currentSubjectId: string; busy: string | null; team: TenantTeamAccess }> = {},
+  extra: Partial<{
+    canDecide: boolean;
+    currentSubjectId: string;
+    busy: string | null;
+    team: TenantTeamAccess;
+  }> = {}
 ) {
   const onApprove = vi.fn();
   const onDecline = vi.fn();
@@ -65,7 +70,13 @@ describe("TeamStaffList statuses", () => {
   });
 
   it("says Approved, not that they see the site, for a staff member whose own time ended", async () => {
-    show([{ ...approved, narrowing: { limitTo24Hours: false, endsAt: accessEndInstant("2020-01-01") }, hasEnded: true }]);
+    show([
+      {
+        ...approved,
+        narrowing: { limitTo24Hours: false, endsAt: accessEndInstant("2020-01-01") },
+        hasEnded: true,
+      },
+    ]);
 
     await expect.element(row("Ari")).toHaveTextContent("Approved");
     expect(page.getByText("Can see this site").elements()).toHaveLength(0);
@@ -73,7 +84,11 @@ describe("TeamStaffList statuses", () => {
 
   it("says Approved, not that they see the site, when the team's access has ended", async () => {
     show([approved], {
-      team: { ...teamWith([approved]), accessEndsAt: accessEndInstant("2020-01-01"), hasEnded: true },
+      team: {
+        ...teamWith([approved]),
+        accessEndsAt: accessEndInstant("2020-01-01"),
+        hasEnded: true,
+      },
     });
 
     await expect.element(row("Ari")).toHaveTextContent("Approved");
@@ -95,7 +110,11 @@ describe("TeamStaffList statuses", () => {
       .getByRole("list", { name: "Staff of Clinic" })
       .element()
       .querySelectorAll(":scope > li");
-    expect([...names].map((li) => li.textContent?.match(/Wren|Ari|Dee/)?.[0])).toEqual(["Wren", "Ari", "Dee"]);
+    expect([...names].map((li) => li.textContent?.match(/Wren|Ari|Dee/)?.[0])).toEqual([
+      "Wren",
+      "Ari",
+      "Dee",
+    ]);
   });
 
   it("says the team has no staff when it has none", async () => {
@@ -168,11 +187,13 @@ describe("TeamStaffList owner controls", () => {
     await page.getByRole("button", { name: "Decline Ari" }).click();
     const dialog = page.getByRole("alertdialog");
     await expect.element(dialog).toHaveTextContent("Decline Ari?");
-    await expect.element(dialog).toHaveTextContent("They do not see this site's data through the team.");
+    await expect
+      .element(dialog)
+      .toHaveTextContent("They do not see this site's data through the team.");
     await expect
       .element(dialog)
       .toHaveTextContent(
-        "They stay declined if they leave the team and join again, until you approve them or stop the team's access.",
+        "They stay declined if they leave the team and join again, until you approve them or stop the team's access."
       );
     expect(onDecline).not.toHaveBeenCalled();
 
@@ -213,22 +234,29 @@ describe("TeamStaffList stopped staff", () => {
     ["waiting", waiting],
     ["approved", approved],
     ["declined", declined],
-  ])("shows Stopped in place of the status of a stopped %s staff member, with no approve or decline", async (_, member) => {
-    show([stopped(member)]);
+  ])(
+    "shows Stopped in place of the status of a stopped %s staff member, with no approve or decline",
+    async (_, member) => {
+      show([stopped(member)]);
 
-    const name = member.displayName ?? "";
-    await expect.element(row(name)).toHaveTextContent("Stopped");
-    await expect.element(row(name)).toHaveTextContent("Cannot see this site through any team.");
-    for (const status of ["Approved", "Declined", "Waits for"]) {
-      expect(row(name).getByText(status, { exact: false }).elements()).toHaveLength(0);
+      const name = member.displayName ?? "";
+      await expect.element(row(name)).toHaveTextContent("Stopped");
+      await expect.element(row(name)).toHaveTextContent("Cannot see this site through any team.");
+      for (const status of ["Approved", "Declined", "Waits for"]) {
+        expect(row(name).getByText(status, { exact: false }).elements()).toHaveLength(0);
+      }
+      expect(page.getByRole("button", { name: /^(Approve|Decline) / }).elements()).toHaveLength(0);
+      expect(page.getByRole("button", { name: `Stop ${name}'s access` }).elements()).toHaveLength(
+        0
+      );
+      await expect.element(page.getByRole("button", { name: `Let ${name} back in` })).toBeVisible();
     }
-    expect(page.getByRole("button", { name: /^(Approve|Decline) / }).elements()).toHaveLength(0);
-    expect(page.getByRole("button", { name: `Stop ${name}'s access` }).elements()).toHaveLength(0);
-    await expect.element(page.getByRole("button", { name: `Let ${name} back in` })).toBeVisible();
-  });
+  );
 
   it("does not say a stopped staff member sees the site while the owner trusts the whole team", async () => {
-    show([stopped(waiting)], { team: { ...teamWith([stopped(waiting)]), staffRule: "team_trusted" } });
+    show([stopped(waiting)], {
+      team: { ...teamWith([stopped(waiting)]), staffRule: "team_trusted" },
+    });
 
     await expect.element(row("Wren")).toHaveTextContent("Stopped");
     expect(page.getByText("Can see this site", { exact: false }).elements()).toHaveLength(0);
@@ -241,9 +269,11 @@ describe("TeamStaffList stopped staff", () => {
       show(staff, { team: { ...teamWith(staff), staffRule } });
 
       for (const name of ["Wren", "Ari", "Dee"]) {
-        await expect.element(page.getByRole("button", { name: `Stop ${name}'s access` })).toBeVisible();
+        await expect
+          .element(page.getByRole("button", { name: `Stop ${name}'s access` }))
+          .toBeVisible();
       }
-    },
+    }
   );
 
   it("offers an owner no Stop access on their own staff line", async () => {
@@ -262,7 +292,7 @@ describe("TeamStaffList stopped staff", () => {
     await expect
       .element(dialog)
       .toHaveTextContent(
-        "Ari stops seeing this site's data through every team, now and later. Access they have through you directly does not change. You can undo this.",
+        "Ari stops seeing this site's data through every team, now and later. Access they have through you directly does not change. You can undo this."
       );
     expect(onBlock).not.toHaveBeenCalled();
 
@@ -277,19 +307,29 @@ describe("TeamStaffList stopped staff", () => {
     await page.getByRole("button", { name: "Let Ari back in" }).click();
     const dialog = page.getByRole("alertdialog");
     await expect.element(dialog).toHaveTextContent("Let Ari back in?");
-    await expect.element(dialog).toHaveTextContent("Ari gets back what each team gives them at this site.");
     await expect
       .element(dialog)
-      .toHaveTextContent("If they have approval, or you trust the whole team, they see this site's data again.");
+      .toHaveTextContent("Ari gets back what each team gives them at this site.");
     await expect
       .element(dialog)
-      .toHaveTextContent("If a team limits its staff to their groups, they must also be in a group with this site.");
+      .toHaveTextContent(
+        "If they have approval, or you trust the whole team, they see this site's data again."
+      );
     await expect
       .element(dialog)
-      .toHaveTextContent("If they wait for approval and you do not trust the whole team, they wait again.");
+      .toHaveTextContent(
+        "If a team limits its staff to their groups, they must also be in a group with this site."
+      );
     await expect
       .element(dialog)
-      .toHaveTextContent("If they have a decline and you do not trust the whole team, they stay out.");
+      .toHaveTextContent(
+        "If they wait for approval and you do not trust the whole team, they wait again."
+      );
+    await expect
+      .element(dialog)
+      .toHaveTextContent(
+        "If they have a decline and you do not trust the whole team, they stay out."
+      );
     expect(onUnblock).not.toHaveBeenCalled();
 
     await dialog.getByRole("button", { name: "Let back in" }).click();
@@ -316,7 +356,10 @@ describe("TeamStaffList stopped staff", () => {
 });
 
 describe("TeamStaffList staff outside the team's groups", () => {
-  const outside = (member: TenantTeamStaff): TenantTeamStaff => ({ ...member, outsideTeamGroups: true });
+  const outside = (member: TenantTeamStaff): TenantTeamStaff => ({
+    ...member,
+    outsideTeamGroups: true,
+  });
   const narrowed = (staff: TenantTeamStaff[], staffRule: string): TenantTeamAccess => ({
     ...teamWith(staff),
     staffRule,
@@ -334,7 +377,7 @@ describe("TeamStaffList staff outside the team's groups", () => {
         await expect.element(row(name)).toHaveTextContent(line);
       }
       expect(page.getByText("Can see this site", { exact: false }).elements()).toHaveLength(0);
-    },
+    }
   );
 
   it("says Not approved, not that they wait, for a waiting staff member outside the groups, and keeps Approve and Decline", async () => {

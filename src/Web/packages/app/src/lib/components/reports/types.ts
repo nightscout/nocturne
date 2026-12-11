@@ -1,6 +1,6 @@
 // Store common type definitions for report components
 
-import type { Entry, GlucoseAnalytics, Treatment, TreatmentSummary } from '#lib/api/index.js';
+import type { Entry, GlucoseAnalytics, Treatment, TreatmentSummary } from "#lib/api/index.js";
 
 export interface DayToDayDailyData {
   date: string; // YYYY-MM-DD format
@@ -12,9 +12,7 @@ export interface DayToDayDailyData {
   treatmentSummary: TreatmentSummary;
 }
 
-/**
- * Thresholds for glucose targets used in reports
- */
+/** Thresholds for glucose targets used in reports */
 export interface Thresholds {
   low: number;
   targetBottom: number;
@@ -23,9 +21,7 @@ export interface Thresholds {
   high: number;
 }
 
-/**
- * Treatment data item for display in treatment events
- */
+/** Treatment data item for display in treatment events */
 export interface TreatmentDataItem {
   eventType: string;
   timestamp: string | number;

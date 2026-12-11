@@ -191,7 +191,7 @@ public class ConnectorSyncExecutorTests
         var store = new Mock<IConnectorConfigurationService>();
         var read = store.Setup(s => s.GetConfigurationAsync(name, It.IsAny<CancellationToken>()));
         if (readFails)
-            read.ThrowsAsync(new InvalidOperationException("unreadable"));
+            read.ThrowsAsync(new JsonException("malformed configuration"));
         else
             read.ReturnsAsync(configuration is null
                 ? null
@@ -204,7 +204,7 @@ public class ConnectorSyncExecutorTests
 
         var stored = store.Setup(s => s.GetSecretsAsync(name, It.IsAny<CancellationToken>()));
         if (secretsFail)
-            stored.ThrowsAsync(new InvalidOperationException("undecryptable"));
+            stored.ThrowsAsync(new JsonException("malformed secrets"));
         else
             stored.ReturnsAsync(secrets ?? []);
 

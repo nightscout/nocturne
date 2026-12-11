@@ -10,11 +10,7 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { TrackerCategoryIcon } from "#lib/components/icons/index.js";
   import { reachedUrgency } from "#lib/components/trackers/schedule.js";
-  import {
-    ageHoursSince,
-    formatAge,
-    formatLifespan,
-  } from "#lib/components/trackers/age.svelte.js";
+  import { ageHoursSince, formatAge, formatLifespan } from "#lib/components/trackers/age.svelte.js";
   import {
     PROGRESS_FILL,
     VALUE_TONE,
@@ -41,13 +37,7 @@
     ) => void;
   }
 
-  let {
-    instance,
-    definition,
-    now,
-    class: className,
-    onComplete,
-  }: TrackerPillProps = $props();
+  let { instance, definition, now, class: className, onComplete }: TrackerPillProps = $props();
 
   let popoverOpen = $state(false);
 
@@ -80,9 +70,7 @@
   // eslint-disable-next-line shadcn/require-static-classes -- this is the pill component, and PopoverTrigger renders unstyled.
   const pillClasses = $derived(trackerPillClasses(className));
 
-  const label = $derived(
-    instance.definitionName ?? definition?.name ?? "Tracker"
-  );
+  const label = $derived(instance.definitionName ?? definition?.name ?? "Tracker");
   const ageDisplay = $derived(formatAge(ageHours));
 
   function handleComplete() {
@@ -100,7 +88,9 @@
   <Popover.Trigger class={pillClasses} data-pill-trigger data-pill>
     {#if showProgress}
       <span
-        class="absolute bottom-0 left-3 h-px {PROGRESS_FILL[level]} w-[calc((100%-1.5rem)*var(--progress))] transition-all duration-500 ease-out"
+        class="absolute bottom-0 left-3 h-px {PROGRESS_FILL[
+          level
+        ]} w-[calc((100%-1.5rem)*var(--progress))] transition-all duration-500 ease-out"
         style:--progress={progressPercent / 100}
         aria-hidden="true"
       ></span>
@@ -112,7 +102,10 @@
       />
       {label}
     </span>
-    <span class="flex items-center gap-1 text-sm font-medium tabular-nums {VALUE_TONE[level]}" data-pill-value>
+    <span
+      class="flex items-center gap-1 text-sm font-medium tabular-nums {VALUE_TONE[level]}"
+      data-pill-value
+    >
       {#if alertPrefix}
         <TriangleAlert class="size-3.5" aria-hidden="true" />
         <span class="sr-only">{alertPrefix}</span>
@@ -120,12 +113,7 @@
       {ageDisplay}
     </span>
   </Popover.Trigger>
-  <Popover.Content
-    class="w-72 p-0"
-    align="center"
-    side="bottom"
-    data-testid="tracker-pill-popover"
-  >
+  <Popover.Content class="w-72 p-0" align="center" side="bottom" data-testid="tracker-pill-popover">
     <div class="px-4 py-3 border-b border-border">
       <h4 class="font-semibold text-sm flex items-center gap-2">
         <TrackerCategoryIcon
@@ -186,12 +174,7 @@
       {/if}
     </div>
     <div class="p-2 border-t border-border">
-      <Button
-        variant="outline"
-        size="sm"
-        class="w-full"
-        onclick={handleComplete}
-      >
+      <Button variant="outline" size="sm" class="w-full" onclick={handleComplete}>
         <Check class="h-4 w-4 mr-2" />
         Complete tracker
       </Button>

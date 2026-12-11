@@ -2,8 +2,8 @@
 import { daysText, hoursText } from "#lib/utils/count-phrases.svelte.js";
 
 /**
- * Hours elapsed from a server timestamp to `now`, so an age moves on the same clock as the
- * schedule steps it is shown beside. Undefined without a timestamp.
+ * Hours elapsed from a server timestamp to `now`, so an age moves on the same clock as the schedule
+ * steps it is shown beside. Undefined without a timestamp.
  */
 export function ageHoursSince(from: string | Date | undefined, now: number): number | undefined {
   if (!from) return undefined;

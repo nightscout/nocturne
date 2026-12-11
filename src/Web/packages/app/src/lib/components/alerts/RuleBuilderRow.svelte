@@ -72,7 +72,10 @@
     parent: ConditionNode;
     index: number;
     availableRules?: AvailableRule[];
-    /** Tracked at RuleBuilder scope; passed in so every row in a group reacts to the same shift state. */
+    /**
+     * Tracked at RuleBuilder scope; passed in so every row in a group reacts to the same shift
+     * state.
+     */
     shiftHeld: boolean;
     purpose: RulePurpose;
   }
@@ -135,20 +138,21 @@
   let leafTarget = $derived(rowLeafNode(child));
   let isNot = $derived(child.type === "not");
   let isSustained = $derived(
-    child.type === "sustained" ||
-      (isNot && child.not?.child.type === "sustained"),
+    child.type === "sustained" || (isNot && child.not?.child.type === "sustained")
   );
   let margined = $derived(marginedPayload(leafTarget, purpose, isSustained));
   let stored = $derived(marginPayload(leafTarget));
   let chosenCurve = $derived(
-    leafTarget.type === "predicted" && leafTarget.predicted ? curveChoice(leafTarget.predicted) : undefined,
+    leafTarget.type === "predicted" && leafTarget.predicted
+      ? curveChoice(leafTarget.predicted)
+      : undefined
   );
   let sustainedNode = $derived(
     child.type === "sustained"
       ? child
       : isNot && child.not?.child.type === "sustained"
         ? child.not.child
-        : null,
+        : null
   );
   let label = $derived(eyebrow(index, operator));
   let isFirst = $derived(index === 0);
@@ -158,12 +162,10 @@
   // row" zone reorders within the same group, while dropping anywhere on a
   // group row inserts the moving node into that group at the end.
   let rowKey = $derived(`${parent._uid ?? "root"}:${index}`);
-  let isDragSource = $derived(
-    drag.source?.parent === parent && drag.source.index === index,
-  );
+  let isDragSource = $derived(drag.source?.parent === parent && drag.source.index === index);
   let isOverAbove = $derived(drag.overKey === `above:${rowKey}`);
   let isOverGroup = $derived(
-    child.type === "composite" && drag.overKey === `into:${child._uid ?? ""}`,
+    child.type === "composite" && drag.overKey === `into:${child._uid ?? ""}`
   );
 
   function startDrag(e: DragEvent): void {
@@ -223,31 +225,104 @@
       aria-hidden="true"
     ></div>
   {/if}
-{#if child.type === "composite"}
-  <!-- Nested group: indented IFTTT block with eyebrow + actions row above -->
-  <div
-    role="group"
-    data-testid="alert-condition-group"
-    class="rounded-md border bg-background p-2 space-y-2 transition-colors"
-    class:opacity-50={isDragSource}
-    class:ring-2={isOverGroup}
-    class:ring-primary={isOverGroup}
-    draggable="true"
-    ondragstart={startDrag}
-    ondragend={() => drag.end()}
-    ondragover={onDragOverGroup}
-    ondragleave={(e) => {
-      // Only clear when leaving the element itself, not when crossing into a
-      // descendant — relatedTarget being null or outside this element marks
-      // the real exit.
-      const next = e.relatedTarget;
-      if (!(next instanceof Node) || !e.currentTarget.contains(next)) {
-        if (drag.overKey === `into:${child._uid ?? ""}`) drag.overKey = null;
-      }
-    }}
-    ondrop={onDropGroup}
-  >
-    <div class="flex items-center gap-2">
+  {#if child.type === "composite"}
+    <!-- Nested group: indented IFTTT block with eyebrow + actions row above -->
+    <div
+      role="group"
+      data-testid="alert-condition-group"
+      class="rounded-md border bg-background p-2 space-y-2 transition-colors"
+      class:opacity-50={isDragSource}
+      class:ring-2={isOverGroup}
+      class:ring-primary={isOverGroup}
+      draggable="true"
+      ondragstart={startDrag}
+      ondragend={() => drag.end()}
+      ondragover={onDragOverGroup}
+      ondragleave={(e) => {
+        // Only clear when leaving the element itself, not when crossing into a
+        // descendant — relatedTarget being null or outside this element marks
+        // the real exit.
+        const next = e.relatedTarget;
+        if (!(next instanceof Node) || !e.currentTarget.contains(next)) {
+          if (drag.overKey === `into:${child._uid ?? ""}`) drag.overKey = null;
+        }
+      }}
+      ondrop={onDropGroup}
+    >
+      <div class="flex items-center gap-2">
+        <!-- eslint-disable-next-line no-restricted-syntax -- drag handle, not a focusable action -->
+        <button
+          type="button"
+          class="grid size-6 shrink-0 cursor-grab place-items-center text-muted-foreground hover:text-foreground"
+          aria-label="Drag to reorder"
+          tabindex="-1"
+        >
+          <GripVertical class="h-3.5 w-3.5" />
+        </button>
+        <span
+          class="w-12 shrink-0 text-2xs font-semibold uppercase tracking-wider text-muted-foreground"
+        >
+          {label}
+        </span>
+        <div class="min-w-0 flex-1">
+          <RuleBuilder
+            bind:node={parent.composite!.conditions[index]}
+            {availableRules}
+            {purpose}
+            nested
+          />
+        </div>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            {#snippet child({ props }: { props: Record<string, unknown> })}
+              <Button
+                {...props}
+                variant="ghost"
+                size="icon-sm"
+                class="shrink-0"
+                aria-label="Group actions"
+              >
+                <MoreHorizontal class="h-4 w-4" />
+              </Button>
+            {/snippet}
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end">
+            <DropdownMenu.Item onclick={() => wrapChild(parent, index, "not")}>
+              <Ban class="h-4 w-4 mr-2" /> Make it the opposite (NOT)
+            </DropdownMenu.Item>
+            {#if child.composite?.conditions.length === 1}
+              <DropdownMenu.Item onclick={() => unwrapChild(parent, index)}>
+                Remove the group and keep its condition
+              </DropdownMenu.Item>
+            {/if}
+            {#if !isFirst || !isLast}
+              <DropdownMenu.Separator />
+              <DropdownMenu.Item disabled={isFirst} onclick={() => moveChild(parent, index, -1)}>
+                <ArrowUp class="h-4 w-4 mr-2" /> Move up
+              </DropdownMenu.Item>
+              <DropdownMenu.Item disabled={isLast} onclick={() => moveChild(parent, index, 1)}>
+                <ArrowDown class="h-4 w-4 mr-2" /> Move down
+              </DropdownMenu.Item>
+            {/if}
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item onclick={() => removeChild(parent, index)}>
+              <X class="h-4 w-4 mr-2" /> Remove group
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+      </div>
+    </div>
+  {:else}
+    <!-- Leaf row (possibly wrapped in NOT/SUSTAINED) -->
+    <div
+      role="listitem"
+      data-testid="alert-condition-row"
+      class="group/row flex flex-wrap items-center gap-2 rounded-md border bg-background px-2 py-1.5 transition-opacity"
+      class:opacity-50={isDragSource}
+      draggable="true"
+      ondragstart={startDrag}
+      ondragend={() => drag.end()}
+    >
       <!-- eslint-disable-next-line no-restricted-syntax -- drag handle, not a focusable action -->
       <button
         type="button"
@@ -262,9 +337,63 @@
       >
         {label}
       </span>
-      <div class="min-w-0 flex-1">
-        <RuleBuilder bind:node={parent.composite!.conditions[index]} {availableRules} {purpose} nested />
-      </div>
+      {#if Icon && colours}
+        <span
+          class="grid h-6 w-6 shrink-0 place-items-center rounded {colours.bg} {colours.fg}"
+          aria-hidden="true"
+        >
+          <Icon class="h-3.5 w-3.5" />
+        </span>
+      {/if}
+      {#if isNot}
+        <span
+          class="rounded bg-muted px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wide text-muted-foreground"
+        >
+          NOT
+        </span>
+      {/if}
+      <span class="text-sm font-medium shrink-0">
+        {leafKind ? factLabel(leafKind) : conditionLabel(toAlertConditionType(child.type))}
+      </span>
+      <RuleBuilderLeafEditor
+        node={leafTarget}
+        {availableRules}
+        {purpose}
+        underSustained={isSustained}
+      />
+      {#if isSustained && sustainedNode?.sustained}
+        <span class="text-xs text-muted-foreground shrink-0">for at least</span>
+        <Input
+          type="number"
+          min="1"
+          size="sm"
+          class="w-16 text-right tabular-nums"
+          aria-label="Minutes"
+          data-testid="alert-sustained-minutes"
+          value={sustainedNode.sustained.minutes ?? 15}
+          oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
+            if (sustainedNode?.sustained) {
+              const n = Number(e.currentTarget.value);
+              sustainedNode.sustained.minutes =
+                Number.isInteger(n) && n >= 1 ? n : sustainedNode.sustained.minutes;
+            }
+          }}
+        />
+        <span class="text-xs text-muted-foreground shrink-0">min</span>
+      {/if}
+      <span class="flex-1"></span>
+      {#if shiftHeld}
+        <Button
+          type="button"
+          variant="ghost-destructive"
+          size="icon-sm"
+          class="shrink-0 hidden group-hover/row:inline-flex"
+          aria-label="Remove condition (hold shift and select)"
+          onclick={() => removeChild(parent, index)}
+        >
+          <Trash2 class="h-4 w-4" />
+        </Button>
+      {/if}
       <DropdownMenu.Root>
         <DropdownMenu.Trigger>
           {#snippet child({ props }: { props: Record<string, unknown> })}
@@ -273,19 +402,69 @@
               variant="ghost"
               size="icon-sm"
               class="shrink-0"
-              aria-label="Group actions"
+              aria-label="Condition actions"
+              data-testid="alert-row-actions"
             >
               <MoreHorizontal class="h-4 w-4" />
             </Button>
           {/snippet}
         </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end">
+        <DropdownMenu.Content align="end" data-testid="alert-row-actions-menu">
+          {#if !isSustained}
+            <DropdownMenu.Item
+              onclick={() => {
+                if (stored) stored.clear_margin = undefined;
+                wrapChild(parent, index, "sustained");
+              }}
+            >
+              <Timer class="h-4 w-4 mr-2" /> Add “for at least”
+            </DropdownMenu.Item>
+          {/if}
+          {#if leafTarget.type === "predicted" && leafTarget.predicted && !curveChoice(leafTarget.predicted)}
+            {@const predicted = leafTarget.predicted}
+            <DropdownMenu.Item onclick={() => setCurveChoice(predicted, "curve")}>
+              <ChartSpline class="h-4 w-4 mr-2" /> Choose a forecast curve
+            </DropdownMenu.Item>
+          {/if}
+          {#if margined && margined.clear_margin == null}
+            <DropdownMenu.Item
+              onclick={() => {
+                if (margined) margined.clear_margin = 0;
+              }}
+            >
+              <Ruler class="h-4 w-4 mr-2" /> Add a clear margin
+            </DropdownMenu.Item>
+          {/if}
           <DropdownMenu.Item onclick={() => wrapChild(parent, index, "not")}>
             <Ban class="h-4 w-4 mr-2" /> Make it the opposite (NOT)
           </DropdownMenu.Item>
-          {#if child.composite?.conditions.length === 1}
+          <DropdownMenu.Item onclick={() => wrapChild(parent, index, "and")}>
+            <Brackets class="h-4 w-4 mr-2" /> Put in an “all of” group
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onclick={() => wrapChild(parent, index, "or")}>
+            <Brackets class="h-4 w-4 mr-2" /> Put in an “any of” group
+          </DropdownMenu.Item>
+          {#if isNot || isSustained || stored?.clear_margin != null || chosenCurve}
+            <DropdownMenu.Separator />
+          {/if}
+          {#if chosenCurve && leafTarget.predicted}
+            {@const predicted = leafTarget.predicted}
+            <DropdownMenu.Item onclick={() => clearCurveChoice(predicted)}>
+              Use the default forecast
+            </DropdownMenu.Item>
+          {/if}
+          {#if isNot || isSustained}
             <DropdownMenu.Item onclick={() => unwrapChild(parent, index)}>
-              Remove the group and keep its condition
+              {isNot ? "Remove NOT" : "Remove “for at least”"}
+            </DropdownMenu.Item>
+          {/if}
+          {#if stored?.clear_margin != null}
+            <DropdownMenu.Item
+              onclick={() => {
+                if (stored) stored.clear_margin = undefined;
+              }}
+            >
+              Remove the clear margin
             </DropdownMenu.Item>
           {/if}
           {#if !isFirst || !isLast}
@@ -299,178 +478,10 @@
           {/if}
           <DropdownMenu.Separator />
           <DropdownMenu.Item onclick={() => removeChild(parent, index)}>
-            <X class="h-4 w-4 mr-2" /> Remove group
+            <X class="h-4 w-4 mr-2" /> Remove
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Root>
     </div>
-  </div>
-{:else}
-  <!-- Leaf row (possibly wrapped in NOT/SUSTAINED) -->
-  <div
-    role="listitem"
-    data-testid="alert-condition-row"
-    class="group/row flex flex-wrap items-center gap-2 rounded-md border bg-background px-2 py-1.5 transition-opacity"
-    class:opacity-50={isDragSource}
-    draggable="true"
-    ondragstart={startDrag}
-    ondragend={() => drag.end()}
-  >
-    <!-- eslint-disable-next-line no-restricted-syntax -- drag handle, not a focusable action -->
-    <button
-      type="button"
-      class="grid size-6 shrink-0 cursor-grab place-items-center text-muted-foreground hover:text-foreground"
-      aria-label="Drag to reorder"
-      tabindex="-1"
-    >
-      <GripVertical class="h-3.5 w-3.5" />
-    </button>
-    <span
-      class="w-12 shrink-0 text-2xs font-semibold uppercase tracking-wider text-muted-foreground"
-    >
-      {label}
-    </span>
-    {#if Icon && colours}
-      <span
-        class="grid h-6 w-6 shrink-0 place-items-center rounded {colours.bg} {colours.fg}"
-        aria-hidden="true"
-      >
-        <Icon class="h-3.5 w-3.5" />
-      </span>
-    {/if}
-    {#if isNot}
-      <span class="rounded bg-muted px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
-        NOT
-      </span>
-    {/if}
-    <span class="text-sm font-medium shrink-0">
-      {leafKind
-        ? factLabel(leafKind)
-        : conditionLabel(toAlertConditionType(child.type))}
-    </span>
-    <RuleBuilderLeafEditor node={leafTarget} {availableRules} {purpose} underSustained={isSustained} />
-    {#if isSustained && sustainedNode?.sustained}
-      <span class="text-xs text-muted-foreground shrink-0">for at least</span>
-      <Input
-        type="number"
-        min="1"
-        size="sm"
-        class="w-16 text-right tabular-nums"
-        aria-label="Minutes"
-        data-testid="alert-sustained-minutes"
-        value={sustainedNode.sustained.minutes ?? 15}
-        oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-          if (sustainedNode?.sustained) {
-            const n = Number(e.currentTarget.value);
-            sustainedNode.sustained.minutes = Number.isInteger(n) && n >= 1
-              ? n
-              : sustainedNode.sustained.minutes;
-          }
-        }}
-      />
-      <span class="text-xs text-muted-foreground shrink-0">min</span>
-    {/if}
-    <span class="flex-1"></span>
-    {#if shiftHeld}
-      <Button
-        type="button"
-        variant="ghost-destructive"
-        size="icon-sm"
-        class="shrink-0 hidden group-hover/row:inline-flex"
-        aria-label="Remove condition (hold shift and select)"
-        onclick={() => removeChild(parent, index)}
-      >
-        <Trash2 class="h-4 w-4" />
-      </Button>
-    {/if}
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
-        {#snippet child({ props }: { props: Record<string, unknown> })}
-          <Button
-            {...props}
-            variant="ghost"
-            size="icon-sm"
-            class="shrink-0"
-            aria-label="Condition actions"
-            data-testid="alert-row-actions"
-          >
-            <MoreHorizontal class="h-4 w-4" />
-          </Button>
-        {/snippet}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" data-testid="alert-row-actions-menu">
-        {#if !isSustained}
-          <DropdownMenu.Item
-            onclick={() => {
-              if (stored) stored.clear_margin = undefined;
-              wrapChild(parent, index, "sustained");
-            }}
-          >
-            <Timer class="h-4 w-4 mr-2" /> Add “for at least”
-          </DropdownMenu.Item>
-        {/if}
-        {#if leafTarget.type === "predicted" && leafTarget.predicted && !curveChoice(leafTarget.predicted)}
-          {@const predicted = leafTarget.predicted}
-          <DropdownMenu.Item onclick={() => setCurveChoice(predicted, "curve")}>
-            <ChartSpline class="h-4 w-4 mr-2" /> Choose a forecast curve
-          </DropdownMenu.Item>
-        {/if}
-        {#if margined && margined.clear_margin == null}
-          <DropdownMenu.Item
-            onclick={() => {
-              if (margined) margined.clear_margin = 0;
-            }}
-          >
-            <Ruler class="h-4 w-4 mr-2" /> Add a clear margin
-          </DropdownMenu.Item>
-        {/if}
-        <DropdownMenu.Item onclick={() => wrapChild(parent, index, "not")}>
-          <Ban class="h-4 w-4 mr-2" /> Make it the opposite (NOT)
-        </DropdownMenu.Item>
-        <DropdownMenu.Item onclick={() => wrapChild(parent, index, "and")}>
-          <Brackets class="h-4 w-4 mr-2" /> Put in an “all of” group
-        </DropdownMenu.Item>
-        <DropdownMenu.Item onclick={() => wrapChild(parent, index, "or")}>
-          <Brackets class="h-4 w-4 mr-2" /> Put in an “any of” group
-        </DropdownMenu.Item>
-        {#if isNot || isSustained || stored?.clear_margin != null || chosenCurve}
-          <DropdownMenu.Separator />
-        {/if}
-        {#if chosenCurve && leafTarget.predicted}
-          {@const predicted = leafTarget.predicted}
-          <DropdownMenu.Item onclick={() => clearCurveChoice(predicted)}>
-            Use the default forecast
-          </DropdownMenu.Item>
-        {/if}
-        {#if isNot || isSustained}
-          <DropdownMenu.Item onclick={() => unwrapChild(parent, index)}>
-            {isNot ? "Remove NOT" : "Remove “for at least”"}
-          </DropdownMenu.Item>
-        {/if}
-        {#if stored?.clear_margin != null}
-          <DropdownMenu.Item
-            onclick={() => {
-              if (stored) stored.clear_margin = undefined;
-            }}
-          >
-            Remove the clear margin
-          </DropdownMenu.Item>
-        {/if}
-        {#if !isFirst || !isLast}
-          <DropdownMenu.Separator />
-          <DropdownMenu.Item disabled={isFirst} onclick={() => moveChild(parent, index, -1)}>
-            <ArrowUp class="h-4 w-4 mr-2" /> Move up
-          </DropdownMenu.Item>
-          <DropdownMenu.Item disabled={isLast} onclick={() => moveChild(parent, index, 1)}>
-            <ArrowDown class="h-4 w-4 mr-2" /> Move down
-          </DropdownMenu.Item>
-        {/if}
-        <DropdownMenu.Separator />
-        <DropdownMenu.Item onclick={() => removeChild(parent, index)}>
-          <X class="h-4 w-4 mr-2" /> Remove
-        </DropdownMenu.Item>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
-  </div>
-{/if}
+  {/if}
 </div>

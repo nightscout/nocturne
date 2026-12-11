@@ -3,7 +3,7 @@
   import SettingsLayout from "./+layout.svelte";
 
   const properties = Object.fromEntries(
-    Array.from({ length: 40 }, (_, i) => [`field${i}`, { type: "string", default: "" }]),
+    Array.from({ length: 40 }, (_, i) => [`field${i}`, { type: "string", default: "" }])
   );
 
   let configuration = $state<Record<string, unknown>>({ field0: "a" });

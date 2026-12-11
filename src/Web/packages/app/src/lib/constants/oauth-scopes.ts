@@ -8,9 +8,7 @@ export const DEVICE_NOTIFY_SCOPE = "device.notify";
 export const DEVICE_ACTUATE_SCOPE = "device.actuate";
 
 /** Scopes that grant hardware/device actuation and warrant extra emphasis in consent UI. */
-export const SENSITIVE_DEVICE_SCOPES: ReadonlySet<string> = new Set([
-  DEVICE_ACTUATE_SCOPE,
-]);
+export const SENSITIVE_DEVICE_SCOPES: ReadonlySet<string> = new Set([DEVICE_ACTUATE_SCOPE]);
 
 /** True for scopes that control device hardware (torch/vibrate/sound/full-screen). */
 export function isSensitiveDeviceScope(scope: string): boolean {

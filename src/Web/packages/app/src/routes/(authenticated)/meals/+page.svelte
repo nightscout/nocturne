@@ -10,8 +10,16 @@
     CarbIntakeFoodRequest,
     SuggestedMealMatch,
   } from "#lib/api/index.js";
-  import { getMeals, addCarbIntakeFood, deleteCarbIntakeFood } from "#lib/api/generated/nutritions.generated.remote.js";
-  import { getSuggestions as getMealMatchingSuggestions, acceptMatch, dismissMatch } from "#lib/api/generated/mealMatchings.generated.remote.js";
+  import {
+    getMeals,
+    addCarbIntakeFood,
+    deleteCarbIntakeFood,
+  } from "#lib/api/generated/nutritions.generated.remote.js";
+  import {
+    getSuggestions as getMealMatchingSuggestions,
+    acceptMatch,
+    dismissMatch,
+  } from "#lib/api/generated/mealMatchings.generated.remote.js";
   import { toast } from "svelte-sonner";
   import { toastSaved, useToastSubmission } from "#lib/forms/index.js";
   import {
@@ -79,9 +87,7 @@
   // every meal, and the picker replaces it as it mounts.
   const mealsQuery = $derived(dateRange.from ? getMeals(queryParams) : null);
   const meals = $derived<MealEvent[]>(mealsQuery?.current ?? []);
-  const bolusMeal = $derived(
-    meals.find((m) => m.carbIntakes?.[0]?.id === bolusMealCarbId) ?? null
-  );
+  const bolusMeal = $derived(meals.find((m) => m.carbIntakes?.[0]?.id === bolusMealCarbId) ?? null);
 
   // Query for suggested meal matches using the endpoint. `now` keeps the
   // unfiltered default on today's date for a page left open past midnight, and
@@ -91,12 +97,8 @@
     from: toIsoString(localDayStart(dateRange.from ?? now.localDate)) ?? undefined,
     to: toIsoString(localDayEnd(dateRange.to ?? now.localDate)) ?? undefined,
   });
-  const suggestionsQuery = $derived(
-    getMealMatchingSuggestions(suggestionsQueryParams)
-  );
-  const suggestedMatches = $derived<SuggestedMealMatch[]>(
-    suggestionsQuery.current ?? []
-  );
+  const suggestionsQuery = $derived(getMealMatchingSuggestions(suggestionsQueryParams));
+  const suggestedMatches = $derived<SuggestedMealMatch[]>(suggestionsQuery.current ?? []);
 
   // Loading state - check if data has arrived yet
   const isLoading = $derived(mealsQuery?.current === undefined);
@@ -114,15 +116,12 @@
     ).sort();
   });
 
-
   // Helper to get meal label for sorting
   function getMealSortLabel(meal: MealEvent): string {
     const foods = meal.foods ?? [];
     if (foods.length === 0) return "Meal";
     if (foods.length === 1 && foods[0].foodName) return foods[0].foodName;
-    return getMealNameForTime(
-      new Date(meal.carbIntakes?.[0]?.mills ?? Date.now())
-    );
+    return getMealNameForTime(new Date(meal.carbIntakes?.[0]?.mills ?? Date.now()));
   }
 
   // Filter and sort meals
@@ -133,9 +132,7 @@
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase();
       filtered = filtered.filter((meal) => {
-        const searchable = [
-          ...(meal.foods?.map((f) => f.foodName ?? f.note) ?? []),
-        ]
+        const searchable = [...(meal.foods?.map((f) => f.foodName ?? f.note) ?? [])]
           .filter(Boolean)
           .join(" ")
           .toLowerCase();
@@ -146,9 +143,7 @@
     // Apply food name filter
     if (selectedFoods.length > 0) {
       filtered = filtered.filter((meal) =>
-        meal.foods?.some(
-          (f) => f.foodName && selectedFoods.includes(f.foodName)
-        )
+        meal.foods?.some((f) => f.foodName && selectedFoods.includes(f.foodName))
       );
     }
 
@@ -157,20 +152,16 @@
       let comparison = 0;
       switch (sortColumn) {
         case "time":
-          comparison =
-            (a.carbIntakes?.[0]?.mills ?? 0) - (b.carbIntakes?.[0]?.mills ?? 0);
+          comparison = (a.carbIntakes?.[0]?.mills ?? 0) - (b.carbIntakes?.[0]?.mills ?? 0);
           break;
         case "meal":
           comparison = getMealSortLabel(a).localeCompare(getMealSortLabel(b));
           break;
         case "carbs":
-          comparison =
-            (a.totalCarbs ?? 0) - (b.totalCarbs ?? 0);
+          comparison = (a.totalCarbs ?? 0) - (b.totalCarbs ?? 0);
           break;
         case "insulin":
-          comparison =
-            (a.totalInsulin ?? 0) -
-            (b.totalInsulin ?? 0);
+          comparison = (a.totalInsulin ?? 0) - (b.totalInsulin ?? 0);
           break;
       }
       return sortDirection === "asc" ? comparison : -comparison;
@@ -242,10 +233,7 @@
     showEditFoodEntryDialog = true;
   }
 
-  function getRemainingCarbsForEntry(
-    meal: MealEvent,
-    entryId: string | undefined
-  ): number {
+  function getRemainingCarbsForEntry(meal: MealEvent, entryId: string | undefined): number {
     const totalCarbs = meal.totalCarbs ?? 0;
     const otherAttributedCarbs =
       meal.foods
@@ -298,7 +286,6 @@
     });
   }
 
-
   // Suggested match handlers
   function openReviewDialog(match: SuggestedMealMatch) {
     reviewMatch = match;
@@ -309,8 +296,8 @@
   let matched = $state({ carbIntakeId: "", count: 0 });
 
   /**
-   * Under the unattributed filter the accepted meal leaves the list on the
-   * next refresh, taking its row's moment with it, so the toast confirms instead.
+   * Under the unattributed filter the accepted meal leaves the list on the next refresh, taking its
+   * row's moment with it, so the toast confirms instead.
    */
   function markMatched(carbIntakeId: string) {
     if (filterMode === "unattributed") toast.success("Meal match accepted");
@@ -359,16 +346,12 @@
 
 <div class="container mx-auto space-y-6 px-4 py-6">
   <div class="space-y-2 text-center">
-    <div
-      class="flex items-center justify-center gap-2 text-sm text-muted-foreground"
-    >
+    <div class="flex items-center justify-center gap-2 text-sm text-muted-foreground">
       <Calendar class="h-4 w-4" />
       <span>Meals</span>
     </div>
     <h1 class="text-3xl font-bold">Meal attribution</h1>
-    <p class="text-muted-foreground">
-      Pair carb intakes with foods when you want more detail.
-    </p>
+    <p class="text-muted-foreground">Pair carb intakes with foods when you want more detail.</p>
   </div>
 
   <div>
@@ -382,10 +365,12 @@
     />
   </div>
 
-  <div {@attach coachmark({
-    ...coachFor("feature-intro.meals-matching"),
-    completeOn: { event: "click" },
-  })}>
+  <div
+    {@attach coachmark({
+      ...coachFor("feature-intro.meals-matching"),
+      completeOn: { event: "click" },
+    })}
+  >
     <MealsTable
       {mealsByDay}
       {sortColumn}
@@ -420,9 +405,7 @@
   onSubmit={handleAddFoodSubmit}
   submitting={addFood.busy}
   totalCarbs={addFoodMeal?.totalCarbs ?? 0}
-  unspecifiedCarbs={addFoodMeal?.unspecifiedCarbs ??
-    addFoodMeal?.totalCarbs ??
-    0}
+  unspecifiedCarbs={addFoodMeal?.unspecifiedCarbs ?? addFoodMeal?.totalCarbs ?? 0}
 />
 
 <TreatmentFoodEntryEditDialog
@@ -465,7 +448,9 @@
 
 <ConfirmDialog
   bind:open={showUnlinkConfirm}
-  onOpenChange={(o) => { if (!o) unlinkTarget = null; }}
+  onOpenChange={(o) => {
+    if (!o) unlinkTarget = null;
+  }}
   title="Unlink food"
   confirmLabel={unlink.busy ? "Removing..." : "Remove"}
   destructive
@@ -473,6 +458,7 @@
   onConfirm={handleUnlinkFood}
 >
   {#snippet description()}
-    Remove "{unlinkTarget?.food.foodName ?? unlinkTarget?.food.note ?? 'this food'}" from this meal? The food will remain in your database.
+    Remove "{unlinkTarget?.food.foodName ?? unlinkTarget?.food.note ?? "this food"}" from this meal?
+    The food will remain in your database.
   {/snippet}
 </ConfirmDialog>

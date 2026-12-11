@@ -2,11 +2,7 @@
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
-  import {
-    formatGlucoseValue,
-    formatGlucoseDelta,
-    relativeAge,
-  } from "#lib/utils/formatting.js";
+  import { formatGlucoseValue, formatGlucoseDelta, relativeAge } from "#lib/utils/formatting.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import { GlucoseValueIndicator } from "#lib/components/shared/index.js";
@@ -32,9 +28,7 @@
   // CurrentBGDisplay hides itself below @md — so it carries the same stale/disconnected states.
   const value = $derived(glucose.value);
   const lastUpdated = $derived(realtimeStore?.lastUpdated ?? 0);
-  const tileVariant = $derived(
-    getGlucoseTileVariant(glucose.status)
-  );
+  const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
   const now = $derived(realtimeStore?.now ?? Date.now());
   const displayCurrentBG = $derived(value === null ? "—" : formatGlucoseValue(value, units));
   const isStale = $derived(now - lastUpdated > STALE_THRESHOLD_MS);
@@ -44,11 +38,11 @@
     glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
   );
   const statusText = $derived(
-    isDisconnected
-      ? "Connection error"
-      : relativeAge(lastUpdated, { now, fallback: "Unknown" })
+    isDisconnected ? "Connection error" : relativeAge(lastUpdated, { now, fallback: "Unknown" })
   );
-  const statusTooltip = $derived(`Last reading: ${relativeAge(lastUpdated, { now, fallback: "Unknown" })}`);
+  const statusTooltip = $derived(
+    `Last reading: ${relativeAge(lastUpdated, { now, fallback: "Unknown" })}`
+  );
 
   // Handle scroll events
   function handleScroll() {

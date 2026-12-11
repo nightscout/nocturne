@@ -1,5 +1,3 @@
-using Microsoft.EntityFrameworkCore;
-using Nocturne.API.Services.Chat;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -70,15 +68,12 @@ public sealed class AlertChannelStates
             .Select(m => m.SubjectId)
             .ToHashSet();
 
-        var links = new Dictionary<(string, string), Guid>();
+        IReadOnlyDictionary<(string Platform, string PlatformUserId), Guid> links =
+            new Dictionary<(string, string), Guid>();
         if (linked)
         {
             await using var db = await contexts.CreatePlatformAsync(ct);
-            foreach (var link in await ChatIdentityDirectoryService.ReachableLinksOfTenant(db, tenantId)
-                         .AsNoTracking()
-                         .Select(d => new { d.Platform, d.PlatformUserId, d.NocturneUserId })
-                         .ToListAsync(ct))
-                links.TryAdd((link.Platform, link.PlatformUserId), link.NocturneUserId);
+            links = await ChatLinks.KeyMapOfTenantAsync(db, tenantId, reachableOnly: true, ct);
         }
 
         return new AlertChannelStates(receivers, links, now);

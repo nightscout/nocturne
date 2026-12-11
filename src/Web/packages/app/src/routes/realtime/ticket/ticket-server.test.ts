@@ -9,10 +9,10 @@ vi.mock("$app/env/private", () => ({
 import type { RealtimeGrant } from "@nocturne/bridge/ticket";
 
 /**
- * The ticket endpoint's one job beyond minting: telling the client whether a
- * ticket-less answer is worth retrying. The client treats a denial as terminal
- * and deliberately silent, so a fault misfiled as a denial takes realtime down
- * with no error shown and no recovery short of a page reload.
+ * The ticket endpoint's one job beyond minting: telling the client whether a ticket-less answer is
+ * worth retrying. The client treats a denial as terminal and deliberately silent, so a fault
+ * misfiled as a denial takes realtime down with no error shown and no recovery short of a page
+ * reload.
  */
 
 const probe = vi.fn<typeof fetch>();
@@ -21,12 +21,7 @@ const TENANT_ID = "0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b";
 
 vi.mock("@nocturne/bridge/ticket", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@nocturne/bridge/ticket")>()),
-  signHandshakeTicket: (
-    _secret: string,
-    host: string,
-    tenantId: string,
-    grant: RealtimeGrant
-  ) => {
+  signHandshakeTicket: (_secret: string, host: string, tenantId: string, grant: RealtimeGrant) => {
     signed(tenantId, grant);
     return `${grant.tenantRelay ? "member" : "restricted"}-ticket-for-${host}${
       grant.subjectId ? `:${grant.subjectId}` : ""
@@ -100,9 +95,7 @@ describe("realtime ticket endpoint", () => {
     expect(await mint({ access: "member-session" })).toEqual({
       token: "member-ticket-for-sleepy.nocturne.run",
     });
-    expect(probe.mock.calls[0][0]).toBe(
-      "http://api.internal/api/v4/me/realtime-admission"
-    );
+    expect(probe.mock.calls[0][0]).toBe("http://api.internal/api/v4/me/realtime-admission");
   });
 
   it("signs the admission's subject id into a member ticket", async () => {
@@ -113,8 +106,7 @@ describe("realtime ticket endpoint", () => {
     );
 
     expect(await mint({ access: "member-session" })).toEqual({
-      token:
-        "member-ticket-for-sleepy.nocturne.run:0a5f2c1e-1111-4222-8333-444455556666",
+      token: "member-ticket-for-sleepy.nocturne.run:0a5f2c1e-1111-4222-8333-444455556666",
     });
   });
 
@@ -178,9 +170,7 @@ describe("realtime ticket endpoint", () => {
   });
 
   it("mints no ticket, and reports it as retryable, when the admission names no tenant", async () => {
-    probe.mockResolvedValue(
-      new Response(JSON.stringify({ tenantRelay: true }), { status: 200 })
-    );
+    probe.mockResolvedValue(new Response(JSON.stringify({ tenantRelay: true }), { status: 200 }));
 
     expect(await mint({ access: "member-session" })).toEqual({ token: null, retry: true });
     expect(signed).not.toHaveBeenCalled();
@@ -221,16 +211,13 @@ describe("realtime ticket endpoint", () => {
     ["no signing secret", () => (process.env.INSTANCE_KEY = "")],
     ["no API url", () => (apiBaseUrl = undefined)],
     ["no resolvable host", () => (effectiveHost = undefined)],
-  ])(
-    "reports an instance with %s as retryable, not as a denial",
-    async (_case, misconfigure) => {
-      misconfigure();
+  ])("reports an instance with %s as retryable, not as a denial", async (_case, misconfigure) => {
+    misconfigure();
 
-      // A deployment fault, not a per-user policy decision: filing it as a
-      // denial would latch every viewer into a terminal, silent "realtime not
-      // permitted" that survives the operator fixing the configuration.
-      expect(await mint()).toEqual({ token: null, retry: true });
-      expect(probe).not.toHaveBeenCalled();
-    }
-  );
+    // A deployment fault, not a per-user policy decision: filing it as a
+    // denial would latch every viewer into a terminal, silent "realtime not
+    // permitted" that survives the operator fixing the configuration.
+    expect(await mint()).toEqual({ token: null, retry: true });
+    expect(probe).not.toHaveBeenCalled();
+  });
 });

@@ -32,7 +32,8 @@
     onUnblock: (subjectId: string) => void;
   }
 
-  let { team, canDecide, currentSubjectId, busy, onApprove, onDecline, onBlock, onUnblock }: Props = $props();
+  let { team, canDecide, currentSubjectId, busy, onApprove, onDecline, onBlock, onUnblock }: Props =
+    $props();
 
   const staff = $derived(team.staff ?? []);
   const trusted = $derived(team.staffRule === RULE_TEAM_TRUSTED);
@@ -43,8 +44,8 @@
   <h3 class="text-sm font-medium">Staff</h3>
   {#if canDecide && trusted}
     <p class="text-sm text-muted-foreground">
-      You trust the whole team, so you do not approve or decline one staff member. You can still stop one person's
-      access.
+      You trust the whole team, so you do not approve or decline one staff member. You can still
+      stop one person's access.
     </p>
   {/if}
   {#if staff.length === 0}
@@ -80,12 +81,19 @@
                 Not in a group with this site, so they cannot see it through the team.
               </p>
             {:else if trusted && member.status !== STAFF_APPROVED && canDecide}
-              <p class="text-xs text-muted-foreground">Can see this site while you trust the whole team.</p>
+              <p class="text-xs text-muted-foreground">
+                Can see this site while you trust the whole team.
+              </p>
             {:else if trusted && member.status !== STAFF_APPROVED}
-              <p class="text-xs text-muted-foreground">Can see this site while the site trusts the whole team.</p>
+              <p class="text-xs text-muted-foreground">
+                Can see this site while the site trusts the whole team.
+              </p>
             {/if}
             {#if ceiling || member.narrowing?.limitTo24Hours || endsAt}
-              <ul class="flex flex-wrap gap-x-3 text-xs text-muted-foreground" aria-label={`What limits ${name}`}>
+              <ul
+                class="flex flex-wrap gap-x-3 text-xs text-muted-foreground"
+                aria-label={`What limits ${name}`}
+              >
                 {#if ceiling}
                   <li>Up to the role {ceiling}</li>
                 {/if}
@@ -150,8 +158,8 @@
                     </Button>
                   {/snippet}
                   {#snippet description()}
-                    They do not see this site's data through the team. They stay declined if they leave the
-                    team and join again, until you approve them or stop the team's access.
+                    They do not see this site's data through the team. They stay declined if they
+                    leave the team and join again, until you approve them or stop the team's access.
                   {/snippet}
                 </ConfirmDialog>
               {/if}
@@ -179,8 +187,8 @@
                     </Button>
                   {/snippet}
                   {#snippet description()}
-                    {name} stops seeing this site's data through every team, now and later. Access they have through
-                    you directly does not change. You can undo this.
+                    {name} stops seeing this site's data through every team, now and later. Access they
+                    have through you directly does not change. You can undo this.
                   {/snippet}
                 </ConfirmDialog>
               {/if}

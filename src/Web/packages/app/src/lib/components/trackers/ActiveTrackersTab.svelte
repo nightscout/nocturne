@@ -16,7 +16,11 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import { cn } from "#lib/utils/index.js";
   import { TrackerCategory } from "#lib/api/index.js";
-  import type { NotificationUrgency, TrackerDefinitionDto, TrackerInstanceDto } from "#lib/api/index.js";
+  import type {
+    NotificationUrgency,
+    TrackerDefinitionDto,
+    TrackerInstanceDto,
+  } from "#lib/api/index.js";
 
   interface Props {
     definitions: TrackerDefinitionDto[];
@@ -52,9 +56,7 @@
     <CardHeader class="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between">
       <div>
         <CardTitle>Active trackers</CardTitle>
-        <CardDescription>
-          Currently running tracker instances
-        </CardDescription>
+        <CardDescription>Currently running tracker instances</CardDescription>
       </div>
       {#if definitions.length > 0}
         <DropdownMenu.Root>

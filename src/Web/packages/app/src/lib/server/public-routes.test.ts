@@ -1,9 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  TENANT_INACTIVE_CODE,
-  TENANT_INACTIVE_PATH,
-  statusProbeRedirect,
-} from "./public-routes";
+import { TENANT_INACTIVE_CODE, TENANT_INACTIVE_PATH, statusProbeRedirect } from "./public-routes";
 import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
 
 describe("statusProbeRedirect", () => {
@@ -37,9 +33,10 @@ describe("statusProbeRedirect", () => {
       location: "/setup",
       status: 303,
     });
-    expect(
-      statusProbeRedirect({ ...selfHosted, apiStatus: 503, recoveryMode: true })
-    ).toEqual({ location: "/auth/recovery", status: 303 });
+    expect(statusProbeRedirect({ ...selfHosted, apiStatus: 503, recoveryMode: true })).toEqual({
+      location: "/auth/recovery",
+      status: 303,
+    });
     expect(statusProbeRedirect({ ...selfHosted, apiStatus: 404 })).toEqual({
       location: "/setup",
       status: 303,

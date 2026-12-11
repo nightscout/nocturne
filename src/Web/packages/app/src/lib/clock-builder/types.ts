@@ -1,11 +1,11 @@
 /**
  * Clock Builder Types and Constants
  *
- * This module contains all type definitions and configuration constants
- * for the clock face builder UI.
+ * This module contains all type definitions and configuration constants for the clock face builder
+ * UI.
  */
 
-import type { ClockElement, ClockSettings } from "#lib/api/index.js";
+import type { ClockChartConfig, ClockElement, ClockSettings } from "#lib/api/index.js";
 
 // Element type for the clock face builder
 export type ClockElementType =
@@ -267,23 +267,41 @@ export const TRACKER_CATEGORIES = [
 
 export type TrackerCategory = (typeof TRACKER_CATEGORIES)[number];
 
-export interface ChartFeatureOption {
-  key: string;
-  label: string;
-  defaultValue: boolean;
-}
+/**
+ * A switch on a clock chart that turns a feature on or off. The legend is how the chart draws, not
+ * a feature.
+ */
+export type ChartFeatureKey = Exclude<
+  Extract<keyof ClockChartConfig, `show${string}`>,
+  "showLegend"
+>;
 
-export const CHART_FEATURE_OPTIONS: ChartFeatureOption[] = [
-  { key: "showBolus", label: "Bolus markers", defaultValue: true },
-  { key: "showCarbs", label: "Carb markers", defaultValue: true },
-  { key: "showIob", label: "IOB track", defaultValue: false },
-  { key: "showCob", label: "COB track", defaultValue: false },
-  { key: "showBasal", label: "Basal track", defaultValue: false },
-  { key: "showPredictions", label: "Predictions", defaultValue: false },
-  { key: "showDeviceEvents", label: "Device events", defaultValue: false },
-  { key: "showTrackers", label: "Tracker markers", defaultValue: false },
-  { key: "showAlarms", label: "Alarms", defaultValue: false },
-];
+/** How a chart feature the server lists reads in the editor. */
+export const CHART_FEATURE_LABELS: Record<ChartFeatureKey, string> = {
+  showBolus: "Bolus markers",
+  showCarbs: "Carb markers",
+  showIob: "IOB track",
+  showCob: "COB track",
+  showBasal: "Basal track",
+  showPredictions: "Predictions",
+  showDeviceEvents: "Device events",
+  showTrackers: "Tracker markers",
+  showAlarms: "Alarms",
+};
+
+/** Whether a chart feature is on when a face does not set it. */
+export const CHART_FEATURE_DEFAULTS: Partial<Record<ChartFeatureKey, boolean>> = {
+  showBolus: true,
+  showCarbs: true,
+};
+
+/** The chart features the web draws that the server's chart read does not branch on. */
+export const WEB_ONLY_CHART_FEATURES = ["showAlarms"] as const satisfies readonly ChartFeatureKey[];
+
+/** Whether the web knows the chart feature a server names. */
+export function isChartFeatureKey(key: string): key is ChartFeatureKey {
+  return Object.hasOwn(CHART_FEATURE_LABELS, key);
+}
 
 // Internal types with IDs for the builder
 export interface InternalElement extends ClockElement {

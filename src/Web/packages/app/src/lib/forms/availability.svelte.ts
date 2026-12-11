@@ -24,13 +24,11 @@ export interface Availability {
   /** The server confirmed this value is available. */
   readonly valid: boolean;
   /**
-   * Nothing known says this value can't be used: either the server confirmed it,
-   * or the check itself failed and so refused nothing. Gate submission on this
-   * rather than on {@link valid}, or a check that cannot answer — the rate
-   * limiter turning the probe away, the network dropping — leaves the field
-   * behind a button that never enables, for a value the server may well accept.
-   * The server validates the value again on submit, which is what actually
-   * decides.
+   * Nothing known says this value can't be used: either the server confirmed it, or the check
+   * itself failed and so refused nothing. Gate submission on this rather than on {@link valid}, or a
+   * check that cannot answer — the rate limiter turning the probe away, the network dropping —
+   * leaves the field behind a button that never enables, for a value the server may well accept.
+   * The server validates the value again on submit, which is what actually decides.
    */
   readonly submittable: boolean;
 }
@@ -52,14 +50,13 @@ const IDLE: AvailabilityState = {
 /**
  * Debounced "is this name free?" checking for a single text field.
  *
- * Derived, not effect-driven: nothing is written on a keystroke, so the state
- * can't lag the input. An empty value is idle (no error) — pair it with the
- * submit button's own disabled state rather than nagging before the user types.
+ * Derived, not effect-driven: nothing is written on a keystroke, so the state can't lag the input.
+ * An empty value is idle (no error) — pair it with the submit button's own disabled state rather
+ * than nagging before the user types.
  *
  * @param value Reads the current (already normalised) field value.
- * @param check Creates the availability query for a value. Called from a derived,
- * so a remote query function can be passed directly — repeat calls with the same
- * value reuse the same request.
+ * @param check Creates the availability query for a value. Called from a derived, so a remote query
+ *   function can be passed directly — repeat calls with the same value reuse the same request.
  */
 export function useAvailability(
   value: () => string,

@@ -118,8 +118,12 @@ describe("alert rule editor, Advanced section", () => {
   it("shows the stored choice and bound, with the default marked", async () => {
     await openAdvanced();
 
-    await expect.element(page.getByRole("radio", { name: /Count the condition as false/ })).toBeChecked();
-    await expect.element(page.getByTestId("alert-on-unknown-hold")).toHaveTextContent("Wait (default)");
+    await expect
+      .element(page.getByRole("radio", { name: /Count the condition as false/ }))
+      .toBeChecked();
+    await expect
+      .element(page.getByTestId("alert-on-unknown-hold"))
+      .toHaveTextContent("Wait (default)");
     await expect.element(bound()).toHaveValue(20);
     await expect.element(page.getByText(/The default is 11 minutes\./)).toBeVisible();
   });
@@ -260,7 +264,9 @@ describe("alert rule editor, Advanced section", () => {
     await page.getByTestId("alert-on-unknown-met").click();
     await bound().fill("30");
 
-    await vi.waitFor(() => expect(lastReplayed()).toMatchObject({ onUnknown: "met", glucoseFreshnessMinutes: 30 }));
+    await vi.waitFor(() =>
+      expect(lastReplayed()).toMatchObject({ onUnknown: "met", glucoseFreshnessMinutes: 30 })
+    );
   });
 
   it("replays with the default bound sent out, because a replay has no clear flag", async () => {
@@ -279,7 +285,10 @@ describe("alert rule editor, Advanced section", () => {
     await expect.element(bound()).toHaveAttribute("aria-invalid", "true");
     await expect
       .element(bound())
-      .toHaveAttribute("aria-describedby", "alert-glucose-freshness-help alert-glucose-freshness-error");
+      .toHaveAttribute(
+        "aria-describedby",
+        "alert-glucose-freshness-help alert-glucose-freshness-error"
+      );
     await page.getByRole("button", { name: "Save" }).click();
 
     await expect.element(page.getByRole("alert").first()).toBeVisible();
@@ -308,7 +317,9 @@ describe("alert rule editor, Advanced section", () => {
     await openAdvanced();
 
     await expect.element(page.getByText("The choices could not be loaded.")).toBeVisible();
-    await expect.element(page.getByTestId("alert-on-unknown-not_met")).toHaveTextContent("Count the condition as false");
+    await expect
+      .element(page.getByTestId("alert-on-unknown-not_met"))
+      .toHaveTextContent("Count the condition as false");
     await page.getByLabelText("Name").fill("Night low");
     await page.getByRole("button", { name: "Save" }).click();
 
@@ -317,9 +328,14 @@ describe("alert rule editor, Advanced section", () => {
   });
 
   it("shows a choice it does not know as the raw value, without a description", async () => {
-    state.options = { ...ALERT_SETTING_OPTIONS, onUnknownValues: ["hold", "met", "not_met", "later"] };
+    state.options = {
+      ...ALERT_SETTING_OPTIONS,
+      onUnknownValues: ["hold", "met", "not_met", "later"],
+    };
     await openAdvanced();
 
-    await expect.element(page.getByTestId("alert-on-unknown-later")).toHaveTextContent(/^\s*later\s*$/);
+    await expect
+      .element(page.getByTestId("alert-on-unknown-later"))
+      .toHaveTextContent(/^\s*later\s*$/);
   });
 });

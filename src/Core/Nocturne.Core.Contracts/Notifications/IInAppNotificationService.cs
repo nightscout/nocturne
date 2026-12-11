@@ -15,7 +15,7 @@ public interface IInAppNotificationService
         CancellationToken cancellationToken = default
     );
 
-    /// <param name="type">The notification type string (e.g., "tracker.unconfigured", "SuggestedMealMatch")</param>
+    /// <param name="type">The notification type string (e.g., "alert.firing", "meal_matching.suggested_match")</param>
     /// <param name="category">Optional category override (falls back to template default)</param>
     /// <param name="urgency">Optional urgency override (falls back to template default)</param>
     /// <param name="icon">Optional icon override (falls back to template default)</param>
@@ -130,7 +130,7 @@ public interface IInAppNotificationService
     );
 
     /// <summary>
-    /// Mark all of a user's active, unread notifications read
+    /// Mark all of a user's active, unread notifications read that the user's bell shows. Those of a type the bell hides stay unread.
     /// </summary>
     /// <param name="userId">The user whose notifications to mark read</param>
     /// <returns>The number of notifications that were marked read</returns>

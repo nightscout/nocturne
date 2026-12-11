@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoachMarkContext } from "@nocturne/coach";
 import { coachLabels } from "./copy.svelte";
-import type { CoachMarkAdapter, MarkRegistration, MarkState, SequenceConfig } from "@nocturne/coach";
+import type {
+  CoachMarkAdapter,
+  MarkRegistration,
+  MarkState,
+  SequenceConfig,
+} from "@nocturne/coach";
 
 const SETTLE = 10;
 

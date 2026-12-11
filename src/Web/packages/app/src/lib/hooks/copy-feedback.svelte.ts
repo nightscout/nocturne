@@ -17,12 +17,11 @@ export interface CopyFeedback {
 }
 
 /**
- * One component's "copied" state: which keys are freshly copied, each reset
- * after a short window, plus the single failure message every copy site shows.
+ * One component's "copied" state: which keys are freshly copied, each reset after a short window,
+ * plus the single failure message every copy site shows.
  *
- * The timer lives per key, so a repeat copy of one key restarts its window
- * without touching another key already showing feedback. Timers are cleared
- * when the owning component is destroyed.
+ * The timer lives per key, so a repeat copy of one key restarts its window without touching another
+ * key already showing feedback. Timers are cleared when the owning component is destroyed.
  */
 export function createCopyFeedback(): CopyFeedback {
   const copied = new SvelteMap<string, boolean>();
@@ -50,9 +49,7 @@ export function createCopyFeedback(): CopyFeedback {
   return {
     async copy(text, key = DEFAULT_KEY) {
       if (!(await copyToClipboard(text))) {
-        toast.error(
-          "Could not copy to the clipboard. Copy it manually instead."
-        );
+        toast.error("Could not copy to the clipboard. Copy it manually instead.");
         return false;
       }
       copied.set(key, true);

@@ -103,6 +103,36 @@ public class DeduplicationAdminTests : IDisposable
     }
 
     [Fact]
+    public async Task CancelRunAsync_RefusesAHistoryClampedCallerTheSameForALiveFinishedAndUnknownRun()
+    {
+        var admin = Admin();
+        var finished = await admin.StartRunAsync();
+        (await admin.CancelRunAsync(finished)).Should().BeTrue();
+        var live = await admin.StartRunAsync();
+        var clamped = new CategoryReadContext();
+        clamped.ClampMemberHistory();
+        var clampedAdmin = Admin(readContext: clamped);
+
+        var messages = new List<string>();
+        foreach (var id in new[] { live, finished, Guid.CreateVersion7() })
+        {
+            var act = () => clampedAdmin.CancelRunAsync(id);
+            messages.Add((await act.Should().ThrowAsync<UnauthorizedAccessException>()).Which.Message);
+        }
+
+        messages.Distinct().Should().ContainSingle("the refusal does not depend on the id");
+        (await Admin().GetRunStatusAsync(live))!.State.Should().Be(DeduplicationJobState.Pending);
+    }
+
+    [Fact]
+    public async Task CancelRunAsync_ThrowsWithoutTheCallersReadContext()
+    {
+        var act = () => Admin(readContext: null).CancelRunAsync(Guid.CreateVersion7());
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*read context*");
+    }
+
+    [Fact]
     public async Task BothStatusReadsThrowWithoutTheCallersReadContext()
     {
         var admin = Admin(readContext: null);

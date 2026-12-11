@@ -4,229 +4,234 @@ import {
   TIGHT_ALERT_SETTING_OPTIONS as tight,
 } from "#lib/test-stubs/alert-setting-options.js";
 import {
-	browserTimeZone,
-	CONDITION_SCHEMA_VERSION,
-	defaultClientConfig,
-	defaultPayload,
-	nodeFromApi,
-	nodeToApi,
-	parseRule,
-	applyChannelDestination,
-	buildBody,
-	buildCreateBody,
-	freshnessIssue,
-	renotifyIssue,
-	toReplayRule,
-	parseChannelMetadata,
-	validateChannels,
-	type ChannelDef,
-	type ConditionNode,
-	type PredictedCondition,
-	curveChoice,
-	setCurveChoice,
-	clearCurveChoice,
-	ForecastCurve,
-	AlertLimitFact,
-	limitSource,
-	setLimitSource,
-	type ThresholdCondition,
-	AlertWindowExtreme,
-	marginedPayload,
-	windowTally,
-	setWindowTally,
-	type GlucoseCountCondition,
+  browserTimeZone,
+  CONDITION_SCHEMA_VERSION,
+  defaultClientConfig,
+  defaultPayload,
+  nodeFromApi,
+  nodeToApi,
+  parseRule,
+  applyChannelDestination,
+  buildBody,
+  buildCreateBody,
+  freshnessIssue,
+  renotifyIssue,
+  toReplayRule,
+  parseChannelMetadata,
+  validateChannels,
+  type ChannelDef,
+  type ConditionNode,
+  type PredictedCondition,
+  curveChoice,
+  setCurveChoice,
+  clearCurveChoice,
+  ForecastCurve,
+  AlertLimitFact,
+  limitSource,
+  setLimitSource,
+  type ThresholdCondition,
+  AlertWindowExtreme,
+  marginedPayload,
+  windowTally,
+  setWindowTally,
+  type GlucoseCountCondition,
 } from "./types";
 import { AlertConditionType, AlertRuleSeverity, ChannelType } from "@nocturne/api-client";
 import type { AlertRuleResponse } from "@nocturne/api-client";
 
 describe("defaultClientConfig", () => {
-	it("returns valid audio defaults", () => {
-		const config = defaultClientConfig();
+  it("returns valid audio defaults", () => {
+    const config = defaultClientConfig();
 
-		expect(config.audio.enabled).toBe(true);
-		expect(config.audio.sound).toBe("alarm-default");
-		expect(config.audio.customSoundId).toBeNull();
-		expect(config.audio.ascending).toBe(false);
-		expect(config.audio.startVolume).toBe(50);
-		expect(config.audio.maxVolume).toBe(80);
-		expect(config.audio.repeatCount).toBe(2);
-	});
+    expect(config.audio.enabled).toBe(true);
+    expect(config.audio.sound).toBe("alarm-default");
+    expect(config.audio.customSoundId).toBeNull();
+    expect(config.audio.ascending).toBe(false);
+    expect(config.audio.startVolume).toBe(50);
+    expect(config.audio.maxVolume).toBe(80);
+    expect(config.audio.repeatCount).toBe(2);
+  });
 
-	it("returns valid visual defaults", () => {
-		const config = defaultClientConfig();
+  it("returns valid visual defaults", () => {
+    const config = defaultClientConfig();
 
-		expect(config.visual.flashEnabled).toBe(false);
-		expect(config.visual.flashColor).toBe("#ff0000");
-		expect(config.visual.persistentBanner).toBe(true);
-		expect(config.visual.wakeScreen).toBe(false);
-	});
+    expect(config.visual.flashEnabled).toBe(false);
+    expect(config.visual.flashColor).toBe("#ff0000");
+    expect(config.visual.persistentBanner).toBe(true);
+    expect(config.visual.wakeScreen).toBe(false);
+  });
 
-	it("returns valid snooze defaults", () => {
-		const config = defaultClientConfig();
+  it("returns valid snooze defaults", () => {
+    const config = defaultClientConfig();
 
-		expect(config.snooze.defaultMinutes).toBe(15);
-		expect(config.snooze.options).toEqual([5, 15, 30, 60]);
-		// Mirrors the snooze policy defaults in the alert engine (lifecycle.rs).
-		expect(config.snooze.maxCount).toBe(3);
-		expect(config.snooze.smartSnooze).toBe(false);
-		expect(config.snooze.smartSnoozeExtendMinutes).toBe(10);
-	});
+    expect(config.snooze.defaultMinutes).toBe(15);
+    expect(config.snooze.options).toEqual([5, 15, 30, 60]);
+    // Mirrors the snooze policy defaults in the alert engine (lifecycle.rs).
+    expect(config.snooze.maxCount).toBe(3);
+    expect(config.snooze.smartSnooze).toBe(false);
+    expect(config.snooze.smartSnoozeExtendMinutes).toBe(10);
+  });
 });
 
 describe("defaultPayload", () => {
-	it("returns a threshold node by default", () => {
-		const node = defaultPayload("threshold");
-		expect(node.type).toBe("threshold");
-		expect(node.threshold).toEqual({ operator: "<", value: 70 });
-	});
+  it("returns a threshold node by default", () => {
+    const node = defaultPayload("threshold");
+    expect(node.type).toBe("threshold");
+    expect(node.threshold).toEqual({ operator: "<", value: 70 });
+  });
 
-	it("starts the schema 2 kinds with an operator, a signed rate and whole minutes", () => {
-		expect(defaultPayload("rate_of_change").rate_of_change).toEqual({ operator: "<=", value: -3 });
-		expect(defaultPayload("staleness").staleness).toEqual({ operator: ">=", minutes: 15 });
-		expect(defaultPayload("site_age").site_age).toEqual({ operator: ">=", minutes: 72 * 60 });
-		expect(defaultPayload("sensor_age").sensor_age).toEqual({ operator: ">=", minutes: 10 * 24 * 60 });
-	});
+  it("starts the schema 2 kinds with an operator, a signed rate and whole minutes", () => {
+    expect(defaultPayload("rate_of_change").rate_of_change).toEqual({ operator: "<", value: -3 });
+    expect(defaultPayload("staleness").staleness).toEqual({ operator: ">=", minutes: 15 });
+    expect(defaultPayload("site_age").site_age).toEqual({ operator: ">=", minutes: 72 * 60 });
+    expect(defaultPayload("sensor_age").sensor_age).toEqual({
+      operator: ">=",
+      minutes: 10 * 24 * 60,
+    });
+  });
 
-	it("composite default has a single threshold child", () => {
-		const node = defaultPayload("composite");
-		expect(node.composite?.operator).toBe("and");
-		expect(node.composite?.conditions).toHaveLength(1);
-		expect(node.composite?.conditions[0].type).toBe("threshold");
-	});
+  it("composite default has a single threshold child", () => {
+    const node = defaultPayload("composite");
+    expect(node.composite?.operator).toBe("and");
+    expect(node.composite?.conditions).toHaveLength(1);
+    expect(node.composite?.conditions[0].type).toBe("threshold");
+  });
 
-	it("time_of_day default carries the browser's resolved IANA timezone", () => {
-		// The user picks "10am-2pm" on their device — they mean local wall-clock. Saving
-		// the rule without a timezone made the backend interpret the window as UTC, firing
-		// at the wrong hour for non-UTC users. The editor now stamps the browser tz at
-		// creation time so the rule JSON is self-documenting on the wire.
-		const node = defaultPayload("time_of_day");
-		const expected = Intl.DateTimeFormat().resolvedOptions().timeZone;
-		expect(node.time_of_day?.timezone).toBe(expected);
-		expect(expected).toBeTruthy();
-	});
+  it("time_of_day default carries the browser's resolved IANA timezone", () => {
+    // The user picks "10am-2pm" on their device — they mean local wall-clock. Saving
+    // the rule without a timezone made the backend interpret the window as UTC, firing
+    // at the wrong hour for non-UTC users. The editor now stamps the browser tz at
+    // creation time so the rule JSON is self-documenting on the wire.
+    const node = defaultPayload("time_of_day");
+    const expected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    expect(node.time_of_day?.timezone).toBe(expected);
+    expect(expected).toBeTruthy();
+  });
 
-	it("tracker_age default has an empty definition id, >= operator, and 0 minutes", () => {
-		const node = defaultPayload("tracker_age");
-		expect(node.type).toBe("tracker_age");
-		expect(node.tracker_age).toEqual({
-			tracker_definition_id: "",
-			operator: ">=",
-			minutes: 0,
-		});
-	});
+  it("tracker_age default has an empty definition id, >= operator, and 0 minutes", () => {
+    const node = defaultPayload("tracker_age");
+    expect(node.type).toBe("tracker_age");
+    expect(node.tracker_age).toEqual({
+      tracker_definition_id: "",
+      operator: ">=",
+      minutes: 0,
+    });
+  });
 });
 
 describe("nodeFromApi / nodeToApi", () => {
-	it("wraps API kind + payload into a ConditionNode", () => {
-		const node = nodeFromApi("threshold", { operator: "<", value: 70 });
-		// nodeFromApi stamps _uid for editor-side React-keying; assert ignoring it.
-		expect(node).toMatchObject({
-			type: "threshold",
-			threshold: { operator: "<", value: 70 },
-		});
-		expect(node?._uid).toBeDefined();
-	});
+  it("wraps API kind + payload into a ConditionNode", () => {
+    const node = nodeFromApi("threshold", { operator: "<", value: 70 });
+    // nodeFromApi stamps _uid for editor-side React-keying; assert ignoring it.
+    expect(node).toMatchObject({
+      type: "threshold",
+      threshold: { operator: "<", value: 70 },
+    });
+    expect(node?._uid).toBeDefined();
+  });
 
-	it("returns null when kind or params are missing", () => {
-		expect(nodeFromApi(undefined, {})).toBeNull();
-		expect(nodeFromApi("threshold", null)).toBeNull();
-	});
+  it("returns null when kind or params are missing", () => {
+    expect(nodeFromApi(undefined, {})).toBeNull();
+    expect(nodeFromApi("threshold", null)).toBeNull();
+  });
 
-	it("nodeToApi extracts the kind-specific payload", () => {
-		const result = nodeToApi({
-			type: "threshold",
-			threshold: { operator: ">", value: 180 },
-		});
-		expect(result).toEqual({
-			conditionType: "threshold",
-			conditionParams: { operator: ">", value: 180 },
-		});
-	});
+  it("nodeToApi extracts the kind-specific payload", () => {
+    const result = nodeToApi({
+      type: "threshold",
+      threshold: { operator: ">", value: 180 },
+    });
+    expect(result).toEqual({
+      conditionType: "threshold",
+      conditionParams: { operator: ">", value: 180 },
+    });
+  });
 });
 
 describe("a limit from a fact", () => {
-	it("reads a stored limit from a fact without giving it a number, so it saves as it was", () => {
-		const state = parseRule({
-			name: "Below target",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: "<", value_from: { fact: "target_low", offset: -10 } },
-		});
+  it("reads a stored limit from a fact without giving it a number, so it saves as it was", () => {
+    const state = parseRule({
+      name: "Below target",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value_from: { fact: "target_low", offset: -10 } },
+    });
 
-		expect(buildBody(state).conditionParams).toEqual({
-			schema_version: 2,
-			operator: "<",
-			value_from: { fact: "target_low", offset: -10 },
-		});
-	});
+    expect(buildBody(state).conditionParams).toEqual({
+      schema_version: 2,
+      operator: "<",
+      value_from: { fact: "target_low", offset: -10 },
+    });
+  });
 
-	it("takes a number or a fact, never both", () => {
-		const p: ThresholdCondition = { operator: "<", value: 65 };
+  it("takes a number or a fact, never both", () => {
+    const p: ThresholdCondition = { operator: "<", value: 65 };
 
-		setLimitSource(p, AlertLimitFact.TargetHigh, 70);
-		expect(p).toEqual({ operator: "<", value: undefined, value_from: { fact: "target_high", offset: undefined } });
-		expect(limitSource(p)).toBe(AlertLimitFact.TargetHigh);
+    setLimitSource(p, AlertLimitFact.TargetHigh, 70);
+    expect(p).toEqual({
+      operator: "<",
+      value: undefined,
+      value_from: { fact: "target_high", offset: undefined },
+    });
+    expect(limitSource(p)).toBe(AlertLimitFact.TargetHigh);
 
-		setLimitSource(p, "value", 70);
-		expect(p.value_from).toBeUndefined();
-		expect(p.value).toBe(70);
-		expect(limitSource(p)).toBe("value");
-	});
+    setLimitSource(p, "value", 70);
+    expect(p.value_from).toBeUndefined();
+    expect(p.value).toBe(70);
+    expect(limitSource(p)).toBe("value");
+  });
 });
 
 describe("supersedes", () => {
-	it("keeps the stored rules a rule supersedes and saves them as they are", () => {
-		const state = parseRule({
-			name: "Urgent low",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: "<", value: 55 },
-			supersedes: ["low-rule"],
-		});
+  it("keeps the stored rules a rule supersedes and saves them as they are", () => {
+    const state = parseRule({
+      name: "Urgent low",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 55 },
+      supersedes: ["low-rule"],
+    });
 
-		expect(state.supersedes).toEqual(["low-rule"]);
-		expect(buildBody(state).supersedes).toEqual(["low-rule"]);
-	});
+    expect(state.supersedes).toEqual(["low-rule"]);
+    expect(buildBody(state).supersedes).toEqual(["low-rule"]);
+  });
 
-	it("starts a new rule with none", () => {
-		expect(buildBody(parseRule(null)).supersedes).toEqual([]);
-	});
+  it("starts a new rule with none", () => {
+    expect(buildBody(parseRule(null)).supersedes).toEqual([]);
+  });
 });
 
 describe("renotify", () => {
-	const stored = {
-		name: "Low",
-		conditionType: AlertConditionType.Threshold,
-		conditionParams: { operator: "<", value: 70 },
-		renotify: { intervalMinutes: 10, steps: [{ after: 2, level: 1 }] },
-		channels: [{ channelType: ChannelType.InApp, destination: "", fromLevel: 1 }],
-	};
+  const stored = {
+    name: "Low",
+    conditionType: AlertConditionType.Threshold,
+    conditionParams: { operator: "<", value: 70 },
+    renotify: { intervalMinutes: 10, steps: [{ after: 2, level: 1 }] },
+    channels: [{ channelType: ChannelType.InApp, destination: "", fromLevel: 1 }],
+  };
 
-	it("keeps the stored repeat and each channel's level", () => {
-		const body = buildBody(parseRule(stored));
+  it("keeps the stored repeat and each channel's level", () => {
+    const body = buildBody(parseRule(stored));
 
-		expect(body.renotify).toEqual(stored.renotify);
-		expect(body.clearRenotify).toBeUndefined();
-		expect(body.channels[0].fromLevel).toBe(1);
-	});
+    expect(body.renotify).toEqual(stored.renotify);
+    expect(body.clearRenotify).toBeUndefined();
+    expect(body.channels[0].fromLevel).toBe(1);
+  });
 
-	it("clears a stored repeat that is turned off, and every channel goes back to level 0", () => {
-		const state = parseRule(stored);
-		state.renotify = null;
-		const body = buildBody(state);
+  it("clears a stored repeat that is turned off, and every channel goes back to level 0", () => {
+    const state = parseRule(stored);
+    state.renotify = null;
+    const body = buildBody(state);
 
-		expect(body.renotify).toBeUndefined();
-		expect(body.clearRenotify).toBe(true);
-		expect(body.channels[0].fromLevel).toBe(0);
-	});
+    expect(body.renotify).toBeUndefined();
+    expect(body.clearRenotify).toBe(true);
+    expect(body.channels[0].fromLevel).toBe(0);
+  });
 
   it("refuses repeat settings outside the limits the engine serves, before the save is sent", () => {
     const state = parseRule({
       ...stored,
       channels: [{ channelType: ChannelType.InApp, destination: "" }],
     });
-    const {
-      minRenotifyIntervalMinutes: minInterval,
-      maxRenotifyIntervalMinutes: maxInterval,
-    } = limits;
+    const { minRenotifyIntervalMinutes: minInterval, maxRenotifyIntervalMinutes: maxInterval } =
+      limits;
     const range = `from ${minInterval} to ${maxInterval}`;
     expect(renotifyIssue(state, limits)).toBeNull();
 
@@ -276,9 +281,7 @@ describe("renotify", () => {
     state.renotify = { intervalMinutes: 10, steps: steps(most) };
     expect(renotifyIssue(state, limits)).toBeNull();
     state.renotify = { intervalMinutes: 10, steps: steps(most + 1) };
-    expect(renotifyIssue(state, limits)).toBe(
-      `An alert can have ${most} repeat steps at most.`
-    );
+    expect(renotifyIssue(state, limits)).toBe(`An alert can have ${most} repeat steps at most.`);
     state.renotify = {
       intervalMinutes: 10,
       steps: [{ after: 1, level: limits.maxRenotifyLevel! + 1 }],
@@ -291,21 +294,14 @@ describe("renotify", () => {
   it("holds a repeat to the limits it is given, not to fixed numbers", () => {
     const state = parseRule(stored);
     state.channels = [];
-    const check = (
-      intervalMinutes: number,
-      steps: { after: number; level: number }[] = []
-    ) => {
+    const check = (intervalMinutes: number, steps: { after: number; level: number }[] = []) => {
       state.renotify = { intervalMinutes, steps };
       return renotifyIssue(state, tight);
     };
-    const interval =
-      "The minutes between alerts must be a whole number from 3 to 30.";
-    const order =
-      "Each repeat step must start after more repeats than the step before it.";
-    const higher =
-      "Each repeat step must use a higher level than the step before it.";
-    const afterBound =
-      "Each repeat step needs a whole number of repeats, 4 or more.";
+    const interval = "The minutes between alerts must be a whole number from 3 to 30.";
+    const order = "Each repeat step must start after more repeats than the step before it.";
+    const higher = "Each repeat step must use a higher level than the step before it.";
+    const afterBound = "Each repeat step needs a whole number of repeats, 4 or more.";
     const levelBound = "Each repeat step needs a level from 2 to 4.";
 
     expect(check(2)).toBe(interval);
@@ -431,911 +427,985 @@ describe("renotify", () => {
     );
   });
 
-	it("sends no clear for a new rule, which has nothing stored", () => {
-		const body = buildCreateBody(parseRule(null));
+  it("sends no clear for a new rule, which has nothing stored", () => {
+    const body = buildCreateBody(parseRule(null));
 
-		expect(body).not.toHaveProperty("clearRenotify");
-		expect(body.renotify).toBeUndefined();
-	});
+    expect(body).not.toHaveProperty("clearRenotify");
+    expect(body.renotify).toBeUndefined();
+  });
 });
 
 describe("parseRule", () => {
-	it("returns default state when passed null", () => {
-		const state = parseRule(null);
+  it("returns default state when passed null", () => {
+    const state = parseRule(null);
 
-		expect(state.name).toBe("");
-		expect(state.description).toBe("");
-		expect(state.isEnabled).toBe(true);
-		// parseRule wraps non-composite roots in a single-child AND group so the
-		// inline rule builder always edits at the group level.
-		expect(state.condition?.type).toBe("composite");
-		expect(state.condition?.composite?.operator).toBe("and");
-		expect(state.condition?.composite?.conditions[0].type).toBe("threshold");
-		expect(state.autoResolveEnabled).toBe(false);
-		expect(state.autoResolveCondition).toBeNull();
-	});
+    expect(state.name).toBe("");
+    expect(state.description).toBe("");
+    expect(state.isEnabled).toBe(true);
+    // parseRule wraps non-composite roots in a single-child AND group so the
+    // inline rule builder always edits at the group level.
+    expect(state.condition?.type).toBe("composite");
+    expect(state.condition?.composite?.operator).toBe("and");
+    expect(state.condition?.composite?.conditions[0].type).toBe("threshold");
+    expect(state.autoResolveEnabled).toBe(false);
+    expect(state.autoResolveCondition).toBeNull();
+  });
 
-	it("wraps a leaf-rooted rule in a single-child AND group", () => {
-		const state = parseRule({
-			name: "Low Alert",
-			description: "Alert when glucose is low",
-			severity: AlertRuleSeverity.Warning,
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: {
-				operator: "<",
-				value: 70,
-			},
-			isEnabled: true,
-			sortOrder: 1,
-		});
+  it("wraps a leaf-rooted rule in a single-child AND group", () => {
+    const state = parseRule({
+      name: "Low Alert",
+      description: "Alert when glucose is low",
+      severity: AlertRuleSeverity.Warning,
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: {
+        operator: "<",
+        value: 70,
+      },
+      isEnabled: true,
+      sortOrder: 1,
+    });
 
-		expect(state.name).toBe("Low Alert");
-		expect(state.condition?.type).toBe("composite");
-		const inner = state.condition?.composite?.conditions[0];
-		expect(inner?.type).toBe("threshold");
-		expect(inner?.threshold?.operator).toBe("<");
-		expect(inner?.threshold?.value).toBe(70);
-	});
+    expect(state.name).toBe("Low Alert");
+    expect(state.condition?.type).toBe("composite");
+    const inner = state.condition?.composite?.conditions[0];
+    expect(inner?.type).toBe("threshold");
+    expect(inner?.threshold?.operator).toBe("<");
+    expect(inner?.threshold?.value).toBe(70);
+  });
 
-	it("leaves a composite-rooted rule untouched", () => {
-		const state = parseRule({
-			name: "Combo",
-			conditionType: AlertConditionType.Composite,
-			conditionParams: {
-				operator: "or",
-				conditions: [
-					{ type: "threshold", threshold: { operator: "<", value: 70 } },
-					{ type: "trend", trend: { bucket: "falling_fast" } },
-				],
-			},
-		});
+  it("leaves a composite-rooted rule untouched", () => {
+    const state = parseRule({
+      name: "Combo",
+      conditionType: AlertConditionType.Composite,
+      conditionParams: {
+        operator: "or",
+        conditions: [
+          { type: "threshold", threshold: { operator: "<", value: 70 } },
+          { type: "trend", trend: { bucket: "falling_fast" } },
+        ],
+      },
+    });
 
-		expect(state.condition?.type).toBe("composite");
-		expect(state.condition?.composite?.operator).toBe("or");
-		expect(state.condition?.composite?.conditions).toHaveLength(2);
-	});
+    expect(state.condition?.type).toBe("composite");
+    expect(state.condition?.composite?.operator).toBe("or");
+    expect(state.condition?.composite?.conditions).toHaveLength(2);
+  });
 
-	it("fills snooze fields a stored rule omits with the backend's defaults", () => {
-		const state = parseRule({
-			name: "Low Alert",
-			conditionType: "threshold",
-			conditionParams: { operator: "<", value: 70 },
-			clientConfiguration: { snooze: { smartSnooze: true } },
-		} as never);
+  it("fills snooze fields a stored rule omits with the backend's defaults", () => {
+    const state = parseRule({
+      name: "Low Alert",
+      conditionType: "threshold",
+      conditionParams: { operator: "<", value: 70 },
+      clientConfiguration: { snooze: { smartSnooze: true } },
+    } as never);
 
-		expect(state.clientConfig.snooze.smartSnooze).toBe(true);
-		expect(state.clientConfig.snooze.maxCount).toBe(3);
-		expect(state.clientConfig.snooze.smartSnoozeExtendMinutes).toBe(10);
-	});
+    expect(state.clientConfig.snooze.smartSnooze).toBe(true);
+    expect(state.clientConfig.snooze.maxCount).toBe(3);
+    expect(state.clientConfig.snooze.smartSnoozeExtendMinutes).toBe(10);
+  });
 
-	it("stamps a distinct _uid on every node of a reloaded snooze group", () => {
-		const state = parseRule({
-			name: "Snooze",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: "<", value: 70 },
-			clientConfiguration: {
-				snooze: {
-					conditions: [
-						{
-							type: "composite",
-							composite: {
-								operator: "and",
-								conditions: [
-									{
-										type: "threshold",
-										threshold: { operator: "<", value: 70 },
-									},
-									{ type: "trend", trend: { bucket: "falling" } },
-								],
-							},
-						},
-					],
-				},
-			},
-		} as never);
+  it("stamps a distinct _uid on every node of a reloaded snooze group", () => {
+    const state = parseRule({
+      name: "Snooze",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+      clientConfiguration: {
+        snooze: {
+          conditions: [
+            {
+              type: "composite",
+              composite: {
+                operator: "and",
+                conditions: [
+                  {
+                    type: "threshold",
+                    threshold: { operator: "<", value: 70 },
+                  },
+                  { type: "trend", trend: { bucket: "falling" } },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    } as never);
 
-		const nodes: ConditionNode[] = [];
-		const walk = (node: ConditionNode) => {
-			nodes.push(node);
-			for (const child of node.composite?.conditions ?? []) walk(child);
-			if (node.not?.child) walk(node.not.child);
-			if (node.sustained?.child) walk(node.sustained.child);
-		};
-		for (const root of state.clientConfig.snooze.conditions) walk(root);
+    const nodes: ConditionNode[] = [];
+    const walk = (node: ConditionNode) => {
+      nodes.push(node);
+      for (const child of node.composite?.conditions ?? []) walk(child);
+      if (node.not?.child) walk(node.not.child);
+      if (node.sustained?.child) walk(node.sustained.child);
+    };
+    for (const root of state.clientConfig.snooze.conditions) walk(root);
 
-		expect(nodes).toHaveLength(3);
-		expect(
-			nodes.every((n) => typeof n._uid === "string" && n._uid.length > 0)
-		).toBe(true);
-		expect(new Set(nodes.map((n) => n._uid)).size).toBe(nodes.length);
-	});
+    expect(nodes).toHaveLength(3);
+    expect(nodes.every((n) => typeof n._uid === "string" && n._uid.length > 0)).toBe(true);
+    expect(new Set(nodes.map((n) => n._uid)).size).toBe(nodes.length);
+  });
 
-	it("parses auto-resolve params from a full ConditionNode envelope", () => {
-		// The backend stores autoResolveParams as a self-describing envelope
-		// (the wire shape includes the `type` discriminator alongside the
-		// kind's payload field).
-		const state = parseRule({
-			name: "Test",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: "<", value: 70 },
-			autoResolveEnabled: true,
-			autoResolveParams: {
-				type: "composite",
-				composite: {
-					operator: "and",
-					conditions: [
-						{ type: "threshold", threshold: { operator: ">", value: 80 } },
-					],
-				},
-			},
-		});
+  it("parses auto-resolve params from a full ConditionNode envelope", () => {
+    // The backend stores autoResolveParams as a self-describing envelope
+    // (the wire shape includes the `type` discriminator alongside the
+    // kind's payload field).
+    const state = parseRule({
+      name: "Test",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+      autoResolveEnabled: true,
+      autoResolveParams: {
+        type: "composite",
+        composite: {
+          operator: "and",
+          conditions: [{ type: "threshold", threshold: { operator: ">", value: 80 } }],
+        },
+      },
+    });
 
-		expect(state.autoResolveEnabled).toBe(true);
-		expect(state.autoResolveCondition?.type).toBe("composite");
-	});
+    expect(state.autoResolveEnabled).toBe(true);
+    expect(state.autoResolveCondition?.type).toBe("composite");
+  });
 
-	it("wraps a leaf-rooted auto-resolve envelope in a single-child AND group", () => {
-		const state = parseRule({
-			name: "Test",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: "<", value: 70 },
-			autoResolveEnabled: true,
-			autoResolveParams: {
-				type: "threshold",
-				threshold: { operator: ">", value: 80 },
-			},
-		});
+  it("wraps a leaf-rooted auto-resolve envelope in a single-child AND group", () => {
+    const state = parseRule({
+      name: "Test",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+      autoResolveEnabled: true,
+      autoResolveParams: {
+        type: "threshold",
+        threshold: { operator: ">", value: 80 },
+      },
+    });
 
-		expect(state.autoResolveCondition?.type).toBe("composite");
-		expect(state.autoResolveCondition?.composite?.conditions[0].type).toBe(
-			"threshold",
-		);
-	});
+    expect(state.autoResolveCondition?.type).toBe("composite");
+    expect(state.autoResolveCondition?.composite?.conditions[0].type).toBe("threshold");
+  });
 
-	it("parses the flat channel list and the allow-through-DND flag", () => {
-		const state = parseRule({
-			name: "Low Alert",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: "<", value: 70 },
-			allowThroughDnd: true,
-			channels: [
-				{
-					id: "11111111-1111-1111-1111-111111111111",
-					channelType: ChannelType.DiscordDm,
-					destination: "https://discord/webhook/x",
-					destinationLabel: "Family channel",
-					sortOrder: 1,
-				},
-				{
-					id: "22222222-2222-2222-2222-222222222222",
-					channelType: ChannelType.InApp,
-					destination: "",
-					destinationLabel: undefined,
-					sortOrder: 0,
-				},
-			],
-		});
+  it("parses the flat channel list and the allow-through-DND flag", () => {
+    const state = parseRule({
+      name: "Low Alert",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+      allowThroughDnd: true,
+      channels: [
+        {
+          id: "11111111-1111-1111-1111-111111111111",
+          channelType: ChannelType.DiscordDm,
+          destination: "https://discord/webhook/x",
+          destinationLabel: "Family channel",
+          sortOrder: 1,
+        },
+        {
+          id: "22222222-2222-2222-2222-222222222222",
+          channelType: ChannelType.InApp,
+          destination: "",
+          destinationLabel: undefined,
+          sortOrder: 0,
+        },
+      ],
+    });
 
-		expect(state.allowThroughDnd).toBe(true);
-		expect(state.channels).toHaveLength(2);
-		// Sorted by sortOrder, so InApp (0) comes before Discord (1).
-		expect(state.channels[0].channelType).toBe("in_app");
-		expect(state.channels[1].channelType).toBe("discord_dm");
-		expect(state.channels[1].destinationLabel).toBe("Family channel");
-	});
+    expect(state.allowThroughDnd).toBe(true);
+    expect(state.channels).toHaveLength(2);
+    // Sorted by sortOrder, so InApp (0) comes before Discord (1).
+    expect(state.channels[0].channelType).toBe("in_app");
+    expect(state.channels[1].channelType).toBe("discord_dm");
+    expect(state.channels[1].destinationLabel).toBe("Family channel");
+  });
 
-	it("falls back to a default channel list when the API returns none", () => {
-		const state = parseRule({
-			name: "Test",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: "<", value: 70 },
-		});
+  it("falls back to a default channel list when the API returns none", () => {
+    const state = parseRule({
+      name: "Test",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+    });
 
-		expect(state.channels).toHaveLength(1);
-		expect(state.channels[0].channelType).toBe("in_app");
-		expect(state.allowThroughDnd).toBe(false);
-	});
+    expect(state.channels).toHaveLength(1);
+    expect(state.channels[0].channelType).toBe("in_app");
+    expect(state.allowThroughDnd).toBe(false);
+  });
 
-	it("uses defaults for missing client configuration", () => {
-		const state = parseRule({
-			name: "Test",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: "<", value: 70 },
-			clientConfiguration: undefined,
-		});
+  it("uses defaults for missing client configuration", () => {
+    const state = parseRule({
+      name: "Test",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+      clientConfiguration: undefined,
+    });
 
-		expect(state.clientConfig.audio.enabled).toBe(true);
-		expect(state.clientConfig.audio.sound).toBe("alarm-default");
-		expect(state.clientConfig.visual.flashEnabled).toBe(false);
-		expect(state.clientConfig.snooze.defaultMinutes).toBe(15);
-	});
-
+    expect(state.clientConfig.audio.enabled).toBe(true);
+    expect(state.clientConfig.audio.sound).toBe("alarm-default");
+    expect(state.clientConfig.visual.flashEnabled).toBe(false);
+    expect(state.clientConfig.snooze.defaultMinutes).toBe(15);
+  });
 });
 
 describe("applyChannelDestination", () => {
-	function webhookChannel(over: Partial<ChannelDef> = {}): ChannelDef {
-		return {
-			channelType: ChannelType.Webhook,
-			destination: "https://receiver.example.com/hook",
-			destinationLabel: "",
-			...over,
-		};
-	}
+  function webhookChannel(over: Partial<ChannelDef> = {}): ChannelDef {
+    return {
+      channelType: ChannelType.Webhook,
+      destination: "https://receiver.example.com/hook",
+      destinationLabel: "",
+      ...over,
+    };
+  }
 
-	it("stops reporting a saved secret once the destination is edited", () => {
-		const channel = webhookChannel({ hasSecret: true });
-		applyChannelDestination(channel, "https://elsewhere.example.com/hook");
-		expect(channel.hasSecret).toBe(false);
-		expect(channel.destination).toBe("https://elsewhere.example.com/hook");
-	});
+  it("stops reporting a saved secret once the destination is edited", () => {
+    const channel = webhookChannel({ hasSecret: true });
+    applyChannelDestination(channel, "https://elsewhere.example.com/hook");
+    expect(channel.hasSecret).toBe(false);
+    expect(channel.destination).toBe("https://elsewhere.example.com/hook");
+  });
 
-	it("keeps reporting a saved secret while the destination is unchanged", () => {
-		const channel = webhookChannel({ hasSecret: true });
-		applyChannelDestination(channel, channel.destination);
-		expect(channel.hasSecret).toBe(true);
-	});
+  it("keeps reporting a saved secret while the destination is unchanged", () => {
+    const channel = webhookChannel({ hasSecret: true });
+    applyChannelDestination(channel, channel.destination);
+    expect(channel.hasSecret).toBe(true);
+  });
 
-	it("leaves the indicator alone when a replacement secret has been typed", () => {
-		const channel = webhookChannel({ hasSecret: true, secret: "typed" });
-		applyChannelDestination(channel, "https://elsewhere.example.com/hook");
-		expect(channel.hasSecret).toBe(true);
-	});
+  it("leaves the indicator alone when a replacement secret has been typed", () => {
+    const channel = webhookChannel({ hasSecret: true, secret: "typed" });
+    applyChannelDestination(channel, "https://elsewhere.example.com/hook");
+    expect(channel.hasSecret).toBe(true);
+  });
 
-	it("sends no secret for the new destination after the URL is edited", () => {
-		const state = parseRule(null);
-		state.channels = [webhookChannel({ hasSecret: true })];
-		applyChannelDestination(state.channels[0], "https://elsewhere.example.com/hook");
-		expect(
-			buildBody(state).channels[0].secret
-		).toBe("");
-	});
+  it("sends no secret for the new destination after the URL is edited", () => {
+    const state = parseRule(null);
+    state.channels = [webhookChannel({ hasSecret: true })];
+    applyChannelDestination(state.channels[0], "https://elsewhere.example.com/hook");
+    expect(buildBody(state).channels[0].secret).toBe("");
+  });
 });
 
 describe("buildBody webhook secret", () => {
-	function webhookState(over: Partial<ChannelDef>) {
-		const state = parseRule(null);
-		state.channels = [
-			{
-				channelType: ChannelType.Webhook,
-				destination: "https://receiver.example.com/hook",
-				destinationLabel: "",
-				...over,
-			},
-		];
-		return state;
-	}
+  function webhookState(over: Partial<ChannelDef>) {
+    const state = parseRule(null);
+    state.channels = [
+      {
+        channelType: ChannelType.Webhook,
+        destination: "https://receiver.example.com/hook",
+        destinationLabel: "",
+        ...over,
+      },
+    ];
+    return state;
+  }
 
-	function sentSecret(over: Partial<ChannelDef>) {
-		return buildBody(webhookState(over)).channels[0].secret;
-	}
+  function sentSecret(over: Partial<ChannelDef>) {
+    return buildBody(webhookState(over)).channels[0].secret;
+  }
 
-	it("omits the secret when the channel already has one, so the save keeps it", () => {
-		expect(sentSecret({ hasSecret: true })).toBeUndefined();
-	});
+  it("omits the secret when the channel already has one, so the save keeps it", () => {
+    expect(sentSecret({ hasSecret: true })).toBeUndefined();
+  });
 
-	it("sends an empty secret once the editor has removed the stored one", () => {
-		expect(sentSecret({ hasSecret: false })).toBe("");
-	});
+  it("sends an empty secret once the editor has removed the stored one", () => {
+    expect(sentSecret({ hasSecret: false })).toBe("");
+  });
 
-	it("sends a typed secret over the stored one", () => {
-		expect(sentSecret({ hasSecret: true, secret: "typed" })).toBe("typed");
-	});
+  it("sends a typed secret over the stored one", () => {
+    expect(sentSecret({ hasSecret: true, secret: "typed" })).toBe("typed");
+  });
 });
 
 describe("buildBody", () => {
-	it("produces no _uid fields in any part of the output", () => {
-		const state = parseRule(null);
-		const body = buildBody(state);
-		const json = JSON.stringify(body);
-		expect(json).not.toContain("_uid");
-	});
+  it("produces no _uid fields in any part of the output", () => {
+    const state = parseRule(null);
+    const body = buildBody(state);
+    const json = JSON.stringify(body);
+    expect(json).not.toContain("_uid");
+  });
 
-	it("sends a group-rooted rule's conditions without _uid fields", () => {
-		const state = parseRule(null);
-		state.condition = defaultPayload("composite");
-		state.condition.composite?.conditions.push(defaultPayload("iob"));
-		expect(JSON.stringify(buildBody(state).conditionParams)).not.toContain("_uid");
-	});
+  it("sends a group-rooted rule's conditions without _uid fields", () => {
+    const state = parseRule(null);
+    state.condition = defaultPayload("composite");
+    state.condition.composite?.conditions.push(defaultPayload("iob"));
+    expect(JSON.stringify(buildBody(state).conditionParams)).not.toContain("_uid");
+  });
 
-	it("two semantically-identical states with different _uids produce the same JSON", () => {
-		// parseRule stamps fresh _uids on every call, so two invocations with the
-		// same input will have different internal identities.
-		const state1 = parseRule({
-			name: "Low Alert",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: "<", value: 70 },
-		});
-		const state2 = parseRule({
-			name: "Low Alert",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: "<", value: 70 },
-		});
-		expect(JSON.stringify(buildBody(state1))).toBe(JSON.stringify(buildBody(state2)));
-	});
+  it("two semantically-identical states with different _uids produce the same JSON", () => {
+    // parseRule stamps fresh _uids on every call, so two invocations with the
+    // same input will have different internal identities.
+    const state1 = parseRule({
+      name: "Low Alert",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+    });
+    const state2 = parseRule({
+      name: "Low Alert",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+    });
+    expect(JSON.stringify(buildBody(state1))).toBe(JSON.stringify(buildBody(state2)));
+  });
 
-	it("flattens a single-child composite root to a leaf", () => {
-		// parseRule always wraps leaf conditions in a single-child AND group;
-		// buildBody must flatten it back before sending.
-		const state = parseRule({
-			name: "Test",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: ">", value: 180 },
-		});
-		const body = buildBody(state);
-		expect(body.conditionType).toBe("threshold");
-		expect(body.conditionParams).toEqual({ schema_version: 2, operator: ">", value: 180 });
-	});
+  it("flattens a single-child composite root to a leaf", () => {
+    // parseRule always wraps leaf conditions in a single-child AND group;
+    // buildBody must flatten it back before sending.
+    const state = parseRule({
+      name: "Test",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: ">", value: 180 },
+    });
+    const body = buildBody(state);
+    expect(body.conditionType).toBe("threshold");
+    expect(body.conditionParams).toEqual({ schema_version: 2, operator: ">", value: 180 });
+  });
 
-	it("converts empty description to undefined", () => {
-		const state = parseRule(null); // description defaults to ""
-		const body = buildBody(state);
-		expect(body.description).toBeUndefined();
-	});
+  it("converts empty description to undefined", () => {
+    const state = parseRule(null); // description defaults to ""
+    const body = buildBody(state);
+    expect(body.description).toBeUndefined();
+  });
 
-	it("sets autoResolveParams to undefined when autoResolveCondition is null", () => {
-		const state = parseRule(null);
-		expect(state.autoResolveCondition).toBeNull();
-		const body = buildBody(state);
-		expect(body.autoResolveParams).toBeUndefined();
-	});
+  it("sets autoResolveParams to undefined when autoResolveCondition is null", () => {
+    const state = parseRule(null);
+    expect(state.autoResolveCondition).toBeNull();
+    const body = buildBody(state);
+    expect(body.autoResolveParams).toBeUndefined();
+  });
 
-	it("strips _uid from channels", () => {
-		const state = parseRule({
-			name: "Test",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: "<", value: 70 },
-			channels: [
-				{ channelType: ChannelType.InApp, destination: "", sortOrder: 0 },
-			],
-		});
-		const body = buildBody(state);
-		const json = JSON.stringify(body.channels);
-		expect(json).not.toContain("_uid");
-	});
+  it("strips _uid from channels", () => {
+    const state = parseRule({
+      name: "Test",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+      channels: [{ channelType: ChannelType.InApp, destination: "", sortOrder: 0 }],
+    });
+    const body = buildBody(state);
+    const json = JSON.stringify(body.channels);
+    expect(json).not.toContain("_uid");
+  });
 
-	it("serialises a device_action channel as {channelType, destination, metadata}", () => {
-		const state = parseRule({
-			name: "Test",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: "<", value: 70 },
-			channels: [
-				{
-					channelType: ChannelType.DeviceAction,
-					destination: "companion",
-					metadata: { capabilities: ["notify", "tray_flash"] },
-					sortOrder: 0,
-				},
-			],
-		});
-		const body = buildBody(state);
-		const ch = body.channels[0];
-		expect(ch.channelType).toBe("device_action");
-		expect(ch.destination).toBe("companion");
-		// Metadata is a JSON object (not a pre-stringified string) — the server
-		// serialises it to JSONB.
-		expect(ch.metadata).toEqual({ capabilities: ["notify", "tray_flash"] });
-	});
+  it("serialises a device_action channel as {channelType, destination, metadata}", () => {
+    const state = parseRule({
+      name: "Test",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+      channels: [
+        {
+          channelType: ChannelType.DeviceAction,
+          destination: "companion",
+          metadata: { capabilities: ["notify", "tray_flash"] },
+          sortOrder: 0,
+        },
+      ],
+    });
+    const body = buildBody(state);
+    const ch = body.channels[0];
+    expect(ch.channelType).toBe("device_action");
+    expect(ch.destination).toBe("companion");
+    // Metadata is a JSON object (not a pre-stringified string) — the server
+    // serialises it to JSONB.
+    expect(ch.metadata).toEqual({ capabilities: ["notify", "tray_flash"] });
+  });
 
-	it("drops a nested group left with no conditions, and any wrapper around it", () => {
-		const state = parseRule(null);
-		state.condition = {
-			type: "composite",
-			composite: {
-				operator: "and",
-				conditions: [
-					defaultPayload("threshold"),
-					{ type: "composite", composite: { operator: "or", conditions: [] } },
-					{
-						type: "not",
-						not: { child: { type: "composite", composite: { operator: "and", conditions: [] } } },
-					},
-				],
-			},
-		};
-		const body = buildBody(state);
-		expect(body.conditionType).toBe("threshold");
-		expect(body.conditionParams).toEqual({ schema_version: 2, operator: "<", value: 70 });
-	});
+  it("drops a nested group left with no conditions, and any wrapper around it", () => {
+    const state = parseRule(null);
+    state.condition = {
+      type: "composite",
+      composite: {
+        operator: "and",
+        conditions: [
+          defaultPayload("threshold"),
+          { type: "composite", composite: { operator: "or", conditions: [] } },
+          {
+            type: "not",
+            not: { child: { type: "composite", composite: { operator: "and", conditions: [] } } },
+          },
+        ],
+      },
+    };
+    const body = buildBody(state);
+    expect(body.conditionType).toBe("threshold");
+    expect(body.conditionParams).toEqual({ schema_version: 2, operator: "<", value: 70 });
+  });
 
-	it("keeps an empty root group so saving reports it", () => {
-		const state = parseRule(null);
-		state.condition = { type: "composite", composite: { operator: "and", conditions: [] } };
-		const body = buildBody(state);
-		expect(body.conditionType).toBe("composite");
-		expect(body.conditionParams).toEqual({ schema_version: 2, operator: "and", conditions: [] });
-	});
+  it("keeps an empty root group so saving reports it", () => {
+    const state = parseRule(null);
+    state.condition = { type: "composite", composite: { operator: "and", conditions: [] } };
+    const body = buildBody(state);
+    expect(body.conditionType).toBe("composite");
+    expect(body.conditionParams).toEqual({ schema_version: 2, operator: "and", conditions: [] });
+  });
 
-	it("drops empty groups from auto-resolve and snooze conditions", () => {
-		const state = parseRule(null);
-		const empty: ConditionNode = { type: "composite", composite: { operator: "or", conditions: [] } };
-		state.autoResolveCondition = {
-			type: "composite",
-			composite: { operator: "and", conditions: [defaultPayload("iob"), empty] },
-		};
-		state.clientConfig.snooze.conditions = [empty, defaultPayload("trend")];
-		const body = buildBody(state);
-		expect(body.autoResolveParams).toEqual({ schema_version: 2, type: "iob", iob: { operator: ">=", value: 1 } });
-		expect(body.clientConfiguration.snooze.conditions).toEqual([
-			{ schema_version: 2, type: "trend", trend: { bucket: "falling" } },
-		]);
-	});
+  it("drops empty groups from auto-resolve and snooze conditions", () => {
+    const state = parseRule(null);
+    const empty: ConditionNode = {
+      type: "composite",
+      composite: { operator: "or", conditions: [] },
+    };
+    state.autoResolveCondition = {
+      type: "composite",
+      composite: { operator: "and", conditions: [defaultPayload("iob"), empty] },
+    };
+    state.clientConfig.snooze.conditions = [empty, defaultPayload("trend")];
+    const body = buildBody(state);
+    expect(body.autoResolveParams).toEqual({
+      schema_version: 2,
+      type: "iob",
+      iob: { operator: ">=", value: 1 },
+    });
+    expect(body.clientConfiguration.snooze.conditions).toEqual([
+      { schema_version: 2, type: "trend", trend: { bucket: "falling" } },
+    ]);
+  });
 
-	it("omits metadata for channels without it", () => {
-		const state = parseRule({
-			name: "Test",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: "<", value: 70 },
-			channels: [{ channelType: ChannelType.InApp, destination: "", sortOrder: 0 }],
-		});
-		const body = buildBody(state);
-		expect(body.channels[0].metadata).toBeUndefined();
-	});
+  it("omits metadata for channels without it", () => {
+    const state = parseRule({
+      name: "Test",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+      channels: [{ channelType: ChannelType.InApp, destination: "", sortOrder: 0 }],
+    });
+    const body = buildBody(state);
+    expect(body.channels[0].metadata).toBeUndefined();
+  });
 });
 
 describe("parseChannelMetadata", () => {
-	it("returns null for null/undefined", () => {
-		expect(parseChannelMetadata(null)).toBeNull();
-		expect(parseChannelMetadata(undefined)).toBeNull();
-	});
+  it("returns null for null/undefined", () => {
+    expect(parseChannelMetadata(null)).toBeNull();
+    expect(parseChannelMetadata(undefined)).toBeNull();
+  });
 
-	it("reads capabilities from a deserialised object", () => {
-		expect(parseChannelMetadata({ capabilities: ["notify", "torch"] })).toEqual({
-			capabilities: ["notify", "torch"],
-		});
-	});
+  it("reads capabilities from a deserialised object", () => {
+    expect(parseChannelMetadata({ capabilities: ["notify", "torch"] })).toEqual({
+      capabilities: ["notify", "torch"],
+    });
+  });
 
-	it("parses a JSON string form defensively", () => {
-		expect(
-			parseChannelMetadata('{"capabilities":["notify"]}'),
-		).toEqual({ capabilities: ["notify"] });
-	});
+  it("parses a JSON string form defensively", () => {
+    expect(parseChannelMetadata('{"capabilities":["notify"]}')).toEqual({
+      capabilities: ["notify"],
+    });
+  });
 
-	it("returns null for malformed input", () => {
-		expect(parseChannelMetadata("not json")).toBeNull();
-		expect(parseChannelMetadata({ capabilities: "nope" })).toBeNull();
-	});
+  it("returns null for malformed input", () => {
+    expect(parseChannelMetadata("not json")).toBeNull();
+    expect(parseChannelMetadata({ capabilities: "nope" })).toBeNull();
+  });
 
-	it("drops non-string capability entries", () => {
-		expect(
-			parseChannelMetadata({ capabilities: ["notify", 5, null, "torch"] }),
-		).toEqual({ capabilities: ["notify", "torch"] });
-	});
+  it("drops non-string capability entries", () => {
+    expect(parseChannelMetadata({ capabilities: ["notify", 5, null, "torch"] })).toEqual({
+      capabilities: ["notify", "torch"],
+    });
+  });
 
-	it("round-trips a device_action channel through parseRule", () => {
-		const state = parseRule({
-			name: "Test",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { operator: "<", value: 70 },
-			channels: [
-				{
-					channelType: ChannelType.DeviceAction,
-					destination: "companion",
-					metadata: { capabilities: ["notify"] },
-					sortOrder: 0,
-				},
-			],
-		});
-		const device = state.channels.find(
-			(c) => c.channelType === "device_action",
-		);
-		expect(device?.destination).toBe("companion");
-		expect(device?.metadata).toEqual({ capabilities: ["notify"] });
-	});
+  it("round-trips a device_action channel through parseRule", () => {
+    const state = parseRule({
+      name: "Test",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+      channels: [
+        {
+          channelType: ChannelType.DeviceAction,
+          destination: "companion",
+          metadata: { capabilities: ["notify"] },
+          sortOrder: 0,
+        },
+      ],
+    });
+    const device = state.channels.find((c) => c.channelType === "device_action");
+    expect(device?.destination).toBe("companion");
+    expect(device?.metadata).toEqual({ capabilities: ["notify"] });
+  });
 });
 
 describe("validateChannels", () => {
-	function channel(over: Partial<ChannelDef> = {}): ChannelDef {
-		return {
-			channelType: ChannelType.InApp,
-			destination: "",
-			destinationLabel: "",
-			...over,
-		};
-	}
+  function channel(over: Partial<ChannelDef> = {}): ChannelDef {
+    return {
+      channelType: ChannelType.InApp,
+      destination: "",
+      destinationLabel: "",
+      ...over,
+    };
+  }
 
-	it("rejects a device_action channel with an empty destination", () => {
-		const result = validateChannels([
-			channel({ channelType: ChannelType.DeviceAction, destination: "" }),
-		]);
-		expect(result).toMatch(/device kind/i);
-	});
+  it("rejects a device_action channel with an empty destination", () => {
+    const result = validateChannels([
+      channel({ channelType: ChannelType.DeviceAction, destination: "" }),
+    ]);
+    expect(result).toMatch(/device kind/i);
+  });
 
-	it("accepts a device_action channel with a kind selected", () => {
-		expect(
-			validateChannels([
-				channel({
-					channelType: ChannelType.DeviceAction,
-					destination: "companion",
-					metadata: { capabilities: ["notify"] },
-				}),
-			]),
-		).toBeNull();
-	});
+  it("accepts a device_action channel with a kind selected", () => {
+    expect(
+      validateChannels([
+        channel({
+          channelType: ChannelType.DeviceAction,
+          destination: "companion",
+          metadata: { capabilities: ["notify"] },
+        }),
+      ])
+    ).toBeNull();
+  });
 
-	it("does not require a destination for non-device channels", () => {
-		expect(
-			validateChannels([
-				channel({ channelType: ChannelType.InApp, destination: "" }),
-				channel({ channelType: ChannelType.DiscordDm, destination: "" }),
-			]),
-		).toBeNull();
-	});
+  it("does not require a destination for non-device channels", () => {
+    expect(
+      validateChannels([
+        channel({ channelType: ChannelType.InApp, destination: "" }),
+        channel({ channelType: ChannelType.DiscordDm, destination: "" }),
+      ])
+    ).toBeNull();
+  });
 
-	it("accepts an empty channel list", () => {
-		expect(validateChannels([])).toBeNull();
-	});
+  it("accepts an empty channel list", () => {
+    expect(validateChannels([])).toBeNull();
+  });
 });
 
 describe("browserTimeZone", () => {
-	afterEach(() => vi.restoreAllMocks());
+  afterEach(() => vi.restoreAllMocks());
 
-	const reporting = (timeZone: string) =>
-		vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
-			...new Intl.DateTimeFormat().resolvedOptions(),
-			timeZone,
-		});
+  const reporting = (timeZone: string) =>
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      ...new Intl.DateTimeFormat().resolvedOptions(),
+      timeZone,
+    });
 
-	it("is the zone the browser reports", () => {
-		reporting("Europe/London");
-		expect(browserTimeZone()).toBe("Europe/London");
-	});
+  it("is the zone the browser reports", () => {
+    reporting("Europe/London");
+    expect(browserTimeZone()).toBe("Europe/London");
+  });
 
-	it("is undefined when the browser cannot tell, so the rule uses the tenant's zone", () => {
-		reporting("Etc/Unknown");
-		expect(browserTimeZone()).toBeUndefined();
-		expect(defaultPayload("time_of_day").time_of_day?.timezone).toBeUndefined();
-	});
+  it("is undefined when the browser cannot tell, so the rule uses the tenant's zone", () => {
+    reporting("Etc/Unknown");
+    expect(browserTimeZone()).toBeUndefined();
+    expect(defaultPayload("time_of_day").time_of_day?.timezone).toBeUndefined();
+  });
 
-	it("is undefined for an id Intl rejects", () => {
-		reporting("Not/AZone");
-		expect(browserTimeZone()).toBeUndefined();
-	});
+  it("is undefined for an id Intl rejects", () => {
+    reporting("Not/AZone");
+    expect(browserTimeZone()).toBeUndefined();
+  });
 });
 
 describe("reading a stored rule", () => {
-	const stored = (overrides: Partial<AlertRuleResponse>): AlertRuleResponse => ({
-		name: "Stored",
-		conditionType: AlertConditionType.Threshold,
-		conditionParams: { operator: "<", value: 70 },
-		...overrides,
-	});
+  const stored = (overrides: Partial<AlertRuleResponse>): AlertRuleResponse => ({
+    name: "Stored",
+    conditionType: AlertConditionType.Threshold,
+    conditionParams: { operator: "<", value: 70 },
+    ...overrides,
+  });
 
-	it("writes the values the editor shows for fields the rule leaves out", () => {
-		const state = parseRule(
-			stored({
-				conditionType: AlertConditionType.Composite,
-				conditionParams: {
-					operator: "and",
-					conditions: [
-						{ type: "iob", iob: { value: 2 } },
-						{ type: "not", not: { child: { type: "threshold", threshold: { value: 70 } } } },
-						{ type: "time_of_day", time_of_day: { timezone: "Europe/London" } },
-					],
-				},
-			}),
-		);
+  it("writes the values the editor shows for fields the rule leaves out", () => {
+    const state = parseRule(
+      stored({
+        conditionType: AlertConditionType.Composite,
+        conditionParams: {
+          operator: "and",
+          conditions: [
+            { type: "iob", iob: { value: 2 } },
+            { type: "not", not: { child: { type: "threshold", threshold: { value: 70 } } } },
+            { type: "time_of_day", time_of_day: { timezone: "Europe/London" } },
+          ],
+        },
+      })
+    );
 
-		expect(buildBody(state).conditionParams).toEqual({
-			schema_version: 2,
-			operator: "and",
-			conditions: [
-				{ type: "iob", iob: { operator: ">=", value: 2 } },
-				{ type: "not", not: { child: { type: "threshold", threshold: { operator: "<", value: 70 } } } },
-				{ type: "time_of_day", time_of_day: { from: "00:00", to: "23:59", timezone: "Europe/London" } },
-			],
-		});
-	});
+    expect(buildBody(state).conditionParams).toEqual({
+      schema_version: 2,
+      operator: "and",
+      conditions: [
+        { type: "iob", iob: { operator: ">=", value: 2 } },
+        {
+          type: "not",
+          not: { child: { type: "threshold", threshold: { operator: "<", value: 70 } } },
+        },
+        {
+          type: "time_of_day",
+          time_of_day: { from: "00:00", to: "23:59", timezone: "Europe/London" },
+        },
+      ],
+    });
+  });
 
-	it("fills auto-resolve and snooze leaves too", () => {
-		const state = parseRule(
-			stored({
-				autoResolveEnabled: true,
-				autoResolveParams: { type: "staleness", staleness: { minutes: 20 } },
-				clientConfiguration: {
-					snooze: { smartSnooze: true, conditions: [{ type: "pump_suspended", pump_suspended: {} }] },
-				},
-			}),
-		);
-		const body = buildBody(state);
+  it("fills auto-resolve and snooze leaves too", () => {
+    const state = parseRule(
+      stored({
+        autoResolveEnabled: true,
+        autoResolveParams: { type: "staleness", staleness: { minutes: 20 } },
+        clientConfiguration: {
+          snooze: {
+            smartSnooze: true,
+            conditions: [{ type: "pump_suspended", pump_suspended: {} }],
+          },
+        },
+      })
+    );
+    const body = buildBody(state);
 
-		expect(body.autoResolveParams).toEqual({
-			schema_version: 2,
-			type: "staleness",
-			staleness: { operator: ">=", minutes: 20 },
-		});
-		expect(body.clientConfiguration.snooze.conditions).toEqual([
-			{ schema_version: 2, type: "pump_suspended", pump_suspended: { is_active: false } },
-		]);
-	});
+    expect(body.autoResolveParams).toEqual({
+      schema_version: 2,
+      type: "staleness",
+      staleness: { operator: ">=", minutes: 20 },
+    });
+    expect(body.clientConfiguration.snooze.conditions).toEqual([
+      { schema_version: 2, type: "pump_suspended", pump_suspended: { is_active: false } },
+    ]);
+  });
 
-	it("saves a group with no list or child without throwing, keeping a root one for the save to report", () => {
-		const state = parseRule(
-			stored({
-				conditionType: AlertConditionType.Composite,
-				conditionParams: {
-					operator: "and",
-					conditions: [
-						{ type: "threshold", threshold: { operator: "<", value: 70 } },
-						{ type: "composite", composite: { operator: "or" } },
-						{ type: "not", not: {} },
-						null,
-					],
-				},
-				autoResolveEnabled: true,
-				autoResolveParams: { type: "composite", composite: { operator: "and" } },
-			}),
-		);
-		const body = buildBody(state);
+  it("saves a group with no list or child without throwing, keeping a root one for the save to report", () => {
+    const state = parseRule(
+      stored({
+        conditionType: AlertConditionType.Composite,
+        conditionParams: {
+          operator: "and",
+          conditions: [
+            { type: "threshold", threshold: { operator: "<", value: 70 } },
+            { type: "composite", composite: { operator: "or" } },
+            { type: "not", not: {} },
+            null,
+          ],
+        },
+        autoResolveEnabled: true,
+        autoResolveParams: { type: "composite", composite: { operator: "and" } },
+      })
+    );
+    const body = buildBody(state);
 
-		expect(body.conditionParams).toEqual({ schema_version: 2, operator: "<", value: 70 });
-		expect(body.autoResolveParams).toEqual({ schema_version: 2, type: "composite", composite: { operator: "and" } });
-	});
+    expect(body.conditionParams).toEqual({ schema_version: 2, operator: "<", value: 70 });
+    expect(body.autoResolveParams).toEqual({
+      schema_version: 2,
+      type: "composite",
+      composite: { operator: "and" },
+    });
+  });
 });
 
 describe("the condition schema", () => {
-	const markers = (value: unknown): number =>
-		JSON.stringify(value).split('"schema_version"').length - 1;
+  const markers = (value: unknown): number =>
+    JSON.stringify(value).split('"schema_version"').length - 1;
 
-	it("names schema 2 at the root of the body, the auto-resolve tree and each snooze condition, and nowhere below", () => {
-		const state = parseRule(null);
-		state.condition = {
-			type: "composite",
-			composite: { operator: "or", conditions: [defaultPayload("threshold"), defaultPayload("rate_of_change")] },
-		};
-		state.autoResolveCondition = {
-			type: "composite",
-			composite: { operator: "and", conditions: [defaultPayload("iob"), defaultPayload("staleness")] },
-		};
-		state.clientConfig.snooze.conditions = [defaultPayload("trend"), defaultPayload("composite")];
-		const body = buildBody(state);
+  it("names schema 2 at the root of the body, the auto-resolve tree and each snooze condition, and nowhere below", () => {
+    const state = parseRule(null);
+    state.condition = {
+      type: "composite",
+      composite: {
+        operator: "or",
+        conditions: [defaultPayload("threshold"), defaultPayload("rate_of_change")],
+      },
+    };
+    state.autoResolveCondition = {
+      type: "composite",
+      composite: {
+        operator: "and",
+        conditions: [defaultPayload("iob"), defaultPayload("staleness")],
+      },
+    };
+    state.clientConfig.snooze.conditions = [defaultPayload("trend"), defaultPayload("composite")];
+    const body = buildBody(state);
 
-		expect(body.conditionParams).toMatchObject({ schema_version: CONDITION_SCHEMA_VERSION, operator: "or" });
-		expect(markers(body.conditionParams)).toBe(1);
-		expect(body.autoResolveParams).toMatchObject({ schema_version: 2, type: "composite" });
-		expect(markers(body.autoResolveParams)).toBe(1);
-		expect(body.clientConfiguration.snooze.conditions).toHaveLength(2);
-		for (const condition of body.clientConfiguration.snooze.conditions) {
-			expect(condition).toMatchObject({ schema_version: 2 });
-			expect(markers(condition)).toBe(1);
-		}
-	});
+    expect(body.conditionParams).toMatchObject({
+      schema_version: CONDITION_SCHEMA_VERSION,
+      operator: "or",
+    });
+    expect(markers(body.conditionParams)).toBe(1);
+    expect(body.autoResolveParams).toMatchObject({ schema_version: 2, type: "composite" });
+    expect(markers(body.autoResolveParams)).toBe(1);
+    expect(body.clientConfiguration.snooze.conditions).toHaveLength(2);
+    for (const condition of body.clientConfiguration.snooze.conditions) {
+      expect(condition).toMatchObject({ schema_version: 2 });
+      expect(markers(condition)).toBe(1);
+    }
+  });
 
-	it("drops a stored root's schema on load, so the editor neither shows nor doubles it", () => {
-		const state = parseRule({
-			name: "Stored",
-			conditionType: AlertConditionType.Threshold,
-			conditionParams: { schema_version: 2, operator: "<", value: 70 },
-			autoResolveEnabled: true,
-			autoResolveParams: { schema_version: 2, type: "threshold", threshold: { operator: ">", value: 80 } },
-			clientConfiguration: {
-				snooze: { conditions: [{ schema_version: 2, type: "trend", trend: { bucket: "rising" } }] },
-			} as never,
-		});
+  it("drops a stored root's schema on load, so the editor neither shows nor doubles it", () => {
+    const state = parseRule({
+      name: "Stored",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { schema_version: 2, operator: "<", value: 70 },
+      autoResolveEnabled: true,
+      autoResolveParams: {
+        schema_version: 2,
+        type: "threshold",
+        threshold: { operator: ">", value: 80 },
+      },
+      clientConfiguration: {
+        snooze: { conditions: [{ schema_version: 2, type: "trend", trend: { bucket: "rising" } }] },
+      } as never,
+    });
 
-		expect(state.condition?.composite?.conditions[0].threshold).toEqual({ operator: "<", value: 70 });
-		expect(markers(state.condition)).toBe(0);
-		expect(markers(state.autoResolveCondition)).toBe(0);
-		expect(markers(state.clientConfig.snooze.conditions)).toBe(0);
+    expect(state.condition?.composite?.conditions[0].threshold).toEqual({
+      operator: "<",
+      value: 70,
+    });
+    expect(markers(state.condition)).toBe(0);
+    expect(markers(state.autoResolveCondition)).toBe(0);
+    expect(markers(state.clientConfig.snooze.conditions)).toBe(0);
 
-		const body = buildBody(state);
-		expect(body.conditionParams).toEqual({ schema_version: 2, operator: "<", value: 70 });
-		expect(body.autoResolveParams).toEqual({
-			schema_version: 2,
-			type: "threshold",
-			threshold: { operator: ">", value: 80 },
-		});
-		expect(body.clientConfiguration.snooze.conditions).toEqual([
-			{ schema_version: 2, type: "trend", trend: { bucket: "rising" } },
-		]);
-	});
+    const body = buildBody(state);
+    expect(body.conditionParams).toEqual({ schema_version: 2, operator: "<", value: 70 });
+    expect(body.autoResolveParams).toEqual({
+      schema_version: 2,
+      type: "threshold",
+      threshold: { operator: ">", value: 80 },
+    });
+    expect(body.clientConfiguration.snooze.conditions).toEqual([
+      { schema_version: 2, type: "trend", trend: { bucket: "rising" } },
+    ]);
+  });
 
-	it("names the schema in the trees a replay judges", () => {
-		const state = parseRule(null);
-		state.autoResolveCondition = defaultPayload("threshold");
-		const replay = toReplayRule(state, "id", undefined);
+  it("names the schema in the trees a replay judges", () => {
+    const state = parseRule(null);
+    state.autoResolveCondition = defaultPayload("threshold");
+    const replay = toReplayRule(state, "id", undefined);
 
-		expect(JSON.parse(replay.conditionParams ?? "null")).toEqual({ schema_version: 2, operator: "<", value: 70 });
-		expect(JSON.parse(replay.autoResolveParams ?? "null")).toMatchObject({ schema_version: 2, type: "threshold" });
-	});
+    expect(JSON.parse(replay.conditionParams ?? "null")).toEqual({
+      schema_version: 2,
+      operator: "<",
+      value: 70,
+    });
+    expect(JSON.parse(replay.autoResolveParams ?? "null")).toMatchObject({
+      schema_version: 2,
+      type: "threshold",
+    });
+  });
 
-	it("shows a stored schema 2 leaf's missing operands as the editor reads them", () => {
-		expect(nodeFromApi("rate_of_change", { schema_version: 2, value: -2 })?.rate_of_change).toEqual({
-			operator: "<=",
-			value: -2,
-		});
-		expect(nodeFromApi("threshold", { value: 70 })?.threshold).toEqual({ operator: "<", value: 70 });
-		for (const kind of ["staleness", "site_age", "sensor_age"] as const) {
-			expect(nodeFromApi(kind, {})?.[kind], kind).toEqual({ operator: ">=", minutes: 0 });
-		}
-	});
+  it("shows a stored schema 2 leaf's missing operands as the editor reads them", () => {
+    expect(nodeFromApi("rate_of_change", { schema_version: 2, value: -2 })?.rate_of_change).toEqual(
+      {
+        operator: "<=",
+        value: -2,
+      }
+    );
+    expect(nodeFromApi("threshold", { value: 70 })?.threshold).toEqual({
+      operator: "<",
+      value: 70,
+    });
+    for (const kind of ["staleness", "site_age", "sensor_age"] as const) {
+      expect(nodeFromApi(kind, {})?.[kind], kind).toEqual({ operator: ">=", minutes: 0 });
+    }
+  });
 });
 
 describe("the missing-data settings in a save", () => {
-	it("leaves both out of a rule read without them, so an update keeps the stored values", () => {
-		const body = buildBody(parseRule({ name: "Low", conditionType: AlertConditionType.Threshold }));
+  it("leaves both out of a rule read without them, so an update keeps the stored values", () => {
+    const body = buildBody(parseRule({ name: "Low", conditionType: AlertConditionType.Threshold }));
 
-		expect(body.onUnknown).toBeUndefined();
-		expect(body.glucoseFreshnessMinutes).toBeUndefined();
-		expect(body.clearGlucoseFreshness).toBeUndefined();
-	});
+    expect(body.onUnknown).toBeUndefined();
+    expect(body.glucoseFreshnessMinutes).toBeUndefined();
+    expect(body.clearGlucoseFreshness).toBeUndefined();
+  });
 
-	it("sends the stored choice and bound back unchanged", () => {
-		const body = buildBody(
-			parseRule({
-				name: "Low",
-				conditionType: AlertConditionType.Threshold,
-				onUnknown: "not_met",
-				glucoseFreshnessMinutes: 20,
-			}),
-		);
+  it("sends the stored choice and bound back unchanged", () => {
+    const body = buildBody(
+      parseRule({
+        name: "Low",
+        conditionType: AlertConditionType.Threshold,
+        onUnknown: "not_met",
+        glucoseFreshnessMinutes: 20,
+      })
+    );
 
-		expect(body).toMatchObject({ onUnknown: "not_met", glucoseFreshnessMinutes: 20 });
-	});
+    expect(body).toMatchObject({ onUnknown: "not_met", glucoseFreshnessMinutes: 20 });
+  });
 
-	it("asks for the default bound only when told to, and a create never does", () => {
-		const state = parseRule({ name: "Low", conditionType: AlertConditionType.Threshold, glucoseFreshnessMinutes: 20 });
-		state.glucoseFreshnessMinutes = undefined;
-		state.clearGlucoseFreshness = true;
+  it("asks for the default bound only when told to, and a create never does", () => {
+    const state = parseRule({
+      name: "Low",
+      conditionType: AlertConditionType.Threshold,
+      glucoseFreshnessMinutes: 20,
+    });
+    state.glucoseFreshnessMinutes = undefined;
+    state.clearGlucoseFreshness = true;
 
-		expect(buildBody(state).clearGlucoseFreshness).toBe(true);
-		expect(buildCreateBody(state)).not.toHaveProperty("clearGlucoseFreshness");
-	});
+    expect(buildBody(state).clearGlucoseFreshness).toBe(true);
+    expect(buildCreateBody(state)).not.toHaveProperty("clearGlucoseFreshness");
+  });
 
-	it("replays the stored choice and bound, and sends the default for a cleared bound", () => {
-		const state = parseRule({
-			name: "Low",
-			conditionType: AlertConditionType.Threshold,
-			onUnknown: "met",
-			glucoseFreshnessMinutes: 20,
-		});
+  it("replays the stored choice and bound, and sends the default for a cleared bound", () => {
+    const state = parseRule({
+      name: "Low",
+      conditionType: AlertConditionType.Threshold,
+      onUnknown: "met",
+      glucoseFreshnessMinutes: 20,
+    });
 
-		expect(toReplayRule(state, "id", 11)).toMatchObject({
-			id: "id",
-			onUnknown: "met",
-			glucoseFreshnessMinutes: 20,
-		});
+    expect(toReplayRule(state, "id", 11)).toMatchObject({
+      id: "id",
+      onUnknown: "met",
+      glucoseFreshnessMinutes: 20,
+    });
 
-		state.glucoseFreshnessMinutes = undefined;
-		state.clearGlucoseFreshness = true;
-		expect(toReplayRule(state, "id", 11).glucoseFreshnessMinutes).toBe(11);
-	});
+    state.glucoseFreshnessMinutes = undefined;
+    state.clearGlucoseFreshness = true;
+    expect(toReplayRule(state, "id", 11).glucoseFreshnessMinutes).toBe(11);
+  });
 
-	it("knows whether the rule loaded with a bound of its own", () => {
-		expect(parseRule({ name: "Low", glucoseFreshnessMinutes: 20 }).hasStoredFreshnessBound).toBe(true);
-		expect(parseRule({ name: "Low" }).hasStoredFreshnessBound).toBe(false);
-	});
+  it("knows whether the rule loaded with a bound of its own", () => {
+    expect(parseRule({ name: "Low", glucoseFreshnessMinutes: 20 }).hasStoredFreshnessBound).toBe(
+      true
+    );
+    expect(parseRule({ name: "Low" }).hasStoredFreshnessBound).toBe(false);
+  });
 
-	it("refuses a bound outside the range the API gave", () => {
-		const options = tight;
-		const min = options.minGlucoseFreshnessMinutes!;
-		const max = options.maxGlucoseFreshnessMinutes!;
-		const state = parseRule(null);
+  it("refuses a bound outside the range the API gave", () => {
+    const options = tight;
+    const min = options.minGlucoseFreshnessMinutes!;
+    const max = options.maxGlucoseFreshnessMinutes!;
+    const state = parseRule(null);
 
-		state.glucoseFreshnessMinutes = max;
-		expect(freshnessIssue(state, options)).toBeNull();
-		state.glucoseFreshnessMinutes = max + 1;
-		expect(freshnessIssue(state, options)).toBe(`Enter a whole number from ${min} to ${max}.`);
-		state.glucoseFreshnessMinutes = min - 1;
-		expect(freshnessIssue(state, options)).not.toBeNull();
-		state.glucoseFreshnessMinutes = 2.5;
-		expect(freshnessIssue(state, options)).not.toBeNull();
-		state.glucoseFreshnessMinutes = undefined;
-		expect(freshnessIssue(state, options)).toBeNull();
-	});
+    state.glucoseFreshnessMinutes = max;
+    expect(freshnessIssue(state, options)).toBeNull();
+    state.glucoseFreshnessMinutes = max + 1;
+    expect(freshnessIssue(state, options)).toBe(`Enter a whole number from ${min} to ${max}.`);
+    state.glucoseFreshnessMinutes = min - 1;
+    expect(freshnessIssue(state, options)).not.toBeNull();
+    state.glucoseFreshnessMinutes = 2.5;
+    expect(freshnessIssue(state, options)).not.toBeNull();
+    state.glucoseFreshnessMinutes = undefined;
+    expect(freshnessIssue(state, options)).toBeNull();
+  });
+
+  it("asks for a whole number of minutes when the API gave no range", () => {
+    const state = parseRule(null);
+    state.glucoseFreshnessMinutes = 2.5;
+    expect(freshnessIssue(state, undefined)).toBe("Enter a whole number of minutes.");
+  });
 });
 
 describe("curve choice", () => {
-	const plain = (): PredictedCondition => ({ operator: "<", value: 70, within_minutes: 30 });
+  const plain = (): PredictedCondition => ({ operator: "<", value: 70, within_minutes: 30 });
 
-	it("reads no choice when the condition names no curve", () => {
-		expect(curveChoice(plain())).toBeUndefined();
-	});
+  it("reads no choice when the condition names no curve", () => {
+    expect(curveChoice(plain())).toBeUndefined();
+  });
 
-	it("keeps one choice at a time, so a save never sends two", () => {
-		const p = plain();
-		setCurveChoice(p, "curve");
-		expect(p).toMatchObject({ curve: ForecastCurve.Iob, min_of: undefined, max_of: undefined });
-		setCurveChoice(p, "min_of");
-		expect(p.curve).toBeUndefined();
-		expect(p.min_of).toEqual([ForecastCurve.Iob, ForecastCurve.Cob, ForecastCurve.Uam, ForecastCurve.Zt]);
-		p.min_of = [ForecastCurve.Uam];
-		setCurveChoice(p, "max_of");
-		expect(p).toMatchObject({ curve: undefined, min_of: undefined, max_of: [ForecastCurve.Uam] });
-		expect(curveChoice(p)).toBe("max_of");
-	});
+  it("keeps one choice at a time, so a save never sends two", () => {
+    const p = plain();
+    setCurveChoice(p, "curve");
+    expect(p).toMatchObject({ curve: ForecastCurve.Iob, min_of: undefined, max_of: undefined });
+    setCurveChoice(p, "min_of");
+    expect(p.curve).toBeUndefined();
+    expect(p.min_of).toEqual([
+      ForecastCurve.Iob,
+      ForecastCurve.Cob,
+      ForecastCurve.Uam,
+      ForecastCurve.Zt,
+    ]);
+    p.min_of = [ForecastCurve.Uam];
+    setCurveChoice(p, "max_of");
+    expect(p).toMatchObject({ curve: undefined, min_of: undefined, max_of: [ForecastCurve.Uam] });
+    expect(curveChoice(p)).toBe("max_of");
+  });
 
-	it("never stores the default as a choice", () => {
-		const stored = nodeFromApi("predicted", { operator: "<", value: 70, within_minutes: 30, curve: ForecastCurve.Default });
-		expect(stored?.predicted?.curve).toBeUndefined();
-		expect(curveChoice({ ...plain(), curve: ForecastCurve.Default })).toBeUndefined();
+  it("never stores the default as a choice", () => {
+    const stored = nodeFromApi("predicted", {
+      operator: "<",
+      value: 70,
+      within_minutes: 30,
+      curve: ForecastCurve.Default,
+    });
+    expect(stored?.predicted?.curve).toBeUndefined();
+    expect(curveChoice({ ...plain(), curve: ForecastCurve.Default })).toBeUndefined();
 
-		const p = plain();
-		p.max_of = [ForecastCurve.Default, ForecastCurve.Zt];
-		setCurveChoice(p, "curve");
-		expect(p.curve).toBe(ForecastCurve.Zt);
-	});
+    const p = plain();
+    p.max_of = [ForecastCurve.Default, ForecastCurve.Zt];
+    setCurveChoice(p, "curve");
+    expect(p.curve).toBe(ForecastCurve.Zt);
+  });
 
-	it("clears every choice, back to the default forecast", () => {
-		const p = plain();
-		setCurveChoice(p, "min_of");
-		clearCurveChoice(p);
-		expect(curveChoice(p)).toBeUndefined();
-		const sent: unknown = JSON.parse(JSON.stringify(nodeToApi({ type: "predicted", predicted: p })?.conditionParams));
-		expect(sent).toEqual({ operator: "<", value: 70, within_minutes: 30 });
-	});
+  it("clears every choice, back to the default forecast", () => {
+    const p = plain();
+    setCurveChoice(p, "min_of");
+    clearCurveChoice(p);
+    expect(curveChoice(p)).toBeUndefined();
+    const sent: unknown = JSON.parse(
+      JSON.stringify(nodeToApi({ type: "predicted", predicted: p })?.conditionParams)
+    );
+    expect(sent).toEqual({ operator: "<", value: 70, within_minutes: 30 });
+  });
 });
 
 describe("loop conditions", () => {
-	it("start with a comparison the engine reads, and take a clear margin", () => {
-		for (const kind of ["eventual_glucose", "carbs_required"] as const) {
-			const node = defaultPayload(kind);
-			expect(node.type).toBe(kind);
-			expect(node[kind]).toMatchObject({ operator: expect.any(String), value: expect.any(Number) });
-		}
-	});
+  it("start with a comparison the engine reads, and take a clear margin", () => {
+    for (const kind of ["eventual_glucose", "carbs_required"] as const) {
+      const node = defaultPayload(kind);
+      expect(node.type).toBe(kind);
+      expect(node[kind]).toMatchObject({ operator: expect.any(String), value: expect.any(Number) });
+    }
+  });
 });
 
 describe("conditions on a time window", () => {
-	it("start with a window and a comparison the engine reads", () => {
-		expect(defaultPayload("glucose_change").glucose_change).toEqual({ operator: "<=", value: -30, window_minutes: 15 });
-		expect(defaultPayload("glucose_extreme").glucose_extreme).toEqual({
-			of: AlertWindowExtreme.Min,
-			operator: "<",
-			value: 70,
-			window_minutes: 60,
-		});
-		expect(defaultPayload("glucose_count").glucose_count).toEqual({
-			reading: { operator: "<", value: 70 },
-			window_minutes: 60,
-			count: { operator: ">=", value: 3 },
-		});
-	});
+  it("start with a window and a comparison the engine reads", () => {
+    expect(defaultPayload("glucose_change").glucose_change).toEqual({
+      operator: "<=",
+      value: -30,
+      window_minutes: 15,
+    });
+    expect(defaultPayload("glucose_extreme").glucose_extreme).toEqual({
+      of: AlertWindowExtreme.Min,
+      operator: "<",
+      value: 70,
+      window_minutes: 60,
+    });
+    expect(defaultPayload("glucose_count").glucose_count).toEqual({
+      reading: { operator: "<", value: 70 },
+      window_minutes: 60,
+      count: { operator: ">=", value: 3 },
+    });
+  });
 
-	it("offer a clear margin on a change and an extreme, never on a count", () => {
-		for (const kind of ["glucose_change", "glucose_extreme"] as const) {
-			expect(marginedPayload(defaultPayload(kind), "notify", false), kind).toBeDefined();
-		}
-		expect(marginedPayload(defaultPayload("glucose_count"), "notify", false)).toBeUndefined();
-	});
+  it("offer a clear margin on a change and an extreme, never on a count", () => {
+    for (const kind of ["glucose_change", "glucose_extreme"] as const) {
+      expect(marginedPayload(defaultPayload(kind), "notify", false), kind).toBeDefined();
+    }
+    expect(marginedPayload(defaultPayload("glucose_count"), "notify", false)).toBeUndefined();
+  });
 
-	it("fill what a stored rule leaves out, so a save sends what the editor shows", () => {
-		expect(nodeFromApi("glucose_change", { operator: "<" })?.glucose_change).toEqual({
-			operator: "<",
-			value: 0,
-			window_minutes: 15,
-		});
-		expect(nodeFromApi("glucose_count", { percent: { value: 20 } })?.glucose_count).toEqual({
-			reading: { operator: ">=", value: 0 },
-			window_minutes: 15,
-			percent: { operator: ">=", value: 20 },
-		});
-		const neither = nodeFromApi("glucose_count", { reading: { operator: "<", value: 70 }, window_minutes: 30, count: null });
-		expect(JSON.parse(JSON.stringify(nodeToApi(neither)?.conditionParams))).toEqual({
-			reading: { operator: "<", value: 70 },
-			window_minutes: 30,
-			count: { operator: ">=", value: 0 },
-		});
-	});
+  it("fill what a stored rule leaves out, so a save sends what the editor shows", () => {
+    expect(nodeFromApi("glucose_change", { operator: "<" })?.glucose_change).toEqual({
+      operator: "<",
+      value: 0,
+      window_minutes: 15,
+    });
+    expect(nodeFromApi("glucose_count", { percent: { value: 20 } })?.glucose_count).toEqual({
+      reading: { operator: ">=", value: 0 },
+      window_minutes: 15,
+      percent: { operator: ">=", value: 20 },
+    });
+    const neither = nodeFromApi("glucose_count", {
+      reading: { operator: "<", value: 70 },
+      window_minutes: 30,
+      count: null,
+    });
+    expect(JSON.parse(JSON.stringify(nodeToApi(neither)?.conditionParams))).toEqual({
+      reading: { operator: "<", value: 70 },
+      window_minutes: 30,
+      count: { operator: ">=", value: 0 },
+    });
+  });
 
-	it("keep one tally at a time, so a save never sends both", () => {
-		const p: GlucoseCountCondition = { reading: { operator: "<", value: 70 }, window_minutes: 60, count: { operator: ">", value: 2.6 } };
-		expect(windowTally(p)).toBe("count");
+  it("keep one tally at a time, so a save never sends both", () => {
+    const p: GlucoseCountCondition = {
+      reading: { operator: "<", value: 70 },
+      window_minutes: 60,
+      count: { operator: ">", value: 2.6 },
+    };
+    expect(windowTally(p)).toBe("count");
 
-		setWindowTally(p, "percent");
-		expect(p).toMatchObject({ count: undefined, percent: { operator: ">", value: 2.6 } });
-		expect(windowTally(p)).toBe("percent");
+    setWindowTally(p, "percent");
+    expect(p).toMatchObject({ count: undefined, percent: { operator: ">", value: 2.6 } });
+    expect(windowTally(p)).toBe("percent");
 
-		p.percent = { operator: ">=", value: 250 };
-		setWindowTally(p, "count");
-		expect(p).toMatchObject({ percent: undefined, count: { operator: ">=", value: 250 } });
+    p.percent = { operator: ">=", value: 250 };
+    setWindowTally(p, "count");
+    expect(p).toMatchObject({ percent: undefined, count: { operator: ">=", value: 250 } });
 
-		setWindowTally(p, "percent");
-		expect(p.percent?.value).toBe(100);
-	});
+    setWindowTally(p, "percent");
+    expect(p.percent?.value).toBe(100);
+  });
 
-	it("round a count to a whole number of readings", () => {
-		const p: GlucoseCountCondition = { window_minutes: 60, percent: { operator: ">=", value: 12.5 } };
-		setWindowTally(p, "count");
-		expect(p.count).toEqual({ operator: ">=", value: 13 });
-	});
+  it("round a count to a whole number of readings", () => {
+    const p: GlucoseCountCondition = {
+      window_minutes: 60,
+      percent: { operator: ">=", value: 12.5 },
+    };
+    setWindowTally(p, "count");
+    expect(p.count).toEqual({ operator: ">=", value: 13 });
+  });
 });

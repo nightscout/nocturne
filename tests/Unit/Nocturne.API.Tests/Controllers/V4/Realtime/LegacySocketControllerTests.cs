@@ -126,8 +126,9 @@ public class LegacySocketControllerTests
 
         public string WireName(string key) => key;
 
-        public Task<JsonObject?> FindAsync(string id, CancellationToken cancellationToken) =>
-            Task.FromResult(JsonNode.Parse($$"""{"_id":"{{id}}","x":1,"y":2}""")?.AsObject());
+        public Task<ILegacySocketDocument?> FindAsync(string id, CancellationToken cancellationToken) =>
+            Task.FromResult<ILegacySocketDocument?>(
+                new Found(this, id, JsonNode.Parse($$"""{"_id":"{{id}}","x":1,"y":2}""")!.AsObject()));
 
         public Task<IReadOnlyList<LegacySocketStored>> AddAsync(JsonObject document, CancellationToken cancellationToken)
         {
@@ -136,21 +137,28 @@ public class LegacySocketControllerTests
             return Task.FromResult<IReadOnlyList<LegacySocketStored>>([new LegacySocketStored(document, Written: true)]);
         }
 
-        public Task<bool> ChangeAsync(
-            string id, JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken)
-        {
-            Writes.Add($"changed {set.ToJsonString()} unset {string.Join(',', unset)}");
-            return Task.FromResult(true);
-        }
-
-        public Task<bool> PermitsAsync(
-            string? id, JsonObject? document, IReadOnlySet<string> writeScopes, CancellationToken cancellationToken) =>
-            Task.FromResult(true);
+        public bool Permits(JsonObject? document, IReadOnlySet<string> writeScopes) => true;
 
         public Task RemoveAsync(string id, CancellationToken cancellationToken)
         {
             Writes.Add($"removed {id}");
             return Task.CompletedTask;
+        }
+
+        private sealed class Found(RecordingCollection collection, string id, JsonObject body) : ILegacySocketDocument
+        {
+            public JsonObject Body => body;
+
+            public bool Permits(JsonObject? document, IReadOnlySet<string> writeScopes) => true;
+
+            public Task<bool> ChangeAsync(
+                JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken)
+            {
+                collection.Writes.Add($"changed {set.ToJsonString()} unset {string.Join(',', unset)}");
+                return Task.FromResult(true);
+            }
+
+            public Task RemoveAsync(CancellationToken cancellationToken) => collection.RemoveAsync(id, cancellationToken);
         }
     }
 }

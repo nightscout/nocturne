@@ -6,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -49,19 +50,23 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 public class NotificationsController : ControllerBase
 {
     private readonly IInAppNotificationService _notificationService;
+    private readonly INotificationBell _bell;
     private readonly ILogger<NotificationsController> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="NotificationsController"/> class.
     /// </summary>
     /// <param name="notificationService">The notification service</param>
+    /// <param name="bell">Which types the caller's bell shows</param>
     /// <param name="logger">The logger</param>
     public NotificationsController(
         IInAppNotificationService notificationService,
+        INotificationBell bell,
         ILogger<NotificationsController> logger
     )
     {
         _notificationService = notificationService;
+        _bell = bell;
         _logger = logger;
     }
 
@@ -131,6 +136,52 @@ public class NotificationsController : ControllerBase
         );
 
         return Ok(notifications);
+    }
+
+    /// <summary>
+    /// Every notification type, with whether the caller's bell in this site shows it and, for a type that
+    /// always shows, why.
+    /// </summary>
+    [HttpGet("bell-settings")]
+    [RemoteQuery]
+    [Authorize]
+    [ProducesResponseType(typeof(IReadOnlyList<NotificationBellSetting>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<IReadOnlyList<NotificationBellSetting>>> GetBellSettings()
+    {
+        if (HttpContext.GetSubjectId() is not { } subjectId)
+        {
+            return Unauthorized();
+        }
+
+        return Ok(await _bell.GetSettingsAsync(subjectId, HttpContext.RequestAborted));
+    }
+
+    /// <summary>
+    /// Turns one notification type on or off in the caller's own bell in this site. Notifications of a type
+    /// turned off are still raised and listed on the notifications page. A type that always shows is refused.
+    /// </summary>
+    [HttpPut("bell-settings")]
+    [DenyDemoSubject]
+    [RequireInteractiveSession]
+    [RemoteCommand(Invalidates = ["GetBellSettings", "GetNotifications"])]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult> SetBellSetting([FromBody] SetNotificationBellRequest request)
+    {
+        if (HttpContext.GetSubjectId() is not { } subjectId)
+        {
+            return Unauthorized();
+        }
+
+        if (!await _bell.SetShownInBellAsync(subjectId, request.Type, request.ShownInBell, HttpContext.RequestAborted))
+        {
+            return this.BadRequestProblem($"Notifications of type '{request.Type.ToWireString()}' always show in the bell.");
+        }
+
+        return NoContent();
     }
 
     /// <inheritdoc cref="IInAppNotificationService.ExecuteActionAsync"/>

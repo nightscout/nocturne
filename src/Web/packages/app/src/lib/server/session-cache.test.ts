@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clearSessionCache, forgetSession, getCachedSession, sessionCacheKey, type SessionLoad } from "./session-cache";
+import {
+  clearSessionCache,
+  forgetSession,
+  getCachedSession,
+  sessionCacheKey,
+  type SessionLoad,
+} from "./session-cache";
 
 const signedIn = (name = "a") => ({ isAuthenticated: true, subjectId: "s", name });
 const loadOf = (session: object, cacheable = true) =>
@@ -121,8 +127,9 @@ describe("session cache", () => {
   });
 
   it("keys different hosts and tokens apart", () => {
-    expect(sessionCacheKey(["t", undefined, undefined, "a.example", "https"]))
-      .not.toBe(sessionCacheKey(["t", undefined, undefined, "b.example", "https"]));
+    expect(sessionCacheKey(["t", undefined, undefined, "a.example", "https"])).not.toBe(
+      sessionCacheKey(["t", undefined, undefined, "b.example", "https"])
+    );
     expect(sessionCacheKey(["t1", "r"])).not.toBe(sessionCacheKey(["t1r", ""]));
   });
 });

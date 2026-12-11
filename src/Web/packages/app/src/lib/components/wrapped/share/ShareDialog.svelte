@@ -24,6 +24,7 @@
   import { onDestroy, tick } from "svelte";
   import { toast } from "svelte-sonner";
   import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { getLinks, getSnapshot } from "#lib/api/generated/wrappedLinks.generated.remote.js";
   import { createWrappedLink } from "#lib/api/wrapped-links.remote.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
@@ -35,15 +36,31 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
-  import { describeSubmitError, errorStatus, type ProblemCodeMessages } from "#lib/forms/submit-error.js";
+  import {
+    describeSubmitError,
+    errorStatus,
+    type ProblemCodeMessages,
+  } from "#lib/forms/submit-error.js";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
   import { KEY_CLOSE, STORY_KEYS } from "../engine/keys.js";
   import type { SlideEntry } from "../engine/story.js";
   import { dayMonthYearText, parseIsoDate } from "../slides/story-format.js";
   import { FEED, PREVIEW, STORY, type CardSize } from "./card-layout.js";
   import { cardText, cardTitle, shareText } from "./card-text.svelte.js";
-  import { mastodonHost, mastodonIntent, platformIntents, saveMastodonHost, savedMastodonHost } from "./intents.js";
-  import { linkEndDay, linkImageUrl, liveLinkFor, publishedCard, type LinkTarget } from "./links.js";
+  import {
+    mastodonHost,
+    mastodonIntent,
+    platformIntents,
+    saveMastodonHost,
+    savedMastodonHost,
+  } from "./intents.js";
+  import {
+    linkEndDay,
+    linkImageUrl,
+    liveLinkFor,
+    publishedCard,
+    type LinkTarget,
+  } from "./links.js";
   import { isShareCancel, renderShareCard, type ShareCard } from "./share-card.js";
 
   interface Props {
@@ -106,44 +123,59 @@
   const year = $derived(story.year ?? 0);
   const words = $derived(shareText(year));
   const shown = $derived(drawn[FORMATS[format].id]);
-  const canShareFile = $derived(!!shown && typeof navigator.canShare === "function" && navigator.canShare({ files: [shown.file] }));
+  const canShareFile = $derived(
+    !!shown &&
+      typeof navigator.canShare === "function" &&
+      navigator.canShare({ files: [shown.file] })
+  );
   const canCopyImage = $derived(
     typeof ClipboardItem !== "undefined" &&
       typeof navigator.clipboard?.write === "function" &&
-      (typeof ClipboardItem.supports !== "function" || ClipboardItem.supports("image/png")),
+      (typeof ClipboardItem.supports !== "function" || ClipboardItem.supports("image/png"))
   );
   const canShareLink = $derived(typeof navigator.share === "function");
 
   const target = $derived<LinkTarget>(
     variant === "year"
       ? { year, kind: WrappedLinkKind.Story }
-      : { year, kind: WrappedLinkKind.Card, slideKind: entry.slide.kind },
+      : { year, kind: WrappedLinkKind.Card, slideKind: entry.slide.kind }
   );
   const granted = $derived<string[]>(page.data.effectivePermissions ?? []);
   /** Holds the permission that makes public links; the demo's visitor holds it too, and is refused. */
   const managesSharing = $derived(satisfiesScope(granted, "sharing.manage"));
   const demo = $derived(page.data.refusedAsDemoSubject === true);
   const canMakeLink = $derived(managesSharing && !demo);
-  const handedOff = $derived(page.data.isHandedOffSession === true);
-  /** The coda's `year` pill shows only when the list allows a link, so it reads the list before it opens. */
-  const linksQuery = $derived(canMakeLink && !handedOff && (open || variant === "year") ? getLinks() : null);
+  const handedOff = $derived(isHandedOffSession());
+  /**
+   * The coda's `year` pill shows only when the list allows a link, so it reads the list before it
+   * opens.
+   */
+  const linksQuery = $derived(
+    canMakeLink && !handedOff && (open || variant === "year") ? getLinks() : null
+  );
   const listed = $derived(linksQuery?.current !== undefined || !!linksQuery?.error);
   /** The problem code a create would get for who the caller is, before any upload. */
   const refusal = $derived(linksQuery?.current?.createRefusal ?? null);
-  /** The story's top bar keeps one view as its slides change, so a link it made is found by what it links. */
-  const link = $derived(liveLinkFor(made, target) ?? liveLinkFor(linksQuery?.current?.links, target));
+  /**
+   * The story's top bar keeps one view as its slides change, so a link it made is found by what it
+   * links.
+   */
+  const link = $derived(
+    liveLinkFor(made, target) ?? liveLinkFor(linksQuery?.current?.links, target)
+  );
   const offerYear = $derived(canMakeLink && (handedOff || (listed && (!refusal || !!link?.url))));
   /** What the link would publish, asked once the view could offer to make it. */
   const snapshotQuery = $derived(
     open && canMakeLink && !handedOff && listed && !refusal && !link?.url
       ? getSnapshot({ year, kind: target.kind, slideKind: target.slideKind })
-      : null,
+      : null
   );
   const snapshot = $derived(snapshotQuery?.current);
   const snapshotFailed = $derived(snapshot === undefined && !!snapshotQuery?.error);
   /** Why the link cannot be made from what it would publish: the slide is not in it, say. */
   const publishRefusal = $derived(
-    snapshot?.refusal ?? (snapshot && !publishedCard(snapshot, target) ? WrappedLinkProblem.SlideNotInStory : null),
+    snapshot?.refusal ??
+      (snapshot && !publishedCard(snapshot, target) ? WrappedLinkProblem.SlideNotInStory : null)
   );
   const endDay = $derived(dayMonthYearText(parseIsoDate(linkEndDay(year))));
   /** What the view's one status line says: the link's progress, else the image's. */
@@ -158,24 +190,31 @@
           ? "The link is ready"
           : shown
             ? "The image is ready"
-            : "Making the image",
+            : "Making the image"
   );
   const intents = $derived(link?.url ? platformIntents(link.url, words) : []);
-  const mastodonLink = $derived(link?.url && mastodon ? mastodonIntent(mastodon, link.url, words) : null);
+  const mastodonLink = $derived(
+    link?.url && mastodon ? mastodonIntent(mastodon, link.url, words) : null
+  );
 
   const linkProblems: ProblemCodeMessages = {
-    [WrappedLinkProblem.TooManyLinks]: "Your site has 100 links that work. Delete a link in the settings, then try again.",
+    [WrappedLinkProblem.TooManyLinks]:
+      "Your site has 100 links that work. Delete a link in the settings, then try again.",
     [WrappedLinkProblem.SlideNotInStory]: "This slide cannot have a public link.",
     [WrappedLinkProblem.InvalidImage]: "The server did not accept the images.",
     [WrappedLinkProblem.SnapshotTooLarge]: "Your year in review is too large for a public link.",
     [WrappedLinkProblem.NotInWindow]: "Your year in review is not open now.",
     [WrappedLinkProblem.NotEnoughData]: "There is not enough data for a year in review.",
-    [WrappedLinkProblem.HistoryLimited]: "Your access shows only the last 24 hours, so you cannot make a public link.",
+    [WrappedLinkProblem.HistoryLimited]:
+      "Your access shows only the last 24 hours, so you cannot make a public link.",
     [WrappedLinkProblem.PublicShare]: "You cannot make a public link from a shared link.",
-    [WrappedLinkProblem.NoGlucoseAccess]: "You cannot see glucose data, so you cannot make a public link.",
+    [WrappedLinkProblem.NoGlucoseAccess]:
+      "You cannot see glucose data, so you cannot make a public link.",
     [WrappedLinkProblem.NoTimeZone]: "Set a time zone in the settings, then try again.",
-    [WrappedLinkProblem.AccessEnds]: "Your access to this site ends on a date, so you cannot make a public link.",
-    [WrappedLinkProblem.AccessFromTeam]: "You have access to this site only through a team, so you cannot make a public link.",
+    [WrappedLinkProblem.AccessEnds]:
+      "Your access to this site ends on a date, so you cannot make a public link.",
+    [WrappedLinkProblem.AccessFromTeam]:
+      "You have access to this site only through a team, so you cannot make a public link.",
     [WrappedLinkProblem.DemoMember]: "The demo cannot make public links.",
     [WrappedLinkProblem.MissingScope]: "You cannot see reports, so you cannot make a public link.",
   } satisfies Record<WrappedLinkProblem, string> & ProblemCodeMessages;
@@ -284,7 +323,9 @@
   async function copyImage() {
     if (!shown) return;
     try {
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": Promise.resolve(shown.file) })]);
+      await navigator.clipboard.write([
+        new ClipboardItem({ "image/png": Promise.resolve(shown.file) }),
+      ]);
       toast.success("Image copied.");
     } catch (err) {
       if (!(err instanceof DOMException || err instanceof TypeError)) throw err;
@@ -390,7 +431,10 @@
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
-    } else if (STORY_KEYS.has(event.key) && !(event.target instanceof Node && content?.contains(event.target))) {
+    } else if (
+      STORY_KEYS.has(event.key) &&
+      !(event.target instanceof Node && content?.contains(event.target))
+    ) {
       event.stopPropagation();
     }
   }
@@ -416,7 +460,13 @@
     Share your card
   </Button>
 {:else if hasCard}
-  <Button variant="overlay" size="icon-touch" bind:ref={trigger} onclick={start} aria-label="Share this slide">
+  <Button
+    variant="overlay"
+    size="icon-touch"
+    bind:ref={trigger}
+    onclick={start}
+    aria-label="Share this slide"
+  >
     <Share2 size={18} aria-hidden="true" />
   </Button>
 {/if}
@@ -431,10 +481,12 @@
     {#if step === "share"}
       <Dialog.Header>
         <Dialog.Title>
-          {#if variant === "year"}Share your year in review{:else if coda}Share your card{:else}Share this slide{/if}
+          {#if variant === "year"}Share your year in review{:else if coda}Share your card{:else}Share
+            this slide{/if}
         </Dialog.Title>
         <Dialog.Description>
-          {#if coda}The image shows only what this card shows.{:else}The image shows only what this slide shows.{/if}
+          {#if coda}The image shows only what this card shows.{:else}The image shows only what this
+            slide shows.{/if}
         </Dialog.Description>
       </Dialog.Header>
 
@@ -480,7 +532,11 @@
               Copy image
             </Button>
           {/if}
-          <Button variant={canShareFile ? "outline" : "default"} href={shown.url} download={shown.file.name}>
+          <Button
+            variant={canShareFile ? "outline" : "default"}
+            href={shown.url}
+            download={shown.file.name}
+          >
             <Download aria-hidden="true" />
             Save image
           </Button>
@@ -489,11 +545,23 @@
 
       {#if managesSharing}
         <section class="space-y-3 border-t pt-4" aria-labelledby="{uid}-link-heading">
-          <h3 id="{uid}-link-heading" class="text-sm font-semibold" tabindex="-1" bind:this={linkHeading}>Public link</h3>
+          <h3
+            id="{uid}-link-heading"
+            class="text-sm font-semibold"
+            tabindex="-1"
+            bind:this={linkHeading}
+          >
+            Public link
+          </h3>
           {#if demo}
-            <p class="text-sm text-muted-foreground">{refusalText(WrappedLinkProblem.DemoMember)}</p>
+            <p class="text-sm text-muted-foreground">
+              {refusalText(WrappedLinkProblem.DemoMember)}
+            </p>
           {:else if handedOff}
-            <SignInGate reason="Sign in again to make a public link." onrequest={() => setOpen(false)} />
+            <SignInGate
+              reason="Sign in again to make a public link."
+              onrequest={() => setOpen(false)}
+            />
           {:else if link?.url}
             <img
               src={linkImageUrl(link.url, "preview")}
@@ -521,19 +589,30 @@
                     </Button>
                   {/snippet}
                 </DropdownMenu.Trigger>
-                <DropdownMenu.Content portalProps={{ to: theme }} align="end" onCloseAutoFocus={afterMenu} onkeydown={holdInside}>
+                <DropdownMenu.Content
+                  portalProps={{ to: theme }}
+                  align="end"
+                  onCloseAutoFocus={afterMenu}
+                  onkeydown={holdInside}
+                >
                   <DropdownMenu.Group>
                     <DropdownMenu.GroupHeading>Post the link on</DropdownMenu.GroupHeading>
                     {#each intents as intent (intent.platform)}
-                      <DropdownMenu.Item onSelect={() => post(intent.href)}>{intent.name}</DropdownMenu.Item>
+                      <DropdownMenu.Item onSelect={() => post(intent.href)}
+                        >{intent.name}</DropdownMenu.Item
+                      >
                     {/each}
-                    <DropdownMenu.Item onSelect={() => (mastodonLink ? post(mastodonLink.href) : askForServer())}>
+                    <DropdownMenu.Item
+                      onSelect={() => (mastodonLink ? post(mastodonLink.href) : askForServer())}
+                    >
                       Mastodon
                     </DropdownMenu.Item>
                   </DropdownMenu.Group>
                   {#if mastodon}
                     <DropdownMenu.Separator />
-                    <DropdownMenu.Item onSelect={askForServer}>Change Mastodon server</DropdownMenu.Item>
+                    <DropdownMenu.Item onSelect={askForServer}
+                      >Change Mastodon server</DropdownMenu.Item
+                    >
                   {/if}
                 </DropdownMenu.Content>
               </DropdownMenu.Root>
@@ -556,12 +635,16 @@
                 </div>
                 <Button type="submit" size="sm">Post on Mastodon</Button>
                 {#if mastodonError}
-                  <p id="{uid}-mastodon-error" class="w-full text-sm text-destructive">{mastodonError}</p>
+                  <p id="{uid}-mastodon-error" class="w-full text-sm text-destructive">
+                    {mastodonError}
+                  </p>
                 {/if}
               </form>
             {/if}
             <p class="text-xs text-muted-foreground">
-              The link stops working on {dayMonthYearText(parseIsoDate(linkEndDay(link.year ?? year)))}.
+              The link stops working on {dayMonthYearText(
+                parseIsoDate(linkEndDay(link.year ?? year))
+              )}.
             </p>
           {:else if refusal}
             <p class="text-sm text-muted-foreground">{refusalText(refusal)}</p>
@@ -571,7 +654,9 @@
               Loading your links
             </p>
           {:else if snapshotFailed}
-            <p class="text-sm text-destructive" role="alert">Could not get what the link shows. Try again later.</p>
+            <p class="text-sm text-destructive" role="alert">
+              Could not get what the link shows. Try again later.
+            </p>
           {:else if !snapshot}
             <p class="flex items-center gap-2 text-sm text-muted-foreground">
               <LoaderCircle class="size-4 animate-spin" aria-hidden="true" />
@@ -580,8 +665,14 @@
           {:else if publishRefusal}
             <p class="text-sm text-muted-foreground">{refusalText(publishRefusal)}</p>
           {:else}
-            <p class="text-sm text-muted-foreground">Make a link that anyone can open, then post it.</p>
-            <Button variant="outline" bind:ref={makeButton} onclick={() => ((step = "consent"), (linkError = null))}>
+            <p class="text-sm text-muted-foreground">
+              Make a link that anyone can open, then post it.
+            </p>
+            <Button
+              variant="outline"
+              bind:ref={makeButton}
+              onclick={() => ((step = "consent"), (linkError = null))}
+            >
               <Link aria-hidden="true" />
               Make a public link
             </Button>
@@ -594,7 +685,8 @@
     {:else}
       <Dialog.Header>
         <Dialog.Title tabindex={-1} bind:ref={consentTitle}>
-          {#if variant === "year"}Make a public link to your year in review{:else}Make a public link to this image{/if}
+          {#if variant === "year"}Make a public link to your year in review{:else}Make a public link
+            to this image{/if}
         </Dialog.Title>
         <Dialog.Description>
           {#if variant === "year"}
@@ -607,8 +699,9 @@
       <div class="space-y-2 text-sm">
         {#if variant === "year"}
           <p>
-            It shows glucose values, insulin and meal counts, the devices you use, and dates and times from your year.
-            It also shows your steps, heart rate and sleep times, and how many people help you and answer your alerts.
+            It shows glucose values, insulin and meal counts, the devices you use, and dates and
+            times from your year. It also shows your steps, heart rate and sleep times, and how many
+            people help you and answer your alerts.
           </p>
           <p>It does not show your name or the names of the people who help you.</p>
           <p>The link stops working on {endDay}. You can delete it before then.</p>
@@ -626,7 +719,9 @@
         <p class="text-sm text-destructive" role="alert">{linkError}</p>
       {/if}
       <Dialog.Footer>
-        <Button variant="outline" disabled={step === "making"} onclick={() => (step = "share")}>Cancel</Button>
+        <Button variant="outline" disabled={step === "making"} onclick={() => (step = "share")}
+          >Cancel</Button
+        >
         <Button disabled={step === "making"} onclick={makeLink}>
           {#if step === "making"}
             <LoaderCircle class="animate-spin" aria-hidden="true" />

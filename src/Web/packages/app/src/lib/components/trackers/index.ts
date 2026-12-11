@@ -4,4 +4,9 @@ import TrackerStartDialog from "./TrackerStartDialog.svelte";
 import ReservoirReportDialog from "./ReservoirReportDialog.svelte";
 export type { TrackerNotification } from "./types";
 
-export { TrackerNotificationEditor, TrackerCompletionDialog, TrackerStartDialog, ReservoirReportDialog };
+export {
+  TrackerNotificationEditor,
+  TrackerCompletionDialog,
+  TrackerStartDialog,
+  ReservoirReportDialog,
+};
