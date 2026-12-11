@@ -59302,9 +59302,8 @@ msgstr ""
 msgid "Enter a start date and an end date."
 msgstr ""
 
-#: src/lib/components/connectors/ConnectorSetup.svelte
-msgid "Sign in again to connect Nightscout."
-msgstr ""
+#~ msgid "Sign in again to connect Nightscout."
+#~ msgstr ""
 
 #: src/lib/components/connectors/ManualSyncDialog.svelte
 msgid "# item synced"
@@ -60145,4 +60144,29 @@ msgstr ""
 
 #: src/lib/components/alerts/wizard/SettingsStep.svelte
 msgid "Alert when glucose increases faster than this"
+msgstr ""
+
+#: src/lib/components/auth/LateSignInDialog.svelte
+msgid "Your new recovery codes"
+msgstr ""
+
+#: src/lib/components/auth/LateSignInDialog.svelte
+msgid "Your sign-in completed after the sign-in form closed."
+msgstr ""
+
+#: src/lib/components/auth/LateSignInDialog.svelte
+msgid "Finish your account recovery"
+msgstr ""
+
+#: src/lib/components/auth/LateSignInDialog.svelte
+msgid "The server accepted your recovery code after the sign-in form closed. You cannot use that code again."
+msgstr ""
+
+#: src/lib/components/auth/LateSignInDialog.svelte
+msgid "Create a passkey"
+msgstr ""
+
+#. 0: displayName
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "Sign in again to connect {0}."
 msgstr ""
