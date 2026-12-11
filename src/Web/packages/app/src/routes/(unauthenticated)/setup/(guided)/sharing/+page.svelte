@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import Check from "@lucide/svelte/icons/check";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import * as Alert from "#lib/components/ui/alert/index.js";
@@ -29,7 +29,7 @@
     type SharingAudienceId,
   } from "./audiences.svelte";
 
-  const handedOff = $derived(page.data.isHandedOffSession === true);
+  const handedOff = $derived(isHandedOffSession());
   const hubQuery = getSetupHub();
   const relationshipQuery = getPatientRelationship();
   const rolesQuery = getRoles();

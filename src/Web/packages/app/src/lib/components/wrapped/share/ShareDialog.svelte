@@ -24,6 +24,7 @@
   import { onDestroy, tick } from "svelte";
   import { toast } from "svelte-sonner";
   import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { getLinks, getSnapshot } from "#lib/api/generated/wrappedLinks.generated.remote.js";
   import { createWrappedLink } from "#lib/api/wrapped-links.remote.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
@@ -124,7 +125,7 @@
   const managesSharing = $derived(satisfiesScope(granted, "sharing.manage"));
   const demo = $derived(page.data.refusedAsDemoSubject === true);
   const canMakeLink = $derived(managesSharing && !demo);
-  const handedOff = $derived(page.data.isHandedOffSession === true);
+  const handedOff = $derived(isHandedOffSession());
   /** The coda's `year` pill shows only when the list allows a link, so it reads the list before it opens. */
   const linksQuery = $derived(canMakeLink && !handedOff && (open || variant === "year") ? getLinks() : null);
   const listed = $derived(linksQuery?.current !== undefined || !!linksQuery?.error);

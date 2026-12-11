@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
@@ -29,7 +30,7 @@
 
   onMount(() => dropExpiredDrafts());
   const clamped = $derived(page.data.limitTo24Hours === true);
-  const handedOff = $derived(page.data.isHandedOffSession === true);
+  const handedOff = $derived(isHandedOffSession());
 
   let pendingDelete = $state<CustomReportSummary | null>(null);
   let deleting = $state(false);

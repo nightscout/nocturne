@@ -29,7 +29,7 @@
   import { getTrustedDevicePolicy } from "#lib/api/generated/totps.generated.remote.js";
   import { goToReturnUrl } from "#lib/navigation/return-url.js";
   import { plural } from "#lib/utils/plural.js";
-  import { invalidateAll } from "$app/navigation";
+  import { goto, invalidateAll } from "$app/navigation";
   import { page } from "$app/state";
   import FirstRecoveryCodes from "./FirstRecoveryCodes.svelte";
   import { describePasskeyError } from "./passkey-errors";
@@ -39,6 +39,7 @@
     type CeremonyOptionsResponse,
   } from "./passkey-login";
   import { completePasskeySignIn, settleSignIn } from "./sign-in-result";
+  import { lateSignIn } from "./late-sign-in.svelte";
   import { brandColors } from "./brand-colors";
   import { isLastUsed, withLastUsedFirst } from "./last-sign-in";
   import { signInMethodLabels } from "./labels";
@@ -61,6 +62,11 @@
      * form unmounts.
      */
     onBusyChange?: (busy: boolean) => void;
+    /**
+     * Told when an accepted recovery code takes the page to the enrolment page.
+     * The person is not signed in, so `onSuccess` does not run.
+     */
+    onLeave?: () => void;
   }
 
   let {
@@ -69,6 +75,7 @@
     tenantless = false,
     pendingStepUpToken,
     onBusyChange,
+    onLeave,
   }: Props = $props();
 
   const oidcQuery = getOidcProviders();
@@ -138,16 +145,45 @@
   $effect(() => () => onBusyChange?.(false));
 
   /**
-   * Set when the form unmounts. A passkey result that lands after that still has its session
-   * cookies, which the server already issued, but must not run `onSuccess` or navigate: the
-   * visitor left, or a dialog reopened with a different form.
+   * Set once the person saves the codes the form shows, so the teardown does
+   * not hand them on.
+   */
+  let codesSaved = false;
+
+  /**
+   * Set when the form unmounts. A sign-in that completes after that still has
+   * its session cookies, which the server already issued, but must not run
+   * `onSuccess` or navigate: the visitor left, or a dialog reopened with a
+   * different form. It goes to {@link lateSignIn} instead, and so do codes on
+   * screen that the person has not saved.
    */
   let destroyed = false;
   $effect(() => () => {
     destroyed = true;
+    if (mode === "recovery-codes" && !codesSaved)
+      void lateSignIn.land(issuedRecoveryCodes);
   });
 
-  const finishCodeSignIn = () => (destroyed ? undefined : onSuccess?.());
+  const finishAuthenticatorSignIn = () =>
+    destroyed ? lateSignIn.land([]) : finishSignIn();
+
+  /**
+   * A spent recovery code holds a recovery session, not a sign-in, so it never
+   * runs `onSuccess`.
+   */
+  async function finishRecoverySignIn() {
+    // Only a successful enhanced submit gets here, and the server answers every one with the address.
+    const { enrolment } = signInWithRecoveryCode.result!;
+    if (destroyed) return lateSignIn.holdRecoveryEnrolment(enrolment);
+    onLeave?.();
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- a resolved route plus its query
+    await goto(enrolment);
+  }
+
+  function saveCodesAndFinish() {
+    codesSaved = true;
+    return finishSignIn();
+  }
 
   async function finishSignIn() {
     if (destroyed) return;
@@ -162,6 +198,12 @@
 
   async function handleAuthResult(result: PasskeyLoginCompleteResponse) {
     const outcome = await settleSignIn(result);
+
+    if (destroyed) {
+      if (outcome.state === "signed-in")
+        await lateSignIn.land(outcome.recoveryCodes);
+      return;
+    }
 
     if (outcome.state === "refused") {
       passkeyError = outcome.message;
@@ -493,12 +535,12 @@
       </div>
 
     {:else if mode === "recovery"}
-      <!-- Recovery-code sign-in. Verified entirely on the server, so this posts
-           and works with JavaScript disabled. -->
+      <!-- Recovery-code sign-in. Verified on the server, so this posts and works with
+           JavaScript disabled. `updates()` stops SvelteKit refreshing every load after it. -->
       <form
         class="space-y-3"
         {...signInWithRecoveryCode.enhance(async ({ submit }) => {
-          await recovery.run(submit, finishCodeSignIn);
+          await recovery.run(() => submit().updates(), finishRecoverySignIn);
         })}
       >
         <FormError issues={recovery.error} focusOnShow />
@@ -573,16 +615,19 @@
       </div>
 
     {:else if mode === "totp"}
-      <!-- Second step after a passkey or identity provider: the authenticator code, verified on the server. -->
+      <!-- Second step after a passkey or identity provider: the authenticator code, verified on the server.
+           `updates()` stops SvelteKit refreshing every load after it: the form decides what to refresh. -->
       <form
         bind:this={totpFormEl}
         class="space-y-3"
         data-testid="authenticator-step"
         {...signInWithAuthenticator.enhance(async ({ submit }) => {
-          await authenticator.run(submit, finishCodeSignIn);
+          await authenticator.run(
+            () => submit().updates(),
+            finishAuthenticatorSignIn
+          );
         })}
       >
-        <input {...signInWithAuthenticator.fields.returnUrl.as("hidden", returnUrl)} />
         <input {...signInWithAuthenticator.fields.stepUpToken.as("hidden", stepUpToken)} />
 
         <FormError issues={authenticator.error} focusOnShow />
@@ -674,7 +719,10 @@
       </div>
 
     {:else if mode === "recovery-codes"}
-      <FirstRecoveryCodes codes={issuedRecoveryCodes} onContinue={finishSignIn} />
+      <FirstRecoveryCodes
+        codes={issuedRecoveryCodes}
+        onContinue={saveCodesAndFinish}
+      />
     {/if}
   </div>
 {/if}

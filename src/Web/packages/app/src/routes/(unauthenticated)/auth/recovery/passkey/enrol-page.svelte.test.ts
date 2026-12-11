@@ -15,6 +15,11 @@ const state = vi.hoisted(() => ({
   startRegistration: vi.fn(),
   startAuthentication: vi.fn(),
   goToReturnUrl: vi.fn(async (_url: string, _options?: unknown) => {}),
+  authenticatorEnhance: undefined as
+    | undefined
+    | ((args: {
+        submit: () => Promise<boolean> & { updates: () => Promise<boolean> };
+      }) => Promise<void>),
 }));
 
 vi.mock("$app/state", () => ({
@@ -60,7 +65,14 @@ vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", async () => ({
     },
   }),
   setAuthCookies: vi.fn(async () => ({ success: true })),
-  signInWithAuthenticator: { pending: 0, enhance: () => ({}), fields: remoteFormFields() },
+  signInWithAuthenticator: {
+    pending: 0,
+    enhance: (callback: NonNullable<typeof state.authenticatorEnhance>) => {
+      state.authenticatorEnhance = callback;
+      return {};
+    },
+    fields: remoteFormFields(),
+  },
   signInWithRecoveryCode: { pending: 0, enhance: () => ({}), fields: remoteFormFields() },
 }));
 vi.mock("water-ui", async (importOriginal) => ({
@@ -230,11 +242,22 @@ describe("Recovery enrolment page", () => {
 
     await page.getByRole("button", { name: "Create a passkey" }).click();
 
-    const step = page.getByTestId("authenticator-step");
-    await expect.element(step).toBeInTheDocument();
-    const returnUrl = step.element().querySelector<HTMLInputElement>("input[type=hidden][name*=returnUrl]");
-    expect(returnUrl?.value).toBe(`${SETTINGS}&credentialId=cred-1`);
+    await expect
+      .element(page.getByTestId("authenticator-step"))
+      .toBeInTheDocument();
     expect(state.goToReturnUrl).not.toHaveBeenCalled();
+
+    const accepted = Promise.resolve(true);
+    const updates = vi.fn(() => accepted);
+    await state.authenticatorEnhance!({
+      submit: () => Object.assign(accepted, { updates }),
+    });
+
+    expect(updates).toHaveBeenCalledExactlyOnceWith();
+    expect(state.goToReturnUrl).toHaveBeenCalledExactlyOnceWith(
+      `${SETTINGS}&credentialId=cred-1`,
+      { refreshAll: true }
+    );
   });
 
   it("points to a new link, not the spent code, when the recovery session has ended", async () => {

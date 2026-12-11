@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { resolve } from "$app/paths";
   import {
     getUploaderApps,
@@ -19,7 +19,7 @@
   import UploaderSetupView from "#lib/components/connectors/UploaderSetupView.svelte";
   import { fresh } from "#lib/api/fresh-query.js";
 
-  const handedOff = $derived(page.data.isHandedOffSession === true);
+  const handedOff = $derived(isHandedOffSession());
 
   type ViewState = "selection" | "connector" | "uploader";
   let viewState = $state<ViewState>("selection");

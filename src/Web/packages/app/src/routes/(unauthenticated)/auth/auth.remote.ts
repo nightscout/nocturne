@@ -18,7 +18,7 @@ import type { OidcProviderInfo } from "@nocturne/api-client";
 import { clearAuthCookies } from "#lib/config/auth-cookies.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
 import { rateLimitedError } from "#lib/forms/submit-messages.svelte.js";
-import { safeReturnUrl } from "#lib/navigation/safe-return-url.js";
+import { recoveryEnrolmentAddress } from "#lib/navigation/recovery-enrolment.js";
 import { classifyRecoveryError, type RecoveryFailure } from "./recovery-error";
 import {
   classifyAuthenticatorError,
@@ -267,15 +267,16 @@ const authenticatorSchema = z.object({
     .trim()
     .regex(/^\d{6}$/, "Enter the 6-digit code from your authenticator app"),
   trustDevice: z.boolean().optional(),
-  returnUrl: z.string().optional(),
 });
 
 /**
  * Sign in with a recovery code.
  *
- * Runs entirely on the server, so it works with JavaScript disabled: the
- * browser posts the form, the handler redirects on success, and a rejected code
- * comes back as a field-level issue on the re-rendered page.
+ * Verified on the server, so it works with JavaScript disabled: a plain post is
+ * redirected to the enrolment page, and a rejected code comes back as a
+ * field-level issue on the re-rendered page. An enhanced submit gets the
+ * address back instead, because the sign-in form moves on only while it is
+ * still on screen (see `lateSignIn`).
  *
  * A spent code buys a recovery session, which authorizes one enrolment and no session, so
  * the destination is the enrolment page and not the page the visitor asked for: that one
@@ -304,14 +305,16 @@ export const signInWithRecoveryCode = form(
 
     if (failure) invalid(issue.code(RECOVERY_FAILURE_MESSAGES[failure]()));
 
-    redirect(303, `/auth/recovery/passkey?${new URLSearchParams({ username: data.username })}`);
+    const enrolment = recoveryEnrolmentAddress(data.username);
+    if (!getRequestEvent().isRemoteRequest) redirect(303, enrolment);
+    return { enrolment };
   }
 );
 
 /**
  * Finish signing in with a code from an authenticator app, after the passkey
- * step returned a step-up token. Server-side for the same reason as
- * {@link signInWithRecoveryCode}.
+ * step returned a step-up token. It does not redirect: the sign-in form moves
+ * on only while it is still on screen (see `lateSignIn`).
  */
 export const signInWithAuthenticator = form(
   authenticatorSchema,
@@ -335,8 +338,6 @@ export const signInWithAuthenticator = form(
     }
 
     if (failure) invalid(issue.code(AUTHENTICATOR_FAILURE_MESSAGES[failure]()));
-
-    redirect(303, safeReturnUrl(data.returnUrl));
   }
 );
 

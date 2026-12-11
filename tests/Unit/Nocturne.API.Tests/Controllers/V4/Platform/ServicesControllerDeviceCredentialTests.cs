@@ -108,6 +108,18 @@ public class ServicesControllerDeviceCredentialTests
     }
 
     [Theory]
+    [InlineData("nightscout", true)]
+    [InlineData("Nightscout", true)]
+    [InlineData("dexcom", false)]
+    [InlineData("glooko", false)]
+    public async Task TheConnectorSaysWhetherItAdoptsASavedSecret(string connector, bool adopts)
+    {
+        var capabilities = await Capabilities(Controller(null, Scope.ConnectorsReadWrite), connector);
+
+        capabilities.AdoptsSecret.Should().Be(adopts);
+    }
+
+    [Theory]
     [InlineData("nightscout", true, true)]
     [InlineData("nightscout", false, false)]
     [InlineData("dexcom", true, false)]

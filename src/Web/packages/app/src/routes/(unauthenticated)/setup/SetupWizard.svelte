@@ -3,6 +3,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { tick } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
@@ -602,7 +603,7 @@
                   onSelectConnector={handleSelectConnector}
                   onSelectUploader={handleSelectUploader}
                   onSkip={goToFinish}
-                  signInRequiredForApps={page.data?.isHandedOffSession === true}
+                  signInRequiredForApps={isHandedOffSession()}
                 />
               </div>
             {:else if activeStep?.id === "sync"}

@@ -64,6 +64,7 @@
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { resolve } from "$app/paths";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import type { SettingsLink } from "#lib/navigation/settings-navigation.svelte.js";
@@ -86,7 +87,7 @@
   // or a device approval, so only the person's own sign-in reads the one or makes the others. A
   // session opened from a sign-in link is offered that sign-in in their place; adding a cloud
   // account stays open to it.
-  const handedOff = $derived(page.data.isHandedOffSession === true);
+  const handedOff = $derived(isHandedOffSession());
 
   // Queries — fire on the server during SSR; results land in cache for hydration.
   const connectionsQuery = $derived(handedOff ? null : getConnections());

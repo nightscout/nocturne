@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { goto } from "$app/navigation";
   import { signInAddress } from "#lib/navigation/sign-in-address.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -296,7 +297,7 @@
 
         <FormError issues={submission.error} />
 
-        {#if page.data.isHandedOffSession}
+        {#if isHandedOffSession()}
           <SignInGate reason="Sign in again to approve or deny this app." />
         {:else}
         <div class="flex gap-3">
