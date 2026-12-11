@@ -37,10 +37,16 @@
       await send();
       notice = "sent";
     } catch (err) {
-      error = describeSubmitError(err, "We could not send the link. Try again in a few minutes.", {
-        email_link_throttled: "We sent a link a short time ago. Wait a few minutes, then try again.",
-        email_delivery_failed: "We could not send the link. Try again in a few minutes.",
-      });
+      error = describeSubmitError(
+        err,
+        "We could not send the link. Try again in a few minutes.",
+        {
+          email_link_throttled:
+            "We sent a link a short time ago. Wait a few minutes, then try again.",
+          email_delivery_failed:
+            "We could not send the link. Try again in a few minutes.",
+        }
+      );
     } finally {
       busy = null;
     }
@@ -53,7 +59,10 @@
     try {
       await deleteRecoveryEmail();
     } catch (err) {
-      error = describeSubmitError(err, "We could not remove your recovery email. Try again.");
+      error = describeSubmitError(
+        err,
+        "We could not remove your recovery email. Try again."
+      );
     } finally {
       busy = null;
     }
@@ -68,7 +77,8 @@
         Recovery email
       </Card.Title>
       <Card.Description>
-        If you lose your sign-in, we send a link to this address so you can get back in. Use an address that only you can read.
+        If you lose your sign-in, we send a link to this address so you can get
+        back in. Use an address that only you can read.
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-3">
@@ -97,7 +107,13 @@
               Resend
             </Button>
           {/if}
-          <Button variant="outline" disabled={busy !== null} onclick={() => (editing = true)}>Change</Button>
+          <Button
+            variant="outline"
+            disabled={busy !== null}
+            onclick={() => (editing = true)}
+          >
+            Change
+          </Button>
           <Button variant="outline" disabled={busy !== null} onclick={remove}>
             {#if busy === "remove"}
               <Loader2 class="mr-1.5 h-4 w-4 animate-spin" />
@@ -107,13 +123,25 @@
         </div>
         {#if info.accountPortalUrl}
           <p class="text-sm text-muted-foreground">
-            If you pay for this site, we try to also use each address that you confirm here for your subscription. Make sure that your subscription shows the correct email.
-            <a href={info.accountPortalUrl} class="text-primary underline-offset-4 hover:underline">Manage your subscription</a>
+            If you pay for this site, we try to also use each address that you
+            confirm here for your subscription. Make sure that your subscription
+            shows the correct email.
+            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the operator's account portal, an absolute URL on another site -->
+            <a
+              href={info.accountPortalUrl}
+              class="text-primary underline-offset-4 hover:underline"
+            >
+              Manage your subscription
+            </a>
           </p>
         {/if}
       {/if}
       {#if notice}
-        <RecoveryEmailOutcomeNotice outcome={notice} canResend class="text-sm text-muted-foreground" />
+        <RecoveryEmailOutcomeNotice
+          outcome={notice}
+          canResend
+          class="text-sm text-muted-foreground"
+        />
       {/if}
       <FormError issues={error} />
     </Card.Content>
