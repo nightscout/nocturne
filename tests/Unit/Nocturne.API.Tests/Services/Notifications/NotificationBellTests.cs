@@ -3,6 +3,7 @@ using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.NotificationTemplates;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Models.ClientDevices;
 using Npgsql;
 
 namespace Nocturne.API.Tests.Services.Notifications;
@@ -11,38 +12,38 @@ namespace Nocturne.API.Tests.Services.Notifications;
 public class NotificationBellTests
 {
     /// <summary>
-    /// Every type, whether a member can take it out of their bell, and whether a device raises it as a system
-    /// notification. A new type fails
+    /// Every type, whether a member can take it out of their bell, whether a device raises it as a system
+    /// notification, and whether it is mirrored to native devices. A new type fails
     /// <see cref="EveryTypeIsClassifiedAndTheTemplatesAgree"/> until it is added here and its template says the same.
     /// </summary>
-    private static readonly Dictionary<InAppNotificationType, (AlwaysInBellReason? AlwaysInBell, bool RaisedOnDevice)> Classification = new()
+    private static readonly Dictionary<InAppNotificationType, (AlwaysInBellReason? AlwaysInBell, bool RaisedOnDevice, bool MirroredToDevices)> Classification = new()
     {
-        [InAppNotificationType.AlertFiring] = (AlwaysInBellReason.AlertRuleChannel, true),
-        [InAppNotificationType.AlertUnevaluable] = (AlwaysInBellReason.Safety, true),
-        [InAppNotificationType.AlertHeld] = (AlwaysInBellReason.Safety, true),
-        [InAppNotificationType.AlertChannelNotSending] = (AlwaysInBellReason.Safety, false),
-        [InAppNotificationType.AlertsDeviceClockAhead] = (AlwaysInBellReason.Safety, false),
-        [InAppNotificationType.TeamStaffWaiting] = (AlwaysInBellReason.Safety, false),
+        [InAppNotificationType.AlertFiring] = (AlwaysInBellReason.AlertRuleChannel, true, false),
+        [InAppNotificationType.AlertUnevaluable] = (AlwaysInBellReason.Safety, true, true),
+        [InAppNotificationType.AlertHeld] = (AlwaysInBellReason.Safety, true, true),
+        [InAppNotificationType.AlertChannelNotSending] = (AlwaysInBellReason.Safety, false, true),
+        [InAppNotificationType.AlertsDeviceClockAhead] = (AlwaysInBellReason.Safety, false, true),
+        [InAppNotificationType.TeamStaffWaiting] = (AlwaysInBellReason.Safety, false, true),
 
-        [InAppNotificationType.TeamStaffJoined] = (null, false),
-        [InAppNotificationType.TeamRenamed] = (null, false),
-        [InAppNotificationType.SystemUpdateAvailable] = (null, false),
-        [InAppNotificationType.SystemReleaseInstalled] = (null, false),
-        [InAppNotificationType.SystemInstanceKeyChanged] = (null, false),
-        [InAppNotificationType.SystemInstanceKeyChangedPlatform] = (null, false),
-        [InAppNotificationType.DataRejectedUploads] = (null, false),
-        [InAppNotificationType.ProfileRawMmolValues] = (null, false),
-        [InAppNotificationType.MealMatchingSuggestedMatch] = (null, false),
-        [InAppNotificationType.GlucoseCompressionLowReview] = (null, false),
-        [InAppNotificationType.ExternalOperator] = (null, false),
-        [InAppNotificationType.ExternalApp] = (null, false),
-        [InAppNotificationType.MembershipRequested] = (null, false),
-        [InAppNotificationType.MembershipApproved] = (null, false),
-        [InAppNotificationType.MembershipDenied] = (null, false),
-        [InAppNotificationType.SharingLinkRotated] = (null, false),
-        [InAppNotificationType.ApiKeyRotation] = (null, false),
-        [InAppNotificationType.ConnectorDeviceClockDeviation] = (null, false),
-        [InAppNotificationType.ConnectorDeclaredZoneChanged] = (null, false),
+        [InAppNotificationType.TeamStaffJoined] = (null, false, true),
+        [InAppNotificationType.TeamRenamed] = (null, false, true),
+        [InAppNotificationType.SystemUpdateAvailable] = (null, false, true),
+        [InAppNotificationType.SystemReleaseInstalled] = (null, false, true),
+        [InAppNotificationType.SystemInstanceKeyChanged] = (null, false, true),
+        [InAppNotificationType.SystemInstanceKeyChangedPlatform] = (null, false, true),
+        [InAppNotificationType.DataRejectedUploads] = (null, false, true),
+        [InAppNotificationType.ProfileRawMmolValues] = (null, false, true),
+        [InAppNotificationType.MealMatchingSuggestedMatch] = (null, false, true),
+        [InAppNotificationType.GlucoseCompressionLowReview] = (null, false, true),
+        [InAppNotificationType.ExternalOperator] = (null, false, true),
+        [InAppNotificationType.ExternalApp] = (null, false, true),
+        [InAppNotificationType.MembershipRequested] = (null, false, true),
+        [InAppNotificationType.MembershipApproved] = (null, false, true),
+        [InAppNotificationType.MembershipDenied] = (null, false, true),
+        [InAppNotificationType.SharingLinkRotated] = (null, false, true),
+        [InAppNotificationType.ApiKeyRotation] = (null, false, true),
+        [InAppNotificationType.ConnectorDeviceClockDeviation] = (null, false, true),
+        [InAppNotificationType.ConnectorDeclaredZoneChanged] = (null, false, true),
     };
 
     private static readonly NotificationTemplateRegistry Templates = new NotificationTemplateRegistry().AddBuiltInTemplates();
@@ -74,6 +75,10 @@ public class NotificationBellTests
         Classification.Where(entry => (Templates.GetTemplate(entry.Key.ToWireString())?.RaisedOnDevice ?? false) != entry.Value.RaisedOnDevice)
             .Select(entry => entry.Key)
             .Should().BeEmpty("the template's RaisedOnDevice is the one place the API reads");
+
+        Classification.Where(entry => (Templates.GetTemplate(entry.Key.ToWireString())?.MirroredToDevices ?? true) != entry.Value.MirroredToDevices)
+            .Select(entry => entry.Key)
+            .Should().BeEmpty("the template's MirroredToDevices is the one place the API reads");
     }
 
     [Fact]
@@ -259,6 +264,28 @@ public class NotificationBellTests
             d => d.Id == muted.Id && !d.ShownInBell)), Times.Once);
         _broadcast.Verify(b => b.BroadcastNotificationUpdatedAsync(user, It.Is<InAppNotificationDto>(
             d => d.Id == shown.Id && d.ShownInBell)), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("alert.firing", false)]
+    [InlineData("alert.unevaluable", true)]
+    [InlineData("alert.held", true)]
+    [InlineData("a.type.with.no.template", true)]
+    public async Task ANoticeReachesNativeDevicesExactlyWhenItsTemplateMirrorsIt(string type, bool mirrored)
+    {
+        var service = new InAppNotificationService(
+            _notifications.Object, _broadcast.Object, Templates, _bell, [], NullLogger<InAppNotificationService>.Instance);
+        var user = Member.ToString();
+        _notifications.Setup(r => r.GetActiveBySourceAsync(user, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _notifications.Setup(r => r.CreateAsync(It.IsAny<InAppNotification>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((InAppNotification n, CancellationToken _) => n);
+
+        await service.CreateNotificationAsync(
+            user, type, "A rule name", NotificationCategory.Alert, NotificationUrgency.Urgent, source: "alerts");
+
+        _broadcast.Verify(
+            b => b.BroadcastDeviceNotificationAsync(It.Is<DeviceNotificationMirror>(m => m.Notification.Type == type)),
+            mirrored ? Times.Once() : Times.Never());
     }
 
     private static InAppNotification Stored(string userId, InAppNotificationType type) => new()

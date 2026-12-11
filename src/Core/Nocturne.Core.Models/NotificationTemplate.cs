@@ -55,6 +55,14 @@ public class NotificationTemplate
     public bool RaisedOnDevice { get; init; }
 
     /// <summary>
+    /// Whether a notice of this type is mirrored to the registered native devices of its recipient, when it
+    /// also passes <see cref="ClientDevices.DeviceNotificationMirror.Qualifies"/>. False for a type that reaches
+    /// devices another way: <c>alert.firing</c> goes through <c>device_action</c> channels (rich,
+    /// capability-driven). A type with no template is mirrored.
+    /// </summary>
+    public bool MirroredToDevices { get; init; } = true;
+
+    /// <summary>
     /// Default actions available on notifications of this type
     /// </summary>
     public List<NotificationActionDto>? DefaultActions { get; init; }

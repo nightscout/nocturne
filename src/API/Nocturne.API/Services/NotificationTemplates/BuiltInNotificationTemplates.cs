@@ -217,7 +217,8 @@ public static class BuiltInNotificationTemplates
             Category = NotificationCategory.Alert,
             NamesSubject = false,
             AlwaysInBell = AlwaysInBellReason.AlertRuleChannel,
-            RaisedOnDevice = true
+            RaisedOnDevice = true,
+            MirroredToDevices = false
         });
 
         registry.Register(new NotificationTemplate
