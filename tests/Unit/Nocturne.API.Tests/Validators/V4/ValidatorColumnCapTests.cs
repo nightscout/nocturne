@@ -31,6 +31,7 @@ namespace Nocturne.API.Tests.Validators.V4;
 /// at most at its column.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ValidatorColumnCapTests
 {
     private static readonly IModel Model =

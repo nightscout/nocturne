@@ -118,6 +118,7 @@ public class InstallScriptsTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void TheShippedOracleScriptHoldsTheShippedInstaller()
     {
         var root = RepoTree.Root;

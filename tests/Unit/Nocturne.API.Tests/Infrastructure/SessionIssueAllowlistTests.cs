@@ -298,6 +298,7 @@ public partial class SessionIssueAllowlistTests
 
     [Theory]
     [MemberData(nameof(FenceNames))]
+    [Trait("Category", "Guard")]
     public void OnlyTheAllowlistDoesIt(string fence)
     {
         Fences[fence].Unlisted(RepoSources.Src).Should().BeEmpty(
@@ -306,6 +307,7 @@ public partial class SessionIssueAllowlistTests
 
     [Theory]
     [MemberData(nameof(FenceNames))]
+    [Trait("Category", "Guard")]
     public void EveryAllowlistEntryStillDoesIt(string fence)
     {
         Fences[fence].Stale(RepoSources.Src).Should().BeEmpty(

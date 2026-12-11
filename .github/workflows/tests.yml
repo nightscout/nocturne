@@ -320,6 +320,32 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # Every guard: the tests tagged Category=Guard (rules over the repository's files and compiled
+  # types, see GuardTraitTests), on the build job's assemblies, so a broken rule reports minutes
+  # before the unit job ends. The unit job runs them again with the rest of its suite, and the app's
+  # source-scanning node tests run in web-app-unit. Locally: scripts/test-gate.sh guards.
+  guards:
+    needs: [changes, build]
+    if: needs.changes.outputs.dotnet == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-dotnet
+      - uses: ./.github/actions/dotnet-build-output
+      - name: Guards
+        run: |
+          set -euo pipefail
+          projects=()
+          while read -r dir; do
+            projects+=("$dir"/*.csproj)
+          done < <(grep -rlF --include='*.cs' 'Trait("Category", "Guard")' tests/Unit | cut -d/ -f1-3 | sort -u)
+          sln="$RUNNER_TEMP/guards/guards.slnx"
+          dotnet new sln -n guards -o "$RUNNER_TEMP/guards" --format slnx
+          dotnet sln "$sln" add --include-references false "${projects[@]}"
+          dotnet test "$sln" --no-build --filter "Category=Guard" \
+            -- RunConfiguration.TreatNoTestsAsError=true
+
   # Rust alert engine: tests, lints and formats the crates workspace, including the golden corpus
   # (tests/Parity/AlertEngineCorpus), the engine's normative spec. The corpus is frozen: a missing
   # snapshot fails here, and NOCTURNE_CORPUS_BLESS=1 writes a new scenario's snapshot locally for
@@ -1343,6 +1369,7 @@ jobs:
     needs:
       - changes
       - build
+      - guards
       - unit
       - alerts-ffi-parity
       - alerts-swift

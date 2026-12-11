@@ -40,6 +40,10 @@ cd crates && cargo build --release -p nocturne-alerts-ffi
 scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests "FullyQualifiedName~EntryServiceTests"
 scripts/test-gate.sh web-changed
 
+# Every guard (rules over the repository's files), before every push; the opt-in hook runs it
+scripts/test-gate.sh guards
+git config core.hooksPath .githooks    # once per clone: pre-push runs the guards (--no-verify skips)
+
 # End-to-end suite (CI only for agents): production images in docker compose, vitest API + Playwright web specs
 cd e2e && pnpm install && pnpm e2e     # build changed images, up, run all, down
 cd e2e && pnpm e2e:up                  # leave the stack up; prints URL, token, connection string
@@ -566,6 +570,9 @@ Design notes:
 - **xUnit** + **FluentAssertions** + **Moq**
 - Tests mirror source structure: `tests/Unit/Nocturne.{Project}.Tests/`
 - `[Trait("Category", "Integration")]` for integration tests
+- `[Trait("Category", "Guard")]` beside `Unit` on every test that reads the repository (see
+  `GuardTraitTests`); `scripts/test-gate.sh guards` runs them all, and so does the opt-in pre-push
+  hook (`git config core.hooksPath .githooks`)
 - Integration tests use `WebApplicationFactory` (see `ApiFactory`) and `SharedPostgres`
   (`tests/Shared/.../SharedPostgres.cs`, migrated once, cloned per fixture): one Testcontainers
   Postgres per test process, or, with `NOCTURNE_TEST_PG` set, databases of the process's own on
