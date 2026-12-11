@@ -193,9 +193,7 @@ export const consentForm = form(consentSchema, async (data, issue) => {
     return;
   }
 
-  if (response.status === 401) {
-    throw redirect(303, locals.signInAddress());
-  }
+  if (response.status === 401) throw error(401, "Unauthorized");
 
   throw error(502, `The authorization server sent an unexpected response (status ${response.status}).`);
 });

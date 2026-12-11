@@ -31,6 +31,7 @@ export const getPredictions = query(getPredictionsSchema, async (props) => {
     if (errorStatus(err) === 404) {
       return null;
     }
+    if (errorStatus(err) === 401) locals.answerUnauthorizedQuery();
     console.error("Error loading predictions:", err);
     throw error(500, PREDICTIONS_UNAVAILABLE);
   }

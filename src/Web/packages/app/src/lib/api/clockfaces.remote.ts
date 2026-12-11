@@ -5,6 +5,7 @@
 import { getRequestEvent, query } from "$app/server";
 import { z } from "zod";
 import { error } from "@sveltejs/kit";
+import { errorStatus } from "#lib/forms/submit-error.js";
 
 /**
  * Get a clock face by ID for editing (requires auth, includes name) Combines
@@ -25,6 +26,7 @@ export const getByIdForEdit = query(z.string(), async (id) => {
       config: publicDto.config,
     };
   } catch (err) {
+    if (errorStatus(err) === 401) locals.answerUnauthorizedQuery();
     console.error("Error loading clock face for edit:", err);
     throw error(500, "Failed to load clock face");
   }

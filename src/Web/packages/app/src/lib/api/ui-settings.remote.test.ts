@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { ApiException } from "@nocturne/api-client";
 import { errorMessage } from "#lib/forms/submit-error.js";
+import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 let upstream: () => Promise<unknown>;
 let isShareHost: boolean;
@@ -8,8 +9,7 @@ let isShareHost: boolean;
 vi.mock("$app/server", () => ({
   getRequestEvent: () => ({
     locals: {
-      isShareHost,
-      signInAddress: () => "/auth/login?returnUrl=%2Fsettings",
+      ...signInLocals(isShareHost, "/settings"),
       apiClient: {
         uiSettings: {
           getUISettings: () => upstream(),

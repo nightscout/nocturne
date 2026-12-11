@@ -74,6 +74,11 @@ declare global {
 			 */
 			signInAddress: () => string;
 			/**
+			 * Answers a query whose caller is not signed in. See
+			 * `answerUnauthorizedQuery`.
+			 */
+			answerUnauthorizedQuery: () => never;
+			/**
 			 * Set-Cookie headers to append verbatim to the outgoing response, for the half of a
 			 * same-named pair SvelteKit's cookie jar cannot hold. See propagateAuthCookies.
 			 */

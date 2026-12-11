@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 
 const { runCustomReportTemplate, resolveReportRange } = vi.hoisted(() => ({
   runCustomReportTemplate: vi.fn(async (..._args: unknown[]) => ({ result: { panels: [] }, spec: {}, errors: [] })),
@@ -11,13 +12,20 @@ const { runCustomReportTemplate, resolveReportRange } = vi.hoisted(() => ({
   })),
 }));
 
+let isShareHost = false;
+
 // As SvelteKit runs a query: the input goes through the schema before the handler sees it.
 vi.mock("$app/server", () => ({
   query:
     (schema: { parse: (input: unknown) => unknown }, handler: (input: unknown) => unknown) =>
     async (input: unknown) =>
       handler(schema.parse(input)),
-  getRequestEvent: () => ({ locals: { apiClient: { customReportTemplates: { runCustomReportTemplate } } } }),
+  getRequestEvent: () => ({
+    locals: {
+      ...signInLocals(isShareHost, "/reports/agp"),
+      apiClient: { customReportTemplates: { runCustomReportTemplate } },
+    },
+  }),
 }));
 
 vi.mock("#lib/api/report-range.js", async (importOriginal) => ({
@@ -31,6 +39,7 @@ describe("getTemplateRun", () => {
   beforeEach(() => {
     runCustomReportTemplate.mockClear();
     resolveReportRange.mockClear();
+    isShareHost = false;
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -81,10 +90,38 @@ describe("getTemplateRun", () => {
     expect(runCustomReportTemplate).not.toHaveBeenCalled();
   });
 
-  it.each([401, 403, 404, 429])("answers the API's %i with the same status", async (status) => {
-    runCustomReportTemplate.mockRejectedValueOnce({ status });
+  it.each([403, 404, 429])(
+    "answers the API's %i with the same status",
+    async (status) => {
+      runCustomReportTemplate.mockRejectedValueOnce({ status });
 
-    await expect(getTemplateRun({ template: "agp", days: 14 })).rejects.toMatchObject({ status });
+      await expect(
+        getTemplateRun({ template: "agp", days: 14 })
+      ).rejects.toMatchObject({ status });
+    }
+  );
+
+  it("sends an expired session to sign in, returning to the page", async () => {
+    runCustomReportTemplate.mockRejectedValueOnce({ status: 401 });
+
+    await expect(
+      getTemplateRun({ template: "agp", days: 14 })
+    ).rejects.toMatchObject({
+      status: 302,
+      location: "/auth/login?returnUrl=%2Freports%2Fagp",
+    });
+  });
+
+  it("fails on a share host rather than sending the viewer to sign in", async () => {
+    isShareHost = true;
+    runCustomReportTemplate.mockRejectedValueOnce({ status: 401 });
+
+    const rejection = await getTemplateRun({ template: "agp", days: 14 }).catch(
+      (thrown: unknown) => thrown
+    );
+
+    expect(rejection).toMatchObject({ status: 401 });
+    expect(rejection).not.toHaveProperty("location");
   });
 
   it("answers any other failure with 500, and logs it", async () => {

@@ -6,6 +6,7 @@
 import { getRequestEvent, query } from "$app/server";
 import { error } from "@sveltejs/kit";
 import { z } from "zod";
+import { errorStatus } from "#lib/forms/submit-error.js";
 import { goalTrajectorySpec } from "#lib/components/goals/goal-trajectory-spec.js";
 
 const requestSchema = z.object({
@@ -21,8 +22,8 @@ export const getGoalTrajectory = query(requestSchema, async (request) => {
   try {
     return await locals.apiClient.customReports.runCustomReport({ spec: goalTrajectorySpec(request, Date.now()) });
   } catch (err) {
-    const status = typeof err === "object" && err !== null && "status" in err ? err.status : undefined;
-    if (status === 401) error(401, "Unauthorized");
+    const status = errorStatus(err);
+    if (status === 401) locals.answerUnauthorizedQuery();
     if (status === 403) error(403, "Forbidden");
     if (status === 429) error(429, "Too many requests");
     console.error("Error in goal-trajectory.getGoalTrajectory:", err);

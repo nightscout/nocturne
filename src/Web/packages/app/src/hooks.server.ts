@@ -11,6 +11,7 @@ import {
   createServerApiClient,
 } from "#lib/server/api-client-factory.js";
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
+import { answerUnauthorizedQuery } from "#lib/server/unauthorized-query.js";
 import { isApiOutage } from "#lib/server/api-outage.js";
 import { forgetSession, getCachedSession, sessionCacheKey } from "#lib/server/session-cache.js";
 import { authenticateGuestSession } from "#lib/server/guest-session-auth.js";
@@ -596,6 +597,8 @@ const requestContextHandle: Handle = async ({ event, resolve }) => {
   event.locals.isAnonymousHost = event.locals.isShareHost || event.locals.isWrappedHost;
   event.locals.rawSetCookies = [];
   event.locals.signInAddress = () => signInAddressForRequest(event);
+  event.locals.answerUnauthorizedQuery = () =>
+    answerUnauthorizedQuery(event.locals);
   const tracedUrl = redactCapabilityUrl(event.url.href);
   if (tracedUrl !== undefined) event.tracing?.root?.setAttribute("http.url", tracedUrl);
 

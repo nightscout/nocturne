@@ -78,4 +78,16 @@ describe("the consent proxy", () => {
     expect(isHttpError(thrown) && thrown.status).toBe(502);
     expect(isHttpError(thrown) && thrown.body.message).toBe("The authorization server sent an unexpected response (status 500).");
   });
+
+  it("fails a consent the API refuses with 401 with a plain 401, for the browser to send the person to sign in", async () => {
+    request = new Request("https://dev.nocturne.example/oauth/consent", {
+      headers: { host: "dev.nocturne.example" },
+    });
+    answer = () => new Response(null, { status: 401 });
+
+    const thrown = await submit();
+
+    expect(isHttpError(thrown) && thrown.status).toBe(401);
+    expect(isRedirect(thrown)).toBe(false);
+  });
 });
