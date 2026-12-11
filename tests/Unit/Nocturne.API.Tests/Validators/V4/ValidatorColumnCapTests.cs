@@ -224,6 +224,7 @@ public class ValidatorColumnCapTests
         ["Food.CreatedAt"] = "read back from the food's own created timestamp and never stored from the body",
         ["BodyWeight.UpstreamIdentifier"] = "read from an upstream document and never mapped onto the body weight entity",
         ["CreateProfileActivationRequest.Notes"] = "kept in the activation's additional properties, which are jsonb",
+        ["UpsertProfileActivationRequest.Notes"] = "kept in the activation's additional properties, which are jsonb",
         ["UpsertActivityRequest.Description"] = "kept in the state span's metadata, which is jsonb",
         ["UpsertActivityRequest.Intensity"] = "kept in the state span's metadata, which is jsonb",
         ["UpsertActivityRequest.Notes"] = "kept in the state span's metadata, which is jsonb",

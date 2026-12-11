@@ -981,6 +981,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IProfileActivationResolver, Services.ProfileActivations.ProfileActivationResolver>();
         services.AddScoped<Services.ProfileActivations.ProfileActivationWriter>();
         services.AddScoped<Services.ProfileActivations.NativeProfileSwitches>();
+        services.AddScoped<Services.ProfileActivations.UploadedProfileSwitches>();
         services.AddScoped<IActiveProfileResolver, ActiveProfileResolver>();
         services.AddScoped<ProfileVersionCache>();
         services.AddScoped<ProfileStoreTimelineSource>();

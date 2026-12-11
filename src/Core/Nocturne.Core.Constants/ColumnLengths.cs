@@ -47,6 +47,12 @@ public static class ColumnLengths
         public const int StartDate = 50;
     }
 
+    /// <summary>The string columns of a profile activation that a client sets.</summary>
+    public static class ProfileActivation
+    {
+        public const int EnteredBy = 256;
+    }
+
     /// <summary>The string columns of a sleep session.</summary>
     public static class SleepSession
     {
