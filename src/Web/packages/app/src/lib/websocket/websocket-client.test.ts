@@ -619,7 +619,12 @@ describe("WebSocketClient notification archives", () => {
     await lastSocket!.handshake();
     const handler = vi.fn();
     client.on("notificationArchived", handler);
-    const notification = { id: "n1", title: "Urgent low", shownInBell: true };
+    const notification = {
+      id: "n1",
+      title: "Urgent low",
+      shownInBell: true,
+      raisedOnDevice: false,
+    };
 
     lastSocket!.handlers.get("notificationArchived")?.({
       notification,

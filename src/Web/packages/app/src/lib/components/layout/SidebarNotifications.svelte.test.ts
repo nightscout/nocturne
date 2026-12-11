@@ -48,6 +48,7 @@ const changeSite: InAppNotificationDto = {
   title: "Change site",
   createdAt: new Date().toISOString(),
   shownInBell: true,
+  raisedOnDevice: false,
   actions: [{ actionId: "dismiss", label: "Dismiss" }],
 };
 
@@ -110,6 +111,7 @@ describe("SidebarNotifications", () => {
           title: NotificationLabel.AlertChannelStopped,
           createdAt: new Date().toISOString(),
           shownInBell: true,
+          raisedOnDevice: false,
           metadata: { alertRuleId: "rule-7", state: "stopped", channelType: "webhook" },
         },
       ],
@@ -138,6 +140,7 @@ describe("SidebarNotifications", () => {
             title: type === InAppNotificationType.TeamStaffWaiting ? NotificationLabel.TeamStaffWaiting : NotificationLabel.TeamStaffJoined,
             createdAt: new Date().toISOString(),
             shownInBell: true,
+            raisedOnDevice: false,
             metadata: { team: "Ward 4", teamId: "0199a1b2-0000-7000-8000-0000000000bb", count: 2 },
           },
         ],
@@ -165,6 +168,7 @@ describe("SidebarNotifications", () => {
           title: NotificationLabel.InstanceKeyChanged,
           createdAt: new Date().toISOString(),
           shownInBell: true,
+          raisedOnDevice: false,
           metadata: {
             Connectors: ["Dexcom", "Glooko"],
             AlertChannels: [
@@ -206,6 +210,7 @@ describe("SidebarNotifications", () => {
           title: NotificationLabel.InstanceKeyChangedPlatform,
           createdAt: new Date().toISOString(),
           shownInBell: true,
+          raisedOnDevice: false,
           metadata: { PlatformSettings: ["discord", "resend"] },
           actions: [{ actionId: "open_platform_settings", label: NotificationLabel.OpenPlatformSettings }],
         },
@@ -232,6 +237,7 @@ describe("SidebarNotifications", () => {
           title: "Meal match found",
           createdAt: new Date().toISOString(),
           shownInBell: true,
+          raisedOnDevice: false,
           sourceId: "food-1",
           metadata: { carbIntakeId: "carb-1", foodEntryCarbs: 40 },
           actions: [{ actionId: "review", label: "Review" }],
@@ -328,6 +334,7 @@ describe("SidebarNotifications", () => {
           title: "Access approved",
           createdAt: new Date().toISOString(),
           shownInBell: false,
+          raisedOnDevice: false,
         },
       ],
     });

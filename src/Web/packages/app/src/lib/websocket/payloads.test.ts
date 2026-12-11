@@ -79,14 +79,29 @@ describe("parseStorageEvent", () => {
 
 describe("parseNotification", () => {
   it("accepts a record with a string id and whether the bell shows it", () => {
-    const notification = { id: "n1", title: "t", shownInBell: false };
+    const notification = {
+      id: "n1",
+      title: "t",
+      shownInBell: false,
+      raisedOnDevice: false,
+    };
     expect(parseNotification(notification)).toEqual(notification);
   });
 
-  it("rejects a missing or non-string id, a missing bell flag, and non-records", () => {
-    expect(parseNotification({ title: "t", shownInBell: true })).toBeNull();
-    expect(parseNotification({ id: 1, shownInBell: true })).toBeNull();
+  it("rejects a missing or non-string id, a missing bell or device flag, and non-records", () => {
+    expect(
+      parseNotification({
+        title: "t",
+        shownInBell: true,
+        raisedOnDevice: false,
+      })
+    ).toBeNull();
+    expect(
+      parseNotification({ id: 1, shownInBell: true, raisedOnDevice: false })
+    ).toBeNull();
     expect(parseNotification({ id: "n1", title: "t" })).toBeNull();
+    expect(parseNotification({ id: "n1", shownInBell: true })).toBeNull();
+    expect(parseNotification({ id: "n1", raisedOnDevice: false })).toBeNull();
     expect(parseNotification([{ id: "n1" }])).toBeNull();
     expect(parseNotification(null)).toBeNull();
   });
@@ -296,7 +311,12 @@ describe("parseAnnouncement", () => {
 
 describe("parseArchivedNotification", () => {
   it("reads the notification from the archive payload the server sends", () => {
-    const notification = { id: "n1", title: "t", shownInBell: true };
+    const notification = {
+      id: "n1",
+      title: "t",
+      shownInBell: true,
+      raisedOnDevice: false,
+    };
     expect(
       parseArchivedNotification({ notification, archiveReason: "Expired" })
     ).toEqual(notification);

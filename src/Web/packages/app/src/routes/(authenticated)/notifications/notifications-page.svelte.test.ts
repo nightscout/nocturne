@@ -43,6 +43,7 @@ const infoNotice: InAppNotificationDto = {
   title: "Release notes ready",
   createdAt: now,
   shownInBell: true,
+  raisedOnDevice: false,
   actions: [{ actionId: "dismiss", label: "Dismiss" }],
 };
 const urgentNotice: InAppNotificationDto = {
@@ -52,6 +53,7 @@ const urgentNotice: InAppNotificationDto = {
   title: "Pump battery low",
   createdAt: now,
   shownInBell: true,
+  raisedOnDevice: false,
 };
 
 function show(setup: (store: RealtimeStore) => void) {
@@ -118,6 +120,7 @@ describe("notifications page", () => {
           title: "Meal match found",
           createdAt: now,
           shownInBell: true,
+          raisedOnDevice: false,
           sourceId: "food-1",
           metadata: { carbIntakeId: "carb-1", foodEntryCarbs: 40 },
           actions: [{ actionId: "review", label: "Review" }],

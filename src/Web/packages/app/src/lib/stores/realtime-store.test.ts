@@ -1054,6 +1054,7 @@ describe("RealtimeStore optimistic notification removal", () => {
     createdAt: "2026-09-21T08:00:00Z",
     readAt,
     shownInBell: true,
+    raisedOnDevice: false,
   });
 
   function emit(

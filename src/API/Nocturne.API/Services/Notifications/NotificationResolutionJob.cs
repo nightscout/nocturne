@@ -60,7 +60,7 @@ internal sealed class NotificationResolutionJob(ILogger<NotificationResolutionJo
                     continue;
 
                 await broadcastService.BroadcastNotificationArchivedAsync(
-                    archived.UserId, archived.ToDto(shownInBell: false), NotificationArchiveReason.Expired);
+                    archived.UserId, archived.ToDto(shownInBell: false, raisedOnDevice: false), NotificationArchiveReason.Expired);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

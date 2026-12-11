@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  InAppNotificationType,
   NotificationLabel,
   type InAppNotificationDto,
 } from "@nocturne/api-client";
@@ -13,8 +12,13 @@ vi.mock("#lib/websocket/websocket-client.svelte.js", () => ({ WebSocketClient: c
 
 import { closeAlertNotification, raiseAlertNotification } from "./alert-notifications.svelte";
 
-const alert = (id: string, type: string = InAppNotificationType.AlertFiring) =>
-  ({ id, type, title: "Urgent low", subtitle: "52" }) as InAppNotificationDto;
+const alert = (id: string, raisedOnDevice = true) =>
+  ({
+    id,
+    raisedOnDevice,
+    title: "Urgent low",
+    subtitle: "52",
+  }) as InAppNotificationDto;
 
 describe("alert notifications", () => {
   beforeEach(() => {
@@ -22,10 +26,10 @@ describe("alert notifications", () => {
     created.create.mockReset().mockReturnValue({ close: created.close });
   });
 
-  it("raises an alert once, with sound, and nothing else", () => {
+  it("raises a notification the server marks raised on a device once, with sound, and nothing else", () => {
     raiseAlertNotification(alert("a"));
     raiseAlertNotification(alert("a"));
-    raiseAlertNotification(alert("b", "tracker.due"));
+    raiseAlertNotification(alert("b", false));
 
     expect(created.create).toHaveBeenCalledOnce();
     expect(created.create).toHaveBeenCalledWith("Urgent low", "52", "alert-a", false);
@@ -34,7 +38,7 @@ describe("alert notifications", () => {
   it("raises the notice that a rule cannot run, with its text", () => {
     raiseAlertNotification({
       id: "n",
-      type: InAppNotificationType.AlertUnevaluable,
+      raisedOnDevice: true,
       title: "Urgent low",
       subtitle: NotificationLabel.AlertUnevaluableSubtitle,
     } as InAppNotificationDto);
