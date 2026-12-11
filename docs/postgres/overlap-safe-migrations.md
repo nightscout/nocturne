@@ -119,7 +119,8 @@ the migration's own, `ConcurrentIndexBuilder.BuildUnique`, any static call other
 `ConcurrentIndexBuilder.Build`). It reads a `migrationBuilder.Sql` whose argument is a literal, or a
 constant that holds one, statement by statement, and passes it when each statement is one of: a
 `CREATE TABLE`; `ENABLE` or `FORCE ROW LEVEL SECURITY`, `CREATE POLICY` or `DROP POLICY IF EXISTS`
-on a table that the migration creates; a `CREATE INDEX` that is not unique; a `COMMENT ON`. Any other
+on a table that the migration creates; a `CREATE INDEX` that is not unique, built `CONCURRENTLY`
+or on a table that the migration creates; a `COMMENT ON`. Any other
 statement, a dollar-quoted body (a function, a `DO` block) or an interpolated literal needs a
 reason. So a migration that only adds a tenant table and its indexes needs none. The reason says why
 an older version is unaffected, and it covers every operation of the migration that it can clear,
