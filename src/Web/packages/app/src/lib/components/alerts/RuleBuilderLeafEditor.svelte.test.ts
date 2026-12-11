@@ -253,7 +253,7 @@ describe("RuleBuilderLeafEditor threshold and rate", () => {
 		const leaf = $state<ConditionNode>(defaultPayload("rate_of_change"));
 		render(RuleBuilderLeafEditor, { props: { node: leaf } });
 
-		await expect.element(page.getByLabelText("Comparison")).toHaveTextContent("at most");
+		await expect.element(page.getByLabelText("Comparison")).toHaveTextContent("less than");
 		await expect.element(page.getByRole("spinbutton", { name: "Value" })).toHaveValue(-3);
 		await expect.element(page.getByText("mg/dL per minute").first()).toBeVisible();
 		await expect.element(page.getByText("A fall is a negative number.")).toBeVisible();

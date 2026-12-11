@@ -194,7 +194,7 @@ describe("alert wizard templates", () => {
 
 	it("refuses a rate that is 0 or on the wrong side for its type", () => {
 		const falling = newDraft("falling_fast");
-		expect(falling.leaf?.rate_of_change).toEqual({ operator: "<=", value: -3 });
+		expect(falling.leaf?.rate_of_change).toEqual({ operator: "<", value: -3 });
 		expect(draftIssue(falling)).toBeNull();
 		falling.leaf!.rate_of_change!.value = 3;
 		expect(draftIssue(falling)).toBe("Enter a rate above 0.");

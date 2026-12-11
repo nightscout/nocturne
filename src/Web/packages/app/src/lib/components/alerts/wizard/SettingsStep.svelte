@@ -94,8 +94,8 @@
       <NumberField
         id="alert-level"
         label={isFallRate(payload)
-          ? "Alert when glucose decreases this fast, or faster"
-          : "Alert when glucose increases this fast, or faster"}
+          ? "Alert when glucose decreases faster than this"
+          : "Alert when glucose increases faster than this"}
         suffix={`${bgLabel()} per minute`}
         step={valueStep("rate_of_change")}
         value={payload.value ?? 0}

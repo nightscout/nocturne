@@ -113,8 +113,8 @@ public sealed record DemoArchetype(
     /// <summary>
     /// The most glucose rises in a step for anyone who does not run high: 10 mg/dL in five minutes, so two readings
     /// five minutes apart, with the sensor's noise (<see cref="DemoDataGenerator.SensorNoiseLimitMgdl"/>) at its
-    /// worst, differ by 14 mg/dL, under the 3 mg/dL a minute at which CGM clients show a double up arrow
-    /// (<c>ReadingTrend.BucketOf</c>). Only a <see cref="DemoBehaviour.RunsHigh"/> person climbs faster. Falls keep
+    /// worst, differ by 14 mg/dL, under the rate beyond which CGM clients show a double up arrow
+    /// (<see cref="Nocturne.Core.Constants.GlucoseConstants.DoubleArrowMgdlPerMinute"/>). Only a <see cref="DemoBehaviour.RunsHigh"/> person climbs faster. Falls keep
     /// <see cref="DemoDataGenerator.MaxStepMgdl"/>.
     /// </summary>
     public const double SteadyMaxRiseMgdl = 10;
