@@ -2,6 +2,7 @@
  * Centralized Formatting Utilities
  *
  * Consolidates all formatting functions for the application:
+ *
  * - Glucose formatting (with unit conversion)
  * - Treatment formatting
  * - Date formatting
@@ -53,6 +54,9 @@ export {
 export { toDate } from "@nocturne/ui/relative-time";
 import {
   convertToDisplayUnits,
+  formatGlucoseEdges,
+  formatGlucoseRangeText,
+  formatGlucoseText,
   formatGlucoseValue,
   formatGlucoseDelta,
   getUnitLabel,
@@ -60,20 +64,14 @@ import {
 
 /**
  * Format a glucose range for display
+ *
  * @param lowMgdl - Low threshold in mg/dL
  * @param highMgdl - High threshold in mg/dL
  * @param units - Display units
- * @returns Formatted range string (e.g., "70-180 mg/dL" or "3.9-10.0 mmol/L")
+ * @returns Formatted range string (e.g., "70–180 mg/dL" or "3.9–10.0 mmol/L")
  */
-export function formatGlucoseRange(
-  lowMgdl: number,
-  highMgdl: number,
-  units: GlucoseUnits
-): string {
-  const low = formatGlucoseValue(lowMgdl, units);
-  const high = formatGlucoseValue(highMgdl, units);
-  const label = getUnitLabel(units);
-  return `${low}-${high} ${label}`;
+export function formatGlucoseRange(lowMgdl: number, highMgdl: number, units: GlucoseUnits): string {
+  return formatGlucoseRangeText(lowMgdl, highMgdl, units, formatLocale());
 }
 
 // =============================================================================
@@ -83,6 +81,7 @@ export function formatGlucoseRange(
 
 /**
  * Format a glucose value using the global unit preference
+ *
  * @param mgdl - Glucose value in mg/dL
  * @param units - A surface that carries its own units (a clock face) passes them here
  * @returns Formatted glucose string in user's preferred units
@@ -92,7 +91,16 @@ export function bg(mgdl: number, units: GlucoseUnits = glucoseUnits.current) {
 }
 
 /**
+ * A glucose value as text in the viewer's unit, with mmol/L always to one place ("3.0", "10.0"), as
+ * a threshold is written. {@link bg} gives a number, which drops a trailing zero.
+ */
+export function bgText(mgdl: number, units: GlucoseUnits = glucoseUnits.current): string {
+  return formatGlucoseText(mgdl, units, formatLocale());
+}
+
+/**
  * Format a glucose delta using the global unit preference
+ *
  * @param deltaMgdl - Delta value in mg/dL
  * @param includeSign - Whether to include +/- sign (default: true)
  * @param units - As for {@link bg}
@@ -108,8 +116,9 @@ export function bgDelta(
 
 /**
  * Get the current unit label from global preference
+ *
  * @param units - As for {@link bg}
- * @returns "mg/dL" or "mmol/L" based on user preference
+ * @returns `"mg/dL"` or `"mmol/L"` based on user preference
  */
 export function bgLabel(units: GlucoseUnits = glucoseUnits.current): string {
   return getUnitLabel(units);
@@ -117,6 +126,7 @@ export function bgLabel(units: GlucoseUnits = glucoseUnits.current): string {
 
 /**
  * Format a glucose range using the global unit preference
+ *
  * @param lowMgdl - Low threshold in mg/dL
  * @param highMgdl - High threshold in mg/dL
  * @returns Formatted range string in user's preferred units
@@ -126,7 +136,18 @@ export function bgRange(lowMgdl: number, highMgdl: number): string {
 }
 
 /**
+ * The edges of a glucose range in the user's preferred units, with no unit label ("3.9–10.0")
+ *
+ * @param lowMgdl - Low threshold in mg/dL
+ * @param highMgdl - High threshold in mg/dL
+ */
+export function bgEdges(lowMgdl: number, highMgdl: number): string {
+  return formatGlucoseEdges(lowMgdl, highMgdl, glucoseUnits.current, formatLocale());
+}
+
+/**
  * Convert a mg/dL value to the user's preferred units
+ *
  * @param mgdl - Value in mg/dL
  * @returns Numeric value in user's preferred units
  */
@@ -139,8 +160,8 @@ export function bgValue(mgdl: number): number {
 // =============================================================================
 
 /**
- * Parse a schedule time string ("HH:mm" or "HH:mm:ss") into seconds from midnight.
- * Missing or malformed components fall back to 0.
+ * Parse a schedule time string ("HH:mm" or "HH:mm:ss") into seconds from midnight. Missing or
+ * malformed components fall back to 0.
  */
 export function timeStringToSeconds(time: string | undefined): number {
   if (!time) return 0;
@@ -149,12 +170,11 @@ export function timeStringToSeconds(time: string | undefined): number {
 }
 
 /**
- * The locale every Intl call in the app should format with: the regional-format
- * preference when the user has picked one, otherwise their display language.
+ * The locale every Intl call in the app should format with: the regional-format preference when the
+ * user has picked one, otherwise their display language.
  *
- * Keeping these separate is what lets someone read an English interface on a
- * European calendar — "en-GB" gives DD/MM/YYYY and Monday-first weeks without
- * translating the UI.
+ * Keeping these separate is what lets someone read an English interface on a European calendar —
+ * "en-GB" gives DD/MM/YYYY and Monday-first weeks without translating the UI.
  */
 export function formatLocale(): string {
   return regionFormat.current || preferredLanguage.current;
@@ -167,16 +187,19 @@ function listFormat(type: ListType): Intl.ListFormat {
 }
 
 /**
- * A list as a phrase in the interface language: "a, b, and c" or "a, b, or c". The "unit" type is
- * a list of things that are not alternatives: "a, b, c" in English, where other languages may
- * add a word before the last item ("a, b und c"). The words belong to the language of the
- * surrounding text, so the regional format does not apply.
+ * A list as a phrase in the interface language: "a, b, and c" or "a, b, or c". The "unit" type is a
+ * list of things that are not alternatives: "a, b, c" in English, where other languages may add a
+ * word before the last item ("a, b und c"). The words belong to the language of the surrounding
+ * text, so the regional format does not apply.
  */
 export function formatList(items: readonly string[], type: ListType = "conjunction"): string {
   return listFormat(type).format(items);
 }
 
-/** The text `formatList` puts before each item after the first, for the interface to place between items it shows apart. */
+/**
+ * The text `formatList` puts before each item after the first, for the interface to place between
+ * items it shows apart.
+ */
 export function listSeparators(items: readonly string[], type: ListType = "unit"): string[] {
   const separators: string[] = [];
   let between = "";
@@ -203,6 +226,7 @@ export function chartFormat(): ChartFormat {
 
 /**
  * Format a time using the global time format and language preferences
+ *
  * @param date - Date object or Unix milliseconds
  * @param opts.compact - If true, use numeric minutes in 12h mode
  * @param opts.seconds - If true, append 2-digit seconds
@@ -221,15 +245,15 @@ export function hourLabel(date: Date | number): string {
 }
 
 /**
- * How long ago a moment was, in the largest whole unit: "now", "5m ago", "3h ago",
- * "2d ago", then the absolute date from a week on. The words are the regional
- * format's own. A moment in the future reads as "now".
+ * How long ago a moment was, in the largest whole unit: "now", "5m ago", "3h ago", "2d ago", then
+ * the absolute date from a week on. The words are the regional format's own. A moment in the future
+ * reads as "now".
  *
- * Returns `fallback` when `at` is missing or not a date. The caller owns that
- * wording, so it is extracted for translation with the rest of its component.
+ * Returns `fallback` when `at` is missing or not a date. The caller owns that wording, so it is
+ * extracted for translation with the rest of its component.
  *
- * @param opts.now Reference time. Pass a ticking value (see `Now`) where the
- *   result is rendered, or the text freezes at the age it had on first render.
+ * @param opts.now Reference time. Pass a ticking value (see `Now`) where the result is rendered, or
+ *   the text freezes at the age it had on first render.
  */
 export function relativeAge(
   at: Date | string | number | null | undefined,
@@ -239,9 +263,9 @@ export function relativeAge(
 }
 
 /**
- * How far a moment is from `now`, in either direction: "3h ago" or "in 3h". A
- * moment behind reads in the largest whole unit, as in `relativeAge`. A moment
- * ahead reads in the nearest whole unit, so 47 hours is "in 2d", never "tomorrow".
+ * How far a moment is from `now`, in either direction: "3h ago" or "in 3h". A moment behind reads
+ * in the largest whole unit, as in `relativeAge`. A moment ahead reads in the nearest whole unit,
+ * so 47 hours is "in 2d", never "tomorrow".
  */
 export function relativeTime(
   at: Date | string | number | null | undefined,
@@ -255,8 +279,8 @@ export function relativeTime(
 // =============================================================================
 
 /**
- * A number with the regional format's own group and decimal separators — "1.234"
- * for a German reader, "1,234" for an American one.
+ * A number with the regional format's own group and decimal separators — "1.234" for a German
+ * reader, "1,234" for an American one.
  */
 export function formatNumber(value: number | undefined | null): string {
   return (value ?? 0).toLocaleString(formatLocale());
@@ -276,9 +300,9 @@ export function formatFileSize(bytes: number): string {
 }
 
 /**
- * The regional format's own numeric date, e.g. "31/12/2026" or "12/31/2026". The
- * shape is the locale's; use {@link formatShortDate} or {@link formatMediumDate}
- * where a named month reads better.
+ * The regional format's own numeric date, e.g. "31/12/2026" or "12/31/2026". The shape is the
+ * locale's; use {@link formatShortDate} or {@link formatMediumDate} where a named month reads
+ * better.
  */
 export function formatNumericDate(date: Date | string | number): string {
   const d = date instanceof Date ? date : new Date(date);
@@ -287,6 +311,7 @@ export function formatNumericDate(date: Date | string | number): string {
 
 /**
  * Formats a date string to display date and time
+ *
  * @param dateStr - ISO date string or undefined
  * @returns Formatted date and time string, or fallback
  */
@@ -299,6 +324,7 @@ export function formatDateTime(dateStr: string | undefined): string {
 
 /**
  * Formats a date string with detailed formatting options
+ *
  * @param dateString - ISO date string or undefined
  * @returns Formatted date and time with full details, or "Unknown"
  */
@@ -319,20 +345,15 @@ export function formatDateDetailed(dateString: string | undefined): string {
 }
 
 /**
- * Date with its weekday and no time, e.g. "Tue, 28 Jul" — ordering and names
- * follow the regional format.
+ * Date with its weekday and no time, e.g. "Tue, 28 Jul" — ordering and names follow the regional
+ * format.
  */
 export function formatWeekdayDate(date: Date | string | number): string {
   return formatChartWeekdayDate(date, chartFormat());
 }
 
-/**
- * Short date with no time, e.g. "28 Jul" or "28 Jul 2026" with `withYear`.
- */
-export function formatShortDate(
-  date: Date | string | number,
-  withYear = false
-): string {
+/** Short date with no time, e.g. "28 Jul" or "28 Jul 2026" with `withYear`. */
+export function formatShortDate(date: Date | string | number, withYear = false): string {
   const d = date instanceof Date ? date : new Date(date);
   return d.toLocaleDateString(formatLocale(), {
     month: "short",
@@ -342,8 +363,8 @@ export function formatShortDate(
 }
 
 /**
- * Date with its weekday, month name and year, e.g. "Saturday, 29 August 2026" —
- * names and ordering follow the regional format.
+ * Date with its weekday, month name and year, e.g. "Saturday, 29 August 2026" — names and ordering
+ * follow the regional format.
  */
 export function formatLongDate(date: Date | string | number): string {
   const d = date instanceof Date ? date : new Date(date);
@@ -368,8 +389,8 @@ export function formatMediumDate(date: Date | string | number): string {
 /**
  * A date range at {@link formatMediumDate}'s precision, e.g. "29 Aug - 3 Sep 2026".
  *
- * Built by ICU rather than by joining two formatted dates with a hyphen, so the parts the two
- * share are collapsed and the separator is the one the region writes.
+ * Built by ICU rather than by joining two formatted dates with a hyphen, so the parts the two share
+ * are collapsed and the separator is the one the region writes.
  */
 export function formatMediumDateRange(start: Date, end: Date): string {
   return new Intl.DateTimeFormat(formatLocale(), {
@@ -380,12 +401,10 @@ export function formatMediumDateRange(start: Date, end: Date): string {
 }
 
 /**
- * {@link formatMediumDate} with the time of day, e.g. "29 Aug 2026, 02:30".
- * Follows the locale's hour cycle — see {@link formatDayTime}.
+ * {@link formatMediumDate} with the time of day, e.g. "29 Aug 2026, 02:30". Follows the locale's
+ * hour cycle — see {@link formatDayTime}.
  */
-export function formatMediumDateTime(
-  date: Date | string | number | null | undefined
-): string {
+export function formatMediumDateTime(date: Date | string | number | null | undefined): string {
   if (date == null) return "—";
   const d = date instanceof Date ? date : new Date(date);
   if (Number.isNaN(d.getTime())) return "—";
@@ -398,13 +417,13 @@ export function formatMediumDateTime(
 }
 
 /**
- * The hour fields the locale's own short time uses — zero-padded and 24-hour where
- * it writes them that way, `2:05 pm` where it doesn't.
+ * The hour fields the locale's own short time uses — zero-padded and 24-hour where it writes them
+ * that way, `2:05 pm` where it doesn't.
  *
- * `timeStyle` cannot be combined with date fields, and formatting the halves
- * separately would hardcode a joiner that ja-JP, zh-CN and ko-KR write as a space
- * and ar-EG as U+060C — so the fields are read off a `timeStyle: "short"` probe and
- * spread into a single `Intl` call, which lets ICU supply the glue.
+ * `timeStyle` cannot be combined with date fields, and formatting the halves separately would
+ * hardcode a joiner that ja-JP, zh-CN and ko-KR write as a space and ar-EG as U+060C — so the
+ * fields are read off a `timeStyle: "short"` probe and spread into a single `Intl` call, which lets
+ * ICU supply the glue.
  */
 const localeHourFields = (() => {
   // 05:05, so a padded locale renders "05" and an unpadded one "5".
@@ -430,8 +449,8 @@ const localeHourFields = (() => {
 })();
 
 /**
- * Time of day at the locale's own convention. Deliberately not the 12/24
- * preference — see {@link formatDayTime}.
+ * Time of day at the locale's own convention. Deliberately not the 12/24 preference — see
+ * {@link formatDayTime}.
  */
 export function formatClock(
   date: Date | string | number | null | undefined,
@@ -449,8 +468,8 @@ export function formatClock(
  * Day and time with no year, e.g. "30 Aug, 00:05".
  *
  * Follows the locale's hour cycle, not the 12/24 preference; sibling surfaces
- * ({@link formatDateTimeCompact}) follow the preference. Unifying them needs a
- * "follow the locale" value in the preference itself.
+ * ({@link formatDateTimeCompact}) follow the preference. Unifying them needs a "follow the locale"
+ * value in the preference itself.
  */
 export function formatDayTime(date: Date | string | number | undefined): string {
   if (date == null) return "—";
@@ -488,13 +507,17 @@ export function formatWeekdayLabel(date: Date | string | number): string {
   });
 }
 
-/** A weekday's short name in the viewer's locale. 4 January 2026 is a Sunday, so day d falls on the 4th + d. */
+/**
+ * A weekday's short name in the viewer's locale. 4 January 2026 is a Sunday, so day d falls on the
+ * 4th + d.
+ */
 export function weekdayLabel(day: number): string {
   return formatWeekdayLabel(new Date(2026, 0, 4 + day));
 }
 
 /**
  * Formats a date string for use in datetime-local input fields
+ *
  * @param dateStr - ISO date string or undefined
  * @returns Date in YYYY-MM-DDTHH:MM format for HTML input
  */
@@ -515,6 +538,7 @@ export function formatDateForInput(dateStr: string | undefined): string {
 
 /**
  * Formats a date string to compact date and time (short month)
+ *
  * @param dateStr - ISO date string or undefined
  * @returns Compact formatted date and time, or "—"
  */
@@ -565,6 +589,7 @@ export function writesUnitsPerTenGrams(format: CarbRatioFormat = carbRatioFormat
 
 /**
  * Formats a percentage value for display.
+ *
  * @param value The percentage value.
  * @returns The formatted percentage string.
  */
@@ -577,6 +602,7 @@ export function formatPercentageDisplay(value: number | undefined): string {
 
 /**
  * Formats glucose reading with measurement method
+ *
  * @param treatment - Treatment object
  * @returns Formatted glucose string
  */
@@ -593,6 +619,7 @@ export function formatGlucose(treatment: Treatment): string {
 
 /**
  * Formats event type with optional reason
+ *
  * @param treatment - Treatment object
  * @returns Formatted event type string
  */
@@ -608,6 +635,7 @@ export function formatEventType(treatment: Treatment): string {
 
 /**
  * Formats notes and entered by information
+ *
  * @param treatment - Treatment object
  * @returns Formatted notes string
  */

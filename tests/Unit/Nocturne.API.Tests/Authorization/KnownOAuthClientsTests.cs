@@ -11,11 +11,15 @@ public class KnownOAuthClientsTests
     [InlineData("com.eveningoutpost.dexdrip", "xDrip+")]
     [InlineData("info.nightscout.androidaps", "AAPS")]
     [InlineData("org.loopkit.loop", "Loop")]
+    [InlineData("app.rockit.aid", "Rockit")]
     [InlineData("org.nightscout.cgm-remote-monitor", "Nightscout (server)")]
     [InlineData("com.tandemdiabetes.sugarmate", "Sugarmate")]
     [InlineData("se.cornixit.nightwatch", "Nightwatch")]
     [InlineData("com.nocturne.tray", "Nocturne Tray")]
     [InlineData("dev.nocturne.prelude", "Prelude")]
+    [InlineData("dev.nocturne.pebble", "Nocturne for Pebble")]
+    [InlineData("com.nocturne.extension.chrome", "Nocturne for Chrome")]
+    [InlineData("com.nocturne.extension.firefox", "Nocturne for Firefox")]
     public void MatchBySoftwareId_ReturnsEntry_ForKnownSoftwareId(string softwareId, string expectedDisplayName)
     {
         var entry = KnownOAuthClients.MatchBySoftwareId(softwareId);

@@ -7,5 +7,5 @@
  * DATABASE_URL for non-Aspire deployments.
  */
 export function botPostgresUrl(): string {
-	return process.env.NOCTURNE_POSTGRES_URI ?? process.env.DATABASE_URL ?? "";
+  return process.env.NOCTURNE_POSTGRES_URI ?? process.env.DATABASE_URL ?? "";
 }

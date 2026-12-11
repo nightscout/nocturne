@@ -26,8 +26,13 @@ public sealed class RetryOnTransientFault(ExecutionStrategyDependencies dependen
     protected override bool ShouldRetryOn(Exception exception) => exception is TransientFault;
 }
 
-/// <summary>Fails the first save or commit once, then lets every later one through.</summary>
-public sealed class FirstTransactionFault(TransactionFault fault) : IDbTransactionInterceptor, ISaveChangesInterceptor
+/// <summary>
+/// Fails the first save or commit once, then lets every later one through. For an
+/// <see cref="TransactionFault.AfterCommit"/> fault, <paramref name="beforeFault"/> runs between the commit and the
+/// thrown fault: a writer that lands before the lost commit is verified.
+/// </summary>
+public sealed class FirstTransactionFault(TransactionFault fault, Func<Task>? beforeFault = null)
+    : IDbTransactionInterceptor, ISaveChangesInterceptor
 {
     private int _remaining = 1;
 
@@ -45,9 +50,15 @@ public sealed class FirstTransactionFault(TransactionFault fault) : IDbTransacti
         CancellationToken cancellationToken = default) =>
         Fire(TransactionFault.BeforeCommit) ? throw new TransientFault() : ValueTask.FromResult(result);
 
-    public Task TransactionCommittedAsync(
-        DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default) =>
-        Fire(TransactionFault.AfterCommit) ? throw new TransientFault() : Task.CompletedTask;
+    public async Task TransactionCommittedAsync(
+        DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+    {
+        if (!Fire(TransactionFault.AfterCommit))
+            return;
+        if (beforeFault is not null)
+            await beforeFault();
+        throw new TransientFault();
+    }
 }
 
 public static class TransactionFaultOptions

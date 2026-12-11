@@ -1,9 +1,9 @@
 /**
  * Navigation filtering for tenantless hosts (the apex and reserved dashboard slugs).
  *
- * Almost every page in the app reads or writes one tenant's data, and on a tenantless host there
- * is no tenant for the API to resolve — those pages would render a shell and then 404. The
- * tenantless surface is therefore whatever the API admits without a tenant.
+ * Almost every page in the app reads or writes one tenant's data, and on a tenantless host there is
+ * no tenant for the API to resolve — those pages would render a shell and then 404. The tenantless
+ * surface is therefore whatever the API admits without a tenant.
  */
 
 /**
@@ -25,11 +25,15 @@ export const TENANTLESS_NAV_HREFS: readonly string[] = [
 ];
 
 /**
- * Routes the whole-path list cannot name: one team's page, and the pages a team's manager link, staff
- * link and access link open.
+ * Routes the whole-path list cannot name: a team's pages, the old address of a team's page, and the
+ * pages a team's manager link, staff link and access link open.
  */
 const TENANTLESS_ROUTE_PATTERNS: readonly RegExp[] = [
   /^\/settings\/teams\/[^/]+$/,
+  /^\/people\/rules$/,
+  /^\/people\/teams\/[^/]+$/,
+  /^\/people\/teams\/[^/]+\/(people|groups)$/,
+  /^\/people\/teams\/[^/]+\/groups\/[^/]+$/,
   /^\/teams\/join$/,
   /^\/teams\/join-staff$/,
   /^\/teams\/access$/,

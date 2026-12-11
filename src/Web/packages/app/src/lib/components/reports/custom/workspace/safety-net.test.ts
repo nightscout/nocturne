@@ -19,12 +19,21 @@ import { dismissUndos, offerUndo, removeWithUndo } from "./undo.svelte.js";
 import { spanRange } from "./date-span.js";
 import { CUSTOM_RANGE, SAVED_RANGE, viewerRange } from "./viewer-range.svelte.js";
 
-const toasts = vi.hoisted(() => ({ shown: [] as { message: string; undo: () => void }[], errors: [] as string[], dismissed: [] as number[] }));
+const toasts = vi.hoisted(() => ({
+  shown: [] as { message: string; undo: () => void }[],
+  errors: [] as string[],
+  dismissed: [] as number[],
+}));
 
 vi.mock("svelte-sonner", () => ({
   toast: Object.assign(
-    (message: string, options: { action: { onClick: () => void } }) => toasts.shown.push({ message, undo: options.action.onClick }),
-    { error: (message: string) => toasts.errors.push(message), success: () => {}, dismiss: (id: number) => toasts.dismissed.push(id) }
+    (message: string, options: { action: { onClick: () => void } }) =>
+      toasts.shown.push({ message, undo: options.action.onClick }),
+    {
+      error: (message: string) => toasts.errors.push(message),
+      success: () => {},
+      dismiss: (id: number) => toasts.dismissed.push(id),
+    }
   ),
 }));
 
@@ -46,7 +55,8 @@ function storage(refuses = false): Storage {
   };
 }
 
-const fromDraft = (d: { version: number; state: unknown }) => Report.fromState(liveCatalogue, d.version, d.state);
+const fromDraft = (d: { version: number; state: unknown }) =>
+  Report.fromState(liveCatalogue, d.version, d.state);
 
 beforeEach(() => {
   vi.stubGlobal("localStorage", storage());
@@ -66,7 +76,12 @@ describe("the draft kept in this browser", () => {
   it("keeps a report's state by its id and clears it", () => {
     const report = new Report(liveCatalogue, starter("dawn-rise")!);
     expect(writeDraft(me, "r1", stateText(report), saved_at, 5)).toBe(true);
-    expect(readDraft(me, "r1")).toEqual({ version: BUILDER_VERSION, state: report.toState(), savedAt: saved_at, writtenAt: 5 });
+    expect(readDraft(me, "r1")).toEqual({
+      version: BUILDER_VERSION,
+      state: report.toState(),
+      savedAt: saved_at,
+      writtenAt: 5,
+    });
     expect(readDraft(me, NEW_REPORT)).toBeNull();
     clearDraft(me, "r1");
     expect(readDraft(me, "r1")).toBeNull();
@@ -82,7 +97,10 @@ describe("the draft kept in this browser", () => {
   });
 
   it("keeps nothing, and says so, for a page with no one member to keep it for", () => {
-    for (const owner of [{ tenant: "dev", subject: "" }, { tenant: "", subject: "subject-1" }]) {
+    for (const owner of [
+      { tenant: "dev", subject: "" },
+      { tenant: "", subject: "subject-1" },
+    ]) {
       const draft = new ReportDraft("r1", owner);
       const report = new Report(liveCatalogue, starter("dawn-rise")!);
       expect(draft.keeps).toBe(false);
@@ -116,7 +134,10 @@ describe("the draft kept in this browser", () => {
     expect(readDraft(me, "r1")).toBeNull();
     localStorage.setItem(key, JSON.stringify({ state: {} }));
     expect(readDraft(me, "r1")).toBeNull();
-    localStorage.setItem(key, JSON.stringify({ version: BUILDER_VERSION, state: {}, savedAt: null }));
+    localStorage.setItem(
+      key,
+      JSON.stringify({ version: BUILDER_VERSION, state: {}, savedAt: null })
+    );
     expect(readDraft(me, "r1")).toBeNull();
   });
 
@@ -167,7 +188,9 @@ describe("the draft kept in this browser", () => {
     changed_elsewhere.title = "Their new title";
 
     const draft = new ReportDraft("r1", me);
-    expect(draft.open(changed_elsewhere, "2026-11-16T02:00:00Z", fromDraft)).toBe(changed_elsewhere);
+    expect(draft.open(changed_elsewhere, "2026-11-16T02:00:00Z", fromDraft)).toBe(
+      changed_elsewhere
+    );
     expect(draft.restored).toBe(false);
     expect(draft.dirty).toBe(false);
     expect(draft.stale?.title).toBe("My old changes");
@@ -201,7 +224,12 @@ describe("the draft kept in this browser", () => {
     const saved = new Report(liveCatalogue, starter("dawn-rise")!);
     localStorage.setItem(
       "nocturne.custom-report-draft.dev.subject-1.r1",
-      JSON.stringify({ version: BUILDER_VERSION + 1, state: {}, savedAt: saved_at, writtenAt: Date.now() })
+      JSON.stringify({
+        version: BUILDER_VERSION + 1,
+        state: {},
+        savedAt: saved_at,
+        writtenAt: Date.now(),
+      })
     );
     const draft = new ReportDraft("r1", me);
     expect(draft.open(saved, saved_at, fromDraft)).toBe(saved);
@@ -269,7 +297,14 @@ describe("undo of a removal", () => {
     const ws = (report.blocks[0] as ChartBlock).ws;
     const before = JSON.stringify(ws.state);
     const id = ws.shown[0];
-    expect(removeWithUndo(ws, "Removed.", () => ws.toggleSignal(id), () => ws.placeSignal(id))).toBe(true);
+    expect(
+      removeWithUndo(
+        ws,
+        "Removed.",
+        () => ws.toggleSignal(id),
+        () => ws.placeSignal(id)
+      )
+    ).toBe(true);
     expect(ws.shown).not.toContain(id);
     expect(toasts.shown).toHaveLength(1);
     toasts.shown[0].undo();
@@ -294,7 +329,12 @@ describe("undo of a removal", () => {
     const report = new Report(liveCatalogue, starter("dawn-rise")!);
     const ws = (report.blocks[0] as ChartBlock).ws;
     const id = ws.shown[0];
-    removeWithUndo(ws, "Removed.", () => ws.toggleSignal(id), () => ws.placeSignal(id));
+    removeWithUndo(
+      ws,
+      "Removed.",
+      () => ws.toggleSignal(id),
+      () => ws.placeSignal(id)
+    );
     // What the catalogue does when the member adds the signal again.
     expect(ws.toggleSignal(id)).toBeNull();
     expect(ws.shown).toContain(id);
@@ -306,7 +346,12 @@ describe("undo of a removal", () => {
   it("closes every undo toast when the workspace goes away, so none acts on a report no longer shown", () => {
     const report = new Report(liveCatalogue, starter("dawn-rise")!);
     const ws = (report.blocks[0] as ChartBlock).ws;
-    removeWithUndo(ws, "Removed.", () => ws.toggleSignal(ws.shown[0]), () => null);
+    removeWithUndo(
+      ws,
+      "Removed.",
+      () => ws.toggleSignal(ws.shown[0]),
+      () => null
+    );
     offerUndo("Removed a block.", () => null);
     dismissUndos();
     expect(toasts.dismissed).toEqual([1, 2]);
@@ -337,7 +382,14 @@ describe("undo of a removal", () => {
   it("offers no undo when the removal is refused", () => {
     const report = new Report(liveCatalogue, starter("dawn-rise")!);
     const ws = (report.blocks[0] as ChartBlock).ws;
-    expect(removeWithUndo(ws, "Removed.", () => "Refused.", () => null)).toBe(false);
+    expect(
+      removeWithUndo(
+        ws,
+        "Removed.",
+        () => "Refused.",
+        () => null
+      )
+    ).toBe(false);
     expect(toasts.shown).toEqual([]);
   });
 
@@ -345,7 +397,12 @@ describe("undo of a removal", () => {
     const report = new Report(liveCatalogue, starter("dawn-rise")!);
     const ws = (report.blocks[0] as ChartBlock).ws;
     const id = ws.shown[0];
-    removeWithUndo(ws, "Removed.", () => ws.toggleSignal(id), () => "Could not put it back.");
+    removeWithUndo(
+      ws,
+      "Removed.",
+      () => ws.toggleSignal(id),
+      () => "Could not put it back."
+    );
     ws.title = "Changed after";
     toasts.shown[0].undo();
     expect(toasts.errors).toEqual(["Could not put it back."]);
@@ -397,16 +454,30 @@ describe("a custom range on the saved view", () => {
   });
 
   it("refuses dates longer than the report shows, and runs it as saved", () => {
-    const longest = liveCatalogue.maxRangeHours / 24;
+    const longest = liveCatalogue.workspace.maxRangeHours / 24;
     const from = new Date(now - (longest + 5) * 86_400_000).toISOString().slice(0, 10);
-    const range = viewerRange(liveCatalogue, spec, CUSTOM_RANGE, { from, to: "2026-11-16" }, zone, now);
+    const range = viewerRange(
+      liveCatalogue,
+      spec,
+      CUSTOM_RANGE,
+      { from, to: "2026-11-16" },
+      zone,
+      now
+    );
     expect(range.value).toBe(SAVED_RANGE);
     expect(range.spanReason).toMatch(/at most/);
     expect(range.spec).toEqual(spec);
   });
 
   it("refuses dates that start after today", () => {
-    const range = viewerRange(liveCatalogue, spec, CUSTOM_RANGE, { from: "2026-11-20", to: "2026-11-21" }, zone, now);
+    const range = viewerRange(
+      liveCatalogue,
+      spec,
+      CUSTOM_RANGE,
+      { from: "2026-11-20", to: "2026-11-21" },
+      zone,
+      now
+    );
     expect(range.value).toBe(SAVED_RANGE);
     expect(range.spanReason).toMatch(/no data after today/);
   });
@@ -414,7 +485,10 @@ describe("a custom range on the saved view", () => {
 
 describe("which blocks follow the viewer's range", () => {
   const pinned = { from: "2026-11-01T00:00:00Z", to: "2026-11-08T00:00:00Z" };
-  /** The workspace's state saved with the spec: a chart that follows the report, figures of their own day. */
+  /**
+   * The workspace's state saved with the spec: a chart that follows the report, figures of their
+   * own day.
+   */
   const builder = {
     kind: "workspace",
     version: BUILDER_VERSION,
@@ -425,7 +499,8 @@ describe("which blocks follow the viewer's range", () => {
       ],
     },
   };
-  const panelRanges = (range: ReturnType<typeof viewerRange>) => (range.spec.panels as { id: string; range: unknown }[]).map((p) => [p.id, p.range]);
+  const panelRanges = (range: ReturnType<typeof viewerRange>) =>
+    (range.spec.panels as { id: string; range: unknown }[]).map((p) => [p.id, p.range]);
 
   it("keeps a block's own range when the report runs over two dates", () => {
     const saved = {
@@ -433,7 +508,12 @@ describe("which blocks follow the viewer's range", () => {
       range: pinned,
       panels: [
         { id: "b1-glucose", kind: "chart", range: pinned, dataset: { name: "glucose_series" } },
-        { id: "figures", kind: "stat_tiles", range: { hours: 24 }, dataset: { name: "glucose_series" } },
+        {
+          id: "figures",
+          kind: "stat_tiles",
+          range: { hours: 24 },
+          dataset: { name: "glucose_series" },
+        },
       ],
       builder,
     };
@@ -442,15 +522,27 @@ describe("which blocks follow the viewer's range", () => {
       ["b1-glucose", { hours: 168 }],
       ["figures", { hours: 24 }],
     ]);
-    expect(range.note).toBe("A block with a range of its own keeps it. Nothing in the saved report changes.");
+    expect(range.note).toBe(
+      "A block with a range of its own keeps it. Nothing in the saved report changes."
+    );
   });
 
   it("keeps a block's own range when the report has no range", () => {
     const saved = {
       version: 1,
       panels: [
-        { id: "b1-glucose", kind: "chart", range: { hours: 168 }, dataset: { name: "glucose_series" } },
-        { id: "figures", kind: "stat_tiles", range: { hours: 24 }, dataset: { name: "glucose_series" } },
+        {
+          id: "b1-glucose",
+          kind: "chart",
+          range: { hours: 168 },
+          dataset: { name: "glucose_series" },
+        },
+        {
+          id: "figures",
+          kind: "stat_tiles",
+          range: { hours: 24 },
+          dataset: { name: "glucose_series" },
+        },
       ],
       builder,
     };

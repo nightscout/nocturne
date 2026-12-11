@@ -10,6 +10,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Services;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -102,6 +103,163 @@ public class BaseConnectorServiceTests
             Handed = request;
             return Task.FromResult(new SyncResult { Success = true });
         }
+    }
+
+    private sealed class RefusedRun(ILogger logger, string reason)
+        : BaseConnectorService<TestConfig>(
+            new HttpClient(),
+            new ConnectorServerResolver<TestConfig>(null, null, null),
+            new RecordedLogger<RefusedRun>(logger),
+            new RecordingRetryDelayStrategy())
+    {
+        protected override string ConnectorSource => "test";
+        public override string ServiceName => "Test";
+
+        protected override Task<SyncResult> PerformSyncInternalAsync(
+            SyncRequest request, TestConfig config, CancellationToken cancellationToken) =>
+            throw new OutboundRefusedException(reason, isFinal: true);
+    }
+
+    private sealed class RecordedLogger<T>(ILogger inner) : ILogger<T>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => inner.BeginScope(state);
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            inner.Log(logLevel, eventId, state, exception, formatter);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_AFinalRefusalOutsideAnyRetry_IsRecordedAsTheRefusalNotAnUnexpectedError()
+    {
+        const string reason = "Nocturne will not send requests to that address.";
+        var logger = new Mock<ILogger>();
+        logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+        var run = new RefusedRun(logger.Object, reason);
+
+        var result = await run.SyncDataAsync(new TestConfig(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Message.Should().Be(reason);
+        result.Errors.Should().ContainSingle().Which.Should().Be(reason);
+        logger.Invocations
+            .Where(i => i.Method.Name == nameof(ILogger.Log) && i.Arguments[0] is LogLevel.Error && i.Arguments[3] is Exception)
+            .Should().BeEmpty("a refusal is recorded by name, not logged as an unexpected error with a stack trace");
+    }
+
+    private sealed class ErrorProbe(ILogger logger)
+        : BaseConnectorService<TestConfig>(
+            new HttpClient(),
+            new ConnectorServerResolver<TestConfig>(null, null, null),
+            new RecordedLogger<ErrorProbe>(logger),
+            new RecordingRetryDelayStrategy())
+    {
+        protected override string ConnectorSource => "test";
+        public override string ServiceName => "Test";
+
+        protected override Task<SyncResult> PerformSyncInternalAsync(
+            SyncRequest request, TestConfig config, CancellationToken cancellationToken) =>
+            Task.FromResult(new SyncResult { Success = true });
+
+        public bool Track(Exception ex) => TrackIfRefused(ex, "A lookup");
+        public SyncResult? Refused() => RefusedResult();
+        public void RecordRun(SyncResult result, Exception ex) => RecordSyncError(result, ex);
+        public void RecordType(SyncResult result, Exception ex) => RecordTypeSyncError(result, "Glucose", ex);
+    }
+
+    private static string[] Messages(Mock<ILogger> logger) =>
+        [.. logger.Invocations
+            .Where(i => i.Method.Name == nameof(ILogger.Log))
+            .Select(i => i.Arguments[2]!.ToString()!)];
+
+    [Fact]
+    public void TrackIfRefused_AFinalRefusal_RecordsItByOperationAndSaysSo()
+    {
+        var logger = new Mock<ILogger>();
+        var probe = new ErrorProbe(logger.Object);
+
+        probe.Track(new OutboundRefusedException("not sent", isFinal: true)).Should().BeTrue();
+
+        probe.Refused()!.Errors.Should().ContainSingle().Which.Should().Be("not sent");
+        Messages(logger).Should().ContainSingle().Which.Should().Contain("A lookup was not sent");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TrackIfRefused_AnythingElse_RecordsNothing(bool aNonFinalRefusal)
+    {
+        var probe = new ErrorProbe(new Mock<ILogger>().Object);
+        Exception ex = aNonFinalRefusal
+            ? new OutboundRefusedException("later", isFinal: false)
+            : new HttpRequestException("down");
+
+        probe.Track(ex).Should().BeFalse();
+
+        probe.Refused().Should().BeNull();
+    }
+
+    private static bool LoggedAnErrorWithTheException(Mock<ILogger> logger) =>
+        logger.Invocations.Any(i =>
+            i.Method.Name == nameof(ILogger.Log) && i.Arguments[0] is LogLevel.Error && i.Arguments[3] is Exception);
+
+    [Fact]
+    public void RecordSyncError_AFailure_AddsASyncErrorAndLogsItWithTheException()
+    {
+        var logger = new Mock<ILogger>();
+        var failed = new SyncResult { Success = true };
+
+        new ErrorProbe(logger.Object).RecordRun(failed, new HttpRequestException("down"));
+
+        failed.Success.Should().BeFalse();
+        failed.Errors.Should().ContainSingle().Which.Should().Be("Sync error: down");
+        Messages(logger).Should().Contain(m => m.Contains("Sync failed"));
+        LoggedAnErrorWithTheException(logger).Should().BeTrue();
+    }
+
+    [Fact]
+    public void RecordSyncError_AFinalRefusal_OnlyNamesItself()
+    {
+        var logger = new Mock<ILogger>();
+        var probe = new ErrorProbe(logger.Object);
+        var refused = new SyncResult { Success = true };
+
+        probe.RecordRun(refused, new OutboundRefusedException("not sent", isFinal: true));
+
+        refused.Success.Should().BeFalse();
+        refused.Errors.Should().BeEmpty("the run names the refusal itself");
+        probe.Refused()!.Message.Should().Be("not sent");
+        Messages(logger).Should().Contain(m => m.Contains("The sync was not sent"));
+        LoggedAnErrorWithTheException(logger).Should().BeFalse("a refusal is not logged with a stack trace");
+    }
+
+    [Fact]
+    public void RecordTypeSyncError_AFailure_AddsATypeErrorAndLogsItWithTheException()
+    {
+        var logger = new Mock<ILogger>();
+        var failed = new SyncResult { Success = true };
+
+        new ErrorProbe(logger.Object).RecordType(failed, new HttpRequestException("down"));
+
+        failed.Success.Should().BeFalse();
+        failed.Errors.Should().ContainSingle().Which.Should().Be("Failed to sync Glucose: down");
+        LoggedAnErrorWithTheException(logger).Should().BeTrue();
+    }
+
+    [Fact]
+    public void RecordTypeSyncError_AFinalRefusal_OnlyNamesItself()
+    {
+        var logger = new Mock<ILogger>();
+        var refused = new SyncResult { Success = true };
+
+        new ErrorProbe(logger.Object).RecordType(refused, new OutboundRefusedException("not sent", isFinal: true));
+
+        refused.Success.Should().BeFalse();
+        refused.Errors.Should().BeEmpty("the run names the refusal itself");
+        Messages(logger).Should().Contain(m => m.Contains("The Glucose sync was not sent"));
+        LoggedAnErrorWithTheException(logger).Should().BeFalse("a refusal is not logged with a stack trace");
     }
 
     private static readonly DateTime SourceStart = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -567,6 +725,109 @@ public class BaseConnectorServiceTests
         delays.DelayedAttempts.Should().BeEmpty();
     }
 
+    /// <summary>A source that answers a session it no longer honours with 403.</summary>
+    public sealed class ForbiddenRefusesSessionService(IRetryDelayStrategy delays)
+        : TestConnectorService(new HttpClient(), NullLogger<TestConnectorService>.Instance, retryDelayStrategy: delays)
+    {
+        protected override bool RefusesSession(HttpRequestException ex) => ex.StatusCode == HttpStatusCode.Forbidden;
+    }
+
+    [Fact]
+    public async Task ExecuteWithRetryAsync_DeclaredSessionRefusal_SignsInOnceAndRetries()
+    {
+        var delays = new RecordingRetryDelayStrategy();
+        var service = new ForbiddenRefusesSessionService(delays);
+        var attempts = 0;
+        var reAuthentications = 0;
+
+        var result = await service.InvokeExecuteWithRetryAsync(
+            () => ++attempts == 1
+                ? throw new HttpRequestException("forbidden", null, HttpStatusCode.Forbidden)
+                : Task.FromResult<string?>("data"),
+            maxRetries: 3,
+            () =>
+            {
+                reAuthentications++;
+                return Task.FromResult(true);
+            });
+
+        result.Should().Be("data");
+        attempts.Should().Be(2);
+        reAuthentications.Should().Be(1);
+        delays.DelayedAttempts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ExecuteWithRetryAsync_DeclaredSessionRefusalOfTheNewSession_ThrowsAccessRefusedWithoutAnotherSignIn()
+    {
+        var service = new ForbiddenRefusesSessionService(new RecordingRetryDelayStrategy());
+        var attempts = 0;
+        var reAuthentications = 0;
+
+        var act = () => service.InvokeExecuteWithRetryAsync(
+            () =>
+            {
+                attempts++;
+                throw new HttpRequestException("forbidden", null, HttpStatusCode.Forbidden);
+            },
+            maxRetries: 5,
+            () =>
+            {
+                reAuthentications++;
+                return Task.FromResult(true);
+            });
+
+        var thrown = await act.Should().ThrowAsync<SourceRefusedAccessException>();
+        thrown.Which.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        thrown.Which.Message.Should().Be("Test accepted the sign-in but refused access to the data.");
+        attempts.Should().Be(2);
+        reAuthentications.Should().Be(1, "a refusal of the session just signed in for is not about the session");
+    }
+
+    [Fact]
+    public async Task ExecuteWithRetryAsync_DeclaredSessionRefusalWithFailedSignIn_EndsWithoutAnotherAttempt()
+    {
+        var service = new ForbiddenRefusesSessionService(new RecordingRetryDelayStrategy());
+        var attempts = 0;
+
+        var result = await service.InvokeExecuteWithRetryAsync(
+            () =>
+            {
+                attempts++;
+                throw new HttpRequestException("forbidden", null, HttpStatusCode.Forbidden);
+            },
+            maxRetries: 3,
+            () => Task.FromResult(false));
+
+        result.Should().BeNull();
+        attempts.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ExecuteWithRetryAsync_AForbiddenNotDeclaredASessionRefusal_IsNotRetried()
+    {
+        var service = new TestConnectorService(new HttpClient(), NullLogger<TestConnectorService>.Instance);
+        var attempts = 0;
+        var reAuthentications = 0;
+
+        var result = await service.InvokeExecuteWithRetryAsync(
+            () =>
+            {
+                attempts++;
+                throw new HttpRequestException("forbidden", null, HttpStatusCode.Forbidden);
+            },
+            maxRetries: 3,
+            () =>
+            {
+                reAuthentications++;
+                return Task.FromResult(true);
+            });
+
+        result.Should().BeNull();
+        attempts.Should().Be(1);
+        reAuthentications.Should().Be(0);
+    }
+
     [Fact]
     public async Task ExecuteWithRetryAsync_TimeoutOnALiveToken_IsRetriedAndCanSucceed()
     {
@@ -661,7 +922,7 @@ public class BaseConnectorServiceTests
         // Arrange: null watermark = no prior glucose for this source = first-ever sync
         var (service, _, glucose, _, _) = BuildServiceWithPublisher();
         glucose
-            .Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
 
         // Act
@@ -677,7 +938,7 @@ public class BaseConnectorServiceTests
         // Arrange: a non-null watermark means the source already has glucose, so this is a live catch-up
         var (service, _, glucose, _, _) = BuildServiceWithPublisher();
         glucose
-            .Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DateTime.UtcNow);
 
         // Act
@@ -693,7 +954,7 @@ public class BaseConnectorServiceTests
         // Arrange
         var (service, _, glucose, _, _) = BuildServiceWithPublisher();
         glucose
-            .Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
 
         // Act: two calls within the same run
@@ -704,7 +965,7 @@ public class BaseConnectorServiceTests
         first.Should().Be(WriteOrigin.Backfill);
         second.Should().Be(first);
         glucose.Verify(
-            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -720,7 +981,7 @@ public class BaseConnectorServiceTests
         // Assert
         origin.Should().Be(WriteOrigin.Live);
         glucose.Verify(
-            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -730,7 +991,7 @@ public class BaseConnectorServiceTests
         // Arrange
         var (service, _, _, treatments, _) = BuildServiceWithPublisher();
         treatments
-            .Setup(t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
 
         // Act
@@ -746,7 +1007,7 @@ public class BaseConnectorServiceTests
         // Arrange
         var (service, _, _, treatments, _) = BuildServiceWithPublisher();
         treatments
-            .Setup(t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DateTime.UtcNow);
 
         // Act
@@ -762,7 +1023,7 @@ public class BaseConnectorServiceTests
         // Arrange
         var (service, _, _, treatments, _) = BuildServiceWithPublisher();
         treatments
-            .Setup(t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
 
         // Act
@@ -773,7 +1034,7 @@ public class BaseConnectorServiceTests
         first.Should().Be(WriteOrigin.Backfill);
         second.Should().Be(first);
         treatments.Verify(
-            t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            t => t.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -783,7 +1044,7 @@ public class BaseConnectorServiceTests
         // Arrange: null watermark = no prior device status for this source = first-ever sync
         var (service, _, _, _, device) = BuildServiceWithPublisher();
         device
-            .Setup(d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
 
         // Act
@@ -799,7 +1060,7 @@ public class BaseConnectorServiceTests
         // Arrange: a non-null watermark means the source already has device status, so this is a live catch-up
         var (service, _, _, _, device) = BuildServiceWithPublisher();
         device
-            .Setup(d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DateTime.UtcNow);
 
         // Act
@@ -815,7 +1076,7 @@ public class BaseConnectorServiceTests
         // Arrange
         var (service, _, _, _, device) = BuildServiceWithPublisher();
         device
-            .Setup(d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime?)null);
 
         // Act
@@ -826,7 +1087,7 @@ public class BaseConnectorServiceTests
         first.Should().Be(WriteOrigin.Backfill);
         second.Should().Be(first);
         device.Verify(
-            d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            d => d.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 }

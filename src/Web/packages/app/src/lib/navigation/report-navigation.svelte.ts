@@ -16,6 +16,7 @@ import Footprints from "@lucide/svelte/icons/footprints";
 import Gauge from "@lucide/svelte/icons/gauge";
 import HeartPulse from "@lucide/svelte/icons/heart-pulse";
 import Layers from "@lucide/svelte/icons/layers";
+import ListRestart from "@lucide/svelte/icons/list-restart";
 import LayoutDashboard from "@lucide/svelte/icons/layout-dashboard";
 import Moon from "@lucide/svelte/icons/moon";
 import PieChart from "@lucide/svelte/icons/chart-pie";
@@ -42,15 +43,15 @@ export interface ReportItem {
   icon: IconComponent;
   status: "available" | "coming-soon";
   /**
-   * Every read scope the page's data calls need, taken from the
-   * `[RequireScope]` on the endpoints they reach. A viewer holding less than
-   * all of them cannot load the report, so it is not offered.
+   * Every read scope the page's data calls need, taken from the `[RequireScope]` on the endpoints
+   * they reach. A viewer holding less than all of them cannot load the report, so it is not
+   * offered.
    */
   scopes: string[];
   /**
-   * The report reads an endpoint that requires an authenticated caller whatever
-   * its scopes (the therapy profile behind IDP), so it is hidden from anonymous
-   * share viewers rather than rendered as a guaranteed 401.
+   * The report reads an endpoint that requires an authenticated caller whatever its scopes (the
+   * therapy profile behind IDP), so it is hidden from anonymous share viewers rather than rendered
+   * as a guaranteed 401.
    */
   memberOnly?: boolean;
 }
@@ -83,9 +84,8 @@ const READ = {
 } as const;
 
 /**
- * Scopes the reports overview itself needs: it renders the same range analytics
- * as the executive summary, so it must not be reached — or fetched for —
- * without them.
+ * Scopes the reports overview itself needs: it renders the same range analytics as the executive
+ * summary, so it must not be reached — or fetched for — without them.
  */
 export const reportsOverviewScopes: string[] = [READ.glucose, READ.reports];
 
@@ -115,20 +115,31 @@ const ENGLISH_REPORT_KEYWORDS = {
   siteChangeImpact: ["infusion site", "cannula", "rotation", "set change"],
   idp: ["insulin dosing profile", "daily insulin", "dose adjustment"],
   battery: ["pump battery", "phone battery", "charge"],
-  loopDailyProfile: ["loop analysis", "loopalyzer", "closed loop", "aid", "smb", "temp basal", "iob", "cob"],
+  loopDailyProfile: [
+    "loop analysis",
+    "loopalyzer",
+    "closed loop",
+    "aid",
+    "smb",
+    "temp basal",
+    "iob",
+    "cob",
+  ],
   loopMealsAndEvents: ["loop analysis", "meal response", "corrections", "unannounced meals"],
   loopPredictionAccuracy: ["loop analysis", "predictions", "forecast", "uam", "zt"],
   loopHealth: ["loop analysis", "closed loop", "open loop", "limits", "sensitivity ratio"],
   loopSettingsEvidence: ["loop analysis", "basal", "isf", "carb ratio", "profile settings"],
+  loopRecurringEvents: ["loop analysis", "patterns", "lows", "highs", "dawn", "exercise"],
 } satisfies Record<string, string[]>;
 
 export type ReportKeywordKey = keyof typeof ENGLISH_REPORT_KEYWORDS;
 
 /**
- * The other words a search finds a report by, in the current locale, keyed by the report. A search also matches
- * the English words, which `ENGLISH_REPORT_KEYWORDS` keeps in step with these; "blood sugar" is only there, as
- * {@link searchTermWords} explains, and so is "diff", a short form with nothing to translate. Abbreviations are
- * written in capitals, as the interface writes them, so they share their translation with it; the search ignores case.
+ * The other words a search finds a report by, in the current locale, keyed by the report. A search
+ * also matches the English words, which `ENGLISH_REPORT_KEYWORDS` keeps in step with these; "blood
+ * sugar" is only there, as {@link searchTermWords} explains, and so is "diff", a short form with
+ * nothing to translate. Abbreviations are written in capitals, as the interface writes them, so
+ * they share their translation with it; the search ignores case.
  */
 export function reportKeywordWords(): Record<ReportKeywordKey, string[]> {
   return {
@@ -175,7 +186,16 @@ export function reportKeywordWords(): Record<ReportKeywordKey, string[]> {
     // @wc-include
     battery: ["pump battery", "phone battery", "charge"],
     // @wc-include
-    loopDailyProfile: ["loop analysis", "loopalyzer", "closed loop", "AID", "SMB", "temp basal", "IOB", "COB"],
+    loopDailyProfile: [
+      "loop analysis",
+      "loopalyzer",
+      "closed loop",
+      "AID",
+      "SMB",
+      "temp basal",
+      "IOB",
+      "COB",
+    ],
     // @wc-include
     loopMealsAndEvents: ["loop analysis", "meal response", "corrections", "unannounced meals"],
     // @wc-include
@@ -184,26 +204,35 @@ export function reportKeywordWords(): Record<ReportKeywordKey, string[]> {
     loopHealth: ["loop analysis", "closed loop", "open loop", "limits", "sensitivity ratio"],
     // @wc-include
     loopSettingsEvidence: ["loop analysis", "basal", "ISF", "carb ratio", "profile settings"],
+    // @wc-include
+    loopRecurringEvents: ["loop analysis", "patterns", "lows", "highs", "dawn", "exercise"],
   };
 }
 
 /** Search words: the locale's, then the English ones it does not repeat. */
-export function withEnglishWords(translated: readonly string[], english: readonly string[]): string[] {
+export function withEnglishWords(
+  translated: readonly string[],
+  english: readonly string[]
+): string[] {
   const found = [...translated, ...english];
   return found.filter((word, i) => found.indexOf(word) === i);
 }
 
 /** A report's search words. */
-export function reportKeywords(key: ReportKeywordKey, translated: Partial<Record<ReportKeywordKey, string[]>>): string[] {
+export function reportKeywords(
+  key: ReportKeywordKey,
+  translated: Partial<Record<ReportKeywordKey, string[]>>
+): string[] {
   return withEnglishWords(translated[key] ?? [], ENGLISH_REPORT_KEYWORDS[key]);
 }
 
 /**
- * Built per call so the titles are read in the current locale: wuchale
- * translates strings inside a function on each call, and a module-level
- * constant only once.
+ * Built per call so the titles are read in the current locale: wuchale translates strings inside a
+ * function on each call, and a module-level constant only once.
  */
-export function reportCategories(words: Partial<Record<ReportKeywordKey, string[]>> = reportKeywordWords()): ReportCategory[] {
+export function reportCategories(
+  words: Partial<Record<ReportKeywordKey, string[]>> = reportKeywordWords()
+): ReportCategory[] {
   return [
     {
       id: "overview",
@@ -509,6 +538,17 @@ export function reportCategories(words: Partial<Record<ReportKeywordKey, string[
           status: "available",
           memberOnly: true,
         },
+        {
+          title: "Recurring events",
+          description:
+            "Lows, highs and rises that eight fixed rules find in your data, and when they occurred",
+          href: "/reports/loop-analysis/recurring-events",
+          keywords: reportKeywords("loopRecurringEvents", words),
+          scopes: [READ.glucose, READ.treatments, READ.reports],
+          icon: ListRestart,
+          status: "available",
+          memberOnly: true,
+        },
       ],
     },
   ];
@@ -518,7 +558,11 @@ export function reportCategories(words: Partial<Record<ReportKeywordKey, string[
  * The path of a report page under the app's base, with the query string it is shown with. `resolve`
  * takes only the route ids and pathnames SvelteKit generated, not a registry's runtime `href`.
  */
-export function reportPagePath(href: string, search: { toString(): string } = "", hash = ""): string {
+export function reportPagePath(
+  href: string,
+  search: { toString(): string } = "",
+  hash = ""
+): string {
   const query = search.toString().replace(/^\?/, "");
   return `${resolve("").replace(/\/$/, "")}${href}${query ? `?${query}` : ""}${hash ? `#${hash}` : ""}`;
 }
@@ -533,6 +577,11 @@ function reportSubRoutes(): Record<string, { title: string; description: string 
     "/reports/data-quality/compression-lows": {
       title: "Compression lows",
       description: "Glucose drops during sleep that can come from pressure on the sensor",
+    },
+    "/reports/data-quality/erroneous-readings": {
+      title: "Erroneous readings",
+      description:
+        "Readings that the sensor marked as not reliable. Only some uploaders can send them.",
     },
     "/reports/data-quality/sensor-integrity": {
       title: "Signal integrity",
@@ -568,13 +617,14 @@ function reportSubRoutes(): Record<string, { title: string; description: string 
 function subRouteKey(pathname: string): string {
   if (/^\/reports\/sleep\/[^/]+$/.test(pathname)) return "/reports/sleep/[date]";
   if (/^\/reports\/custom\/[^/]+\/edit$/.test(pathname)) return "/reports/custom/[id]/edit";
-  if (/^\/reports\/custom\/[^/]+$/.test(pathname) && pathname !== "/reports/custom/new") return "/reports/custom/[id]";
+  if (/^\/reports\/custom\/[^/]+$/.test(pathname) && pathname !== "/reports/custom/new")
+    return "/reports/custom/[id]";
   return pathname;
 }
 
 /**
- * The name of a report route the registry does not list, resolvable on the
- * server where a page's own effects do not run.
+ * The name of a report route the registry does not list, resolvable on the server where a page's
+ * own effects do not run.
  */
 export function reportSubRouteTitle(pathname: string): string | undefined {
   return reportSubRoutes()[subRouteKey(pathname)]?.title;
@@ -585,7 +635,8 @@ export function reportSubRouteTitle(pathname: string): string | undefined {
  * the reports index's. A path with none has no description.
  */
 export function reportDescription(pathname: string): string | undefined {
-  if (pathname === "/reports") return "Your glucose summary for the chosen period and every report you can open";
+  if (pathname === "/reports")
+    return "Your glucose summary for the chosen period and every report you can open";
   const listed = reportCategories()
     .flatMap((c) => c.reports)
     .find((r) => r.href === pathname);
@@ -594,31 +645,24 @@ export function reportDescription(pathname: string): string | undefined {
 
 /** The viewer a report list is built for. */
 export interface ReportViewer {
-  /**
-   * The viewer's granted scopes, as `page.data.effectivePermissions` carries
-   * them.
-   */
+  /** The viewer's granted scopes, as `page.data.effectivePermissions` carries them. */
   grantedScopes: readonly string[];
   /** Whether the viewer is a public share link rather than a signed-in member. */
   anonymous: boolean;
 }
 
 /**
- * Report categories the viewer can actually load: every report whose scopes the
- * viewer holds, minus the member-only ones for an anonymous share. Categories
- * left empty are dropped. A viewer whose scopes are unknown holds none, so
- * nothing is offered.
+ * Report categories the viewer can actually load: every report whose scopes the viewer holds, minus
+ * the member-only ones for an anonymous share. Categories left empty are dropped. A viewer whose
+ * scopes are unknown holds none, so nothing is offered.
  */
-export function visibleReportCategories(
-  viewer: ReportViewer
-): ReportCategory[] {
+export function visibleReportCategories(viewer: ReportViewer): ReportCategory[] {
   return reportCategories()
     .map((c) => ({
       ...c,
       reports: c.reports.filter(
         (r) =>
-          !(viewer.anonymous && r.memberOnly) &&
-          satisfiesAllScopes(viewer.grantedScopes, r.scopes)
+          !(viewer.anonymous && r.memberOnly) && satisfiesAllScopes(viewer.grantedScopes, r.scopes)
       ),
     }))
     .filter((c) => c.reports.length > 0);

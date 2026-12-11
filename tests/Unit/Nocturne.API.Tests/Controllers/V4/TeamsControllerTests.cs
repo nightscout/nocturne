@@ -43,7 +43,7 @@ public class TeamsControllerTests
 
     public TeamsControllerTests() =>
         _subjects.Setup(s => s.GetSignInStateAsync(Caller, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: false));
+            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: false, Nocturne.Core.Models.Authorization.SubjectKind.Local));
 
     private static IEnumerable<MethodInfo> Actions => typeof(TeamsController)
         .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
@@ -57,11 +57,11 @@ public class TeamsControllerTests
     [Fact]
     public void Every_action_is_one_of_the_twenty_eight_team_routes() =>
         Actions.Select(m => m.Name).Should().BeEquivalentTo(
-            "GetMyTeams", "CreateTeam", "GetTeam", "RenameTeam", "RemoveManager", "CreateManagerInvite",
+            "GetMyTeams", "CreateTeam", "GetTeam", "GetTeamPersonStaff", "RenameTeam", "RemoveManager", "CreateManagerInvite",
             "RevokeManagerInvite", "GetInviteInfo", "AcceptInvite", "DeleteTeam",
             "CreateStaffInvite", "RevokeStaffInvite", "GetStaffInviteInfo", "AcceptStaffInvite", "UpdateStaff", "RemoveStaff",
             "CreateAccessLink", "RevokeAccessLink", "GetAccessLinkInfo", "ApproveAccessLink",
-            "CreateGroup", "RenameGroup", "DeleteGroup", "AddGroupPerson", "RemoveGroupPerson", "AddGroupStaff",
+            "CreateGroup", "RenameGroup", "DeleteGroup", "RemoveGroupPerson", "AddGroupMembers",
             "RemoveGroupStaff", "SetStaffReach");
 
     [Theory]
@@ -203,6 +203,35 @@ public class TeamsControllerTests
     }
 
     [Fact]
+    public async Task The_staff_of_a_person_answer_not_found_when_the_repository_finds_nothing()
+    {
+        var site = Guid.CreateVersion7();
+        _teams.Setup(t => t.GetPersonStaffAsync(TeamId, Caller, site, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((TeamPersonStaffList?)null);
+
+        var result = await Controller(Session()).GetTeamPersonStaff(TeamId, site, default);
+
+        result.Should().BeOfType<NotFoundResult>();
+    }
+
+    [Fact]
+    public async Task The_staff_of_a_person_are_returned_as_the_repository_reads_them()
+    {
+        var site = Guid.CreateVersion7();
+        var list = new TeamPersonStaffList(site, "Sam",
+        [
+            new TeamPersonStaff(Guid.CreateVersion7(), "Ada", TeamPersonStaffState.Sees, null),
+            new TeamPersonStaff(Guid.CreateVersion7(), "Bea", TeamPersonStaffState.Cannot, TeamPersonStaffReason.Ended),
+        ]);
+        _teams.Setup(t => t.GetPersonStaffAsync(TeamId, Caller, site, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(list);
+
+        var result = await Controller(Session()).GetTeamPersonStaff(TeamId, site, default);
+
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(list);
+    }
+
+    [Fact]
     public async Task Removing_the_last_manager_is_refused_with_the_last_manager_detail()
     {
         _teams.Setup(t => t.RemoveManagerAsync(TeamId, Caller, Caller, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -268,7 +297,7 @@ public class TeamsControllerTests
     public async Task An_inactive_subject_is_refused_every_action_that_mints_a_link_and_nothing_is_stored()
     {
         _subjects.Setup(s => s.GetSignInStateAsync(Caller, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SubjectSignInState(IsActive: false, IsPlatformAdmin: false));
+            .ReturnsAsync(new SubjectSignInState(IsActive: false, IsPlatformAdmin: false, Nocturne.Core.Models.Authorization.SubjectKind.Local));
         var controller = Controller(Session());
 
         IActionResult[] results =
@@ -300,7 +329,7 @@ public class TeamsControllerTests
     public async Task An_active_subject_is_not_refused_by_the_state_read()
     {
         _subjects.Setup(s => s.GetSignInStateAsync(Caller, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: false));
+            .ReturnsAsync(new SubjectSignInState(IsActive: true, IsPlatformAdmin: false, Nocturne.Core.Models.Authorization.SubjectKind.Local));
         _teams.Setup(t => t.CreateInviteAsync(TeamId, Caller, It.IsAny<NewTeamInvite>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Guid.CreateVersion7());
 
@@ -608,7 +637,7 @@ public class TeamsControllerTests
         new TenantRecord(site, "site", "Site", true, false, false, false, null, null, null, null, null,
             null, null, null, null, null, null, DateTime.UtcNow, DateTime.UtcNow, null),
         new TenantMemberRecord(
-            Guid.CreateVersion7(), site, Caller, "Sam", null, true, false, false, false, false,
+            Guid.CreateVersion7(), site, Caller, "Sam", null, true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, null, false, false,
             [new TenantMemberRoleRecord(Guid.CreateVersion7(), "Owner", RoleSeeds.Owner, [Scope.FullAccess])],
             null, null, null, false, null, null, null, DateTime.UtcNow, []));
 
@@ -619,7 +648,7 @@ public class TeamsControllerTests
 
     private TeamAccessService Access() => new(
         _teams.Object, _members.Object, _roles.Object, TimeProvider.System, Mock.Of<INocturneDbContextFactory>(),
-        new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()))),
+        new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
         new TeamStaffAnnouncer(_teams.Object, _members.Object, Sites(), TimeProvider.System, NullLogger<TeamStaffAnnouncer>.Instance));
 
     private static object? CodeOf(ObjectResult problem) =>

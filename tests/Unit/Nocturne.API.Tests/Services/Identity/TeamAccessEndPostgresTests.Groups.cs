@@ -26,13 +26,13 @@ public partial class TeamAccessEndPostgresTests
     private TeamAccessService Managing(Team team) => Service(Guid.Empty, team.Manager);
 
     private async Task PutSiteAsync(Team team, Guid group, Site site) =>
-        (await Managing(team).AddGroupPersonAsync(team.Id, team.Manager, group, site.Tenant, Ct)).Should().Be(TeamGroupChange.Changed);
+        (await Managing(team).AddToGroupAsync(team.Id, team.Manager, group, [site.Tenant], [], Ct)).Should().Be(TeamGroupChange.Changed);
 
     private async Task TakeSiteAsync(Team team, Guid group, Site site) =>
         (await Managing(team).RemoveGroupPersonAsync(team.Id, team.Manager, group, site.Tenant, Ct)).Should().Be(TeamGroupChange.Changed);
 
     private async Task PutStaffAsync(Team team, Guid group, Guid staff) =>
-        (await Managing(team).AddGroupStaffAsync(team.Id, team.Manager, group, staff, Ct)).Should().Be(TeamGroupChange.Changed);
+        (await Managing(team).AddToGroupAsync(team.Id, team.Manager, group, [], [staff], Ct)).Should().Be(TeamGroupChange.Changed);
 
     private async Task TakeStaffAsync(Team team, Guid group, Guid staff) =>
         (await Managing(team).RemoveGroupStaffAsync(team.Id, team.Manager, group, staff, Ct)).Should().Be(TeamGroupChange.Changed);
@@ -101,6 +101,82 @@ public partial class TeamAccessEndPostgresTests
         (await Managing(team).DeleteGroupAsync(team.Id, team.Manager, second, Ct)).Should().Be(TeamGroupChange.Changed);
         (await Members(site.Tenant).FindMemberAsync(site.Tenant, staff, Ct)).Should().BeNull();
         (await OutOfLineAsync(staff, site)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Putting_sites_and_staff_in_a_group_at_once_gives_the_access_each_one_alone_would_and_a_repeat_writes_nothing()
+    {
+        var (site, team, access, staff) = await StaffWithReasonAsync("groups-batch");
+        var other = await SiteAsync("groups-batch-other");
+        var otherAccess = await FollowAsync(team, other);
+        await ReachAsync(team, TeamStaffReach.TheirGroups);
+        await HoldsNoTeamReasonAsync(site, staff, access);
+        await HoldsNoTeamReasonAsync(other, staff, otherAccess);
+
+        var group = await GroupAsync(team);
+        var manager = Managing(team);
+        (await manager.AddToGroupAsync(team.Id, team.Manager, group, [site.Tenant, other.Tenant], [staff], Ct))
+            .Should().Be(TeamGroupChange.Changed);
+        await HoldsTeamReasonAsync(site, staff, access);
+        await HoldsTeamReasonAsync(other, staff, otherAccess);
+
+        var rows = await TeamRowsAsync(team);
+        (await manager.AddToGroupAsync(team.Id, team.Manager, group, [site.Tenant, site.Tenant], [staff], Ct))
+            .Should().Be(TeamGroupChange.Changed);
+        (await TeamRowsAsync(team)).Should().Be(rows);
+        (await OutOfLineAsync(staff, site)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Putting_a_site_in_a_group_that_has_staff_and_staff_in_one_that_has_sites_reaches_each_pair()
+    {
+        var (site, team, access, staff) = await StaffWithReasonAsync("groups-batch-existing");
+        var other = await SiteAsync("groups-batch-existing-other");
+        var otherAccess = await FollowAsync(team, other);
+        await ReachAsync(team, TeamStaffReach.TheirGroups);
+        var group = await GroupAsync(team);
+        var manager = Managing(team);
+
+        (await manager.AddToGroupAsync(team.Id, team.Manager, group, [], [staff], Ct)).Should().Be(TeamGroupChange.Changed);
+        await HoldsNoTeamReasonAsync(site, staff, access);
+        (await manager.AddToGroupAsync(team.Id, team.Manager, group, [site.Tenant], [], Ct)).Should().Be(TeamGroupChange.Changed);
+        await HoldsTeamReasonAsync(site, staff, access);
+        await HoldsNoTeamReasonAsync(other, staff, otherAccess);
+
+        var second = await GroupAsync(team, "Clinic");
+        (await manager.AddToGroupAsync(team.Id, team.Manager, second, [other.Tenant], [], Ct)).Should().Be(TeamGroupChange.Changed);
+        await HoldsNoTeamReasonAsync(other, staff, otherAccess);
+        (await manager.AddToGroupAsync(team.Id, team.Manager, second, [], [staff], Ct)).Should().Be(TeamGroupChange.Changed);
+        await HoldsTeamReasonAsync(other, staff, otherAccess);
+        (await OutOfLineAsync(staff, site)).Should().BeEmpty();
+        (await OutOfLineAsync(staff, other)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Putting_several_in_a_group_puts_none_when_one_does_not_qualify_or_the_caller_does_not_manage_the_team()
+    {
+        var (site, team, access, staff) = await StaffWithReasonAsync("groups-batch-refused");
+        await ReachAsync(team, TeamStaffReach.TheirGroups);
+        var group = await GroupAsync(team);
+        var stranger = await NewSubjectAsync("stranger");
+        var unfollowed = await SiteAsync("groups-batch-unfollowed");
+        var rows = await TeamRowsAsync(team);
+        var manager = Managing(team);
+
+        (await manager.AddToGroupAsync(team.Id, team.Manager, group, [site.Tenant, unfollowed.Tenant], [staff], Ct))
+            .Should().Be(TeamGroupChange.NotFound);
+        (await manager.AddToGroupAsync(team.Id, team.Manager, group, [site.Tenant], [staff, stranger], Ct))
+            .Should().Be(TeamGroupChange.NotFound);
+        (await manager.AddToGroupAsync(team.Id, team.Manager, group, [site.Tenant], [team.Manager], Ct))
+            .Should().Be(TeamGroupChange.NotFound);
+        (await Service(Guid.Empty, staff).AddToGroupAsync(team.Id, staff, group, [site.Tenant], [staff], Ct))
+            .Should().Be(TeamGroupChange.NotFound);
+        await SetStaffEndAsync(staff, Passed);
+        (await manager.AddToGroupAsync(team.Id, team.Manager, group, [site.Tenant], [staff], Ct))
+            .Should().Be(TeamGroupChange.NotFound);
+
+        (await TeamRowsAsync(team)).Should().Be(rows);
+        await HoldsNoTeamReasonAsync(site, staff, access);
     }
 
     [Fact]
@@ -240,21 +316,21 @@ public partial class TeamAccessEndPostgresTests
             var service = Service(Guid.Empty, caller);
             (await Teams(caller).CreateGroupAsync(team.Id, caller, "Mine", Ct)).Change.Should().Be(TeamGroupChange.NotFound);
             (await Teams(caller).RenameGroupAsync(team.Id, caller, group, "Mine", Ct)).Should().Be(TeamGroupChange.NotFound);
-            (await service.AddGroupPersonAsync(team.Id, caller, group, site.Tenant, Ct)).Should().Be(TeamGroupChange.NotFound);
-            (await service.AddGroupStaffAsync(team.Id, caller, group, staff, Ct)).Should().Be(TeamGroupChange.NotFound);
+            (await service.AddToGroupAsync(team.Id, caller, group, [site.Tenant], [], Ct)).Should().Be(TeamGroupChange.NotFound);
+            (await service.AddToGroupAsync(team.Id, caller, group, [], [staff], Ct)).Should().Be(TeamGroupChange.NotFound);
             (await service.DeleteGroupAsync(team.Id, caller, group, Ct)).Should().Be(TeamGroupChange.NotFound);
             (await service.SetStaffReachAsync(team.Id, caller, TeamStaffReach.TheirGroups, Ct)).Should().Be(TeamGroupChange.NotFound);
         }
 
         var manager = Managing(team);
-        (await manager.AddGroupPersonAsync(team.Id, team.Manager, otherGroup, site.Tenant, Ct)).Should().Be(TeamGroupChange.NotFound);
-        (await manager.AddGroupPersonAsync(team.Id, team.Manager, group, other.Tenant, Ct)).Should().Be(TeamGroupChange.NotFound);
-        (await manager.AddGroupStaffAsync(team.Id, team.Manager, group, stranger, Ct)).Should().Be(TeamGroupChange.NotFound);
-        (await manager.AddGroupStaffAsync(team.Id, team.Manager, group, team.Manager, Ct)).Should().Be(TeamGroupChange.NotFound);
+        (await manager.AddToGroupAsync(team.Id, team.Manager, otherGroup, [site.Tenant], [], Ct)).Should().Be(TeamGroupChange.NotFound);
+        (await manager.AddToGroupAsync(team.Id, team.Manager, group, [other.Tenant], [], Ct)).Should().Be(TeamGroupChange.NotFound);
+        (await manager.AddToGroupAsync(team.Id, team.Manager, group, [], [stranger], Ct)).Should().Be(TeamGroupChange.NotFound);
+        (await manager.AddToGroupAsync(team.Id, team.Manager, group, [], [team.Manager], Ct)).Should().Be(TeamGroupChange.NotFound);
         (await manager.RemoveGroupStaffAsync(team.Id, team.Manager, group, stranger, Ct)).Should().Be(TeamGroupChange.NotFound);
         (await manager.DeleteGroupAsync(team.Id, team.Manager, otherGroup, Ct)).Should().Be(TeamGroupChange.NotFound);
         await SetStaffEndAsync(staff, Passed);
-        (await manager.AddGroupStaffAsync(team.Id, team.Manager, group, staff, Ct)).Should().Be(TeamGroupChange.NotFound);
+        (await manager.AddToGroupAsync(team.Id, team.Manager, group, [], [staff], Ct)).Should().Be(TeamGroupChange.NotFound);
         await FluentActions.Awaiting(() => manager.SetStaffReachAsync(team.Id, team.Manager, "nobody", Ct))
             .Should().ThrowAsync<ArgumentException>();
 

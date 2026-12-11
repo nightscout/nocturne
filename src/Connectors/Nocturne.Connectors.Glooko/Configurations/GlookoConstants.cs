@@ -17,14 +17,77 @@ public static class GlookoConstants
     public const string RegionUS = "US";
 
     /// <summary>
+    ///     Not a server: the sign-in asks Glooko's region lookup which server holds the account
+    ///     (<see cref="RegionLookupUrl"/>), and falls back to <see cref="DefaultRegion"/> when it cannot tell.
+    /// </summary>
+    public const string RegionAuto = "Auto";
+
+    /// <summary>
     ///     All supported region codes (runtime list for validation).
     /// </summary>
     public static readonly string[] AllowedRegions = [RegionCA, RegionDEFR, RegionEU, RegionUS];
 
     /// <summary>
-    ///     Default region when none is configured.
+    ///     The server a sign-in uses when the region is <see cref="RegionAuto"/> and the lookup gives
+    ///     no known region, and when a configured region is not one of <see cref="AllowedRegions"/>.
     /// </summary>
     public const string DefaultRegion = RegionUS;
+
+    /// <summary>
+    ///     Glooko's region lookup. Takes <c>emailHash</c>, the lowercase hex SHA-256 of the trimmed,
+    ///     lowercased email, and answers <c>{ "urls": { "apiBase": "https://&lt;prefix&gt;.patient-api.glooko.com" } }</c>.
+    ///     An email Glooko does not know is answered with a region too, so the answer does not show
+    ///     that the account exists.
+    /// </summary>
+    public const string RegionLookupUrl = "https://global.api.glooko.com/api/v2/users/region";
+
+    /// <summary>
+    ///     How long a sign-in waits for the region lookup before it signs in on the fallback. The
+    ///     lookup is sent once, on its own client with no retries and no circuit breaker, so an
+    ///     outage of Glooko's global host neither delays a sign-in by the retry budget nor trips the
+    ///     breaker that guards the regional sign-ins.
+    /// </summary>
+    public static readonly TimeSpan RegionLookupTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    ///     The region of each host prefix the lookup answers with. The lookup names
+    ///     <c>patient-api</c> hosts, which the connector does not read from, so a prefix maps to the
+    ///     region's entry in <see cref="ServerMapping"/> rather than the connector adopting the host.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> RegionByHostPrefix =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ca"] = RegionCA,
+            ["de-fr"] = RegionDEFR,
+            ["eu"] = RegionEU,
+            ["us"] = RegionUS,
+        };
+
+    /// <summary>Whether a configured region asks for the lookup.</summary>
+    public static bool IsAutoRegion(string? server) =>
+        string.Equals(server?.Trim(), RegionAuto, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    ///     The region of an API base the lookup answered with, or null for a host this connector
+    ///     has no region for. A host without a prefix (<c>api.glooko.com</c>) is the US server.
+    /// </summary>
+    public static string? RegionForApiBase(string? apiBase)
+    {
+        if (!Uri.TryCreate(apiBase, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            return null;
+
+        var host = uri.Host.TrimEnd('.');
+        if (!host.EndsWith(".glooko.com", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var labels = host[..^".glooko.com".Length].Split('.');
+        return labels switch
+        {
+            ["api" or "patient-api"] => RegionUS,
+            [var prefix, "api" or "patient-api"] => RegionByHostPrefix.GetValueOrDefault(prefix),
+            _ => null,
+        };
+    }
 
     // -- Server mapping -------------------------------------------------------
 

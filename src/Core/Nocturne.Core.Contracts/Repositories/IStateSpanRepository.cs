@@ -15,17 +15,11 @@ namespace Nocturne.Core.Contracts.Repositories;
 public interface IStateSpanRepository
 {
     /// <summary>
-    /// Queries state spans with optional filtering by category, state, time range, source, and active status.
+    /// The state spans that overlap [<paramref name="from"/>, <paramref name="to"/>] (both bounds inclusive, a
+    /// <c>null</c> bound being none), filtered by each non-null filter. <paramref name="active"/> <c>true</c>
+    /// keeps open spans and <c>false</c> ended ones. Newest start first unless <paramref name="descending"/> is
+    /// <c>false</c>, paged by <paramref name="count"/> and <paramref name="skip"/>.
     /// </summary>
-    /// <param name="category">Optional <see cref="StateSpanCategory"/> filter.</param>
-    /// <param name="state">Optional state string filter.</param>
-    /// <param name="from">Optional start of the time range (inclusive).</param>
-    /// <param name="to">Optional end of the time range (inclusive).</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <param name="active">When set, filters to only active or only ended spans.</param>
-    /// <param name="count">Maximum number of records to return.</param>
-    /// <param name="skip">Number of records to skip for pagination.</param>
-    /// <returns>A collection of matching <see cref="StateSpan"/> records.</returns>
     Task<IEnumerable<StateSpan>> GetStateSpansAsync(
         StateSpanCategory? category = null,
         string? state = null,
@@ -67,15 +61,8 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Counts state spans matching the specified filters.
+    /// The number of spans <see cref="GetStateSpansAsync"/> returns for the same filters, before paging.
     /// </summary>
-    /// <param name="category">Optional <see cref="StateSpanCategory"/> filter.</param>
-    /// <param name="state">Optional state string filter.</param>
-    /// <param name="from">Optional start of the time range (inclusive).</param>
-    /// <param name="to">Optional end of the time range (inclusive).</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <param name="active">When set, filters to only active or only ended spans.</param>
-    /// <returns>The total number of matching records.</returns>
     Task<int> CountStateSpansAsync(
         StateSpanCategory? category = null,
         string? state = null,
@@ -93,7 +80,6 @@ public interface IStateSpanRepository
     /// <summary>
     /// Creates or updates a state span, matched by its identifier or original ID.
     /// </summary>
-    /// <param name="stateSpan">The <see cref="StateSpan"/> to upsert.</param>
     /// <returns>The persisted <see cref="StateSpan"/>.</returns>
     Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
@@ -135,7 +121,7 @@ public interface IStateSpanRepository
     /// The spans of <paramref name="category"/> still open or overlapping <paramref name="from"/>
     /// through <paramref name="through"/>, and the first <paramref name="following"/> starting after
     /// <paramref name="through"/> from each of <paramref name="followingSources"/>, in one query. A null
-    /// or empty source matches every source.
+    /// or empty source matches every source. The spans a fold reads, so duplicate-flagged spans are included.
     /// </summary>
     Task<IReadOnlyList<StateSpan>> GetStateSpansAroundAsync(
         StateSpanCategory category,
@@ -145,7 +131,22 @@ public interface IStateSpanRepository
         int following,
         CancellationToken cancellationToken = default);
 
-    /// <param name="stateSpan">The updated <see cref="StateSpan"/> data.</param>
+    /// <summary>
+    /// The live spans of <paramref name="category"/> stored under any of <paramref name="originalIds"/>, or
+    /// ending at any of <paramref name="endingAt"/> and starting no earlier than the first of them, or the first
+    /// suspension (<see cref="PumpModeLines"/>), open or ended, that starts after each of
+    /// <paramref name="firstSuspensionAfter"/>, and in turn each one the store ended where a span read starts (it
+    /// ends at the start of the span it names) that starts no earlier than the first of those ends and times, in
+    /// one query. The spans a fold reads, so duplicate-flagged spans are included, except as the first suspension
+    /// after a time: a duplicate starts within the dedup window of the visible span it copies, found in its place.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
+        CancellationToken cancellationToken = default);
+
     /// <returns>The updated <see cref="StateSpan"/>, or <c>null</c> if not found.</returns>
     Task<StateSpan?> UpdateStateSpanAsync(
         string id,
@@ -167,10 +168,26 @@ public interface IStateSpanRepository
     /// sharing an original id, the latest deleted is the one named. An id naming no deleted span is
     /// left out.
     /// </summary>
-    /// <param name="ids">The identifiers to look up.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
     Task<IReadOnlyDictionary<Guid, DeletedStateSpan>> ResolveDeletedAsync(
         IReadOnlyCollection<string> ids,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Restores the end of each live <see cref="StateSpanCategory.Override"/> span from a "Temporary Override"
+    /// treatment, of up to <paramref name="pageSize"/> such spans after <paramref name="after"/> by row id, that a
+    /// device status ended early. Such a span has no superseder, a declared duration, and an end before it that
+    /// falls on a stored device status. It is given the end its treatment declares, or the start of the next
+    /// override span from a treatment when that is earlier, with no superseder.
+    /// </summary>
+    /// <remarks>
+    /// Before the override fold skipped treatment spans, a device status reporting no override, or another one,
+    /// ended every override span it fell inside, and Loop 3.15 reports <c>active: false</c> on every loop cycle
+    /// while an override runs. An indefinite span is left as it is: an end a status gave it cannot be told apart
+    /// from one an older Loop reported truly.
+    /// </remarks>
+    Task<CutTreatmentOverridePage> RestoreCutTreatmentOverridesAsync(
+        Guid after,
+        int pageSize,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -182,29 +199,41 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The <see cref="OverlappingPumpSuspension"/> that starts first, by start then id, or null. Two suspensions
+    /// overlap when each starts before the other ends; one ended at its own start overlaps nothing. A
+    /// duplicate-flagged copy is not read: the folds read past it, and it overlaps the copy it duplicates.
+    /// </summary>
+    Task<OverlappingPumpSuspension?> GetFirstOverlappingPumpSuspensionAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The earliest start of the <see cref="StateSpanCategory.PumpMode"/> / <see cref="PumpModeState.Suspended"/>
     /// spans the suspension folds opened (<see cref="PumpSuspensionSpanKeys"/>) that start before
     /// <paramref name="from"/> and are open or end from it on, followed back through each such span, else
-    /// <paramref name="from"/>: none of those spans reaches into a window starting there.
+    /// <paramref name="from"/>: none of those spans reaches into a window starting there. With
+    /// <see cref="PumpFoldSpans.SuspensionsAndLoopModes"/>, the loop-mode spans that end after it too.
     /// </summary>
-    Task<DateTime> GetPumpSuspensionWindowStartAsync(DateTime from, CancellationToken cancellationToken = default);
+    Task<DateTime> GetPumpModeWindowStartAsync(
+        DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Soft-deletes, in one transaction, each live <see cref="StateSpanCategory.PumpMode"/> /
     /// <see cref="PumpModeState.Suspended"/> span a suspension fold opened (<see cref="PumpSuspensionSpanKeys"/>)
     /// for a record dated from <paramref name="from"/> on: a pump snapshot, or the device event of a Pump
     /// Suspend a treatment was decomposed into. Each delete is attributed to the system, so a fold can open
-    /// the span again under its key, and releases the spans it ended, as <see cref="DeleteStateSpanAsync"/>
-    /// does. No other span is deleted.
+    /// the span again under its key. The spans it ended are reopened, to be ended at their first live
+    /// successor, so the fold's span ends them again when it is written again; unlike
+    /// <see cref="DeleteStateSpanAsync"/>, a deleted span's own end does not end them. No other span is deleted.
+    /// With <see cref="PumpFoldSpans.SuspensionsAndLoopModes"/>, the loop-mode spans opened for a pump snapshot
+    /// dated from <paramref name="from"/> on as well.
     /// </summary>
-    /// <param name="from">The window's start.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of spans deleted.</returns>
-    Task<int> ResetPumpSuspensionsAsync(DateTime from, CancellationToken cancellationToken = default);
+    Task<int> ResetPumpModeSpansAsync(
+        DateTime from, PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gives each live suspension span keyed in <paramref name="opened"/> what the row
-    /// <see cref="ResetPumpSuspensionsAsync"/> deleted under its key held that a fold does not make again:
+    /// <see cref="ResetPumpModeSpansAsync"/> deleted under its key held that a fold does not make again:
     /// the arrival of the record that opened it, where the store dates the span later, and each metadata
     /// key the span lacks. The deleted row is the latest the system deleted under the key.
     /// </summary>
@@ -214,22 +243,33 @@ public interface IStateSpanRepository
     /// opens reads as arriving then. Metadata is what a user adds to a span, which no fold writes.
     /// </remarks>
     /// <param name="opened">The keys of the spans a fold opened, each with when the record that opened it arrived.</param>
+    /// <param name="spans">The spans <see cref="ResetPumpModeSpansAsync"/> reset; keys of others are left out.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of spans written.</returns>
-    Task<int> CarryPumpSuspensionsAsync(
+    Task<int> CarryPumpModeSpansAsync(
         IReadOnlyDictionary<string, DateTime> opened,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Ends each open span <see cref="ResetPumpSuspensionsAsync"/> deletes for <paramref name="from"/> whose
-    /// deleted row (<see cref="CarryPumpSuspensionsAsync"/>) had an end, at that end, so a suspension ended by
+    /// Ends each open span <see cref="ResetPumpModeSpansAsync"/> deletes for <paramref name="from"/> whose
+    /// deleted row (<see cref="CarryPumpModeSpansAsync"/>) had an end, at that end, so a suspension ended by
     /// hand with no resume stored stays ended. A span ended at its own start ends nothing, so the spans it
     /// ended are released and judged in turn.
     /// </summary>
     /// <param name="from">The window's start.</param>
+    /// <param name="spans">The spans <see cref="ResetPumpModeSpansAsync"/> reset.</param>
+    /// <param name="moveWithStart">
+    /// Whether the end kept moves by as much as the span's start moved from its deleted row's: for a rebuild
+    /// that corrected the clocks the spans start at, whose deleted rows' ends were off by as much.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The number of spans ended.</returns>
-    Task<int> KeepPumpSuspensionEndsAsync(DateTime from, CancellationToken cancellationToken = default);
+    Task<int> KeepPumpModeSpanEndsAsync(
+        DateTime from,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions,
+        bool moveWithStart = false,
+        CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="IV4Repository{T}.RestoreAsync"/>
     /// <remarks>
@@ -246,7 +286,6 @@ public interface IStateSpanRepository
     /// <summary>
     /// Deletes all state spans originating from the specified data source.
     /// </summary>
-    /// <param name="source">The data source identifier (e.g., "demo-service").</param>
     /// <returns>The number of records deleted.</returns>
     Task<long> DeleteBySourceAsync(
         string source,
@@ -255,9 +294,10 @@ public interface IStateSpanRepository
     /// <summary>
     /// Hard-deletes every span written by <paramref name="source"/> and writes <paramref name="stateSpans"/>
     /// in their place in one transaction, as given: no end-at-successor or deduplication of them. A span of
-    /// another source that a purged span ended is reopened. Every span of another source that is open, or
-    /// ended by supersession, is then ended at its first live successor among what is stored after the
-    /// write. For the sample-data seeder's idempotent re-seed only.
+    /// another source that a purged span ended is reopened, whatever end the purged span had of its own, as
+    /// the source is written again. Every span of another source that is open, or ended by supersession, is
+    /// then ended at its first live successor among what is stored after the write, so a span written again
+    /// ends it as before. For the sample-data seeder's idempotent re-seed only.
     /// </summary>
     Task ReplaceBySourceAsync(
         string source,
@@ -265,22 +305,12 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns the current pump operational mode, derived from the most recently started
-    /// open-ended <see cref="StateSpanCategory.PumpMode"/> span.
-    /// </summary>
-    /// <returns>The active <see cref="PumpModeState"/>, or <c>null</c> if no open pump-mode span exists or its state is unrecognized.</returns>
-    Task<PumpModeState?> GetCurrentPumpModeAsync(CancellationToken cancellationToken = default);
-
-    /// <summary>
     /// Returns the <see cref="StateSpan"/> of <paramref name="category"/> that contains
     /// <paramref name="at"/> (<c>StartTimestamp &lt;= at &lt; EndTimestamp</c>),
-    /// optionally filtered by <paramref name="state"/>. When multiple spans overlap the
-    /// instant, the one with the most recent <c>StartTimestamp</c> wins. Returns
-    /// <c>null</c> if no span is active.
+    /// filtered by <paramref name="state"/> unless it is <c>null</c>, which matches any state. When
+    /// multiple spans overlap the instant, the one with the most recent <c>StartTimestamp</c> wins.
+    /// Returns <c>null</c> if no span is active.
     /// </summary>
-    /// <param name="category">The category to filter by.</param>
-    /// <param name="state">Optional <c>State</c> filter; <c>null</c> matches any state.</param>
-    /// <param name="at">The instant to evaluate.</param>
     Task<StateSpan?> GetActiveAtAsync(
         StateSpanCategory category,
         string? state,
@@ -299,10 +329,9 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns every state span in the category overlapping the range, newest start first. Not capped.
+    /// Returns every state span in <paramref name="category"/> overlapping [<paramref name="from"/>,
+    /// <paramref name="to"/>], newest start first. Not capped.
     /// </summary>
-    /// <param name="from">Start of the range (inclusive).</param>
-    /// <param name="to">End of the range (inclusive).</param>
     Task<IEnumerable<StateSpan>> GetByCategory(
         StateSpanCategory category,
         DateTime from,
@@ -310,14 +339,20 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns state spans grouped by category for multiple categories within an optional time range.
+    /// The live <see cref="StateSpanCategory.DataExclusion"/> spans that cover some of
+    /// [<paramref name="from"/>, <paramref name="to"/>], every one still open from before <paramref name="from"/>
+    /// included: the spans whose readings statistics leave out, as the readings' own read does.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetDataExclusionsAsync(
+        DateTime from, DateTime to, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns state spans grouped by category for multiple categories within the time range
+    /// [<paramref name="from"/>, <paramref name="to"/>], either bound optional.
     /// Open spans that started before <paramref name="from"/> are limited per category. An exclusive
     /// category returns its newest span from before <paramref name="from"/> only if that span is open,
     /// per state for PumpMode. Other categories return at most 10.
     /// </summary>
-    /// <param name="categories">The set of <see cref="StateSpanCategory"/> values to query.</param>
-    /// <param name="from">Optional start of the time range (inclusive).</param>
-    /// <param name="to">Optional end of the time range (inclusive).</param>
     /// <returns>A dictionary mapping each category to its matching <see cref="StateSpan"/> records.</returns>
     Task<Dictionary<StateSpanCategory, List<StateSpan>>> GetByCategories(
         IEnumerable<StateSpanCategory> categories,
@@ -328,13 +363,10 @@ public interface IStateSpanRepository
     // Activity Compatibility Methods
 
     /// <summary>
-    /// Returns activity-category state spans with pagination.
+    /// Returns activity-category state spans with pagination, those starting within
+    /// [<paramref name="from"/>, <paramref name="to"/>], a <c>null</c> bound being none.
     /// Compatibility layer for the legacy Activity API.
     /// </summary>
-    /// <param name="count">Maximum number of records to return.</param>
-    /// <param name="skip">Number of records to skip for pagination.</param>
-    /// <param name="from">Inclusive lower bound on the span's start, or <c>null</c> for none.</param>
-    /// <param name="to">Inclusive upper bound on the span's start, or <c>null</c> for none.</param>
     /// <returns>A collection of activity <see cref="StateSpan"/> records, newest start first.</returns>
     Task<IEnumerable<StateSpan>> GetActivityStateSpansAsync(
         int count = 10,
@@ -346,22 +378,25 @@ public interface IStateSpanRepository
     /// <summary>
     /// Returns the latest <c>StartTimestamp</c> across activity-category state spans written by
     /// <paramref name="source"/> (a connector's resume watermark), or <c>null</c> when that source
-    /// has written no activity span.
+    /// has written no activity span at or before <paramref name="notAfter"/>.
     /// </summary>
-    /// <param name="source">The data source to scope to.</param>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns the latest <c>StartTimestamp</c> across the state spans written by
     /// <paramref name="source"/> outside the activity categories, or <c>null</c> when that source
-    /// has written none. Activity spans are left out because they carry their own watermark
-    /// (<see cref="GetLatestActivityTimestampAsync"/>) and would otherwise advance this one.
+    /// has written none at or before <paramref name="notAfter"/>. Activity spans are left out because they
+    /// carry their own watermark (<see cref="GetLatestActivityTimestampAsync"/>) and would otherwise
+    /// advance this one.
     /// </summary>
-    /// <param name="source">The data source to scope to.</param>
+    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestNonActivityTimestampAsync(
         string source,
+        DateTime notAfter,
         CancellationToken cancellationToken = default);
 
     /// <returns>The activity <see cref="StateSpan"/> if found, or <c>null</c>.</returns>
@@ -377,7 +412,6 @@ public interface IStateSpanRepository
         IEnumerable<StateSpan> stateSpans,
         CancellationToken cancellationToken = default);
 
-    /// <param name="stateSpan">The updated <see cref="StateSpan"/> data.</param>
     /// <returns>The updated <see cref="StateSpan"/>, or <c>null</c> if not found.</returns>
     Task<StateSpan?> UpdateActivityStateSpanAsync(
         string id,

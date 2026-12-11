@@ -1,9 +1,5 @@
 <script lang="ts">
-  import {
-    formatFileSize,
-    formatNumber,
-    formatNumericDate,
-  } from "#lib/utils/formatting.js";
+  import { formatFileSize, formatNumber, formatNumericDate } from "#lib/utils/formatting.js";
   import {
     Card,
     CardContent,
@@ -28,11 +24,8 @@
   import { Debounced } from "runed";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import * as tenantRemote from "#lib/api/generated/tenants.generated.remote.js";
-  import {
-    createTenant,
-    validateSlug,
-  } from "#lib/api/generated/myTenants.generated.remote.js";
-  import * as adminSubjectsRemote from "../admin-subjects.remote";
+  import { createTenant, validateSlug } from "#lib/api/generated/myTenants.generated.remote.js";
+  import { setPlatformAdmin } from "#lib/api/generated/subjectAdmins.generated.remote.js";
   import type { TenantDetailDto, TenantDto, TenantMemberDto } from "#lib/api/index.js";
   import { getCurrentTenantId } from "../../current-tenant.remote";
   import { getTransitionStatus } from "#lib/api/generated/platforms.generated.remote.js";
@@ -52,8 +45,7 @@
 
   const DISMISS_KEY = "nocturne:multitenancy-notice-dismissed";
   let dismissed = $state(
-    typeof localStorage !== "undefined" &&
-      localStorage.getItem(DISMISS_KEY) === "true",
+    typeof localStorage !== "undefined" && localStorage.getItem(DISMISS_KEY) === "true"
   );
 
   function dismissNotice() {
@@ -61,15 +53,13 @@
     localStorage.setItem(DISMISS_KEY, "true");
   }
 
-  const showBanner = $derived(
-    transitionStatus?.multitenancyEnabled && !dismissed,
-  );
+  const showBanner = $derived(transitionStatus?.multitenancyEnabled && !dismissed);
 
   const tenantsQuery = tenantRemote.getAll();
   const tenants = $derived(
     [...(tenantsQuery.current ?? [])].sort((a, b) =>
-      (a.displayName ?? "").localeCompare(b.displayName ?? ""),
-    ),
+      (a.displayName ?? "").localeCompare(b.displayName ?? "")
+    )
   );
 
   // Edit dialog state
@@ -106,10 +96,7 @@
       }
       void invalidate(SHELL_DATA_KEY);
     } catch (err) {
-      editError = describeSubmitError(
-        err,
-        "Could not save the tenant. Try again.",
-      );
+      editError = describeSubmitError(err, "Could not save the tenant. Try again.");
     } finally {
       editSaving = false;
     }
@@ -133,10 +120,7 @@
     try {
       currentTenant = await fresh(tenantRemote.getById(currentTenantId));
     } catch (err) {
-      membersError = remoteErrorMessage(
-        err,
-        "Could not load the members of this tenant.",
-      );
+      membersError = remoteErrorMessage(err, "Could not load the members of this tenant.");
     } finally {
       membersLoading = false;
     }
@@ -154,7 +138,7 @@
 
   // Real members only — the Public/system subject can't be a platform admin.
   const manageableMembers = $derived(
-    (currentTenant?.members ?? []).filter((m) => !m.isSystemSubject),
+    (currentTenant?.members ?? []).filter((m) => !m.isSystemSubject)
   );
 
   async function togglePlatformAdmin(member: TenantMemberDto) {
@@ -163,21 +147,21 @@
     platformAdminSavingId = member.subjectId;
     const next = !member.isPlatformAdmin;
     try {
-      await adminSubjectsRemote.setPlatformAdmin({
-        subjectId: member.subjectId,
-        isPlatformAdmin: next,
+      await setPlatformAdmin({
+        id: member.subjectId,
+        request: { isPlatformAdmin: next },
       });
       currentTenant = {
         ...currentTenant,
         members: (currentTenant.members ?? []).map((m) =>
-          m.subjectId === member.subjectId ? { ...m, isPlatformAdmin: next } : m,
+          m.subjectId === member.subjectId ? { ...m, isPlatformAdmin: next } : m
         ),
       };
     } catch (err: unknown) {
-      platformAdminError = describeSubmitError(
-        err,
-        "Failed to update platform admin status."
-      );
+      platformAdminError = describeSubmitError(err, "Failed to update platform admin status.", {
+        last_platform_admin:
+          "You cannot remove the last platform admin. Make another person a platform admin first.",
+      });
     } finally {
       platformAdminSavingId = null;
     }
@@ -195,9 +179,7 @@
   let validating = $state(false);
   let createError = $state<string | null>(null);
 
-  const capacityQuery = $derived(
-    isCreateDialogOpen ? getDatabaseCapacity() : undefined,
-  );
+  const capacityQuery = $derived(isCreateDialogOpen ? getDatabaseCapacity() : undefined);
   const capacity = $derived(capacityQuery?.current);
 
   const normalizedSlug = $derived(slug.trim().toLowerCase());
@@ -266,10 +248,7 @@
       void tenantsQuery.refresh();
       void invalidate(SHELL_DATA_KEY);
     } catch (err) {
-      createError = describeSubmitError(
-        err,
-        "Failed to create tenant. Try again."
-      );
+      createError = describeSubmitError(err, "Failed to create tenant. Try again.");
     } finally {
       creating = false;
     }
@@ -286,9 +265,7 @@
       <Building2 class="h-8 w-8 text-primary" />
       <div>
         <h1 class="text-2xl font-bold">All tenants</h1>
-        <p class="text-muted-foreground">
-          All tenants on this Nocturne instance
-        </p>
+        <p class="text-muted-foreground">All tenants on this Nocturne instance</p>
       </div>
     </div>
     <Button onclick={openCreateDialog}>
@@ -302,9 +279,8 @@
       <Info class="h-4 w-4" />
       <Alert.Title>Tenant created</Alert.Title>
       <Alert.Description>
-        <code class="break-all rounded bg-muted px-1 py-0.5 font-mono text-xs"
-          >{createdSlug}</code
-        > is ready. Switch to it from the tenant selector in the sidebar.
+        <code class="break-all rounded bg-muted px-1 py-0.5 font-mono text-xs">{createdSlug}</code> is
+        ready. Switch to it from the tenant selector in the sidebar.
       </Alert.Description>
     </Alert.Root>
   {/if}
@@ -337,8 +313,7 @@
     <CardHeader>
       <CardTitle>All tenants</CardTitle>
       <CardDescription>
-        Change the name or the status of a tenant. An inactive tenant refuses
-        all requests.
+        Change the name or the status of a tenant. An inactive tenant refuses all requests.
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-3">
@@ -357,9 +332,7 @@
         <p class="text-sm text-muted-foreground">No tenants.</p>
       {:else}
         {#each tenants as row (row.id)}
-          <div
-            class="flex items-center justify-between gap-4 rounded-md border p-3"
-          >
+          <div class="flex items-center justify-between gap-4 rounded-md border p-3">
             <div class="min-w-0 space-y-1">
               <div class="flex flex-wrap items-center gap-2">
                 <p class="truncate text-sm font-medium">{row.displayName}</p>
@@ -375,9 +348,7 @@
               <p class="text-xs text-muted-foreground">
                 <span class="font-mono">{row.slug}</span>
                 <span aria-hidden="true"> · </span>
-                Created {row.sysCreatedAt
-                  ? formatNumericDate(new Date(row.sysCreatedAt))
-                  : "---"}
+                Created {row.sysCreatedAt ? formatNumericDate(new Date(row.sysCreatedAt)) : "---"}
               </p>
             </div>
             <Button
@@ -403,9 +374,9 @@
         Platform administrators
       </CardTitle>
       <CardDescription>
-        A platform administrator can manage all tenants on this instance. This
-        list shows the members of the tenant that you are viewing. To see the
-        members of a different tenant, switch to that tenant.
+        A platform administrator can manage all tenants on this instance. This list shows the
+        members of the tenant that you are viewing. To see the members of a different tenant, switch
+        to that tenant.
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-3">
@@ -434,9 +405,7 @@
         <p class="text-sm text-muted-foreground">This tenant has no members.</p>
       {:else}
         {#each manageableMembers as member (member.subjectId)}
-          <div
-            class="flex items-center justify-between gap-4 rounded-md border p-3"
-          >
+          <div class="flex items-center justify-between gap-4 rounded-md border p-3">
             <div class="min-w-0">
               <p class="text-sm font-medium truncate">
                 {member.name ?? "Unnamed user"}
@@ -453,9 +422,10 @@
                 <Loader2 class="h-4 w-4 animate-spin text-muted-foreground" />
               {/if}
               <Switch
-                checked={member.isPlatformAdmin}
+                bind:checked={
+                  () => member.isPlatformAdmin ?? false, () => togglePlatformAdmin(member)
+                }
                 disabled={platformAdminSavingId === member.subjectId}
-                onCheckedChange={() => togglePlatformAdmin(member)}
                 aria-label={member.isPlatformAdmin
                   ? `Revoke platform admin from ${member.name}`
                   : `Grant platform admin to ${member.name}`}
@@ -500,13 +470,8 @@
       </div>
     </div>
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (isEditDialogOpen = false)}>
-        Cancel
-      </Button>
-      <Button
-        onclick={saveEdit}
-        disabled={editSaving || !editDisplayName.trim()}
-      >
+      <Button variant="outline" onclick={() => (isEditDialogOpen = false)}>Cancel</Button>
+      <Button onclick={saveEdit} disabled={editSaving || !editDisplayName.trim()}>
         {#if editSaving}
           <Loader2 class="mr-2 h-4 w-4 animate-spin" />
         {/if}
@@ -544,9 +509,7 @@
             </dd>
             <dt class="text-muted-foreground">Used</dt>
             <dd class="text-right">
-              {formatNumber(capacity.usedPercent)}% of {formatFileSize(
-                capacity.budgetBytes ?? 0,
-              )}
+              {formatNumber(capacity.usedPercent)}% of {formatFileSize(capacity.budgetBytes ?? 0)}
             </dd>
           </dl>
         </div>
@@ -580,21 +543,12 @@
 
       <div class="space-y-2">
         <Label for="new-display-name">Display name</Label>
-        <Input
-          id="new-display-name"
-          bind:value={displayName}
-          placeholder="My Nocturne instance"
-        />
+        <Input id="new-display-name" bind:value={displayName} placeholder="My Nocturne instance" />
       </div>
     </div>
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (isCreateDialogOpen = false)}>
-        Cancel
-      </Button>
-      <Button
-        onclick={handleCreate}
-        disabled={creating || !slugValid || !displayName.trim()}
-      >
+      <Button variant="outline" onclick={() => (isCreateDialogOpen = false)}>Cancel</Button>
+      <Button onclick={handleCreate} disabled={creating || !slugValid || !displayName.trim()}>
         {#if creating}
           <Loader2 class="mr-2 h-4 w-4 animate-spin" />
         {/if}

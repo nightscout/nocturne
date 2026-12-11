@@ -24,8 +24,8 @@ public sealed class ProfileSnapshotResponse
     public List<ProfileSnapshotSegment> Segments { get; set; } = new();
 
     /// <summary>
-    /// True when the tenant has no therapy data, so basal, sensitivity, carb ratio and targets are
-    /// defaults; a client sends no targets to its alert engine for it, as the server leaves them absent.
+    /// Always false. A tenant with no therapy data has no carb ratio, so it gets no snapshot; the
+    /// field stays for devices that read it.
     /// </summary>
     [JsonPropertyName("uses_defaults")]
     public bool UsesDefaults { get; set; }
@@ -45,14 +45,14 @@ public sealed class ProfileSnapshotSegment
     /// <summary>Duration of insulin action (hours).</summary>
     [JsonPropertyName("dia")] public double Dia { get; set; }
 
-    /// <summary>Scheduled basal rate (U/hr).</summary>
+    /// <summary>Scheduled basal rate (U/hr); 0 where no basal schedule is in force, as the server's oref run takes it.</summary>
     [JsonPropertyName("basal")] public double Basal { get; set; }
 
     /// <summary>Insulin sensitivity (mg/dL per U).</summary>
     [JsonPropertyName("sens")] public double Sens { get; set; }
 
-    /// <summary>Carb ratio (g/U).</summary>
-    [JsonPropertyName("carb_ratio")] public double CarbRatio { get; set; }
+    /// <summary>Carb ratio (g/U); null where none is set, and the device then forecasts without COB.</summary>
+    [JsonPropertyName("carb_ratio")] public double? CarbRatio { get; set; }
 
     /// <summary>Low BG target (mg/dL).</summary>
     [JsonPropertyName("min_bg")] public double MinBg { get; set; }

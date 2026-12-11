@@ -59,12 +59,40 @@ import {
 } from "#lib/api/index.js";
 import DeviceSetupItem from "./DeviceSetupItem.svelte";
 
-const g7 = { id: "dexcom-g7", name: "Dexcom G7", manufacturer: "Dexcom", category: DeviceCategory.CGM };
-const g6 = { id: "dexcom-g6", name: "Dexcom G6", manufacturer: "Dexcom", category: DeviceCategory.CGM };
-const dash = { id: "omnipod-dash", name: "Omnipod DASH", manufacturer: "Insulet", category: DeviceCategory.InsulinPump };
-const op5 = { id: "omnipod-5", name: "Omnipod 5", manufacturer: "Insulet", category: DeviceCategory.InsulinPump };
-const novorapid = { id: "novorapid", name: "NovoRapid (Insulin Aspart)", category: InsulinCategory.RapidActing };
-const tresiba = { id: "tresiba", name: "Tresiba (Insulin Degludec)", category: InsulinCategory.UltraLongActing };
+const g7 = {
+  id: "dexcom-g7",
+  name: "Dexcom G7",
+  manufacturer: "Dexcom",
+  category: DeviceCategory.CGM,
+};
+const g6 = {
+  id: "dexcom-g6",
+  name: "Dexcom G6",
+  manufacturer: "Dexcom",
+  category: DeviceCategory.CGM,
+};
+const dash = {
+  id: "omnipod-dash",
+  name: "Omnipod DASH",
+  manufacturer: "Insulet",
+  category: DeviceCategory.InsulinPump,
+};
+const op5 = {
+  id: "omnipod-5",
+  name: "Omnipod 5",
+  manufacturer: "Insulet",
+  category: DeviceCategory.InsulinPump,
+};
+const novorapid = {
+  id: "novorapid",
+  name: "NovoRapid (Insulin Aspart)",
+  category: InsulinCategory.RapidActing,
+};
+const tresiba = {
+  id: "tresiba",
+  name: "Tresiba (Insulin Degludec)",
+  category: InsulinCategory.UltraLongActing,
+};
 
 function guessed(over: Partial<DeviceSetup> = {}): DeviceSetup {
   return {
@@ -126,7 +154,9 @@ describe("DeviceSetupItem", () => {
     render(DeviceSetupItem);
 
     await expect
-      .element(page.getByText("We looked at what is connected and think Sam uses these. Is that right?"))
+      .element(
+        page.getByText("We looked at what is connected and think Sam uses these. Is that right?")
+      )
       .toBeVisible();
     const cgm = page.getByTestId("device-slot-cgm");
     await expect.element(cgm.getByText("Dexcom G7", { exact: true }).first()).toBeVisible();
@@ -136,7 +166,9 @@ describe("DeviceSetupItem", () => {
     const pump = page.getByTestId("device-slot-pump");
     await expect.element(pump.getByText("Pump status: Insulet Dash")).toBeVisible();
     await expect.element(pump.getByTestId("brand-only")).not.toBeInTheDocument();
-    await expect.element(pump.getByLabelText("Automated insulin delivery (AID) app")).toHaveTextContent("Loop");
+    await expect
+      .element(pump.getByLabelText("Automated insulin delivery (AID) app"))
+      .toHaveTextContent("Loop");
     await expect.element(pump.getByText("App status: Loop")).toBeVisible();
   });
 
@@ -144,7 +176,10 @@ describe("DeviceSetupItem", () => {
     remote.setup = guessed();
     render(DeviceSetupItem);
 
-    await page.getByTestId("device-slot-pump").getByRole("button", { name: "Yes, this one" }).click();
+    await page
+      .getByTestId("device-slot-pump")
+      .getByRole("button", { name: "Yes, this one" })
+      .click();
 
     await vi.waitFor(() =>
       expect(remote.confirmSetupDevice).toHaveBeenCalledWith({
@@ -160,10 +195,15 @@ describe("DeviceSetupItem", () => {
 
     await pick("Or pick another model", "Omnipod 5");
     const pump = page.getByTestId("device-slot-pump");
-    await expect.element(pump.getByLabelText("Automated insulin delivery (AID) app")).toHaveTextContent("Not set");
+    await expect
+      .element(pump.getByLabelText("Automated insulin delivery (AID) app"))
+      .toHaveTextContent("Not set");
     await pump.getByRole("button", { name: "Use this one" }).click();
     await vi.waitFor(() =>
-      expect(remote.confirmSetupDevice).toHaveBeenLastCalledWith({ catalogId: "omnipod-5", aidAlgorithm: undefined })
+      expect(remote.confirmSetupDevice).toHaveBeenLastCalledWith({
+        catalogId: "omnipod-5",
+        aidAlgorithm: undefined,
+      })
     );
 
     await pick("Automated insulin delivery (AID) app", "None (manual mode)");
@@ -185,13 +225,20 @@ describe("DeviceSetupItem", () => {
     await cgm.getByRole("button", { name: "Use this one" }).click();
 
     await vi.waitFor(() =>
-      expect(remote.confirmSetupDevice).toHaveBeenCalledWith({ catalogId: "dexcom-g6", aidAlgorithm: undefined })
+      expect(remote.confirmSetupDevice).toHaveBeenCalledWith({
+        catalogId: "dexcom-g6",
+        aidAlgorithm: undefined,
+      })
     );
   });
 
   it("stops guessing a device once one is on record", async () => {
     const setup = guessed();
-    setup.devices![0] = { ...setup.devices![0], guess: undefined, recorded: { id: "d1", model: "G7" } };
+    setup.devices![0] = {
+      ...setup.devices![0],
+      guess: undefined,
+      recorded: { id: "d1", model: "G7" },
+    };
     remote.setup = setup;
     render(DeviceSetupItem);
 
@@ -202,8 +249,14 @@ describe("DeviceSetupItem", () => {
   it("picks and unpicks insulins it added, and leaves ones on record before alone", async () => {
     remote.setup = guessed({
       insulinChoices: [
-        { group: InsulinGroup.RapidActing, choices: [{ formulation: novorapid, recordedId: "i1", addedHere: true }] },
-        { group: InsulinGroup.LongActing, choices: [{ formulation: tresiba, recordedId: "i2", addedHere: false }] },
+        {
+          group: InsulinGroup.RapidActing,
+          choices: [{ formulation: novorapid, recordedId: "i1", addedHere: true }],
+        },
+        {
+          group: InsulinGroup.LongActing,
+          choices: [{ formulation: tresiba, recordedId: "i2", addedHere: false }],
+        },
       ],
       insulins: [{ id: "i1" }, { id: "i2" }],
     });
@@ -211,8 +264,12 @@ describe("DeviceSetupItem", () => {
 
     const rapid = page.getByTestId(`insulin-group-${InsulinGroup.RapidActing}`);
     const long = page.getByTestId(`insulin-group-${InsulinGroup.LongActing}`);
-    await expect.element(rapid.getByRole("button", { name: "NovoRapid" })).toHaveAttribute("aria-pressed", "true");
-    await expect.element(long.getByRole("button", { name: "Tresiba" })).toHaveAttribute("aria-pressed", "true");
+    await expect
+      .element(rapid.getByRole("button", { name: "NovoRapid" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect
+      .element(long.getByRole("button", { name: "Tresiba" }))
+      .toHaveAttribute("aria-pressed", "true");
     await expect.element(long.getByRole("button", { name: "Tresiba" })).toBeDisabled();
 
     await rapid.getByRole("button", { name: "NovoRapid" }).click();
@@ -224,19 +281,27 @@ describe("DeviceSetupItem", () => {
     render(DeviceSetupItem);
 
     await page.getByRole("button", { name: "NovoRapid" }).click();
-    await vi.waitFor(() => expect(remote.addSetupInsulin).toHaveBeenCalledWith({ formulationId: "novorapid" }));
+    await vi.waitFor(() =>
+      expect(remote.addSetupInsulin).toHaveBeenCalledWith({ formulationId: "novorapid" })
+    );
   });
 
   it("says whose insulin action time Nocturne will use, and that it doesn't change the pump", async () => {
     remote.relationship = { relationship: PatientRelationship.Caregiver, patientName: "Sam" };
     remote.setup = guessed({
-      actionTime: { source: InsulinActionTimeSource.PrimaryInsulin, hours: 3.5, primaryInsulinName: "Fiasp (Faster Aspart)" },
+      actionTime: {
+        source: InsulinActionTimeSource.PrimaryInsulin,
+        hours: 3.5,
+        primaryInsulinName: "Fiasp (Faster Aspart)",
+      },
       insulins: [{ id: "i1" }],
     });
     render(DeviceSetupItem);
 
     const note = page.getByTestId("action-time");
-    await expect.element(note).toHaveTextContent(/action time of Fiasp \(Faster Aspart\), 3\.5 hours/);
+    await expect
+      .element(note)
+      .toHaveTextContent(/action time of Fiasp \(Faster Aspart\), 3\.5 hours/);
     await expect.element(note).toHaveTextContent(/in place of the value in Sam's profile/);
     await expect.element(note).toHaveTextContent(/does not change Sam's pump or AID app/);
     await expect.element(note.getByRole("link", { name: "patient settings" })).toBeVisible();
@@ -247,39 +312,70 @@ describe("DeviceSetupItem", () => {
     render(DeviceSetupItem);
 
     await page.getByRole("switch", { name: "You do not take insulin" }).click();
-    await vi.waitFor(() => expect(remote.setTakesNoInsulin).toHaveBeenCalledWith({ takesNoInsulin: true }));
+    await vi.waitFor(() =>
+      expect(remote.setTakesNoInsulin).toHaveBeenCalledWith({ takesNoInsulin: true })
+    );
   });
 
   it("disables none while an insulin is on record", async () => {
     remote.setup = guessed({ insulins: [{ id: "i1", formulationId: "novorapid" }] });
     render(DeviceSetupItem);
 
-    await expect.element(page.getByRole("switch", { name: "You do not take insulin" })).toBeDisabled();
+    await expect
+      .element(page.getByRole("switch", { name: "You do not take insulin" }))
+      .toBeDisabled();
   });
 
   it("offers trackers with typical wear times, toggling only the ones it added", async () => {
     remote.setup = guessed({
       trackers: [
-        { kind: TrackerOfferKind.Sensor, deviceName: "Dexcom G7", wearDays: 10, wearHours: 0, state: TrackerOfferState.Off },
-        { kind: TrackerOfferKind.InfusionSet, deviceName: "t:slim X2", wearDays: 1, wearHours: 0, state: TrackerOfferState.AddedHere, definitionId: "t1" },
-        { kind: TrackerOfferKind.Reservoir, deviceName: "t:slim X2", wearDays: 3, wearHours: 12, state: TrackerOfferState.AlreadyTracked, definitionId: "t2" },
+        {
+          kind: TrackerOfferKind.Sensor,
+          deviceName: "Dexcom G7",
+          wearDays: 10,
+          wearHours: 0,
+          state: TrackerOfferState.Off,
+        },
+        {
+          kind: TrackerOfferKind.InfusionSet,
+          deviceName: "t:slim X2",
+          wearDays: 1,
+          wearHours: 0,
+          state: TrackerOfferState.AddedHere,
+          definitionId: "t1",
+        },
+        {
+          kind: TrackerOfferKind.Reservoir,
+          deviceName: "t:slim X2",
+          wearDays: 3,
+          wearHours: 12,
+          state: TrackerOfferState.AlreadyTracked,
+          definitionId: "t2",
+        },
       ],
     });
     render(DeviceSetupItem);
 
     await expect.element(page.getByText("Dexcom G7: typically worn for 10 days")).toBeVisible();
     await expect.element(page.getByText("t:slim X2: typically worn for 1 day")).toBeVisible();
-    await expect.element(page.getByText("t:slim X2: typically worn for 3 days and 12 hours")).toBeVisible();
+    await expect
+      .element(page.getByText("t:slim X2: typically worn for 3 days and 12 hours"))
+      .toBeVisible();
 
     await page.getByRole("switch", { name: "Sensor changes" }).click();
     await vi.waitFor(() =>
-      expect(remote.addSetupTracker).toHaveBeenCalledWith({ kind: TrackerOfferKind.Sensor, name: "Dexcom G7 sensor" })
+      expect(remote.addSetupTracker).toHaveBeenCalledWith({
+        kind: TrackerOfferKind.Sensor,
+        name: "Dexcom G7 sensor",
+      })
     );
 
     const set = page.getByRole("switch", { name: "Infusion set changes" });
     await expect.element(set).toBeChecked();
     await set.click();
-    await vi.waitFor(() => expect(remote.removeSetupTracker).toHaveBeenCalledWith(TrackerOfferKind.InfusionSet));
+    await vi.waitFor(() =>
+      expect(remote.removeSetupTracker).toHaveBeenCalledWith(TrackerOfferKind.InfusionSet)
+    );
 
     const reservoir = page.getByTestId(`tracker-${TrackerOfferKind.Reservoir}`);
     await expect.element(reservoir.getByText("Already tracked")).toBeVisible();
@@ -303,7 +399,43 @@ describe("DeviceSetupItem", () => {
     render(DeviceSetupItem);
 
     await expect
-      .element(page.getByText("My CGM: no rated wear time. The tracker uses a typical wear time of 10 days."))
+      .element(
+        page.getByText(
+          "My CGM: no rated wear time. The tracker uses a typical wear time of 10 days."
+        )
+      )
+      .toBeVisible();
+  });
+
+  it("reads one day as a day in a typical wear time and beside hours", async () => {
+    remote.setup = guessed({
+      trackers: [
+        {
+          kind: TrackerOfferKind.Sensor,
+          deviceName: "My CGM",
+          wearDays: 1,
+          wearHours: 0,
+          wearTimeIsTypical: true,
+          state: TrackerOfferState.Off,
+        },
+        {
+          kind: TrackerOfferKind.Reservoir,
+          deviceName: "t:slim X2",
+          wearDays: 1,
+          wearHours: 12,
+          state: TrackerOfferState.Off,
+        },
+      ],
+    });
+    render(DeviceSetupItem);
+
+    await expect
+      .element(
+        page.getByText("My CGM: no rated wear time. The tracker uses a typical wear time of 1 day.")
+      )
+      .toBeVisible();
+    await expect
+      .element(page.getByText("t:slim X2: typically worn for 1 day and 12 hours"))
       .toBeVisible();
   });
 });

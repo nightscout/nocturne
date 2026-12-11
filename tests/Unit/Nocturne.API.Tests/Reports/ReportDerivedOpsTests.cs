@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using FluentAssertions;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Derived;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -203,6 +204,10 @@ public class ReportDerivedOpsTests
     private static readonly string[] Directions =
         ["consider", "suggest", "should", "adjust", "increase", "decrease", "recommend", "too high", "too low", "better", "worse", "try "];
 
+    /// <summary>The <see cref="Directions"/> in <paramref name="text"/>, each where a word starts: "entry (g)" holds no "try".</summary>
+    private static IEnumerable<string> DirectionsIn(string text) =>
+        Directions.Where(w => Regex.IsMatch(text, $@"\b{Regex.Escape(w)}", RegexOptions.IgnoreCase));
+
     [Fact]
     public void No_derived_sentence_or_fact_gives_a_direction()
     {
@@ -229,7 +234,7 @@ public class ReportDerivedOpsTests
 
         texts.Should().NotBeEmpty();
         foreach (var text in texts)
-            Directions.Where(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)).Should().BeEmpty(text);
+            DirectionsIn(text).Should().BeEmpty(text);
     }
 
     /// <summary>
@@ -248,13 +253,10 @@ public class ReportDerivedOpsTests
     /// them builds reaches a panel's headline through one of these, whichever branch a run takes.
     /// </summary>
     [Fact]
+    [Trait("Category", "Guard")]
     public void No_dataset_sentence_or_fact_template_gives_a_direction()
     {
-        var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "src", "API", "Nocturne.API", "Reports")))
-            root = root.Parent;
-        root.Should().NotBeNull("the tests run inside the repository");
-        var reports = Path.Combine(root!.FullName, "src", "API", "Nocturne.API", "Reports");
+        var reports = Path.Combine(RepoTree.Root, "src", "API", "Nocturne.API", "Reports");
         var files = Directory.GetFiles(Path.Combine(reports, "Datasets"), "*.cs")
             .Concat(new[] { "GlucoseSummary.cs", "ReportFacts.cs", "ReportSpecRunner.cs" }.Select(f => Path.Combine(reports, f)))
             .ToList();
@@ -267,6 +269,6 @@ public class ReportDerivedOpsTests
 
         literals.Should().HaveCountGreaterThan(500);
         foreach (var (file, text) in literals.Where(l => !(l.File == "PeriodComparisonDataset.cs" && DirectionCells.Contains(l.Text))))
-            Directions.Where(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)).Should().BeEmpty($"{file}: {text}");
+            DirectionsIn(text).Should().BeEmpty($"{file}: {text}");
     }
 }

@@ -1,7 +1,8 @@
 /**
  * Shared source of truth for the glucose-icon look: a rounded-rect tile filled
  * with the status color, BG value centered on top. The web app favicon
- * (`title-favicon-service`) and the desktop companion tray icon both mirror it.
+ * (`title-favicon-service`) and the browser extension's toolbar icon draw it here;
+ * the desktop companion tray icon mirrors it.
  *
  * Colors are passed in by the caller (it does NOT resolve CSS variables) so the
  * renderer stays reusable across contexts. The caller picks them from the
@@ -27,13 +28,27 @@ export function renderGlucoseIcon(opts: GlucoseIconOptions): string {
   if (typeof document === "undefined") return "";
 
   const size = opts.size ?? 32;
-  const radius = opts.radius ?? 6;
-
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (!ctx) return "";
+
+  paintGlucoseIcon(ctx, opts);
+  return canvas.toDataURL("image/png");
+}
+
+/**
+ * Paint a glucose icon onto a canvas the caller owns, at its top-left corner, for a host
+ * with no DOM (an extension service worker's `OffscreenCanvas`). The text scales with
+ * `size`, so a 32 px icon matches `renderGlucoseIcon` exactly.
+ */
+export function paintGlucoseIcon(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  opts: GlucoseIconOptions,
+): void {
+  const size = opts.size ?? 32;
+  const radius = opts.radius ?? 6;
 
   ctx.clearRect(0, 0, size, size);
 
@@ -48,16 +63,10 @@ export function renderGlucoseIcon(opts: GlucoseIconOptions): string {
     ctx.textBaseline = "middle";
 
     // Font shrinks as the value gets longer so it always fits.
-    if (opts.text.length <= 2) {
-      ctx.font = "bold 18px system-ui, sans-serif";
-    } else if (opts.text.length <= 3) {
-      ctx.font = "bold 14px system-ui, sans-serif";
-    } else {
-      ctx.font = "bold 11px system-ui, sans-serif";
-    }
+    const scale = size / 32;
+    const px = opts.text.length <= 2 ? 18 : opts.text.length <= 3 ? 14 : 11;
+    ctx.font = `bold ${px * scale}px system-ui, sans-serif`;
 
-    ctx.fillText(opts.text, size / 2, size / 2 + 1);
+    ctx.fillText(opts.text, size / 2, size / 2 + scale);
   }
-
-  return canvas.toDataURL("image/png");
 }

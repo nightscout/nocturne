@@ -175,7 +175,8 @@ public sealed class ExternalNotificationService(
             if (audience is null)
                 return (granter is null ? [] : [granter.SubjectId], null);
 
-            if (granter is null || !granter.Roles.Any(r => r.Slug is RoleSeeds.Owner or RoleSeeds.Admin))
+            if (granter is null
+                || !TenantOwnership.HoldsAnyOf(granter.SubjectKind, granter.Roles.Select(r => r.Slug), RoleSeeds.Owner, RoleSeeds.Admin))
             {
                 return ([], new ExternalNotificationRefusal(
                     StatusCodes.Status403Forbidden,
@@ -185,7 +186,7 @@ public sealed class ExternalNotificationService(
         }
 
         var recipients = audience == ExternalNotificationAudience.Owners
-            ? people.Where(p => p.Roles.Any(r => r.Slug == RoleSeeds.Owner))
+            ? people.Where(p => p.IsOwner)
             : people;
         return (recipients.Select(p => p.SubjectId).Distinct().ToList(), null);
     }
@@ -256,8 +257,8 @@ public sealed class ExternalNotificationService(
     {
         var actions = new List<NotificationActionDto>();
         if (link is not null)
-            actions.Add(new NotificationActionDto { ActionId = "navigate", Label = link.Label, Variant = "default" });
-        actions.Add(new NotificationActionDto { ActionId = "dismiss", Label = NotificationLabel.Dismiss.ToWireString(), Variant = "outline" });
+            actions.Add(new NotificationActionDto { ActionId = NotificationActionId.Navigate.ToWireString(), Label = link.Label, Variant = "default" });
+        actions.Add(new NotificationActionDto { ActionId = NotificationActionId.Dismiss.ToWireString(), Label = NotificationLabel.Dismiss.ToWireString(), Variant = "outline" });
         return actions;
     }
 

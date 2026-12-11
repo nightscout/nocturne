@@ -8,6 +8,7 @@
   draws no plot: the panel's sentence says why. Every value, word and colour is the API's.
 -->
 <script lang="ts">
+  import { onMount } from "svelte";
   import { Key } from "@nocturne/ui/keys";
   import { Chart, Pattern, Svg, Tooltip } from "layerchart";
   import { scaleLinear, scaleTime } from "d3-scale";
@@ -32,17 +33,22 @@
     rowMatch,
     tipEntries,
     type PlotFocus,
+    type ChartHorizon,
     type TipEntry,
     rowsAt,
     type SharedSides,
     slots,
     toDomain,
+    withHorizon,
+    withLayerColors,
+    type LayerColors,
     xExtent,
     xFieldOf,
   } from "./layered/layered-layout.js";
   import { formatReportValue, type ReportField, type ReportPanel, type ReportRow, type ReportXKind } from "./types.js";
 
   interface Props {
+    /** The panel as the API gave it; the chart draws it with the horizon, if any. */
     panel: ReportPanel;
     format: ChartFormat;
     /** The report's glucose colouring, from the API. */
@@ -59,10 +65,21 @@
     emptyText?: string;
     /** How a keyboard reads the values, said when the plot takes focus; the plot takes no focus without it. */
     keysHint?: string;
+    /**
+     * Draw the plot in the server's render too. No box is measured there, so it is drawn at {@link SERVER_WIDTH} and its
+     * own height; the browser draws it at its box's size once it has one. Until then the plot is shown only where
+     * the chart's own box is wide enough for that width (a `@3xl` container, 768 px), and the box keeps its height
+     * where it is narrower, so no reader gets a plot wider than its card and nothing moves when the browser draws it.
+     */
+    ssr?: boolean;
+    /** Time after the panel's range that a time axis shows; see {@link ChartHorizon}. */
+    horizon?: ChartHorizon;
+    /** The colour the host draws a layer in, in place of the API's; see {@link LayerColors}. */
+    layerColors?: LayerColors;
   }
 
   let {
-    panel,
+    panel: given,
     format,
     lineColorMode = "continuous",
     labels,
@@ -71,7 +88,12 @@
     valueExtents,
     emptyText,
     keysHint,
+    ssr = false,
+    horizon,
+    layerColors,
   }: Props = $props();
+
+  const panel = $derived(withLayerColors(withHorizon(given, horizon), layerColors));
 
   const uid = $props.id();
 
@@ -83,7 +105,17 @@
   const weight = $derived(panel.tracks.reduce((sum, t) => sum + t.height, 0));
   const axes = $derived(AXIS_ROOM * Math.max(0, groups.length - 1));
   const height = $derived(Math.round(Math.min(560, Math.max(trackHeight, trackHeight * 0.75 * weight + 40)) + axes));
+  /** The width the server draws a plot at: about a card's on a wide page. */
+  const SERVER_WIDTH = 720;
+  let mounted = $state(false);
+  onMount(() => {
+    mounted = true;
+  });
+  /** The size given to the chart in place of its box's, until there is a box to measure. */
+  const fixed = $derived(ssr && !mounted ? { width: SERVER_WIDTH, height } : undefined);
   const hasRight = $derived(panel.tracks.some((t) => t.layers.some((l) => l.side === "right")));
+  /** The room over the plot: more with a horizon, whose words sit over the plot so that no mark runs through them. */
+  const top = $derived(horizon ? 22 : 8);
   const extent = $derived(xExtent(groups[0]?.panel ?? panel));
   const points = $derived(slots(groups[0]?.panel ?? panel).map((raw) => ({ raw, x: toDomain(kind, raw) })));
   const anyRows = $derived(slots(panel).length > 0 && hasValues(panel));
@@ -208,6 +240,7 @@
         text={{ muted: { class: "fill-muted-foreground" }, strong: { class: "fill-foreground font-semibold" } }}
         formatTick={(value, along) => tick(value, along)}
         {valueExtents}
+        {horizon}
         texture={(key) => `url(#${inkPatternId(key)})`}
         hover
       />
@@ -253,9 +286,15 @@
     passes it the arrow keys instead of reading the page with them; the panel's full summary is the
     same values as text.
   -->
+  <!-- The container the server's plot is measured against; see `ssr`. -->
+  <div class="@container" data-testid="report-layered-chart-box">
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
-    class="h-(--plot-height) w-full rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    class={[
+      "h-(--plot-height) w-full rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+      fixed && "overflow-hidden @max-3xl:invisible",
+    ]}
+    data-server-size={fixed ? "" : undefined}
     style:--plot-height="{height}px"
     data-testid="report-layered-chart"
     data-tracks={panel.tracks.length}
@@ -271,29 +310,36 @@
   >
     {#if isTimeAxis(kind)}
       <Chart
+        {ssr}
+        width={fixed?.width}
+        height={fixed?.height}
         data={points}
         x="x"
         xScale={scaleTime()}
         xDomain={[toDomain(kind, extent[0]), toDomain(kind, extent[1])]}
         yDomain={[0, 1]}
-        padding={{ left, right: hasRight ? 52 : 12, top: 8, bottom: 24 }}
+        padding={{ left, right: hasRight ? 52 : 12, top, bottom: 24 }}
         tooltipContext={{ mode: "bisect-x" }}
       >
         {@render plotArea()}
       </Chart>
     {:else}
       <Chart
+        {ssr}
+        width={fixed?.width}
+        height={fixed?.height}
         data={points}
         x="x"
         xScale={scaleLinear()}
         xDomain={[toDomain(kind, extent[0]), toDomain(kind, extent[1])]}
         yDomain={[0, 1]}
-        padding={{ left, right: hasRight ? 52 : 12, top: 8, bottom: 24 }}
+        padding={{ left, right: hasRight ? 52 : 12, top, bottom: 24 }}
         tooltipContext={{ mode: "bisect-x" }}
       >
         {@render plotArea()}
       </Chart>
     {/if}
+  </div>
   </div>
   {#if keysHint}
     <p class="sr-only" id="{uid}-keys">{keysHint}</p>

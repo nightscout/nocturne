@@ -10,7 +10,10 @@
   import Check from "@lucide/svelte/icons/check";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
-  import { create as createGrant } from "#lib/api/generated/directGrants.generated.remote.js";
+  import {
+    create as createGrant,
+    getScopeOptions,
+  } from "#lib/api/generated/directGrants.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
@@ -40,6 +43,11 @@
   let createdToken = $state<string | null>(null);
   let createError = $state<string | null>(null);
   const copy = createCopyFeedback();
+  const scopeOptions = $derived(open ? getScopeOptions() : undefined);
+  const aboveOwnAccess = $derived.by(() => {
+    const delegable = new Set(scopeOptions?.current?.delegableScopes ?? []);
+    return scopeOptions?.current !== undefined && scopes.some((s) => !delegable.has(s));
+  });
 
   $effect(() => {
     if (!open) return;
@@ -82,18 +90,12 @@
     {#if createdToken}
       <Dialog.Header>
         <Dialog.Title>Token created</Dialog.Title>
-        <Dialog.Description>
-          Copy this token now. It will not be shown again.
-        </Dialog.Description>
+        <Dialog.Description>Copy this token now. It will not be shown again.</Dialog.Description>
       </Dialog.Header>
       <div class="space-y-4 py-4">
-        <div
-          class="flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-3"
-        >
+        <div class="flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-3">
           <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-          <p class="text-sm text-warning">
-            This token will only be shown once. Copy it now.
-          </p>
+          <p class="text-sm text-warning">This token will only be shown once. Copy it now.</p>
         </div>
         <div class="flex gap-2">
           <Input
@@ -120,13 +122,7 @@
           <div class="space-y-2">
             <Label for="token-base-url">Base URL</Label>
             <div class="flex gap-2">
-              <Input
-                id="token-base-url"
-                type="text"
-                value={baseUrl}
-                readonly
-                class="font-mono"
-              />
+              <Input id="token-base-url" type="text" value={baseUrl} readonly class="font-mono" />
               <Button
                 variant="outline"
                 size="icon"
@@ -176,7 +172,20 @@
 
         <div class="space-y-3">
           <Label>Permissions</Label>
-          <TokenScopeSelector bind:selected={scopes} />
+          {#if scopeOptions?.current}
+            <TokenScopeSelector bind:selected={scopes} options={scopeOptions.current} />
+            {#if aboveOwnAccess}
+              <p id="token-above-own-access" class="text-sm text-destructive">
+                Some permissions are above your own access. Set them lower to create the token.
+              </p>
+            {/if}
+          {:else if scopeOptions?.error}
+            <p role="alert" class="text-sm text-destructive">
+              Cannot load the permissions. Close this window and try again.
+            </p>
+          {:else}
+            <p class="text-sm text-muted-foreground">Loading permissions</p>
+          {/if}
         </div>
 
         <div class="flex items-start gap-2 rounded-md border p-3 bg-muted/30">
@@ -188,10 +197,7 @@
             }}
           />
           <div class="flex-1">
-            <label
-              for="token-limit-24h"
-              class="text-sm font-medium cursor-pointer select-none"
-            >
+            <label for="token-limit-24h" class="text-sm font-medium cursor-pointer select-none">
               Only last 24 hours
             </label>
             <p class="text-xs text-muted-foreground mt-0.5">
@@ -203,7 +209,12 @@
       <Dialog.Footer>
         <Button variant="outline" onclick={close}>Cancel</Button>
         <Button
-          disabled={!label.trim() || scopes.length === 0 || isCreating}
+          disabled={!label.trim() ||
+            scopes.length === 0 ||
+            isCreating ||
+            !scopeOptions?.current ||
+            aboveOwnAccess}
+          aria-describedby={aboveOwnAccess ? "token-above-own-access" : undefined}
           onclick={handleCreate}
         >
           {#if isCreating}

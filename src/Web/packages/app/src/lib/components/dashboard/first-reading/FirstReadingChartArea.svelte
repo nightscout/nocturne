@@ -1,23 +1,21 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { fade } from "svelte/transition";
-  import { prefersReducedMotion } from "water-ui";
+  import { artworkMotionReduced } from "#lib/stores/illustrations.svelte.js";
   import { deferredArtwork } from "#lib/watercolour-deferral.svelte.js";
   import FirstReadingEmptyStateLoader from "./FirstReadingEmptyStateLoader.svelte";
 
   interface Props {
     /**
-     * The real glucose chart. This component owns the only instance of it. The
-     * boolean argument is whether the chart is currently shown (not hidden
-     * behind the empty state), so the caller can gate a coach mark on it — a
-     * mark attached to a hidden element positions against a zero rect.
+     * The real glucose chart. This component owns the only instance of it. The boolean argument is
+     * whether the chart is currently shown (not hidden behind the empty state), so the caller can
+     * gate a coach mark on it — a mark attached to a hidden element positions against a zero rect.
      */
     chart: Snippet<[boolean]>;
     /**
-     * Whether the instance already has data on hand (server-loaded glucose or a
-     * realtime value/history). When true the chart shows and the empty-state
-     * check is skipped entirely, so a populated dashboard fires no status
-     * query.
+     * Whether the instance already has data on hand (server-loaded glucose or a realtime
+     * value/history). When true the chart shows and the empty-state check is skipped entirely, so a
+     * populated dashboard fires no status query.
      */
     bypass: boolean;
     /** Passed through to the empty-state loader; see its docs. */
@@ -46,7 +44,10 @@
   let arrivalShown = $state(true);
   // Loaded while the empty state shows, so it is in hand when the reading lands; a reading that
   // lands before deferred watercolour comes due plays no sunrise.
-  const arrivalArtwork = deferredArtwork(() => import("#lib/watercolour/artwork.js"), () => emptyStateShown);
+  const arrivalArtwork = deferredArtwork(
+    () => import("#lib/watercolour/artwork.js"),
+    () => emptyStateShown
+  );
   $effect(() => {
     if (firstReadingArrived) arrivalShown = false;
   });
@@ -55,7 +56,7 @@
 <div class="relative" hidden={chartHidden} aria-hidden={chartHidden}>
   {@render chart(!chartHidden)}
 
-  {#if firstReadingArrived && arrivalShown && arrivalArtwork.component && !prefersReducedMotion()}
+  {#if firstReadingArrived && arrivalShown && arrivalArtwork.component && !artworkMotionReduced()}
     <div
       data-testid="first-reading-arrival"
       aria-hidden="true"

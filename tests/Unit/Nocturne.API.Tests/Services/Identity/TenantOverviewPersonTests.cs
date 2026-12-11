@@ -1,31 +1,29 @@
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Reports;
+using Nocturne.API.Reports.Datasets;
+using Nocturne.API.Tests.Reports;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
-using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Goals;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Xunit;
 using static Nocturne.API.Tests.Services.Identity.TenantOverviewTestKit;
 
 namespace Nocturne.API.Tests.Services.Identity;
@@ -141,7 +139,7 @@ public class TenantOverviewPersonTests
             OnBoard = new IobCobReading(
                 new IobResult { Iob = 1.2349, ReportedByDevice = true },
                 new CobResult { Cob = 12.5, ReportedByDevice = true },
-                new IobCobInputs([], [], [])),
+                new IobCobInputs([], [], [], PumpSuspensions.None)),
         };
 
         var person = await harness.Service.GetPersonAsync(
@@ -165,6 +163,57 @@ public class TenantOverviewPersonTests
 
         person!.Person.Therapy.Should().Be(new TenantOverviewTherapy(0, false, 0, false));
         harness.Rules.Judged.Should().ContainSingle().Which.OnBoard.Should().Be(new OnBoardFigures(null, null));
+    }
+
+    [Fact]
+    public async Task The_rules_are_judged_on_the_rate_the_current_status_report_gives_even_when_the_reading_before_is_a_hidden_copy()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "family", Reader);
+        var harness = new Harness(options);
+        var latest = new SensorGlucose { Id = Guid.CreateVersion7(), Mgdl = 215, Timestamp = Now.AddMinutes(-1) };
+        var hiddenCopy = new SensorGlucose { Id = Guid.CreateVersion7(), Mgdl = 200, Timestamp = Now.AddMinutes(-6) };
+        harness.Data[tenantId] = new TenantData { Latest = latest, Recent = [latest], Predecessor = hiddenCopy };
+
+        await harness.Service.GetPersonAsync(
+            subjectId, tenantId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All);
+        var report = await CurrentStatusGlucoseRateTests.RunAsync(latest, hiddenCopy);
+
+        harness.Rules.RateJudged[tenantId].Should().Be(3m, "15 mg/dL in five minutes");
+        report.Rows.Single()[CurrentStatusDataset.GlucoseRate].Should().Be((double?)harness.Rules.RateJudged[tenantId]);
+    }
+
+    [Fact]
+    public async Task A_latest_reading_older_than_the_trend_gap_makes_no_predecessor_read_and_is_judged_with_no_rate()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "family", Reader);
+        var harness = new Harness(options);
+        var latest = new SensorGlucose { Id = Guid.CreateVersion7(), Mgdl = 215, Timestamp = Now - ReadingTrend.MaxGap - TimeSpan.FromSeconds(1) };
+        var before = new SensorGlucose { Id = Guid.CreateVersion7(), Mgdl = 200, Timestamp = latest.Timestamp.AddMinutes(-5) };
+        harness.Data[tenantId] = new TenantData { Latest = latest, Recent = [latest], Predecessor = before };
+
+        await harness.Service.GetPersonAsync(
+            subjectId, tenantId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All);
+
+        harness.PredecessorReads.Should().Be(0);
+        harness.Rules.RateJudged[tenantId].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_person_with_no_reading_is_judged_with_no_rate()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "family", Reader);
+        var harness = new Harness(options);
+
+        await harness.Service.GetPersonAsync(
+            subjectId, tenantId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All);
+
+        harness.Rules.RateJudged[tenantId].Should().BeNull();
     }
 
     [Fact]
@@ -462,9 +511,38 @@ public class TenantOverviewPersonTests
     {
         public SensorGlucose? Latest { get; init; }
         public IReadOnlyList<SensorGlucose>? Recent { get; init; }
+        public SensorGlucose? Predecessor { get; init; }
         public IReadOnlyList<SensorGlucose>? Window { get; init; }
         public IReadOnlyList<Bolus>? Boluses { get; init; }
         public IReadOnlyList<CarbIntake>? Intakes { get; init; }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_person_read_carries_the_goals_only_when_asked(bool goals)
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "person", [Scope.GlucoseRead, Scope.ReportsRead]);
+        var stated = new TenantOverviewGoals(TenantOverviewGoalsState.Judged, [], 1, 2, 0);
+        var harness = new Harness(options)
+        {
+            Goals =
+            [
+                new Goal(Guid.NewGuid(), "glucose_statistics", "timeInRangePercent", 14, GoalComparison.AtLeast, 70, null,
+                    GoalState.Active, null, null, null, null, null, DateTime.UnixEpoch, []),
+            ],
+        };
+        harness.Rules.Goals[tenantId] = stated;
+
+        var detail = await harness.Service.GetPersonAsync(
+            subjectId, tenantId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed, goals: goals);
+
+        detail!.Person.Goals.Should().Be(goals ? stated : null);
+        harness.GoalReads.Should().Be(goals ? 1 : 0);
+        harness.Rules.GoalsBegunFor.Should().Equal(goals ? [true] : []);
+        harness.Rules.FinishedAfter.Should().Be(goals ? 1 : null, "the background reads of the goals start with the person read");
     }
 
     private sealed class Harness
@@ -480,13 +558,20 @@ public class TenantOverviewPersonTests
 
         /// <summary>What the reader totals for every person.</summary>
         public IobCobReading OnBoard { get; set; } =
-            new(new IobResult(), new CobResult(), new IobCobInputs([], [], [])) { InsulinInWindow = false };
+            new(new IobResult { Iob = 0 }, new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None)) { InsulinInWindow = false };
 
         private int _onBoardReads;
 
         public int OnBoardReads => _onBoardReads;
+        public int PredecessorReads => _predecessorReads;
+        private int _predecessorReads;
         public ScriptedRules Rules { get; } = new();
         public TenantOverviewService Service { get; }
+
+        /// <summary>Every goal of every person's site, and how many times it was read.</summary>
+        public IReadOnlyList<Goal> Goals { get; set; } = [];
+
+        public int GoalReads { get; private set; }
 
         public Harness(DbContextOptions<NocturneDbContext> options)
         {
@@ -507,10 +592,16 @@ public class TenantOverviewPersonTests
                 var category = sp.GetRequiredService<ICategoryReadContext>();
                 TenantData Of() => Data.GetValueOrDefault(tenantId) ?? new TenantData();
                 var canonical = new Mock<ICanonicalGlucoseService>();
-                canonical.Setup(s => s.GetLatestAsync(It.IsAny<CancellationToken>()))
+                canonical.Setup(s => s.GetLatestTrustedAsync(It.IsAny<CancellationToken>()))
                     .Returns(() => Task.FromResult(Of().Latest));
                 canonical.Setup(s => s.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .Returns(() => Task.FromResult(Of().Recent ?? []));
+                canonical.Setup(s => s.GetStreamPredecessorAsync(It.IsAny<SensorGlucose>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                    .Returns(() =>
+                    {
+                        Interlocked.Increment(ref _predecessorReads);
+                        return Task.FromResult(Of().Predecessor);
+                    });
                 canonical.Setup(s => s.GetWindowAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .Returns((DateTime since, DateTime to, CancellationToken _) =>
                     {
@@ -586,6 +677,14 @@ public class TenantOverviewPersonTests
             trackers.Setup(r => r.GetActiveInstancesAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Array.Empty<TrackerInstance>());
             services.AddScoped(_ => trackers.Object);
+            var goals = new Mock<IGoalRepository>();
+            goals.Setup(g => g.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+            {
+                GoalReads++;
+                return Goals;
+            });
+            services.AddScoped(_ => goals.Object);
+            AddTenantCache(services);
             var provider = services.BuildServiceProvider();
 
             Service = new TenantOverviewService(

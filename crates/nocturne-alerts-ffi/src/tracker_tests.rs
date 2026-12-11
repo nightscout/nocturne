@@ -483,6 +483,7 @@ fn tracker_entry_points_follow_the_evaluate_tracker_across_the_corpus() {
                         "condition_met": condition_met,
                         "auto_resolve_met": auto_resolve_met,
                         "now": tick.at,
+                        "renotify": rule.get("renotify"),
                     })),
                     None => close_elapsed(&json!({
                         "schema_version": 1,
@@ -516,6 +517,24 @@ fn tracker_entry_points_follow_the_evaluate_tracker_across_the_corpus() {
                     }));
                     assert_eq!(closed["transition"]["type"], json!("closed"), "{at}");
                     after = closed["tracker"].clone();
+                }
+                if let Some(renotify) = rule.get("renotify") {
+                    let repeat = act(&json!({
+                        "schema_version": 1,
+                        "tracker": after,
+                        "action": { "type": "repeat" },
+                        "now": tick.at,
+                        "renotify": renotify,
+                    }));
+                    let expected = result.get("renotify").cloned().unwrap_or_else(|| {
+                        if after.get("active_excursion_ordinal").is_some() {
+                            json!({ "type": "none" })
+                        } else {
+                            json!({ "type": "refused", "refusal": "no_open_excursion" })
+                        }
+                    });
+                    assert_eq!(repeat["transition"], expected, "{at}");
+                    after = repeat["tracker"].clone();
                 }
                 assert_eq!(after, response["tracker"], "{at}");
 
@@ -568,6 +587,58 @@ fn act_changes_only_the_lifecycle_and_a_refusal_is_not_an_error() {
         json!({ "type": "refused", "refusal": "no_open_excursion" })
     );
     assert_eq!(refused["tracker"], json!({}));
+}
+
+#[test]
+fn a_supersession_is_read_only_for_a_named_rule() {
+    let lower = "00000000-0000-0000-0000-000000000002";
+    let supersession = json!({
+        "supersedes": { "00000000-0000-0000-0000-000000000001": [lower] },
+        "open": ["00000000-0000-0000-0000-000000000001"],
+    });
+    let opened = process_at(&Value::Null, true, "2026-01-05T12:00:00Z");
+    let check = json!({ "type": "supersession", "supersession": supersession });
+    assert_error(
+        &act(&json!({
+            "schema_version": 1,
+            "tracker": opened["tracker"],
+            "action": check,
+            "now": "2026-01-05T12:01:00Z",
+        })),
+        "a supersession needs rule_id",
+    );
+    assert_error(
+        &process(&json!({
+            "schema_version": 1,
+            "condition_met": true,
+            "supersession": supersession,
+            "now": "2026-01-05T12:00:00Z",
+        })),
+        "a supersession needs rule_id",
+    );
+    assert_error(
+        &act(&json!({
+            "schema_version": 1,
+            "tracker": opened["tracker"],
+            "rule_id": lower,
+            "action": { "type": "supersession" },
+            "now": "2026-01-05T12:01:00Z",
+        })),
+        "a supersession action needs supersession",
+    );
+
+    let silenced = act(&json!({
+        "schema_version": 1,
+        "tracker": opened["tracker"],
+        "rule_id": lower,
+        "action": check,
+        "now": "2026-01-05T12:01:00Z",
+    }));
+    assert_eq!(silenced["transition"], json!({ "type": "silenced" }));
+    assert_eq!(
+        silenced["tracker"]["silenced_since"],
+        json!("2026-01-05T12:01:00Z")
+    );
 }
 
 #[test]
@@ -748,7 +819,15 @@ fn the_lifecycle_corpus_round_trips_through_the_c_abi() {
             }
             projected.insert("transition".into(), response["transition"].clone());
             let mut t = Map::new();
-            for key in ["state", "acknowledged_at", "snoozed_until", "snooze_count"] {
+            for key in [
+                "state",
+                "acknowledged_at",
+                "snoozed_until",
+                "snooze_count",
+                "silenced_since",
+                "renotify_count",
+                "renotify_from",
+            ] {
                 if let Some(v) = response["tracker"].get(key) {
                     t.insert(key.into(), v.clone());
                 }
@@ -807,4 +886,48 @@ fn snooze_policy_reads_each_field_and_defaults_the_unreadable_ones() {
             "malformed": true,
         })
     );
+}
+
+#[test]
+fn a_repeat_reads_the_stored_clock_and_refuses_an_invalid_renotify() {
+    let renotify = json!({ "interval_minutes": 10, "steps": [{ "after": 1, "level": 4 }] });
+    let tracker = json!({
+        "state": "active",
+        "active_excursion_ordinal": 1,
+        "updated_at": "2026-01-05T12:00:00Z",
+        "renotify_count": 2,
+        "renotify_from": "2026-01-05T12:05:00Z",
+    });
+    let repeat = |now: &str, renotify: &Value| {
+        act(&json!({
+            "schema_version": 1,
+            "tracker": tracker,
+            "now": now,
+            "renotify": renotify,
+            "action": { "type": "repeat" },
+        }))
+    };
+    assert_eq!(
+        repeat("2026-01-05T12:14:59Z", &renotify)["transition"],
+        json!({ "type": "none" })
+    );
+    let due = repeat("2026-01-05T12:15:00Z", &renotify);
+    assert_eq!(
+        due["transition"],
+        json!({ "type": "renotify", "interval": true, "count": 3, "level": 4 })
+    );
+    assert_eq!(due["tracker"]["renotify_count"], json!(3));
+    assert_eq!(
+        due["tracker"]["renotify_from"],
+        json!("2026-01-05T12:15:00Z")
+    );
+    assert_eq!(
+        repeat("2026-01-05T13:00:00Z", &Value::Null)["transition"],
+        json!({ "type": "none" })
+    );
+    let invalid = repeat(
+        "2026-01-05T12:15:00Z",
+        &json!({ "interval_minutes": 5, "steps": [{ "after": 0, "level": 1 }] }),
+    );
+    assert_eq!(invalid["ok"], json!(false));
 }

@@ -33,6 +33,10 @@ internal sealed class DeviceStatusService(
     public Task<DeviceStatus?> GetDeviceStatusByIdAsync(string id, CancellationToken cancellationToken) =>
         store.GetByIdAsync(id, cancellationToken);
 
+    public Task<IReadOnlyList<StoredTombstone>> GetDeviceStatusTombstonesAsync(
+        string id, CancellationToken cancellationToken = default) =>
+        store.GetTombstonesAsync(id, cancellationToken);
+
     public Task<IEnumerable<DeviceStatus>> GetDeviceStatusesModifiedSinceAsync(
         long lastModified, int limit, CancellationToken cancellationToken) =>
         store.GetModifiedSinceAsync(lastModified, limit, cancellationToken);
@@ -75,6 +79,10 @@ internal sealed class DeviceStatusService(
         IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default) =>
         await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
 
+    public Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededDeviceStatusesAsync(
+        IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default) =>
+        decomposer.ImportSeededAsync(statuses, source, cancellationToken);
+
     public Task<DateTime> PumpSuspensionWindowStartAsync(
         DateTime from, DateTime through, CancellationToken cancellationToken = default) =>
         decomposer.PumpSuspensionWindowStartAsync(from, through, cancellationToken);
@@ -86,6 +94,18 @@ internal sealed class DeviceStatusService(
     public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
         IReadOnlyCollection<Guid> snapshotIds, CancellationToken cancellationToken = default) =>
         decomposer.ReplayPumpModesAsync(snapshotIds, cancellationToken);
+
+    public Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
+        DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken cancellationToken = default) =>
+        decomposer.GetPumpModeTransitionsAsync(from, storedAfter, storedThrough, cancellationToken);
+
+    public Task<(DateTime At, TimeSpan Offset)?> FindFirstMisdatedCareLinkClockAsync(
+        CancellationToken cancellationToken = default) =>
+        decomposer.FindFirstMisdatedCareLinkClockAsync(cancellationToken);
+
+    public Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(
+        Guid afterId, int count, CancellationToken cancellationToken = default) =>
+        decomposer.CorrectCareLinkClocksAsync(afterId, count, cancellationToken);
 
     /// <remarks>
     /// The id may be only the wire form of the stored one, and the stored snapshots are found by the
@@ -208,7 +228,7 @@ internal sealed class DeviceStatusService(
     }
 
     /// <summary>Publishes the statuses a committed write created, updated or deleted, as reads serve them.</summary>
-    /// <remarks>Uncancellable: the write has committed, so its subscribers must still hear of it.</remarks>
+    /// <remarks>Uncancellable, as <see cref="RecordChangePublisherExtensions.PublishWrittenAsync"/>.</remarks>
     private Task PublishAsync(
         IReadOnlyList<DeviceStatus>? created = null,
         IReadOnlyList<DeviceStatus>? updated = null,

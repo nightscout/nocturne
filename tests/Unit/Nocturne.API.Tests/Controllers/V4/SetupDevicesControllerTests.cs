@@ -39,13 +39,14 @@ public class SetupDevicesControllerTests
             new ConnectorConfigurationRepository(factory),
             new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance),
             new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance),
+            new PatientRecordRepository(factory, NullLogger<PatientRecordRepository>.Instance),
             Mock.Of<IDeviceReattributionService>(),
             new TrackerRepository(factory),
             new TrackerRepository(factory),
             Mock.Of<ITrackerAlertRuleSyncService>(),
             Mock.Of<ITherapySettingsResolver>(t =>
                 t.GetActionTimeAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>())
-                    == Task.FromResult(new InsulinActionTime(InsulinActionTimeSource.Default, 3, null))),
+                    == Task.FromResult(new InsulinActionTime(InsulinActionTimeSource.Unset, null, null))),
             new ConsumableTrackerWriter(
                 Mock.Of<IDeviceEventRepository>(), Mock.Of<ITrackerAlertRuleSyncService>(), Rearms.Unannounced(),
                 Mock.Of<IDeviceEventReactor>(), Mock.Of<ISignalRBroadcastService>(), TimeProvider.System,
@@ -90,7 +91,7 @@ public class SetupDevicesControllerTests
         var result = await Build(Scope.FullAccess).GetInsulinActionTime(CancellationToken.None);
 
         result.Result.Should().BeOfType<OkObjectResult>().Which.Value
-            .Should().Be(new InsulinActionTime(InsulinActionTimeSource.Default, 3, null));
+            .Should().Be(new InsulinActionTime(InsulinActionTimeSource.Unset, null, null));
     }
 
     [Fact]

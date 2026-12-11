@@ -7,11 +7,11 @@ namespace Nocturne.API.Services.ConnectorPublishing;
 
 /// <summary>
 ///     A store a connector holds (<typeparamref name="TStore"/>: one of the publisher interfaces, the
-///     state store, or the Google Health writer): the scope's store, with a failure of the database
-///     (<see cref="StoreFailure"/>) raised as <see cref="ConnectorStoreUnavailableException"/>, the
-///     one store failure the connector layer can name without referencing EF. Every other exception
-///     passes through unchanged. The API's own readers take the undecorated store and see the raw
-///     failure.
+///     state store, the connector configuration service, or the Google Health writer): the scope's
+///     store, with a failure of the database (<see cref="StoreFailure"/>) raised as
+///     <see cref="ConnectorStoreUnavailableException"/>, the one store failure the connector layer
+///     can name without referencing EF. Every other exception passes through unchanged. The API's
+///     own readers take the undecorated store and see the raw failure.
 /// </summary>
 /// <remarks>
 ///     One proxy serves every store, so a method added to an interface is translated without a line of

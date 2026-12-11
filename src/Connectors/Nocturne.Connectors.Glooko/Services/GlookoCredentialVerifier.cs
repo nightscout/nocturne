@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
@@ -14,7 +15,7 @@ namespace Nocturne.Connectors.Glooko.Services;
 public class GlookoCredentialVerifier(
     CredentialVerificationTokenProvider<GlookoAuthTokenProvider> tokenProvider,
     IConnectorRegistration<GlookoConnectorConfiguration> registration,
-    IConnectorConfigurationService configService)
+    [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService)
     : ConnectorCredentialVerifier<GlookoConnectorConfiguration>(registration, configService)
 {
     public override string ConnectorId => "glooko";

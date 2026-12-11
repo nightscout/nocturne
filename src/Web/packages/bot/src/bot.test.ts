@@ -1,8 +1,9 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import type { TelegramAdapter } from "@chat-adapter/telegram";
+import { TelegramAdapter } from "@chat-adapter/telegram";
 import { DiscordAdapter } from "@chat-adapter/discord";
 import { SlackAdapter } from "@chat-adapter/slack";
-import { createBot } from "./bot.js";
+import { createBot, platformsFailedToInitialize, runningPlatforms } from "./bot.js";
+import { createBotState } from "./lib/bot-state.js";
 import { AccentedDiscordAdapter } from "./adapters/accented-discord.js";
 import { AccentedSlackAdapter } from "./adapters/accented-slack.js";
 import type { NocturneWhatsAppAdapter } from "./adapters/nocturne-whatsapp.js";
@@ -15,6 +16,11 @@ vi.mock("./lib/logger.js", () => ({
     debug: vi.fn(),
   }),
 }));
+
+vi.mock("./lib/bot-state.js", async () => {
+  const { createMemoryState } = await import("@chat-adapter/state-memory");
+  return { createBotState: vi.fn(() => createMemoryState()) };
+});
 
 const bot = () =>
   createBot({
@@ -39,6 +45,12 @@ const bot = () =>
   });
 
 describe("createBot", () => {
+  it("builds its state with the factory the history purge uses", () => {
+    bot();
+
+    expect(createBotState).toHaveBeenCalledWith("postgres://nobody@localhost:5432/not-connected");
+  });
+
   it("posts through the adapters that can colour an alert", () => {
     expect(bot().getAdapter("discord")).toBeInstanceOf(AccentedDiscordAdapter);
     expect(bot().getAdapter("slack")).toBeInstanceOf(AccentedSlackAdapter);
@@ -218,5 +230,82 @@ describe("the WhatsApp webhook", () => {
 
     expect((await whatsapp.handleWebhook(verification("a-guess"))).status).toBe(403);
     expect((await whatsapp.handleWebhook(verification("env-token"))).status).toBe(200);
+  });
+});
+
+describe("a platform that cannot run", () => {
+  const telegram = { enabled: true as const, botToken: "not-a-token" };
+  const whatsapp = {
+    enabled: true as const,
+    accessToken: "not-a-token",
+    appSecret: "not-a-secret",
+    phoneNumberId: "1000",
+    verifyToken: "not-a-token",
+  };
+  const botOn = (platforms: Parameters<typeof createBot>[0]["platforms"]) =>
+    createBot({ postgresUrl: "postgres://nobody@localhost:5432/not-connected", platforms });
+  const failTelegram = () =>
+    vi.spyOn(TelegramAdapter.prototype, "initialize").mockRejectedValue(new Error("getMe timed out"));
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("is left out when its adapter cannot be created, and the others run", async () => {
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "");
+    const chat = botOn({ telegram: { enabled: true }, whatsapp });
+
+    await chat.initialize();
+
+    expect(runningPlatforms(chat)).toEqual(["whatsapp"]);
+    expect(chat.webhooks).not.toHaveProperty("telegram");
+    expect(platformsFailedToInitialize(chat)).toEqual([]);
+  });
+
+  it("is left out when its adapter fails to initialise, and the others run", async () => {
+    failTelegram();
+    const chat = botOn({ telegram, whatsapp });
+
+    await chat.initialize();
+
+    expect(runningPlatforms(chat)).toEqual(["whatsapp"]);
+    expect(platformsFailedToInitialize(chat)).toEqual(["telegram"]);
+    expect(chat.getAdapter("telegram")).toBeUndefined();
+    expect(chat.getAdapter("whatsapp")).toBeDefined();
+  });
+
+  it("neither sends nor answers its webhook once it failed to initialise", async () => {
+    failTelegram();
+    const chat = botOn({ telegram, whatsapp });
+
+    await chat.initialize();
+
+    expect(chat.webhooks).not.toHaveProperty("telegram");
+    expect(() => chat.channel("telegram:123")).toThrow(/Adapter "telegram" not found/);
+  });
+
+  it("keeps every other platform's webhook answering", async () => {
+    failTelegram();
+    const chat = botOn({ telegram, whatsapp });
+
+    await chat.initialize();
+    const response = await chat.webhooks.whatsapp(
+      new Request(
+        "https://nocturne.test/api/v4/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=not-a-token&hub.challenge=7",
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("7");
+  });
+
+  it("leaves nothing out when every adapter initialises", async () => {
+    vi.spyOn(TelegramAdapter.prototype, "initialize").mockResolvedValue(undefined);
+    const chat = botOn({ telegram, whatsapp });
+
+    await chat.initialize();
+
+    expect(runningPlatforms(chat).sort()).toEqual(["telegram", "whatsapp"]);
   });
 });

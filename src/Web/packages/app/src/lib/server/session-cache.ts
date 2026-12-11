@@ -12,8 +12,8 @@ import type { SessionInfo } from "@nocturne/api-client";
  * Only an authenticated answer whose response set no cookie is kept: a response that rotated the
  * tokens is tied to the request that carried it, and the rotated cookies key a fresh entry anyway.
  * The API authenticates every data call itself, so a reused answer can only delay what SSR shows
- * (the signed-in shell, the granted scopes) by up to the TTL after a role or membership change;
- * it never widens what the API returns.
+ * (the signed-in shell, the granted scopes) by up to the TTL after a role or membership change; it
+ * never widens what the API returns.
  *
  * The answer also carries the caller's own preferences, which the browser writes back over its
  * local copy, so a write must not leave a stale one behind: a request that may write asks with
@@ -41,7 +41,9 @@ let generation = 0;
 
 /** Hashes the credentials and request facts the API's session answer depends on. */
 export function sessionCacheKey(parts: (string | undefined | null)[]): string {
-  return createHash("sha256").update(parts.map((p) => p ?? "").join("\u0000")).digest("base64url");
+  return createHash("sha256")
+    .update(parts.map((p) => p ?? "").join("\u0000"))
+    .digest("base64url");
 }
 
 export async function getCachedSession(
@@ -95,7 +97,10 @@ function remember(key: string, session: SessionInfo, at: number) {
   answers.set(key, { session: structuredClone(session), expiresAt });
 }
 
-/** Drops the answer for these credentials, and any lookup in flight, after a request that may have changed it. */
+/**
+ * Drops the answer for these credentials, and any lookup in flight, after a request that may have
+ * changed it.
+ */
 export function forgetSession(key: string) {
   answers.delete(key);
   generation++;

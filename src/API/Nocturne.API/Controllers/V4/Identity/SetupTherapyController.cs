@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Models.Authorization;
@@ -63,7 +64,7 @@ public class SetupTherapyController(ITherapySetupService therapy) : ControllerBa
     [RequireScope(Scope.FullAccess)]
     [RequireDeclaredWriteScope]
     [HttpPost("entry")]
-    [RemoteCommand(Invalidates = ["GetTherapyReview"])]
+    [RemoteCommand(Invalidates = ["GetTherapyReview", "PatientRecord_GetCarbAbsorptionRate", "SetupHub_GetSetupHub"])]
     [ProducesResponseType(typeof(TherapyReview), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -74,11 +75,11 @@ public class SetupTherapyController(ITherapySetupService therapy) : ControllerBa
         try
         {
             return Ok(await therapy.EnterAsync(
-                request.GlucoseUnits, request.Basal, request.CarbRatio, request.Sensitivity, request.TargetRange, ct));
+                request.GlucoseUnits, request.Basal, request.CarbRatio, request.Sensitivity, request.TargetRange, request.CarbsHr, ct));
         }
         catch (ArgumentException ex)
         {
-            return Problem(detail: ex.Message, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
         catch (InvalidOperationException ex)
         {
@@ -102,4 +103,7 @@ public record EnterTherapySettingsRequest
     public List<TherapyEntryInput> Sensitivity { get; init; } = [];
 
     public List<TargetEntryInput> TargetRange { get; init; } = [];
+
+    /// <summary>Carbs absorbed per hour in grams, above zero; null leaves it unset.</summary>
+    public int? CarbsHr { get; init; }
 }

@@ -21,14 +21,22 @@ public class TransmitterStatusController(IUploaderSnapshotRepository uploaderSna
     /// <summary>
     /// Get the latest transmitter battery status.
     /// </summary>
-    /// <returns>The status, or no content when the caller can read none.</returns>
+    /// <returns>The status, which is null when the caller can read none.</returns>
     [HttpGet]
     [RemoteQuery]
-    [ProducesResponseType(typeof(TransmitterStatus), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    public async Task<ActionResult<TransmitterStatus>> GetTransmitterStatus(CancellationToken ct = default)
+    [ProducesResponseType(typeof(CurrentTransmitterStatusResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<CurrentTransmitterStatusResponse>> GetTransmitterStatus(CancellationToken ct = default)
     {
         var latest = await uploaderSnapshots.GetLatestOfTypeAsync(TransmitterStatus.UploaderType, asOf: null, ct);
-        return TransmitterStatus.From(latest) is { } status ? Ok(status) : NoContent();
+        return Ok(new CurrentTransmitterStatusResponse { Status = TransmitterStatus.From(latest) });
     }
+}
+
+/// <summary>
+/// Response carrying the latest transmitter status, which a caller with no readable status lacks.
+/// </summary>
+public class CurrentTransmitterStatusResponse
+{
+    /// <summary>Gets or sets the latest status, or null when the caller can read none.</summary>
+    public TransmitterStatus? Status { get; set; }
 }

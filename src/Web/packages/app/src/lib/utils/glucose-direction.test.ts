@@ -121,15 +121,9 @@ describe("directionArrowCount", () => {
   });
 
   it("keeps the tripled directions distinct from the rotation they share", () => {
-    expect(directionArrowCount("TripleUp")).not.toBe(
-      directionArrowCount("SingleUp")
-    );
-    expect(directionArrowCount("TripleUp")).not.toBe(
-      directionArrowCount("DoubleUp")
-    );
-    expect(directionArrowCount("TripleDown")).not.toBe(
-      directionArrowCount("DoubleDown")
-    );
+    expect(directionArrowCount("TripleUp")).not.toBe(directionArrowCount("SingleUp"));
+    expect(directionArrowCount("TripleUp")).not.toBe(directionArrowCount("DoubleUp"));
+    expect(directionArrowCount("TripleDown")).not.toBe(directionArrowCount("DoubleDown"));
   });
 });
 
@@ -149,9 +143,7 @@ describe("deltaColorClass", () => {
       expect(deltaColorClass(spelling)).not.toBe(muted);
     }
     expect(deltaColorClass("FLAT")).toBe(deltaColorClass("Flat"));
-    expect(deltaColorClass("FORTY_FIVE_DOWN")).toBe(
-      deltaColorClass("FortyFiveDown")
-    );
+    expect(deltaColorClass("FORTY_FIVE_DOWN")).toBe(deltaColorClass("FortyFiveDown"));
   });
 
   it("mutes an absent or unrecognised direction", () => {

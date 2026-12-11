@@ -16,12 +16,9 @@
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import DateSpanField from "./DateSpanField.svelte";
-  import {
-    minutesText,
-    windowText,
-    type Workspace,
-  } from "./workspace.svelte.js";
+  import { windowText, type Workspace } from "./workspace.svelte.js";
 
   interface Props {
     ws: Workspace;
@@ -55,7 +52,10 @@
       onclick={(event) => {
         const row = event.currentTarget.closest("[data-option-row]");
         const items = [...(row?.querySelectorAll("[data-removable]") ?? [])];
-        void removeThenFocus(before(items, event.currentTarget, () => row?.querySelector("[data-option-add]")), remove);
+        void removeThenFocus(
+          before(items, event.currentTarget, () => row?.querySelector("[data-option-add]")),
+          remove
+        );
       }}
     >
       <X aria-hidden="true" />
@@ -83,9 +83,7 @@
         </Popover.Trigger>
         <Popover.Content align="start" class="w-auto max-w-md space-y-4">
           <div class="space-y-1.5">
-            <p class="text-xs text-muted-foreground" id="window-before">
-              Before each event
-            </p>
+            <p class="text-xs text-muted-foreground" id="window-before">Before each event</p>
             <ToggleGroup.Root
               type="single"
               variant="choice"
@@ -106,9 +104,7 @@
             </ToggleGroup.Root>
           </div>
           <div class="space-y-1.5">
-            <p class="text-xs text-muted-foreground" id="window-after">
-              After each event
-            </p>
+            <p class="text-xs text-muted-foreground" id="window-after">After each event</p>
             <ToggleGroup.Root
               type="single"
               variant="choice"
@@ -117,8 +113,7 @@
               class="flex-wrap"
               aria-labelledby="window-after"
               bind:value={
-                () => String(ws.event.after),
-                (v: string) => v && ws.setEvent({ after: Number(v) })
+                () => String(ws.event.after), (v: string) => v && ws.setEvent({ after: Number(v) })
               }
             >
               {#each ws.afterChoices as minutes (minutes)}
@@ -170,7 +165,13 @@
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             {#snippet child({ props }: { props: Record<string, unknown> })}
-              <Button {...props} variant="ghost" size="xs" data-testid="event-options" data-option-add>
+              <Button
+                {...props}
+                variant="ghost"
+                size="xs"
+                data-testid="event-options"
+                data-option-add
+              >
                 <Plus aria-hidden="true" />
                 Options
               </Button>
@@ -188,9 +189,7 @@
               </DropdownMenu.Item>
             {/if}
             {#if ws.hasRises && !ws.event.requireCorroboration}
-              <DropdownMenu.Item
-                onSelect={() => ws.setEvent({ requireCorroboration: true })}
-              >
+              <DropdownMenu.Item onSelect={() => ws.setEvent({ requireCorroboration: true })}>
                 Only rises the loop answered with extra insulin
               </DropdownMenu.Item>
             {/if}
@@ -209,7 +208,11 @@
     <div class="flex flex-wrap items-center gap-2" data-option-row>
       <span class="w-20 shrink-0 text-xs text-muted-foreground">Leave out</span>
       {#each left as l (l.id)}
-        {@render removable(leaveOutLabel(l.id), () => ws.setLeaveOut(l.id, false), `leave-out-${l.id}`)}
+        {@render removable(
+          leaveOutLabel(l.id),
+          () => ws.setLeaveOut(l.id, false),
+          `leave-out-${l.id}`
+        )}
       {/each}
       {#if ws.profileName}
         {@render removable(
@@ -223,7 +226,13 @@
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>
               {#snippet child({ props }: { props: Record<string, unknown> })}
-                <Button {...props} variant="ghost" size="xs" data-testid="leave-out-add" data-option-add>
+                <Button
+                  {...props}
+                  variant="ghost"
+                  size="xs"
+                  data-testid="leave-out-add"
+                  data-option-add
+                >
                   <Plus aria-hidden="true" />
                   Leave out
                 </Button>
@@ -232,7 +241,11 @@
             <DropdownMenu.Content align="start">
               {#each notLeft as l (l.id)}
                 {@const why = ws.leaveOutReason(l.id)}
-                <DropdownMenu.Item disabled={why !== null} onSelect={() => ws.setLeaveOut(l.id, true)} data-leave-out={l.id}>
+                <DropdownMenu.Item
+                  disabled={why !== null}
+                  onSelect={() => ws.setLeaveOut(l.id, true)}
+                  data-leave-out={l.id}
+                >
                   <span class="flex flex-col">
                     {leaveOutLabel(l.id)}
                     {#if why}
@@ -278,8 +291,10 @@
     </div>
     {#if ws.leaveOutMisses.length > 0}
       <p class="pl-22 text-xs text-muted-foreground">
-        {formatList(ws.leaveOutMisses.map((id) => signalLabel(id)), "unit")}: all time is
-        shown. These signals cannot leave time out.
+        {formatList(
+          ws.leaveOutMisses.map((id) => signalLabel(id)),
+          "unit"
+        )}: all time is shown. These signals cannot leave time out.
       </p>
     {/if}
   {/if}

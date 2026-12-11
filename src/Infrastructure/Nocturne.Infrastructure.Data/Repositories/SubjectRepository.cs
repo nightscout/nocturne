@@ -217,6 +217,7 @@ public class SubjectRepository : ISubjectRepository
             // named is decided by EmailAddresses.AreSame below, so no SQL comparison restates it.
             var confirmed = await Subjects(db)
                 .ExcludeDemo()
+                .OfThisServer()
                 .Where(OrphanedSubjectFilter.HoldsConfirmedEmail)
                 .Where(s => s.IsActive && !s.IsSystemSubject && members.Any(m => m.SubjectId == s.Id))
                 .ToListAsync(token);
@@ -238,12 +239,13 @@ public class SubjectRepository : ISubjectRepository
         var liveCodes = LiveCodes(db.LoginCodes, now, SetupOwnerRefusedCodePurposes);
         var candidates = db.Subjects.AsNoTracking()
             .ExcludeDemo()
+            .OfThisServer()
             .Where(s => db.Tenants.Any(t => t.Id == tenantId && t.SetupOwnerSubjectId == s.Id)
                 && !s.IsSystemSubject && s.IsActive
                 && !db.TotpCredentials.Any(t => t.SubjectId == s.Id)
                 && !db.RefreshTokens.Any(t => t.SubjectId == s.Id && t.ExpiresAt > now)
                 && !liveCodes.Any(c => c.SubjectId == s.Id))
-            .WithoutSignInFactor(db, _linkRoute, db.SubjectOidcIdentities);
+            .WithoutSignInFactor(db, _linkRoute, db.SetupIdentities());
         return ToRecord(await candidates.FirstOrDefaultAsync(ct));
     }
 
@@ -314,6 +316,47 @@ public class SubjectRepository : ISubjectRepository
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
+        var now = Now;
+        return await EnrolmentWithNoCredential(db, subjectId, match, storedPasskeyId: null)
+            .Where(s => !db.RefreshTokens.Any(t => t.SubjectId == s.Id && t.ExpiresAt > now))
+            .AnyAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The subject's row is held <c>FOR UPDATE</c> before the check, as account deletion holds it, so
+    /// a write that names the subject either commits first and is seen, or waits for the delete.
+    /// </remarks>
+    public virtual async Task<bool> DeleteAbandonedEnrolmentAsync(
+        Guid subjectId, EnrolmentMatch match, Guid storedPasskeyId, CancellationToken ct)
+    {
+        await using var db = await Transactional.CreateAsync(ct);
+        return await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                await db.LockSubjectRowAsync(subjectId, token);
+                var deleted = await EnrolmentWithNoCredential(db, subjectId, match, storedPasskeyId)
+                    .Where(s => !db.TenantMembers.Any(m => m.SubjectId == s.Id))
+                    .ExecuteDeleteAsync(token);
+                return deleted == 1;
+            },
+            verifySucceeded: async (deleted, token) =>
+                !deleted || !await db.Subjects.AnyAsync(s => s.Id == subjectId, token),
+            ct: ct);
+    }
+
+    /// <summary>
+    /// <paramref name="subjectId"/> while it is of the kind and under the name <paramref name="match"/>
+    /// names, of this server, not a system subject, and holds no identity-provider link, no
+    /// authenticator and no passkey but <paramref name="storedPasskeyId"/>.
+    /// </summary>
+    private static IQueryable<SubjectEntity> EnrolmentWithNoCredential(
+        NocturneDbContext db, Guid subjectId, EnrolmentMatch match, Guid? storedPasskeyId)
+    {
+        var otherPasskeys = storedPasskeyId is { } stored
+            ? db.PasskeyCredentials.Where(c => c.Id != stored)
+            : db.PasskeyCredentials;
+
         var subject = db.Subjects.Where(s => s.Id == subjectId);
         var candidates = match switch
         {
@@ -324,20 +367,18 @@ public class SubjectRepository : ISubjectRepository
             _ => throw new ArgumentOutOfRangeException(nameof(match)),
         };
 
-        var now = Now;
-        return await candidates
+        return candidates
+            .OfThisServer()
             .Where(s => !s.IsSystemSubject
-                && !db.PasskeyCredentials.Any(c => c.SubjectId == s.Id)
+                && !otherPasskeys.Any(c => c.SubjectId == s.Id)
                 && !db.SubjectOidcIdentities.Any(o => o.SubjectId == s.Id)
-                && !db.TotpCredentials.Any(t => t.SubjectId == s.Id)
-                && !db.RefreshTokens.Any(t => t.SubjectId == s.Id && t.ExpiresAt > now))
-            .AnyAsync(ct);
+                && !db.TotpCredentials.Any(t => t.SubjectId == s.Id));
     }
 
     /// <inheritdoc/>
     public virtual async Task<SubjectChange> UpdateAsync(Guid subjectId, SubjectEdit edit, CancellationToken ct)
     {
-        if (edit.IsActive is not false)
+        if (edit.IsActive is not false && edit.IsPlatformAdmin is not false)
         {
             await using var lease = await OpenAsync(ct);
             var change = await ApplyEditAsync(lease.Context, subjectId, edit, ct);
@@ -363,7 +404,8 @@ public class SubjectRepository : ISubjectRepository
 
     /// <summary>
     /// Stages <paramref name="edit"/> on the subject. Deactivating an active subject takes the owner
-    /// lock of each tenant it belongs to first (<see cref="TenantOwnerLock"/>), so it runs inside a
+    /// lock of each tenant it belongs to first (<see cref="TenantOwnerLock"/>), and deactivating or
+    /// demoting takes the platform-admin lock (<see cref="PlatformAdminFilter"/>), so it runs inside a
     /// transaction.
     /// </summary>
     private async Task<SubjectChange> ApplyEditAsync(
@@ -379,6 +421,10 @@ public class SubjectRepository : ISubjectRepository
             if (lastOwnerOf.Count > 0)
                 return new SubjectChange.LastOwnerOf(lastOwnerOf);
         }
+
+        if ((edit.IsActive is false || edit.IsPlatformAdmin is false)
+            && await db.IsLastActivePlatformAdminAsync(subjectId, ct))
+            return new SubjectChange.LastActivePlatformAdmin();
 
         if (edit.Name is not null)
             entity.Name = edit.Name;
@@ -521,6 +567,10 @@ public class SubjectRepository : ISubjectRepository
     /// belongs to, in ascending team id, until the delete commits.
     /// </para>
     /// <para>
+    /// Deleting the instance's last active platform admin is refused with
+    /// <see cref="SubjectChange.LastActivePlatformAdmin"/>, as <see cref="UpdateAsync"/> refuses it.
+    /// </para>
+    /// <para>
     /// Once nothing refuses it and every lock is held, <paramref name="stopMadeByOn"/> runs for each
     /// tenant the subject belongs to, with the unit pinned to that tenant, before any membership goes. A
     /// refused delete runs it for none, so what it stages commits with the delete or not at all.
@@ -565,6 +615,9 @@ public class SubjectRepository : ISubjectRepository
         var (soleMemberOf, lastManagerOf) = await db.LockTeamsOfSubjectAsync(subjectId, ct);
         if (lastManagerOf.Count > 0)
             return new SubjectDeletionOutcome(new SubjectChange.LastManagerOf(lastManagerOf), []);
+
+        if (await db.IsLastActivePlatformAdminAsync(subjectId, ct))
+            return new SubjectDeletionOutcome(new SubjectChange.LastActivePlatformAdmin(), []);
 
         await TeamRepository.LockAccessOfTeamsAsync(db, soleMemberOf.Select(t => t.Id).ToList(), ct);
         var ofSubject = db.TenantMembers.Where(m => m.SubjectId == subjectId);
@@ -673,8 +726,8 @@ public class SubjectRepository : ISubjectRepository
             var named = tenantNotices
                 .Where(n => n.UserId == subjectKey
                     || (n.SourceId != null
-                        && ((NotificationSubjectNaming.PointingAtRequests.Contains(n.Type) && requestIds.Contains(n.SourceId))
-                            || (NotificationSubjectNaming.PointingAtSubject.Contains(n.Type) && n.SourceId == subjectKey))));
+                        && NotificationSubjectNaming.PointingAtRequests.Contains(n.Type)
+                        && requestIds.Contains(n.SourceId)));
             var othersHeld = await db.WriteWithHistoryClampLiftedAsync(
                 async token =>
                 {
@@ -684,7 +737,7 @@ public class SubjectRepository : ISubjectRepository
                     return held;
                 },
                 ct);
-            removed.AddRange(othersHeld.Select(n => new RemovedNotice(tenantId, n.UserId, InAppNotificationMapper.ToDomain(n).ToDto())));
+            removed.AddRange(othersHeld.Select(n => new RemovedNotice(tenantId, n.UserId, InAppNotificationMapper.ToDomain(n).ToDto(shownInBell: false, raisedOnDevice: false))));
             await requests.ExecuteDeleteAsync(ct);
         }
 
@@ -732,24 +785,18 @@ public class SubjectRepository : ISubjectRepository
     public virtual async Task<bool> IsPlatformAdminAsync(Guid subjectId, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        return await lease.Context.Subjects.AsNoTracking()
+        var state = await lease.Context.Subjects.AsNoTracking()
             .Where(s => s.Id == subjectId)
-            .Select(s => s.IsPlatformAdmin && s.IsActive)
+            .Select(s => new SubjectSignInState(s.IsActive, s.IsPlatformAdmin, s.Kind))
             .FirstOrDefaultAsync(ct);
+        return state?.IsActivePlatformAdmin ?? false;
     }
 
     /// <inheritdoc/>
     public virtual async Task<bool> AnyPlatformAdminAsync(CancellationToken ct)
     {
         await using var db = await Pinnable.CreatePlatformAsync(ct);
-        return await db.Subjects.AnyAsync(s => s.IsPlatformAdmin, ct);
-    }
-
-    /// <inheritdoc/>
-    public virtual async Task<int> CountPlatformAdminsAsync(CancellationToken ct)
-    {
-        await using var lease = await OpenAsync(ct);
-        return await lease.Context.Subjects.CountAsync(s => s.IsPlatformAdmin, ct);
+        return await PlatformAdmins(db).AnyAsync(ct);
     }
 
     /// <inheritdoc/>
@@ -760,7 +807,7 @@ public class SubjectRepository : ISubjectRepository
 
         await using var db = await Pinnable.CreatePlatformAsync(ct);
         var ids = subjectIds.ToList();
-        var subjects = await db.Subjects.Where(s => ids.Contains(s.Id)).ToListAsync(ct);
+        var subjects = await db.Subjects.OfThisServer().Where(s => ids.Contains(s.Id)).ToListAsync(ct);
         foreach (var subject in subjects)
             subject.IsPlatformAdmin = true;
 
@@ -802,7 +849,7 @@ public class SubjectRepository : ISubjectRepository
     /// </summary>
     private async Task<List<SubjectEntity>?> LoadStrandedPlatformAdminsAsync(NocturneDbContext db, CancellationToken ct)
     {
-        var admins = db.Subjects.Where(s => s.IsPlatformAdmin);
+        var admins = PlatformAdmins(db);
         var reachable = admins.WhoCanSignIn(db, _linkRoute, db.SubjectOidcIdentities);
         if (await reachable.AnyAsync(ct))
             return null;
@@ -816,6 +863,13 @@ public class SubjectRepository : ISubjectRepository
 
         return stranded;
     }
+
+    /// <summary>
+    /// The subjects flagged platform admin that may act as one: accounts of this server only, as
+    /// <see cref="SubjectSignInState.IsActivePlatformAdmin"/> reads a loaded row.
+    /// </summary>
+    private static IQueryable<SubjectEntity> PlatformAdmins(NocturneDbContext db) =>
+        db.Subjects.OfThisServer().Where(s => s.IsPlatformAdmin);
 
     /// <summary>
     /// Whether the subject holds an unredeemed, unexpired recovery code or recovery session on any
@@ -844,7 +898,7 @@ public class SubjectRepository : ISubjectRepository
         await using var db = await Pinnable.CreateForSubjectAsync(subjectId, ct);
         return await db.Subjects.AsNoTracking()
             .Where(s => s.Id == subjectId)
-            .Select(s => new SubjectSignInState(s.IsActive, s.IsPlatformAdmin))
+            .Select(s => new SubjectSignInState(s.IsActive, s.IsPlatformAdmin, s.Kind))
             .FirstOrDefaultAsync(ct);
     }
 
@@ -1058,7 +1112,7 @@ public class SubjectRepository : ISubjectRepository
 
     /// <summary>The subjects <see cref="ISubjectRepository.AdoptForSetupAsync"/> may adopt for <paramref name="identityId"/>.</summary>
     private static IQueryable<SubjectEntity> AdoptableBySetup(NocturneDbContext db, Guid identityId) =>
-        db.Subjects.Where(s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && !s.IsPlatformAdmin
+        db.Subjects.OfThisServer().Where(s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && !s.IsPlatformAdmin
             && !db.TenantMembers.Any(m => m.SubjectId == s.Id)
             && !db.PasskeyCredentials.Any(c => c.SubjectId == s.Id)
             && !db.TotpCredentials.Any(t => t.SubjectId == s.Id)
@@ -1130,7 +1184,7 @@ public class SubjectRepository : ISubjectRepository
             ? db.SubjectOidcIdentities.Where(o => o.Id != kept)
             : db.SubjectOidcIdentities;
 
-        var unclaimed = db.Subjects.Where(s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && !s.IsPlatformAdmin
+        var unclaimed = db.Subjects.OfThisServer().Where(s => s.IsActive && !s.IsSystemSubject && !s.IsDemoSubject && !s.IsPlatformAdmin
             && s.LastLoginAt == null
             && !otherIdentities.Any(o => o.SubjectId == s.Id)
             && !db.PasskeyCredentials.Any(c => c.SubjectId == s.Id)
@@ -1210,10 +1264,14 @@ public class SubjectRepository : ISubjectRepository
         yield return db.ClientDevices.IgnoreQueryFilters().Where(d => d.TenantId == tenantId && d.SubjectId == subjectId).Select(d => d.Id);
         yield return db.OAuthDeviceCodes.IgnoreQueryFilters().Where(c => c.TenantId == tenantId && c.SubjectId == subjectId).Select(c => c.Id);
         yield return db.AlertInvites.IgnoreQueryFilters().Where(i => i.TenantId == tenantId && (i.CreatedBy == subjectId || i.UsedBy == subjectId)).Select(i => i.Id);
-        yield return db.AlertExcursionReceipts.IgnoreQueryFilters().Where(r => r.TenantId == tenantId && r.ActorKind == AlertReceiptActorKind.Member && r.ActorId == subjectId).Select(r => r.Id);
+        yield return db.AlertExcursionEvents.IgnoreQueryFilters().Where(e => e.TenantId == tenantId && e.ActorKind == AlertActorKind.Member && e.ActorId == subjectId).Select(e => e.Id);
+        yield return db.AlertExcursionReceipts.IgnoreQueryFilters().Where(r => r.TenantId == tenantId && r.ActorKind == AlertActorKind.Member && r.ActorId == subjectId).Select(r => r.Id);
         yield return db.TeamTenantAccess.Where(a => a.TenantId == tenantId && a.ApprovedBySubjectId == subjectId).Select(a => a.Id);
         yield return db.TeamSiteDeclines.Where(d => d.TeamTenantAccess!.TenantId == tenantId && d.SubjectId == subjectId).Select(d => d.Id);
         yield return db.TeamSiteBlocks.Where(b => b.TenantId == tenantId && (b.SubjectId == subjectId || b.CreatedBySubjectId == subjectId)).Select(b => b.Id);
+        yield return db.Goals.IgnoreQueryFilters().Where(g => g.TenantId == tenantId && (g.ProposedBy == subjectId || g.AgreedBy == subjectId)).Select(g => g.Id);
+        yield return db.GoalEvents.IgnoreQueryFilters().Where(e => e.TenantId == tenantId && e.SubjectId == subjectId).Select(e => e.Id);
+        yield return db.WrappedLinks.IgnoreQueryFilters().Where(l => l.TenantId == tenantId && (l.CreatedBySubjectId == subjectId || l.RevokedBySubjectId == subjectId)).Select(l => l.Id);
     }
 
     /// <inheritdoc/>
@@ -1295,9 +1353,8 @@ public class SubjectRepository : ISubjectRepository
         await using var db = await Pinnable.CreateSystemPinnedAsync(tenantId, ct);
         return await db.TenantMembers.AsNoTracking()
             .Where(m => m.TenantId == tenantId)
-            .AnyAsync(m =>
-                db.PasskeyCredentials.Any(c => c.SubjectId == m.SubjectId) ||
-                db.WorkingOidcIdentities().Any(o => o.SubjectId == m.SubjectId), ct);
+            .WhoHoldSetupCredentials(db)
+            .AnyAsync(ct);
     }
 
     /// <inheritdoc/>

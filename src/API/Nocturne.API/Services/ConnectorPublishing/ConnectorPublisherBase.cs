@@ -3,6 +3,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -100,6 +101,49 @@ internal abstract class ConnectorPublisherBase
     }
 
     /// <summary>
+    /// Moves each live row of <paramref name="source"/> that a record of <paramref name="records"/> names
+    /// by legacy id by <paramref name="redate"/> (<see cref="StoredRedate"/>), under the same system
+    /// attribution as <see cref="PublishAsync"/>, and writes it with <see cref="StoredRedate.WriteAsync"/>.
+    /// It never inserts or restores a row. <paramref name="beforeWrite"/> runs on the moved rows before any
+    /// is written.
+    /// </summary>
+    protected async Task<bool> RedateAsync<TRecord>(
+        IEnumerable<TRecord> records,
+        ILegacyKeyedRepository<TRecord> repository,
+        string source,
+        Func<TRecord, TRecord, bool> redate,
+        CancellationToken ct,
+        Func<List<TRecord>, CancellationToken, Task>? beforeWrite = null)
+        where TRecord : class, IV4Record
+    {
+        var wanted = StoredRedate.ByLegacyId(records);
+        var moved = new List<TRecord>();
+        try
+        {
+            using (SystemAuditScope.Push(_auditContext))
+            {
+                moved.AddRange((await StoredRedate.ReadAsync(repository, wanted.Keys, source, ct))
+                    .Where(pair => redate(pair.Value, wanted[pair.Key]))
+                    .Select(pair => pair.Value));
+                if (moved.Count == 0)
+                    return true;
+
+                await StoredRedate.WriteAsync(repository, moved, beforeWrite, CancellationToken.None, ct);
+            }
+
+            Logger.LogInformation(
+                "Moved {Count} stored {RecordType} records of {Source} to the times the source now reads",
+                moved.Count, typeof(TRecord).Name, source);
+            return true;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            LogPublishFailure(ex, moved, source);
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Publishes the records of <paramref name="records"/> that none of <paramref name="heldBy"/>
     /// holds, under their id or under the <see cref="ProcessableDocumentBase.UpstreamIdentifier"/>
     /// a written-back copy returns with. Records without an id are dropped: nothing could tell them
@@ -176,6 +220,61 @@ internal abstract class ConnectorPublisherBase
         }
 
         return fingerprints;
+    }
+
+    /// <summary>
+    /// The records of <paramref name="records"/> to write: one nothing holds when
+    /// <paramref name="selectUnheld"/> says so, and one <paramref name="source"/> holds when
+    /// <paramref name="alwaysWrite"/> says so or <see cref="RepublishByFingerprint"/> does. A record the user
+    /// deleted, or one only another source holds, is left out. Rows that carry no fingerprint are stamped.
+    /// </summary>
+    /// <param name="keys">The key store of the tables the record type is stored in.</param>
+    /// <param name="source">The connector source whose rows carry the fingerprints.</param>
+    /// <param name="records">The candidate records, each with an id.</param>
+    /// <param name="extraKeys">Keys to look up beside each record's id and upstream identifier.</param>
+    /// <param name="fingerprint">The fingerprint of a record as the source now sends it.</param>
+    /// <param name="selectUnheld">Given a record whose id nothing holds, and every key held, whether to write it.</param>
+    /// <param name="alwaysWrite">Records written whatever their fingerprint, when held.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    protected static async Task<List<TRecord>> SelectByFingerprintAsync<TRecord>(
+        IFingerprintedLegacyKeys keys,
+        string source,
+        IReadOnlyList<TRecord> records,
+        IEnumerable<string> extraKeys,
+        Func<TRecord, string> fingerprint,
+        Func<TRecord, IReadOnlySet<string>, bool> selectUnheld,
+        Func<TRecord, bool>? alwaysWrite,
+        CancellationToken ct)
+        where TRecord : ProcessableDocumentBase
+    {
+        var lookup = records.SelectMany(KeysOf).Concat(extraKeys).ToHashSet(StringComparer.Ordinal);
+        var (held, deletedByUser) = await keys.GetHeldLegacyIdsAsync(lookup, ct);
+        var stamped = await keys.GetFingerprintsFromSourceAsync(
+            source, [.. records.Select(r => r.Id!).Where(held.Contains)], ct);
+
+        var selected = new List<TRecord>();
+        var republish = new RepublishByFingerprint();
+        foreach (var record in records)
+        {
+            var id = record.Id!;
+            if (!held.Contains(id))
+            {
+                if (selectUnheld(record, held))
+                    selected.Add(record);
+                continue;
+            }
+
+            if (deletedByUser.Contains(id) || !stamped.TryGetValue(id, out var prior))
+                continue;
+
+            if (alwaysWrite?.Invoke(record) == true)
+                selected.Add(record);
+            else if (republish.ShouldWrite(id, prior, fingerprint(record)))
+                selected.Add(record);
+        }
+
+        await republish.StampAsync(baselines => keys.StampUnfingerprintedAsync(source, baselines, ct));
+        return selected;
     }
 
     private static IEnumerable<string> KeysOf(ProcessableDocumentBase record)

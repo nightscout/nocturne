@@ -44,18 +44,14 @@ const JsonSchemaSchema = z.looseObject({
 export type JsonSchema = z.infer<typeof JsonSchemaSchema>;
 
 /**
- * The API returns `JsonDocument` for schemas. NSwag sometimes represents this as
- * `{ rootElement: ... }`, and sometimes the object is returned directly.
+ * The API returns `JsonDocument` for schemas. NSwag sometimes represents this as `{ rootElement:
+ * ... }`, and sometimes the object is returned directly.
  *
- * This helper normalizes the response into a JSON schema object, and provides a
- * minimal "not configurable" schema when the payload is empty.
+ * This helper normalizes the response into a JSON schema object, and provides a minimal "not
+ * configurable" schema when the payload is empty.
  */
-export function normalizeConnectorJsonSchema(
-  result: unknown,
-  connectorName: string,
-): JsonSchema {
-  const candidate =
-    isRecord(result) && result.rootElement != null ? result.rootElement : result;
+export function normalizeConnectorJsonSchema(result: unknown, connectorName: string): JsonSchema {
+  const candidate = isRecord(result) && result.rootElement != null ? result.rootElement : result;
   const parsed = JsonSchemaSchema.safeParse(candidate);
 
   if (!parsed.success || Object.keys(parsed.data.properties).length === 0) {

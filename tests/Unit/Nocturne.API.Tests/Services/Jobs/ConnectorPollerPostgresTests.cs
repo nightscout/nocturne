@@ -128,11 +128,12 @@ public sealed class ConnectorPollerPostgresTests(ConnectorPollerPostgresTests.Da
     }
 
     /// <summary>
-    /// A tenant with no usable configuration is parked for a day, and a configuration write reopens
-    /// it a minute later, and the run that follows syncs.
+    /// A tenant with no stored configuration finishes its row, which neither comes due again nor is
+    /// enrolled again, and a configuration write reopens it a minute later, and the run that follows
+    /// syncs.
     /// </summary>
     [Fact]
-    public async Task An_unconfigured_row_parks_for_a_day_and_a_configuration_write_reopens_it_a_minute_later()
+    public async Task An_unconfigured_row_finishes_and_a_configuration_write_reopens_it_a_minute_later()
     {
         var tenant = Guid.CreateVersion7();
         await SeedTenantAsync(tenant);
@@ -143,15 +144,12 @@ public sealed class ConnectorPollerPostgresTests(ConnectorPollerPostgresTests.Da
         _clock.SetUtcNow(Start + PhaseOf(tenant));
 
         (await RunDueAsync(scheduler)).Should().Be(1);
-        var parkedUntil = _clock.GetUtcNow() + TimeSpan.FromDays(1);
-        (await DueAtAsync(tenant)).Should().Be(parkedUntil);
+        (await NextDueAtAsync(PollerName, tenant)).Should().BeNull("the row is finished");
 
-        _clock.SetUtcNow(parkedUntil - TimeSpan.FromSeconds(1));
+        _clock.Advance(TimeSpan.FromDays(30));
         await scheduler.EnrolAsync(default);
-        (await RunDueAsync(scheduler)).Should().Be(0, "the row is not claimed again within the day");
-
-        _clock.SetUtcNow(parkedUntil);
-        (await RunDueAsync(scheduler)).Should().Be(1, "the row is looked at again after the day");
+        (await RunDueAsync(scheduler)).Should().Be(0, "a finished row is neither due nor enrolled again");
+        (await NextDueAtAsync(PollerName, tenant)).Should().BeNull();
         poller.Syncs.Should().BeEmpty();
 
         _configured = true;
@@ -159,7 +157,7 @@ public sealed class ConnectorPollerPostgresTests(ConnectorPollerPostgresTests.Da
         nudge.Invalidate("pollertest", tenant);
         await WaitForDueAtAsync(tenant, due => due == written + TimeSpan.FromMinutes(1));
         _clock.SetUtcNow(written + TimeSpan.FromMinutes(1));
-        (await RunDueAsync(scheduler)).Should().Be(1, "the configuration write made the parked row due a minute later");
+        (await RunDueAsync(scheduler)).Should().Be(1, "the configuration write made the finished row due a minute later");
         poller.Syncs.Select(s => s.Tenant).Should().Equal(tenant);
         (await DueAtAsync(tenant)).Should().BeAfter(_clock.GetUtcNow(), "a configured row recurs on its interval");
     }
@@ -281,19 +279,27 @@ public sealed class ConnectorPollerPostgresTests(ConnectorPollerPostgresTests.Da
         (await RunDueAsync(scheduler)).Should().Be(1);
     }
 
+    /// <summary>
+    /// An inactive tenant's row is not claimed and stays due, so the tenant syncs on the first claim
+    /// after it is active again, with nothing having reopened the row.
+    /// </summary>
     [Fact]
-    public async Task An_inactive_tenants_row_parks_for_an_hour()
+    public async Task An_inactive_tenants_row_is_not_claimed_and_syncs_once_the_tenant_is_active_again()
     {
         var tenant = Guid.CreateVersion7();
         await SeedTenantAsync(tenant, active: false);
         var (scheduler, poller) = Start_();
         await scheduler.EnrolAsync(default);
-        _clock.SetUtcNow(Start + PhaseOf(tenant));
+        var due = Start + PhaseOf(tenant);
+        _clock.SetUtcNow(due + TimeSpan.FromHours(3));
 
-        (await RunDueAsync(scheduler)).Should().Be(1);
-
+        (await RunDueAsync(scheduler)).Should().Be(0, "an inactive tenant's row is left unclaimed");
         poller.Attempts.Should().Be(0);
-        (await DueAtAsync(tenant)).Should().Be(_clock.GetUtcNow() + TimeSpan.FromHours(1));
+        (await DueAtAsync(tenant)).Should().Be(due, "the row stays due");
+
+        await SetActiveAsync(tenant, true);
+        (await RunDueAsync(scheduler)).Should().Be(1, "the reactivated tenant's row is claimed at once");
+        poller.Syncs.Select(s => s.Tenant).Should().Equal(tenant);
     }
 
     private Task WaitForDueAtAsync(Guid tenant, Func<DateTimeOffset, bool> holds) =>
@@ -373,6 +379,19 @@ public sealed class ConnectorPollerPostgresTests(ConnectorPollerPostgresTests.Da
         (await Ledger().ListAsync(100_000, default)).Rows.Single(r => r.Job == PollerName && r.TenantId == tenant);
 
     private async Task<DateTimeOffset> DueAtAsync(Guid tenant) => (await RowAsync(tenant)).NextDueAt!.Value;
+
+    private async Task<DateTimeOffset?> NextDueAtAsync(string job, Guid tenant) =>
+        (await Ledger().ListAsync(100_000, default)).Rows.Single(r => r.Job == job && r.TenantId == tenant).NextDueAt;
+
+    private async Task SetActiveAsync(Guid tenant, bool active)
+    {
+        await using var conn = new NpgsqlConnection(_migrator);
+        await conn.OpenAsync();
+        await using var update = new NpgsqlCommand("UPDATE tenants SET is_active = @active WHERE id = @id", conn);
+        update.Parameters.AddWithValue("id", tenant);
+        update.Parameters.AddWithValue("active", active);
+        await update.ExecuteNonQueryAsync();
+    }
 
     private async Task SeedTenantAsync(Guid tenant, bool active = true)
     {

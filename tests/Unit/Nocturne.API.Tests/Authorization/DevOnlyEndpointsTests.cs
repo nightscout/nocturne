@@ -9,6 +9,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Moq;
 using Nocturne.API.Authorization;
+using Nocturne.API.Tests.Infrastructure;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Authorization;
@@ -72,9 +74,10 @@ public class DevOnlyEndpointsTests
     /// variable belongs.
     /// </summary>
     [Fact]
+    [Trait("Category", "Guard")]
     public void NothingADeploymentStartsFrom_SetsTheVariable()
     {
-        var root = RepositoryRoot();
+        var root = RepoTree.Root;
         var roots = new[]
         {
             Path.Combine(root, "src", "API", "Nocturne.API"),
@@ -83,8 +86,7 @@ public class DevOnlyEndpointsTests
 
         var offenders = roots
             .Where(Directory.Exists)
-            .SelectMany(dir => Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
-            .Where(path => !IsBuildOutput(path))
+            .SelectMany(dir => RepoTree.EnumerateFiles(dir))
             .Where(path => IsConfigFile(path))
             .Where(path => File.ReadAllText(path).Contains(DevOnlyEndpoints.EnableVariable, StringComparison.Ordinal))
             .Select(path => Path.GetRelativePath(root, path))
@@ -121,10 +123,6 @@ public class DevOnlyEndpointsTests
             .AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value)))
             .Build();
 
-    private static bool IsBuildOutput(string path) =>
-        path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-        || path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}");
-
     private static bool IsConfigFile(string path)
     {
         var name = Path.GetFileName(path);
@@ -133,18 +131,5 @@ public class DevOnlyEndpointsTests
             || name.EndsWith(".yml", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith(".env", StringComparison.OrdinalIgnoreCase)
             || name.EndsWith(".tpl", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "tests", "Unit")))
-                return directory.FullName;
-            directory = directory.Parent;
-        }
-
-        throw new InvalidOperationException("Repository root not found above " + AppContext.BaseDirectory);
     }
 }

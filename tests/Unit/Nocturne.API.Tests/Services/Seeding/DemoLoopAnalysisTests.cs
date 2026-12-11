@@ -1,18 +1,18 @@
-using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Services.Demo.Configuration;
 using Nocturne.Services.Demo.Services;
-using Xunit;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Services.Seeding;
@@ -65,30 +65,42 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
         var segments = new Mock<IBasalSegmentService>();
         segments.Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .Returns((long start, long end, CancellationToken _) => Clip(schedule, start, end));
-        var therapy = new Mock<ITherapySettingsResolver>();
-        therapy.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        var builder = new BasalSeriesBuilder(therapy.Object, segments.Object, NullLogger<BasalSeriesBuilder>.Instance);
+        var builder = new BasalSeriesBuilder(segments.Object, NullLogger<BasalSeriesBuilder>.Instance);
 
         var profile = DemoTherapyProfile.BuildProfile(config, DateTime.UtcNow, "Pacific/Auckland").Store[DemoTherapyProfile.ProfileName];
         static List<ScheduleEntry> Entries(IEnumerable<TimeValue> values) =>
             [.. values.Select(v => new ScheduleEntry { Time = v.Time, Value = v.Value, TimeAsSeconds = v.TimeAsSeconds })];
         var snapshot = new TherapySnapshot(
             profile.Dia, profile.CarbsHr, Zone, null, 0,
-            Entries(profile.Sens), Entries(profile.CarbRatio), Entries(profile.Basal));
+            Entries(profile.Sens), Entries(profile.CarbRatio));
         var timeline = new TherapyTimeline([new TherapySegment(from - DailyProfileCalculator.ActingMs, to + 1, snapshot)]);
 
-        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, to);
-        var scheduled = new ScheduledBasal(timeline.BasalSegments(), []);
-        var series = builder.BuildAsync(clipped, from, to, snapshot.BasalRateAt(from), []).GetAwaiter().GetResult();
+        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, to);
+        var scheduled = new ScheduledBasal(
+            [.. Clip(schedule, from - DailyProfileCalculator.ActingMs, to + 1).ToBlockingEnumerable()], []);
+        var series = builder.BuildAsync(clipped, from, to, []).GetAwaiter().GetResult();
         var iob = new IobCalculator(null!, null!, null!, null!, null!, null!);
-        var cob = new CobCalculator(NullLogger<CobCalculator>.Instance, iob, null!, null!, null!, null!);
+        var cob = new CobCalculator(iob, null!, null!, null!, null!);
 
         var spans = DemoLifestyleSeeds.BuildSpans(End.Date, DemoLoopHealthTests.Days, End);
-        List<MillsInterval> SpansOf(StateSpanCategory category, string? state = null) =>
+        List<MillsInterval> SpansOf(StateSpanCategory category) =>
         [
-            .. spans.Where(s => s.Category == category && (state is null || s.State == state))
+            .. spans.Where(s => s.Category == category)
                 .Select(s => new MillsInterval(Mills(s.StartLocal), s.EndLocal is { } end ? Mills(end) : to)),
         ];
+        var pumpModes = new Dictionary<StateSpanCategory, List<StateSpan>>
+        {
+            [StateSpanCategory.PumpMode] =
+            [
+                .. spans.Where(s => s.Category == StateSpanCategory.PumpMode).Select(s => new StateSpan
+                {
+                    Category = s.Category,
+                    State = s.State,
+                    StartTimestamp = Utc(s.StartLocal),
+                    EndTimestamp = s.EndLocal is { } end ? Utc(end) : null,
+                }),
+            ],
+        };
 
         var inputs = new SettingsEvidenceInputs
         {
@@ -102,8 +114,8 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
                     boluses.Select(b => new InsulinDose(b.Mills, b.Insulin, b.Kind == BolusKind.Algorithm))),
                 Carbs = [.. carbs.Select(c => new CarbEvent(c.Mills, c.Carbs))],
                 IobCob = IobCobSeries.Build(
-                    iob, cob, boluses, carbs, temps, timeline, scheduled,
-                    DeviceReadings.Of(run.Snapshots.Select(s => new ApsIobCobPoint(s.Timestamp, s.Iob, s.Cob, null)), null),
+                    iob, cob, boluses, carbs, temps, PumpSuspensions.None, timeline, scheduled,
+                    DeviceReadings.Of(run.Snapshots.Select(s => SeriesPoints.Aps(s.Timestamp, s.Iob, s.Cob)), null),
                     from, to - 1, to - 1, 5 * Minute),
                 CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
                     evidence, boluses.Select(b => b.Mills).Concat(carbs.Select(c => c.Mills))),
@@ -114,8 +126,12 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
                 Overrides = SpansOf(StateSpanCategory.Override),
                 TemporaryTargets = SpansOf(StateSpanCategory.TemporaryTarget),
                 Illness = SpansOf(StateSpanCategory.Illness),
-                OpenLoop = LoopAnalysisMask.OpenLoop(
-                    SpansOf(StateSpanCategory.PumpMode, nameof(PumpModeState.Manual)), [], [], run.Cycles.Select(c => new ApsLoopState(c.Mills, c.LoopClosed))).Intervals,
+                OpenLoop = LoopAnalysisService.OpenLoop(
+                    pumpModes,
+                    [],
+                    new DeviceDateClock(new TimezoneTimeline([]), null, null),
+                    [.. run.Cycles.Select(c => new ApsLoopState(c.Mills, c.LoopClosed))],
+                    to).Intervals,
             },
             Therapy = timeline,
         };
@@ -157,6 +173,8 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
     }
 
     private static long Mills(DateTime local) => new DateTimeOffset(local).ToUnixTimeMilliseconds();
+
+    private static DateTime Utc(DateTime local) => new DateTimeOffset(local).UtcDateTime;
 
     private static LoopAnalysisMask Mask(long from, long to) =>
         LoopAnalysisMask.Build(new LoopAnalysisMasks(), from, to, Zone, Week.Value.Inputs.Sources);

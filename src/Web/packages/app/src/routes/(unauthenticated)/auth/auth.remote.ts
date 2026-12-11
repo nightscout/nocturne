@@ -1,13 +1,13 @@
 /**
  * Authentication Remote Functions
  *
- * Server-side functions for handling authentication using SvelteKit's remote functions.
- * These use Zod for validation and the API client for backend communication.
+ * Server-side functions for handling authentication using SvelteKit's remote functions. These use
+ * Zod for validation and the API client for backend communication.
  *
- * Password-based auth has been removed in favor of passkey authentication.
- * Passkey WebAuthn ceremony functions are in the generated remote functions
- * (passkeys.generated.remote.ts). The WebAuthn browser API calls
- * (startRegistration/startAuthentication) run client-side in the components.
+ * Password-based auth has been removed in favor of passkey authentication. Passkey WebAuthn
+ * ceremony functions are in the generated remote functions (passkeys.generated.remote.ts). The
+ * WebAuthn browser API calls (startRegistration/startAuthentication) run client-side in the
+ * components.
  */
 
 import { z } from "zod";
@@ -18,12 +18,9 @@ import type { OidcProviderInfo } from "@nocturne/api-client";
 import { clearAuthCookies } from "#lib/config/auth-cookies.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
 import { rateLimitedError } from "#lib/forms/submit-messages.svelte.js";
-import { safeReturnUrl } from "#lib/navigation/safe-return-url.js";
+import { recoveryEnrolmentAddress } from "#lib/navigation/recovery-enrolment.js";
 import { classifyRecoveryError, type RecoveryFailure } from "./recovery-error";
-import {
-  classifyAuthenticatorError,
-  type AuthenticatorFailure,
-} from "./authenticator-error";
+import { classifyAuthenticatorError, type AuthenticatorFailure } from "./authenticator-error";
 
 const RECOVERY_FAILURE_MESSAGES: Record<RecoveryFailure, () => string> = {
   // The API deliberately doesn't say which of the two was wrong.
@@ -43,26 +40,17 @@ const AUTHENTICATOR_FAILURE_MESSAGES: Record<AuthenticatorFailure, () => string>
 // Helper Functions
 // ============================================================================
 
-/**
- * Get API client from request event, handling misconfiguration gracefully
- */
+/** Get API client from request event, handling misconfiguration gracefully */
 function getApiClient() {
   const event = getRequestEvent();
   if (!event?.locals?.apiClient) {
-    throw new Error(
-      "API client not configured. Please check your server configuration."
-    );
+    throw new Error("API client not configured. Please check your server configuration.");
   }
   return event.locals.apiClient;
 }
 
-/**
- * Safely call API and handle connection errors
- */
-async function safeApiCall<T>(
-  fn: () => Promise<T>,
-  fallback?: T
-): Promise<T | null> {
+/** Safely call API and handle connection errors */
+async function safeApiCall<T>(fn: () => Promise<T>, fallback?: T): Promise<T | null> {
   try {
     return await fn();
   } catch (error) {
@@ -72,10 +60,7 @@ async function safeApiCall<T>(
     // Check for specific error types
     if (error instanceof Error) {
       // Connection refused or network error
-      if (
-        error.message.includes("ECONNREFUSED") ||
-        error.message.includes("fetch failed")
-      ) {
+      if (error.message.includes("ECONNREFUSED") || error.message.includes("fetch failed")) {
         console.error("Cannot connect to API server");
       }
     }
@@ -92,10 +77,7 @@ async function safeApiCall<T>(
 // Query Functions
 // ============================================================================
 
-/**
- * Get OIDC provider configuration
- * Returns enabled OIDC providers for external authentication
- */
+/** Get OIDC provider configuration Returns enabled OIDC providers for external authentication */
 export const getOidcProviders = query(async () => {
   const result = await safeApiCall(async () => {
     const api = getApiClient();
@@ -112,9 +94,8 @@ export const getOidcProviders = query(async () => {
 });
 
 /**
- * Get current authentication state
- * Used to check if user is already logged in. `unreadable` is set when the API could not be asked,
- * so "not signed in" is then not an answer.
+ * Get current authentication state Used to check if user is already logged in. `unreadable` is set
+ * when the API could not be asked, so "not signed in" is then not an answer.
  */
 export const getAuthState = query(async () => {
   const event = getRequestEvent();
@@ -130,9 +111,8 @@ export const getAuthState = query(async () => {
 });
 
 /**
- * Get current session info
- * Used by client-side store to check authentication state. `unavailable` is set when the API could
- * not answer, so an error is never read as "signed out".
+ * Get current session info Used by client-side store to check authentication state. `unavailable`
+ * is set when the API could not answer, so an error is never read as "signed out".
  */
 export const getSessionInfo = query(async () => {
   const event = getRequestEvent();
@@ -161,22 +141,21 @@ export const getSessionInfo = query(async () => {
   }
 });
 
-/**
- * Get available OIDC providers
- */
+/** Get available OIDC providers */
 export const getProvidersInfo = query(async () => {
   const api = getApiClient();
 
   try {
     const providers = await api.oidc.getProviders();
     return {
-      providers: providers?.map((p) => ({
-        id: p.id,
-        name: p.name,
-        icon: p.icon,
-        buttonColor: p.buttonColor,
-        buttonForegroundColor: p.buttonForegroundColor,
-      })) ?? [],
+      providers:
+        providers?.map((p) => ({
+          id: p.id,
+          name: p.name,
+          icon: p.icon,
+          buttonColor: p.buttonColor,
+          buttonForegroundColor: p.buttonForegroundColor,
+        })) ?? [],
     };
   } catch (error) {
     console.error("Failed to get providers:", error);
@@ -217,9 +196,7 @@ export const refreshSession = command(async () => {
   }
 });
 
-/**
- * Logout and clear session cookies
- */
+/** Logout and clear session cookies */
 export const logoutSession = command(z.string().optional(), async (_providerId) => {
   const event = getRequestEvent();
   if (!event) {
@@ -256,9 +233,8 @@ const recoveryCodeSchema = z.object({
 });
 
 /**
- * Authenticator-code fields. The account is named by the step-up token the
- * passkey step returned, not by the person signing in, because the code alone
- * is not a sign-in method.
+ * Authenticator-code fields. The account is named by the step-up token the passkey step returned,
+ * not by the person signing in, because the code alone is not a sign-in method.
  */
 const authenticatorSchema = z.object({
   stepUpToken: z.string().min(1),
@@ -267,114 +243,87 @@ const authenticatorSchema = z.object({
     .trim()
     .regex(/^\d{6}$/, "Enter the 6-digit code from your authenticator app"),
   trustDevice: z.boolean().optional(),
-  returnUrl: z.string().optional(),
 });
 
 /**
  * Sign in with a recovery code.
  *
- * Runs entirely on the server, so it works with JavaScript disabled: the
- * browser posts the form, the handler redirects on success, and a rejected code
- * comes back as a field-level issue on the re-rendered page.
+ * Verified on the server, so it works with JavaScript disabled: a plain post is redirected to the
+ * enrolment page, and a rejected code comes back as a field-level issue on the re-rendered page. An
+ * enhanced submit gets the address back instead, because the sign-in form moves on only while it is
+ * still on screen (see `lateSignIn`).
  *
- * A spent code buys a recovery session, which authorizes one enrolment and no session, so
- * the destination is the enrolment page and not the page the visitor asked for: that one
- * needs a session, which the new sign-in method gets them.
+ * A spent code buys a recovery session, which authorizes one enrolment and no session, so the
+ * destination is the enrolment page and not the page the visitor asked for: that one needs a
+ * session, which the new sign-in method gets them.
  */
-export const signInWithRecoveryCode = form(
-  recoveryCodeSchema,
-  async (data, issue) => {
-    const api = getApiClient();
+export const signInWithRecoveryCode = form(recoveryCodeSchema, async (data, issue) => {
+  const api = getApiClient();
 
-    let failure: RecoveryFailure | null = null;
-    try {
-      const result = await api.passkey.recoveryVerify({
-        username: data.username,
-        code: data.code,
-      });
-      if (result?.success !== true) failure = "rejected";
-    } catch (err) {
-      failure = classifyRecoveryError(err);
-      // Log the status only: the response carries the submitted credentials.
-      console.error(
-        "Recovery code sign-in failed with status:",
-        errorStatus(err) ?? "none"
-      );
-    }
-
-    if (failure) invalid(issue.code(RECOVERY_FAILURE_MESSAGES[failure]()));
-
-    redirect(303, `/auth/recovery/passkey?${new URLSearchParams({ username: data.username })}`);
+  let failure: RecoveryFailure | null = null;
+  try {
+    const result = await api.passkey.recoveryVerify({
+      username: data.username,
+      code: data.code,
+    });
+    if (result?.success !== true) failure = "rejected";
+  } catch (err) {
+    failure = classifyRecoveryError(err);
+    // Log the status only: the response carries the submitted credentials.
+    console.error("Recovery code sign-in failed with status:", errorStatus(err) ?? "none");
   }
-);
+
+  if (failure) invalid(issue.code(RECOVERY_FAILURE_MESSAGES[failure]()));
+
+  const enrolment = recoveryEnrolmentAddress(data.username);
+  if (!getRequestEvent().isRemoteRequest) redirect(303, enrolment);
+  return { enrolment };
+});
 
 /**
- * Finish signing in with a code from an authenticator app, after the passkey
- * step returned a step-up token. Server-side for the same reason as
- * {@link signInWithRecoveryCode}.
+ * Finish signing in with a code from an authenticator app, after the passkey step returned a
+ * step-up token. It does not redirect: the sign-in form moves on only while it is still on screen
+ * (see `lateSignIn`).
  */
-export const signInWithAuthenticator = form(
-  authenticatorSchema,
-  async (data, issue) => {
-    const api = getApiClient();
+export const signInWithAuthenticator = form(authenticatorSchema, async (data, issue) => {
+  const api = getApiClient();
 
-    let failure: AuthenticatorFailure | null = null;
-    try {
-      const result = await api.totp.login({
-        stepUpToken: data.stepUpToken,
-        code: data.code,
-        trustDevice: data.trustDevice === true,
-      });
-      if (result?.success !== true) failure = "rejected";
-    } catch (err) {
-      failure = classifyAuthenticatorError(err);
-      console.error(
-        "Authenticator sign-in failed with status:",
-        errorStatus(err) ?? "none"
-      );
-    }
-
-    if (failure) invalid(issue.code(AUTHENTICATOR_FAILURE_MESSAGES[failure]()));
-
-    redirect(303, safeReturnUrl(data.returnUrl));
+  let failure: AuthenticatorFailure | null = null;
+  try {
+    const result = await api.totp.login({
+      stepUpToken: data.stepUpToken,
+      code: data.code,
+      trustDevice: data.trustDevice === true,
+    });
+    if (result?.success !== true) failure = "rejected";
+  } catch (err) {
+    failure = classifyAuthenticatorError(err);
+    console.error("Authenticator sign-in failed with status:", errorStatus(err) ?? "none");
   }
-);
+
+  if (failure) invalid(issue.code(AUTHENTICATOR_FAILURE_MESSAGES[failure]()));
+});
 
 /**
- * Set auth cookies after successful passkey login.
- * Called from the client after the passkey completion endpoint returns tokens.
- *
- * The passkey completion API response already sets auth cookies on the browser
- * via Set-Cookie headers (with the correct Domain attribute). This command
- * validates the session server-side so that propagateAuthCookies can forward
- * any rotated tokens with the proper domain, avoiding duplicate cookies that
- * would cause stale/revoked tokens to linger on the parent domain.
+ * Validates the session a passkey sign-in has just opened, after the passkey completion endpoint
+ * answered. Takes no input: the browser already holds the auth cookies, set by that endpoint's
+ * Set-Cookie headers with the correct Domain attribute. Reading the session here lets
+ * propagateAuthCookies forward any rotated tokens with the same domain, so a stale or revoked token
+ * does not linger on the parent domain. Answers whether the session is authenticated.
  */
-export const setAuthCookies = command(
-  z.object({
-    accessToken: z.string(),
-    refreshToken: z.string().optional(),
-    expiresIn: z.number().optional(),
-    refreshExpiresIn: z.number().optional(),
-  }),
-  async () => {
-    const event = getRequestEvent();
-    if (!event) {
-      return { success: false };
-    }
-
-    // The browser already has auth cookies from the passkey API's Set-Cookie
-    // headers (forwarded through YARP). Calling getSession() validates the
-    // session and lets propagateAuthCookies forward any Set-Cookie headers
-    // from the API with the correct Domain attribute.
-    const api = getApiClient();
-    try {
-      const session = await api.oidc.getSession();
-      return { success: session?.isAuthenticated ?? false };
-    } catch {
-      // A session that will not validate is the answer, not an error to report:
-      // the caller's next step is to sign in either way.
-      return { success: false };
-    }
+export const setAuthCookies = command(async () => {
+  const event = getRequestEvent();
+  if (!event) {
+    return { success: false };
   }
-);
+
+  const api = getApiClient();
+  try {
+    const session = await api.oidc.getSession();
+    return { success: session?.isAuthenticated ?? false };
+  } catch {
+    // A session that will not validate is the answer, not an error to report:
+    // the caller's next step is to sign in either way.
+    return { success: false };
+  }
+});

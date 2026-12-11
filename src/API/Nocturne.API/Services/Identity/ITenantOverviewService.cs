@@ -23,14 +23,17 @@ public interface ITenantOverviewService
     /// membership, or <paramref name="credentialLimitTo24Hours"/>, limits the caller to the last
     /// 24 hours is read under that clamp. The flag rules <paramref name="rules"/> names are judged for each person
     /// (<see cref="IViewerFlagRules"/>), and their reasons merged into the person's. Only the people
-    /// <paramref name="query"/> keeps are listed, in its order; an empty query keeps everyone in the order above.
+    /// <paramref name="query"/> keeps are listed, in its order; an empty query keeps everyone in the order above. With
+    /// <paramref name="goals"/>, each person the caller may read reports for carries their goals in force
+    /// (<see cref="TenantOverviewItem.Goals"/>), judged by the judging of the flag rules.
     /// </summary>
     Task<TenantOverviewResponse> GetOverviewAsync(
         Guid subjectId, IReadOnlySet<string> tokenScopes, AuthType authType,
         OverviewRuleSet rules,
         PeopleQuery query,
         bool credentialLimitTo24Hours = false,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        bool goals = false);
 
     /// <summary>
     /// The groups the subject is in as current staff, for the People page's tabs
@@ -46,7 +49,7 @@ public interface ITenantOverviewService
     /// </summary>
     Task<TenantOverviewResponse?> GetGroupOverviewAsync(
         Guid subjectId, Guid groupId, IReadOnlySet<string> tokenScopes, AuthType authType,
-        OverviewRuleSet rules, PeopleQuery query, bool credentialLimitTo24Hours, CancellationToken ct);
+        OverviewRuleSet rules, PeopleQuery query, bool credentialLimitTo24Hours, CancellationToken ct, bool goals = false);
 
     /// <summary>
     /// <see cref="GetReviewAsync"/> for only the people of <paramref name="groupId"/> whose team's access has not
@@ -81,13 +84,37 @@ public interface ITenantOverviewService
     /// <see cref="GetGlucoseReadTenantsAsync"/> returns, whether it does not exist or the caller may not
     /// read it, and then nothing of the tenant is read. A caller with no subject of its own has no
     /// memberships, so it gets null. The read runs under the same history clamp as the overview's, and
-    /// judges the flag rules <paramref name="rules"/> names as the overview does.
+    /// judges the flag rules <paramref name="rules"/> names, and with <paramref name="goals"/> the person's goals, as the
+    /// overview does.
     /// </summary>
     Task<TenantPersonDetail?> GetPersonAsync(
         Guid? subjectId, Guid tenantId, IReadOnlySet<string> tokenScopes, AuthType authType,
         OverviewRuleSet rules,
         bool credentialLimitTo24Hours = false,
+        CancellationToken ct = default,
+        bool goals = false);
+
+    /// <summary>
+    /// <see cref="GetReviewAsync"/> for the one person of <paramref name="tenantId"/>, under the same access, clamp
+    /// and cache. Null where <see cref="GetPersonAsync"/> is null, and then nothing of the tenant is read.
+    /// </summary>
+    Task<TenantReviewResponse?> GetPersonReviewAsync(
+        Guid? subjectId, Guid tenantId, IReadOnlySet<string> tokenScopes, AuthType authType, int days,
+        bool credentialLimitTo24Hours = false,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// How many of <paramref name="people"/>, a subset of what <see cref="GetGlucoseReadTenantsAsync"/> returns,
+    /// <paramref name="fact"/>, a fact filter (<see cref="PeopleFilterKind.Fact"/>), keeps as <see cref="GetOverviewAsync"/>
+    /// judges it with no flag rules: where a rule on the same fact would give a reason. Like the overview it never waits
+    /// on a figure, so a person whose figure is not yet read is counted as pending, not matched.
+    /// </summary>
+    Task<FactFilterCount> CountFactMatchesAsync(
+        Guid subjectId,
+        IReadOnlyList<GlucoseReadTenant> people,
+        PeopleFilter fact,
+        bool credentialLimitTo24Hours,
+        CancellationToken ct);
 
     /// <summary>
     /// Returns every active tenant the subject may read glucose for: active memberships
@@ -109,14 +136,20 @@ public interface ITenantOverviewService
 /// <param name="Tenant">The tenant.</param>
 /// <param name="AllowedScopes">What the caller may see there.</param>
 /// <param name="MembershipLimitTo24Hours">
-/// The membership's own flag, before <see cref="MemberScopeResolver.IsHistoryClamped"/> combines it
+/// The membership's own flag, before <see cref="MemberScopeResolver.IsHistoryClamped(bool, bool, IEnumerable{string})"/> combines it
 /// with the credential's limit and the member's exemption.
 /// </param>
 /// <param name="EffectivePermissions">
-/// The membership's <see cref="TenantMemberRecord.EffectivePermissions"/>.
+/// The membership's <see cref="TenantMemberRecord.EffectivePermissions"/>, as they count on the
+/// caller's credential (<see cref="MemberScopeResolver.CountedPermissions"/>).
 /// </param>
 public sealed record GlucoseReadTenant(
     TenantRecord Tenant,
     IReadOnlySet<string> AllowedScopes,
     bool MembershipLimitTo24Hours,
     IReadOnlySet<string> EffectivePermissions);
+
+/// <summary>What <see cref="ITenantOverviewService.CountFactMatchesAsync"/> found.</summary>
+/// <param name="Matched">The people the fact filter keeps.</param>
+/// <param name="Pending">The people it is still being checked for, read in the background.</param>
+public sealed record FactFilterCount(int Matched, int Pending);

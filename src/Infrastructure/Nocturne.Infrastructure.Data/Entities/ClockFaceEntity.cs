@@ -6,10 +6,12 @@ namespace Nocturne.Infrastructure.Data.Entities;
 
 /// <summary>
 /// PostgreSQL entity for ClockFace (saved clock face configuration)
-/// Stores user-created clock face layouts with drag-and-drop configured elements
+/// Stores user-created clock face layouts with drag-and-drop configured elements.
+/// The id is the face's public link: anyone holding it reads what the layout shows, without signing in.
 /// </summary>
 [Table("clock_faces")]
-public class ClockFaceEntity : ITenantScoped, ISystemTimestamped, IEntityCreated
+[AuditHashedEntityId]
+public class ClockFaceEntity : ITenantScoped, ISystemTimestamped, IEntityCreated, IAuditable
 {
     /// <summary>
     /// Identifier of the tenant this clock face belongs to
@@ -41,6 +43,7 @@ public class ClockFaceEntity : ITenantScoped, ISystemTimestamped, IEntityCreated
     /// Clock face configuration as JSONB (rows, elements, settings)
     /// </summary>
     [Column("config", TypeName = "jsonb")]
+    [AuditJsonDiff(RedactedKeys = ["backgroundImage"])]
     public string ConfigJson { get; set; } = "{}";
 
     /// <summary>
@@ -54,18 +57,38 @@ public class ClockFaceEntity : ITenantScoped, ISystemTimestamped, IEntityCreated
     /// NocturneDbContext stamps this alongside <see cref="SysUpdatedAt"/>, with the same
     /// insert/modify split as <see cref="ISystemTimestamped.SysUpdatedAt"/>.
     /// </summary>
+    [AuditIgnored]
     [Column("updated_at")]
     public DateTime? UpdatedAt { get; set; }
 
     /// <summary>
+    /// The newest heartbeat from a screen showing the face's public view, visible or not. Written by
+    /// a conditional bulk update, never a tracked save, so a heartbeat neither moves
+    /// <see cref="UpdatedAt"/> nor writes an audit row.
+    /// </summary>
+    [AuditIgnored]
+    [Column("last_seen_at")]
+    public DateTime? LastSeenAt { get; set; }
+
+    /// <summary>
+    /// The newest heartbeat from a page the screen was showing, kept apart from <see cref="LastSeenAt"/>
+    /// so a face open on two screens, one asleep, still reads as on.
+    /// </summary>
+    [AuditIgnored]
+    [Column("last_visible_at")]
+    public DateTime? LastVisibleAt { get; set; }
+
+    /// <summary>
     /// System tracking - when the record was created in PostgreSQL
     /// </summary>
+    [AuditIgnored]
     [Column("sys_created_at")]
     public DateTime SysCreatedAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>
     /// System tracking - when the record was last updated in PostgreSQL
     /// </summary>
+    [AuditIgnored]
     [Column("sys_updated_at")]
     public DateTime SysUpdatedAt { get; set; } = DateTime.UtcNow;
 }

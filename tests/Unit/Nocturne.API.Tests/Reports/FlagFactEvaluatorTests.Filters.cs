@@ -143,7 +143,7 @@ public partial class FlagFactEvaluatorTests
         IReadOnlyList<FlagRule> ofTeam = [Rule("glucose_statistics", "timeBelow", 14, FlagRuleComparison.Above, 4)];
         var ward = Team("Ward 4", person);
         var rules = new RulesOf(personal, new Dictionary<Guid, IReadOnlyList<FlagRule>> { [ward.Id] = ofTeam });
-        var viewerRules = new ViewerFlagRules(rules, TeamsOf(harness, [ward]), harness.Evaluator, harness.Time);
+        var viewerRules = new ViewerFlagRules(rules, TeamsOf(harness, [ward]), harness.Evaluator, JudgeOf(harness), harness.Time);
         var meets = FactFilter("timeBelow", FlagRuleComparison.Above, 4);
 
         await FiltersPassAsync(harness, viewerRules, OverviewRuleSet.Team, [meets], [person], false);
@@ -206,7 +206,7 @@ public partial class FlagFactEvaluatorTests
             await using var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, clamped, "test");
             var latest = clamped
                 ? null
-                : await scope.ServiceProvider.GetRequiredService<ICanonicalGlucoseService>().GetLatestAsync(CancellationToken.None);
+                : await scope.ServiceProvider.GetRequiredService<ICanonicalGlucoseService>().GetLatestTrustedAsync(CancellationToken.None);
             judged.Add(await run!.JudgeAsync(person, scope.ServiceProvider, latest, [], null, null, CancellationToken.None));
         }
         run!.Finish();

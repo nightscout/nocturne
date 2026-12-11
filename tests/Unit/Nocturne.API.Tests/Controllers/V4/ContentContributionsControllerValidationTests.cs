@@ -52,6 +52,32 @@ public class ContentContributionsControllerValidationTests
         return ((ProblemDetails)result.Value!).Detail;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_Contribution_The_Service_Rejects_Is_A_Bad_Request_Carrying_The_Reason(bool relayed)
+    {
+        var service = new Mock<IContentContributionService>();
+        service.SetupGet(s => s.HasLocalPat).Returns(false);
+        service.SetupGet(s => s.AcceptsRelay).Returns(true);
+        var rejection = new ContributionRejectedException("The path is taken.");
+        service.Setup(s => s.SubmitAsync(It.IsAny<ContentContributionRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(rejection);
+        service.Setup(s => s.RelayAsync(It.IsAny<ContentContributionRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(rejection);
+        var controller = CreateController(service.Object);
+
+        var result = relayed
+            ? await controller.AcceptRelayedContribution(Request(), CancellationToken.None)
+            : await controller.SubmitContribution(Request(), CancellationToken.None);
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Which;
+        problem.StatusCode.Should().Be(400);
+        var details = problem.Value.Should().BeOfType<ProblemDetails>().Which;
+        details.Status.Should().Be(400);
+        details.Detail.Should().Be(rejection.Message);
+    }
+
     [Fact]
     public void Validate_Accepts_A_Well_Formed_Contribution()
     {

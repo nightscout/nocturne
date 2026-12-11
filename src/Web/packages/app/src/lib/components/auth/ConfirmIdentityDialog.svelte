@@ -38,6 +38,7 @@
         {returnUrl}
         onSuccess={signedIn}
         onBusyChange={(busy) => (signingIn = busy)}
+        onLeave={() => confirmIdentity.settle(false)}
       />
     {/if}
   </Dialog.Content>

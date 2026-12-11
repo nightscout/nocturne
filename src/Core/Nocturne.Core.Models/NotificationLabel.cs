@@ -44,6 +44,12 @@ public enum NotificationLabel
     [EnumMember(Value = "alert_partly_unevaluable_subtitle"), JsonStringEnumMemberName("alert_partly_unevaluable_subtitle")]
     AlertPartlyUnevaluableSubtitle,
 
+    [EnumMember(Value = "alert_repeat_unevaluable_subtitle"), JsonStringEnumMemberName("alert_repeat_unevaluable_subtitle")]
+    AlertRepeatUnevaluableSubtitle,
+
+    [EnumMember(Value = "alert_no_level_zero_channel_subtitle"), JsonStringEnumMemberName("alert_no_level_zero_channel_subtitle")]
+    AlertNoLevelZeroChannelSubtitle,
+
     [EnumMember(Value = "alert_held_subtitle"), JsonStringEnumMemberName("alert_held_subtitle")]
     AlertHeldSubtitle,
 

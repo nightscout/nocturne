@@ -5,6 +5,7 @@ import {
   type TenantOverviewAttention,
   type TenantOverviewItem,
 } from "@nocturne/api-client";
+import { daysText } from "#lib/utils/count-phrases.svelte.js";
 import { plural } from "#lib/utils/plural.js";
 import { canonicalDirection } from "@nocturne/ui/glucose";
 import { ruleReasonPhrase } from "./flag-rule-text.svelte.js";
@@ -13,7 +14,7 @@ function durationText(minutes: number): string {
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours} h`;
-  return plural(Math.round(hours / 24), ["# day", "# days"]);
+  return daysText(Math.round(hours / 24));
 }
 
 type Trend = "none" | "risingFast" | "rising" | "steady" | "falling" | "fallingFast";
@@ -116,6 +117,19 @@ function trackerPhrase(reason: TenantOverviewAttention): string {
   return `${name} due in ${durationText(Math.max(1, Math.round(hours * 60)))}`;
 }
 
+/** Names the rules of the active alerts when the server gives them, else counts the alerts. */
+export function activeAlertPhrase(
+  reason: TenantOverviewAttention,
+  person: TenantOverviewItem
+): string {
+  const count = person.activeAlertCount;
+  const names = reason.alertNames ?? [];
+  if (names.length === 0) {
+    return count == null ? "Active alert" : plural(count, ["# active alert", "# active alerts"]);
+  }
+  return `${plural(names.length, ["Alert", "Alerts"])}: ${names.join(", ")}`;
+}
+
 export function attentionPhrase(
   reason: TenantOverviewAttention,
   person: TenantOverviewItem
@@ -127,12 +141,8 @@ export function attentionPhrase(
       return reason.minutesSinceReading == null
         ? "No data"
         : `No data for ${durationText(reason.minutesSinceReading)}`;
-    case TenantOverviewAttentionKind.ActiveAlert: {
-      const count = person.activeAlertCount;
-      return count == null
-        ? "Active alert"
-        : plural(count, ["# active alert", "# active alerts"]);
-    }
+    case TenantOverviewAttentionKind.ActiveAlert:
+      return activeAlertPhrase(reason, person);
     case TenantOverviewAttentionKind.TrackerDue:
       return trackerPhrase(reason);
     case TenantOverviewAttentionKind.FlagRule:

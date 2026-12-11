@@ -1,8 +1,8 @@
 /**
  * A block the report holds as the spec gives it: a panel of any kind that the signal model does not
- * make, such as a ready-made report's chart, a report saved by an older builder, or a chart the member
- * chose to change signal by signal. The panel is the source of truth, so it saves exactly as it came;
- * each change here is a pure rewrite of it.
+ * make, such as a ready-made report's chart, a report saved by an older builder, or a chart the
+ * member chose to change signal by signal. The panel is the source of truth, so it saves exactly as
+ * it came; each change here is a pure rewrite of it.
  */
 import type {
   CustomReportCatalogue,
@@ -10,7 +10,7 @@ import type {
   CustomReportDatasetMark,
 } from "@nocturne/api-client";
 import { formatList } from "#lib/utils/formatting.js";
-import { plural } from "#lib/utils/plural.js";
+import { minutesText } from "#lib/utils/count-phrases.svelte.js";
 import { bindingsOf, type Cell } from "./catalogue-vocabulary.js";
 import { againstText, dividedByText, minusText, type Reason } from "./workspace.svelte.js";
 
@@ -40,15 +40,44 @@ export interface GivenLayer {
   axis: string | null;
   /** Its own range in hours, or null for the chart's; undefined when its axis takes none. */
   rangeHours: number | null | undefined;
+  /** Whether it is a goals layer with no fact and no field of its own to draw, so it draws nothing. */
+  needsFact: boolean;
+}
+
+function needsFact(layer: Json): boolean {
+  const dataset = asObject(layer.dataset);
+  if (dataset?.name !== "goals" || asObject(dataset.fact)) return false;
+  const y = asObject(layer.bindings)?.y;
+  return !Array.isArray(y) || y.length === 0;
 }
 
 /** A calculated signal the member can add to a given chart. */
-export type CalculatedOp = "difference" | "ratio" | "rolling_mean" | "trend" | "band_sd" | "scatter" | "lag_correlation";
+export type CalculatedOp =
+  | "difference"
+  | "ratio"
+  | "rolling_mean"
+  | "trend"
+  | "band_sd"
+  | "scatter"
+  | "lag_correlation";
 
-export const CALCULATED_OPS: CalculatedOp[] = ["rolling_mean", "band_sd", "trend", "difference", "ratio", "scatter", "lag_correlation"];
+export const CALCULATED_OPS: CalculatedOp[] = [
+  "rolling_mean",
+  "band_sd",
+  "trend",
+  "difference",
+  "ratio",
+  "scatter",
+  "lag_correlation",
+];
 
 /** The ops that take two sources. */
-export const PAIRED_OPS: readonly CalculatedOp[] = ["difference", "ratio", "scatter", "lag_correlation"];
+export const PAIRED_OPS: readonly CalculatedOp[] = [
+  "difference",
+  "ratio",
+  "scatter",
+  "lag_correlation",
+];
 
 /** The windows offered for a rolling average or a spread, in minutes. */
 export const WINDOWS = [60, 120, 240, 480, 1440];
@@ -113,7 +142,10 @@ export function givenKind(panel: Json): "chart" | "figures" | "table" | "compari
   }
 }
 
-function datasetOf(catalogue: CustomReportCatalogue, dataset: unknown): CustomReportDataset | undefined {
+function datasetOf(
+  catalogue: CustomReportCatalogue,
+  dataset: unknown
+): CustomReportDataset | undefined {
   const name = asString(asObject(dataset)?.name);
   return name ? catalogue.datasets.find((d) => d.name === name) : undefined;
 }
@@ -122,7 +154,11 @@ function fieldLabel(catalogue: CustomReportCatalogue, dataset: unknown, field: s
   return datasetOf(catalogue, dataset)?.fields.find((f) => f.name === field)?.label ?? field;
 }
 
-function fieldKind(catalogue: CustomReportCatalogue, dataset: unknown, field: string | null): string | null {
+function fieldKind(
+  catalogue: CustomReportCatalogue,
+  dataset: unknown,
+  field: string | null
+): string | null {
   if (!field) return null;
   return datasetOf(catalogue, dataset)?.fields.find((f) => f.name === field)?.kind ?? null;
 }
@@ -130,10 +166,14 @@ function fieldKind(catalogue: CustomReportCatalogue, dataset: unknown, field: st
 /** A dataset layer's bindings as drawn: its own, else its mark's defaults. */
 function effectiveBindings(catalogue: CustomReportCatalogue, layer: Json): Json {
   const own = asObject(layer.bindings);
-  const given = own ? Object.fromEntries(Object.entries(own).filter(([, v]) => v !== null && v !== undefined)) : {};
+  const given = own
+    ? Object.fromEntries(Object.entries(own).filter(([, v]) => v !== null && v !== undefined))
+    : {};
   if (Object.keys(given).length > 0) return given;
   const mark = datasetOf(catalogue, layer.dataset)?.marks.find((m) => m.name === layer.mark);
-  return mark ? { ...bindingsOf({ mark: mark.name, word: mark.name, bindings: mark.defaultBindings }) } : {};
+  return mark
+    ? { ...bindingsOf({ mark: mark.name, word: mark.name, bindings: mark.defaultBindings }) }
+    : {};
 }
 
 /** The mark a layer is drawn as: its own, else the first its data allows. */
@@ -145,7 +185,10 @@ function markOf(catalogue: CustomReportCatalogue, layer: Json): string {
   return datasetOf(catalogue, layer.dataset)?.marks[0]?.name ?? "line";
 }
 
-/** What a layer's horizontal axis holds: a field kind, "value" for a scatter, "lag" for a correlation. */
+/**
+ * What a layer's horizontal axis holds: a field kind, "value" for a scatter, "lag" for a
+ * correlation.
+ */
 export function axisOf(catalogue: CustomReportCatalogue, layer: Json): string | null {
   const derived = asObject(layer.derived);
   if (derived) {
@@ -158,7 +201,8 @@ export function axisOf(catalogue: CustomReportCatalogue, layer: Json): string | 
     const x = asString(ds?.marks[0]?.defaultBindings.x);
     return fieldKind(catalogue, a.dataset, x);
   }
-  if (markOf(catalogue, layer) === "spans") return "time";
+  const mark = markOf(catalogue, layer);
+  if (mark === "spans" || mark === "steps") return "time";
   return fieldKind(catalogue, layer.dataset, asString(effectiveBindings(catalogue, layer).x));
 }
 
@@ -187,9 +231,12 @@ function derivedName(catalogue: CustomReportCatalogue, derived: Json): string {
   return opPhrase(op, a, b, typeof derived.minutes === "number" ? derived.minutes : null);
 }
 
-/** What a calculated signal shows, from the names of its sources: each one whole message to translate. */
+/**
+ * What a calculated signal shows, from the names of its sources: each one whole message to
+ * translate.
+ */
 function opPhrase(op: CalculatedOp, a: string, b: string, minutes: number | null): string {
-  const window = minutes === null ? null : windowWords(minutes);
+  const window = minutes === null ? null : minutesText(minutes);
   switch (op) {
     case "difference":
       return minusText(a, b);
@@ -204,7 +251,9 @@ function opPhrase(op: CalculatedOp, a: string, b: string, minutes: number | null
     case "trend":
       return `Trend of ${a}`;
     case "band_sd":
-      return window === null ? `Average and spread of ${a}` : `Average and spread of ${a} over ${window}`;
+      return window === null
+        ? `Average and spread of ${a}`
+        : `Average and spread of ${a} over ${window}`;
   }
 }
 
@@ -240,12 +289,6 @@ export function withTrimmedTitle(panel: Json): Json {
   return copy;
 }
 
-export function windowWords(minutes: number): string {
-  if (minutes % 1440 === 0) return plural(minutes / 1440, ["# day", "# days"]);
-  if (minutes % 60 === 0) return plural(minutes / 60, ["# hour", "# hours"]);
-  return plural(minutes, ["# minute", "# minutes"]);
-}
-
 /** A layer's name: the one the member gave it, else what it shows. */
 function layerName(catalogue: CustomReportCatalogue, layer: Json): string {
   const title = asString(layer.title)?.trim();
@@ -254,7 +297,10 @@ function layerName(catalogue: CustomReportCatalogue, layer: Json): string {
   if (derived) return derivedName(catalogue, derived);
   const ds = datasetOf(catalogue, layer.dataset);
   const bindings = effectiveBindings(catalogue, layer);
-  const fields = [...strings(bindings.y), ...(strings(bindings.y).length === 0 ? strings(bindings.edges) : [])];
+  const fields = [
+    ...strings(bindings.y),
+    ...(strings(bindings.y).length === 0 ? strings(bindings.edges) : []),
+  ];
   const labels = fields.map((f) => fieldLabel(catalogue, layer.dataset, f));
   if (labels.length === 0) return ds?.label ?? String(asObject(layer.dataset)?.name ?? "");
   return labels.length === 1 ? labels[0] : formatList(labels);
@@ -265,12 +311,16 @@ function rangeHoursOf(range: unknown): number | null {
   return r && typeof r.hours === "number" ? r.hours : null;
 }
 
-/** The ways a layer can be drawn: a calculated one by its op's marks, a dataset's by the marks along its axis. */
+/**
+ * The ways a layer can be drawn: a calculated one by its op's marks, a dataset's by the marks along
+ * its axis.
+ */
 function markChoices(catalogue: CustomReportCatalogue, layer: Json): string[] {
   const own = markOf(catalogue, layer);
   const derived = asObject(layer.derived);
   let names: string[];
-  if (derived) names = catalogue.ops.find((o) => o.name === derived.op)?.marks.map((m) => m.name) ?? [];
+  if (derived)
+    names = catalogue.ops.find((o) => o.name === derived.op)?.marks.map((m) => m.name) ?? [];
   else {
     const ds = datasetOf(catalogue, layer.dataset);
     const x = asString(effectiveBindings(catalogue, layer).x);
@@ -302,7 +352,9 @@ export function givenLayers(catalogue: CustomReportCatalogue, panel: Json): Give
         own: layers.length === 1,
         derived: Boolean(layer.derived),
         axis,
-        rangeHours: ranged || rangeHoursOf(layer.range) !== null ? rangeHoursOf(layer.range) : undefined,
+        rangeHours:
+          ranged || rangeHoursOf(layer.range) !== null ? rangeHoursOf(layer.range) : undefined,
+        needsFact: needsFact(layer),
       };
     });
   });
@@ -341,26 +393,50 @@ export function renameLayer(panel: Json, t: number, l: number, title: string): J
 function validValue(value: unknown, fields: string[], counts: number[]): boolean {
   if (typeof value === "string") return fields.length === 0 || fields.includes(value);
   if (Array.isArray(value))
-    return value.length > 0 && value.every((v) => typeof v === "string" && fields.includes(v)) && (counts.length === 0 || counts.includes(value.length));
+    return (
+      value.length > 0 &&
+      value.every((v) => typeof v === "string" && fields.includes(v)) &&
+      (counts.length === 0 || counts.includes(value.length))
+    );
   return typeof value === "boolean";
 }
 
-/** The layer drawn as `mark`: bindings that still fit kept, and the mark's defaults for the rest it needs. */
-export function setLayerMark(catalogue: CustomReportCatalogue, panel: Json, t: number, l: number, mark: string): Json {
+/**
+ * The layer drawn as `mark`: bindings that still fit kept, and the mark's defaults for the rest it
+ * needs. A layer with no bindings of its own keeps none, so the API gives it the defaults of its
+ * parameters (a goals layer of one fact draws that fact), which the catalogue's defaults do not
+ * know.
+ */
+export function setLayerMark(
+  catalogue: CustomReportCatalogue,
+  panel: Json,
+  t: number,
+  l: number,
+  mark: string
+): Json {
   return edit(panel, (tracks) => {
     const layers = layersOf(tracks[t]);
     const layer = layers[l];
     layer.mark = mark;
-    if (!layer.derived) {
+    const own = Object.values(asObject(layer.bindings) ?? {}).some(
+      (v) => v !== null && v !== undefined
+    );
+    if (!layer.derived && own) {
       const target = datasetOf(catalogue, layer.dataset)?.marks.find((m) => m.name === mark);
       if (target) {
         const current = effectiveBindings(catalogue, layer);
-        const defaults = bindingsOf({ mark: target.name, word: target.name, bindings: target.defaultBindings });
+        const defaults = bindingsOf({
+          mark: target.name,
+          word: target.name,
+          bindings: target.defaultBindings,
+        });
         const next: Json = {};
         for (const slot of target.bindings) {
           const value = current[slot.key];
-          if (value !== undefined && validValue(value, slot.fields, slot.counts)) next[slot.key] = value;
-          else if (slot.required && defaults[slot.key] !== undefined) next[slot.key] = defaults[slot.key];
+          if (value !== undefined && validValue(value, slot.fields, slot.counts))
+            next[slot.key] = value;
+          else if (slot.required && defaults[slot.key] !== undefined)
+            next[slot.key] = defaults[slot.key];
         }
         layer.bindings = next;
       }
@@ -370,12 +446,20 @@ export function setLayerMark(catalogue: CustomReportCatalogue, panel: Json, t: n
 }
 
 /** Why the layer cannot take, or give up, a scale of its own; null when it can. */
-export function ownScaleReason(catalogue: CustomReportCatalogue, panel: Json, t: number, l: number, on: boolean, maxTracks: number): Reason {
+export function ownScaleReason(
+  catalogue: CustomReportCatalogue,
+  panel: Json,
+  t: number,
+  l: number,
+  on: boolean,
+  maxTracks: number
+): Reason {
   const tracks = tracksOf(panel);
   const layers = layersOf(tracks[t] ?? {});
   if (on) {
     if (layers.length === 1) return null;
-    if (tracks.length >= maxTracks) return `A chart has at most ${maxTracks} scales. Give another signal a shared scale first.`;
+    if (tracks.length >= maxTracks)
+      return `A chart has at most ${maxTracks} scales. Give another signal a shared scale first.`;
     return null;
   }
   if (layers.length > 1) return null;
@@ -387,7 +471,10 @@ export function ownScaleReason(catalogue: CustomReportCatalogue, panel: Json, t:
   return null;
 }
 
-/** The layer alone in a new row under its own (on), or moved into the row above it, else below (off). */
+/**
+ * The layer alone in a new row under its own (on), or moved into the row above it, else below
+ * (off).
+ */
 export function setOwnScale(panel: Json, t: number, l: number, on: boolean): Json {
   const ids = trackIds(panel);
   return edit(panel, (tracks) => {
@@ -402,13 +489,16 @@ export function setOwnScale(panel: Json, t: number, l: number, on: boolean): Jso
     if (layers.length > 1) return;
     const into = t > 0 ? t - 1 : t + 1;
     if (!tracks[into]) return;
-    tracks[into].layers = t > 0 ? [...layersOf(tracks[into]), ...layers] : [...layers, ...layersOf(tracks[into])];
+    tracks[into].layers =
+      t > 0 ? [...layersOf(tracks[into]), ...layers] : [...layers, ...layersOf(tracks[into])];
     tracks[t].layers = [];
   });
 }
 
 export function removeLayerReason(panel: Json): Reason {
-  return allLayers(panel).length <= 1 ? "A chart keeps at least one signal. To remove the chart, remove the block." : null;
+  return allLayers(panel).length <= 1
+    ? "A chart keeps at least one signal. To remove the chart, remove the block."
+    : null;
 }
 
 export function removeLayer(panel: Json, t: number, l: number): Json {
@@ -425,8 +515,14 @@ export function setLayerRange(panel: Json, t: number, l: number, hours: number |
   });
 }
 
-/** The numbers drawn on the chart that a calculated signal can read: each dataset layer's lines, once. */
-export function givenSources(catalogue: CustomReportCatalogue, panel: Json): { key: string; label: string; source: GivenSource }[] {
+/**
+ * The numbers drawn on the chart that a calculated signal can read: each dataset layer's lines,
+ * once.
+ */
+export function givenSources(
+  catalogue: CustomReportCatalogue,
+  panel: Json
+): { key: string; label: string; source: GivenSource }[] {
   const out: { key: string; label: string; source: GivenSource }[] = [];
   for (const layer of allLayers(panel)) {
     const dataset = asObject(layer.dataset);
@@ -448,13 +544,17 @@ export function givenSources(catalogue: CustomReportCatalogue, panel: Json): { k
 function trackOfSource(catalogue: CustomReportCatalogue, panel: Json, source: GivenSource): number {
   const key = JSON.stringify(source.dataset);
   return tracksOf(panel).findIndex((track) =>
-    layersOf(track).some((l) => JSON.stringify(l.dataset) === key && strings(effectiveBindings(catalogue, l).y).includes(source.field))
+    layersOf(track).some(
+      (l) =>
+        JSON.stringify(l.dataset) === key &&
+        strings(effectiveBindings(catalogue, l).y).includes(source.field)
+    )
   );
 }
 
 /**
- * The chart with a calculated signal added: an average, a spread or a trend beside its source on the
- * same scale, and every other in a row of its own at the end.
+ * The chart with a calculated signal added: an average, a spread or a trend beside its source on
+ * the same scale, and every other in a row of its own at the end.
  */
 export function addCalculated(
   catalogue: CustomReportCatalogue,
@@ -475,7 +575,10 @@ export function addCalculated(
   const layer: Json = { id, derived, mark };
   const ids = trackIds(panel);
   return edit(panel, (tracks) => {
-    const beside = op === "rolling_mean" || op === "band_sd" || op === "trend" ? trackOfSource(catalogue, panel, a) : -1;
+    const beside =
+      op === "rolling_mean" || op === "band_sd" || op === "trend"
+        ? trackOfSource(catalogue, panel, a)
+        : -1;
     if (beside >= 0) tracks[beside].layers = [...layersOf(tracks[beside]), layer];
     else tracks.push({ id: freshId(ids, "t"), layers: [layer] });
   });
@@ -490,7 +593,11 @@ export function addSignalLayer(panel: Json, signal: string, cell: Cell): Json {
     ...(asObject(cell.parameters) ?? {}),
     ...(cell.spanKind ? { kinds: [cell.spanKind] } : {}),
   };
-  const layer: Json = { id, dataset, ...(choice ? { mark: choice.mark, bindings: bindingsOf(choice) } : {}) };
+  const layer: Json = {
+    id,
+    dataset,
+    ...(choice ? { mark: choice.mark, bindings: bindingsOf(choice) } : {}),
+  };
   const ids = trackIds(panel);
   return edit(panel, (tracks) => {
     tracks.push({ id: freshId(ids, "t"), layers: [layer] });
@@ -509,18 +616,34 @@ export function lensForAxis(axis: string | null): string {
   }
 }
 
-/** A figures block's or a table's columns: the dataset's own for its kind, and any the panel names besides. */
-export function givenColumns(catalogue: CustomReportCatalogue, panel: Json): { field: string; label: string; on: boolean }[] {
+/**
+ * A figures block's or a table's columns: the dataset's own for its kind, and any the panel names
+ * besides.
+ */
+export function givenColumns(
+  catalogue: CustomReportCatalogue,
+  panel: Json
+): { field: string; label: string; on: boolean }[] {
   const ds = datasetOf(catalogue, panel.dataset);
   if (!ds) return [];
   const chosen = asObject(panel.bindings)?.columns;
   const named = Array.isArray(chosen) ? strings(chosen) : null;
   const offered = ds.panelKinds.find((k) => k.name === panel.kind)?.columns ?? [];
-  const fields = ds.fields.map((f) => f.name).filter((f) => offered.includes(f) || (named ?? []).includes(f));
-  return fields.map((field) => ({ field, label: fieldLabel(catalogue, panel.dataset, field), on: named === null || named.includes(field) }));
+  const fields = ds.fields
+    .map((f) => f.name)
+    .filter((f) => offered.includes(f) || (named ?? []).includes(f));
+  return fields.map((field) => ({
+    field,
+    label: fieldLabel(catalogue, panel.dataset, field),
+    on: named === null || named.includes(field),
+  }));
 }
 
-export function toggleGivenColumn(catalogue: CustomReportCatalogue, panel: Json, field: string): Json {
+export function toggleGivenColumn(
+  catalogue: CustomReportCatalogue,
+  panel: Json,
+  field: string
+): Json {
   const columns = givenColumns(catalogue, panel);
   const next = clone(panel);
   const on = columns.filter((c) => (c.field === field ? !c.on : c.on)).map((c) => c.field);
@@ -548,7 +671,9 @@ export function givenReads(panel: Json): string[] {
 
 /** The longest range every dataset the panel reads can cover, in hours. */
 export function givenMaxHours(catalogue: CustomReportCatalogue, panel: Json): number {
-  const limits = givenReads(panel).map((r) => datasetOf(catalogue, JSON.parse(r))?.maxRangeHours ?? catalogue.maxRangeHours);
+  const limits = givenReads(panel).map(
+    (r) => datasetOf(catalogue, JSON.parse(r))?.maxRangeHours ?? catalogue.workspace.maxRangeHours
+  );
   return Math.min(catalogue.maxRangeHours, ...limits);
 }
 

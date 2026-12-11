@@ -20,7 +20,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Integration tests for the unified in-app notification system
 /// Tests the complete request/response cycle for notification CRUD operations
 /// </summary>
-[Collection(ApiIntegrationShards.Two)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class NotificationsIntegrationTests : ApiIntegrationTestBase
 {
@@ -124,6 +124,68 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
         fetched.Type.Should().Be(TestType);
         fetched.Urgency.Should().Be(NotificationUrgency.Warn);
     }
+
+    #endregion
+
+    #region Bell Settings Tests
+
+    [Fact]
+    public async Task ATypeTurnedOffLeavesTheBellButStaysListed()
+    {
+        var due = await WithServiceAsync(s => s.CreateNotificationAsync(
+            OwnerUserId, InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(), "Change site"));
+        var approved = await WithServiceAsync(s => s.CreateNotificationAsync(
+            OwnerUserId, InAppNotificationType.MembershipApproved.ToWireString(), "Approved"));
+        using var owner = await OwnerSessionClientAsync();
+
+        var off = await owner.PutAsJsonAsync(
+            "/api/v4/notifications/bell-settings", new { type = "meal_matching.suggested_match", shownInBell = false });
+        off.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var listed = await GetActiveOverHttpAsync();
+        listed.Should().ContainSingle(n => n.Id == due.Id).Which.ShownInBell.Should().BeFalse();
+        listed.Should().ContainSingle(n => n.Id == approved.Id).Which.ShownInBell.Should().BeTrue();
+
+        var settings = await AuthenticatedClient.GetFromJsonAsync<List<NotificationBellSetting>>(
+            "/api/v4/notifications/bell-settings");
+        settings!.Where(s => !s.ShownInBell).Select(s => s.Type).Should().Equal(InAppNotificationType.MealMatchingSuggestedMatch);
+
+        var on = await owner.PutAsJsonAsync(
+            "/api/v4/notifications/bell-settings", new { type = "meal_matching.suggested_match", shownInBell = true });
+        on.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await GetActiveOverHttpAsync()).Should().ContainSingle(n => n.Id == due.Id).Which.ShownInBell.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ATypeThatAlwaysShowsCannotBeTurnedOff()
+    {
+        using var owner = await OwnerSessionClientAsync();
+
+        var response = await owner.PutAsJsonAsync(
+            "/api/v4/notifications/bell-settings", new { type = "alert.held", shownInBell = false });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var settings = await AuthenticatedClient.GetFromJsonAsync<List<NotificationBellSetting>>(
+            "/api/v4/notifications/bell-settings");
+        settings!.Single(s => s.Type == InAppNotificationType.AlertHeld).Should().BeEquivalentTo(
+            new NotificationBellSetting(InAppNotificationType.AlertHeld, NotificationCategory.Alert, AlwaysInBellReason.Safety, true));
+    }
+
+    [Fact]
+    public async Task OnlyThePersonsOwnSignInChangesTheirBell()
+    {
+        var response = await AuthenticatedClient.PutAsJsonAsync(
+            "/api/v4/notifications/bell-settings", new { type = "api-key-rotation", shownInBell = false });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var settings = await AuthenticatedClient.GetFromJsonAsync<List<NotificationBellSetting>>(
+            "/api/v4/notifications/bell-settings");
+        settings!.Should().OnlyContain(s => s.ShownInBell);
+    }
+
+    private async Task<HttpClient> OwnerSessionClientAsync() =>
+        AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
 
     #endregion
 

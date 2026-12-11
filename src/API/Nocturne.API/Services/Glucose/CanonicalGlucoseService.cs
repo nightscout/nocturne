@@ -8,7 +8,7 @@ namespace Nocturne.API.Services.Glucose;
 
 /// <summary>
 /// Default <see cref="ICanonicalGlucoseService"/>: canonical reads of the glucose store, demo data
-/// only in demo mode and none outside it.
+/// only where <see cref="DemoReadScope"/> shows it and none elsewhere.
 /// </summary>
 internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
 {
@@ -23,14 +23,14 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
     private const int WindowPageSize = 1000;
 
     private readonly ISensorGlucoseRepository _sensorGlucoseRepository;
-    private readonly IDemoModeService _demoMode;
+    private readonly DemoReadScope _demoData;
 
     public CanonicalGlucoseService(
         ISensorGlucoseRepository sensorGlucoseRepository,
-        IDemoModeService demoMode)
+        DemoReadScope demoData)
     {
         _sensorGlucoseRepository = sensorGlucoseRepository ?? throw new ArgumentNullException(nameof(sensorGlucoseRepository));
-        _demoMode = demoMode ?? throw new ArgumentNullException(nameof(demoMode));
+        _demoData = demoData ?? throw new ArgumentNullException(nameof(demoData));
     }
 
     /// <inheritdoc />
@@ -41,6 +41,15 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
         // reading however old it was.
         var latest = await ReadAsync(from: null, to: null, limit: 1, after: null, ct);
         return latest.Count > 0 ? latest[0] : null;
+    }
+
+    /// <inheritdoc />
+    public async Task<SensorGlucose?> GetLatestTrustedAsync(CancellationToken ct = default)
+    {
+        var (source, streams) = Selection;
+        var latest = await _sensorGlucoseRepository.GetTrustedAsync(
+            from: null, to: null, limit: 1, offset: 0, descending: true, ct, source, streams);
+        return latest.FirstOrDefault();
     }
 
     /// <inheritdoc />
@@ -78,12 +87,15 @@ internal sealed class CanonicalGlucoseService : ICanonicalGlucoseService
         SensorGlucose newest, DateTime since, CancellationToken ct = default)
         => _sensorGlucoseRepository.GetStreamSeriesAsync(newest, since, ct);
 
+    /// <summary>Demo data only where <see cref="DemoReadScope"/> shows it, and no ephemeral source elsewhere.</summary>
+    private (string? Source, GlucoseStreams Streams) Selection => _demoData.ShowsDemoData
+        ? (DataSources.DemoService, GlucoseStreams.Canonical)
+        : (null, GlucoseStreams.CanonicalExcludingEphemeral);
+
     private async Task<IReadOnlyList<SensorGlucose>> ReadAsync(
         DateTime? from, DateTime? to, int limit, SensorGlucose? after, CancellationToken ct)
     {
-        var (source, streams) = _demoMode.IsEnabled
-            ? (DataSources.DemoService, GlucoseStreams.Canonical)
-            : ((string?)null, GlucoseStreams.CanonicalExcludingEphemeral);
+        var (source, streams) = Selection;
         return (await _sensorGlucoseRepository.GetAsync(
             from: from, to: to, device: null, source: source,
             limit: limit, offset: 0, descending: true,

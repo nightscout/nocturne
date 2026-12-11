@@ -39,6 +39,14 @@ public static class KeptField
             _ => null,
         };
 
+    public static long? Long(IReadOnlyDictionary<string, object?>? record, string key) =>
+        record?.GetValueOrDefault(key) switch
+        {
+            long number => number,
+            JsonElement { ValueKind: JsonValueKind.Number } number when number.TryGetInt64(out var whole) => whole,
+            _ => null,
+        };
+
     public static bool? Bool(IReadOnlyDictionary<string, object?>? record, string key) =>
         record?.GetValueOrDefault(key) switch
         {

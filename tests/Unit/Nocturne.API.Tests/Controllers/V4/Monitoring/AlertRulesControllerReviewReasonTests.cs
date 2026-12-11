@@ -54,8 +54,8 @@ public class AlertRulesControllerReviewReasonTests
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
             .Setup(v => v.Validate(
-                It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
-            .Returns((AlertConditionType _, string body, bool _, string? _, string? _) =>
+                It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
+            .Returns((AlertConditionType _, string body, bool _, string? _, string? _, AlertRenotify? _) =>
                 body == Body ? new List<RustValidationIssue> { Issue } : new List<RustValidationIssue>());
 
         var referenceService = new Mock<IAlertReferenceService>();
@@ -76,7 +76,7 @@ public class AlertRulesControllerReviewReasonTests
             validator.Object,
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
-            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>()),
+            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
 
         return (controller, db);

@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Configuration;
@@ -32,10 +33,24 @@ public class ClockFace
     public DateTime CreatedAt { get; set; }
 
     public DateTime? UpdatedAt { get; set; }
+
+    /// <summary>The newest heartbeat, read to skip one that would change nothing; the owner reads <see cref="ClockFaceListItem.Screen"/>.</summary>
+    [JsonIgnore]
+    public DateTime? LastSeenAt { get; set; }
+
+    /// <summary>The newest heartbeat from a showing page; see <see cref="LastSeenAt"/>.</summary>
+    [JsonIgnore]
+    public DateTime? LastVisibleAt { get; set; }
 }
 
 public class ClockFaceConfig
 {
+    /// <summary>The most elements a face holds across its rows.</summary>
+    public const int MaxElements = 100;
+
+    /// <summary>The most rows a face holds.</summary>
+    public const int MaxRows = 50;
+
     /// <summary>
     /// Rows of elements (implicit row breaks based on element grouping)
     /// </summary>
@@ -57,6 +72,10 @@ public class ClockFaceConfig
             return "rows: each row must be an object with an elements list";
         if (Rows.Any(r => r.Elements.Any(e => e is null)))
             return "rows: each element must be an object";
+        if (Rows.Count > MaxRows)
+            return $"rows: a face holds at most {MaxRows} rows";
+        if (Rows.Sum(r => r.Elements.Count) > MaxElements)
+            return $"rows: a face holds at most {MaxElements} elements";
         return Settings.Validate()
             ?? Rows.SelectMany(r => r.Elements).Select(e => e.Validate()).FirstOrDefault(error => error is not null);
     }
@@ -115,6 +134,9 @@ public class ClockElement
     /// <summary>The hours a summary or chart element may read.</summary>
     public static readonly IReadOnlyList<int> OfferedHours = [1, 3, 6, 12, 24];
 
+    /// <summary>The minutes ahead a chart element may draw predictions.</summary>
+    public static readonly IReadOnlyList<int> OfferedPredictionMinutes = [15, 30, 60, 120, 180, 240];
+
     /// <summary>The minutes ahead a forecast element may read.</summary>
     public static readonly IReadOnlyList<int> OfferedMinutesAhead = [15, 30, 45, 60];
 
@@ -125,8 +147,8 @@ public class ClockElement
     public const int DefaultMinutesAhead = 30;
 
     /// <summary>
-    /// A "field: message" description of an hours or minutes-ahead value the element's type reads
-    /// but the editor does not offer, or null.
+    /// A "field: message" description of an hours, minutes-ahead or chart setting the element's type
+    /// reads but the editor does not offer, or null.
     /// </summary>
     public string? Validate() => Type switch
     {
@@ -135,7 +157,7 @@ public class ClockElement
         "forecast" when MinutesAhead is { } minutes && !OfferedMinutesAhead.Contains(minutes) =>
             $"minutesAhead: must be one of {string.Join(", ", OfferedMinutesAhead)}",
         _ => null,
-    };
+    } ?? (Type == "chart" ? ChartConfig?.Validate() : null);
 
     /// <summary>
     /// Element type: sg, delta, arrow, age, time, sparkline, forecast, iob, cob, basal, tracker, trackers, summary, text, chart
@@ -302,6 +324,41 @@ public class ClockChartConfig
     /// </summary>
     [JsonPropertyName("asBackground")]
     public bool AsBackground { get; set; }
+
+    /// <summary>Minutes ahead the chart draws predictions, one of <see cref="ClockElement.OfferedPredictionMinutes"/>.</summary>
+    [JsonPropertyName("predictionMinutes")]
+    public int PredictionMinutes { get; set; } = 30;
+
+    /// <summary>How the chart draws predictions, one of the <see cref="UserDisplayPreferences"/> prediction modes.</summary>
+    [JsonPropertyName("predictionDisplayMode")]
+    public string PredictionDisplayMode { get; set; } = "cone";
+
+    /// <summary>How the glucose line is coloured, one of the <see cref="UserDisplayPreferences"/> color modes.</summary>
+    [JsonPropertyName("lineColorMode")]
+    public string LineColorMode { get; set; } = "continuous";
+
+    /// <summary>The glucose line colour as a hex string, drawn when <see cref="LineColorMode"/> is "single".</summary>
+    [JsonPropertyName("lineColor")]
+    public string LineColor { get; set; } = "#22c55e";
+
+    /// <summary>
+    /// A "field: message" description of the first chart setting outside the offered values, or null.
+    /// A face saved before these settings existed deserialises to the defaults, so only an explicit
+    /// value can fail.
+    /// </summary>
+    public string? Validate() =>
+        (ClockElement.OfferedPredictionMinutes.Contains(PredictionMinutes)
+            ? null
+            : $"predictionMinutes: must be one of {string.Join(", ", ClockElement.OfferedPredictionMinutes)}")
+        ?? (PredictionDisplayMode is null
+            ? "predictionDisplayMode: must not be null"
+            : UserDisplayPreferences.Check("predictionDisplayMode", PredictionDisplayMode, UserDisplayPreferences.AllowedPredictionModes))
+        ?? (LineColorMode is null
+            ? "lineColorMode: must not be null"
+            : UserDisplayPreferences.Check("lineColorMode", LineColorMode, UserDisplayPreferences.AllowedColorModes))
+        ?? (LineColor is not null && YearOverviewColorPreferences.IsHexColor(LineColor)
+            ? null
+            : "lineColor: must be a hex color such as #22c55e");
 }
 
 /// <summary>
@@ -372,13 +429,30 @@ public class ClockSettings
     public bool AllowMarkSeen { get; set; }
 
     /// <summary>
+    /// Whether whoever is at the clock can acknowledge a firing alarm, which stops its escalation for
+    /// everyone. Off by default; turning it on takes the owner's direct <c>alerts.readwrite</c>, and the
+    /// face offers it only while the owner may still give that. Needs <see cref="ShowAlerts"/>.
+    /// </summary>
+    [JsonPropertyName("allowAcknowledge")]
+    public bool AllowAcknowledge { get; set; }
+
+    /// <summary>
+    /// Whether whoever is at the clock can snooze a firing alarm that is not urgent, which silences it
+    /// for everyone on every channel for a short time. Gated as <see cref="AllowAcknowledge"/> is.
+    /// </summary>
+    [JsonPropertyName("allowSnooze")]
+    public bool AllowSnooze { get; set; }
+
+    /// <summary>
     /// Validates against the <see cref="UserDisplayPreferences"/> vocabulary. A face saved before
     /// these settings existed deserialises to the defaults, so only an explicit value can fail.
     /// </summary>
     public string? Validate() =>
         UserDisplayPreferences.Check("settings.glucoseUnits", GlucoseUnits ?? "null", UserDisplayPreferences.AllowedGlucoseUnits)
         ?? UserDisplayPreferences.Check("settings.timeFormat", TimeFormat ?? "null", UserDisplayPreferences.AllowedTimeFormats)
-        ?? (AllowMarkSeen && !ShowAlerts ? "settings.allowMarkSeen: requires showAlerts" : null);
+        ?? (AllowMarkSeen && !ShowAlerts ? "settings.allowMarkSeen: requires showAlerts" : null)
+        ?? (AllowAcknowledge && !ShowAlerts ? "settings.allowAcknowledge: requires showAlerts" : null)
+        ?? (AllowSnooze && !ShowAlerts ? "settings.allowSnooze: requires showAlerts" : null);
 }
 
 public class CreateClockFaceRequest
@@ -417,6 +491,8 @@ public class ClockFaceListItem
     public DateTime CreatedAt { get; set; }
 
     public DateTime? UpdatedAt { get; set; }
+
+    public ClockScreenStatus Screen { get; set; } = new();
 }
 
 /// <summary>
@@ -458,14 +534,20 @@ public class ClockGlucoseDto
 /// </summary>
 public class ClockPartAccessDto
 {
-    /// <summary>The element type.</summary>
+    /// <summary>The element type, or <c>settings</c> for a <see cref="ClockSettings"/> flag that takes a scope.</summary>
     public string Type { get; set; } = string.Empty;
 
-    /// <summary>For a chart, the <see cref="ClockChartConfig"/> flag, as the face's JSON names it; else null.</summary>
+    /// <summary>
+    /// For a chart, the <see cref="ClockChartConfig"/> flag, and for <c>settings</c>, the
+    /// <see cref="ClockSettings"/> flag, as the face's JSON names it; else null.
+    /// </summary>
     public string? Feature { get; set; }
 
     /// <summary>The scope the caller lacks to add the part, or null when the caller may add it.</summary>
     public string? MissingScope { get; set; }
+
+    /// <summary>For the <c>allowSnooze</c> setting, the longest snooze one press on a clock makes, in minutes; else null.</summary>
+    public int? SnoozeMinutes { get; set; }
 }
 
 /// <summary>
@@ -577,4 +659,54 @@ public class ClockAlertDto
 
     /// <summary>When the latest snooze on it lapses, or null when it is not snoozed.</summary>
     public DateTime? SnoozedUntil { get; set; }
+
+    /// <summary>
+    /// Since when it is silent while a rule that supersedes its rule is open, or null when it is not
+    /// (docs/alerts/engine-semantics.md §6.5.6).
+    /// </summary>
+    public DateTime? SilencedAt { get; set; }
+
+    /// <summary>Whether someone at the clock may acknowledge it now.</summary>
+    public bool CanAcknowledge { get; set; }
+
+    /// <summary>How long someone at the clock may snooze it for now, in minutes; null when they may not.</summary>
+    public int? SnoozeMinutes { get; set; }
+
+    /// <summary>Why the face, which offers snoozing, does not offer it on this alarm; null otherwise.</summary>
+    public ClockSnoozeRefusal? SnoozeRefused { get; set; }
+
+    /// <summary>
+    /// Whether the alarm sounds now, as the tenant's in-app alarm does: a screen that plays sound
+    /// plays it while this is true.
+    /// </summary>
+    public bool Sounding { get; set; }
+
+    /// <summary>The sound a screen plays for it while <see cref="Sounding"/>; null when it does not sound.</summary>
+    public ClockAlarmSound? Sound { get; set; }
+}
+
+/// <summary>Which sound a clock plays for an alarm that sounds.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ClockAlarmSound>))]
+public enum ClockAlarmSound
+{
+    /// <summary>An urgent alarm.</summary>
+    [EnumMember(Value = "urgent"), JsonStringEnumMemberName("urgent")]
+    Urgent,
+
+    /// <summary>Any other alarm that sounds.</summary>
+    [EnumMember(Value = "alarm"), JsonStringEnumMemberName("alarm")]
+    Alarm,
+}
+
+/// <summary>Why a clock face that offers snoozing does not offer it on an alarm.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ClockSnoozeRefusal>))]
+public enum ClockSnoozeRefusal
+{
+    /// <summary>The alarm is urgent, and a clock never snoozes an urgent alarm.</summary>
+    [EnumMember(Value = "urgent"), JsonStringEnumMemberName("urgent")]
+    Urgent,
+
+    /// <summary>The alarm has been snoozed as many times as its rule allows, from anywhere.</summary>
+    [EnumMember(Value = "limit_reached"), JsonStringEnumMemberName("limit_reached")]
+    LimitReached,
 }

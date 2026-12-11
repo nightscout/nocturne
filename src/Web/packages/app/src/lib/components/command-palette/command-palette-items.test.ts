@@ -22,9 +22,7 @@ const GLUCOSE_ONLY: ReportViewer = {
 };
 
 function paletteReports(viewer: ReportViewer) {
-  return paletteItemsFor(false, viewer).filter(
-    (item) => item.group === "reports"
-  );
+  return paletteItemsFor(false, viewer).filter((item) => item.group === "reports");
 }
 
 function registryReports(viewer: ReportViewer) {
@@ -83,7 +81,9 @@ describe("a viewer who may not read teams", () => {
     const teams = all.find((item) => item.id === "settings-teams");
 
     expect(teams?.needsTeamReads).toBe(true);
-    expect(all.filter((item) => item.needsTeamReads).map((item) => item.id)).toEqual(["settings-teams"]);
+    expect(all.filter((item) => item.needsTeamReads).map((item) => item.id)).toEqual([
+      "settings-teams",
+    ]);
   });
 });
 
@@ -92,9 +92,9 @@ describe("the reports group", () => {
     const expected = registryReports(OWNER);
 
     expect(expected.length).toBeGreaterThan(0);
-    expect(
-      paletteReports(OWNER).map((i) => [i.label, i.description, i.href, i.icon])
-    ).toEqual(expected.map((r) => [r.title, r.description, r.href, r.icon]));
+    expect(paletteReports(OWNER).map((i) => [i.label, i.description, i.href, i.icon])).toEqual(
+      expected.map((r) => [r.title, r.description, r.href, r.icon])
+    );
   });
 
   it("lists the registry's reports for a viewer short of some scopes", () => {
@@ -143,6 +143,7 @@ describe("the reports group", () => {
     const labels = paletteReports(OWNER).map((i) => i.label);
     expect(labels).toContain("Loop analysis: Daily profile");
     expect(labels).toContain("Loop analysis: Settings evidence");
+    expect(labels).toContain("Loop analysis: Recurring events");
   });
 });
 
@@ -157,9 +158,15 @@ describe("search keywords", () => {
     paletteItemsFor(false, OWNER, words).find((item) => item.id === id)?.keywords;
 
   it("finds a setting, a page and an action by a translated word and by the English one", () => {
-    expect(keywordsOf("settings-appearance")).toEqual(expect.arrayContaining(["Erscheinungsbild", "dunkler Modus", "theme"]));
-    expect(keywordsOf("page-dashboard")).toEqual(expect.arrayContaining(["Startseite", "overview"]));
-    expect(keywordsOf("action-manual-sync")).toEqual(expect.arrayContaining(["synchronisieren", "refresh"]));
+    expect(keywordsOf("settings-appearance")).toEqual(
+      expect.arrayContaining(["Erscheinungsbild", "dunkler Modus", "theme"])
+    );
+    expect(keywordsOf("page-dashboard")).toEqual(
+      expect.arrayContaining(["Startseite", "overview"])
+    );
+    expect(keywordsOf("action-manual-sync")).toEqual(
+      expect.arrayContaining(["synchronisieren", "refresh"])
+    );
   });
 
   it("keeps one entry's translated words out of another's", () => {
@@ -174,12 +181,18 @@ describe("search keywords", () => {
   it("lists each word once", () => {
     const words = { settingsAccount: ["account", "Konto"] };
 
-    expect(keywordsOf("settings-account", words)).toEqual(["account", "Konto", "email", "password"]);
+    expect(keywordsOf("settings-account", words)).toEqual([
+      "account",
+      "Konto",
+      "email",
+      "password",
+    ]);
   });
 
   it("has translatable words for every entry, and keeps an English word for each", () => {
     const translated = paletteKeywordWords();
-    const keyOf = (id: string) => id.replace(/-(.)/g, (_, c: string) => c.toUpperCase()) as PaletteKeywordKey;
+    const keyOf = (id: string) =>
+      id.replace(/-(.)/g, (_, c: string) => c.toUpperCase()) as PaletteKeywordKey;
     const english = paletteItems({});
     const localised = paletteItems(translated);
 
@@ -187,9 +200,11 @@ describe("search keywords", () => {
       const words = translated[keyOf(item.id)];
       expect(words?.length, item.id).toBeGreaterThan(0);
       expect(english.find((i) => i.id === item.id)?.keywords, item.id).toEqual(
-        expect.arrayContaining(words.map((word) => word.toLowerCase())),
+        expect.arrayContaining(words.map((word) => word.toLowerCase()))
       );
-      expect(localised.find((i) => i.id === item.id)?.keywords, item.id).toEqual(expect.arrayContaining(words));
+      expect(localised.find((i) => i.id === item.id)?.keywords, item.id).toEqual(
+        expect.arrayContaining(words)
+      );
     }
   });
 

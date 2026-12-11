@@ -314,6 +314,8 @@ fn rule(condition_params: Value) -> Rule {
         on_unknown: OnUnknown::Hold,
         glucose_freshness: DEFAULT_GLUCOSE_FRESHNESS,
         enabled_at: None,
+        supersedes: Vec::new(),
+        renotify: None,
     }
 }
 

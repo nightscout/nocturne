@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
@@ -211,7 +212,8 @@ public class ServicesController : ControllerBase
             return Problem(detail: $"Connector not found: {id}", statusCode: 404, title: "Not Found");
         }
 
-        if (!ConnectorConfigurationService.AdoptsSecret(id))
+        capabilities.AdoptsSecret = ConnectorConfigurationService.AdoptsSecret(id);
+        if (!capabilities.AdoptsSecret)
             return Ok(capabilities);
 
         var ceiling = HttpContext.CallerGrantCeiling() ?? GrantCeiling.Nothing;
@@ -526,10 +528,10 @@ public class ServicesController : ControllerBase
     )
     {
         if (string.IsNullOrWhiteSpace(id))
-            return Problem(detail: "Connector ID is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Connector ID is required");
 
         if (request.WindowError() is { } windowError)
-            return Problem(detail: windowError, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(windowError);
 
         var result = await _connectorSyncService.TriggerSyncAsync(id, request, cancellationToken);
         return SyncOrConflict(result);
@@ -585,13 +587,13 @@ public class ServicesController : ControllerBase
     )
     {
         if (string.IsNullOrWhiteSpace(id))
-            return Problem(detail: "Connector ID is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Connector ID is required");
 
         var syncRequest = Nocturne.Connectors.Core.Models.SyncRequest.Reset(
             request.From, DateTime.UtcNow, request.DataTypes);
 
         if (syncRequest.WindowError() is { } windowError)
-            return Problem(detail: windowError, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(windowError);
 
         _logger.LogInformation(
             "Cursor reset requested for connector {ConnectorId} (from {From})",
@@ -626,7 +628,7 @@ public class ServicesController : ControllerBase
 
         if (string.IsNullOrWhiteSpace(id))
         {
-            return Problem(detail: "Connector ID is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("Connector ID is required");
         }
 
         if (ConnectorMetadataService.GetRegistrationByConnectorId(id)?.DataSourceId is not { Length: > 0 } dataSource)

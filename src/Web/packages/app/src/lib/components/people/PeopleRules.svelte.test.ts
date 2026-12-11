@@ -2,12 +2,21 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
-import { NotificationUrgency, OverviewRuleSet, type TenantOverviewItem } from "@nocturne/api-client";
+import {
+  NotificationUrgency,
+  OverviewRuleSet,
+  type TenantOverviewItem,
+} from "@nocturne/api-client";
 import { page as pageState } from "$app/state";
 import { makePerson } from "./people-fixtures.js";
 import { makeRuleReason, ruleAttention } from "./flag-rule-fixtures.js";
-import { overviewFeed as feed, overviewSockets as clients } from "./people-socket-fixture.svelte.js";
+import {
+  overviewFeed as feed,
+  overviewSockets as clients,
+} from "./people-socket-fixture.svelte.js";
 import { RULES_PENDING_REREAD_MS } from "./people-overview.svelte.js";
+import { handlers } from "./people-overview-mock.js";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const overview = vi.hoisted(() => ({
   tenants: [] as unknown[],
@@ -16,30 +25,31 @@ const overview = vi.hoisted(() => ({
   refreshes: 0,
 }));
 
-vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
-
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
-  getOverview: (args: unknown) => {
-    overview.args.push(args);
-    return {
-      get current() {
-        return { tenants: overview.tenants, peopleWithRulesPending: overview.pending };
-      },
-      error: undefined,
-      loading: false,
-      refresh: async () => {
-        overview.refreshes++;
-      },
-    };
-  },
-  getReview: () => {
-    throw new Error("The Now lens reads no statistics");
-  },
-  getPerson: () => {
-    throw new Error("No person is open");
-  },
+vi.mock("#lib/api/generated/flagRules.generated.remote.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getFlagRuleFacts: (await import("./flag-rule-fixtures.js")).flagRuleFactsQuery,
 }));
+
+vi.mock(
+  "#lib/websocket/websocket-client.svelte.js",
+  () => import("./people-socket-fixture.svelte.js")
+);
+
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.overview = (args) => {
+  overview.args.push(args);
+  return remoteQuery(
+    () => ({
+      tenants: overview.tenants,
+      peopleWithRulesPending: overview.pending,
+    }),
+    { refresh: () => void overview.refreshes++ }
+  );
+};
 
 import PeoplePage from "./PeoplePage.svelte";
 
@@ -66,10 +76,10 @@ describe("PeoplePage and the viewer's own flag rules", () => {
     expect(overview.args).toEqual(overview.args.map(() => ({ rules: OverviewRuleSet.All })));
   });
 
-  it("links to the viewer's flag rules", async () => {
+  it("links to the flag rules", async () => {
     render(PeoplePage);
 
-    await expect.element(page.getByRole("link", { name: "Your flag rules" })).toBeVisible();
+    await expect.element(page.getByRole("link", { name: "Flag rules" })).toBeVisible();
   });
 
   it("reads again sooner while rules are still being checked for some people", async () => {
@@ -105,7 +115,7 @@ describe("PeoplePage and the viewer's own flag rules", () => {
 
     await expect.element(page.getByRole("heading", { name: /Flagged/ })).toBeVisible();
     await expect
-      .element(page.getByText("Time below consensus range: 6.5% in the last 14 days (your rule: above 4%)"))
-      .toBeVisible();
+      .element(page.getByRole("button", { name: "1 flag" }))
+      .toHaveAccessibleDescription("Below 70 6.5% (14 days). Your rule: above 4%. Level: Hazard.");
   });
 });

@@ -24,6 +24,7 @@ use nocturne_alerts_core::leaf_identity::nodes_with_paths;
 use nocturne_alerts_core::lifecycle::Lifecycle;
 use nocturne_alerts_core::model::{ConditionKind, Container, Node, parse_payload};
 use nocturne_alerts_core::paths::{AUTO_RESOLVE_ROOT, node_child_path};
+use nocturne_alerts_core::supersession::Supersession;
 use nocturne_alerts_core::sustained::{TimerOp, TimerState, TimerStore};
 use nocturne_alerts_core::wall_clock::references_wall_clock;
 
@@ -116,6 +117,10 @@ struct EvaluateRequest {
     tracker: Option<WireTracker>,
     #[serde(default)]
     include_leaves: bool,
+    /// The relation and the open set an opening reads (engine-semantics.md
+    /// §6.5.6); absent or null, no rule is silent.
+    #[serde(default)]
+    supersession: Option<Supersession>,
 }
 
 #[derive(Deserialize)]
@@ -149,6 +154,12 @@ pub(crate) struct WireTracker {
     snoozed_until: Option<DateTime<Utc>>,
     #[serde(default)]
     snooze_count: u32,
+    #[serde(default)]
+    silenced_since: Option<DateTime<Utc>>,
+    #[serde(default)]
+    renotify_count: u32,
+    #[serde(default)]
+    renotify_from: Option<DateTime<Utc>>,
 }
 
 impl WireTracker {
@@ -176,10 +187,19 @@ impl WireTracker {
         if let Some(at) = self.snoozed_until {
             check_timestamp(at, "tracker.snoozed_until")?;
         }
+        if let Some(at) = self.silenced_since {
+            check_timestamp(at, "tracker.silenced_since")?;
+        }
+        if let Some(at) = self.renotify_from {
+            check_timestamp(at, "tracker.renotify_from")?;
+        }
         let lifecycle = Lifecycle {
             acknowledged_at: self.acknowledged_at,
             snoozed_until: self.snoozed_until,
             snooze_count: self.snooze_count,
+            silenced_since: self.silenced_since,
+            renotify_count: self.renotify_count,
+            renotify_from: self.renotify_from,
         };
         let restored = match TrackerStateKind::from_wire(s) {
             Some(state) => TrackerState {
@@ -222,6 +242,7 @@ pub(crate) fn evaluate(request_json: &str) -> Result<Value, String> {
     check_timestamp(req.now, "now")?;
 
     let mut state = EngineState::new();
+    state.supersession = req.supersession.unwrap_or_default();
     seed_timers(&mut state.timers, rule.id, &req.timers, &req.not_true)?;
     if let Some(tracker) = &req.tracker {
         tracker.restore(&mut state.tracker, rule.id)?;

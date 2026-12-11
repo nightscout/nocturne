@@ -38,6 +38,10 @@ public class BolusCalculationRepository : V4RepositoryBase<BolusCalculation, Bol
     /// <inheritdoc />
     protected override BolusCalculationEntity ToEntity(BolusCalculation model) => BolusCalculationMapper.ToEntity(model);
 
+    /// <inheritdoc cref="DecomposedTreatmentTables.IsStoredRecord"/>
+    protected override bool UpdatesStored(BolusCalculationEntity stored, BolusCalculation record) =>
+        DecomposedTreatmentTables.IsStoredRecord(stored, () => ToEntity(record));
+
     /// <inheritdoc />
     protected override BolusCalculation ToDomain(BolusCalculationEntity entity) => BolusCalculationMapper.ToDomainModel(entity);
 

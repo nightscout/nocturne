@@ -4,12 +4,23 @@ import { afterEach, describe, expect, it } from "vitest";
 import TabsListHarness from "./TabsListHarness.test.svelte";
 
 const PHONE = 360;
-const LONG_LABELS = ["Voreinstellungen", "Benachrichtigungen", "Konfiguration", "Verlauf", "Definitionen"];
+const LONG_LABELS = [
+  "Voreinstellungen",
+  "Benachrichtigungen",
+  "Konfiguration",
+  "Verlauf",
+  "Definitionen",
+];
 
 type Box = { left: number; right: number; top: number; bottom: number };
 
 function overlaps(a: Box, b: Box): boolean {
-  return a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  return (
+    a.left < b.right - 0.5 &&
+    b.left < a.right - 0.5 &&
+    a.top < b.bottom - 0.5 &&
+    b.top < a.bottom - 0.5
+  );
 }
 
 function tabs(): HTMLElement[] {
@@ -65,7 +76,9 @@ describe("Tabs.List", () => {
 
   it("keeps tabs that fit in one row", async () => {
     await page.viewport(1024, 780);
-    render(TabsListHarness, { props: { labels: ["Active", "History", "Presets"], variant: "wrap" } });
+    render(TabsListHarness, {
+      props: { labels: ["Active", "History", "Presets"], variant: "wrap" },
+    });
     await expect.element(page.getByRole("tab", { name: "Active" })).toBeVisible();
 
     expect(rowTops()).toHaveLength(1);
@@ -91,12 +104,46 @@ describe("Tabs.List", () => {
 
   it("stretches the neighbours of a tab whose label wraps to the same height", async () => {
     await page.viewport(PHONE, 780);
-    render(TabsListHarness, { props: { labels: ["Voreinstellungen und Benachrichtigungen", "On", "Off", "Up"], variant: "wrap" } });
+    render(TabsListHarness, {
+      props: {
+        labels: ["Voreinstellungen und Benachrichtigungen", "On", "Off", "Up"],
+        variant: "wrap",
+      },
+    });
     await expect.element(page.getByRole("tab", { name: "On" })).toBeVisible();
 
     const [long, short] = tabs().map((tab) => tab.getBoundingClientRect());
     expect(long.height).toBeGreaterThan(40);
     expect(Math.abs(long.height - short.height)).toBeLessThanOrEqual(1);
+  });
+
+  it("keeps a row's tabs on one line at the width of their labels", async () => {
+    await page.viewport(1024, 780);
+    render(TabsListHarness, {
+      props: { labels: ["All", "Low in the last day", "Paediatrics"], variant: "row" },
+    });
+    await expect.element(page.getByRole("tab", { name: "All" })).toBeVisible();
+
+    expect(rowTops()).toHaveLength(1);
+    const [short, long] = tabs().map((tab) => tab.getBoundingClientRect().width);
+    expect(short).toBeLessThan(long / 2);
+    expect(list().scrollWidth).toBeLessThanOrEqual(list().clientWidth);
+    expectEveryTabVisibleAndApart();
+  });
+
+  it("scrolls a row that does not fit sideways, without wrapping a label or widening the page", async () => {
+    await page.viewport(PHONE, 780);
+    render(TabsListHarness, { props: { labels: LONG_LABELS, variant: "row" } });
+    await expect.element(page.getByRole("tab", { name: LONG_LABELS[0] })).toBeVisible();
+
+    expect(rowTops()).toHaveLength(1);
+    expect(list().scrollWidth).toBeGreaterThan(list().clientWidth);
+    expect(list().scrollLeft).toBe(0);
+    expect(tabs()[0].getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      list().getBoundingClientRect().left
+    );
+    for (const tab of tabs()) expect(tab.getBoundingClientRect().height).toBeLessThan(40);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   });
 
   it("stacks each tile's content and colours the active tile in dark mode", async () => {

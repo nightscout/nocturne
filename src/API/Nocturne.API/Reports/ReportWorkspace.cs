@@ -18,6 +18,10 @@ namespace Nocturne.API.Reports;
 /// which figures apply to which events, mark slots, parameter defaults) is referenced, not restated.
 /// </summary>
 /// <param name="Lenses">The lenses, in the order the workspace offers them: timeline, typical_day, event, daily, against.</param>
+/// <param name="MaxRangeHours">
+/// The longest range any signal's data covers: the most a chart of signals draws. At most the longest range a report
+/// covers (<see cref="CustomReportCatalogue.MaxRangeHours"/>), which a dataset no signal draws may set.
+/// </param>
 /// <param name="CombineOps">The derived ops that combine two signals of one lens (difference, ratio).</param>
 /// <param name="AgainstGridMinutes">The grid, in minutes, a scatter or lag correlation of two signals pairs its sources on.</param>
 /// <param name="TimelineGrids">
@@ -43,6 +47,7 @@ public sealed record CustomReportWorkspace(
     [property: Required] IReadOnlyList<CustomReportWorkspaceLeaveOut> LeaveOuts,
     [property: Required] IReadOnlyList<CustomReportWorkspaceRangePreset> RangePresets,
     [property: Required] int DefaultReportHours,
+    [property: Required] double MaxRangeHours,
     [property: Required] IReadOnlyList<string> CombineOps,
     [property: Required] int AgainstGridMinutes,
     [property: Required] IReadOnlyList<int> TimelineGrids,
@@ -391,7 +396,7 @@ internal static class ReportWorkspace
         new(Timeline, "meterGlucose", MeterGlucoseParameters.Name, null, "meterGlucose", [Points("time", "meterGlucose")], [], false),
     ];
 
-    /// <summary>A timeline cell of a lane dataset (<see cref="LaneDataset"/>), narrowed to one group of device events where one is named.</summary>
+    /// <summary>A timeline cell of a lane dataset (<see cref="LaneDataset{TParameters}"/>), narrowed to one group of device events where one is named.</summary>
     private static CellSpec Lanes(string signal, string dataset, ReportDeviceEventGroup? group = null) =>
         new(Timeline, signal, dataset,
             group is { } g ? new Dictionary<string, object> { ["groups"] = new[] { EnumWireNames<ReportDeviceEventGroup>.Of(g) } } : null,
@@ -412,7 +417,7 @@ internal static class ReportWorkspace
     /// <see cref="ReportDataSources"/> whose records it draws: it has data in a range when any of them has a record there.
     /// </summary>
     internal sealed record SignalSpec(
-        string Id, string Family, string Color, string Section, string Group, string[] Search, string[] Sources, string? Lane = null);
+        string Id, string Family, string Color, string Section, string Group, string[] Search, ReportDataSource[] Sources, string? Lane = null);
 
     /// <summary>
     /// The signals; the catalogue lists each group's in this order. A signal's color is that of its first
@@ -599,6 +604,7 @@ internal static class ReportWorkspace
                 l.Id, ParameterOf(l.Property), LeaveOutScopes(l.Property), Holds(LeaveOutScopes(l.Property))))],
             [.. RangeTable.Select(r => new CustomReportWorkspaceRangePreset(r.Id, r.Hours))],
             DefaultReportHours,
+            cells.Max(c => c.MaxRangeHours),
             [DifferenceSpec.Name, RatioSpec.Name],
             AgainstGridMinutes,
             TimelineGrids,
@@ -615,7 +621,8 @@ internal static class ReportWorkspace
                 [EventOutcomesDataset.WrappingAxis],
                 [.. occurrence.Fields.Where(f => !f.Companion && f.AxisKind is not null && !f.Name.StartsWith("events", StringComparison.Ordinal)).Select(f => f.Name)]),
             new CustomReportWorkspaceSources(
-                [GlucoseStatisticsParameters.Name, GlucoseDistributionParameters.Name, DeviceStatusParameters.Name],
+                [GlucoseStatisticsParameters.Name, GlucoseDistributionParameters.Name, DeviceStatusParameters.Name, AidUseParameters.Name, SystemEventsParameters.Name, StepsParameters.Name, SleepParameters.Name,
+                 MeterGlucoseParameters.Name, AlertInstancesParameters.Name, CompressionLowsParameters.Name, HeartRateParameters.Name, MealHabitsParameters.Name],
                 [TreatmentsParameters.Name, DailySummaryParameters.Name, EventResponseParameters.Name, GlucoseSeriesParameters.Name,
                  BasalDeliveryParameters.Name, StateSpansParameters.Name, GlucoseDistributionByHourParameters.Name,
                  DailyProfileParameters.Name, SettingsEvidenceParameters.Name, GlucoseStatisticsParameters.Name],

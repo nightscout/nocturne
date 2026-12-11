@@ -42,6 +42,23 @@ public enum AlertPayloadKind
     /// </summary>
     [EnumMember(Value = "held_closed"), JsonStringEnumMemberName("held_closed")]
     HeldClosed,
+
+    /// <summary>
+    /// As <see cref="PartlyUnevaluable"/>, for a rule whose stored repeat policy is the only part the
+    /// engine cannot evaluate: the alert is sent once and not again until the rule is edited
+    /// (docs/alerts/engine-semantics.md §6.5.7).
+    /// </summary>
+    [EnumMember(Value = "repeat_unevaluable"), JsonStringEnumMemberName("repeat_unevaluable")]
+    RepeatUnevaluable,
+
+    /// <summary>
+    /// No channel of the rule at level 0 sends any more, though a channel at a higher level does: the
+    /// rule fires, and its first alert goes to the channels of the lowest level with one that sends
+    /// (docs/alerts/engine-semantics.md §6.5.7). Sent each time the rule loses its last level-0
+    /// channel that sends, and taken back once one sends again.
+    /// </summary>
+    [EnumMember(Value = "no_level_zero_channel"), JsonStringEnumMemberName("no_level_zero_channel")]
+    NoLevelZeroChannel,
 }
 
 /// <summary>Which payload kinds are notices rather than excursions.</summary>

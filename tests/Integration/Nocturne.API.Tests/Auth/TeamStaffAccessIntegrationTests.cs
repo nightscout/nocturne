@@ -28,7 +28,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// owner's stop of one person through every team does under every rule. While the team's staff reach only the
 /// people in their groups, a manager taking a staff member out of their only group shared with the site does too.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
@@ -425,12 +425,12 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await unknown.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString().Should().Be("team_staff_reach_invalid");
         using (var staffAtApex = await SessionAtApexAsync(staff))
-            (await staffAtApex.PostAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/staff/{staff}", null))
+            (await staffAtApex.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/members", new { staffSubjectIds = new[] { staff } }))
                 .StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        (await managerClient.PostAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/people/{tenantId}", null))
+        (await managerClient.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/members", new { tenantIds = new[] { tenantId } }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await managerClient.PostAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/staff/{staff}", null))
+        (await managerClient.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/members", new { staffSubjectIds = new[] { staff } }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await managerClient.PutAsJsonAsync($"/api/v4/me/teams/{teamId}/staff-reach", new { staffReach = TeamStaffReach.TheirGroups }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
@@ -450,7 +450,7 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         await Fixture.Services.GetRequiredService<HubConnectionRevalidator>().RevalidateAsync(CancellationToken.None);
         (await Task.WhenAny(closed, Task.Delay(Eventually.DefaultPatience))).Should().BeSameAs(closed, "no group of the team holds both");
 
-        (await managerClient.PostAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/staff/{staff}", null))
+        (await managerClient.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/members", new { staffSubjectIds = new[] { staff } }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         (await staffOnSite.GetAsync("/api/v4/alerts/active")).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -468,7 +468,7 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         var created = await managerClient.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups", new { name = "Ward" });
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         var groupId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        (await managerClient.PostAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/staff/{staff}", null))
+        (await managerClient.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/members", new { staffSubjectIds = new[] { staff } }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var response = await staffAtApex.GetAsync("/api/v4/me/tenants/overview/groups");
@@ -477,6 +477,33 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         var groups = (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().Should().ContainSingle().Subject;
         groups.GetProperty("id").GetGuid().Should().Be(groupId);
         groups.GetProperty("name").GetString().Should().Be("Ward");
+    }
+
+    [Fact]
+    public async Task A_members_session_reads_their_groups_on_a_site_and_a_credential_pinned_to_it_is_refused()
+    {
+        var (manager, _) = await SeedSubjectAsync("Pinned Manager");
+        var (staff, directGrant) = await SeedSubjectAsync("Pinned Nurse");
+        using var managerClient = await SessionAtApexAsync(manager);
+        var teamId = await TeamWithStaffAsync(managerClient, staff);
+        var created = await managerClient.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups", new { name = "Ward" });
+        var groupId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        (await managerClient.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/groups/{groupId}/members", new { staffSubjectIds = new[] { staff } }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        using var sessionOnSite = AuthTestHelpers.CreateBearerClient(Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, staff));
+        using var grantOnSite = AuthTestHelpers.CreateBearerClient(Fixture, directGrant);
+        using var apiSecretOnSite = CreateAuthenticatedClient();
+
+        var read = await sessionOnSite.GetAsync("/api/v4/me/tenants/overview/groups");
+
+        read.StatusCode.Should().Be(HttpStatusCode.OK, await read.Content.ReadAsStringAsync());
+        (await read.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("id").GetGuid().Should().Be(groupId);
+        foreach (var pinned in new[] { grantOnSite, apiSecretOnSite })
+        {
+            (await pinned.GetAsync("/api/v4/me/tenants/overview/groups")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await pinned.PostAsJsonAsync("/api/v4/me/tenants/overview", new { })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
     }
 
     private async Task SetGrantAsync(Guid subject, bool limitTo24Hours, string[] scopes)

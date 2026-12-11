@@ -5,6 +5,7 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import { dashClass, patternClass } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import type { DailyBasalBolusRatioData, DailyBasalBolusRatioResponse } from "#lib/api/index.js";
 
   interface Props {
@@ -39,9 +40,7 @@
         0,
         Math.max(
           0,
-          ...chartData.map(
-            (d) => (d.basal ?? 0) + (d.manualBolus ?? 0) + (d.automaticBolus ?? 0)
-          )
+          ...chartData.map((d) => (d.basal ?? 0) + (d.manualBolus ?? 0) + (d.automaticBolus ?? 0))
         ),
       ])
       .nice()
@@ -51,9 +50,7 @@
 
 <div class="w-full">
   {#if loading}
-    <div
-      class="flex h-[350px] w-full items-center justify-center text-muted-foreground"
-    >
+    <div class="flex h-[350px] w-full items-center justify-center text-muted-foreground">
       <div class="text-center">
         <div
           class="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-primary border-t-transparent"
@@ -62,6 +59,9 @@
       </div>
     </div>
   {:else if chartData.length > 0 && chartData.some((d) => (d.total ?? 0) > 0)}
+    <ChartSummary
+      text="Stacked bar chart of the insulin delivered each day, in units, split into basal, manual bolus and automatic bolus."
+    />
     <div class="h-75 w-full">
       <BarChart
         data={chartData}
@@ -171,15 +171,29 @@
     <ChartKey
       class="mt-2"
       items={[
-        { texture: "insulin-scheduled-basal", label: "Basal (U)", color: "var(--insulin-scheduled-basal)" },
+        {
+          texture: "insulin-scheduled-basal",
+          label: "Basal (U)",
+          color: "var(--insulin-scheduled-basal)",
+        },
         { texture: "insulin-bolus", label: "Manual bolus (U)", color: "var(--insulin-bolus)" },
-        { texture: "insulin-automatic-bolus", label: "Automatic bolus (U)", color: "var(--iob-temporary)" },
+        {
+          texture: "insulin-automatic-bolus",
+          label: "Automatic bolus (U)",
+          color: "var(--iob-temporary)",
+        },
         ...(hasCarbs
-          ? [{ texture: "carbs" as const, label: "Carbs (g)", color: "var(--carbs)", shape: "line" as const }]
+          ? [
+              {
+                texture: "carbs" as const,
+                label: "Carbs (g)",
+                color: "var(--carbs)",
+                shape: "line" as const,
+              },
+            ]
           : []),
       ]}
     />
-
   {:else}
     <div class="flex h-[350px] w-full items-center justify-center">
       <EmptyState

@@ -19,6 +19,8 @@ namespace Nocturne.Core.Models.Authorization;
 /// <see cref="MemberGrantableScopes"/> is the wider set a tenant role may confer. The
 /// tenant-administration atoms sit only in the second, because there is no per-client scope ceiling
 /// to bound a request for them and no consent screen that could meaningfully describe them.
+/// <see cref="SettingsAdmin"/> is the one administrative atom a client may request: Nightscout
+/// tokens carry it as <c>api:settings:admin</c>, and the AAPS phone that controls others needs it.
 /// </summary>
 /// <seealso cref="RoleSeeds"/>
 /// <seealso cref="ScopeTranslator"/>
@@ -52,12 +54,23 @@ public static class Scope
     public const string FoodReadWrite = "food.readwrite";
     /// <summary>Read-only access to generated reports.</summary>
     public const string ReportsRead = "reports.read";
+    /// <summary>
+    /// Propose a goal for the person, or the next step of one. An owner of the site who holds it sets, accepts,
+    /// declines and retires goals instead; a proposal waits for an owner.
+    /// </summary>
+    public const string GoalsWrite = "goals.write";
 
     // Therapy settings
 
     /// <summary>Read-only access to therapy settings (profiles).</summary>
     public const string TherapyRead = "therapy.read";
     public const string TherapyReadWrite = "therapy.readwrite";
+    /// <summary>
+    /// Lists the Nightscout v3 settings documents and receives each one as it is written: Nightscout's
+    /// <c>api:settings:admin</c>. AAPS keeps client-control pairing secrets in that collection, so
+    /// <see cref="TherapyRead"/>, which reads one document by its identifier, does not satisfy it.
+    /// </summary>
+    public const string SettingsAdmin = "settings.admin";
     /// <summary>Read-only access to alert settings and history.</summary>
     public const string AlertsRead = "alerts.read";
     public const string AlertsReadWrite = "alerts.readwrite";
@@ -169,10 +182,12 @@ public static class Scope
         DevicesReadWrite,
         TherapyRead,
         TherapyReadWrite,
+        SettingsAdmin,
         AlertsRead,
         AlertsReadWrite,
         AlertsAcknowledge,
         ReportsRead,
+        GoalsWrite,
         IdentityRead,
         HeartRateRead,
         HeartRateReadWrite,
@@ -215,7 +230,9 @@ public static class Scope
         FoodRead, FoodReadWrite,
         ConnectorsRead, ConnectorsReadWrite,
         ReportsRead,
+        GoalsWrite,
         TherapyRead, TherapyReadWrite,
+        SettingsAdmin,
         AlertsRead, AlertsReadWrite, AlertsAcknowledge,
         IdentityRead,
         RolesManage,
@@ -301,7 +318,8 @@ public static class Scope
 
     /// <summary>
     /// The permissions that run a tenant rather than read or write its records: who gets in, what
-    /// roles mean, public sharing, settings and the audit log. A team is given data permissions only
+    /// roles mean, public sharing, settings, the app pairing secrets <see cref="SettingsAdmin"/> lists,
+    /// and the audit log. A team is given data permissions only
     /// (<see cref="IsDataOnly"/>), since a team's staff are not the site's to choose one by one.
     /// <see cref="ConnectorsReadWrite"/> is not among them: a camp's staff set up the data sources of
     /// the people they look after.
@@ -314,6 +332,7 @@ public static class Scope
         SharingManage,
         SharingGuest,
         TenantSettings,
+        SettingsAdmin,
         AuditRead,
         AuditManage,
         FullAccess,
@@ -568,7 +587,7 @@ public static class Scope
 
     /// <summary>
     /// Expand and normalize a tenant member's effective permissions into granted scopes.
-    /// Behaves like <see cref="Normalize"/> but recognizes <see cref="MemberGrantableScopes"/>, so
+    /// Behaves like <see cref="Normalize(IEnumerable{string})"/> but recognizes <see cref="MemberGrantableScopes"/>, so
     /// the tenant-administration atoms survive instead of being dropped. Call this only for
     /// permissions that came from a tenant membership (role rows and direct permissions), never
     /// for scopes supplied by a client.
@@ -747,7 +766,7 @@ public static class Scope
     /// <summary>
     /// Validates scopes a caller is delegating against the scopes the caller itself holds. Unlike
     /// <see cref="ValidateGrant"/> this speaks the scope vocabulary rather than permission atoms:
-    /// aliases such as <see cref="HealthRead"/> are expanded through <see cref="Normalize"/> first,
+    /// aliases such as <see cref="HealthRead"/> are expanded through <see cref="Normalize(IEnumerable{string})"/> first,
     /// and a scope need not be an atom to be delegable.
     /// </summary>
     /// <param name="requested">The scopes being delegated. <c>null</c> or empty is always allowed.</param>
@@ -773,6 +792,17 @@ public static class Scope
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Every scope in <see cref="ValidRequestScopes"/> that <see cref="ValidateDelegation"/> lets a
+    /// holder of <paramref name="heldScopes"/> delegate.
+    /// </summary>
+    /// <param name="heldScopes">The resolved scopes the scopes are judged against.</param>
+    public static List<string> DelegableWithin(IEnumerable<string> heldScopes)
+    {
+        var held = heldScopes.ToHashSet(StringComparer.Ordinal);
+        return ValidRequestScopes.Where(scope => ValidateDelegation([scope], held) is null).ToList();
     }
 
     /// <summary>

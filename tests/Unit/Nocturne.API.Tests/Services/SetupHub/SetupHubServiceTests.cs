@@ -43,7 +43,21 @@ public class SetupHubServiceTests
         return db;
     }
 
-    private static SetupHubService ServiceOver(NocturneDbContext db)
+    /// <summary>The items stored per tenant, in hub order; every key but the lasting one.</summary>
+    private static readonly SetupHubItemKey[] StoredKeys =
+        [.. Enum.GetValues<SetupHubItemKey>().Where(k => k != SetupHubItemKey.TherapySettingsIncomplete)];
+
+    internal static ITherapySettingGapReader NoGaps() => GapsOf();
+
+    private static ITherapySettingGapReader GapsOf(params MissingTherapySetting[] missing)
+    {
+        var reader = new Mock<ITherapySettingGapReader>();
+        reader.Setup(g => g.ReadAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. missing.Select(m => TherapySettingGap.Of(m, hasCarbs: true, loopUploadsIob: false, loopUploadsCob: false))]);
+        return reader.Object;
+    }
+
+    private static SetupHubService ServiceOver(NocturneDbContext db, ITherapySettingGapReader? gaps = null)
     {
         var factory = new TestNocturneDbContextFactory(db);
         return new(factory, new TenantRepository(factory), new TenantMembershipRepository(factory, AccountLinkRoutes.Off), new ISetupHubItem[]
@@ -51,7 +65,7 @@ public class SetupHubServiceTests
             // Registered out of order on purpose: the key decides the hub order.
             new AboutItem(factory), new SharingItem(factory, new TenantRepository(factory), new TenantMembershipRepository(factory, AccountLinkRoutes.Off), new MemberInviteRepository(factory), new OAuthGrantRepository(factory), TimeProvider.System), new TherapyItem(factory),
             DevicesItemOver(db), new AlertsItem(factory, new TenantRepository(factory), new AlertRuleRepository(factory, TimeProvider.System)), new ConnectDataItem(factory, new ConnectorConfigurationRepository(factory)),
-        });
+        }, gaps ?? NoGaps());
     }
 
     private SetupHubService Service => ServiceOver(_db);
@@ -128,7 +142,7 @@ public class SetupHubServiceTests
     {
         var hub = await Service.GetAsync(null, CancellationToken.None);
 
-        hub.Items.Select(i => i.Key).Should().Equal(Enum.GetValues<SetupHubItemKey>());
+        hub.Items.Select(i => i.Key).Should().Equal(StoredKeys);
         hub.Items.Should().OnlyContain(i => i.State == SetupHubItemState.Open);
         hub.ResolvedCount.Should().Be(0);
         hub.OpenCount.Should().Be(6);
@@ -548,7 +562,7 @@ public class SetupHubServiceTests
         Enrol();
         (await Service.GetAsync(null, CancellationToken.None)).ShowStrip.Should().BeTrue();
 
-        foreach (var key in Enum.GetValues<SetupHubItemKey>())
+        foreach (var key in StoredKeys)
             await Service.SetStateAsync(null, key, SetupHubItemState.NotForMe, CancellationToken.None);
         (await Service.GetAsync(null, CancellationToken.None)).ShowStrip.Should().BeFalse("everything is resolved");
     }
@@ -566,5 +580,80 @@ public class SetupHubServiceTests
         var changed = await Service.SetStateAsync(null, SetupHubItemKey.About, SetupHubItemState.NotForMe, CancellationToken.None);
         changed.Revision.Should().NotBe(before.Revision);
         changed.ShowStrip.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TherapySettingsIncomplete_IsListedLast_WithEachGapAndWhatItTurnsOff()
+    {
+        var hub = await ServiceOver(_db, GapsOf(MissingTherapySetting.InsulinActionTime, MissingTherapySetting.AbsorptionRate))
+            .GetAsync(null, CancellationToken.None);
+
+        var item = hub.Items.Last();
+        item.Key.Should().Be(SetupHubItemKey.TherapySettingsIncomplete);
+        item.State.Should().Be(SetupHubItemState.Open);
+        item.Gaps.Should().BeEquivalentTo(
+            [
+                new TherapySettingGap(MissingTherapySetting.InsulinActionTime,
+                [
+                    TherapyCalculation.InsulinOnBoardChart, TherapyCalculation.InsulinOnBoardRetrospective, TherapyCalculation.InsulinOnBoardWidget,
+                    TherapyCalculation.CarbsOnBoardChart, TherapyCalculation.CarbsOnBoardRetrospective, TherapyCalculation.CarbsOnBoardWidget,
+                ]),
+                new TherapySettingGap(MissingTherapySetting.AbsorptionRate,
+                [
+                    TherapyCalculation.CarbsOnBoardChart, TherapyCalculation.CarbsOnBoardRetrospective, TherapyCalculation.CarbsOnBoardWidget,
+                ]),
+            ],
+            o => o.WithStrictOrdering());
+        hub.TotalCount.Should().Be(7);
+        hub.Items.Where(i => i.Key != SetupHubItemKey.TherapySettingsIncomplete).Should().OnlyContain(i => i.Gaps == null);
+    }
+
+    [Fact]
+    public async Task TherapySettingsIncomplete_IsGoneOnceNoGapIsLeft_AndIsNeverStored()
+    {
+        (await ServiceOver(_db, GapsOf(MissingTherapySetting.CarbRatio)).GetAsync(null, CancellationToken.None))
+            .Items.Should().Contain(i => i.Key == SetupHubItemKey.TherapySettingsIncomplete);
+
+        var filled = await ServiceOver(_db).GetAsync(null, CancellationToken.None);
+
+        filled.Items.Should().NotContain(i => i.Key == SetupHubItemKey.TherapySettingsIncomplete);
+        _db.SetupHubItems.Should().NotContain(r => r.ItemKey == SetupHubItemKey.TherapySettingsIncomplete);
+    }
+
+    [Fact]
+    public async Task TherapySettingsIncomplete_CannotBeSetAside()
+    {
+        var service = ServiceOver(_db, GapsOf(MissingTherapySetting.AbsorptionRate));
+
+        var hub = await service.GetAsync(null, CancellationToken.None);
+        hub.Items.Single(i => i.Key == SetupHubItemKey.TherapySettingsIncomplete).CanSetAside.Should().BeFalse();
+        hub.Items.Where(i => i.Key != SetupHubItemKey.TherapySettingsIncomplete)
+            .Should().NotBeEmpty().And.OnlyContain(i => i.CanSetAside);
+        await service.Invoking(s => s.SetStateAsync(
+                null, SetupHubItemKey.TherapySettingsIncomplete, SetupHubItemState.NotForMe, CancellationToken.None))
+            .Should().ThrowAsync<KeyNotFoundException>();
+    }
+
+    [Fact]
+    public async Task Strip_IsOfferedToATenantNeverEnrolled_WhileTherapySettingsIncompleteIsListed()
+    {
+        (await ServiceOver(_db, GapsOf(MissingTherapySetting.AbsorptionRate)).GetAsync(null, CancellationToken.None))
+            .ShowStrip.Should().BeTrue();
+        (await ServiceOver(_db).GetAsync(null, CancellationToken.None))
+            .ShowStrip.Should().BeFalse("the tenant onboarded before the hub and nothing is missing");
+    }
+
+    [Fact]
+    public async Task ANewGap_ChangesTheRevision_SoADismissedStripComesBack()
+    {
+        var one = ServiceOver(_db, GapsOf(MissingTherapySetting.AbsorptionRate));
+        var before = await one.GetAsync(null, CancellationToken.None);
+        (await one.DismissStripAsync(null, before.Revision, CancellationToken.None)).ShowStrip.Should().BeFalse();
+
+        var two = await ServiceOver(_db, GapsOf(MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate))
+            .GetAsync(null, CancellationToken.None);
+
+        two.Revision.Should().NotBe(before.Revision);
+        two.ShowStrip.Should().BeTrue();
     }
 }

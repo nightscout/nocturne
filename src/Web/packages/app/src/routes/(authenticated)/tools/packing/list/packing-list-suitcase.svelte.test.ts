@@ -5,12 +5,10 @@ import { page as pageState } from "$app/state";
 import { encodeBase64Utf8 } from "#lib/utils/index.js";
 import type { LiveClock, MountOptions, PlayerState, TimedOp, WasmModule } from "water-ui";
 
-const reducedMotion = vi.hoisted(() => ({ current: false }));
-
 /**
- * The live suitcase's engine, as the page drives it. Like the real player it
- * builds the scene once the engine has loaded, then reports ready, then live;
- * `build` and `ready` let a test hold either step back.
+ * The live suitcase's engine, as the page drives it. Like the real player it builds the scene once
+ * the engine has loaded, then reports ready, then live; `build` and `ready` let a test hold either
+ * step back.
  */
 const live = vi.hoisted(() => ({
   /** The mode the engine settles on: `live`, or `none` where nothing can paint. */
@@ -37,11 +35,6 @@ vi.mock("$app/navigation", () => ({
   }),
 }));
 
-vi.mock("svelte/motion", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("svelte/motion")>()),
-  prefersReducedMotion: reducedMotion,
-}));
-
 vi.mock("water-ui", async (importOriginal) => {
   const watercolour = await importOriginal<typeof import("water-ui")>();
   const donor = JSON.stringify({
@@ -54,7 +47,21 @@ vi.mock("water-ui", async (importOriginal) => {
       events: [
         {
           at_tick: 0,
-          op: { set_mask: { mask: { polygon: { points: [[0.12, 0.34], [0.88, 0.34], [0.88, 0.84], [0.12, 0.84]], feather: 0.01 } } } },
+          op: {
+            set_mask: {
+              mask: {
+                polygon: {
+                  points: [
+                    [0.12, 0.34],
+                    [0.88, 0.34],
+                    [0.88, 0.84],
+                    [0.12, 0.84],
+                  ],
+                  feather: 0.01,
+                },
+              },
+            },
+          },
         },
       ],
     },
@@ -126,23 +133,36 @@ const packed = (label: string) => page.getByRole("checkbox", { name: `Packed: ${
 const removeButton = (label: string) => page.getByRole("button", { name: `Remove ${label}` });
 
 type Brush = { brush: { pigment: number; concentration: number } };
-const kinds = (ops: readonly TimedOp[]) => ops.map(({ op }) => (typeof op === "string" ? op : Object.keys(op)[0]));
+const kinds = (ops: readonly TimedOp[]) =>
+  ops.map(({ op }) => (typeof op === "string" ? op : Object.keys(op)[0]));
 const lastPaint = () => live.paints.at(-1)!.ops;
 const brushes = (ops: readonly { op: unknown }[]) =>
-  ops.flatMap(({ op }) => (typeof op === "object" && op !== null && "brush" in op ? [(op as Brush).brush] : []));
+  ops.flatMap(({ op }) =>
+    typeof op === "object" && op !== null && "brush" in op ? [(op as Brush).brush] : []
+  );
 /** Indigo, the donor's `shadow`: only the strap and handle are painted in it. */
 const HARDWARE = 1;
-const hasHardware = (ops: readonly { op: unknown }[]) => brushes(ops).some((b) => b.pigment === HARDWARE);
-const sceneEvents = (index: number) => (JSON.parse(live.scenes[index]!) as { timeline: { events: { op: unknown }[] } }).timeline.events;
+const hasHardware = (ops: readonly { op: unknown }[]) =>
+  brushes(ops).some((b) => b.pigment === HARDWARE);
+const sceneEvents = (index: number) =>
+  (JSON.parse(live.scenes[index]!) as { timeline: { events: { op: unknown }[] } }).timeline.events;
 /** Each replayed pack starts by restoring the silhouette. */
 const replayedBands = (index: number) =>
-  sceneEvents(index).filter(({ op }) => typeof op === "object" && op !== null && "set_mask" in op).length;
+  sceneEvents(index).filter(({ op }) => typeof op === "object" && op !== null && "set_mask" in op)
+    .length;
 
 describe("packing list suitcase", () => {
   beforeEach(() => {
-    reducedMotion.current = false;
     vi.clearAllMocks();
-    Object.assign(live, { mode: "live", motion: "full", autoBuild: true, autoReady: true, scenes: [], paints: [], calls: [] });
+    Object.assign(live, {
+      mode: "live",
+      motion: "full",
+      autoBuild: true,
+      autoReady: true,
+      scenes: [],
+      paints: [],
+      calls: [],
+    });
     pageState.url = listUrl([
       { c: "Supplies", l: "Test strips", q: 2, p: 1 },
       { c: "Supplies", l: "Pen needles", q: 10 },
@@ -314,6 +334,8 @@ describe("packing list suitcase", () => {
 
     await expect.element(page.getByTestId("packing-icon")).toBeInTheDocument();
     // The empty state paints a suitcase of its own; the header's is the one that must go.
-    await expect.element(page.getByTestId("packing-header").getByTestId("suitcase")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByTestId("packing-header").getByTestId("suitcase"))
+      .not.toBeInTheDocument();
   });
 });

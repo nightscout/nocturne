@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -62,11 +63,16 @@ public static class DatabaseInitializationExtensions
     /// <param name="logger">Receives each server notice as an information entry.</param>
     /// <param name="ceiling">The last migration the context sees (<see cref="MigrationCeiling"/>), or
     /// null for all of them.</param>
+    /// <param name="lockRetry">The lock timeout each of its transactions sets, or null for none.</param>
+    /// <param name="requireOverlapSafe">Refuse a batch that holds a migration not declared overlap-safe
+    /// (<see cref="OverlapSafeMigrator"/>).</param>
     internal static NocturneDbContext CreateMigratorContext(
         NpgsqlDataSource dataSource,
         TenantConnectionInterceptor interceptor,
         ILogger logger,
-        string? ceiling = null)
+        string? ceiling = null,
+        LockRetry? lockRetry = null,
+        bool requireOverlapSafe = false)
     {
         var optionsBuilder = new DbContextOptionsBuilder<NocturneDbContext>();
 
@@ -82,7 +88,17 @@ public static class DatabaseInitializationExtensions
                 .CommandTimeout((int)TimeSpan.FromHours(1).TotalSeconds)
                 .UseNocturneMigrations());
         optionsBuilder.AddInterceptors(interceptor);
+        if (lockRetry is not null)
+        {
+            optionsBuilder.AddInterceptors(new LockTimeoutTransactionInterceptor(lockRetry));
+        }
+
         optionsBuilder.ReplaceService<IMigrationsAssembly, CeilingMigrationsAssembly>();
+        if (requireOverlapSafe)
+        {
+            optionsBuilder.ReplaceService<IMigrator, OverlapSafeMigrator>();
+        }
+
         ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(new MigrationCeiling(ceiling));
 
         var context = new NocturneDbContext(optionsBuilder.Options);
@@ -108,24 +124,226 @@ public static class DatabaseInitializationExtensions
     /// The runtime connection interceptor is attached so the role-attribute
     /// guard runs on the migrator connection too.
     /// </summary>
-    public static async Task RunMigrationsAsync(
+    /// <returns>The applied migrations newer than this build (<see cref="UnknownMigrations.Ahead"/>).</returns>
+    public static Task<IReadOnlyList<string>> RunMigrationsAsync(
         string migratorConnectionString,
         ILogger logger,
         TenantConnectionInterceptor interceptor,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        RunMigrationsAsync(
+            migratorConnectionString, logger, interceptor, refuseAhead: false, lockRetry: null, cancellationToken: cancellationToken);
+
+    /// <inheritdoc cref="RunMigrationsAsync(string, ILogger, TenantConnectionInterceptor, CancellationToken)"/>
+    /// <param name="refuseAhead">Refuse, applying nothing, a database that holds migrations newer than
+    /// this build.</param>
+    /// <param name="lockRetry">The lock timeout of each migration transaction and how often a batch that
+    /// hit it is tried again, or null to wait for locks without a limit. A retried batch starts from the
+    /// history, so the batches before it stay applied.</param>
+    /// <param name="requireOverlapSafe">Refuse, applying nothing, when a pending migration is not
+    /// declared overlap-safe. Checked before the first batch, and again by each batch inside EF's
+    /// migration lock (<see cref="OverlapSafeMigrator"/>), so a migration that became pending since the
+    /// operator read the plan is refused too.</param>
+    /// <exception cref="InvalidOperationException">The database is ahead of the build and
+    /// <paramref name="refuseAhead"/> is set, a batch ran out of lock attempts, or a pending migration is
+    /// not declared overlap-safe and <paramref name="requireOverlapSafe"/> is set.</exception>
+    public static Task<IReadOnlyList<string>> RunMigrationsAsync(
+        string migratorConnectionString,
+        ILogger logger,
+        TenantConnectionInterceptor interceptor,
+        bool refuseAhead,
+        LockRetry? lockRetry,
+        bool requireOverlapSafe = false,
+        CancellationToken cancellationToken = default) =>
+        WithMigratorAsync(migratorConnectionString, logger, async dataSource =>
+        {
+            logger.LogInformation("Running PostgreSQL database migrations under migrator role...");
+
+            IReadOnlyList<string> ahead;
+            using (var context = CreateMigratorContext(dataSource, interceptor, logger))
+            {
+                ahead = await AheadOfBuildAsync(context, logger, cancellationToken);
+            }
+
+            if (ahead.Count > 0 && refuseAhead)
+            {
+                throw new InvalidOperationException(
+                    $"The database holds {ahead.Count} migration(s) newer than this build ({Range(ahead)}): " +
+                    "a newer build migrated it. Run that build's `migrate`, not this one's. Nothing was changed.");
+            }
+
+            async Task<bool> ApplyPendingAsync(CancellationToken ct)
+            {
+                List<string> pending;
+                using (var context = CreateMigratorContext(dataSource, interceptor, logger))
+                {
+                    pending = await PendingMigrationsAsync(context, ct);
+                    if (requireOverlapSafe)
+                    {
+                        var migrations = context.GetService<IMigrationsAssembly>().Migrations;
+                        var refused = pending.Where(id => !MigrationPlan.IsDeclaredSafe(migrations[id])).ToList();
+                        if (refused.Count > 0)
+                        {
+                            throw new InvalidOperationException(
+                                $"--require-overlap-safe: {refused.Count} pending migration(s) are not declared overlap-safe " +
+                                $"({string.Join(", ", refused)}). Stop the previous version, then run `migrate` without the option. " +
+                                "Nothing was changed.");
+                        }
+                    }
+                }
+
+                foreach (var ceiling in MigrationCeilings(pending))
+                {
+                    using var context = CreateMigratorContext(
+                        dataSource, interceptor, logger, ceiling, lockRetry, requireOverlapSafe);
+                    await context.Database.MigrateAsync(ct);
+                }
+
+                return true;
+            }
+
+            if (lockRetry is null)
+            {
+                await ApplyPendingAsync(cancellationToken);
+            }
+            else
+            {
+                await lockRetry.RunAsync(ApplyPendingAsync, "The migrations", logger, cancellationToken);
+            }
+
+            logger.LogInformation("PostgreSQL database migrations completed");
+            return ahead;
+        }, cancellationToken);
+
+    /// <summary>
+    /// Refuses a database that lacks any migration this build knows, and applies nothing. For an
+    /// instance whose migrations run as their own step (<see cref="StartupMigrations.Verify"/>): it
+    /// must not start on a schema older than its code.
+    /// </summary>
+    /// <returns>The applied migrations newer than this build (<see cref="UnknownMigrations.Ahead"/>).</returns>
+    /// <exception cref="InvalidOperationException">A migration is pending, or the database predates
+    /// the baseline.</exception>
+    public static Task<IReadOnlyList<string>> VerifyMigratedAsync(
+        string migratorConnectionString,
+        ILogger logger,
+        TenantConnectionInterceptor interceptor,
+        CancellationToken cancellationToken = default) =>
+        WithMigratorAsync(migratorConnectionString, logger, async dataSource =>
+        {
+            using var context = CreateMigratorContext(dataSource, interceptor, logger);
+            var pending = await PendingMigrationsAsync(context, cancellationToken);
+            if (pending.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"PostgreSql:StartupMigrations is {StartupMigrations.Verify}, and the database lacks " +
+                    $"{pending.Count} migration(s) this build needs " +
+                    $"({Range(pending)}). " +
+                    "Run this build's `migrate` command against the database first, then start it. " +
+                    "Nothing was changed.");
+            }
+
+            logger.LogInformation(
+                "The database has every migration this build knows; startup applies none (PostgreSql:StartupMigrations={Mode})",
+                StartupMigrations.Verify);
+            return await AheadOfBuildAsync(context, logger, cancellationToken);
+        }, cancellationToken);
+
+    /// <summary>
+    /// The migrations the database's history holds and this build does not, after the baseline. Ids
+    /// before the baseline are the migrations it replaced, which a database migrated before the squash
+    /// still lists.
+    /// </summary>
+    internal static async Task<UnknownMigrations> UnknownAppliedMigrationsAsync(
+        DbContext context, CancellationToken cancellationToken)
+    {
+        var known = context.GetService<IMigrationsAssembly>().Migrations.Keys.ToHashSet(StringComparer.Ordinal);
+        var baseline = known.Min(StringComparer.Ordinal);
+        var newest = known.Max(StringComparer.Ordinal);
+        var unknown = (await context.Database.GetAppliedMigrationsAsync(cancellationToken))
+            .Where(id => string.CompareOrdinal(id, baseline) > 0 && !known.Contains(id))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        return new UnknownMigrations(
+            Ahead: unknown.Where(id => string.CompareOrdinal(id, newest) > 0).ToList(),
+            Removed: unknown.Where(id => string.CompareOrdinal(id, newest) < 0).ToList());
+    }
+
+    /// <summary>
+    /// The applied migrations newer than this build, after a warning that names those older than its
+    /// newest it does not have, which are not a reason to leave the database to another build.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>> AheadOfBuildAsync(
+        DbContext context, ILogger logger, CancellationToken cancellationToken)
+    {
+        var unknown = await UnknownAppliedMigrationsAsync(context, cancellationToken);
+        if (unknown.Removed.Count > 0)
+        {
+            logger.LogWarning(
+                "The database holds {Count} migration(s) older than this build's newest that it does not have ({Ids}). " +
+                "They ran here and were then removed, folded into another migration or regenerated; this build " +
+                "carries on and brings the database up to itself. If they came from a branch build, check that " +
+                "this build's migrations cover what they changed.",
+                unknown.Removed.Count, string.Join(", ", unknown.Removed));
+        }
+
+        return unknown.Ahead;
+    }
+
+    /// <summary>One migration id, or the first and last of several.</summary>
+    public static string Range(IReadOnlyList<string> ids) =>
+        ids.Count == 1 ? ids[0] : $"{ids[0]} to {ids[^1]}";
+
+    /// <summary>
+    /// The migrations the database lacks and how each is declared (<see cref="MigrationPlan"/>), for
+    /// an operator choosing between starting the new version beside the old one and stopping the old
+    /// one first. Reads only; applies nothing.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The database predates the baseline.</exception>
+    public static Task<MigrationPlan> ReadMigrationPlanAsync(
+        string migratorConnectionString,
+        ILogger logger,
+        TenantConnectionInterceptor interceptor,
+        CancellationToken cancellationToken = default) =>
+        WithMigratorAsync(migratorConnectionString, logger, async dataSource =>
+        {
+            using var context = CreateMigratorContext(dataSource, interceptor, logger);
+            var pending = await PendingMigrationsAsync(context, cancellationToken);
+            var lastApplied = (await context.Database.GetAppliedMigrationsAsync(cancellationToken))
+                .Max(StringComparer.Ordinal);
+            var unknown = await UnknownAppliedMigrationsAsync(context, cancellationToken);
+            return MigrationPlan.Of(lastApplied, pending, unknown, context.GetService<IMigrationsAssembly>().Migrations);
+        }, cancellationToken);
+
+    /// <summary>
+    /// The pending migrations of <paramref name="context"/>, after
+    /// <see cref="EnsureReachesBaselineAsync"/> has accepted its database.
+    /// </summary>
+    internal static async Task<List<string>> PendingMigrationsAsync(DbContext context, CancellationToken cancellationToken)
+    {
+        await EnsureReachesBaselineAsync(context, cancellationToken);
+        return (await context.Database.GetPendingMigrationsAsync(cancellationToken)).ToList();
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> on a throwaway data source for the migrator role once the
+    /// database accepts connections, and turns a missing role or database into the setup step that
+    /// fixes it.
+    /// </summary>
+    internal static async Task<T> WithMigratorAsync<T>(
+        string migratorConnectionString,
+        ILogger logger,
+        Func<NpgsqlDataSource, Task<T>> work,
+        CancellationToken cancellationToken)
     {
         NpgsqlDataSource? dataSource = null;
         try
         {
-            logger.LogInformation("Running PostgreSQL database migrations under migrator role...");
-
             dataSource = new NpgsqlDataSourceBuilder(migratorConnectionString).Build();
 
             // On a cold start (e.g. `docker compose up -d` with a fresh volume) the
             // database container may not be accepting TCP connections yet when the
             // API starts — the Compose dependency only waits for the container to
             // start, not for Postgres to finish initializing. Wait for the database
-            // to become connectable before migrating. Only transient connection
+            // to become connectable first. Only transient connection
             // failures are retried; server-side errors (auth/role/missing-db) fall
             // through to the diagnostic handlers below on the first attempt.
             await WaitForConnectableAsync(
@@ -140,20 +358,7 @@ public static class DatabaseInitializationExtensions
                 logger,
                 cancellationToken);
 
-            List<string> pending;
-            using (var context = CreateMigratorContext(dataSource, interceptor, logger))
-            {
-                await EnsureReachesBaselineAsync(context, cancellationToken);
-                pending = (await context.Database.GetPendingMigrationsAsync(cancellationToken)).ToList();
-            }
-
-            foreach (var ceiling in MigrationCeilings(pending))
-            {
-                using var context = CreateMigratorContext(dataSource, interceptor, logger, ceiling);
-                await context.Database.MigrateAsync(cancellationToken);
-            }
-
-            logger.LogInformation("PostgreSQL database migrations completed");
+            return await work(dataSource);
         }
         catch (PostgresException ex) when (
             ex.SqlState is "28000" or "28P01" ||
@@ -251,68 +456,168 @@ public static class DatabaseInitializationExtensions
     /// match the C# category map. Runs under the migrator role right after migrations so the
     /// live policies are always derived from <see cref="ShareDataCategories"/> — adding a
     /// tenant-scoped entity makes its policy appear on the next startup, and a table with no
-    /// governing scope is hidden from shares (fail-safe). Idempotent: drops and recreates the
-    /// policy each run, so a changed category mapping is applied without a hand-written migration.
+    /// governing scope is hidden from shares (fail-safe). A changed category mapping is applied
+    /// without a hand-written migration.
+    /// <para>
+    /// Only a table whose policy differs from the one this build makes is changed: dropping and
+    /// creating a policy takes an <c>ACCESS EXCLUSIVE</c> lock on the table, which would queue every
+    /// read of a version still serving behind any long transaction on it. Each policy this creates
+    /// carries a comment (<see cref="ShareRlsPolicy.Stamp"/>) naming the SQL it came from and the
+    /// expression PostgreSQL stored; a table matches when the comment names this build's SQL and the
+    /// stored expression, row level security is enabled and forced, and the policy is the restrictive
+    /// SELECT policy for every role. A policy changed by hand, or made by a build that wrote no comment,
+    /// does not match and is made again. The comparison reads only the catalog, and reads the stored
+    /// expression as <c>polqual::text</c>, the node tree PostgreSQL keeps, rather than the text
+    /// <c>pg_get_expr</c> decompiles from it, whose spelling a PostgreSQL release may change.
+    /// </para>
     /// </summary>
     /// <param name="migratorConnectionString">Connection string for the schema-owning migrator role.</param>
     /// <param name="logger">Logger for progress and diagnostics.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    public static async Task ReconcileShareRlsPoliciesAsync(
+    /// <returns>The number of tables whose policy was made again.</returns>
+    public static Task<int> ReconcileShareRlsPoliciesAsync(
         string migratorConnectionString,
         ILogger logger,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ReconcileShareRlsPoliciesAsync(migratorConnectionString, logger, LockRetry.BesideServing, cancellationToken);
+
+    /// <inheritdoc cref="ReconcileShareRlsPoliciesAsync(string, ILogger, CancellationToken)"/>
+    /// <param name="lockRetry">The lock timeout of each table's change, and how often it is tried.</param>
+    /// <exception cref="InvalidOperationException">A table's lock could not be taken in
+    /// <paramref name="lockRetry"/>'s attempts.</exception>
+    internal static async Task<int> ReconcileShareRlsPoliciesAsync(
+        string migratorConnectionString,
+        ILogger logger,
+        LockRetry lockRetry,
+        CancellationToken cancellationToken)
     {
-        NpgsqlDataSource? dataSource = null;
-        try
+        await using var dataSource = new NpgsqlDataSourceBuilder(migratorConnectionString).Build();
+
+        // Resolve tenant-scoped table names from the EF model (built offline, no connection).
+        var optionsBuilder = new DbContextOptionsBuilder<NocturneDbContext>();
+        optionsBuilder.UseNpgsql(dataSource);
+        using var context = new NocturneDbContext(optionsBuilder.Options);
+        var tables = ShareRlsPolicy.TenantScopedTableNames(context.Model);
+
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        var live = await ReadSharePoliciesAsync(connection, tables, cancellationToken);
+
+        var changed = 0;
+        foreach (var table in tables)
         {
-            logger.LogInformation(
-                "Reconciling per-category public-share RLS policies under migrator role...");
-
-            dataSource = new NpgsqlDataSourceBuilder(migratorConnectionString).Build();
-
-            // Resolve tenant-scoped table names from the EF model (built offline, no connection).
-            var optionsBuilder = new DbContextOptionsBuilder<NocturneDbContext>();
-            optionsBuilder.UseNpgsql(dataSource);
-            using var context = new NocturneDbContext(optionsBuilder.Options);
-            var tables = ShareRlsPolicy.TenantScopedTableNames(context.Model);
-
-            await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-            foreach (var table in tables)
+            var sql = SharePolicySqlFor(table);
+            if (live.TryGetValue(table, out var state) && state.Matches(sql))
             {
-                var governingScope = ShareDataCategories.GoverningScopeFor(table);
-                var recencyColumn = ShareDataCategories.RecencyColumnFor(table);
-                var spanEndColumn = ShareDataCategories.SpanEndColumnFor(table);
-                var parent = ShareDataCategories.ParentRecencyFor(table);
-                // Wrap each table's DROP+CREATE in a transaction so the "RLS enabled, no
-                // restrictive policy" state is never observable to a concurrent reader.
-                await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-                await using (var command = connection.CreateCommand())
+                continue;
+            }
+
+            await lockRetry.RunAsync(
+                async ct =>
                 {
-                    command.Transaction = transaction;
-                    command.CommandText = ShareRlsPolicy.BuildPolicySql(
-                        table, governingScope, recencyColumn, spanEndColumn,
-                        ShareDataCategories.RecencyIsUnixMillis(table),
-                        parent,
-                        parent is null ? null : ShareDataCategories.RecencyColumnFor(parent.Table),
-                        parent is null ? null : ShareDataCategories.SpanEndColumnFor(parent.Table),
-                        ShareDataCategories.OpenSpanBoundFor(table),
-                        ShareDataCategories.SpanEarlyEndColumnFor(table));
-                    await command.ExecuteNonQueryAsync(cancellationToken);
-                }
-                await transaction.CommitAsync(cancellationToken);
-            }
+                    // One transaction per table, so the "RLS enabled, no restrictive policy" state is
+                    // never observable to a concurrent reader.
+                    await using var transaction = await connection.BeginTransactionAsync(ct);
+                    await using (var command = connection.CreateCommand())
+                    {
+                        command.Transaction = transaction;
+                        command.CommandText = $"{lockRetry.SetLocalSql};\n{sql}";
+                        await command.ExecuteNonQueryAsync(ct);
+                    }
 
-            logger.LogInformation(
-                "Reconciled share RLS policy '{Policy}' on {Count} tenant-scoped tables.",
-                ShareRlsPolicy.PolicyName, tables.Count);
+                    string storedExpression;
+                    await using (var read = connection.CreateCommand())
+                    {
+                        read.Transaction = transaction;
+                        read.CommandText = """
+                            SELECT polqual::text FROM pg_policy
+                            WHERE polrelid = to_regclass('public.' || @table) AND polname = @policy
+                            """;
+                        read.Parameters.AddWithValue("table", table);
+                        read.Parameters.AddWithValue("policy", ShareRlsPolicy.PolicyName);
+                        storedExpression = (string)(await read.ExecuteScalarAsync(ct))!;
+                    }
+
+                    await using (var comment = connection.CreateCommand())
+                    {
+                        comment.Transaction = transaction;
+                        comment.CommandText =
+                            $"COMMENT ON POLICY {ShareRlsPolicy.PolicyName} ON {table} IS '{ShareRlsPolicy.Stamp(sql, storedExpression)}'";
+                        await comment.ExecuteNonQueryAsync(ct);
+                    }
+
+                    await transaction.CommitAsync(ct);
+                    return true;
+                },
+                $"The share policy of {table}",
+                logger,
+                cancellationToken);
+            changed++;
         }
-        finally
+
+        logger.LogInformation(
+            "Share RLS policy '{Policy}': made again on {Changed} of {Count} tenant-scoped tables, the rest already matched.",
+            ShareRlsPolicy.PolicyName, changed, tables.Count);
+        return changed;
+    }
+
+    /// <summary>The policy SQL this build makes for <paramref name="table"/>, from <see cref="ShareDataCategories"/>.</summary>
+    internal static string SharePolicySqlFor(string table)
+    {
+        var parent = ShareDataCategories.ParentRecencyFor(table);
+        return ShareRlsPolicy.BuildPolicySql(
+            table,
+            ShareDataCategories.GoverningScopeFor(table),
+            ShareDataCategories.RecencyColumnFor(table),
+            ShareDataCategories.SpanEndColumnFor(table),
+            ShareDataCategories.RecencyIsUnixMillis(table),
+            parent,
+            parent is null ? null : ShareDataCategories.RecencyColumnFor(parent.Table),
+            parent is null ? null : ShareDataCategories.SpanEndColumnFor(parent.Table),
+            ShareDataCategories.OpenSpanBoundFor(table),
+            ShareDataCategories.SpanEarlyEndColumnFor(table));
+    }
+
+    /// <summary>A table's share policy as the catalog holds it.</summary>
+    private sealed record LiveSharePolicy(
+        bool RlsEnabled, bool RlsForced, bool IsRestrictiveSelectForAll, string? Expression, string? Comment)
+    {
+        public bool Matches(string sql) =>
+            RlsEnabled && RlsForced && IsRestrictiveSelectForAll && Expression is not null
+            && Comment == ShareRlsPolicy.Stamp(sql, Expression);
+    }
+
+    private static async Task<Dictionary<string, LiveSharePolicy>> ReadSharePoliciesAsync(
+        NpgsqlConnection connection, IReadOnlyList<string> tables, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT c.relname::text,
+                   c.relrowsecurity,
+                   c.relforcerowsecurity,
+                   coalesce(NOT p.polpermissive AND p.polcmd = 'r' AND p.polroles = '{0}'::oid[] AND p.polwithcheck IS NULL, false),
+                   p.polqual::text,
+                   obj_description(p.oid, 'pg_policy')
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+            LEFT JOIN pg_policy p ON p.polrelid = c.oid AND p.polname = @policy
+            WHERE c.relkind IN ('r', 'p') AND c.relname = ANY(@tables)
+            """;
+        command.Parameters.AddWithValue("policy", ShareRlsPolicy.PolicyName);
+        command.Parameters.AddWithValue("tables", tables.ToArray());
+
+        var live = new Dictionary<string, LiveSharePolicy>(StringComparer.Ordinal);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
         {
-            if (dataSource is not null)
-            {
-                await dataSource.DisposeAsync();
-            }
+            live[reader.GetString(0)] = new LiveSharePolicy(
+                reader.GetBoolean(1),
+                reader.GetBoolean(2),
+                reader.GetBoolean(3),
+                reader.IsDBNull(4) ? null : reader.GetString(4),
+                reader.IsDBNull(5) ? null : reader.GetString(5));
         }
+
+        return live;
     }
 
     /// <summary>
@@ -322,13 +627,13 @@ public static class DatabaseInitializationExtensions
     /// a new tenant-scoped entity is covered on its first startup. Only tables whose stored value
     /// is absent or above the ceiling are altered, so a steady-state startup issues no DDL. A table
     /// whose lock cannot be taken within the statement's <c>lock_timeout</c> is skipped with a
-    /// warning and picked up on the next startup.
+    /// warning and picked up on the next start or <c>migrate</c> run.
     /// </summary>
     /// <param name="migratorConnectionString">Connection string for the schema-owning migrator role.</param>
     /// <param name="logger">Logger for progress and diagnostics.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>The number of tables altered.</returns>
-    public static async Task<int> ReconcileTenantTableStorageParametersAsync(
+    /// <returns>The tables altered, and the tables skipped because their lock was held.</returns>
+    public static async Task<StorageParameterReconciliation> ReconcileTenantTableStorageParametersAsync(
         string migratorConnectionString,
         ILogger logger,
         CancellationToken cancellationToken = default)
@@ -360,6 +665,7 @@ public static class DatabaseInitializationExtensions
         }
 
         var altered = 0;
+        var skipped = 0;
         foreach (var (table, parameters) in drifted)
         {
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -375,8 +681,9 @@ public static class DatabaseInitializationExtensions
             catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
             {
                 await transaction.RollbackAsync(cancellationToken);
+                skipped++;
                 logger.LogWarning(
-                    "Skipped setting {Parameters} on {Table}: {Message}. It will be retried on the next startup.",
+                    "Skipped setting {Parameters} on {Table}: {Message}. It is retried on the next start or `migrate` run.",
                     string.Join(", ", parameters.Select(p => p.Name)), table, ex.MessageText);
             }
         }
@@ -386,8 +693,13 @@ public static class DatabaseInitializationExtensions
             logger.LogInformation("Pinned storage parameters on {Count} tenant-scoped tables.", altered);
         }
 
-        return altered;
+        return new StorageParameterReconciliation(altered, skipped);
     }
+
+    /// <summary>What <see cref="ReconcileTenantTableStorageParametersAsync"/> did.</summary>
+    /// <param name="Altered">Tables whose storage parameters were set.</param>
+    /// <param name="Skipped">Tables left as they were because another session held their lock.</param>
+    public sealed record StorageParameterReconciliation(int Altered, int Skipped);
 
     /// <summary>
     /// Checks every membership row against its reasons under the migrator role, after migrations, and
@@ -396,7 +708,7 @@ public static class DatabaseInitializationExtensions
     /// (<see cref="MembershipReasons.ReconcileAsync"/>), then it brings every team reason into line with
     /// the team's rows (<see cref="TeamReasonChanges.SyncAllAsync"/>). It never throws: a crash at startup
     /// leaves a self-hosted instance no way out, and a membership it could not check is checked again on
-    /// the next startup.
+    /// the next start or <c>migrate</c> run.
     /// </summary>
     /// <param name="migratorConnectionString">Connection string for the schema-owning migrator role.</param>
     /// <param name="now">The instant the reasons in force are taken at.</param>
@@ -407,7 +719,8 @@ public static class DatabaseInitializationExtensions
     /// </param>
     /// <param name="logger">Logger for what the check changed.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    public static async Task ReconcileMembershipReasonsAsync(
+    /// <returns>False when a membership could not be checked or aligned.</returns>
+    public static async Task<bool> ReconcileMembershipReasonsAsync(
         string migratorConnectionString,
         DateTime now,
         Func<DbUnitOfWork, TeamReasonChanges, CancellationToken, Task> applyTeamReasons,
@@ -439,7 +752,7 @@ public static class DatabaseInitializationExtensions
                     result.Reprojected.Count, result.Reprojected);
             if (result.Failed > 0)
                 logger.LogWarning(
-                    "Could not align {Count} memberships with their reasons; they are checked again on the next startup.",
+                    "Could not align {Count} memberships with their reasons; they are checked again on the next start or `migrate` run.",
                     result.Failed);
 
             var (synced, failed) = await TeamReasonChanges.SyncAllAsync(Open, applyTeamReasons, now, logger, cancellationToken);
@@ -447,12 +760,15 @@ public static class DatabaseInitializationExtensions
                 logger.LogInformation("Brought the team reasons of {Count} memberships into line with the team's rows.", synced);
             if (failed > 0)
                 logger.LogWarning(
-                    "Could not bring the team reasons of {Count} memberships into line; they are checked again on the next startup.",
+                    "Could not bring the team reasons of {Count} memberships into line; they are checked again on the next start or `migrate` run.",
                     failed);
+
+            return result.Failed == 0 && failed == 0;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
-            logger.LogError(ex, "Could not check memberships against their reasons; the check runs again on the next startup.");
+            logger.LogError(ex, "Could not check memberships against their reasons; the check runs again on the next start or `migrate` run.");
+            return false;
         }
     }
 
@@ -466,7 +782,9 @@ public static class DatabaseInitializationExtensions
     /// Relies on the API running as one process: an instance booting while another has a job
     /// running would mark that job Interrupted. A rollout never overlaps two (the Helm chart's
     /// <c>Recreate</c> strategy), but a drain or eviction starts the replacement while the old pod
-    /// is still shutting down, for up to its termination grace period.
+    /// is still shutting down, for up to its termination grace period. A start under
+    /// <see cref="StartupMigrations.Verify"/>, which is made to serve beside the previous version,
+    /// does not call it.
     /// </summary>
     public static async Task MarkInterruptedJobsAsync(
         string migratorConnectionString,
@@ -857,3 +1175,9 @@ public static class DatabaseInitializationExtensions
         }
     }
 }
+
+/// <summary>The applied migrations a build does not have.</summary>
+/// <param name="Ahead">Newer than its newest: a newer build applied them.</param>
+/// <param name="Removed">Older than its newest: they left the codebase after they ran here (folded,
+/// regenerated or reverted), or came from a branch build.</param>
+public sealed record UnknownMigrations(IReadOnlyList<string> Ahead, IReadOnlyList<string> Removed);

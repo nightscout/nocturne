@@ -65,7 +65,7 @@ public class AlertRulesControllerRearmTests
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
             .Setup(v => v.Validate(
-                It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
         var controller = new AlertRulesController(
             new TestNocturneDbContextFactory(db),
@@ -80,7 +80,7 @@ public class AlertRulesControllerRearmTests
             validator.Object,
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(gate),
-            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>()),
+            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
         return (controller, db);
     }

@@ -17,7 +17,7 @@ namespace Nocturne.API.Tests.Integration.V4;
 /// An AAPS Profile Switch and the effective switch that confirms it, uploaded as AAPS uploads them,
 /// read back on v1, v3 and v4 and through the profile resolvers.
 /// </summary>
-[Collection(ApiIntegrationShards.One)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class ProfileActivationIntegrationTests : ApiIntegrationTestBase
 {
@@ -129,14 +129,14 @@ public class ProfileActivationIntegrationTests : ApiIntegrationTestBase
         await PostV1Async(client, ProfileSwitchV1("6500000000000000000000b1", switchMills));
         await PostV1Async(client, EffectiveSwitchV1("6500000000000000000000b2", switchMills + 30_000));
 
-        var active = await GetAsync(client, "/api/v4/profile/activations/active");
+        var active = (await GetAsync(client, "/api/v4/profile/activations/active"))["activation"]!;
         active["phase"]!.GetValue<string>().Should().Be("Effective");
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var resolved = await WithScopeAsync(async sp => (
             Source: (await sp.GetRequiredService<IProfileActivationResolver>().GetAtAsync(now))!.Source,
             Basal: await sp.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(now),
-            Sensitivity: await sp.GetRequiredService<ISensitivityResolver>().GetSensitivityAsync(now)));
+            Sensitivity: await sp.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(now)));
 
         resolved.Source.Should().Be(ProfileScheduleSource.CustomizedSnapshot);
         resolved.Basal.Should().BeApproximately(1.1, 1e-9, "110% is already in the effective profile");
@@ -173,11 +173,11 @@ public class ProfileActivationIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task No_activation_answers_no_content()
+    public async Task No_activation_answers_ok_with_a_null_activation()
     {
-        var response = await CreateAuthenticatedClient().GetAsync("/api/v4/profile/activations/active");
+        var answer = await GetAsync(CreateAuthenticatedClient(), "/api/v4/profile/activations/active");
 
-        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        answer["activation"].Should().BeNull();
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Npgsql;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Models;
@@ -59,14 +60,15 @@ public class TreatmentBatchPublishTests
             Mock.Of<IBolusCalculationRepository>(),
             Mock.Of<IProfileActivationRepository>(),
             Mock.Of<IStateSpanService>(),
+            new NeverSentUpstream(),
             NullLogger<TreatmentReadService>.Instance);
         var service = new TreatmentService(
             store,
             _decomposer.Object,
             Mock.Of<ITreatmentCache>(),
             Mock.Of<IDataEventSink<Treatment>>(),
-            Mock.Of<IPatientInsulinRepository>(),
-            NullLogger<TreatmentService>.Instance);
+            NullLogger<TreatmentService>.Instance,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
 
         _publisher = new TreatmentPublisher(
             service,
@@ -80,7 +82,6 @@ public class TreatmentBatchPublishTests
             Mock.Of<IDeviceEventRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
-            Mock.Of<ITherapySettingsResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
             Mock.Of<IAuditContext>(),
             new PublishSkipTally(),

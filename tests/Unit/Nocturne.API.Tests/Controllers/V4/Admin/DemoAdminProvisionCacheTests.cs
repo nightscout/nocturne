@@ -191,15 +191,15 @@ public class DemoAdminProvisionCacheTests : IDisposable
             Mock.Of<ITenantCache>(),
             TimeProvider.System,
             new Mock<ILogger<DemoTenantService>>().Object, AccountLinkRoutes.Off,
-            new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))),
+            new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())),
             new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()),
             new PeopleViewRepository(dbFactory.Object.AsNocturneFactory()),
-            new FlagRuleRepository(dbFactory.Object.AsNocturneFactory()));
+            new FlagRuleRepository(dbFactory.Object.AsNocturneFactory()),
+            new Nocturne.API.Tests.Services.Demo.InMemoryGoals(TimeProvider.System).Scopes());
 
         return new DemoAdminController(
             tenantService.Object, demoTenantService,
-            new TenantRepository(dbFactory.Object.AsNocturneFactory()), new TenantMembershipRepository(dbFactory.Object.AsNocturneFactory(), AccountLinkRoutes.Off),
-            Mock.Of<IDemoDataPurge>());
+            new TenantRepository(dbFactory.Object.AsNocturneFactory()), Mock.Of<IDemoDataPurge>());
     }
 
     public void Dispose()

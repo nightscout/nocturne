@@ -8,12 +8,29 @@ const predictionStatus = vi.hoisted(() => ({
 const unavailable = predictionStatus.next;
 
 vi.mock("#lib/api/chart-data.remote.js", () => ({
-  getChartData: vi.fn(async () => (await import("@nocturne/charts/core")).transformChartData({})),
+  getChartData: vi.fn(async () =>
+    (await import("@nocturne/charts/core")).transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+    })
+  ),
 }));
 vi.mock("#lib/api/predictions.remote.js", () => ({
   getPredictions: vi.fn(async () => null),
   getPredictionStatus: vi.fn(() => predictionStatus.next),
 }));
+
+vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
+  return {
+    getChartOptions: () => ({
+      current: {
+        predictionMinutes: [15, 30, 60, 120, 180, 240],
+      },
+    }),
+  };
+});
 
 import Harness from "./DeferredPlotHarness.test.svelte";
 

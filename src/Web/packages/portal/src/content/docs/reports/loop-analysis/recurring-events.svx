@@ -1,0 +1,155 @@
+---
+title: Recurring events
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
+</script>
+
+# Recurring events
+
+Recurring events counts eight types of event in your data, for example a low
+after a dose or a long high. For each type, the page shows how many times it
+occurred, the number for each week, and the time of day or the cause that
+occurred most. It also shows the ten most recent events. Select an event to open
+it in Day in review.
+
+The [Loop Analysis overview](/docs/reports/loop-analysis) tells you about the
+filters and the range. They are the same on all the pages.
+
+<Screenshot id="loop-analysis-recurring-events" />
+
+<Callout type="info" title="Counts, not advice">
+
+  The page counts what occurred in your data. It does not tell you what to
+  change. Speak to your diabetes care team before you change a setting.
+
+</Callout>
+
+## How the page is arranged
+
+At the top, two lines show the data that the counts use:
+
+- The percentage of the analyzed time that has CGM readings.
+- How you log meals: all meals, only some meals, or no meals with carbs.
+
+Then the page shows three sections:
+
+- **Found in this range.** One card for each type of event that occurred. Each
+  card shows the count, the number for each week, one to three lines about the
+  events, a chart of the events at each hour of the day, and the most recent
+  events. Open **How this is found** to read the rule.
+- **Not found in this range.** The types of event that the report checked and
+  did not find.
+- **Not checked.** The types of event that the report could not check, and the
+  reason.
+
+When you compare two ranges, each rule also shows the count for the compared
+range, in all three sections.
+
+## The rules
+
+A **low** is glucose below 70 mg/dL (3.9 mmol/L) for 15 minutes or more. A
+**high** is glucose above 180 mg/dL (10.0 mmol/L) for 15 minutes or more. These
+are the same limits that the other reports use.
+
+The report counts an event when it starts in the analyzed time: in the range,
+and not removed by your filters. To decide, it also reads the data before and
+after the event.
+
+**Low after a dose.** A low that starts in the 4 hours after a manual bolus.
+There must be no carbs logged from 15 minutes after the bolus to the low. A
+bolus in the last 15 minutes before the low is not counted. A rise with no carbs
+logged is also a dose when it started 30 minutes or more before the low. The
+rise must also have a manual bolus, or 1 U or more of automatic boluses before
+the low starts. The cause is the last dose before the low:
+
+- A **meal bolus** has carbs logged from 30 minutes before it to 15 minutes
+  after it.
+- A **bolus for a rise** is a manual bolus for a rise with no carbs logged.
+- **Automatic boluses for a rise** is a rise with no manual bolus.
+- A **correction bolus** is any other manual bolus.
+
+The card shows how many lows came after each cause.
+
+**Low at night.** A low that starts from midnight to 6 am. The card shows the
+two-hour period with the most lows.
+
+**Rise in the early morning.** For each night, the report finds the largest
+increase from 3 am to 8 am. It counts the increase when it is more than
+50 mg/dL (2.8 mmol/L). From 1 am, the time stops at the first carbs or the first
+manual bolus. It also stops at the first rise with no carbs logged that
+increases 45 mg/dL (2.5 mmol/L) or more in 30 minutes. An increase after a meal
+comes from the meal, so the report stops there. A slower rise does not stop the
+time. A night with a low after midnight is not counted. An increase that starts
+below 70 mg/dL (3.9 mmol/L) is not counted, because it is the recovery from a
+low. The report does not check a night with less than 2 hours of time. It also does not check a night
+with less than 60% of its CGM readings. The card shows the median start time
+and the number of nights checked.
+
+**Long high.** A high of more than 3 hours, with no carbs and no rise with no
+carbs logged from 1 hour before it to its end. Each high shows its mean glucose,
+its length, and the day of the infusion site: day 1 is the first 24 hours after
+the last site change. A high that starts 10 days or more after the last site
+change has no site day.
+When half of the highs or more have a site day, the card shows the site day
+with the most highs. If not, it shows the time of day.
+
+**Rise after a meal.** A meal of 10 g of carbs or more, then an increase of
+more than 60 mg/dL (3.3 mmol/L) to above 180 mg/dL (10.0 mmol/L) in the 2 hours
+after it. Carb entries in the 30 minutes after the first entry of a meal are
+part of that meal. The card shows the meal time with the most rises.
+
+**Late rise after a meal.** A meal of 20 g of carbs or more, with glucose in
+range 2 hours after it and above 180 mg/dL (10.0 mmol/L) from 3 to 6 hours
+after it. Carbs logged from 30 minutes to 6 hours after the meal stop the count.
+Each event shows the peak, when the peak occurred, and the fat and protein
+of the meal when you log them.
+
+**Rise with no carbs logged.** An increase with no carbs logged, which goes
+above 180 mg/dL (10.0 mmol/L) in the 2 hours after it starts. A rise from 2 to
+6 hours after a meal that the late rise rule counts is not counted here. Each
+rise shows the manual bolus from 60 minutes before the rise starts to 15 minutes
+after it. It also shows the automatic boluses in the 2 hours after the rise
+starts. When half of the rises or more had a manual bolus, the card shows how
+many. If not, it shows the meal time with the most rises.
+
+**Fast decrease during exercise.** The largest decrease in 1 hour or less, during
+exercise or in the hour after it, when it is more than 50 mg/dL (2.8 mmol/L).
+Exercise that starts during a low, or in the 30 minutes after a low, is not
+counted. The report decides this for each exercise entry before it joins
+entries that overlap. Each event shows the decrease and the insulin on board
+(IOB) at its start. When IOB is known for half of the events or more, the card
+shows how many started with more than 2 U. If not, it shows the time of day.
+
+The filters can remove part of an exercise session, or part of the hour after
+it. Then the report does not check that session, because it cannot count a
+decrease in the removed time. The page tells you how many sessions the report
+did not check. If the filters remove part of every session in the range, the
+page does not check this rule.
+
+## Meals that are not logged
+
+Two rules start from a meal: **rise after a meal** and **late rise after a
+meal**. They need meals logged with carbs.
+
+- If you log only some meals, the page counts only the logged meals and tells
+  you this on the card.
+- If you do not log meals, the page does not check these two rules.
+- If the analyzed time is less than one day, the report cannot find how you log
+  meals. The page does not check these two rules.
+
+## When the page does not show
+
+The page needs access to glucose and treatments (insulin and carbs). Without
+access to devices, the long highs show no site day, and the card tells you
+this.
+
+If you can see only the **last 24 hours**, the page does not show. Each rule
+reads the hours before an event, and the counts need days or weeks of data.
+
+## Where the rules come from
+
+The rules follow the settings analysis of the Trio app. Nocturne shows only the
+counts. It does not show a grade, a confidence or advice.

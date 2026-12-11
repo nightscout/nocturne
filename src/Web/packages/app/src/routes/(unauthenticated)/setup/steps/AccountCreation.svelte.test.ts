@@ -60,9 +60,15 @@ const SIGN_IN_INSTEAD =
 describe("setup account step after a failure", () => {
   beforeEach(() => {
     mocks.setupRequired = true;
-    for (const fn of [mocks.ownerOptions, mocks.ownerComplete, mocks.setAuthCookies, mocks.startRegistration]) {
+    for (const fn of [
+      mocks.ownerOptions,
+      mocks.ownerComplete,
+      mocks.setAuthCookies,
+      mocks.startRegistration,
+    ]) {
       fn.mockReset();
     }
+    mocks.setAuthCookies.mockResolvedValue({ success: true });
     mocks.ownerOptions.mockResolvedValue({ options: "{}", challengeToken: "setup-token" });
     mocks.startRegistration.mockResolvedValue({ id: "cred-1" });
   });
@@ -79,7 +85,9 @@ describe("setup account step after a failure", () => {
       .element(page.getByRole("link", { name: "Go to sign in" }))
       .toHaveAttribute("href", expect.stringContaining("auth/login?returnUrl=%2Fsetup"));
     await expect.element(page.getByText(/Try again/)).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Create account with passkey" })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Create account with passkey" }))
+      .not.toBeInTheDocument();
   });
 
   it("sends the owner to sign in when a retry is refused because the owner exists", async () => {
@@ -101,7 +109,9 @@ describe("setup account step after a failure", () => {
 
     await expect.element(page.getByText("Request rejected")).toBeVisible();
     await expect.element(page.getByText(SIGN_IN_INSTEAD)).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Create account with passkey" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Create account with passkey" }))
+      .toBeVisible();
   });
 
   it("still shows the recovery codes when the session cookies could not be set, since they are shown nowhere else", async () => {
@@ -134,6 +144,8 @@ describe("setup account step after a failure", () => {
 
     await expect.element(page.getByText(/Try again/)).toBeVisible();
     await expect.element(page.getByText(SIGN_IN_INSTEAD)).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Create account with passkey" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Create account with passkey" }))
+      .toBeVisible();
   });
 });

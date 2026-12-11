@@ -1,12 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import RevealArtwork from "#lib/components/shared/RevealArtwork.svelte";
-  import {
-    hostSurface,
-    prefersReducedMotion,
-    watchSurface,
-    type ArtworkPlayer,
-  } from "water-ui";
+  import { hostSurface, watchSurface, type ArtworkPlayer } from "water-ui";
+  import { artworkMotionReduced } from "#lib/stores/illustrations.svelte.js";
   import { HUB_PAINTING_STOPS } from "#lib/setup-hub/items.svelte.js";
 
   let {
@@ -37,7 +33,7 @@
 
   // A still is the finished picture whatever the stop, which would claim everything is set up.
   // Under reduced motion the baked strip stands in: it jumps to a stop without animating.
-  const mode = prefersReducedMotion() ? "baked" : "auto";
+  const mode = $derived(artworkMotionReduced() ? "baked" : "auto");
   const linear = (t: number) => t;
 
   /** The stop last targeted, which a later stop is painted forward from rather than jumped to. */

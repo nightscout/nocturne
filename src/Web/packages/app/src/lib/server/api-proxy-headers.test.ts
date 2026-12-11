@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
 import { buildProxyHeaders, buildProxyResponseHeaders } from "./api-proxy-headers";
-import {
-  CLIENT_IP_HEADER,
-  CLIENT_IP_SIGNATURE_HEADER,
-} from "./client-address";
+import { CLIENT_IP_HEADER, CLIENT_IP_SIGNATURE_HEADER } from "./client-address";
 
 const JAR: Record<string, string> = {
   [AUTH_COOKIE_NAMES.accessToken]: "access-value",
@@ -39,6 +36,25 @@ describe("buildProxyHeaders", () => {
     // browser request must be removed — it already carries the session and refresh tokens.
     expect(headers.has("Cookie")).toBe(false);
     expect([...headers.keys()].map((k) => k.toLowerCase())).not.toContain("cookie");
+  });
+
+  it("sends no cookie, no Authorization and no api-secret to the API from the wrapped host", () => {
+    const requestHeaders = shareRequestHeaders();
+    requestHeaders.set("Authorization", "Bearer someone");
+    requestHeaders.set("api-secret", "0123456789abcdef0123456789abcdef01234567");
+    const headers = buildProxyHeaders({
+      requestHeaders,
+      effectiveHost: "wrapped.nocturne.run",
+      proto: "https",
+      isShareHost: false,
+      isWrappedHost: true,
+      cookies,
+    });
+
+    expect(headers.has("Cookie")).toBe(false);
+    expect(headers.has("Authorization")).toBe(false);
+    expect(headers.has("api-secret")).toBe(false);
+    expect(headers.get("X-Forwarded-Host")).toBe("wrapped.nocturne.run");
   });
 
   it("keeps forwarding the caller's cookies off a share host", () => {
@@ -138,7 +154,14 @@ describe("buildProxyHeaders", () => {
   });
 });
 
-const HOP_BY_HOP = ["Connection", "Keep-Alive", "Proxy-Connection", "TE", "Transfer-Encoding", "Upgrade"];
+const HOP_BY_HOP = [
+  "Connection",
+  "Keep-Alive",
+  "Proxy-Connection",
+  "TE",
+  "Transfer-Encoding",
+  "Upgrade",
+];
 
 describe("hop-by-hop headers", () => {
   it.each(HOP_BY_HOP)("drops %s from the request", (name) => {

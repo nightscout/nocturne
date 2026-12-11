@@ -382,7 +382,9 @@ internal sealed class RecordingTrackerRepository(params AlertRule[] rules) : IAl
     public Task<AlertRule?> GetRuleAsync(Guid alertRuleId, CancellationToken ct = default) =>
         Task.FromResult(_rules.GetValueOrDefault(alertRuleId));
 
-    public Task<AlertExcursion> CreateExcursionAsync(Guid alertRuleId, DateTime startedAt, CancellationToken ct = default)
+    public Task<AlertExcursion> CreateExcursionAsync(
+        Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, DateTime? renotifyFrom,
+        CancellationToken ct = default)
     {
         Write("create");
         var excursion = new AlertExcursion { Id = Guid.CreateVersion7(), AlertRuleId = alertRuleId, StartedAt = startedAt };
@@ -407,7 +409,7 @@ internal sealed class RecordingTrackerRepository(params AlertRule[] rules) : IAl
         return Task.CompletedTask;
     }
 
-    public Task ClearHysteresisAsync(Guid excursionId, CancellationToken ct = default)
+    public Task ClearHysteresisAsync(Guid excursionId, DateTime? renotifyFrom, CancellationToken ct = default)
     {
         Write("clear_hysteresis");
         Excursions[excursionId].HysteresisStartedAt = null;

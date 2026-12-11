@@ -4,6 +4,7 @@ using Nocturne.API.Extensions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 
 namespace Nocturne.API.Reports;
 
@@ -113,6 +114,8 @@ internal sealed record ReportField(
 {
     public const string GlucoseUnit = "glucose";
 
+    public const string GlucoseRateUnit = GlucoseUnit + "/min";
+
     /// <summary>
     /// A row field holding one sentence the API wrote about the row; a <see cref="Companion"/> field.
     /// </summary>
@@ -134,6 +137,12 @@ internal sealed record ReportField(
     /// </summary>
     public ReportFlagFact? FlagFact { get; init; }
 
+    /// <summary>
+    /// A figures or table panel shows the field only when it names it: the field is not among the columns a panel gets
+    /// when it names none, nor among those the catalogue lists for a kind of panel.
+    /// </summary>
+    public bool OnRequest { get; init; }
+
     public bool IsNumber => Kind is ReportFieldKind.Number or ReportFieldKind.Percent;
 
     /// <summary>The horizontal axis a field of this kind lays a chart along, or null for a value field.</summary>
@@ -152,6 +161,14 @@ internal sealed record ReportField(
     /// <summary>Whether the field's values are glucose, or glucose per something, so written in the display unit.</summary>
     public bool InGlucoseUnit => Unit is not null && (Unit == GlucoseUnit || Unit.StartsWith(GlucoseUnit + "/", StringComparison.Ordinal));
 
+    /// <summary>What the field's values measure in glucose, read off the unit before <see cref="ResolveUnit"/> replaces it.</summary>
+    public FlagFactGlucose Glucose => Unit switch
+    {
+        GlucoseUnit => FlagFactGlucose.Level,
+        GlucoseRateUnit => FlagFactGlucose.RatePerMinute,
+        _ => FlagFactGlucose.None,
+    };
+
     public ReportField ResolveUnit(bool useMmol) =>
         InGlucoseUnit ? this with { Unit = (useMmol ? "mmol/L" : "mg/dL") + Unit![GlucoseUnit.Length..] } : this;
 }
@@ -167,6 +184,31 @@ internal enum ReportFlagFactKind
     /// <summary>A value as it is now, read on every judgement; it takes no range.</summary>
     [EnumMember(Value = "live"), JsonStringEnumMemberName("live")]
     Live,
+}
+
+/// <summary>The glucose band a time figure is the share of the time of.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<FlagFactBandKind>))]
+public enum FlagFactBandKind
+{
+    /// <summary>Below the very low limit.</summary>
+    [EnumMember(Value = "veryLow"), JsonStringEnumMemberName("veryLow")]
+    VeryLow,
+
+    /// <summary>Below the target range, very low included.</summary>
+    [EnumMember(Value = "below"), JsonStringEnumMemberName("below")]
+    Below,
+
+    /// <summary>In the target range.</summary>
+    [EnumMember(Value = "inRange"), JsonStringEnumMemberName("inRange")]
+    InRange,
+
+    /// <summary>Above the target range, very high included.</summary>
+    [EnumMember(Value = "above"), JsonStringEnumMemberName("above")]
+    Above,
+
+    /// <summary>Above the very high limit.</summary>
+    [EnumMember(Value = "veryHigh"), JsonStringEnumMemberName("veryHigh")]
+    VeryHigh,
 }
 
 /// <summary>The target range a glucose time figure is measured against.</summary>
@@ -198,24 +240,40 @@ internal sealed record ReportFlagFact(ReportFlagFactKind Kind, ReportRangeFamily
 {
     public bool OwnRange => Range == ReportRangeFamily.Own;
 
-    /// <summary>The row field an own-range fact's dataset writes the range's low edge to, in the display unit.</summary>
-    public const string OwnRangeLowField = "ownRangeLow";
+    /// <summary>For a time-in-band figure, the band whose share of the time it is; null for any other fact.</summary>
+    public CustomReportFlagFactBand? Band { get; init; }
 
-    /// <summary>The row field an own-range fact's dataset writes the range's high edge to, in the display unit.</summary>
-    public const string OwnRangeHighField = "ownRangeHigh";
+    /// <summary>
+    /// The fields of the same row that hold the range the figure was measured against, which its judgement states;
+    /// null for a fact whose judgement states no bound.
+    /// </summary>
+    public ReportFlagBoundFields? BoundFields { get; init; }
 
-    /// <summary>The row field that is <c>yes</c> when the own range changes over the day.</summary>
-    public const string OwnRangeVariesField = "ownRangeVaries";
+    /// <summary>
+    /// The fields of the same row that hold the consensus target range the figure was measured against, which differs
+    /// per person (<see cref="Core.Models.TargetGroups"/>); null for a fact whose range is not one.
+    /// </summary>
+    public ReportFlagRangeFields? RangeFields { get; init; }
 
     public static readonly ReportFlagFact Live = new(ReportFlagFactKind.Live, ReportRangeFamily.None, null);
 
     public static readonly ReportFlagFact Period = new(ReportFlagFactKind.Period, ReportRangeFamily.None, null);
 }
 
+/// <summary>The row fields a flag fact's bound is read from (<see cref="ReportFlagFact.BoundFields"/>).</summary>
+/// <param name="Low">The field holding the low edge.</param>
+/// <param name="High">The field holding the high edge.</param>
+/// <param name="Varies">The field that is <c>yes</c> when the range changes over the day.</param>
+internal sealed record ReportFlagBoundFields(string Low, string High, string Varies);
+
+/// <summary>The row fields a flag fact's consensus range is read from (<see cref="ReportFlagFact.RangeFields"/>).</summary>
+internal sealed record ReportFlagRangeFields(string Low, string High);
+
 /// <summary>
 /// A dataset the report spec may name. Datasets are stateless singletons; a run gets the
 /// request's services through <see cref="ReportDatasetRequest"/>, so it reads under the request's
-/// tenant, credential and read context.
+/// tenant, credential and read context. Every non-abstract one in this assembly is registered
+/// (<see cref="ReportServiceExtensions.AddCustomReports"/>); each derives <see cref="ReportDataset{TParameters}"/>.
 /// </summary>
 internal interface IReportDataset
 {
@@ -246,6 +304,9 @@ internal interface IReportDataset
 
     /// <summary>The bindings a layer drawn as <paramref name="mark"/> gets when it sends none, or null for the mark's own defaults.</summary>
     ReportLayerBindings? DefaultBindings(ReportMark mark) => null;
+
+    /// <summary>The bindings a layer of <paramref name="parameters"/> drawn as <paramref name="mark"/> gets when it sends none.</summary>
+    ReportLayerBindings? DefaultBindings(ReportMark mark, ReportDatasetParameters parameters) => DefaultBindings(mark);
 
     /// <summary>The range a panel gets when neither it nor the report gives one.</summary>
     TimeSpan DefaultRange { get; }
@@ -311,8 +372,24 @@ internal interface IReportDataset
     /// <summary>Errors in the parameters, as messages naming the parameter.</summary>
     IEnumerable<(string Field, string Message)> Validate(ReportDatasetParameters parameters);
 
+    /// <summary>
+    /// Errors in a chart layer's parameters that depend on its <paramref name="mark"/> and on the bindings it sends
+    /// (<paramref name="sentBindings"/>, by key), by the parameter they name. Checked before the bindings are read.
+    /// </summary>
+    IEnumerable<(string Field, string Message)> ValidateLayer(ReportDatasetParameters parameters, ReportMark mark, IReadOnlySet<string> sentBindings) => [];
+
+    /// <summary>
+    /// Whether <see cref="ValidateLayer"/> refuses a layer drawn as <paramref name="mark"/> that names no parameter and sends
+    /// no bindings.
+    /// </summary>
+    bool RefusesLayerWithoutParameters(ReportMark mark) => false;
+
     /// <summary>Errors in a chart layer's bindings that only the dataset knows of, by the binding they name.</summary>
     IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings) => [];
+
+    /// <summary>Errors in a chart layer's bindings that depend on the layer's <paramref name="parameters"/>.</summary>
+    IEnumerable<(string Field, string Message)> ValidateBindings(ReportLayerBindings bindings, ReportDatasetParameters parameters) =>
+        ValidateBindings(bindings);
 
     Task<ReportDatasetOutput> RunAsync(ReportDatasetRequest request, CancellationToken cancellationToken);
 }
@@ -544,7 +621,15 @@ internal sealed record ReportDayCounts(int Kept, int Total, int Matching, int No
         selection.Matching, selection.NotMatching, selection.Partial, selection.Undecided);
 }
 
-internal sealed record ReportOmittedField(string Field, string Scope);
+internal sealed record ReportOmittedField(string Field, string Scope)
+{
+    /// <summary>Each of <paramref name="fields"/> whose scope <paramref name="request"/> lacks, in their order.</summary>
+    public static IReadOnlyList<ReportOmittedField> Of(IEnumerable<ReportField> fields, ReportDatasetRequest request) =>
+        [.. fields.Where(f => f.Scope is not null && !request.HasScope(f.Scope)).Select(f => new ReportOmittedField(f.Name, f.Scope!))];
+
+    /// <summary>The summary's line that names the fields left out.</summary>
+    public static string Line(IEnumerable<string> fields) => $"Fields omitted: {string.Join(", ", fields)} (scope not granted).";
+}
 
 /// <summary>A treatment marker on a markers layer: when, which, and its amount (units of insulin, grams of carbs, glucose).</summary>
 /// <param name="Automatic">A bolus the algorithm gave, drawn outlined as the dashboard draws it.</param>

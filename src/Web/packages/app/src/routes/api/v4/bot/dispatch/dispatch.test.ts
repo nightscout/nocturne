@@ -7,21 +7,17 @@ vi.mock("$app/env/private", () => ({
     return process.env.INSTANCE_KEY;
   },
 }));
-import {
-  INSTANCE_KEY_HEADER,
-  INSTANCE_SERVICE_HEADER,
-} from "#lib/server/instance-key.js";
+import { INSTANCE_KEY_HEADER, INSTANCE_SERVICE_HEADER } from "#lib/server/instance-key.js";
 
-const handleBotDispatch = vi.fn(
-  (_event: { deliveryId: string }, _api: unknown) => Promise.resolve(),
+const handleBotDispatch = vi.fn((_event: { deliveryId: string }, _api: unknown) =>
+  Promise.resolve()
 );
-const buildScopedBotApiClient = vi.fn(
-  (_fetchFn: typeof fetch, _tenantSlug: string) => ({ scoped: true }),
-);
+const buildScopedBotApiClient = vi.fn((_fetchFn: typeof fetch, _tenantSlug: string) => ({
+  scoped: true,
+}));
 
 vi.mock("#lib/server/bot/index.js", () => ({
-  handleBotDispatch: (event: { deliveryId: string }, api: unknown) =>
-    handleBotDispatch(event, api),
+  handleBotDispatch: (event: { deliveryId: string }, api: unknown) => handleBotDispatch(event, api),
 }));
 
 vi.mock("#lib/server/bot/api-client.js", () => ({
@@ -49,6 +45,8 @@ const EVENT = {
   },
 };
 
+const requestFetch = vi.fn() as unknown as typeof fetch;
+
 /** Invokes the handler the way SvelteKit would, with only what the route reads. */
 function post(body: unknown, headers: Record<string, string>) {
   const request = new Request("https://acme.nocturne.run/api/v4/bot/dispatch", {
@@ -57,10 +55,9 @@ function post(body: unknown, headers: Record<string, string>) {
     body: JSON.stringify(body),
   });
 
-  return (POST as unknown as (event: {
-    request: Request;
-    fetch: typeof fetch;
-  }) => Promise<Response>)({ request, fetch });
+  return (
+    POST as unknown as (event: { request: Request; fetch: typeof fetch }) => Promise<Response>
+  )({ request, fetch: requestFetch });
 }
 
 const serviceHeaders = {
@@ -95,9 +92,7 @@ describe("POST /api/v4/bot/dispatch", () => {
 
   it("rejects a request with a wrong instance key", async () => {
     const response = await post(EVENT, {
-      [INSTANCE_KEY_HEADER]: createHash("sha256")
-        .update("wrong-key")
-        .digest("hex"),
+      [INSTANCE_KEY_HEADER]: createHash("sha256").update("wrong-key").digest("hex"),
       [INSTANCE_SERVICE_HEADER]: "nocturne-api",
     });
 
@@ -115,11 +110,28 @@ describe("POST /api/v4/bot/dispatch", () => {
   it("accepts a request carrying the instance key and dispatches it", async () => {
     const response = await post(EVENT, serviceHeaders);
 
-    expect(response.status).toBe(204);
+    expect(response.status).toBe(202);
+    expect(response.body).toBeNull();
     expect(handleBotDispatch).toHaveBeenCalledTimes(1);
     expect(handleBotDispatch.mock.calls[0][0]).toMatchObject({
       deliveryId: EVENT.deliveryId,
     });
+  });
+
+  it("answers 202 while the send is still running, however long it takes", async () => {
+    handleBotDispatch.mockReturnValue(new Promise(() => {}));
+
+    const response = await post(EVENT, serviceHeaders);
+
+    expect(response.status).toBe(202);
+    expect(handleBotDispatch).toHaveBeenCalledOnce();
+  });
+
+  it("sends through the global fetch, not the request's, which the send outlives", async () => {
+    await post(EVENT, serviceHeaders);
+
+    expect(buildScopedBotApiClient.mock.calls[0][0]).toBe(globalThis.fetch);
+    expect(buildScopedBotApiClient.mock.calls[0][0]).not.toBe(requestFetch);
   });
 
   it("scopes the API client to the tenant named in the body", async () => {
@@ -158,7 +170,7 @@ describe("POST /api/v4/bot/dispatch", () => {
     };
     const response = await post({ ...EVENT, payload }, serviceHeaders);
 
-    expect(response.status).toBe(204);
+    expect(response.status).toBe(202);
     expect(handleBotDispatch).toHaveBeenCalledOnce();
   });
 

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -12,6 +13,7 @@ using Nocturne.Connectors.FreeStyle.Services;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -53,6 +55,27 @@ public class LibreConnectorServiceTests
         result.ItemsSynced[SyncDataType.Glucose].Should().Be(0);
     }
 
+    [Fact]
+    public async Task SyncDataAsync_WhenTheConnectionsLookupIsFinallyRefused_FailsAndNamesTheRefusal()
+    {
+        const string reason = "Nocturne will not send requests to that address.";
+        var logger = new Mock<ILogger<LibreConnectorService>>();
+        var fixture = new ServiceFixture(
+            connectionsFault: new OutboundRefusedException(reason, isFinal: true),
+            graphJson: "{\"data\":{\"graphData\":[]}}",
+            logger: logger.Object);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Contain(reason);
+        logger.Invocations.Select(i => i.Arguments[2]!.ToString())
+            .Should().Contain(m => m!.Contains("The connections lookup was not sent"));
+        logger.Invocations.Any(i => i.Arguments[0] is LogLevel.Error && i.Arguments[3] is Exception)
+            .Should().BeFalse("a refusal is not logged with a stack trace");
+    }
+
     /// <summary>
     /// A scheduled run with glucose and device events switched off has nothing to fetch, so it
     /// succeeds, publishes nothing and reads no resume point.
@@ -68,7 +91,7 @@ public class LibreConnectorServiceTests
 
         result.Success.Should().BeTrue(string.Join("; ", result.Errors));
         fixture.Glucose.Verify(
-            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
         fixture.Glucose.Verify(
             g => g.PublishSensorGlucoseAsync(
@@ -160,7 +183,7 @@ public class LibreConnectorServiceTests
             graphJson: GraphWithSensor("{\"deviceId\":\"d1\",\"sn\":\"0M0001ABCD\",\"a\":1760000000,\"w\":60,\"pt\":4}"));
         List<DeviceEvent> published = [];
         fixture.Publisher
-            .Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DateTime.UtcNow.AddDays(-1));
         fixture.Publisher
             .Setup(p => p.Device.PublishDeviceEventsAsync(
@@ -227,7 +250,7 @@ public class LibreConnectorServiceTests
                 (records, _, _, _) => glucose.AddRange(records))
             .ReturnsAsync(true);
         fixture.Publisher
-            .Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Treatments.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(clock.GetUtcNow().UtcDateTime.AddDays(-1));
         fixture.Publisher
             .Setup(p => p.Device.PublishDeviceEventsAsync(
@@ -257,7 +280,7 @@ public class LibreConnectorServiceTests
                        + "\"graphData\":[{\"factoryTimestamp\":\"2/28/2026 11:40:00 PM\",\"valueInMgPerDl\":100,\"trendArrow\":3},"
                        + "{\"factoryTimestamp\":\"3/1/2026 11:52:00 AM\",\"valueInMgPerDl\":105,\"trendArrow\":3}]}}",
             clock: clock);
-        fixture.Glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        fixture.Glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DateTime(2026, 3, 1, 11, 50, 0, DateTimeKind.Utc));
         IEnumerable<SensorGlucose>? published = null;
         fixture.Glucose
@@ -293,7 +316,7 @@ public class LibreConnectorServiceTests
             clock: clock);
         DateTime? newest = null;
         var runs = new List<List<SensorGlucose>>();
-        fixture.Glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        fixture.Glucose.Setup(g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => newest);
         fixture.Glucose
             .Setup(g => g.PublishSensorGlucoseAsync(
@@ -355,9 +378,11 @@ public class LibreConnectorServiceTests
             string? tokenToReturn = "valid-token",
             string? connectionsJson = null,
             string? graphJson = null,
+            Exception? connectionsFault = null,
             Func<CancellationToken, Task>? onGraph = null,
             TimeProvider? clock = null,
-            IConnectorPublisher? publisher = null)
+            IConnectorPublisher? publisher = null,
+            ILogger<LibreConnectorService>? logger = null)
         {
             Config = new LibreLinkUpConnectorConfiguration
             {
@@ -377,6 +402,8 @@ public class LibreConnectorServiceTests
                 });
             if (connectionsJson != null)
                 handler.On(LibreLinkUpConstants.ApiPaths.Connections, FakeHttpHandler.Json(connectionsJson));
+            if (connectionsFault != null)
+                handler.On(LibreLinkUpConstants.ApiPaths.Connections, _ => throw connectionsFault);
 
             var httpClient = new HttpClient(handler)
             {
@@ -392,7 +419,7 @@ public class LibreConnectorServiceTests
             Service = new LibreConnectorService(
                 httpClient,
                 new ConnectorServerResolver<LibreLinkUpConnectorConfiguration>(null, null, null),
-                NullLogger<LibreConnectorService>.Instance,
+                logger ?? NullLogger<LibreConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 tokenProvider,
                 publisher ?? Publisher.Object,

@@ -1,8 +1,8 @@
 using Nocturne.Core.Constants;
-using System.Globalization;
 using System.Linq.Expressions;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
@@ -197,8 +197,9 @@ internal abstract class LegacyKeyedRecords
     /// <summary>The record <paramref name="key"/> names in this table, or none.</summary>
     internal abstract Task<IV4Record?> FindAsync(LegacyTreatmentRepositories repositories, LegacyRecordKey key, CancellationToken ct);
 
-    /// <summary>Whether the user deleted the record this table held under <paramref name="id"/>.</summary>
-    internal abstract Task<bool> IsDeletedByUserAsync(LegacyTreatmentRepositories repositories, string id, CancellationToken ct);
+    /// <summary>The deleted records this table holds under <paramref name="id"/>.</summary>
+    internal abstract Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(
+        LegacyTreatmentRepositories repositories, string id, CancellationToken ct);
 
     internal abstract Task DeleteAsync(LegacyTreatmentRepositories repositories, IV4Record record, CancellationToken ct);
 
@@ -239,9 +240,9 @@ internal sealed class LegacyKeyedRecords<TRecord>(
             ? record
             : null;
 
-    internal override Task<bool> IsDeletedByUserAsync(
+    internal override Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(
         LegacyTreatmentRepositories repositories, string id, CancellationToken ct) =>
-        repository(repositories).IsDeletedByUserAsync(id, ct);
+        repository(repositories).GetTombstonesAsync(id, ct);
 
     internal override Task DeleteAsync(LegacyTreatmentRepositories repositories, IV4Record record, CancellationToken ct) =>
         repository(repositories).DeleteAsync(record.Id, WriteOrigin.Live, ct);
@@ -433,8 +434,8 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
 
 /// <summary>
 /// The <see cref="StateSpan"/>s of one category that <see cref="TreatmentDecomposer"/> wrote from a
-/// legacy treatment, read back as that treatment. Their <see cref="StateSpanEntity.UpdatedAt"/> is the
-/// modification stamp a history read pages on.
+/// legacy treatment, read back as that treatment. Their <see cref="StateSpanEntity.SysUpdatedAt"/> is the
+/// modification stamp a history read pages on; <see cref="StateSpanEntity.UpdatedAt"/> is the edit time a person sees.
 /// </summary>
 internal sealed class LegacyStateSpanTable(
     StateSpanCategory category,
@@ -475,16 +476,17 @@ internal sealed class LegacyStateSpanTable(
     private IQueryable<StateSpanEntity> Served(IQueryable<StateSpanEntity> spans) =>
         spans.Where(s => s.Category == _category).Where(fromTreatment);
 
-    /// <summary>The served spans of this category whose latest delete was the user's.</summary>
-    internal IQueryable<StateSpanEntity> UserTombstones(NocturneDbContext context) =>
-        context.StateSpans.UserTombstones().Where(s => s.Category == _category).Where(fromTreatment);
+    /// <summary>The deleted served spans of this category.</summary>
+    internal IQueryable<StateSpanEntity> Tombstones(NocturneDbContext context) =>
+        context.StateSpans.IncludingDeleted().AsNoTracking()
+            .Where(s => s.DeletedAt != null && s.Category == _category).Where(fromTreatment);
 
     /// <summary>Served spans starting inside the window, bounds inclusive, duplicate copies included.</summary>
     internal IQueryable<StateSpanEntity> InWindow(NocturneDbContext context, DateTime? from, DateTime? to) =>
         Rows(context).InWindow(s => s.StartTimestamp, from, to);
 
     internal FetchedRecord Fetched(StateSpanEntity span) =>
-        new(this, span, span.Id, span.CreatedAt, span.UpdatedAt, span.DeletedAt is not null);
+        new(this, span, span.Id, span.CreatedAt, span.SysUpdatedAt, span.DeletedAt is not null);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> InRangeAsync(
@@ -542,7 +544,7 @@ internal sealed class LegacyStateSpanTable(
         var spans = await HistoryPage.GetAsync(
             context,
             Served(context.StateSpans.IncludingDeleted().AsNoTracking()).ExcludeDuplicatesKeepingDeleted(),
-            s => s.UpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, ct);
+            s => s.SysUpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, ct);
 
         return spans.Select(Fetched).ToList();
     }
@@ -760,25 +762,39 @@ internal static class LegacyTreatmentTables
     /// </summary>
     internal static readonly string[] UploadedOverrideFields = ["correctionRange", "remoteAddress"];
 
-    internal static readonly IReadOnlyList<LegacyStateSpanTable> StateSpanTables =
+    internal static readonly IReadOnlyList<LegacyStateSpanTable> StateSpanTableDefinitions =
     [
         new(StateSpanCategory.Override,
-            s => s.LegacyId != null && EF.Functions.JsonContains(s.MetadataJson!, StateSpanMetadataExtensions.TreatmentsCollectionJson),
+            StateSpanOrigin.WrittenFromTreatment,
+            (s, metadata) =>
+            {
+                var uploadedEventType = metadata.TryReadString(UploadedEventTypeKey);
+                return new Treatment
+                {
+                    EventType = uploadedEventType ?? TreatmentTypes.TemporaryOverride,
+                    RawTimestamp = TreatmentUploadedTimestamp.OfSpan(metadata)
+                        ?? (uploadedEventType is null
+                            ? JsonSerializer.SerializeToElement(NightscoutKitTimestamp(s.StartTimestamp))
+                            : null),
+                    Duration = UploadedDuration(metadata)
+                        ?? (metadata.TryReadString("durationType") == "indefinite" ? null : DurationMinutes(s)),
+                    DurationIsUploaded = UploadedDuration(metadata) is not null,
+                    Reason = metadata.TryReadString("reason"),
+                    ReasonDisplay = metadata.TryReadString("reasonDisplay"),
+                    TargetTop = (double?)metadata.TryReadDecimal("targetTop"),
+                    TargetBottom = (double?)metadata.TryReadDecimal("targetBottom"),
+                    InsulinNeedsScaleFactor = (double?)metadata.TryReadDecimal("insulinNeedsScaleFactor"),
+                    DurationType = metadata.TryReadString("durationType"),
+                    AdditionalProperties = UploadedFields(metadata, UploadedOverrideFields),
+                };
+            }),
+        new(StateSpanCategory.Exercise,
+            StateSpanOrigin.WrittenFromTreatment,
             (s, metadata) => new Treatment
             {
-                EventType = TreatmentTypes.TemporaryOverride,
-                RawTimestamp = TreatmentUploadedTimestamp.OfSpan(metadata)
-                    ?? JsonSerializer.SerializeToElement(NightscoutKitTimestamp(s.StartTimestamp)),
-                Duration = UploadedDuration(metadata)
-                    ?? (metadata.TryReadString("durationType") == "indefinite" ? null : DurationMinutes(s)),
+                EventType = TreatmentTypes.Exercise,
+                Duration = UploadedDuration(metadata) ?? DurationMinutes(s),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
-                Reason = metadata.TryReadString("reason"),
-                ReasonDisplay = metadata.TryReadString("reasonDisplay"),
-                TargetTop = (double?)metadata.TryReadDecimal("targetTop"),
-                TargetBottom = (double?)metadata.TryReadDecimal("targetBottom"),
-                InsulinNeedsScaleFactor = (double?)metadata.TryReadDecimal("insulinNeedsScaleFactor"),
-                DurationType = metadata.TryReadString("durationType"),
-                AdditionalProperties = UploadedFields(metadata, UploadedOverrideFields),
             }),
         new(StateSpanCategory.TemporaryTarget,
             s => s.LegacyId != null
@@ -787,7 +803,7 @@ internal static class LegacyTreatmentTables
             {
                 EventType = metadata.TryReadString(UploadedEventTypeKey) ?? TreatmentTypes.TemporaryTarget,
                 Duration = UploadedDuration(metadata)
-                    ?? (s.State == nameof(TemporaryTargetState.Cancelled) ? 0 : DurationMinutes(s)),
+                    ?? (TemporaryTargetStates.IsCancelled(s.State) ? 0 : DurationMinutes(s)),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
                 TargetTop = (double?)metadata.TryReadDecimal("targetTop"),
                 TargetBottom = (double?)metadata.TryReadDecimal("targetBottom"),
@@ -795,6 +811,17 @@ internal static class LegacyTreatmentTables
                 Units = metadata.TryReadString("units"),
             }),
     ];
+
+    /// <summary>
+    /// One table per category of <see cref="StateSpanCategories.TreatmentSpans"/>, in its order. A category
+    /// without a definition, or a definition without a category, fails when the type loads.
+    /// </summary>
+    internal static readonly IReadOnlyList<LegacyStateSpanTable> StateSpanTables =
+        StateSpanTableDefinitions.Count == StateSpanCategories.TreatmentSpans.Count
+            ? [.. StateSpanCategories.TreatmentSpans
+                .Select(category => StateSpanTableDefinitions.Single(table => table.Category == category))]
+            : throw new InvalidOperationException(
+                "StateSpanTableDefinitions and StateSpanCategories.TreatmentSpans name different categories.");
 
     internal static readonly LegacyProfileActivationTable ProfileActivationTable = new();
 
@@ -852,14 +879,23 @@ internal static class LegacyTreatmentTables
     /// uploaded indefinite and given no duration since, whatever end a later override closed them at.
     /// An indefinite upload keeps a duration of zero.
     /// </summary>
-    internal static IQueryable<StateSpanEntity> OpenStateSpansFromSource(NocturneDbContext context, string source) =>
-        ServedStateSpansFromSource(context, source).Where(s =>
-            (s.EndTimestamp == null && s.State != CancelledTemporaryTarget)
-            || (EF.Functions.JsonContains(s.MetadataJson!, IndefiniteOverrideJson)
-                && (!EF.Functions.JsonExists(s.MetadataJson!, StateSpanMetadataExtensions.UploadedDurationKey)
-                    || EF.Functions.JsonContains(s.MetadataJson!, NoUploadedDurationJson))));
+    internal static IQueryable<StateSpanEntity> OpenStateSpansFromSource(NocturneDbContext context, string source)
+    {
+        Expression<Func<StateSpanEntity, bool>> running = s => s.EndTimestamp == null;
+        Expression<Func<StateSpanEntity, bool>> indefinite = s =>
+            EF.Functions.JsonContains(s.MetadataJson!, IndefiniteOverrideJson)
+            && (!EF.Functions.JsonExists(s.MetadataJson!, StateSpanMetadataExtensions.UploadedDurationKey)
+                || EF.Functions.JsonContains(s.MetadataJson!, NoUploadedDurationJson));
 
-    private const string CancelledTemporaryTarget = nameof(TemporaryTargetState.Cancelled);
+        var span = running.Parameters[0];
+        var cancelled = TemporaryTargetStates.IsCancelledExpression;
+        var notCancelled = Expression.Not(ReplacingExpressionVisitor.Replace(
+            cancelled.Parameters[0], Expression.Property(span, nameof(StateSpanEntity.State)), cancelled.Body));
+        var open = Expression.OrElse(
+            Expression.AndAlso(running.Body, notCancelled),
+            ReplacingExpressionVisitor.Replace(indefinite.Parameters[0], span, indefinite.Body));
+        return ServedStateSpansFromSource(context, source).Where(Expression.Lambda<Func<StateSpanEntity, bool>>(open, span));
+    }
 
     private const string IndefiniteOverrideJson = """{"durationType":"indefinite"}""";
 
@@ -1095,8 +1131,7 @@ internal static class LegacyTreatmentTables
     /// and profile switches with no <c>timestamp</c> and reads that field as a number.
     /// </summary>
     private static string NightscoutKitTimestamp(DateTime start) =>
-        DateTime.SpecifyKind(start, DateTimeKind.Utc)
-            .ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        IsoTimestamp.Format(DateTime.SpecifyKind(start, DateTimeKind.Utc));
 
     /// <summary>Metadata key for a span treatment's <c>notes</c>.</summary>
     internal const string NotesKey = "notes";
@@ -1119,7 +1154,10 @@ internal static class LegacyTreatmentTables
         return fields.Count > 0 ? fields : null;
     }
 
-    /// <summary>Metadata key for a temporary target's <c>eventType</c> when it is not "Temporary Target".</summary>
+    /// <summary>
+    /// Metadata key for the <c>eventType</c> a temporary target or override was uploaded with when it is
+    /// not "Temporary Target" or "Temporary Override": a Trio override's "Exercise".
+    /// </summary>
     internal const string UploadedEventTypeKey = "eventType";
 
     /// <remarks>Spans written before the key was kept fall back to their stored end.</remarks>

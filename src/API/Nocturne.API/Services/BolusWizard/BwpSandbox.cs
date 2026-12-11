@@ -1,3 +1,4 @@
+using Nocturne.API.Helpers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -7,14 +8,14 @@ namespace Nocturne.API.Services.BolusWizard;
 /// Profile values already resolved at the sandbox's time, so <see cref="BwpSandbox"/> can answer
 /// the synchronous <see cref="IBwpProfile"/> calls.
 /// </summary>
-public sealed record BwpProfile(double Sensitivity, double LowTarget, double HighTarget, double TotalBasal)
+public sealed record BwpProfile(double Sensitivity, double LowTarget, double HighTarget, double ScheduledBasal)
     : IBwpProfile
 {
     public bool HasData() => true;
     public double GetSensitivity(long time, string? specProfile = null) => Sensitivity;
     public double GetHighBGTarget(long time, string? specProfile = null) => HighTarget;
     public double GetLowBGTarget(long time, string? specProfile = null) => LowTarget;
-    public double GetTotalBasal(long time, string? specProfile = null) => TotalBasal;
+    public double GetScheduledBasal(long time, string? specProfile = null) => ScheduledBasal;
 }
 
 /// <summary>
@@ -45,9 +46,8 @@ public sealed record BwpSandbox(
 
     public IBwpProfile? GetProfile() => Profile;
 
-    /// <summary>Nightscout's <c>roundInsulinForDisplayFormat</c>, which floors to the hundredth.</summary>
-    public string RoundInsulinForDisplayFormat(double insulin) =>
-        insulin == 0 ? "0" : JsNumber.ToFixed2(Math.Floor(insulin / 0.01) * 0.01);
+    /// <summary>Nightscout's <c>roundInsulinForDisplayFormat</c>; see <see cref="LegacyInsulinDisplay"/>.</summary>
+    public string RoundInsulinForDisplayFormat(double insulin) => LegacyInsulinDisplay.Format(insulin);
 
     /// <summary>Nightscout's <c>roundBGToDisplayFormat</c> in mg/dl: JavaScript's <c>Math.round</c>.</summary>
     public double RoundBGToDisplayFormat(double bg) => Math.Floor(bg + 0.5);

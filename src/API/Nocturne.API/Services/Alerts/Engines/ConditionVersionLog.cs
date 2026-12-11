@@ -16,10 +16,12 @@ internal sealed class ConditionVersionLog
 
     /// <summary>Every stored value of a rule that its validation reads.</summary>
     private readonly record struct RuleTrees(
-        AlertConditionType Type, string Params, bool AutoResolveEnabled, string? AutoResolveParams, string ClientConfiguration)
+        AlertConditionType Type, string Params, bool AutoResolveEnabled, string? AutoResolveParams, string ClientConfiguration,
+        string? Renotify)
     {
         public static RuleTrees Of(AlertRuleSnapshot rule) =>
-            new(rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled, rule.AutoResolveParams, rule.ClientConfiguration);
+            new(rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled, rule.AutoResolveParams, rule.ClientConfiguration,
+                AlertRenotify.ToStored(rule.Renotify));
     }
 
     /// <summary>

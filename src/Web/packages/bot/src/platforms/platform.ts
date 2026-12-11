@@ -58,8 +58,14 @@ export interface PlatformModule {
   readonly handleFormat?: RegExp;
   /** The invoking account's handle candidate, where the adapter's `user.userName` is not it. */
   slashCommandHandle?(event: SlashCommandEvent): unknown;
-  /** The credentials from the stored settings' fields. */
-  fromSettings(fields: Readonly<Record<string, string | undefined>>): PlatformCredentials;
+  /**
+   * The credentials from the stored settings' fields, or `false` when the stored settings and the
+   * environment together lack one the adapter throws without, so the platform is left off.
+   */
+  fromSettings(
+    fields: Readonly<Record<string, string | undefined>>,
+    env: NodeJS.ProcessEnv,
+  ): PlatformCredentials | false;
   /** Whether the environment configures the platform when no settings are stored for it. */
   configuredInEnvironment(env: NodeJS.ProcessEnv): boolean;
   /** The adapter, from the stored credentials, or from the environment when there are none. */

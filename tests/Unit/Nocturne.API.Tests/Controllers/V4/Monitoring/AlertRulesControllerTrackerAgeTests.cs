@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -33,7 +34,7 @@ public class AlertRulesControllerTrackerAgeTests
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
             .Setup(v => v.Validate(
-                It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
         var controller = new AlertRulesController(
             new TestNocturneDbContextFactory(db),
@@ -48,7 +49,7 @@ public class AlertRulesControllerTrackerAgeTests
             validator.Object,
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
-            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>()),
+            new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
         return (controller, db);
     }
@@ -69,7 +70,7 @@ public class AlertRulesControllerTrackerAgeTests
             ConditionParams = TrackerAge(unknown),
         }, CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest).Detail
             .Should().Be($"Unknown tracker definition '{unknown}'.");
         (await db.AlertRules.CountAsync()).Should().Be(0);
     }
@@ -97,7 +98,7 @@ public class AlertRulesControllerTrackerAgeTests
             ConditionParams = TrackerAge(unknown),
         }, CancellationToken.None);
 
-        result.Result.Should().BeOfType<BadRequestObjectResult>().Which.Value
+        result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest).Detail
             .Should().Be($"Unknown tracker definition '{unknown}'.");
         (await db.AlertRules.AsNoTracking().SingleAsync()).Name.Should().Be("Stored");
     }

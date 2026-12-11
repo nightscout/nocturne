@@ -43,7 +43,7 @@ public sealed class FindQuery
 
     /// <summary>
     /// Treatment fields on which legacy Nightscout reads a bare <c>/pattern/flags</c> value as a
-    /// regular expression. Pass to <see cref="Parse(string?, IReadOnlySet{string}?)"/> from
+    /// regular expression. Pass to <see cref="Parse(string?, IReadOnlySet{string}?, IReadOnlySet{string}?)"/> from
     /// treatment queries only: other collections compare such a value literally.
     /// </summary>
     public static readonly IReadOnlySet<string> TreatmentBareRegexFields =
@@ -85,6 +85,29 @@ public sealed class FindQuery
 
     /// <summary>Inclusive upper time bound in Unix milliseconds, if the query constrains one.</summary>
     public long? ToMills { get; }
+
+    /// <summary>
+    /// The find's time window as instants, or false when no instant falls in it. A bound beyond the
+    /// range <see cref="DateTime"/> holds is no bound, since a store compares it against every stored
+    /// time as MongoDB does; a window that ends before it starts, starts after the latest instant or
+    /// ends before the earliest holds nothing. <paramref name="toPadding"/> extends the upper end for a
+    /// store whose times carry more precision than the whole millisecond a bound is.
+    /// </summary>
+    public bool TryGetTimeWindow(out DateTime? from, out DateTime? to, TimeSpan toPadding = default)
+    {
+        from = null;
+        to = null;
+        var earliest = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
+        var latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+        if (FromMills > latest || ToMills < earliest || FromMills > ToMills)
+            return false;
+
+        if (FromMills > earliest)
+            from = FromMills.Value.ToUtcDateTime();
+        if (ToMills < latest)
+            to = ToMills.Value.ToUtcDateTime() + toPadding;
+        return true;
+    }
 
     /// <summary>
     /// The modification stamp, in Unix milliseconds, a modified-since read resumes after, when the
@@ -316,6 +339,20 @@ public sealed class FindQuery
         return EnumerateTopLevel(_root).Any(c =>
             c.Path.Equals(field, StringComparison.Ordinal)
             || c.Path.StartsWith(field + ".", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// <c>true</c> when the query's top level bounds one of <paramref name="fields"/> from both sides:
+    /// a lower bound (<c>$gte</c> or <c>$gt</c>) and an upper bound (<c>$lte</c> or <c>$lt</c>) on the
+    /// same field. Field names are case-sensitive, as in MongoDB.
+    /// </summary>
+    /// <param name="fields">The fields that count as a date field.</param>
+    public bool BoundsFromBothSides(IReadOnlySet<string> fields)
+    {
+        return EnumerateTopLevel(_root)
+            .Where(c => fields.Contains(c.Path))
+            .GroupBy(c => c.Path, StringComparer.Ordinal)
+            .Any(g => g.Any(c => c.Op is "$gte" or "$gt") && g.Any(c => c.Op is "$lte" or "$lt"));
     }
 
     /// <summary>
@@ -922,6 +959,15 @@ public sealed class FindQuery
         if (long.TryParse(cond.StringValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numeric))
         {
             mills = numeric;
+            return true;
+        }
+
+        if (double.TryParse(cond.StringValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var beyondLong)
+            && double.IsFinite(beyondLong)
+            && Math.Abs(beyondLong) >= long.MaxValue
+            && beyondLong == Math.Floor(beyondLong))
+        {
+            mills = beyondLong > 0 ? long.MaxValue : long.MinValue;
             return true;
         }
 

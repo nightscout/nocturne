@@ -20,6 +20,10 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
     "This rule cannot run as set, so it sends no alerts. Open the rule, check its settings, and save it.",
   [NotificationLabel.AlertPartlyUnevaluableSubtitle]:
     "This rule sends alerts, but its auto-resolve or smart snooze conditions cannot run as set. Open the rule, check its settings, and save it.",
+  [NotificationLabel.AlertRepeatUnevaluableSubtitle]:
+    "This rule sends alerts, but its repeat settings cannot run as set, so it sends each alert one time only. Open the rule, check its settings, and save it.",
+  [NotificationLabel.AlertNoLevelZeroChannelSubtitle]:
+    "No level 0 channel of this rule sends, so the first alert goes to the next level that has a channel that sends. Open the rule and check its channels.",
   [NotificationLabel.AlertHeldSubtitle]:
     "This rule has waited 24 hours for usable data, so it cannot send alerts until usable data comes back. Open the rule to see the cause.",
   [NotificationLabel.AlertHeldClosedSubtitle]:
@@ -62,11 +66,11 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
 
 const LABEL_TEXT: Readonly<Record<string, string>> = LABEL_MAP;
 
-/** Resolve a notification title/subtitle/action label, mapping known i18n keys
- *  to human text and passing through anything already human-readable. */
-export function resolveNotificationLabel(
-  value: string | undefined | null,
-): string {
+/**
+ * Resolve a notification title/subtitle/action label, mapping known i18n keys to human text and
+ * passing through anything already human-readable.
+ */
+export function resolveNotificationLabel(value: string | undefined | null): string {
   if (!value) return "";
   return Object.hasOwn(LABEL_TEXT, value) ? (LABEL_TEXT[value] ?? value) : value;
 }

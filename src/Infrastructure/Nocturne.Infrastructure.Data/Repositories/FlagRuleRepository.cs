@@ -152,6 +152,80 @@ public sealed class FlagRuleRepository(INocturneDbContextFactory contexts) : IFl
         }, ct);
     }
 
+    /// <summary>
+    /// The transaction-local setting that names the one team whose rules <see cref="LockProvisionedRulesAsync"/> may
+    /// write. The <c>instance_provision</c> policy on <c>flag_rules</c> admits that team's rows to a context with no
+    /// subject pinned, and only while the team is one the instance keeps itself.
+    /// </summary>
+    internal const string ProvisionedTeamSetting = "app.provisioned_team_id";
+
+    /// <summary>
+    /// Brings the rules of <paramref name="teamId"/>, a team the instance keeps itself, into line with
+    /// <paramref name="rules"/> on <paramref name="unit"/>, which must have no subject pinned and a transaction open:
+    /// the oldest held rule that matches each of them is kept, every other held rule (a duplicate too) is deleted, and
+    /// each that is not held is added, each with its row in the team's history. A second run writes nothing. Returns
+    /// how many rules it added and deleted.
+    /// </summary>
+    /// <remarks>
+    /// No manager is asked, since the instance made the team, so its callers are pinned by
+    /// <c>ProvisionedTeamRulesAllowlistTests</c>. The database admits the writes only for a team a demo host names as
+    /// its clinic (<see cref="ProvisionedTeamSetting"/>). Takes the team's limit lock, after any lock its caller holds.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException"><paramref name="rules"/> holds more than <see cref="FlagRuleLimits.PerTeam"/>.</exception>
+    public static async Task<int> LockProvisionedRulesAsync(
+        DbUnitOfWork unit, Guid teamId, IReadOnlyList<FlagRuleDraft> rules, CancellationToken ct)
+    {
+        if (rules.Count > FlagRuleLimits.PerTeam)
+            throw new InvalidOperationException($"A team holds at most {FlagRuleLimits.PerTeam} flag rules.");
+
+        var db = unit.Context;
+        await SetProvisionedTeamAsync(db, teamId.ToString(), ct);
+        await db.LockForTransactionAsync(TeamLimitLockClass, teamId, ct);
+
+        var held = await OldestFirst(db.FlagRules.Where(r => r.TeamId == teamId)).ToListAsync(ct);
+        var kept = new HashSet<FlagRuleEntity>();
+        var missing = new List<FlagRuleDraft>();
+        foreach (var rule in rules)
+        {
+            if (held.FirstOrDefault(row => !kept.Contains(row) && Matches(row, rule)) is { } match)
+                kept.Add(match);
+            else
+                missing.Add(rule);
+        }
+        var stale = held.Where(row => !kept.Contains(row)).ToList();
+        foreach (var row in stale)
+        {
+            TeamAudit.StageFlagRuleDeleted(db, teamId, row);
+            db.FlagRules.Remove(row);
+        }
+        foreach (var rule in missing)
+        {
+            var row = new FlagRuleEntity { Id = Guid.CreateVersion7(), TeamId = teamId };
+            Apply(row, rule);
+            db.FlagRules.Add(row);
+            TeamAudit.StageFlagRuleCreated(db, teamId, row);
+        }
+
+        await db.SaveChangesAsync(ct);
+        await SetProvisionedTeamAsync(db, string.Empty, ct);
+        return stale.Count + missing.Count;
+    }
+
+    /// <summary>Sets <see cref="ProvisionedTeamSetting"/> for the transaction; a database with no row level security has none to set.</summary>
+    private static async Task SetProvisionedTeamAsync(NocturneDbContext db, string teamId, CancellationToken ct)
+    {
+        if (db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlRawAsync("SELECT set_config({0}, {1}, true)", [ProvisionedTeamSetting, teamId], ct);
+    }
+
+    private static bool Matches(FlagRuleEntity row, FlagRuleDraft rule) =>
+        row.Dataset == rule.Dataset
+        && row.Field == rule.Field
+        && row.Days == rule.Days
+        && row.Comparison == FlagRuleColumns.Of(rule.Comparison)
+        && row.Value.Equals(rule.Value)
+        && row.Level == FlagRuleColumns.Of(rule.Level);
+
     private static readonly TeamFlagRuleWrite NotFound = new(TeamFlagRuleChange.NotFound, null);
 
     /// <summary>The team's rule, tracked; null when the team holds no such rule.</summary>

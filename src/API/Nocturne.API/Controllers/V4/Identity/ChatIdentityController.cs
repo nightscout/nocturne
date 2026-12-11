@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Services.Chat;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -69,7 +70,7 @@ public class ChatIdentityController : ControllerBase
         => ChatLinkScope.ForOwner(_tenantAccessor.TenantId, GetUserIdOrThrow());
 
     /// <summary>
-    /// List active chat identity links for the current tenant, including other members' links.
+    /// List the chat identity links for the current tenant, including other members' links.
     /// The chat account ID is withheld on other members' links, and the default-link label is filled in only for the caller's own.
     /// </summary>
     /// <remarks>
@@ -125,6 +126,7 @@ public class ChatIdentityController : ControllerBase
     /// </remarks>
     [HttpPost("links/claim")]
     [RequireInteractiveSession]
+    [OpenToRemoteSession(RemoteSessionOpening.ChatLinkClaim)]
     [RemoteCommand(Invalidates = ["GetLinks"])]
     [ProducesResponseType(typeof(ChatIdentityLinkResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -144,7 +146,7 @@ public class ChatIdentityController : ControllerBase
         }
         catch (ChatLinkTokenRejectedException ex)
         {
-            return Problem(detail: ex.Message, statusCode: StatusCodes.Status400BadRequest, title: "Bad Request");
+            return this.BadRequestProblem(ex.Message);
         }
         catch (ChatAccountLinkedToAnotherMemberException ex)
         {
@@ -249,7 +251,6 @@ public class ChatIdentityController : ControllerBase
             DisplayName = e.DisplayName,
             IsDefault = e.IsDefault,
             DisplayUnit = e.DisplayUnit,
-            IsActive = e.IsActive,
             CreatedAt = e.CreatedAt,
         };
 }
@@ -288,7 +289,6 @@ public class ChatIdentityLinkResponse
     public bool IsOwnedByCaller { get; set; }
 
     public string DisplayUnit { get; set; } = "mg/dL";
-    public bool IsActive { get; set; }
     public DateTime CreatedAt { get; set; }
 }
 

@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Extensions;
@@ -30,7 +31,7 @@ public sealed record GrantCeiling(IReadOnlySet<string> Scopes, DateTime? AccessE
     /// <param name="sum">What the membership grants: the sum of its reasons.</param>
     /// <param name="direct">What its direct reason grants; null when it holds none in force.</param>
     /// <param name="sumScopes"><paramref name="sum"/> resolved for the credential (<see cref="MemberScopeResolver.Resolve"/>).</param>
-    /// <param name="sumClamped">Whether <paramref name="sum"/> reads only the last 24 hours (<see cref="MemberScopeResolver.IsHistoryClamped"/>).</param>
+    /// <param name="sumClamped">Whether <paramref name="sum"/> reads only the last 24 hours (<see cref="MemberScopeResolver.IsHistoryClamped(bool, bool, IReadOnlySet{string}, AuthType)"/>).</param>
     /// <param name="authType">How the member is signed in.</param>
     /// <param name="credentialScopes">The credential's own scopes.</param>
     /// <param name="credentialLimitTo24Hours">The credential's own 24-hour flag.</param>
@@ -48,8 +49,8 @@ public sealed record GrantCeiling(IReadOnlySet<string> Scopes, DateTime? AccessE
             _ when ReferenceEquals(direct, sum) => new GrantCeiling(sumScopes, sum.AccessEndsAt, sumClamped),
             _ => new GrantCeiling(
                 Scope.Common(MemberScopeResolver.Resolve(direct.EffectivePermissions, authType, credentialScopes), sumScopes),
-                HttpContextExtensions.Earlier(direct.AccessEndsAt, sum.AccessEndsAt),
+                TimeBounds.Earlier(direct.AccessEndsAt, sum.AccessEndsAt),
                 sumClamped || MemberScopeResolver.IsHistoryClamped(
-                    credentialLimitTo24Hours, direct.LimitTo24Hours, direct.EffectivePermissions)),
+                    credentialLimitTo24Hours, direct.LimitTo24Hours, direct.EffectivePermissions, authType)),
         };
 }

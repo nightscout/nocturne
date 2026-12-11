@@ -3,29 +3,25 @@ import {
   type ChartBasalPoint,
   type SeriesFinders,
   type GlucosePoint,
+  type InspectedGlucose,
   type SeriesPoint,
   type MealPeriod,
+  type MissingTherapySetting,
 } from "@nocturne/charts";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import {
-  bg,
-  bgLabel,
-  formatCarbDisplay,
-  formatInsulinDisplay,
-} from "#lib/utils/formatting.js";
+import { bg, bgLabel, formatCarbDisplay, formatInsulinDisplay } from "#lib/utils/formatting.js";
 
 // ===== Types =====
 
-export type InspectionDialog =
-  | "picker"
-  | "glucose"
-  | "delivery"
-  | "treatment"
-  | null;
+export type InspectionDialog = "picker" | "glucose" | "delivery" | "treatment" | null;
 
 export interface InspectionContext {
   iob?: number;
+  /** The server's reason `iob` is unknown. */
+  noInsulinActionTime: boolean;
   cob?: number;
+  /** The settings whose absence left `cob` unknown, as the server gave them. */
+  cobMissingSettings?: readonly MissingTherapySetting[];
   basalRate?: number;
   scheduledBasalRate?: number;
   basalOrigin?: BasalDeliveryOrigin;
@@ -47,6 +43,9 @@ export interface InspectionContext {
     treatmentId?: string;
     dataSource?: string;
   };
+  nearbyBgCheck?: {
+    glucose: number;
+  };
   previousGlucoseValue?: number;
   dataSource?: string;
 }
@@ -59,15 +58,16 @@ export interface InspectionPickerOption {
 
 export interface PointInspection {
   readonly timestamp: Date | null;
-  readonly glucosePoint: { sgv: number; color: string } | null;
+  readonly glucosePoint: InspectedGlucose | null;
   readonly context: InspectionContext | null;
   readonly activeDialog: InspectionDialog;
   readonly pickerOptions: InspectionPickerOption[];
-  inspect(
-    time: Date,
-    glucosePoint: { sgv: number; color: string },
-    dataSource?: string,
-  ): void;
+  /**
+   * The fingerstick reading near the point, in the person's unit; it has no view of its own to
+   * open.
+   */
+  readonly bgCheckSummary: string | null;
+  inspect(time: Date, glucosePoint: InspectedGlucose, dataSource?: string): void;
   inspectFromTrack(time: Date): void;
   selectDialog(type: "glucose" | "delivery" | "treatment"): void;
   navigateTo(type: "glucose" | "delivery" | "treatment"): void;
@@ -77,7 +77,9 @@ export interface PointInspection {
 /** Series data getters needed for context gathering */
 export interface InspectionSeriesData {
   iobData: () => SeriesPoint[];
+  noInsulinActionTime: () => boolean;
   cobData: () => SeriesPoint[];
+  cobMissingSettings: () => readonly MissingTherapySetting[];
   basalData: () => ChartBasalPoint[];
 }
 
@@ -89,13 +91,13 @@ export function createPointInspection(
   seriesData: InspectionSeriesData,
   glucoseUnits: () => GlucoseUnits | undefined = () => undefined,
   /**
-   * Opens the picker even at a point with only glucose to inspect, because the picker offers
-   * more than inspection there (logging an entry at that time).
+   * Opens the picker even at a point with only glucose to inspect, because the picker offers more
+   * than inspection there (logging an entry at that time).
    */
-  alwaysPick: () => boolean = () => false,
+  alwaysPick: () => boolean = () => false
 ): PointInspection {
   let timestamp = $state<Date | null>(null);
-  let glucosePoint = $state<{ sgv: number; color: string } | null>(null);
+  let glucosePoint = $state<InspectedGlucose | null>(null);
   let context = $state<InspectionContext | null>(null);
   let activeDialog = $state<InspectionDialog>(null);
 
@@ -104,10 +106,11 @@ export function createPointInspection(
 
     const opts: InspectionPickerOption[] = [];
 
+    const reading = `${bg(glucosePoint.sgv, glucoseUnits())} ${bgLabel(glucoseUnits())}`;
     opts.push({
       type: "glucose",
       label: "Glucose",
-      preview: `${bg(glucosePoint.sgv, glucoseUnits())} ${bgLabel(glucoseUnits())}`,
+      preview: glucosePoint.invalid ? `Sensor error, ${reading}` : reading,
     });
 
     if (context.basalRate != null) {
@@ -138,11 +141,13 @@ export function createPointInspection(
     return opts;
   });
 
-  function gatherContext(
-    time: Date,
-    point: { sgv: number; color: string },
-    dataSource?: string,
-  ): void {
+  const bgCheckSummary = $derived(
+    context?.nearbyBgCheck
+      ? `${bg(context.nearbyBgCheck.glucose, glucoseUnits())} ${bgLabel(glucoseUnits())}`
+      : null
+  );
+
+  function gatherContext(time: Date, point: InspectedGlucose, dataSource?: string): void {
     timestamp = time;
     glucosePoint = point;
 
@@ -156,12 +161,15 @@ export function createPointInspection(
     const basalDelivery = finders.findActiveBasalDelivery(time);
     const nearbyBol = finders.findNearbyBolus(time);
     const nearbyCarb = finders.findNearbyCarbs(time);
+    const nearbyCheck = finders.findNearbyBgCheck(time);
     const prevPoint = finders.findPreviousGlucose(time);
     const isStale = finders.isStaleBasalTime(time);
 
     context = {
-      iob: iobVal?.value,
-      cob: cobVal?.value,
+      iob: iobVal?.value ?? undefined,
+      noInsulinActionTime: iobVal?.value == null && seriesData.noInsulinActionTime(),
+      cob: cobVal?.value ?? undefined,
+      cobMissingSettings: cobVal?.value == null ? seriesData.cobMissingSettings() : undefined,
       basalRate: basal?.rate ?? basalDelivery?.rate,
       scheduledBasalRate: basal?.scheduledRate,
       basalOrigin: basal?.origin ?? basalDelivery?.origin,
@@ -187,7 +195,9 @@ export function createPointInspection(
             dataSource: nearbyCarb.dataSource,
           }
         : undefined,
-      previousGlucoseValue: prevPoint?.sgv,
+      nearbyBgCheck: nearbyCheck ? { glucose: nearbyCheck.glucose } : undefined,
+      // A delta from an invalid reading measures the sensor's error, not a change in glucose.
+      previousGlucoseValue: point.invalid ? undefined : prevPoint?.sgv,
       dataSource,
     };
 
@@ -195,18 +205,14 @@ export function createPointInspection(
     const hasDelivery = basal != null || basalDelivery != null;
     const hasTreatment = nearbyBol != null || nearbyCarb != null;
 
-    if (!hasDelivery && !hasTreatment && !alwaysPick()) {
+    if (!hasDelivery && !hasTreatment && nearbyCheck == null && !alwaysPick()) {
       activeDialog = "glucose";
     } else {
       activeDialog = "picker";
     }
   }
 
-  function inspect(
-    time: Date,
-    point: { sgv: number; color: string },
-    dataSource?: string,
-  ): void {
+  function inspect(time: Date, point: InspectedGlucose, dataSource?: string): void {
     gatherContext(time, point, dataSource);
   }
 
@@ -249,6 +255,9 @@ export function createPointInspection(
     get pickerOptions() {
       return pickerOptions;
     },
+    get bgCheckSummary() {
+      return bgCheckSummary;
+    },
     inspect,
     inspectFromTrack,
     selectDialog,
@@ -266,7 +275,7 @@ export function createPointInspection(
  */
 export function syncInspectionDialogs(
   inspection: () => PointInspection | undefined,
-  dialogs: Record<"glucose" | "delivery" | "treatment", { open: boolean }>,
+  dialogs: Record<"glucose" | "delivery" | "treatment", { open: boolean }>
 ): void {
   let last: InspectionDialog = null;
 

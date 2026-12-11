@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Identity;
@@ -8,13 +9,20 @@ using Nocturne.Core.Models.Widget;
 namespace Nocturne.Core.Contracts.Multitenancy;
 
 /// <summary>Response envelope for the cross-tenant overview.</summary>
+/// <param name="Tenants">
+/// The people the query keeps. In its own order (<see cref="PeopleQuery.HasDefaultOrder"/>) people with a reason for
+/// attention come first, by their most severe reason, then everyone by name. A sort by name or a Now column orders
+/// everyone by it alone; a fact or flagged filter with no sort orders everyone by name.
+/// </param>
 /// <param name="HiddenCount">
 /// For one group's overview, how many people of the group, with access of the group's team that has not ended,
 /// the caller cannot read. A number only: nothing of those people is in any response. Null for the overview of
 /// everyone the caller follows.
 /// </param>
 /// <param name="PeopleWithRulesPending">
-/// How many people the flag rules or the fact filters the read judges are still being checked for. Those people carry
+/// How many people the flag rules or the fact filters the read judges are still being checked for. A person whose goals
+/// are still being read is not counted here: that is the state of their goals (<see cref="TenantOverviewGoals.State"/>),
+/// and it changes neither their reasons nor whether a filter keeps them. Those people carry
 /// only the fixed reasons until a later read, and while the query has a fact filter they are left out of it, since a
 /// person still being checked matches none. A page re-reads sooner while this is above zero. Zero when the read judges
 /// neither.
@@ -83,7 +91,50 @@ public record TenantOverviewItem(
     TenantOverviewDevices? Devices,
     List<V4TrackerStatus>? Trackers,
     List<TenantOverviewAttention> Attention,
-    Guid? FirstGroupId);
+    Guid? FirstGroupId)
+{
+    /// <summary>
+    /// The person's goals in force, as the caller reads them there. Null when the read did not ask for goals, and when
+    /// the caller's scopes there do not satisfy reports read. A person whose reads failed has
+    /// the failed state and no goals.
+    /// </summary>
+    public TenantOverviewGoals? Goals { get; init; }
+}
+
+/// <summary>Whether a person's goals have their figures.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<TenantOverviewGoalsState>))]
+public enum TenantOverviewGoalsState
+{
+    /// <summary>Every goal the caller can check has its progress.</summary>
+    Judged,
+
+    /// <summary>A figure is still being read. The goals carry no progress until a later read, which a page makes soon.</summary>
+    Pending,
+
+    /// <summary>A figure, or the goals themselves, could not be read. The goals carry no progress.</summary>
+    Failed,
+}
+
+/// <summary>
+/// A person's goals in force for the caller, whoever set them, each judged under the caller's scopes on the person's
+/// tenant as the person's own goals read judges it. A proposal and a goal no longer in force are not listed.
+/// </summary>
+/// <param name="Goals">
+/// The goals, oldest first. A goal the caller cannot check carries the reason and no progress
+/// (<see cref="GoalView.Uncheckable"/>).
+/// </param>
+/// <param name="Met">How many of <paramref name="Judged"/> are met.</param>
+/// <param name="Judged">How many goals were judged met or not met.</param>
+/// <param name="NotJudged">
+/// How many goals have neither judgement: the caller cannot check the fact, the period has no data or too little, or
+/// <paramref name="State"/> is not judged. They are in neither <paramref name="Met"/> nor <paramref name="Judged"/>.
+/// </param>
+public sealed record TenantOverviewGoals(
+    TenantOverviewGoalsState State,
+    IReadOnlyList<GoalView> Goals,
+    int Met,
+    int Judged,
+    int NotJudged);
 
 /// <summary>A glucose reading on the overview trace.</summary>
 public record TenantOverviewPoint(DateTime Timestamp, double Mgdl);
@@ -131,6 +182,12 @@ public record TenantOverviewAttention(
 {
     /// <summary>For <see cref="TenantOverviewAttentionKind.FlagRule"/>: the rule and the figure that met it.</summary>
     public TenantOverviewRuleReason? Rule { get; init; }
+
+    /// <summary>
+    /// For <see cref="TenantOverviewAttentionKind.ActiveAlert"/>: the names of the rules whose alerts are active, most
+    /// severe first, each once. An alert whose rule is gone has no name here, so the list can be shorter than the count.
+    /// </summary>
+    public IReadOnlyList<string>? AlertNames { get; init; }
 }
 
 /// <summary>
@@ -140,6 +197,7 @@ public record TenantOverviewAttention(
 /// <param name="Team">For a <see cref="FlagRuleSource.Team"/> rule, the team that holds it.</param>
 /// <param name="Label">The fact's label, as the flag facts list gives it.</param>
 /// <param name="Unit">The unit of <paramref name="Value"/> and <paramref name="RuleValue"/>: mg/dL for glucose.</param>
+/// <param name="Glucose">What the figure measures in glucose, so a reader sees it in their own unit.</param>
 /// <param name="Range">For a glucose time figure, the target range it is measured against: consensus or own.</param>
 /// <param name="Value">The person's figure.</param>
 /// <param name="Days">The last N days a period fact covers; null for a fact as it is now.</param>
@@ -149,6 +207,10 @@ public record TenantOverviewAttention(
 /// <param name="Coverage">
 /// The percent of the period the data covers, only when it is below the mark a figure is judged sufficient at.
 /// </param>
+/// <param name="Band">
+/// For a consensus glucose band, its edges as the figure was counted: a band of the target range follows the person's
+/// target group.
+/// </param>
 public record TenantOverviewRuleReason(
     Guid RuleId,
     FlagRuleSource Source,
@@ -157,6 +219,7 @@ public record TenantOverviewRuleReason(
     string Field,
     string Label,
     string? Unit,
+    FlagFactGlucose Glucose,
     string? Range,
     double Value,
     FlagRuleComparison Comparison,
@@ -165,7 +228,11 @@ public record TenantOverviewRuleReason(
     DateTime? From,
     DateTime? To,
     TenantOverviewRuleBound? Bound,
-    double? Coverage);
+    double? Coverage,
+    TenantOverviewRuleBand? Band = null);
+
+/// <summary>A glucose band's edges, in mg/dL; null on the side the band is open.</summary>
+public record TenantOverviewRuleBand(double? FromMgdl, double? ToMgdl);
 
 /// <summary>A person's own target range, in mg/dL.</summary>
 /// <param name="VariesOverDay">The range changes over the day, so <paramref name="Low"/> and <paramref name="High"/> are its widest edges.</param>

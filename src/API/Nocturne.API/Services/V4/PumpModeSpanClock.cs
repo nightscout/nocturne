@@ -10,7 +10,9 @@ namespace Nocturne.API.Services.V4;
 /// is older and ends nothing, and one dated after ends the span. When the pump dates that transition before
 /// the span's start, as a pump clock set back does, the transition took effect when its source dated it, no
 /// later than its arrival: it ends the span then, unless the span is ahead of it, or at its arrival when its
-/// source dates it no later than the span's start, and the span it opens starts then too
+/// source dates it no later than the span's start. The span a transition opens never starts before the end
+/// of a span of its line that it follows by that order and that ended by its arrival, even when neither clock
+/// dates it past that end, as when its source is behind and the pump clock was set back
 /// (<see cref="OpensAt"/>). A source's time gives no order when it was dated beyond the clock
 /// bound as it arrived. Otherwise the clocks decide. A record's lead is how far
 /// its time is ahead of when the server stored it. A span and a transition whose leads agree within the clock
@@ -23,13 +25,21 @@ namespace Nocturne.API.Services.V4;
 /// Both sides are judged at arrival, so a fold run again after the clock has passed a transition gives the
 /// same result. A span ended at its own start stays in the history, no read of what was active sees it,
 /// it blocks no span the transition opens, and the store lets it end nothing
-/// (<c>StateSpanSuccession.Follows</c>). A treatment carries only the pump's time and when it arrived, so the
+/// (<see cref="StateSpanSuccessionRule.Follows"/>). A treatment carries only the pump's time and when it arrived, so the
 /// treatment fold has no order: there an old event uploaded late looks like one of a pump clock set back or
 /// of a source that lags, and the clocks decide. A source clock stepped back by less than the tolerance can
-/// date a transition before the one that opened the span, so it ends nothing and the span stays open.
+/// date a transition before the one that opened the span, so it ends nothing, the span stays open, and the
+/// span the transition opens starts at its own time. A fold reads, of every state, the first
+/// <see cref="FollowingRead"/> spans that start after its transitions from each source its statuses name,
+/// so after a pump clock set back past more of them, a span opens at the end of the latest one read.
 /// </remarks>
 internal static class PumpModeSpanClock
 {
+    /// <summary>How many spans after its transitions a fold reads, as the spans <see cref="OpensAt"/> may follow.</summary>
+    public const int FollowingRead = 10;
+
+    private static readonly string PumpModeCategory = nameof(StateSpanCategory.PumpMode);
+
     /// <summary>
     /// A transition at <see cref="At"/> of a record the server stored at <see cref="ArrivedAt"/>, which its
     /// source dated <see cref="SentAt"/>, apart from the pump's time, when that is known.
@@ -60,6 +70,13 @@ internal static class PumpModeSpanClock
         /// <see cref="EndAt"/> ends a span and <see cref="Ended"/> finds that end when the fold runs again.
         /// </summary>
         public IEnumerable<DateTime> ReadAt => IsAhead(At, ArrivedAt) ? [At, ArrivedAt!.Value] : [At];
+
+        /// <summary>
+        /// The ends this transition can give a span (<see cref="EndAt"/>), which <see cref="Ended"/> looks for when
+        /// the fold runs again: its time, its arrival, and when it took effect.
+        /// </summary>
+        public IEnumerable<DateTime> Ends =>
+            new[] { At, Stamped(ArrivedAt), TookEffect(this) }.OfType<DateTime>().Distinct();
     }
 
     /// <summary>
@@ -84,17 +101,31 @@ internal static class PumpModeSpanClock
     }
 
     /// <summary>
-    /// Where the span <paramref name="transition"/> opens starts: when it took effect
-    /// (<see cref="TookEffect"/>) when one of <paramref name="spans"/>, the pump's, ended after the pump's time
-    /// for it and by then, as a span it or a transition before it ended does after a pump clock set back.
-    /// Otherwise, or when its source's time gives no order, its own time. The span it opens then follows those
-    /// spans instead of starting before them.
+    /// Where the span of <paramref name="state"/> that <paramref name="transition"/> opens starts, among
+    /// <paramref name="spans"/>, the pump's, given the transition that opened each when the fold knows it. Its
+    /// own time, moved later by each of the pump's spans that ended after that time: to when the transition
+    /// took effect (<see cref="TookEffect"/>) for any span ended by then, and to the end of a span of its line
+    /// (<see cref="PumpModeLines"/>) that it follows, ended no later than its arrival. Neither moves it when its
+    /// source's time gives no order.
     /// </summary>
-    public static DateTime OpensAt(Transition transition, IEnumerable<StateSpan> spans) =>
-        Sent(transition) is not null && TookEffect(transition) is { } tookEffect && tookEffect > transition.At
-        && spans.Any(s => s.EndTimestamp > s.StartTimestamp && s.EndTimestamp > transition.At && s.EndTimestamp <= tookEffect)
-            ? tookEffect
-            : transition.At;
+    public static DateTime OpensAt(
+        Transition transition, string state, IEnumerable<StateSpan> spans, Func<StateSpan, Transition?> openerOf)
+    {
+        if (Sent(transition) is null)
+            return transition.At;
+        var tookEffect = TookEffect(transition)!.Value;
+        var opensAt = transition.At;
+        foreach (var span in spans.Where(s => s.EndTimestamp > s.StartTimestamp && s.EndTimestamp > transition.At))
+        {
+            var end = span.EndTimestamp!.Value;
+            if (end <= tookEffect)
+                opensAt = TimeBounds.Later(opensAt, tookEffect);
+            if (end <= transition.ArrivedAt && PumpModeLines.OnOneLine(span.State, state) && SentOrder(transition, openerOf(span)) > 0)
+                opensAt = TimeBounds.Later(opensAt, end);
+        }
+
+        return opensAt;
+    }
 
     /// <summary>
     /// The end a transition out of <paramref name="open"/>'s mode gives it, given the transition that opened
@@ -124,17 +155,89 @@ internal static class PumpModeSpanClock
         return NoEarlierThanStart(open, transition.ArrivedAt!.Value);
     }
 
+    /// <summary>
+    /// The end a transition out of <paramref name="span"/>'s mode, dated inside it, gives the span a later
+    /// transition ended: <see cref="EndAt"/>, which is before the span's end, since it is no later than the
+    /// transition's time, or none.
+    /// </summary>
+    public static DateTime? CutEnd(StateSpan span, Transition transition, Transition? opener = null) =>
+        span.StartTimestamp < transition.At && span.EndTimestamp > transition.At
+            ? EndAt(span, transition, opener)
+            : null;
+
+    /// <summary>Whether <paramref name="span"/> is a suspension that has ended.</summary>
+    public static bool EndedSuspension(StateSpan span) =>
+        span.EndTimestamp is not null && PumpModeLines.IsSuspension(span.State);
+
+    /// <summary>
+    /// Whether the span a transition opens at <paramref name="opensAt"/> would start inside <paramref name="span"/>,
+    /// or at its start, when a transition its source dated after this one opened that span, or when the span is
+    /// an ended suspension, whichever opened it: an older transition opens nothing inside a newer span of its
+    /// line, open or ended, and no suspend opens a suspension over one that already ended. One that opens before
+    /// the span starts is not inside it. Nor is a suspend dated within <see cref="DuplicateMatchingWindow.Width"/>
+    /// of an ended suspension's start: it is another uploader's copy of the suspend that opened it, which opens
+    /// its own span for the linker to link, so the suspension stays reported while either source keeps it.
+    /// </summary>
+    public static bool Inside(StateSpan span, DateTime opensAt, Transition transition, Transition? opener) =>
+        (SentBefore(transition, opener)
+            || (EndedSuspension(span) && opensAt - span.StartTimestamp > DuplicateMatchingWindow.Width))
+        && span.StartTimestamp <= opensAt
+        && (span.EndTimestamp is null || span.EndTimestamp > opensAt);
+
+    /// <summary>
+    /// Whether the source dated <paramref name="transition"/> and <paramref name="opener"/> alike, as it dates the
+    /// paired snapshots of one transition.
+    /// </summary>
+    public static bool SentTogether(Transition transition, Transition? opener) =>
+        transition.SentAt is { } sent && opener?.SentAt == sent;
+
+    /// <summary>The latest start and the latest end among the spans a transition already ended.</summary>
+    public readonly record struct AlreadyEnded(DateTime Start, DateTime End);
+
+    /// <summary>
+    /// The latest start and the latest end of the <paramref name="spans"/> on <paramref name="reads"/> that
+    /// <paramref name="transition"/> already ended; null when it ended none.
+    /// </summary>
+    public static AlreadyEnded? LatestEnded(
+        IEnumerable<StateSpan> spans, Func<string?, bool> reads, Transition transition, Func<StateSpan, Transition?> openerOf)
+    {
+        var ended = spans.Where(s => reads(s.State) && transition.Ended(s, openerOf(s))).ToList();
+        return ended.Count == 0
+            ? null
+            : new AlreadyEnded(ended.Max(s => s.StartTimestamp), ended.Max(s => s.EndTimestamp!.Value));
+    }
+
+    /// <summary>
+    /// Whether the resume at <paramref name="at"/> ends <paramref name="open"/> when it was folded before and
+    /// ended <paramref name="endedHere"/>; every open span when it ended none.
+    /// </summary>
+    /// <remarks>
+    /// A resume folded before does not end the open suspensions that start after the end it gave: it ends those that
+    /// start before the earlier of its own time and the latest end it gave, and those that start no later than the
+    /// latest suspension it ended, so a suspension stored since at the resume's instant is not ended at its own start.
+    /// </remarks>
+    public static bool ReachedAgain(StateSpan open, DateTime at, AlreadyEnded? endedHere) =>
+        endedHere is not { } ended
+        || open.StartTimestamp < TimeBounds.Earlier(at, ended.End)
+        || open.StartTimestamp <= ended.Start;
+
     private static DateTime NoEarlierThanStart(StateSpan open, DateTime end) =>
-        end > open.StartTimestamp ? end : open.StartTimestamp;
+        TimeBounds.Later(end, open.StartTimestamp);
 
     /// <summary>
     /// When a transition took effect, apart from the pump's time: when its source dated it, and no later than
     /// its arrival; its arrival when its source's time gives no order; none when the store has not stamped it.
     /// </summary>
-    private static DateTime? TookEffect(Transition transition) =>
+    public static DateTime? TookEffect(Transition transition) =>
         Stamped(transition.ArrivedAt) is { } arrived
-            ? Sent(transition) is { } sent && sent < arrived ? sent : arrived
+            ? TimeBounds.Earlier(arrived, Sent(transition))
             : null;
+
+    /// <summary>
+    /// Whether the source dated <paramref name="transition"/> before <paramref name="opener"/>, so it is the
+    /// older of the two; false when either time gives no order.
+    /// </summary>
+    public static bool SentBefore(Transition transition, Transition? opener) => SentOrder(transition, opener) < 0;
 
     /// <summary>
     /// Whether the source dated <paramref name="transition"/> after <paramref name="opener"/> (positive) or
@@ -188,28 +291,35 @@ internal static class PumpModeSpanClock
     private static TimeSpan? Lead(DateTime at, DateTime? storedAt) => Stamped(storedAt) is { } stored ? at - stored : null;
 
     /// <summary>
-    /// The open spans of <paramref name="state"/> among <paramref name="spans"/>, with the spans released
-    /// by each one <paramref name="ends"/> ends at its own start (<see cref="Release"/>).
+    /// The open spans of the states <paramref name="reads"/> among <paramref name="spans"/>, with those of them
+    /// released by each one <paramref name="ends"/> ends at its own start (<see cref="Release"/>), and in turn
+    /// by each released one it ends there, as the store releases a chain of spans dated ahead.
     /// </summary>
     /// <param name="spans">The pump-mode spans the fold holds.</param>
-    /// <param name="state">The state read.</param>
+    /// <param name="reads">The states read.</param>
     /// <param name="ends">The end the transition gives a span.</param>
     /// <param name="endOf">A span's end as the fold sees it, when that is not its <see cref="StateSpan.EndTimestamp"/>.</param>
     public static List<StateSpan> OpenAfterRelease(
-        List<StateSpan> spans, string state, Func<StateSpan, DateTime?> ends, Func<StateSpan, DateTime?>? endOf = null)
+        List<StateSpan> spans, Func<string?, bool> reads, Func<StateSpan, DateTime?> ends,
+        Func<StateSpan, DateTime?>? endOf = null)
     {
         endOf ??= s => s.EndTimestamp;
-        var open = spans.Where(s => s.State == state && endOf(s) == null).ToList();
-        foreach (var start in open.Where(s => ends(s) == s.StartTimestamp).Select(s => s.StartTimestamp).Distinct().ToList())
-            open.AddRange(Release(spans, state, start));
+        var open = spans.Where(s => reads(s.State) && endOf(s) == null).ToList();
+        var releasedAt = new HashSet<(DateTime Start, PumpModeLine Line)>();
+        for (var i = 0; i < open.Count; i++)
+        {
+            var span = open[i];
+            if (StateSpanSuccessionRule.EndsNothing(PumpModeCategory, span.StartTimestamp, ends(span)) && releasedAt.Add((span.StartTimestamp, PumpModeLines.Of(span.State))))
+                open.AddRange(Release(spans, span.State, span.StartTimestamp).Where(s => reads(s.State)));
+        }
 
         return open;
     }
 
     /// <summary>
-    /// Reopens in place, and returns, each span of <paramref name="state"/> the store ended at
-    /// <paramref name="start"/>, the start of a span about to end there: that one then ends nothing, and the
-    /// store releases what it ended (<c>StateSpanSuccession.EndsNothing</c>).
+    /// Reopens in place, and returns, each span on the line of <paramref name="state"/> the store ended at
+    /// <paramref name="start"/>, the start of a span of <paramref name="state"/> about to end there: that one
+    /// then ends nothing, and the store releases what it ended (<see cref="StateSpanSuccessionRule.EndsNothing"/>).
     /// </summary>
     /// <remarks>
     /// The reopened spans are not marked changed. The store's write of the span ended at its own start is
@@ -217,10 +327,10 @@ internal static class PumpModeSpanClock
     /// span names its superseder by row id, which a span with an original id does not show, so a span the
     /// store ended is told by its pointer and its end.
     /// </remarks>
-    public static List<StateSpan> Release(List<StateSpan> spans, string state, DateTime start)
+    public static List<StateSpan> Release(List<StateSpan> spans, string? state, DateTime start)
     {
         var released = spans
-            .Where(s => s.State == state && s.SupersededById is not null && s.EndTimestamp == start)
+            .Where(s => PumpModeLines.OnOneLine(s.State, state) && s.SupersededById is not null && s.EndTimestamp == start)
             .ToList();
         foreach (var span in released)
         {

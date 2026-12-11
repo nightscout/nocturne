@@ -8,6 +8,7 @@
   import { formatDateTimeCompact, relativeAge, time, toDate } from "#lib/utils/formatting.js";
   import { severity } from "./severity";
   import { severityLabel } from "./severityLabel.svelte";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { seenBy } from "./receipts.svelte.js";
   import { conditionLabel } from "./conditionLabel.svelte";
   import { createAlertActions, SNOOZE_MINUTES } from "./alert-actions.svelte";
@@ -54,11 +55,18 @@
             {#if alert.snoozedUntil}
               <!-- Still listed: a snooze pauses notifications, it does not
                    acknowledge the alert. -->
-              <span
-                class="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground"
-              >
+              <span class="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground">
                 <BellOff class="h-3 w-3" />
                 Snoozed until {time(alert.snoozedUntil)}
+              </span>
+            {/if}
+            {#if alert.silencedAt}
+              <span
+                class="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground"
+                data-testid="alert-silent"
+              >
+                <BellOff class="h-3 w-3" />
+                Silent while a higher alert is active
               </span>
             {/if}
             {#if actions.hasAccount && seenBy(alert.receipts)}
@@ -67,7 +75,10 @@
               </span>
             {/if}
             {#if alert.hold}
-              <div class="mt-1 flex items-start gap-1 text-xs text-muted-foreground" data-testid="alert-hold">
+              <div
+                class="mt-1 flex items-start gap-1 text-xs text-muted-foreground"
+                data-testid="alert-hold"
+              >
                 <Hourglass class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                 <div>
                   <p>{holdSinceText(alert.hold)} {heldOpenText()}</p>
@@ -88,7 +99,7 @@
                 size="xs"
                 onclick={() => actions.snooze(alert, minutes)}
                 disabled={actions.busyId === alert.id}
-                aria-label="Snooze for {minutes} minutes"
+                aria-label="Snooze for {minutesText(minutes)}"
               >
                 {minutes}m
               </Button>

@@ -119,6 +119,12 @@ public sealed record ScenarioRule
     /// <summary>When the rule was last enabled; absent is not recorded.</summary>
     [JsonPropertyName("enabled_at")]
     public DateTime? EnabledAt { get; init; }
+
+    /// <summary>The rules it silences while open; replay reads it (engine-semantics.md §6.5.6).</summary>
+    public List<Guid>? Supersedes { get; init; }
+
+    /// <summary>Its repeat policy in the engine's wire shape (engine-semantics.md §6.5.7); absent repeats nothing.</summary>
+    public JsonElement? Renotify { get; init; }
 }
 
 public sealed record ScenarioTick
@@ -127,6 +133,17 @@ public sealed record ScenarioTick
     public required DateTime At { get; init; }
 
     public required ScenarioContext Context { get; init; }
+
+    /// <summary>The relation and the open set every rule's evaluation on the tick reads; absent finds no rule silent.</summary>
+    public ScenarioSupersession? Supersession { get; init; }
+}
+
+/// <summary>The evaluate envelope's <c>supersession</c> (engine-semantics.md §6.5.6).</summary>
+public sealed record ScenarioSupersession
+{
+    public Dictionary<Guid, List<Guid>> Supersedes { get; init; } = [];
+
+    public List<Guid> Open { get; init; } = [];
 }
 
 /// <summary>
@@ -147,6 +164,8 @@ public sealed record ScenarioContext
     [JsonPropertyName("cob_grams")] public decimal? CobGrams { get; init; }
     [JsonPropertyName("reservoir_units")] public decimal? ReservoirUnits { get; init; }
     [JsonPropertyName("reservoir_is_lower_bound")] public bool? ReservoirIsLowerBound { get; init; }
+    [JsonPropertyName("reservoir_is_upper_bound")] public bool? ReservoirIsUpperBound { get; init; }
+    [JsonPropertyName("reservoir_floor")] public decimal? ReservoirFloor { get; init; }
     [JsonPropertyName("last_site_change_at")] public DateTime? LastSiteChangeAt { get; init; }
     [JsonPropertyName("last_sensor_start_at")] public DateTime? LastSensorStartAt { get; init; }
     public List<ScenarioPrediction>? Predictions { get; init; }
@@ -313,6 +332,9 @@ public sealed record ExpectedRuleResult
     [JsonPropertyName("close_reason")]
     public string? CloseReason { get; init; }
 
+    /// <summary>An opening the engine silenced (engine-semantics.md §6.5.6); carried only when true.</summary>
+    public bool? Silent { get; init; }
+
     /// <summary>The evaluation's hold reached the engine's bound (§6.4); carried only when true.</summary>
     [JsonPropertyName("held_too_long")]
     public bool? HeldTooLong { get; init; }
@@ -391,6 +413,9 @@ public sealed record ExpectedTrackerState
     /// <summary>When the rule's current hold began; present only while it is held (§6.4).</summary>
     [JsonPropertyName("held_since")]
     public DateTime? HeldSince { get; init; }
+
+    /// <summary>Since when the open excursion has been silent (engine-semantics.md §6.5.6); present only while it is.</summary>
+    public DateTime? SilencedSince { get; init; }
 }
 
 public sealed record ExpectedTimerOp(

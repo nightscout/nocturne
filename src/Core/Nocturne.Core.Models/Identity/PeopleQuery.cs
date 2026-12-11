@@ -10,7 +10,7 @@ namespace Nocturne.Core.Models.Identity;
 /// </summary>
 /// <param name="Search">Kept are the people whose display name contains it, ignoring case and the spaces around it.</param>
 /// <param name="Filters">Kept are the people every filter holds for.</param>
-/// <param name="Sort">The order within the flagged people and within the rest; the read's own order when left out.</param>
+/// <param name="Sort">The order of the people the read keeps; the read's own order when left out (<see cref="HasDefaultOrder"/>).</param>
 public sealed record PeopleQuery(string? Search, IReadOnlyList<PeopleFilter>? Filters, PeopleSort? Sort)
 {
     public const int MaxSearchLength = 100;
@@ -25,6 +25,14 @@ public sealed record PeopleQuery(string? Search, IReadOnlyList<PeopleFilter>? Fi
 
     [JsonIgnore]
     public IReadOnlyList<PeopleFilter> AllFilters => Filters ?? [];
+
+    /// <summary>
+    /// Whether the read keeps its own order, flagged people first: with no sort, no fact filter and no flagged filter.
+    /// Any of those orders the people by the sort alone, or by name when there is none.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasDefaultOrder =>
+        Sort is null && !AllFilters.Any(f => f.Kind is PeopleFilterKind.Fact or PeopleFilterKind.Flagged);
 }
 
 /// <summary>The kinds of <see cref="PeopleFilter"/>. Each names the fields of the filter it reads.</summary>
@@ -81,7 +89,7 @@ public sealed record PeopleFilter(
     public const int MaxYears = 120;
 }
 
-/// <summary>The columns a <see cref="PeopleQuery"/> sorts by: the Now lens's, then the Review lens's.</summary>
+/// <summary>The columns a <see cref="PeopleQuery"/> sorts by, each of the Now lens or of the Review lens (<see cref="PeopleSort"/>).</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<PeopleSortColumn>))]
 public enum PeopleSortColumn
 {
@@ -111,6 +119,27 @@ public enum PeopleSortColumn
 
     /// <summary>The percent of the review period the sensor was worn.</summary>
     Wear,
+
+    /// <summary>The percent of the review period below the target range, very low included.</summary>
+    TimeBelow,
+
+    /// <summary>The percent of the review period very low.</summary>
+    TimeVeryLow,
+
+    /// <summary>The percent of the review period above the target range, very high included.</summary>
+    TimeAbove,
+
+    /// <summary>The percent of the review period very high.</summary>
+    TimeVeryHigh,
+
+    /// <summary>The Glycemia Risk Index of the review period.</summary>
+    Gri,
+
+    /// <summary>Insulin on board now.</summary>
+    Iob,
+
+    /// <summary>Carbs on board now.</summary>
+    Cob,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<PeopleSortDirection>))]
@@ -121,7 +150,10 @@ public enum PeopleSortDirection
     Descending,
 }
 
-/// <summary>An order of people by one column. A person with no value in it comes last, either way.</summary>
+/// <summary>
+/// An order of people by one column. A person with no value in it comes last, either way. Ties of a Review column go by
+/// time in range ascending, then time below range descending, then time above range descending, then by name.
+/// </summary>
 public sealed record PeopleSort(
     [property: Required] PeopleSortColumn Column,
     [property: Required] PeopleSortDirection Direction)
@@ -134,6 +166,11 @@ public sealed record PeopleSort(
         PeopleSortColumn.Gmi,
         PeopleSortColumn.Cv,
         PeopleSortColumn.Wear,
+        PeopleSortColumn.TimeBelow,
+        PeopleSortColumn.TimeVeryLow,
+        PeopleSortColumn.TimeAbove,
+        PeopleSortColumn.TimeVeryHigh,
+        PeopleSortColumn.Gri,
     };
 
     /// <summary>The columns of the Now lens.</summary>
@@ -144,5 +181,7 @@ public sealed record PeopleSort(
         PeopleSortColumn.Alerts,
         PeopleSortColumn.Reservoir,
         PeopleSortColumn.PumpBattery,
+        PeopleSortColumn.Iob,
+        PeopleSortColumn.Cob,
     };
 }

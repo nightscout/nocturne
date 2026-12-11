@@ -2,11 +2,14 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.API.Reports;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
@@ -28,7 +31,7 @@ public class FlagRuleCatalogueTests
     [Fact]
     public void Every_preset_names_a_listed_fact_and_checks()
     {
-        Catalogue.Presets.Should().HaveCount(8);
+        Catalogue.Presets.Should().HaveCount(10);
         foreach (var preset in Catalogue.Presets)
         {
             Catalogue.Facts.Should().Contain(f => f.Dataset == preset.Dataset && f.Field.Name == preset.Field, preset.ToString());
@@ -41,14 +44,34 @@ public class FlagRuleCatalogueTests
     public void The_presets_are_the_agreed_suggestions()
     {
         Catalogue.Presets.Select(p => (p.Field, p.Days, p.Comparison, p.Value)).Should().Equal(
+            ("timeVeryLow", 14, FlagRuleComparison.Above, 1.0),
             ("timeBelow", 14, FlagRuleComparison.Above, 4.0),
             ("timeBelowOwnRange", 14, FlagRuleComparison.Above, 4.0),
+            ("timeInRangePercent", 14, FlagRuleComparison.Below, 50.0),
             ("timeAbove", 14, FlagRuleComparison.Above, 25.0),
             ("timeAboveOwnRange", 14, FlagRuleComparison.Above, 25.0),
+            ("timeVeryHigh", 14, FlagRuleComparison.Above, 10.0),
             ("sensorWornPercent", 14, FlagRuleComparison.Below, 70.0),
-            ("hoursSinceReading", (int?)null, FlagRuleComparison.Above, 2.0),
             ("sensorHoursLeft", (int?)null, FlagRuleComparison.Below, 24.0),
             ("siteHoursLeft", (int?)null, FlagRuleComparison.Below, 24.0));
+    }
+
+    [Fact]
+    public void Each_band_fact_names_its_band_and_only_the_edges_no_target_group_changes()
+    {
+        CustomReportFlagFactBand? BandOf(string field) => Catalogue.Facts.Single(f => f.Field.Name == field).Band;
+        var limits = new GlycemicThresholds();
+
+        BandOf("timeVeryLow").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.VeryLow, null, limits.VeryLow));
+        BandOf("timeBelow").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.Below, null, null));
+        BandOf("timeInRangePercent").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.InRange, null, null));
+        BandOf("timeAbove").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.Above, null, null));
+        BandOf("timeVeryHigh").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.VeryHigh, limits.VeryHigh, null));
+        BandOf("timeBelowOwnRange").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.Below, null, null));
+        BandOf("timeInOwnRange").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.InRange, null, null));
+        BandOf("timeAboveOwnRange").Should().Be(new CustomReportFlagFactBand(FlagFactBandKind.Above, null, null));
+        BandOf("mean").Should().BeNull();
+        BandOf("sensorWornPercent").Should().BeNull();
     }
 
     [Fact]

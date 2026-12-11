@@ -263,7 +263,8 @@ internal static class ExcursionTransitionWriter
         switch (decision.Type)
         {
             case ExcursionTransitionType.ExcursionOpened:
-                var opened = await repository.CreateExcursionAsync(ruleId, now, ct);
+                var opened = await repository.CreateExcursionAsync(
+                    ruleId, now, decision.Silent ? now : null, decision.Post?.RenotifyFrom, ct);
                 logger.LogInformation(
                     "Excursion {ExcursionId} opened for alert rule {AlertRuleId}", opened.Id, ruleId);
                 activeId = opened.Id;
@@ -278,7 +279,7 @@ internal static class ExcursionTransitionWriter
 
             case ExcursionTransitionType.HysteresisResumed:
                 if (priorId is { } resumed)
-                    await repository.ClearHysteresisAsync(resumed, ct);
+                    await repository.ClearHysteresisAsync(resumed, decision.Post?.RenotifyFrom, ct);
                 transition = new ExcursionTransition(decision.Type, priorId);
                 break;
 

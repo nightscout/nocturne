@@ -17,7 +17,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// each cannot be checked for, changed and deleted; refused when the reports engine refuses their fact; held to the
 /// limit; and hidden from anyone else. The facts list needs no reports scope.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class FlagRulesIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
@@ -87,9 +87,9 @@ public class FlagRulesIntegrationTests(ApiIntegrationTestFixture fixture, ITestO
 
         var facts = await client.GetFromJsonAsync<JsonElement>("/api/v4/me/flag-rules/facts");
 
-        facts.GetProperty("presets").GetArrayLength().Should().Be(8);
+        facts.GetProperty("presets").GetArrayLength().Should().Be(10);
         facts.GetProperty("facts").EnumerateArray().Select(f => f.GetProperty("field").GetProperty("name").GetString())
-            .Should().Contain(["timeBelow", "timeBelowOwnRange", "hoursSinceReading"]);
+            .Should().Contain(["timeBelow", "timeBelowOwnRange", "timeVeryLow", "timeVeryHigh", "hoursSinceReading"]);
     }
 
     [Fact]

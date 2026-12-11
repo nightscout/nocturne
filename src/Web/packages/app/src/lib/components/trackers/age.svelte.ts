@@ -1,9 +1,9 @@
 // A .svelte.ts module so wuchale extracts its strings; it holds no runes.
-import { plural } from "#lib/utils/plural.js";
+import { daysText, hoursText } from "#lib/utils/count-phrases.svelte.js";
 
 /**
- * Hours elapsed from a server timestamp to `now`, so an age moves on the same clock as the
- * schedule steps it is shown beside. Undefined without a timestamp.
+ * Hours elapsed from a server timestamp to `now`, so an age moves on the same clock as the schedule
+ * steps it is shown beside. Undefined without a timestamp.
  */
 export function ageHoursSince(from: string | Date | undefined, now: number): number | undefined {
   if (!from) return undefined;
@@ -24,8 +24,8 @@ export function formatAge(hours: number | undefined | null): string {
 /** A lifespan in hours, in whole days from one day up. */
 export function formatLifespan(hours: number | undefined | null): string {
   if (hours === undefined || hours === null) return "Not set";
-  if (hours < 24) return plural(hours, ["# hour", "# hours"]);
-  return plural(Math.floor(hours / 24), ["# day", "# days"]);
+  if (hours < 24) return hoursText(hours);
+  return daysText(Math.floor(hours / 24));
 }
 
 /** Hours to a tracker's expected end, as a clock shows them: time left, or how late it is. */

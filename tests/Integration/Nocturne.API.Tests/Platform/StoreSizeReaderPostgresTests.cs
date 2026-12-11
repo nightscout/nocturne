@@ -59,6 +59,8 @@ public sealed class StoreSizeReaderPostgresTests(StoreSizePostgresFixture fixtur
         await using var scope = _provider.CreateAsyncScope();
         var reader = ReaderIn(scope, out _);
         var stepCounts = await fixture.RelationBytesAsync("step_counts");
+        (await fixture.ReltuplesAsync("step_counts")).Should().BeApproximately(
+            LargeRows + SmallRows, 50, "step_counts has a stale row estimate, so the edit below would change nothing or be measured against the wrong total");
         var before = await reader.EstimateAsync(_small);
 
         await NpgsqlTestCommands.ExecuteAsync(fixture.SuperuserConnectionString, "UPDATE pg_class SET reltuples = -1 WHERE relname = 'step_counts'");
@@ -66,6 +68,8 @@ public sealed class StoreSizeReaderPostgresTests(StoreSizePostgresFixture fixtur
         try
         {
             after = await reader.EstimateAsync(_small);
+            (await fixture.ReltuplesAsync("step_counts")).Should().Be(
+                -1, "the edit to step_counts' row estimate was undone before it was read, as an analyze of the table would");
         }
         finally
         {
@@ -174,7 +178,9 @@ public sealed class StoreSizePostgresFixture() : MigratedDatabase("store_size")
 
         Large = await SeedTenantAsync("large", LargeRows);
         Small = await SeedTenantAsync("small", SmallRows);
-        // Autovacuum's first pass would otherwise add a visibility map page between a test's reads.
+        // Autovacuum's first pass would otherwise add a visibility map page between a test's reads,
+        // and its analyze would overwrite the reltuples a test sets.
+        await NpgsqlTestCommands.ExecuteAsync(SuperuserConnectionString, "ALTER TABLE step_counts SET (autovacuum_enabled = false)");
         await NpgsqlTestCommands.ExecuteAsync(SuperuserConnectionString, "VACUUM ANALYZE");
     }
 
@@ -203,4 +209,7 @@ public sealed class StoreSizePostgresFixture() : MigratedDatabase("store_size")
         await conn.OpenAsync();
         return await conn.ScalarAsync<long>($"SELECT pg_total_relation_size('{table}')");
     }
+
+    public Task<double> ReltuplesAsync(string table) =>
+        NpgsqlTestCommands.ScalarAsync<double>(SuperuserConnectionString, $"SELECT reltuples::float8 FROM pg_class WHERE relname = '{table}'");
 }

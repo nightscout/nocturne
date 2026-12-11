@@ -4,6 +4,7 @@ import {
   AXIS_CLEARANCE,
   AXIS_ROOM,
   axisGroups,
+  closedDay,
   bandParts,
   bandSets,
   barRects,
@@ -25,9 +26,12 @@ import {
   sideScales,
   slots,
   spanRects,
+  stepMarks,
   tipEntries,
   toDomain,
   trackBands,
+  withHorizon,
+  withLayerColors,
   xExtent,
 } from "./layered-layout.js";
 import { COHORT_HUES, cohortBands } from "../percentile-bands.js";
@@ -497,6 +501,29 @@ describe("the tooltip's entries", () => {
     ]);
   });
 
+  it("lists a four-edge band's middle under its name, then each edge from the top down", () => {
+    const edge = (name: string, label: string) => ({ name, label, kind: "number" as const, unit: "mg/dL" });
+    const profile = layer({
+      id: "profile",
+      title: "Glucose by hour",
+      mark: "band",
+      color: "cat-1" as ReportLayer["color"],
+      bindings: { x: "time", y: ["p50"], edges: ["p10", "p25", "p75", "p90"] },
+      fields: [time, edge("p50", "Glucose median"), edge("p10", "Glucose P10"), edge("p25", "Glucose P25"), edge("p75", "Glucose P75"), edge("p90", "Glucose P90")],
+    });
+
+    const entries = tipEntries(profile, [{ time: 0, p10: 80, p25: 100, p50: 130, p75: 170, p90: 220, sentence: "At 00:00." }], text);
+
+    expect(entries.map((e) => [e.label, e.value, e.range])).toEqual([
+      ["Glucose by hour", "130 mg/dL", null],
+      ["Glucose P90", "220 mg/dL", null],
+      ["Glucose P75", "170 mg/dL", null],
+      ["Glucose P25", "100 mg/dL", null],
+      ["Glucose P10", "80 mg/dL", null],
+    ]);
+    expect(entries.at(-1)?.notes).toEqual(["At 00:00."]);
+  });
+
   it("gives a band of edges only one entry: its name and its two values, not each edge's field name", () => {
     const low = { name: "targetLow", label: "Target range low", kind: "number" as const, unit: "mg/dL" };
     const high = { name: "targetHigh", label: "Target range high", kind: "number" as const, unit: "mg/dL" };
@@ -669,5 +696,142 @@ describe("event group hues", () => {
     expect(COHORT_HUES).toEqual(["var(--chart-1)", "var(--chart-3)", "var(--chart-2)", "var(--chart-4)", "var(--chart-5)"]);
     expect(cohortBands(5).median).toBe(cohortBands(0).median);
     expect(new Set([0, 1, 2, 3, 4].map((i) => cohortBands(i).median)).size).toBe(5);
+  });
+});
+
+describe("a steps layer", () => {
+  const tir = { name: "timeInRangePercent", label: "Time in consensus range", kind: "percent" as const, unit: "%", color: "glucose-in-range" as const };
+  const start = { name: "start", label: "Start", kind: "time" as const };
+  const end = { name: "end", label: "End", kind: "time" as const };
+  const reached = { name: "reached", label: "Reached", kind: "time" as const };
+  const steps = layer({
+    mark: "steps",
+    bindings: { start: "start", end: "end", y: ["timeInRangePercent"], reached: "reached" },
+    unit: "%",
+    fields: [start, end, tir, reached],
+    rows: [
+      { start: 300, end: 500, timeInRangePercent: 70, reached: null },
+      { start: 100, end: 300, timeInRangePercent: 60, reached: 250 },
+      { start: 600, end: 700, timeInRangePercent: null, reached: null },
+    ],
+  });
+
+  it("holds each value from its start to its end, rises where the next step starts, and marks a reached step at its value", () => {
+    const { steps: segments, risers, reached: marks } = stepMarks(steps, (raw) => raw / 10, (v) => 100 - v);
+
+    expect(segments.map((s) => [s.x1, s.x2, s.y])).toEqual([[10, 30, 40], [30, 50, 30]]);
+    expect(risers.map((r) => [r.x, r.y1, r.y2])).toEqual([[30, 40, 30]]);
+    expect(marks.map((m) => [m.cx, m.cy, m.at])).toEqual([[25, 40, 250]]);
+    expect(segments[0].color).toBe("var(--glucose-in-range)");
+  });
+
+  it("lies along its start, puts its values on its axis and is the step under the pointer", () => {
+    expect(xExtent({ tracks: [track([steps])], window: { from: 0, to: 1000 }, xKind: "time" })).toEqual([0, 1000]);
+    expect(slots({ tracks: [track([steps])] })).toEqual([100, 300, 600]);
+    expect(hasValues({ tracks: [track([steps])] })).toBe(true);
+    expect(rowsAt(steps, 400, { tolerance: 0, markerTolerance: 0, gridded: false })).toEqual([steps.rows[0]]);
+    expect(paintOrder(track([steps, layer({ id: "p", mark: "points" })])).map((l) => l.mark)).toEqual(["steps", "points"]);
+    expect(tipEntries(steps, [steps.rows[0]], (v) => String(v)).map((e) => e.value)).toEqual(["70"]);
+  });
+});
+
+describe("a chart's horizon", () => {
+  const bindings = { start: "start", end: "end", y: ["glucose"], reached: "reached" };
+  const steps = layer({
+    mark: "steps",
+    bindings,
+    rows: [
+      { start: 0, end: 400, glucose: 50, reached: 300 },
+      { start: 400, end: 1000, glucose: 60, reached: null },
+    ],
+  });
+  const line = layer({ id: "m", rows: [{ time: 1000, glucose: 54 }] });
+  const panel = { id: "p", kind: "chart", status: "ok", summary: "", fields: [], rows: [], xKind: "time", window: { from: 0, to: 1000 }, tracks: [track([line, steps])] } as ReportPanel;
+  const horizon = { now: 1000, until: 1600, nowLabel: "Today" };
+
+  it("runs the time axis and the step still in force on to its end, and leaves measured rows and ended steps alone", () => {
+    const shown = withHorizon(panel, horizon);
+
+    expect(xExtent(shown)).toEqual([0, 1600]);
+    expect(shown.tracks[0].layers[1].rows).toEqual([
+      { start: 0, end: 400, glucose: 50, reached: 300 },
+      { start: 400, end: 1600, glucose: 60, reached: null },
+    ]);
+    expect(shown.tracks[0].layers[0].rows).toEqual(line.rows);
+    expect(panel.window.to).toBe(1000);
+  });
+
+  it("changes nothing with no horizon, a horizon inside the range, or an axis that is not time", () => {
+    expect(withHorizon(panel, undefined)).toBe(panel);
+    expect(withHorizon(panel, { ...horizon, until: 1000 })).toBe(panel);
+    const byHour = { ...panel, xKind: "time_of_day" } as ReportPanel;
+    expect(withHorizon(byHour, horizon)).toBe(byHour);
+  });
+
+  it("leaves a steps layer with no end field as it is", () => {
+    const open = { ...panel, tracks: [track([layer({ mark: "steps", bindings: { start: "start", y: ["glucose"] }, rows: steps.rows })])] };
+    expect(withHorizon(open, horizon).tracks[0].layers[0].rows).toEqual(steps.rows);
+  });
+});
+
+describe("a host's layer colours", () => {
+  const measure = layer({ id: "m", color: "insulin-bolus", rows: [{ time: 1, glucose: 54 }] });
+  const goal = layer({ id: "g", mark: "steps", color: "carbs", rows: [{ start: 0, end: 1, glucose: 60 }] });
+  const panel = { id: "p", kind: "chart", status: "ok", summary: "", fields: [], rows: [], xKind: "time", window: { from: 0, to: 1 }, tracks: [track([measure, goal])] } as ReportPanel;
+
+  it("draws a named layer in the chart's ink for null, and in the colour given, and leaves an unnamed layer alone", () => {
+    const inked = withLayerColors(panel, { g: null }).tracks[0].layers;
+    expect(inked[0]).toBe(measure);
+    expect(inked[1].color).toBeUndefined();
+    expect(inked[1].fields.every((f) => f.color === undefined)).toBe(true);
+    expect(inked[1].rows).toBe(goal.rows);
+
+    const coloured = withLayerColors(panel, { m: "muted-foreground" }).tracks[0].layers;
+    expect(coloured[0].color).toBe("muted-foreground");
+    expect(coloured[0].fields.every((f) => f.color === undefined)).toBe(true);
+    expect(coloured[1]).toBe(goal);
+  });
+
+  it("changes nothing with no colours, and does not change the panel it is given", () => {
+    expect(withLayerColors(panel, undefined)).toBe(panel);
+    withLayerColors(panel, { g: null });
+    expect(goal.color).toBe("carbs");
+    expect(goal.fields.some((f) => f.color !== undefined)).toBe(true);
+  });
+});
+
+describe("a day's profile", () => {
+  const hour = { name: "hour", label: "Hour", kind: "time_of_day" as const };
+  const profile = (rows: ReportLayer["rows"], mark: ReportLayer["mark"] = "band") =>
+    layer({ mark, xKind: "time_of_day", bindings: { x: "hour", y: ["glucose"] }, fields: [hour, glucose], rows });
+
+  it("runs on to midnight: its 00:00 rows again at 24:00", () => {
+    const closed = closedDay(profile([{ hour: 0, glucose: 110 }, { hour: 60, glucose: 120 }, { hour: 1380, glucose: 105 }]));
+
+    expect(closed.rows.at(-1)).toEqual({ hour: 1440, glucose: 110 });
+  });
+
+  it("closes each series of a line at midnight", () => {
+    const rows = [{ hour: 0, glucose: 110, series: "A" }, { hour: 0, glucose: 90, series: "B" }, { hour: 1380, glucose: 100, series: "A" }];
+
+    const closed = closedDay(profile(rows, "line"));
+
+    expect(closed.rows.filter((r) => r.hour === 1440).map((r) => r.series)).toEqual(["A", "B"]);
+  });
+
+  it("leaves a profile that ends at 24:00 already, or has no row at 00:00, as it is", () => {
+    const ends = profile([{ hour: 0, glucose: 110 }, { hour: 1440, glucose: 112 }]);
+    const late = profile([{ hour: 60, glucose: 120 }]);
+
+    expect(closedDay(ends)).toBe(ends);
+    expect(closedDay(late)).toBe(late);
+  });
+
+  it("leaves other axes and marks as they are", () => {
+    const bars = profile([{ hour: 0, glucose: 110 }], "bars");
+    const timed = { ...profile([{ hour: 0, glucose: 110 }]), xKind: "time" as const };
+
+    expect(closedDay(bars)).toBe(bars);
+    expect(closedDay(timed)).toBe(timed);
   });
 });

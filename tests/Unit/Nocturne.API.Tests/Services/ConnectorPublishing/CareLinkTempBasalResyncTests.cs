@@ -54,7 +54,6 @@ public class CareLinkTempBasalResyncTests : IDisposable
             Mock.Of<IDeviceEventRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
-            Mock.Of<ITherapySettingsResolver>(),
             Mock.Of<IPatientDeviceStamper>(),
             audit,
             new PublishSkipTally(),

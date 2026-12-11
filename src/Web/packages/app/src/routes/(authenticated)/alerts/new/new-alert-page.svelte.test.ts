@@ -2,12 +2,12 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
-import {
-  AlertReplayEventKind,
-  type AlertFiringSearchResult,
-} from "@nocturne/api-client";
+import { AlertReplayEventKind, type AlertFiringSearchResult } from "@nocturne/api-client";
 import { ALERT_PRESETS } from "#lib/test-stubs/alert-presets.js";
-import { ALERT_SETTING_OPTIONS } from "#lib/test-stubs/alert-setting-options.js";
+import {
+  ALERT_SETTING_OPTIONS,
+  TIGHT_ALERT_SETTING_OPTIONS,
+} from "#lib/test-stubs/alert-setting-options.js";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const calls = vi.hoisted(() => ({
@@ -21,10 +21,12 @@ const calls = vi.hoisted(() => ({
   opposites: [] as unknown[],
 }));
 
+let settingOptions = ALERT_SETTING_OPTIONS;
+
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getRules: () => remoteQuery(() => []),
   getPresets: () => remoteQuery(() => ALERT_PRESETS),
-  getSettingOptions: () => remoteQuery(() => ALERT_SETTING_OPTIONS),
+  getSettingOptions: () => remoteQuery(() => settingOptions),
   suggestAutoResolve: remoteCommand((request: unknown) => {
     calls.opposites.push(Reflect.get(Object(request), "condition"));
     return Promise.resolve({
@@ -33,7 +35,9 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   }),
   createRule: remoteCommand((body: unknown) => {
     calls.created.push(body);
-    return calls.createError ? Promise.reject(calls.createError) : Promise.resolve({ id: "new-id" });
+    return calls.createError
+      ? Promise.reject(calls.createError)
+      : Promise.resolve({ id: "new-id" });
   }),
   testFireDryRun: remoteCommand((body: unknown) => {
     calls.tested.push(body);
@@ -106,6 +110,7 @@ describe("new alert wizard", () => {
     await page.viewport(1280, 900);
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     pageState.state = {};
+    settingOptions = ALERT_SETTING_OPTIONS;
     calls.created.length = 0;
     calls.opposites.length = 0;
     calls.searched.length = 0;
@@ -136,7 +141,9 @@ describe("new alert wizard", () => {
       .toHaveValue(10);
     await expect
       .element(page.getByTestId("alert-tracker-source"))
-      .toHaveTextContent("Nocturne reads the age from the tracker Dexcom G7. The tracker lasts 10 days.");
+      .toHaveTextContent(
+        "Nocturne reads the age from the tracker Dexcom G7. The tracker lasts 10 days."
+      );
 
     await page.getByLabelText("Alert when the sensor is this old, or older").fill("9");
     await next().click();
@@ -252,7 +259,9 @@ describe("new alert wizard", () => {
     await toCheckStep();
     await page.getByRole("button", { name: "Send a test alert" }).click();
 
-    await expect.element(page.getByText("Test alert sent. Make sure that it arrived.")).toBeVisible();
+    await expect
+      .element(page.getByText("Test alert sent. Make sure that it arrived."))
+      .toBeVisible();
     expect(calls.tested[0]).toMatchObject({
       name: "Low: below 70 mg/dL",
       channels: [{ channelType: "in_app" }],
@@ -272,15 +281,23 @@ describe("new alert wizard", () => {
     await page.getByRole("button", { name: "Send a test alert" }).click();
 
     await expect
-      .element(page.getByText("In-app (channel 1) did not get the test alert. This channel has no recipient."))
+      .element(
+        page.getByText(
+          "In-app (channel 1) did not get the test alert. This channel has no recipient."
+        )
+      )
       .toBeVisible();
     await expect
-      .element(page.getByText("Webhook (channel 2) did not get the test alert. This channel has stopped."))
+      .element(
+        page.getByText("Webhook (channel 2) did not get the test alert. This channel has stopped.")
+      )
       .toBeVisible();
     await expect
       .element(page.getByText("The test alert did not go to every channel."))
       .toBeVisible();
-    expect(page.getByText("Test alert sent. Make sure that it arrived.").elements()).toHaveLength(0);
+    expect(page.getByText("Test alert sent. Make sure that it arrived.").elements()).toHaveLength(
+      0
+    );
   });
 
   it("states a channel it cannot word, and does not say the test arrived", async () => {
@@ -294,7 +311,9 @@ describe("new alert wizard", () => {
     await expect
       .element(page.getByText("The test alert did not go to every channel."))
       .toBeVisible();
-    expect(page.getByText("Test alert sent. Make sure that it arrived.").elements()).toHaveLength(0);
+    expect(page.getByText("Test alert sent. Make sure that it arrived.").elements()).toHaveLength(
+      0
+    );
   });
 
   it("states a state it cannot word under the channel's name", async () => {
@@ -304,7 +323,9 @@ describe("new alert wizard", () => {
     await toCheckStep();
     await page.getByRole("button", { name: "Send a test alert" }).click();
 
-    await expect.element(page.getByText("In-app (channel 1) did not get the test alert.", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("In-app (channel 1) did not get the test alert.", { exact: true }))
+      .toBeVisible();
   });
 
   it("lists nothing when every channel would send the test", async () => {
@@ -314,7 +335,9 @@ describe("new alert wizard", () => {
     await toCheckStep();
     await page.getByRole("button", { name: "Send a test alert" }).click();
 
-    await expect.element(page.getByText("Test alert sent. Make sure that it arrived.")).toBeVisible();
+    await expect
+      .element(page.getByText("Test alert sent. Make sure that it arrived."))
+      .toBeVisible();
     expect(page.getByTestId("alert-test-not-sent").elements()).toHaveLength(0);
   });
 
@@ -337,12 +360,17 @@ describe("new alert wizard", () => {
     await expect.poll(() => calls.created).toHaveLength(1);
     expect(calls.created[0]).toMatchObject({
       name: "Low: below 70 mg/dL",
+      preset: "low",
       severity: "warning",
       conditionType: "threshold",
       conditionParams: { schema_version: 2, operator: "<", value: 70 },
       isEnabled: true,
       autoResolveEnabled: true,
-      autoResolveParams: { schema_version: 2, type: "threshold", threshold: { operator: ">", value: 70 } },
+      autoResolveParams: {
+        schema_version: 2,
+        type: "threshold",
+        threshold: { operator: ">", value: 70 },
+      },
     });
     expect(calls.opposites.at(-1)).toMatchObject({
       type: "composite",
@@ -408,19 +436,28 @@ describe("new alert wizard", () => {
     await next().click();
 
     await expect.poll(() => calls.searched.length).toBeGreaterThan(0);
-    const rule = (calls.searched.at(-1) as { rule: { onUnknown?: string; glucoseFreshnessMinutes?: number } }).rule;
+    const rule = (
+      calls.searched.at(-1) as { rule: { onUnknown?: string; glucoseFreshnessMinutes?: number } }
+    ).rule;
     expect(rule.onUnknown).toBe("met");
     expect(rule.glucoseFreshnessMinutes ?? null).toBeNull();
   });
 
   it("does not leave the settings step with a bound out of range", async () => {
+    settingOptions = TIGHT_ALERT_SETTING_OPTIONS;
     render(NewAlertPage, {});
+    const min = TIGHT_ALERT_SETTING_OPTIONS.minGlucoseFreshnessMinutes!;
+    const max = TIGHT_ALERT_SETTING_OPTIONS.maxGlucoseFreshnessMinutes!;
 
     await page.getByTestId("alert-type-low").click();
     await page.getByRole("button", { name: "Advanced" }).click();
-    await page.getByLabelText("Minutes until a glucose reading counts as missing").fill("5000");
+    await page
+      .getByLabelText("Minutes until a glucose reading counts as missing")
+      .fill(String(max + 1));
 
-    await expect.element(page.getByText("Enter a whole number from 1 to 1440.").first()).toBeVisible();
+    await expect
+      .element(page.getByText(`Enter a whole number from ${min} to ${max}.`).first())
+      .toBeVisible();
     await expect.element(next()).toBeDisabled();
   });
 
@@ -428,7 +465,10 @@ describe("new alert wizard", () => {
     render(NewAlertPage, {});
 
     await setAdvanced();
-    await page.getByRole("button", { name: /Advanced/ }).first().click();
+    await page
+      .getByRole("button", { name: /Advanced/ })
+      .first()
+      .click();
 
     await expect
       .element(page.getByTestId("alert-advanced-summary"))

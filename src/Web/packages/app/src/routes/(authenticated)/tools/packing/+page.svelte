@@ -17,6 +17,7 @@
   import { categories } from "#lib/components/tools/packing/packing-config.js";
   import { getPackingHints } from "./packing.remote";
   import { encodeBase64Utf8 } from "#lib/utils/index.js";
+  import { plural } from "#lib/utils/plural.js";
 
   const hintsQuery = getPackingHints();
   const hints = $derived(hintsQuery.current);
@@ -79,14 +80,7 @@
     </div>
     <div class="flex items-center gap-2">
       <Label class="whitespace-nowrap">Trip</Label>
-      <Input
-        type="number"
-        bind:value={tripDays}
-        min={1}
-        max={365}
-        step={1}
-        class="w-20"
-      />
+      <Input type="number" bind:value={tripDays} min={1} max={365} step={1} class="w-20" />
       <span class="text-sm text-muted-foreground">days</span>
     </div>
   </div>
@@ -107,7 +101,7 @@
     <SupplyCategory
       config={category}
       icon={iconMap[category.icon]}
-      tripDays={tripDays}
+      {tripDays}
       avgTdd={hints?.avgTdd ?? null}
       eventIntervals={hints?.eventIntervals ?? {}}
       bind:itemStates={categoryStates[ci]}
@@ -119,7 +113,10 @@
     <CardContent class="pt-6 flex flex-col items-center gap-3 text-center">
       <p class="text-sm text-muted-foreground">
         {#if totalItems > 0}
-          {totalItems} items across your selected supplies
+          {plural(totalItems, [
+            "# item across your selected supplies",
+            "# items across your selected supplies",
+          ])}
         {:else}
           Enable some supplies above to generate your list
         {/if}

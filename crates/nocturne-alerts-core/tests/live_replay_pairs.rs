@@ -621,6 +621,8 @@ fn rule_from(n: u128, node: &Value) -> Rule {
         on_unknown: OnUnknown::Hold,
         glucose_freshness: TimeDelta::minutes(11),
         enabled_at: None,
+        supersedes: Vec::new(),
+        renotify: None,
     }
 }
 

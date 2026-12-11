@@ -13,6 +13,7 @@
     convertRateFromDisplayUnits,
     convertRateToDisplayUnits,
   } from "#lib/utils/formatting.js";
+  import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import AdvancedSection from "../AdvancedSection.svelte";
   import RuleBuilder from "../RuleBuilder.svelte";
@@ -26,7 +27,6 @@
     lifespanText,
     rateMagnitude,
     signedRate,
-    minutesText,
     trackerLeaf,
     type AlertDraft,
   } from "./templates.svelte";
@@ -41,7 +41,12 @@
     trackers?: TrackerDefinitionDto[];
   }
 
-  let { draft = $bindable(), editor = $bindable(), availableRules, trackers = [] }: Props = $props();
+  let {
+    draft = $bindable(),
+    editor = $bindable(),
+    availableRules,
+    trackers = [],
+  }: Props = $props();
 
   const template = $derived(draft.def);
   const leaf = $derived(draft.leaf);
@@ -60,7 +65,7 @@
       ? "Alert when the infusion site is this old, or older"
       : draft.template === "battery_change_due"
         ? "Alert when the battery is this old, or older"
-        : "Alert when the sensor is this old, or older",
+        : "Alert when the sensor is this old, or older"
   );
 
   const endsNextDay = $derived(draft.hours.enabled && draft.hours.to <= draft.hours.from);
@@ -94,12 +99,13 @@
       <NumberField
         id="alert-level"
         label={isFallRate(payload)
-          ? "Alert when glucose decreases this fast, or faster"
-          : "Alert when glucose increases this fast, or faster"}
+          ? "Alert when glucose decreases faster than this"
+          : "Alert when glucose increases faster than this"}
         suffix={`${bgLabel()} per minute`}
         step={valueStep("rate_of_change")}
         value={payload.value ?? 0}
-        toDisplay={() => String(convertRateToDisplayUnits(rateMagnitude(payload), glucoseUnits.current))}
+        toDisplay={() =>
+          String(convertRateToDisplayUnits(rateMagnitude(payload), glucoseUnits.current))}
         fromDisplay={(shown) => signedRate(payload, fromRate(shown))}
         onChange={(v) => (payload.value = v)}
       />

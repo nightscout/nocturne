@@ -7,7 +7,9 @@ namespace Nocturne.API.Services.Alerts;
 /// <summary>
 /// The work an excursion's opening owes (docs/alerts/engine-semantics.md §7): its instance, its
 /// dispatch behind Do Not Disturb, and the auto-acknowledge of an info rule; then the record that
-/// the work is done (<see cref="IAlertRepository.SettleTransitionAsync"/>).
+/// the work is done (<see cref="IAlertRepository.SettleTransitionAsync"/>). An opening the engine
+/// found silent raises its instance and sends nothing (§6.5.6). The opening of a rule that supersedes
+/// others then runs <see cref="IAlertSupersessionCheck"/>, which silences the alerts it reaches.
 /// </summary>
 /// <remarks>
 /// Safe to run again for an opening a run that died left unsettled, which is how
@@ -51,6 +53,7 @@ internal sealed class ExcursionOpenedHandler(
     IAlertDeliveryService deliveryService,
     IAlertAcknowledgementService acknowledgementService,
     IExcursionResolutionHandler resolutionHandler,
+    IAlertSupersessionCheck supersessionCheck,
     TimeProvider timeProvider,
     ILogger<ExcursionOpenedHandler> logger)
     : IExcursionOpenedHandler
@@ -68,6 +71,12 @@ internal sealed class ExcursionOpenedHandler(
                 "Excursion {ExcursionId} ended before its late dispatch raised an instance; it is not sent",
                 excursionId);
             await resolutionHandler.CloseAgainIfEndedAsync(excursionId, tenantId, ct);
+        }
+        else if (instance.Silenced)
+        {
+            logger.LogInformation(
+                "Alert instance {InstanceId} for excursion {ExcursionId} is silent while a rule that supersedes it is open; not dispatched",
+                instance.Id, excursionId);
         }
         else if (instance.Suppressed)
         {
@@ -104,5 +113,7 @@ internal sealed class ExcursionOpenedHandler(
         }
 
         await repository.SettleTransitionAsync(excursionId, ExcursionTransitionType.ExcursionOpened, owedAt, ct);
+        if (rule.Supersedes is { Count: > 0 })
+            await supersessionCheck.CheckAsync(ct);
     }
 }

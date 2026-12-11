@@ -1329,8 +1329,7 @@ public class V4ToLegacyProjectionServiceTests
         }));
         await _dbContext.SaveChangesAsync();
 
-        var count = await _service.CountProjectedTreatmentsAsync(
-            new DateTimeOffset(from).ToUnixTimeMilliseconds(), new DateTimeOffset(to).ToUnixTimeMilliseconds());
+        var count = await _service.CountProjectedTreatmentsAsync(from, to);
 
         count.Should().Be(255);
         _noteRepo.Verify(r => r.CountAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -1526,7 +1525,7 @@ public class V4ToLegacyProjectionServiceTests
 
         var (fromMills, toMills) = (new DateTimeOffset(from).ToUnixTimeMilliseconds(), new DateTimeOffset(to).ToUnixTimeMilliseconds());
         var served = await _service.GetProjectedTreatmentsAsync(ProjectionWindowReads.Range(fromMills, toMills, 100));
-        var counted = await _service.CountProjectedTreatmentsAsync(fromMills, toMills);
+        var counted = await _service.CountProjectedTreatmentsAsync(from, to);
 
         served.Should().HaveCount((int)expected);
         counted.Should().Be(expected);

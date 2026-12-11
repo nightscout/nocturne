@@ -83,9 +83,7 @@ describe("ConnectionDetailDialog", () => {
     await page.getByRole("textbox").fill("DELETE");
     await confirm.click();
 
-    await expect
-      .poll(() => deleteArgs)
-      .toEqual([{ grantIds: [ownGrant], allowReimport: false }]);
+    await expect.poll(() => deleteArgs).toEqual([{ grantIds: [ownGrant], allowReimport: false }]);
     await expect
       .poll(() => toastSuccess.mock.calls)
       .toEqual([["Deleted 3 records from Phone uploader"]]);
@@ -99,21 +97,20 @@ describe("ConnectionDetailDialog", () => {
     await page.getByRole("textbox").fill("DELETE");
     await page.getByRole("button", { name: "Delete and allow re-import" }).click();
 
-    await expect
-      .poll(() => deleteArgs)
-      .toEqual([{ grantIds: [ownGrant], allowReimport: true }]);
+    await expect.poll(() => deleteArgs).toEqual([{ grantIds: [ownGrant], allowReimport: true }]);
   });
 
   it("offers the delete for an own connection with no records in the window", async () => {
-    renderDialog({
-      ...token,
-      direction: ConnectionDirection.NoRecords,
-      recordCounts: {},
-    }, SETTINGS);
+    renderDialog(
+      {
+        ...token,
+        direction: ConnectionDirection.NoRecords,
+        recordCounts: {},
+      },
+      SETTINGS
+    );
 
-    await expect
-      .element(page.getByRole("button", { name: "Delete data..." }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Delete data..." })).toBeVisible();
   });
 
   it("says a refused delete is about the credential, not about missing records", async () => {
@@ -124,13 +121,9 @@ describe("ConnectionDetailDialog", () => {
     await page.getByRole("textbox").fill("DELETE");
     await page.getByRole("button", { name: "Delete all data" }).click();
 
+    await expect.element(page.getByText("You cannot delete this data")).toBeInTheDocument();
     await expect
-      .element(page.getByText("You cannot delete this data"))
-      .toBeInTheDocument();
-    await expect
-      .element(
-        page.getByText("A credential of this connection is not yours, or it was removed.")
-      )
+      .element(page.getByText("A credential of this connection is not yours, or it was removed."))
       .toBeInTheDocument();
     expect(toastSuccess).not.toHaveBeenCalled();
   });
@@ -139,53 +132,51 @@ describe("ConnectionDetailDialog", () => {
     renderDialog({ ...token, canDeleteRecords: false }, SETTINGS);
 
     await expect.element(page.getByText("Phone uploader").first()).toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Delete data..." }).elements()
-    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Delete data..." }).elements()).toHaveLength(0);
   });
 
   it("offers no delete for a connection with another member's credential", async () => {
-    renderDialog({
-      ...token,
-      canDeleteRecords: false,
-      credentials: [
-        ...token.credentials!,
-        { grantId: otherGrant, label: "Theirs", isOwn: false },
-      ],
-    }, SETTINGS);
+    renderDialog(
+      {
+        ...token,
+        canDeleteRecords: false,
+        credentials: [
+          ...token.credentials!,
+          { grantId: otherGrant, label: "Theirs", isOwn: false },
+        ],
+      },
+      SETTINGS
+    );
 
     await expect.element(page.getByText("Belongs to another member")).toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Delete data..." }).elements()
-    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Delete data..." }).elements()).toHaveLength(0);
   });
 
   it("offers no delete to a viewer who cannot manage connections", async () => {
     renderDialog(token, VIEWER);
 
     await expect.element(page.getByText("Phone uploader").first()).toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Delete data..." }).elements()
-    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Delete data..." }).elements()).toHaveLength(0);
   });
 
   it("offers no connection delete for a connector, whose records go by data source", async () => {
-    renderDialog({
-      id: "connector:dexcom",
-      kind: ConnectionKind.Connector,
-      direction: ConnectionDirection.Fetches,
-      status: ConnectionStatus.Active,
-      name: "Dexcom",
-      connectorId: "dexcom",
-      recordCounts: { Glucose: 10 },
-      credentials: [],
-      streams: [],
-    }, SETTINGS);
+    renderDialog(
+      {
+        id: "connector:dexcom",
+        kind: ConnectionKind.Connector,
+        direction: ConnectionDirection.Fetches,
+        status: ConnectionStatus.Active,
+        name: "Dexcom",
+        connectorId: "dexcom",
+        recordCounts: { Glucose: 10 },
+        credentials: [],
+        streams: [],
+      },
+      SETTINGS
+    );
 
     await expect.element(page.getByText("Dexcom").first()).toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Delete data..." }).elements()
-    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Delete data..." }).elements()).toHaveLength(0);
   });
 
   const dexcom: Connection = {
@@ -218,6 +209,18 @@ describe("ConnectionDetailDialog", () => {
     expect(page.getByRole("button", { name: "Sync now" }).elements()).toHaveLength(0);
   });
 
+  it("says a stopped connector syncs but brings no readings", async () => {
+    renderDialog({ ...dexcom, status: ConnectionStatus.Stopped }, SETTINGS);
+
+    await expect
+      .element(
+        page.getByText("The sync works, but the source sends no glucose readings.", {
+          exact: false,
+        })
+      )
+      .toBeVisible();
+  });
+
   it("names the time zone a connector read its source in, and where it came from", async () => {
     renderDialog(
       { ...dexcom, timeZone: { id: "America/Denver", source: ConnectorTimeZoneSource.TenantZone } },
@@ -230,7 +233,10 @@ describe("ConnectionDetailDialog", () => {
 
   it("says when the time zone came from the time zone history", async () => {
     renderDialog(
-      { ...dexcom, timeZone: { id: "America/Los_Angeles", source: ConnectorTimeZoneSource.TenantTimeline } },
+      {
+        ...dexcom,
+        timeZone: { id: "America/Los_Angeles", source: ConnectorTimeZoneSource.TenantTimeline },
+      },
       SETTINGS
     );
 
@@ -259,7 +265,9 @@ describe("ConnectionDetailDialog", () => {
 
     await expect
       .element(page.getByTestId("connection-delete-reason"))
-      .toHaveTextContent("Only members who can manage this site's settings can delete synced data.");
+      .toHaveTextContent(
+        "Only members who can manage this site's settings can delete synced data."
+      );
     expect(page.getByRole("button", { name: "Delete data..." }).elements()).toHaveLength(0);
   });
 

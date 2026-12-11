@@ -29,7 +29,7 @@ namespace Nocturne.API.Tests.Integration;
 /// minutes ago among them, so the open-ended sync after it crawls only the last minutes, and only its
 /// hourly full reconcile reads the older ones again.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
@@ -166,6 +166,18 @@ public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegration
     public async Task An_entry_the_source_marked_invalid_is_deleted()
     {
         var id = await ImportOldReadingAsync();
+
+        _upstream.Edit(id, e => e["isValid"] = false);
+        await CatchUpAsync();
+
+        (await StoredMgdlAsync(id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_entry_the_source_marked_invalid_is_deleted_even_when_its_row_has_no_fingerprint()
+    {
+        var id = await ImportOldReadingAsync();
+        await SetStoredAsync(id, 150, keepFingerprint: false);
 
         _upstream.Edit(id, e => e["isValid"] = false);
         await CatchUpAsync();

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
@@ -56,58 +55,50 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     [ErrorEnvelope]
     public async Task<IActionResult> GetDeviceStatus(CancellationToken cancellationToken = default)
     {
-        try
+        var parameters = ParseV3QueryParameters();
+
+        var find = FindQuery
+            .ParseDeviceStatus(
+                ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
+                    ?? ConvertV3FilterToV1Find(parameters.Filter))
+            .WithFieldRenamed("identifier", "_id")
+            .OnlyValid();
+
+        var deviceStatusList = (
+            await _deviceStatuses.GetDeviceStatusesAsync(
+                find,
+                parameters.Limit,
+                parameters.Offset,
+                cancellationToken,
+                parameters.Sort.Descending,
+                ReadSortFieldOf(parameters.Sort)
+            )
+        ).ToList();
+
+        var mappedData = deviceStatusList.Select(ToDocument).ToList();
+
+        // Check for conditional requests (304 Not Modified)
+        var lastModified = GetLastModified(deviceStatusList.Cast<object>());
+
+        if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
         {
-            var parameters = ParseV3QueryParameters();
-
-            var find = FindQuery
-                .ParseDeviceStatus(
-                    ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
-                        ?? ConvertV3FilterToV1Find(parameters.Filter))
-                .WithFieldRenamed("identifier", "_id")
-                .OnlyValid();
-
-            var deviceStatusList = (
-                await _deviceStatuses.GetDeviceStatusesAsync(
-                    find,
-                    parameters.Limit,
-                    parameters.Offset,
-                    cancellationToken,
-                    parameters.Sort.Descending,
-                    ReadSortFieldOf(parameters.Sort)
-                )
-            ).ToList();
-
-            var mappedData = deviceStatusList.Select(ToDocument).ToList();
-
-            // Check for conditional requests (304 Not Modified)
-            var lastModified = GetLastModified(deviceStatusList.Cast<object>());
-
-            if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
-            {
-                return StatusCode(304);
-            }
-
-            // The documents are JSON nodes the timestamp reflection can't read, and the emitted
-            // ETag must match the one the 304 check above compares against.
-            var response = CreateV3CollectionResponse(
-                mappedData,
-                parameters,
-                lastModified
-            );
-
-            _logger.LogDebug(
-                "Successfully returned {Count} device status records with V3 format",
-                deviceStatusList.Count
-            );
-
-            return response;
+            return StatusCode(304);
         }
-        catch (ArgumentException ex)
-        {
-            _logger.LogWarning(ex, "Invalid V3 devicestatus request parameters");
-            return CreateV3ErrorResponse(400, "Invalid request parameters", ex.Message);
-        }
+
+        // The documents are JSON nodes the timestamp reflection can't read, and the emitted
+        // ETag must match the one the 304 check above compares against.
+        var response = CreateV3CollectionResponse(
+            mappedData,
+            parameters,
+            lastModified
+        );
+
+        _logger.LogDebug(
+            "Successfully returned {Count} device status records with V3 format",
+            deviceStatusList.Count
+        );
+
+        return response;
     }
 
     /// <summary>
@@ -120,6 +111,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     [NightscoutEndpoint("/api/v3/devicestatus/{id}")]
     [ProducesResponseType(typeof(V3Envelope<object>), 200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ProducesResponseType(500)]
     [RequireScope(Scope.DevicesRead)]
     [ErrorEnvelope]
@@ -137,9 +129,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         var result = await _deviceStatuses.GetDeviceStatusByIdAsync(id, cancellationToken);
 
         if (result == null)
-        {
-            return CreateV3ErrorResponse(404, "Device status not found");
-        }
+            return await DeviceStatusMissingAsync(id, cancellationToken);
 
         return CreateV3SuccessResponse(ToDocument(result));
     }
@@ -164,94 +154,82 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         CancellationToken cancellationToken = default
     )
     {
-        try
+        if (
+            deviceStatusData.ValueKind == JsonValueKind.Object
+            && !deviceStatusData.EnumerateObject().Any()
+        )
         {
-            if (
-                deviceStatusData.ValueKind == JsonValueKind.Object
-                && !deviceStatusData.EnumerateObject().Any()
-            )
-            {
-                return CreateV3ErrorResponse(400, "Bad or missing request body");
-            }
+            return CreateV3ErrorResponse(400, "Bad or missing request body");
+        }
 
-            var deviceStatusRecords = ParseCreateRequestFromJsonElement(
-                deviceStatusData,
-                out var validationError
+        var deviceStatusRecords = ParseCreateRequestFromJsonElement(
+            deviceStatusData,
+            out var validationError
+        );
+
+        if (validationError != null)
+        {
+            return validationError;
+        }
+
+        if (!deviceStatusRecords.Any())
+        {
+            return CreateV3ErrorResponse(
+                400,
+                "Invalid request body",
+                "Request body must contain valid device status data"
             );
-
-            if (validationError != null)
-            {
-                return validationError;
-            }
-
-            if (!deviceStatusRecords.Any())
-            {
-                return CreateV3ErrorResponse(
-                    400,
-                    "Invalid request body",
-                    "Request body must contain valid device status data"
-                );
-            }
-
-            // Process each device status record (date parsing, validation, etc.)
-            foreach (var deviceStatus in deviceStatusRecords)
-            {
-                // Nightscout V3 Strict Validation: device field is required
-                if (string.IsNullOrWhiteSpace(deviceStatus.Device))
-                {
-                    return CreateV3ErrorResponse(
-                        400,
-                        "Bad or missing app field", // Exact Nightscout error message
-                        "Device name is required"
-                    );
-                }
-                ProcessDeviceStatusForCreation(deviceStatus);
-            }
-
-            // For single record POSTs, check for deduplication (AAPS expects isDeduplication response)
-            var recordsList = deviceStatusRecords.ToList();
-            DeviceStatus? existing = null;
-            if (recordsList.Count == 1)
-            {
-                var single = recordsList[0];
-                if (!string.IsNullOrEmpty(single.Id))
-                {
-                    existing = await _deviceStatuses.GetDeviceStatusByIdAsync(
-                        single.Id,
-                        cancellationToken
-                    );
-                    // A create with isValid: false is not a duplicate of the status its id names: it
-                    // deletes it, when the write names it (InvalidUploads in Services/V4).
-                    if (existing != null && single.IsValid != false)
-                    {
-                        return V3Deduplicated(existing.Id, existing.SrvModified);
-                    }
-                }
-            }
-
-            var projectedResults = await _deviceStatuses.CreateDeviceStatusesAsync(
-                recordsList, cancellationToken: cancellationToken);
-
-            if (existing != null && projectedResults.Invalidated.Count > 0)
-                return V3Deduplicated(existing.Id, srvModified: null);
-
-            if (deviceStatusData.ValueKind == JsonValueKind.Array)
-            {
-                return CreatedAtAction(
-                    nameof(GetDeviceStatusById),
-                    new { id = projectedResults.First().Id },
-                    new V3Envelope<object> { Result = projectedResults.Select(ToDocument).ToList() }
-                );
-            }
-
-            var created = projectedResults.First();
-            return V3Created(nameof(GetDeviceStatusById), created.Id);
         }
-        catch (ArgumentException ex)
+
+        // Process each device status record (date parsing, validation, etc.)
+        foreach (var deviceStatus in deviceStatusRecords)
         {
-            _logger.LogWarning(ex, "Invalid V3 devicestatus create request");
-            return CreateV3ErrorResponse(400, "Invalid request data", ex.Message);
+            // Nightscout V3 Strict Validation: device field is required
+            if (string.IsNullOrWhiteSpace(deviceStatus.Device))
+            {
+                return CreateV3ErrorResponse(400, "Bad or missing app field"); // Exact Nightscout error message
+            }
+            ProcessDeviceStatusForCreation(deviceStatus);
         }
+
+        // For single record POSTs, check for deduplication (AAPS expects isDeduplication response)
+        var recordsList = deviceStatusRecords.ToList();
+        DeviceStatus? existing = null;
+        if (recordsList.Count == 1)
+        {
+            var single = recordsList[0];
+            if (!string.IsNullOrEmpty(single.Id))
+            {
+                existing = await _deviceStatuses.GetDeviceStatusByIdAsync(
+                    single.Id,
+                    cancellationToken
+                );
+                // A create with isValid: false is not a duplicate of the status its id names: it
+                // deletes it, when the write names it (InvalidUploads in Services/V4).
+                if (existing != null && single.IsValid != false)
+                {
+                    return V3Deduplicated(existing.Id, existing.SrvModified);
+                }
+            }
+        }
+
+        var projectedResults = await _deviceStatuses.CreateDeviceStatusesAsync(
+            recordsList, cancellationToken: cancellationToken);
+
+        if (existing != null && projectedResults.Invalidated.Count > 0)
+            return V3Deduplicated(existing.Id, srvModified: null);
+
+        if (deviceStatusData.ValueKind == JsonValueKind.Array)
+        {
+            return CreatedAtAction(
+                nameof(GetDeviceStatusById),
+                new { id = projectedResults.First().Id },
+                new V3Envelope<object> { Result = projectedResults.Select(ToDocument).ToList() }
+            );
+        }
+
+        var created = projectedResults.First();
+        return V3Created(nameof(GetDeviceStatusById), created.Id);
     }
 
     /// <summary>
@@ -268,6 +246,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
     [ErrorEnvelope]
     public async Task<IActionResult> UpdateDeviceStatus(
         string id,
@@ -313,14 +292,12 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
 
         if (string.IsNullOrEmpty(deviceStatus.CreatedAt))
         {
-            deviceStatus.CreatedAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+            deviceStatus.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
         }
 
         var updated = await _deviceStatuses.ReplaceDeviceStatusAsync(id, deviceStatus, cancellationToken);
         if (updated is null)
-        {
-            return CreateV3ErrorResponse(404, "Device status not found");
-        }
+            return await DeviceStatusMissingAsync(id, cancellationToken);
 
         return V3Replaced();
     }
@@ -329,8 +306,12 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     /// Delete a device status record by ID
     /// </summary>
     /// <param name="id">Device status ID to delete</param>
+    /// <param name="permanent"><c>true</c> to erase the device status rather than keep it as deleted.</param>
+    /// <param name="tombstones">The tombstones of deleted documents.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="200">The device status was deleted, deleted again, or erased.</response>
+    /// <response code="404">No device status was stored under the id, or it was erased.</response>
     [HttpDelete("{id}")]
     [Authorize]
     [RequireScope(Scope.DevicesReadWrite)]
@@ -339,30 +320,24 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
-    public async Task<ActionResult> DeleteDeviceStatus(
+    public Task<ActionResult> DeleteDeviceStatus(
         string id,
+        [FromQuery] string? permanent,
+        [FromServices] ITombstoneStore tombstones,
         CancellationToken cancellationToken = default
-    )
-    {
-        _logger.LogDebug(
-            "V3 devicestatus delete endpoint requested for ID {Id} from {RemoteIpAddress}",
-            id,
-            HttpContext?.GetClientAddress() ?? "unknown"
-        );
+    ) =>
+        V3DeleteAsync(
+            tombstones,
+            V3Collection.DeviceStatus,
+            permanent,
+            ct => _deviceStatuses.DeleteDeviceStatusAsync(id, ct),
+            ct => _deviceStatuses.GetDeviceStatusTombstonesAsync(id, ct),
+            "Device status not found",
+            $"Device status with ID '{id}' was not found",
+            cancellationToken);
 
-        if (!await _deviceStatuses.DeleteDeviceStatusAsync(id, cancellationToken))
-        {
-            return CreateV3ErrorResponse(
-                404,
-                "Device status not found",
-                $"Device status with ID '{id}' was not found"
-            );
-        }
-
-        _logger.LogDebug("Successfully deleted device status with ID {Id}", id);
-
-        return CreateV3DeleteResponse();
-    }
+    private Task<ActionResult> DeviceStatusMissingAsync(string id, CancellationToken ct) =>
+        V3MissingAsync(_deviceStatuses.GetDeviceStatusTombstonesAsync(id, ct), "Device status not found");
 
     /// <summary>
     /// Get device status records modified since a given timestamp (for AAPS incremental sync).
@@ -408,7 +383,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         // Ensure DeviceStatus has required properties for V3 compatibility
         if (string.IsNullOrEmpty(deviceStatus.CreatedAt))
         {
-            deviceStatus.CreatedAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+            deviceStatus.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
         }
     }
 
@@ -446,7 +421,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         catch (JsonException ex)
         {
             _logger.LogWarning(ex, "Failed to parse device status data from JsonElement");
-            throw new ArgumentException("Invalid device status data format", ex);
+            throw new V3InvalidRequestException("Invalid request data");
         }
     }
 

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Nocturne.Infrastructure.Data.Security;
+using Nocturne.Tests.Shared.Infrastructure;
 using Match = System.Text.RegularExpressions.Match;
 
 namespace Nocturne.Infrastructure.Data.Tests.Migrations;
@@ -173,14 +174,15 @@ internal static class MigrationSourceFiles
     /// The signature was not found. Returning an empty body instead would silently clear every
     /// guard that scans it, so a shape this cannot parse has to stop the run.
     /// </exception>
-    public static string UpBody(string file)
+    public static string UpBody(string file) => UpBodyOf(Source(file), Name(file));
+
+    private static string UpBodyOf(string source, string name)
     {
-        var source = Source(file);
         var start = source.IndexOf("void Up(", StringComparison.Ordinal);
 
         if (start < 0)
             throw new InvalidOperationException(
-                $"No 'void Up(' in {Name(file)}; a guard cannot scan a method it cannot find.");
+                $"No 'void Up(' in {name}; a guard cannot scan a method it cannot find.");
 
         var end = source.IndexOf("void Down(", start, StringComparison.Ordinal);
 
@@ -198,6 +200,292 @@ internal static class MigrationSourceFiles
     /// </para>
     /// </summary>
     public static string WithCommentsBlanked(string source) => Blanked(source, Comment);
+
+    /// <summary>
+    /// <paramref name="source"/> with its C# comments, and the SQL comments inside its string literals,
+    /// overwritten by spaces. Unlike <see cref="WithCommentsBlanked"/>, it reads the string literals, so
+    /// a <c>//</c> inside a string (a URL) and a <c>--</c> inside a SQL literal stay text. For a guard
+    /// that detects offenders, where text blanked by mistake is a false green.
+    /// </summary>
+    public static string WithOnlyCommentsBlanked(string source) => Scan(source).Text;
+
+    /// <summary>
+    /// <paramref name="source"/> with its comments and the content of its string literals overwritten by
+    /// spaces, the quotes kept: the code alone, whose calls and semicolons are the program's.
+    /// </summary>
+    public static string CodeOnly(string source)
+    {
+        var (text, literals) = Scan(source);
+        var code = text.ToCharArray();
+        foreach (var literal in literals)
+            for (var i = literal.Start; i < literal.End; i++)
+                if (code[i] is not ('\r' or '\n'))
+                    code[i] = ' ';
+        return new string(code);
+    }
+
+    /// <summary>The content of a C# string literal, between its quotes.</summary>
+    /// <param name="Dollars">The <c>$</c> before an interpolated literal: a hole is that many braces.</param>
+    public readonly record struct StringLiteral(int Start, int End, int Dollars, bool Verbatim, bool Raw)
+    {
+        /// <summary>An interpolated literal, whose holes are not its text.</summary>
+        public bool Interpolated => Dollars > 0;
+    }
+
+    /// <summary>
+    /// The string literals of <paramref name="source"/>, and its text with C# comments and the SQL
+    /// comments inside those literals blanked.
+    /// </summary>
+    public static (string Text, IReadOnlyList<StringLiteral> Literals) Scan(string source)
+    {
+        var text = source.ToCharArray();
+        var literals = new List<StringLiteral>();
+        var n = source.Length;
+        var i = 0;
+
+        void Blank(int from, int to)
+        {
+            for (var k = from; k < to && k < n; k++)
+                if (text[k] is not ('\r' or '\n'))
+                    text[k] = ' ';
+        }
+
+        int LineEnd(int from)
+        {
+            var end = source.IndexOfAny(['\r', '\n'], from);
+            return end < 0 ? n : end;
+        }
+
+        while (i < n)
+        {
+            if (source[i] == '/' && i + 1 < n && source[i + 1] == '/')
+            {
+                var lineEnd = LineEnd(i);
+                Blank(i, lineEnd);
+                i = lineEnd;
+                continue;
+            }
+
+            if (source[i] == '/' && i + 1 < n && source[i + 1] == '*')
+            {
+                var close = source.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                var commentEnd = close < 0 ? n : close + 2;
+                Blank(i, commentEnd);
+                i = commentEnd;
+                continue;
+            }
+
+            if (source[i] == '\'')
+            {
+                i += i + 1 < n && source[i + 1] == '\\' ? 4 : 3;
+                continue;
+            }
+
+            var quote = i;
+            while (quote < n && source[quote] is '$' or '@')
+                quote++;
+            if (quote >= n || source[quote] != '"')
+            {
+                i = quote == i ? i + 1 : quote;
+                continue;
+            }
+
+            var prefix = source[i..quote];
+            var dollars = prefix.Count(c => c == '$');
+            var verbatim = prefix.Contains('@');
+            var quotes = 0;
+            while (quote + quotes < n && source[quote + quotes] == '"')
+                quotes++;
+
+            int start, end, after;
+            if (quotes >= 3)
+            {
+                start = quote + quotes;
+                var close = source.IndexOf(new string('"', quotes), start, StringComparison.Ordinal);
+                end = close < 0 ? n : close;
+                after = close < 0 ? n : close + quotes;
+                literals.Add(new StringLiteral(start, end, dollars, verbatim, Raw: true));
+            }
+            else if (quotes == 2 && !verbatim)
+            {
+                start = end = quote + 1;
+                after = quote + 2;
+                literals.Add(new StringLiteral(start, end, dollars, verbatim, Raw: false));
+            }
+            else
+            {
+                start = quote + 1;
+                end = start;
+                while (end < n)
+                {
+                    if (verbatim)
+                    {
+                        if (source[end] == '"' && end + 1 < n && source[end + 1] == '"')
+                        {
+                            end += 2;
+                            continue;
+                        }
+
+                        if (source[end] == '"')
+                            break;
+                    }
+                    else
+                    {
+                        if (source[end] == '\\')
+                        {
+                            end += 2;
+                            continue;
+                        }
+
+                        if (source[end] is '"' or '\n')
+                            break;
+                    }
+
+                    end++;
+                }
+
+                end = Math.Min(end, n);
+                after = Math.Min(end + 1, n);
+                literals.Add(new StringLiteral(start, end, dollars, verbatim, Raw: false));
+            }
+
+            BlankSqlComments(text, source, start, end);
+            i = after;
+        }
+
+        return (new string(text), literals);
+    }
+
+    /// <summary>SQL with its <c>--</c> and <c>/* */</c> comments, outside its single-quoted literals, blanked.</summary>
+    public static string SqlCommentsBlanked(string sql)
+    {
+        var text = sql.ToCharArray();
+        BlankSqlComments(text, sql, 0, sql.Length);
+        return new string(text);
+    }
+
+    /// <summary>The text a literal holds, its C# escapes undone.</summary>
+    public static string LiteralText(string source, StringLiteral literal)
+    {
+        var raw = source[literal.Start..literal.End];
+        return literal.Raw ? raw
+            : literal.Verbatim ? raw.Replace("\"\"", "\"", StringComparison.Ordinal)
+            : Regex.Unescape(raw);
+    }
+
+    /// <summary>
+    /// The text of an interpolated literal whose every hole names a string constant of
+    /// <paramref name="constants"/> that holds one plain literal, with each hole filled; null when a
+    /// hole is anything else.
+    /// </summary>
+    public static string? FilledText(string source, StringLiteral literal, IReadOnlyDictionary<string, string> constants)
+    {
+        var text = LiteralText(source, literal);
+        if (!literal.Interpolated)
+            return text;
+
+        var open = new string('{', literal.Dollars);
+        var close = new string('}', literal.Dollars);
+        var hole = new Regex($@"(?<!\{{){Regex.Escape(open)}(?<expression>[^{{}}]*){Regex.Escape(close)}(?!\}})");
+        var unfilled = false;
+        var filled = hole.Replace(text, m =>
+        {
+            var name = m.Groups["expression"].Value.Trim();
+            if (constants.TryGetValue(name, out var declaration)
+                && Scan(declaration).Literals is [{ Interpolated: false } value])
+                return LiteralText(declaration, value);
+            unfilled = true;
+            return m.Value;
+        });
+        if (unfilled)
+            return null;
+        return literal.Raw ? filled : filled.Replace("{{", "{", StringComparison.Ordinal).Replace("}}", "}", StringComparison.Ordinal);
+    }
+
+    private static void BlankSqlComments(char[] text, string source, int from, int to)
+    {
+        var k = from;
+        while (k < to)
+        {
+            int end;
+            if (source[k] == '\'')
+            {
+                var close = source.IndexOf('\'', k + 1, to - k - 1);
+                k = close < 0 ? to : close + 1;
+                continue;
+            }
+
+            if (source[k] == '-' && k + 1 < to && source[k + 1] == '-')
+            {
+                var line = source.IndexOfAny(['\r', '\n'], k, to - k);
+                end = line < 0 ? to : line;
+            }
+            else if (source[k] == '/' && k + 1 < to && source[k + 1] == '*')
+            {
+                var close = source.IndexOf("*/", k + 2, to - k - 2, StringComparison.Ordinal);
+                end = close < 0 ? to : close + 2;
+            }
+            else
+            {
+                k++;
+                continue;
+            }
+
+            for (var b = k; b < end; b++)
+                if (text[b] is not ('\r' or '\n'))
+                    text[b] = ' ';
+            k = end;
+        }
+    }
+
+    /// <summary>
+    /// The text of a migration's <c>Up</c>, followed by the declarations of the class-level string
+    /// constants and fields it reads, directly or through another of them: the house style keeps a
+    /// migration's SQL there, and a guard reads it as it reads <c>Up</c>.
+    /// </summary>
+    public static string UpAndItsSql(string source)
+    {
+        var up = UpBodyOf(source, "the source");
+        var declarations = StringDeclarations(source);
+        var read = new List<string>();
+        var reached = up;
+        var added = true;
+        while (added)
+        {
+            added = false;
+            foreach (var (name, declaration) in declarations)
+            {
+                if (read.Contains(name) || !Regex.IsMatch(CodeOnly(reached), $@"(?<![\w.""]){Regex.Escape(name)}\b"))
+                    continue;
+                read.Add(name);
+                reached += "\n" + declaration;
+                added = true;
+            }
+        }
+
+        return reached;
+    }
+
+    /// <summary>
+    /// The class-level <c>const string</c> and <c>static readonly string</c> declarations of a source,
+    /// by name, each up to its semicolon.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> StringDeclarations(string source)
+    {
+        var code = CodeOnly(source);
+        var declarations = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (Match declaration in StringDeclaration.Matches(code))
+        {
+            var end = code.IndexOf(';', declaration.Index + declaration.Length);
+            declarations[declaration.Groups["name"].Value] =
+                source[declaration.Index..(end < 0 ? source.Length : end + 1)];
+        }
+
+        return declarations;
+    }
+
+    private static readonly Regex StringDeclaration = new(
+        @"\b(?:const|static\s+readonly)\s+string\s+(?<name>\w+)\s*=", RegexOptions.Compiled);
 
     /// <summary>
     /// <see cref="WithCommentsBlanked"/>, additionally blanking single-quoted SQL literals, for
@@ -279,21 +567,6 @@ internal static class MigrationSourceFiles
         @"/\*.*?\*/|//[^\r\n]*|--[^\r\n]*",
         RegexOptions.Singleline | RegexOptions.Compiled);
 
-    private static string Location()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null)
-        {
-            var candidate = Path.Combine(
-                directory.FullName, "src", "Infrastructure", "Nocturne.Infrastructure.Data.Migrations", "Migrations");
-
-            if (Directory.Exists(candidate))
-                return candidate;
-
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException($"No migrations directory above {AppContext.BaseDirectory}.");
-    }
+    private static string Location() =>
+        Path.Combine(RepoTree.Root, "src", "Infrastructure", "Nocturne.Infrastructure.Data.Migrations", "Migrations");
 }

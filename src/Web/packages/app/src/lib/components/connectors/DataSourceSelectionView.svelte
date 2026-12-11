@@ -1,13 +1,6 @@
 <script lang="ts">
-  import {
-    UploaderPlatform,
-    UploaderCategory,
-  } from "@nocturne/api-client";
-  import type {
-    UploaderApp,
-    DataSourceInfo,
-    AvailableConnector,
-  } from "@nocturne/api-client";
+  import { UploaderPlatform, UploaderCategory } from "@nocturne/api-client";
+  import type { UploaderApp, DataSourceInfo, AvailableConnector } from "@nocturne/api-client";
   import { getUploaderName, getUploaderDescription } from "#lib/utils/uploader-labels.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -32,7 +25,10 @@
     onSelectConnector: (id: string) => void;
     onSelectUploader: (app: UploaderApp) => void;
     onSkip: () => void;
-    /** True on a handed-off session: connecting an app creates a credential, which the server refuses it. */
+    /**
+     * True on a handed-off session: connecting an app creates a credential, which the server
+     * refuses it.
+     */
     signInRequiredForApps?: boolean;
   }
 
@@ -51,7 +47,7 @@
   // Each of these is set up on its own page, not through the credential form this view leads to.
   const SET_UP_ELSEWHERE = new Set(["googlehealth", "oura"]);
   const offeredConnectors = $derived(
-    connectors.filter((connector) => !SET_UP_ELSEWHERE.has(connector.id ?? "")),
+    connectors.filter((connector) => !SET_UP_ELSEWHERE.has(connector.id ?? ""))
   );
 
   type PlatformFilter = "all" | UploaderPlatform;
@@ -63,12 +59,18 @@
     [UploaderCategory.Uploader]: "General uploaders",
   };
 
-  const categoryOrder = [UploaderCategory.Cgm, UploaderCategory.AidSystem, UploaderCategory.Uploader];
+  const categoryOrder = [
+    UploaderCategory.Cgm,
+    UploaderCategory.AidSystem,
+    UploaderCategory.Uploader,
+  ];
 
   const filteredApps = $derived(
     platformFilter === "all"
       ? uploaderApps
-      : uploaderApps.filter((app) => app.platform === platformFilter),
+      : uploaderApps.filter(
+          (app) => app.platform === platformFilter || app.platform === UploaderPlatform.Mobile
+        )
   );
 
   const groupedApps = $derived.by(() => {
@@ -85,9 +87,7 @@
 
   function isDetected(appId: string | undefined): boolean {
     if (!appId) return false;
-    return dataSources.some(
-      (ds) => ds.sourceType?.toLowerCase() === appId.toLowerCase(),
-    );
+    return dataSources.some((ds) => ds.sourceType?.toLowerCase() === appId.toLowerCase());
   }
 
   function getPlatformLabel(platform: UploaderPlatform | undefined): string {
@@ -100,11 +100,12 @@
         return "Desktop";
       case UploaderPlatform.Web:
         return "Web";
+      case UploaderPlatform.Mobile:
+        return "Android and iOS";
       default:
         return "Unknown";
     }
   }
-
 </script>
 
 <div>
@@ -156,9 +157,7 @@
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="font-medium">{connector.name}</span>
                   {#if configured}
-                    <Badge variant="success">
-                      Connected
-                    </Badge>
+                    <Badge variant="success">Connected</Badge>
                   {/if}
                 </div>
                 {#if connector.description}
@@ -185,83 +184,81 @@
             Phone apps
           </h2>
           {#if !signInRequiredForApps}
-          <div class="flex flex-wrap items-center gap-1 shrink-0">
-            <Button
-              variant={platformFilter === "all" ? "default" : "outline"}
-              size="sm"
-              onclick={() => (platformFilter = "all")}
-            >
-              All
-            </Button>
-            <Button
-              variant={platformFilter === UploaderPlatform.IOS ? "default" : "outline"}
-              size="sm"
-              onclick={() => (platformFilter = UploaderPlatform.IOS)}
-            >
-              <Apple class="h-3.5 w-3.5" />
-              iOS
-            </Button>
-            <Button
-              variant={platformFilter === UploaderPlatform.Android ? "default" : "outline"}
-              size="sm"
-              onclick={() => (platformFilter = UploaderPlatform.Android)}
-            >
-              <Smartphone class="h-3.5 w-3.5" />
-              Android
-            </Button>
-          </div>
+            <div class="flex flex-wrap items-center gap-1 shrink-0">
+              <Button
+                variant={platformFilter === "all" ? "default" : "outline"}
+                size="sm"
+                onclick={() => (platformFilter = "all")}
+              >
+                All
+              </Button>
+              <Button
+                variant={platformFilter === UploaderPlatform.IOS ? "default" : "outline"}
+                size="sm"
+                onclick={() => (platformFilter = UploaderPlatform.IOS)}
+              >
+                <Apple class="h-3.5 w-3.5" />
+                iOS
+              </Button>
+              <Button
+                variant={platformFilter === UploaderPlatform.Android ? "default" : "outline"}
+                size="sm"
+                onclick={() => (platformFilter = UploaderPlatform.Android)}
+              >
+                <Smartphone class="h-3.5 w-3.5" />
+                Android
+              </Button>
+            </div>
           {/if}
         </div>
 
         {#if signInRequiredForApps}
           <SignInGate reason="Sign in again to connect an app." />
         {:else}
-        <div class="space-y-6">
-          {#each groupedApps as group (group.category)}
-            <div class="space-y-3">
-              <h3 class="text-sm font-medium text-muted-foreground">{group.label}</h3>
-              <div class="grid gap-3 @xl:grid-cols-2">
-                {#each group.apps as app (app.id)}
-                  {@const detected = isDetected(app.id)}
-                  <Item
-                    variant={detected ? "success" : "outline"}
-                    size="lg"
-                    onclick={() => onSelectUploader(app)}
-                  >
-                    <div
-                      class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg {detected
-                        ? 'bg-success/10 text-success'
-                        : 'bg-primary/10 text-primary'}"
+          <div class="space-y-6">
+            {#each groupedApps as group (group.category)}
+              <div class="space-y-3">
+                <h3 class="text-sm font-medium text-muted-foreground">{group.label}</h3>
+                <div class="grid gap-3 @xl:grid-cols-2">
+                  {#each group.apps as app (app.id)}
+                    {@const detected = isDetected(app.id)}
+                    <Item
+                      variant={detected ? "success" : "outline"}
+                      size="lg"
+                      onclick={() => onSelectUploader(app)}
                     >
-                      <AppLogo icon={app.icon} invertMode />
-                    </div>
-                    <div class="flex-1 min-w-0">
-                      <div class="flex items-center gap-2 flex-wrap">
-                        <span class="font-medium">{getUploaderName(app)}</span>
-                        <Badge variant="outline">
-                          {getPlatformLabel(app.platform)}
-                        </Badge>
-                        {#if detected}
-                          <Badge variant="success">
-                            Connected
+                      <div
+                        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg {detected
+                          ? 'bg-success/10 text-success'
+                          : 'bg-primary/10 text-primary'}"
+                      >
+                        <AppLogo icon={app.icon} invertMode />
+                      </div>
+                      <div class="flex-1 min-w-0">
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <span class="font-medium">{getUploaderName(app)}</span>
+                          <Badge variant="outline">
+                            {getPlatformLabel(app.platform)}
                           </Badge>
+                          {#if detected}
+                            <Badge variant="success">Connected</Badge>
+                          {/if}
+                        </div>
+                        {#if getUploaderDescription(app)}
+                          <p class="text-sm text-muted-foreground line-clamp-1">
+                            {getUploaderDescription(app)}
+                          </p>
                         {/if}
                       </div>
-                      {#if getUploaderDescription(app)}
-                        <p class="text-sm text-muted-foreground line-clamp-1">
-                          {getUploaderDescription(app)}
-                        </p>
-                      {/if}
-                    </div>
-                    <ChevronRight
-                      class="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors shrink-0"
-                    />
-                  </Item>
-                {/each}
+                      <ChevronRight
+                        class="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors shrink-0"
+                      />
+                    </Item>
+                  {/each}
+                </div>
               </div>
-            </div>
-          {/each}
-        </div>
+            {/each}
+          </div>
         {/if}
       </div>
     {/if}
@@ -279,8 +276,6 @@
 
   <!-- Skip link -->
   <div class="pt-4 text-center">
-    <Button variant="link" size="inline" onclick={onSkip}>
-      Skip for now
-    </Button>
+    <Button variant="link" size="inline" onclick={onSkip}>Skip for now</Button>
   </div>
 {/if}

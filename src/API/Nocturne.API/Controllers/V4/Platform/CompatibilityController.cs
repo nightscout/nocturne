@@ -7,6 +7,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Compatibility;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Models;
@@ -68,7 +69,7 @@ public class CompatibilityController : ControllerBase
         return Ok(
             new ProxyConfigurationDto
             {
-                NightscoutUrl = _nightscoutConfig?.Url is { Length: > 0 } url ? NightscoutAddress.Shown(url) : string.Empty,
+                NightscoutUrl = _nightscoutConfig?.Url is { Length: > 0 } url ? ConnectorAddress.Shown(url) : string.Empty,
                 Enabled = _configuration.Enabled,
                 EnableDetailedLogging = _configuration.EnableDetailedLogging,
             }
@@ -257,28 +258,28 @@ public class CompatibilityController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(request.NightscoutUrl))
         {
-            return Problem(detail: "NightscoutUrl is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("NightscoutUrl is required");
         }
 
         if (string.IsNullOrWhiteSpace(request.QueryPath))
         {
-            return Problem(detail: "QueryPath is required", statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem("QueryPath is required");
         }
 
         if (!NightscoutAddress.TryResolve(request.NightscoutUrl, out var address))
         {
-            return Problem(detail: NightscoutAddress.InvalidUrlMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(NightscoutAddress.InvalidUrlMessage);
         }
 
         var queryPath = request.QueryPath.StartsWith("/") ? request.QueryPath : "/" + request.QueryPath;
         if (credentialRoutes.CarriesCredentialRoute(queryPath))
         {
-            return Problem(detail: CredentialPathRedactor.CredentialRouteMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(CredentialPathRedactor.CredentialRouteMessage);
         }
 
         if (!address.TryFor(queryPath, out var nightscoutUrl))
         {
-            return Problem(detail: NightscoutAddress.OutsideBaseMessage, statusCode: 400, title: "Bad Request");
+            return this.BadRequestProblem(NightscoutAddress.OutsideBaseMessage);
         }
 
         var result = new ManualTestResult

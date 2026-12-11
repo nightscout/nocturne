@@ -23,16 +23,19 @@ aspire run
 # Build solution
 dotnet build
 
-# Run unit tests (excludes integration/performance)
-dotnet test --filter "Category!=Integration&Category!=Performance"
+# Run tests: only the ones near your change, always through the gate (see Testing)
+scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests "FullyQualifiedName~EntryServiceTests"
+scripts/test-gate.sh web-changed
 
-# Run integration tests (requires Docker; Testcontainers starts what each suite needs)
-dotnet test --filter "Category=Integration"
+# Every guard (rules over the repository's files), before every push; the opt-in hook runs it
+scripts/test-gate.sh guards
+git config core.hooksPath .githooks    # once per clone: pre-push runs the guards (--no-verify skips)
 
-# End-to-end suite: production images in docker compose, vitest API + Playwright web specs
+# End-to-end suite (CI only for agents): production images in docker compose, vitest API + Playwright web specs
 cd e2e && pnpm install && pnpm e2e     # build changed images, up, run all, down
 cd e2e && pnpm e2e:up                  # leave the stack up; prints URL, token, connection string
 cd e2e && pnpm e2e:upgrade             # latest release -> this checkout on one database
+cd e2e && pnpm e2e:overlap             # previous main build serving while this checkout migrates
 
 # Type checking for frontend
 cd src/Web/packages/app && pnpm run check
@@ -141,7 +144,7 @@ Domain models use **mills-first** timestamps - Unix milliseconds is canonical:
 
 - **PostgreSQL** via Entity Framework Core
 - Domain models (`Entry`) → Database entities (`EntryEntity`) via mappers in `Infrastructure.Data/Mappers/`
-- EF migrations live in `Nocturne.Infrastructure.Data.Migrations` (loaded by the API at runtime, not referenced at compile time): `dotnet ef migrations add <Name> -p src/Infrastructure/Nocturne.Infrastructure.Data.Migrations -s src/API/Nocturne.API`. `dotnet watch` does not see that project, so restart the API afterwards: `aspire resource nocturne-api restart`
+- EF migrations live in `Nocturne.Infrastructure.Data.Migrations` (loaded by the API at runtime, not referenced at compile time): `dotnet ef migrations add <Name> -p src/Infrastructure/Nocturne.Infrastructure.Data.Migrations -s src/API/Nocturne.API`. `dotnet watch` does not see that project, so restart the API afterwards: `aspire resource nocturne-api restart`. Declare each new migration `[OverlapSafe]` or `[NotOverlapSafe("reason")]` (`docs/postgres/overlap-safe-migrations.md`)
 - Tables use snake_case: `entries`, `treatments`
 - UUID v7 for new records, preserve `OriginalId` for MongoDB migration compatibility
 
@@ -150,7 +153,43 @@ Domain models use **mills-first** timestamps - Unix milliseconds is canonical:
 - **xUnit** + **FluentAssertions** + **Moq**
 - Tests mirror source structure: `tests/Unit/Nocturne.{Project}.Tests/`
 - Use `[Trait("Category", "Integration")]` for integration tests
-- Integration tests use `WebApplicationFactory` (see `ApiFactory`) and one shared Testcontainers Postgres per test process (`SharedPostgres`)
+- A test that reads the repository (source text, syntax trees, project files, routes) through
+  `RepoTree` or a helper over it is a guard: it carries `[Trait("Category", "Guard")]` beside
+  `Unit`, on the class or on each such method, and lives under `tests/Unit`. `GuardTraitTests`
+  fails on one without it
+- Integration tests use `WebApplicationFactory` (see `ApiFactory`) and `SharedPostgres`
+  (`tests/Shared/.../SharedPostgres.cs`, migrated once, cloned per fixture): one Testcontainers
+  Postgres per test process, or, with `NOCTURNE_TEST_PG` set, databases of the process's own on
+  that server
+
+### Running tests locally
+
+Many agents share one machine. Run tests only through `scripts/test-gate.sh`, and only the tests
+near your change. The gate holds one of a few machine-wide slots while it builds and tests, puts
+every test process's databases on one shared Postgres container (`nocturne-test-pg`, handed to
+`SharedPostgres` as `NOCTURNE_TEST_PG`), and prints the summary and the failing tests with the path
+of the full log, so a failure never needs a second run to read.
+
+```bash
+scripts/test-gate.sh dotnet tests/Unit/Nocturne.API.Tests "FullyQualifiedName~EntryServiceTests"
+scripts/test-gate.sh dotnet tests/Integration/Nocturne.API.Tests "FullyQualifiedName~TempBasalCancelIntegrationTests"
+scripts/test-gate.sh web src/lib/components/Foo.svelte.test.ts   # browser component tests
+scripts/test-gate.sh web-changed                                  # those related to this branch
+scripts/test-gate.sh web-unit src/lib/utils/foo.test.ts           # the app's node unit tests
+scripts/test-gate.sh guards                                       # every guard, before every push
+scripts/test-gate.sh slots                                        # who holds the slots
+```
+
+Run `scripts/test-gate.sh guards` before every push, or let the pre-push hook run it: enable it
+once per clone with `git config core.hooksPath .githooks` (`git push --no-verify` skips it). It runs
+every .NET test tagged `Guard` and the app's node tests that scan its sources, builds only the test
+projects holding guards, and skips the build when nothing under `src` or `tests` changed since its
+last one. A guard fails on CI about twelve minutes after a push; here the run takes about a minute
+and a half with nothing to build. CI's `guards` job runs the same .NET guards straight after `build`.
+
+The full suites and e2e run in CI, at the same time as the hostile review: do not run them locally
+first. Never run an unfiltered `dotnet test` on a whole solution locally. `full-dotnet` and
+`full-web` exist for the rare case that needs them; `scripts/test-gate.sh --help` lists every mode.
 
 ### End-to-end tests
 
@@ -161,8 +200,8 @@ image from the SDK container build and the web image from `Dockerfile.web` in
 vitest specs against the API (`e2e/src/api`) and Playwright specs against the web app
 (`e2e/src/web`). Each test seeds its own tenant through the dev-only seed endpoints, which the
 API image exposes only because the compose file sets `NOCTURNE_ENABLE_DEV_ONLY_ENDPOINTS=true`;
-it defaults off. No test anywhere starts Aspire. Details, including adding a fake vendor, are in
-`tests/README.md`.
+it defaults off. No test anywhere starts Aspire. It runs in CI only. Details, including adding a
+fake vendor, are in `tests/README.md`.
 
 ## Web Frontend
 

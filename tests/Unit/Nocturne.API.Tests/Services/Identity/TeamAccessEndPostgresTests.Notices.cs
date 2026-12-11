@@ -478,7 +478,7 @@ public partial class TeamAccessEndPostgresTests
             Options.Create(new OperatorConfiguration()),
             Mock.Of<IHttpClientFactory>(),
             Mock.Of<ITenantRoleService>(),
-            new GrantRevocationService(NewSessions()),
+            new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())),
             new FakeTimeProvider(new DateTimeOffset(Now)),
             NullLogger<TenantService>.Instance,
             AccountLinkRoutes.Off,

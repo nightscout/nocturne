@@ -8,6 +8,7 @@ using Nocturne.API.Services.Caching;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
@@ -32,6 +33,8 @@ public class DataOverviewService : IDataOverviewService
     private readonly INocturneDbContextFactory _factory;
     private readonly TenantClockResolver _tenantClock;
     private readonly IStatisticsService _statisticsService;
+    private readonly IPatientRecordRepository _patientRecords;
+    private readonly InsulinDeliveryReader _insulinDelivery;
     private readonly ITenantCache _cache;
     private readonly TimeProvider _time;
     private readonly ILogger<DataOverviewService> _logger;
@@ -44,6 +47,8 @@ public class DataOverviewService : IDataOverviewService
     /// the categories they were granted.</param>
     /// <param name="tenantClock">Resolver for the tenant's local clock.</param>
     /// <param name="statisticsService">Statistics service for per-day metric aggregation.</param>
+    /// <param name="patientRecords">The person's target group, which the served band edges follow.</param>
+    /// <param name="insulinDelivery">Shared basal delivery and suspension reader.</param>
     /// <param name="cache">Cross-request cache for the eHbA1c timeline, keyed per year and source.</param>
     /// <param name="timeProvider">The clock for the current year and the eHbA1c window end.</param>
     /// <param name="logger">The logger instance.</param>
@@ -51,6 +56,8 @@ public class DataOverviewService : IDataOverviewService
         INocturneDbContextFactory factory,
         TenantClockResolver tenantClock,
         IStatisticsService statisticsService,
+        IPatientRecordRepository patientRecords,
+        InsulinDeliveryReader insulinDelivery,
         ITenantCache cache,
         TimeProvider timeProvider,
         ILogger<DataOverviewService> logger
@@ -60,6 +67,8 @@ public class DataOverviewService : IDataOverviewService
         _factory = factory;
         _tenantClock = tenantClock;
         _statisticsService = statisticsService;
+        _patientRecords = patientRecords;
+        _insulinDelivery = insulinDelivery;
         _cache = cache;
         _logger = logger;
     }
@@ -103,7 +112,8 @@ public class DataOverviewService : IDataOverviewService
         {
             Years = years,
             AvailableDataSources = extent.DataSources,
-            Thresholds = _statisticsService.HourlyBandThresholds,
+            Thresholds = _statisticsService.HourlyBandThresholds(
+                await _patientRecords.GetTargetPopulationAsync(cancellationToken)),
             TimeZoneUnavailableReason = clock.Reason,
         };
     }
@@ -193,7 +203,7 @@ public class DataOverviewService : IDataOverviewService
             {
                 result.DailySummary = await GetDailySummaryAsync(year, dataSources, reads, cancellationToken);
             }
-            catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 _logger.LogWarning(ex, "Failed to build daily summary for year {Year}", year);
             }
@@ -205,7 +215,7 @@ public class DataOverviewService : IDataOverviewService
             {
                 result.GriTimeline = await GetGriTimelineAsync(year, dataSources, reads, cancellationToken);
             }
-            catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 _logger.LogWarning(ex, "Failed to build GRI timeline for year {Year}", year);
             }
@@ -285,6 +295,7 @@ public class DataOverviewService : IDataOverviewService
             hasFilter,
             dayMap,
             tz,
+            _statisticsService.HourlyBandThresholds(await _patientRecords.GetTargetPopulationAsync(cancellationToken)),
             reads,
             cancellationToken
         );
@@ -374,11 +385,12 @@ public class DataOverviewService : IDataOverviewService
         // A failed SensorGlucose query withholds every period, for the reason given on
         // <see cref="GetEHbA1cTimelineAsync"/>.
         var sensorRead = await AccumulateMonthlyReadingsAsync(
-            context.SensorGlucose
+            async () => context.SensorGlucose
                 .Where(e => e.Timestamp >= startUtc && e.Timestamp < endUtc)
                 .Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl))
                 .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
                 .ExcludeDuplicates()
+                .CountedInStatistics(await StatisticsExclusions.ReadAsync(context, cancellationToken))
                 .Select(e => new { e.Timestamp, e.Mgdl }),
             r => r.Timestamp, r => (r.Timestamp, r.Mgdl), allGlucoseByMonth, tz,
             "Failed to collect SensorGlucose for GRI year {Year}", year, cancellationToken, reads, YearMetricSource.Sensor);
@@ -387,11 +399,11 @@ public class DataOverviewService : IDataOverviewService
 
         // MeterGlucose (finger sticks)
         await AccumulateMonthlyReadingsAsync(
-            context.MeterGlucose
+            () => Task.FromResult(context.MeterGlucose
                 .Where(e => e.Timestamp >= startUtc && e.Timestamp < endUtc)
                 .Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl))
                 .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
-                .Select(e => new { e.Timestamp, e.Mgdl }),
+                .Select(e => new { e.Timestamp, e.Mgdl })),
             r => r.Timestamp, r => (r.Timestamp, r.Mgdl), allGlucoseByMonth, tz,
             "Failed to collect MeterGlucose for GRI year {Year}", year, cancellationToken, reads, YearMetricSource.Meter);
 
@@ -420,20 +432,54 @@ public class DataOverviewService : IDataOverviewService
             r => r.Timestamp, r => r.Insulin, algorithmBolusByMonth, tz,
             "Failed to collect algorithm bolus totals for GRI year {Year}", year, cancellationToken, reads, YearMetricSource.AlgorithmBolus);
 
-        // TempBasals (pump basal delivery): insulin = rate * duration, defaulting to a 5-minute span.
+        // TempBasals (pump basal delivery)
         var tempBasalByMonth = new Dictionary<int, double>();
-        await AccumulateMonthlyTotalsAsync(
-            context.TempBasals
-                .Where(e => e.Timestamp >= startUtc && e.Timestamp < endUtc && e.Rate > 0)
-                .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
-                .ExcludeDuplicates()
-                .Select(e => new { StartTimestamp = e.Timestamp, Rate = e.Rate ?? 0, e.EndTimestamp }),
-            r => r.StartTimestamp,
-            r => r.Rate * (r.EndTimestamp.HasValue
-                ? (r.EndTimestamp.Value - r.StartTimestamp).TotalHours
-                : 5.0 / 60.0),
-            tempBasalByMonth, tz,
-            "Failed to collect TempBasal totals for GRI year {Year}", year, cancellationToken, reads, YearMetricSource.TempBasal);
+        try
+        {
+            var tempBasalTask = _insulinDelivery.ReadTempBasalsAsync(startUtc, endUtc, cancellationToken);
+            var algorithmBolusTask = _insulinDelivery.ReadAlgorithmBolusesAsync(startUtc, endUtc, cancellationToken);
+            var suspensionTask = _insulinDelivery.ReadPumpSuspensionsAsync(startUtc, endUtc, cancellationToken);
+            var injectionTask = _insulinDelivery.ReadBasalInjectionsAsync(startUtc, endUtc, cancellationToken);
+            await Task.WhenAll(tempBasalTask, algorithmBolusTask, suspensionTask, injectionTask);
+            var tempBasals = (await tempBasalTask).Where(t => !hasFilter || dataSources!.Contains(t.DataSource ?? string.Empty, StringComparer.OrdinalIgnoreCase)).ToList();
+            var algorithmBoluses = (await algorithmBolusTask)
+                .Where(b => !hasFilter || dataSources!.Contains(b.DataSource ?? string.Empty, StringComparer.OrdinalIgnoreCase));
+            var suspensions = await suspensionTask;
+            var untilMills = Math.Min(_time.GetUtcNow().ToUnixTimeMilliseconds(), endUtc.ToMills());
+            var pieces = StatisticsService.ClipOverlappingTempBasals(
+                tempBasals, suspensions, untilMills);
+            var scheduled = new List<TempBasal>();
+            if (!hasFilter && StatisticsService.BasalInjectionsDeliveredWithin(
+                    await injectionTask, startUtc, untilMills).Count == 0)
+                scheduled = (await _insulinDelivery.ScheduledBasalFillAsync(
+                    tempBasals, algorithmBoluses, suspensions,
+                    startUtc, endUtc, untilMills, cancellationToken)).Pieces;
+
+            foreach (var piece in pieces.Concat(scheduled))
+            {
+                if (piece.Rate is not > 0 || piece.EndTimestamp is not { } pieceEnd)
+                    continue;
+                var start = piece.StartTimestamp < startUtc ? startUtc : piece.StartTimestamp;
+                var cutoff = untilMills.ToUtcDateTime();
+                var end = pieceEnd > cutoff ? cutoff : pieceEnd;
+                if (end <= start)
+                    continue;
+                while (start < end)
+                {
+                    var local = TimeZoneInfo.ConvertTimeFromUtc(start, tz);
+                    var nextMonth = new DateTime(local.Year, local.Month, 1).AddMonths(1);
+                    var boundary = TimeZoneHelper.ConvertTimeToUtc(nextMonth, tz);
+                    var stop = end < boundary ? end : boundary;
+                    tempBasalByMonth.TryGetValue(local.Month, out var existing);
+                    tempBasalByMonth[local.Month] = existing + piece.Rate.Value * (stop - start).TotalHours;
+                    start = stop;
+                }
+            }
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex, "Failed to collect TempBasal totals for GRI year {Year}", year);
+        }
 
         // --- Collect carb totals by month ---
         var carbsByMonth = new Dictionary<int, double>();
@@ -568,11 +614,13 @@ public class DataOverviewService : IDataOverviewService
 
         var allReadings = new List<(DateTime Timestamp, double Mgdl)>();
 
+        var exclusions = await StatisticsExclusions.ReadAsync(context, cancellationToken);
         var sensorReadings = await context
             .SensorGlucose.Where(e => e.Timestamp >= lookbackStartUtc && e.Timestamp < yearEndUtc)
             .Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl))
             .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
             .ExcludeDuplicates()
+            .CountedInStatistics(exclusions)
             .Select(e => new { e.Timestamp, e.Mgdl })
             .ToListAsync(cancellationToken);
         allReadings.AddRange(sensorReadings.Select(r => (r.Timestamp, r.Mgdl)));
@@ -588,7 +636,7 @@ public class DataOverviewService : IDataOverviewService
                 .ToListAsync(cancellationToken);
             allReadings.AddRange(meterReadings.Select(r => (r.Timestamp, r.Mgdl)));
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             allSourcesRead = false;
             _logger.LogWarning(ex, "Failed to collect MeterGlucose for eHbA1c timeline {Year}", year);
@@ -718,13 +766,6 @@ public class DataOverviewService : IDataOverviewService
     }
 
     /// <summary>
-    /// True for anything but the caller's own cancellation, which must propagate; a cancellation
-    /// raised while the request is still live (e.g. a command timeout) is a failed source.
-    /// </summary>
-    private static bool IsSourceFailure(Exception ex, CancellationToken cancellationToken) =>
-        ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested;
-
-    /// <summary>
     /// The half-open UTC interval covering <paramref name="year"/> in <paramref name="tz"/>, so a
     /// year runs from local midnight to local midnight rather than from midnight UTC.
     /// </summary>
@@ -750,11 +791,11 @@ public class DataOverviewService : IDataOverviewService
     }
 
     /// <summary>
-    /// Materializes a timestamped/valued query and appends each reading to its month's bucket.
-    /// A query failure is logged, leaves the accumulator untouched and returns false.
+    /// Builds and materializes a timestamped/valued query and appends each reading to its month's bucket.
+    /// A failure to build or run the query is logged, leaves the accumulator untouched and returns false.
     /// </summary>
     private async Task<bool> AccumulateMonthlyReadingsAsync<T>(
-        IQueryable<T> query,
+        Func<Task<IQueryable<T>>> query,
         Func<T, DateTime> timestampSelector,
         Func<T, (DateTime Timestamp, double Mgdl)> readingSelector,
         Dictionary<int, List<(DateTime Timestamp, double Mgdl)>> readingsByMonth,
@@ -767,7 +808,7 @@ public class DataOverviewService : IDataOverviewService
     {
         try
         {
-            var rows = await query.ReadMetricRowsAsync(reads, source, cancellationToken);
+            var rows = await (await query()).ReadMetricRowsAsync(reads, source, cancellationToken);
             foreach (var row in rows)
             {
                 var month = TimestampToMonth(timestampSelector(row), tz);
@@ -780,7 +821,7 @@ public class DataOverviewService : IDataOverviewService
             }
             return true;
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, failureMessage, year);
             return false;
@@ -816,21 +857,24 @@ public class DataOverviewService : IDataOverviewService
                 totalsByMonth[month] = existing + value;
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, failureMessage, year);
         }
     }
 
     /// <summary>
-    /// Time in range over the covered minutes of <paramref name="readings"/> at the consensus
-    /// bounds rather than the tenant's thresholds: <see cref="GetGriTimelineAsync(int, string[], CancellationToken)"/> and
-    /// <see cref="GetDailySummaryAsync(int, string[], CancellationToken)"/> take no <c>GlycemicThresholds</c>, so no caller can move
-    /// them.
+    /// Time in range over the covered minutes of <paramref name="readings"/> at <paramref name="thresholds"/>,
+    /// or at the consensus edges when it is null. The daily summary passes the edges of the person's target
+    /// group, so a day's time in range is judged as its band is. The GRI timeline passes null: the Glycemia
+    /// Risk Index is defined on the fixed consensus edges (54, 70, 180, 250), whatever the group.
     /// </summary>
-    private TimeInRangeMetrics TimeInRangeOf(IEnumerable<(DateTime Timestamp, double Mgdl)> readings) =>
+    private TimeInRangeMetrics TimeInRangeOf(
+        IEnumerable<(DateTime Timestamp, double Mgdl)> readings,
+        GlycemicThresholds? thresholds) =>
         _statisticsService.CalculateTimeInRange(
-            readings.Select(reading => new SensorGlucose { Timestamp = reading.Timestamp, Mgdl = reading.Mgdl }));
+            readings.Select(reading => new SensorGlucose { Timestamp = reading.Timestamp, Mgdl = reading.Mgdl }),
+            thresholds);
 
     /// <summary>
     /// Builds one month's GRI timeline period, or null when the month has fewer than
@@ -858,7 +902,7 @@ public class DataOverviewService : IDataOverviewService
             return null;
 
         var totalCount = glucoseReadings.Count;
-        var timeInRange = TimeInRangeOf(glucoseReadings);
+        var timeInRange = TimeInRangeOf(glucoseReadings, null);
 
         var gri = _statisticsService.CalculateGRI(timeInRange);
         var averageGlucose = ScaledRounding.Round(glucoseReadings.Average(reading => reading.Mgdl), 1);
@@ -928,7 +972,7 @@ public class DataOverviewService : IDataOverviewService
         {
             return (null, null);
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to get min/max timestamp from table");
             return (null, null);
@@ -947,7 +991,7 @@ public class DataOverviewService : IDataOverviewService
         {
             return await dataSourceQuery.Distinct().ToListAsync(cancellationToken);
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to get distinct data sources from table");
             return [];
@@ -967,6 +1011,7 @@ public class DataOverviewService : IDataOverviewService
         bool hasFilter,
         Dictionary<string, DailySummaryDay> dayMap,
         TimeZoneInfo tz,
+        GlycemicThresholds thresholds,
         YearMetricReads? reads,
         CancellationToken cancellationToken
     )
@@ -977,17 +1022,19 @@ public class DataOverviewService : IDataOverviewService
         // SensorGlucose (CGM) - V4 entity uses Timestamp
         try
         {
+            var exclusions = await StatisticsExclusions.ReadAsync(context, cancellationToken);
             var sensorReadings = await context
                 .SensorGlucose.Where(e => e.Timestamp >= startUtc && e.Timestamp < endUtc)
                 .Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl))
                 .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
                 .ExcludeDuplicates()
+                .CountedInStatistics(exclusions)
                 .Select(e => new { e.Timestamp, e.Mgdl })
                 .ReadMetricRowsAsync(reads, YearMetricSource.Sensor, cancellationToken);
 
             allReadings.AddRange(sensorReadings.Select(r => (r.Timestamp, r.Mgdl)));
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect glucose averages from SensorGlucose");
             return;
@@ -1005,7 +1052,7 @@ public class DataOverviewService : IDataOverviewService
 
             allReadings.AddRange(meterReadings.Select(r => (r.Timestamp, r.Mgdl)));
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect glucose averages from MeterGlucose");
         }
@@ -1031,7 +1078,7 @@ public class DataOverviewService : IDataOverviewService
                 {
                     Date = g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     AvgMgdl = readings.Average(r => r.Mgdl),
-                    TimeInRangePercent = ScaledRounding.Round(TimeInRangeOf(readings).Percentages.Target, 1),
+                    TimeInRangePercent = ScaledRounding.Round(TimeInRangeOf(readings, thresholds).Percentages.Target, 1),
                 };
             });
 
@@ -1096,7 +1143,7 @@ public class DataOverviewService : IDataOverviewService
                 }
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect bolus insulin totals");
         }
@@ -1135,7 +1182,7 @@ public class DataOverviewService : IDataOverviewService
                 }
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect bolus insulin from algorithm boluses");
         }
@@ -1195,7 +1242,7 @@ public class DataOverviewService : IDataOverviewService
                 }
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect basal insulin from TempBasals");
         }
@@ -1245,7 +1292,7 @@ public class DataOverviewService : IDataOverviewService
                 day.TotalCarbs = ScaledRounding.Round(group.TotalCarbs, 1);
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect carb totals");
         }
@@ -1298,7 +1345,7 @@ public class DataOverviewService : IDataOverviewService
                 day.Counts[dataType] = existing + group.Count;
             }
         }
-        catch (Exception ex) when (IsSourceFailure(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Failed to collect counts for {DataType}", dataType);
         }

@@ -62,6 +62,7 @@ internal sealed class RustAlertReplayEngine(AlertEngineErrors errors) : IAlertRe
         AutoResolveParams = rule.AutoResolveEnabled ? RuleTrees.AutoResolve(rule.AutoResolveParams) : null,
         OnUnknown = rule.OnUnknown,
         GlucoseFreshnessMinutes = rule.GlucoseFreshnessMinutes,
+        Supersedes = rule.Supersedes is { Count: > 0 } supersedes ? [.. supersedes] : null,
     };
 
     private static AlertReplayRun ToRun(RustReplayResponse response) => new(
@@ -81,6 +82,7 @@ internal sealed class RustAlertReplayEngine(AlertEngineErrors errors) : IAlertRe
     {
         RustReplayEventKind.Fired => AlertReplayTransition.Fired,
         RustReplayEventKind.SuppressedByDnd => AlertReplayTransition.SuppressedByDnd,
+        RustReplayEventKind.Superseded => AlertReplayTransition.Superseded,
         RustReplayEventKind.HysteresisStarted => AlertReplayTransition.HysteresisStarted,
         RustReplayEventKind.HysteresisResumed => AlertReplayTransition.HysteresisResumed,
         RustReplayEventKind.Closed => AlertReplayTransition.Closed,

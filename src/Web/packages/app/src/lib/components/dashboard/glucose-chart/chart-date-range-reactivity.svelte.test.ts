@@ -24,7 +24,12 @@ import Harness from "./GlucoseChartRangeHarness.test.svelte";
 
 // The payload is irrelevant: the assertion is on the request, not the response.
 function transformed() {
-  return transformChartData({});
+  return transformChartData({
+    maxBasalRate: 0,
+    maxIob: 0,
+    minIob: 0,
+    maxCob: 0,
+  });
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -39,8 +44,8 @@ function requestedStarts(): number[] {
 }
 
 /**
- * Each component builds its own engine, so each has to keep its `dateRange`
- * prop reactive independently — see `ChartDataEngineOptions.dateRange`.
+ * Each component builds its own engine, so each has to keep its `dateRange` prop reactive
+ * independently — see `ChartDataEngineOptions.dateRange`.
  */
 describe.each([
   ["GlucoseChart", "chart"],
@@ -58,14 +63,10 @@ describe.each([
       },
     });
 
-    await vi.waitFor(() =>
-      expect(requestedStarts().at(-1)).toBe(day(0).from.getTime())
-    );
+    await vi.waitFor(() => expect(requestedStarts().at(-1)).toBe(day(0).from.getTime()));
 
     setRange(day(-1));
 
-    await vi.waitFor(() =>
-      expect(requestedStarts().at(-1)).toBe(day(-1).from.getTime())
-    );
+    await vi.waitFor(() => expect(requestedStarts().at(-1)).toBe(day(-1).from.getTime()));
   });
 });

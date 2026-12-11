@@ -1,10 +1,16 @@
 import { render } from "vitest-browser-svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { illustrations } from "#lib/stores/illustrations.svelte.js";
-import { releaseWatercolour, resetWatercolour } from "#lib/test-stubs/watercolour-deferral.svelte.js";
+import {
+  releaseWatercolour,
+  resetWatercolour,
+} from "#lib/test-stubs/watercolour-deferral.svelte.js";
 import ReportHeaderWashDeferred from "./ReportHeaderWashDeferred.svelte";
 
-vi.mock("#lib/watercolour-deferral.svelte.js", () => import("#lib/test-stubs/watercolour-deferral.svelte.js"));
+vi.mock(
+  "#lib/watercolour-deferral.svelte.js",
+  () => import("#lib/test-stubs/watercolour-deferral.svelte.js")
+);
 
 const wash = (container: HTMLElement) => container.querySelector("canvas");
 

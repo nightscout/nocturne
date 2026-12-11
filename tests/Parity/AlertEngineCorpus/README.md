@@ -14,10 +14,16 @@ Each scenario is a pair of files:
   and state, auto-resolve outcome, and sustained-timer set/clear operations with their
   `(rule, path)` keys.
 
+A tick may carry `supersession`, the host's relation and open set as the evaluate envelope takes
+them (engine-semantics.md §6.5.6), which every rule's evaluation on that tick reads. A result
+carries `silent: true` only for an opening it silenced, and its tracker `silenced_since` only
+while it is set, so a snapshot without them is unchanged.
+
 `replay/` holds the replay driver's scenarios (engine-semantics.md §8) in the same pair form:
 `<name>.json` is a rule set plus the ticks to replay it over, each with its context and the
 rules Do Not Disturb suppresses a fire for; `<name>.expected.json` is the evaluation order, the
-fire/clear/auto-resolve events, the leaf log, and every rule's state on every tick.
+fire/clear/auto-resolve events, the leaf log, and every rule's state on every tick. A replay rule's
+`supersedes` is the relation its silent openings (`superseded` events) are read from.
 
 `lifecycle/` holds the open excursion's acknowledgement and snooze (engine-semantics.md §6.5).
 `<name>.json` is one rule's tracker driven by the tracker entry points in order: each step names
@@ -25,8 +31,13 @@ its `call` (`tracker_process`, `tracker_force_close`, `tracker_close_elapsed_hys
 `tracker_act`) and carries that call's request without `schema_version` and `tracker`, which the
 consumer threads from the previous response. `<name>.expected.json` is, per step, the transition,
 `malformed_policy` when the response carries it, and the tracker's `state` and lifecycle fields
-(`acknowledged_at`, `snoozed_until`, `snooze_count`) after it. A host sends `client_configuration`
-as stored text where a step has an object; the engine reads both the same.
+(`acknowledged_at`, `snoozed_until`, `snooze_count`, `silenced_since`) after it. A host sends
+`client_configuration` as stored text where a step has an object; the engine reads both the same.
+A scenario that reads a supersession names the tracker's `rule_id` on every step. A step may
+carry `renotify`, the rule's repeat policy (engine-semantics.md §6.5.7), which `tracker_process`
+reads to start the clock and `tracker_act` reads for a `repeat`, a lapse and a release. The
+tracker's `renotify_count` and `renotify_from`, and a renotify transition's `count` and `level`,
+appear only when not zero or unset, so a snapshot without a policy is unchanged.
 
 **The corpus is frozen.** The snapshots were generated from the C# engine the crate
 replaced, and a committed `.expected.json` is never regenerated: a change in behaviour fails

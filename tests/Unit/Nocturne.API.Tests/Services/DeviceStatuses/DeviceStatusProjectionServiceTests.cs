@@ -263,6 +263,23 @@ public class DeviceStatusProjectionServiceTests
     }
 
     [Fact]
+    public void ProjectFromSnapshots_ServesAnUploaderSentAsAStringAsThatString()
+    {
+        var uploader = CreateUploaderSnapshot();
+        uploader.Name = "GG-Host";
+        uploader.AdditionalProperties = new()
+        {
+            ["uploaded:uploader-string"] = JsonSerializer.SerializeToElement(true),
+        };
+
+        var served = NightscoutJsonBody.ToServed(
+            DeviceStatusProjectionService.ProjectFromSnapshots(null, null, uploader, null, null));
+
+        served["uploader"]!.GetValue<string>().Should().Be("GG-Host");
+        served.ToJsonString().Should().NotContain("uploader-string");
+    }
+
+    [Fact]
     public void ProjectAsync_WithUploaderSnapshot_ReassemblesUploaderObject()
     {
         // Arrange

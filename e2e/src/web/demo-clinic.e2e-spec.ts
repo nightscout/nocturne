@@ -23,17 +23,20 @@ test.describe("demo clinic persona", () => {
     await page.goto(`${SESSION}?as=clinic&redirect=/people`);
     await expect(page.getByTestId("person-row")).toHaveCount(demoPeopleCount, { timeout: 60_000 });
 
-    await page.getByRole("button", { name: "Add a filter" }).click();
-    await page.getByTestId("people-filter-kind").click();
-    await page.getByRole("option", { name: "Flagged only", exact: true }).click();
-    await page.getByRole("button", { name: "Add filter" }).click();
+    const filter = page.getByTestId("people-filter-menu");
+    await filter.click();
+    await page.getByRole("menuitem", { name: "Flagged only", exact: true }).click();
+    await expect(page.getByTestId("people-filter")).toHaveText("Flagged only");
 
     const name = `Flagged ${Date.now()}`;
-    await page.getByRole("button", { name: "Save as new view" }).click();
+    await filter.click();
+    await page.getByRole("menuitem", { name: /^Save as new view/ }).click();
     await page.getByRole("dialog").getByRole("textbox", { name: "Name" }).fill(name);
     await page.getByRole("dialog").getByRole("button", { name: "Save as new view" }).click();
 
-    await expect(page.getByRole("tab", { name })).toBeVisible();
+    await expect(page.getByTestId("people-view-open")).toContainText(name);
+    await filter.click();
+    await expect(page.getByRole("menuitemradio", { name })).toHaveAttribute("aria-checked", "true");
   });
 
   test("the banner switches between the personas without a login page", async ({ page }) => {

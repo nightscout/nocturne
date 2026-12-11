@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "name": "supersedes-silent-lapse-records-the-silence",
+  "description": "a snooze that lapses while the rule is silent, with no silence recorded yet, records it, so the release that follows re-notifies",
+  "steps": [
+    {
+      "call": "tracker_process",
+      "now": "2026-01-05T12:00:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "condition_met": true,
+      "supersession": {
+        "supersedes": {
+          "00000000-0000-0000-0000-000000000001": [
+            "00000000-0000-0000-0000-000000000002"
+          ]
+        },
+        "open": []
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "action": {
+        "type": "snooze",
+        "minutes": 10
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:11:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "action": {
+        "type": "snooze_lapsed",
+        "condition_type": "threshold",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000002"
+            ]
+          },
+          "open": [
+            "00000000-0000-0000-0000-000000000001"
+          ]
+        }
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:20:00Z",
+      "rule_id": "00000000-0000-0000-0000-000000000002",
+      "action": {
+        "type": "supersession",
+        "supersession": {
+          "supersedes": {
+            "00000000-0000-0000-0000-000000000001": [
+              "00000000-0000-0000-0000-000000000002"
+            ]
+          },
+          "open": []
+        }
+      }
+    }
+  ]
+}

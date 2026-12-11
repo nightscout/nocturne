@@ -27,7 +27,10 @@
     items: readonly RailItemId[];
     /** Which rail this is, for the rows it last filled on this device (`pill-rows.ts`). */
     rail: PillRail;
-    /** The rows to reserve until the pills arrive: what this rail last filled, as the server read it. */
+    /**
+     * The rows to reserve until the pills arrive: what this rail last filled, as the server read
+     * it.
+     */
     initialRows?: number;
     onTrackerComplete?: (
       instanceId: string,
@@ -150,11 +153,17 @@
 {#snippet railItem(item: RailItemId)}
   <div class="contents" data-rail-item={item}>
     {#if item === RailItemId.Cob}
-      <COBPill data={realtimeStore.pillsData.cob} />
+      <COBPill
+        data={realtimeStore.pillsData.cob}
+        cobMissingSettings={realtimeStore.cobMissingSettings}
+      />
     {:else if item === RailItemId.Basal}
       <BasalPill data={realtimeStore.pillsData.basal} />
     {:else if item === RailItemId.Iob}
-      <IOBPill data={realtimeStore.pillsData.iob} />
+      <IOBPill
+        data={realtimeStore.pillsData.iob}
+        noInsulinActionTime={realtimeStore.noInsulinActionTime}
+      />
     {:else if item === RailItemId.Loop}
       <LoopPill data={realtimeStore.pillsData.loop} />
     {:else if item === RailItemId.Reservoir && realtimeStore.currentReservoir !== null}

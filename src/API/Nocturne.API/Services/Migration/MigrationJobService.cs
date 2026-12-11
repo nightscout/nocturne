@@ -7,13 +7,12 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Nocturne.API.Authorization;
 using Nocturne.API.Helpers;
-using Nocturne.API.Multitenancy;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using NightscoutAddress = Nocturne.Connectors.Nightscout.Services.NightscoutAddress;
+using NightscoutProfileHistory = Nocturne.Connectors.Nightscout.Services.NightscoutProfileHistory;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
-using Nocturne.Core.Contracts.Auth;
 using AuthRole = Nocturne.Core.Models.Authorization.Role;
 using Nocturne.Core.Models.Authorization;
 using DecompositionResult = Nocturne.Core.Models.V4.DecompositionResult;
@@ -64,7 +63,7 @@ public interface IMigrationJobService
     );
     /// <summary>
     /// The instance's configured migration source, with its URL in its
-    /// <see cref="NightscoutAddress.Shown"/> form, to a caller with
+    /// <see cref="ConnectorAddress.Shown"/> form, to a caller with
     /// <paramref name="instanceStanding"/>; no pending source to any other.
     /// </summary>
     /// <param name="instanceStanding">Whether the caller holds <see cref="Auth.InstanceStanding.HeldByAsync"/>.</param>
@@ -179,7 +178,7 @@ public class MigrationJobService : IMigrationJobService
         var tenantId = tenantContext.TenantId;
         var sourceDesc =
             request.Mode == MigrationMode.Api
-                ? request.NightscoutUrl is { } url ? NightscoutAddress.Shown(url) : null
+                ? request.NightscoutUrl is { } url ? ConnectorAddress.Shown(url) : null
                 : $"MongoDB: {request.MongoDatabaseName}";
 
         var jobInfo = new MigrationJobInfo
@@ -401,7 +400,7 @@ public class MigrationJobService : IMigrationJobService
             return new TestMigrationConnectionResult
             {
                 IsSuccess = true,
-                SiteName = NightscoutAddress.Shown(request.NightscoutUrl),
+                SiteName = ConnectorAddress.Shown(request.NightscoutUrl),
                 AvailableCollections = ["subjects", "entries", "treatments", "profile", "devicestatus", "food", "activity"],
             };
         }
@@ -512,7 +511,7 @@ public class MigrationJobService : IMigrationJobService
             {
                 HasPendingConfig = true,
                 Mode = source.Mode,
-                NightscoutUrl = source.NightscoutUrl is { } url ? NightscoutAddress.Shown(url) : null,
+                NightscoutUrl = source.NightscoutUrl is { } url ? ConnectorAddress.Shown(url) : null,
                 HasApiSecret = source.HasApiSecret,
                 HasMongoConnectionString = source.MongoConnectionString is not null,
                 MongoDatabaseName = source.MongoDatabaseName,
@@ -799,16 +798,21 @@ internal class MigrationJob
 
             if (!_paused)
             {
+                ct.ThrowIfCancellationRequested();
+
                 // A run that got some collections through stays Completed rather than gaining a state
                 // the UI's badge switch does not know; the summary is what stops it reading as a clean
                 // import.
                 var summary = FailureSummary();
                 lock (_statusLock)
                 {
-                    _errorMessage = summary;
-                    _progressPercentage = 100;
-                    _completedAt = UtcNow;
-                    _state = MigrationJobState.Completed;
+                    if (_state.IsLive())
+                    {
+                        _errorMessage = summary;
+                        _progressPercentage = 100;
+                        _completedAt = UtcNow;
+                        _state = MigrationJobState.Completed;
+                    }
                 }
             }
         }
@@ -816,8 +820,11 @@ internal class MigrationJob
         {
             lock (_statusLock)
             {
-                _completedAt = UtcNow;
-                _state = MigrationJobState.Cancelled;
+                if (_state.IsLive())
+                {
+                    _completedAt = UtcNow;
+                    _state = MigrationJobState.Cancelled;
+                }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -832,9 +839,12 @@ internal class MigrationJob
             };
             lock (_statusLock)
             {
-                _errorMessage = message;
-                _completedAt = UtcNow;
-                _state = MigrationJobState.Failed;
+                if (_state.IsLive())
+                {
+                    _errorMessage = message;
+                    _completedAt = UtcNow;
+                    _state = MigrationJobState.Failed;
+                }
             }
             _logger.LogError(ex, "Migration job {JobId} failed", _id);
         }
@@ -1168,7 +1178,7 @@ internal class MigrationJob
     /// tenant on <see cref="MigrationSourceEntity.SourceIdentifier"/>, an HMAC-SHA256 over the
     /// SHA-256 digest of the Nightscout base (API mode) or connection string (MongoDB mode),
     /// keyed by the instance key. Only non-usable digests and the
-    /// <see cref="NightscoutAddress.Shown"/> URL are stored, never the API secret, a URL's token
+    /// <see cref="ConnectorAddress.Shown"/> URL are stored, never the API secret, a URL's token
     /// or path secret, or the connection string themselves.
     /// </summary>
     private async Task<Guid> UpsertSourceAsync(NocturneDbContext db, CancellationToken ct)
@@ -1194,7 +1204,7 @@ internal class MigrationJob
             TenantId = _tenantId,
             Mode = _request.Mode.ToString(),
             SourceIdentifier = identifier,
-            NightscoutUrl = isApi ? NightscoutAddress.Shown(_request.NightscoutUrl!) : null,
+            NightscoutUrl = isApi ? ConnectorAddress.Shown(_request.NightscoutUrl!) : null,
             NightscoutApiSecretHash = isApi && !string.IsNullOrEmpty(_request.NightscoutApiSecret)
                 ? HashNightscoutApiSecret(_request.NightscoutApiSecret, instanceKey)
                 : null,
@@ -1212,11 +1222,11 @@ internal class MigrationJob
 
     /// <summary>
     /// Canonical source identifier for an API-mode migration: an HMAC-SHA256 over the SHA-256
-    /// digest of the <see cref="NightscoutAddress.Display"/> base, keyed by a purpose-derived key
+    /// digest of the <see cref="ConnectorAddress.Display"/> base, keyed by a purpose-derived key
     /// from the instance key. Shared with the startup pending-migration check so the two always agree.
     /// </summary>
     internal static string ApiSourceIdentifier(string nightscoutUrl, string instanceKey) =>
-        HashUtils.HmacSha256OverSha256Hex(DeriveSourceHmacKey(instanceKey), NightscoutAddress.Display(nightscoutUrl));
+        HashUtils.HmacSha256OverSha256Hex(DeriveSourceHmacKey(instanceKey), ConnectorAddress.Display(nightscoutUrl));
 
     /// <summary>
     /// Canonical source identifier for a MongoDB-mode migration: an HMAC-SHA256 over the SHA-256
@@ -1418,7 +1428,7 @@ internal class MigrationJob
             return new ImportWindow(start, end ?? DateTime.MaxValue);
 
         var now = UtcNow;
-        return new ImportWindow(start, end is { } requested && requested < now ? requested : now);
+        return new ImportWindow(start, TimeBounds.Earlier(now, end));
     }
 
     /// <summary>
@@ -1583,9 +1593,7 @@ internal class MigrationJob
     /// </summary>
     private void RecordHistoryAbandoned(MigrationFailureCause cause)
     {
-        var reason = cause is MigrationFailureCause.Unreachable
-            ? "The older history was not imported because the connection to Nightscout had already failed."
-            : "The older history was not imported because Nightscout had already refused this credential.";
+        var reason = "The older history was not imported because " + EarlierFailure(cause);
 
         foreach (var name in _answered.Where(name => !Progress(name).IsComplete).ToList())
             RecordCollectionFailure(name, reason);
@@ -1593,7 +1601,16 @@ internal class MigrationJob
 
     /// <summary>A cause that belongs to the connection, so every remaining collection would meet it too.</summary>
     private static bool IsConnectionLevel(MigrationFailureCause cause) =>
-        cause is MigrationFailureCause.ApiSecretRejected or MigrationFailureCause.Unreachable;
+        cause is MigrationFailureCause.ApiSecretRejected or MigrationFailureCause.Unreachable
+            or MigrationFailureCause.NotSent;
+
+    /// <summary>The end of a sentence that says why a collection was not read: a connection-level cause.</summary>
+    private static string EarlierFailure(MigrationFailureCause cause) => cause switch
+    {
+        MigrationFailureCause.Unreachable => "the connection to Nightscout had already failed.",
+        MigrationFailureCause.NotSent => "Nocturne had already stopped a request to Nightscout.",
+        _ => "Nightscout had already refused this credential.",
+    };
 
     /// <summary>Set when a connection-level failure ended the run's remaining collections early.</summary>
     private MigrationFailureCause? _abandonedAfter;
@@ -1696,9 +1713,7 @@ internal class MigrationJob
 
         if (_abandonedAfter is { } cause && notAttempted > 0)
         {
-            detail.Add(cause is MigrationFailureCause.Unreachable
-                ? "The rest were not attempted because the connection to Nightscout had already failed."
-                : "The rest were not attempted because Nightscout had already refused this credential.");
+            detail.Add("The rest were not attempted because " + EarlierFailure(cause));
         }
 
         return $"{counts}. " + string.Join(" ", detail);
@@ -1760,7 +1775,8 @@ internal class MigrationJob
         }
         catch (Nocturne.Infrastructure.Outbound.OutboundRefusedException ex)
         {
-            throw new MigrationSourceException(ex.Message, MigrationFailureCause.Unreachable, ex);
+            throw new MigrationSourceException(
+                ex.Message, ex.IsFinal ? MigrationFailureCause.NotSent : MigrationFailureCause.Unreachable, ex);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !jobToken.IsCancellationRequested)
         {
@@ -1993,7 +2009,7 @@ internal class MigrationJob
         BackwardTimePager.CreatedAtOffsetEnvelope,
         // Millisecond precision sorts at or below both spellings of its instant ("...:00.000Z" and
         // "...:00Z") in a source that compares created_at as a string.
-        from => $"&find[created_at][$gte]={from.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture)}",
+        from => $"&find[created_at][$gte]={IsoTimestamp.Format(from.ToUniversalTime())}",
         // A value that will not parse is kept: a crawl never drops records it cannot date.
         (d, window) => !UploaderTimestamp.TryParse(d.CreatedAt, out var at) || window.Holds(at.UtcDateTime),
         page => page
@@ -2026,13 +2042,13 @@ internal class MigrationJob
         string Label,
         PageCursor Cursor,
         bool OneRecordPerDocument,
-        Func<IServiceProvider, Func<T[], CancellationToken, Task<DecompositionResult>>> Decompose,
+        Func<IServiceProvider, string, Func<T[], CancellationToken, Task<DecompositionResult>>> Decompose,
         int PageSize = ApiPageSize
     ) where T : ProcessableDocumentBase;
 
     private static readonly PagedCollection<Entry> s_entriesCollection = new(
         "entries", "entries", s_dateCursor, OneRecordPerDocument: true,
-        sp =>
+        (sp, _) =>
         {
             var entries = sp.GetRequiredService<IEntryService>();
             return (page, ct) => entries.ImportEntriesAsync(page, ct);
@@ -2040,7 +2056,7 @@ internal class MigrationJob
 
     private static readonly PagedCollection<Treatment> s_treatmentsCollection = new(
         "treatments", "treatments", s_createdAtCursor, OneRecordPerDocument: false,
-        sp =>
+        (sp, _) =>
         {
             var treatments = sp.GetRequiredService<ITreatmentService>();
             return (page, ct) => treatments.ImportTreatmentsAsync(page, ct);
@@ -2048,16 +2064,16 @@ internal class MigrationJob
 
     private static readonly PagedCollection<DeviceStatus> s_deviceStatusCollection = new(
         "devicestatus", "device statuses", s_createdAtCursor, OneRecordPerDocument: false,
-        sp =>
+        (sp, importSource) =>
         {
             var deviceStatuses = sp.GetRequiredService<IDeviceStatusService>();
-            return (page, ct) => deviceStatuses.ImportDeviceStatusesAsync(page, source: null, ct);
+            return (page, ct) => deviceStatuses.ImportDeviceStatusesAsync(page, importSource, ct);
         },
         DeviceStatusPageSize);
 
     private static readonly PagedCollection<Activity> s_activityCollection = new(
         "activity", "activities", s_createdAtCursor, OneRecordPerDocument: false,
-        sp =>
+        (sp, _) =>
         {
             var decomposer = sp.GetRequiredService<IActivityDecomposer>();
             return async (page, ct) => await decomposer.DecomposeBatchAsync(page, WriteOrigin.Backfill, ct);
@@ -2086,6 +2102,7 @@ internal class MigrationJob
             {
                 if (ReadDocument<T>(documents[i]) is { } document)
                 {
+                    StampImportSource(document);
                     parsed.Add(document);
                     continue;
                 }
@@ -2107,6 +2124,36 @@ internal class MigrationJob
         }
 
         return ([.. parsed], newlyFailed);
+    }
+
+    /// <summary>
+    /// The data source a record of this run carries when its document names none, so an imported
+    /// record is never the <see cref="DeduplicationInput.UnknownDataSource"/> a direct upload is.
+    /// </summary>
+    private string ImportSource => ImportSourceFor(_request.Mode);
+
+    internal static string ImportSourceFor(MigrationMode mode) =>
+        mode == MigrationMode.Api ? DataSources.NightscoutApiImport : DataSources.MongoDbImport;
+
+    /// <summary>
+    /// Gives a document that stores its data source and names none the run's <see cref="ImportSource"/>.
+    /// Device statuses take it as the decomposer's <c>source</c>; profiles and foods keep none, since
+    /// neither stores a record's origin.
+    /// </summary>
+    private void StampImportSource(object document)
+    {
+        switch (document)
+        {
+            case Entry { DataSource: null or "" } entry:
+                entry.DataSource = ImportSource;
+                break;
+            case Treatment { DataSource: null or "" } treatment:
+                treatment.DataSource = ImportSource;
+                break;
+            case Activity { DataSource: null or "" } activity:
+                activity.DataSource = ImportSource;
+                break;
+        }
     }
 
     /// <summary>
@@ -2164,7 +2211,7 @@ internal class MigrationJob
             _pulls[collection.Name] = pull = new PagedPull { KnownTotal = Progress(collection.Name).TotalDocuments };
 
         using var scope = CreateTenantScope();
-        var decompose = collection.Decompose(scope.ServiceProvider);
+        var decompose = collection.Decompose(scope.ServiceProvider, ImportSource);
 
         // The count reaches as far as the envelope, so what the window turns away comes off it.
         long Expected() => pull.KnownTotal > 0 ? Math.Max(pull.KnownTotal - pull.OutsideWindow, pull.Seen) : 0;
@@ -2224,7 +2271,7 @@ internal class MigrationJob
                     pull.Migrated += page.Length - (pull.Tally.DocumentsSkipped - before);
                     ObserveDataWatermark(collection.Cursor.Newest(page));
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
                     _logger.LogError(ex, "Failed to decompose {Collection} page", collection.Label);
                     pull.Failed += page.Length;
@@ -2269,18 +2316,30 @@ internal class MigrationJob
         var totalFailed = 0L;
         var tally = new DecompositionTally();
 
-        System.Text.Json.JsonElement[] documents;
-        try
-        {
-            documents = await ReadPageFromSourceAsync<System.Text.Json.JsonElement>(
-                httpClient, "api/v1/profile.json", collectionName, ct);
-        }
-        catch (MigrationSourceException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        var history = await NightscoutProfileHistory.ReadAllAsync(
+            async (path, token) =>
+            {
+                try
+                {
+                    return await ReadPageFromSourceAsync<System.Text.Json.JsonElement>(httpClient, path, collectionName, token);
+                }
+                catch (MigrationSourceException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    return null;
+                }
+            },
+            doc => StringProperty(doc, "_id"),
+            doc => StringProperty(doc, "startDate"),
+            ct);
+
+        if (history is null)
         {
             _logger.LogInformation("Skipping profile migration: the source has no profile endpoint");
             RecordCollectionSkipped(collectionName, NoProfileEndpointMessage);
             return;
         }
+
+        var documents = history.ToArray();
         var (profiles, newlyFailed) = ParseDocuments<Profile>(documents, collectionName, 1, []);
         totalFailed += newlyFailed;
 
@@ -2307,7 +2366,7 @@ internal class MigrationJob
                 UpdateCollectionProgress(collectionName, documents.Length, totalMigrated, totalFailed, false, tally);
                 UpdateOverallProgress();
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 totalFailed++;
             }
@@ -2319,6 +2378,13 @@ internal class MigrationJob
         _logger.LogInformation(
             "Migrated {Count} profiles via API, skipped {Deleted} deleted records", totalMigrated, tally.RecordsSkippedDeleted);
     }
+
+    private static string? StringProperty(System.Text.Json.JsonElement document, string name) =>
+        document.ValueKind == System.Text.Json.JsonValueKind.Object
+        && document.TryGetProperty(name, out var value)
+        && value.ValueKind == System.Text.Json.JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     private async Task MigrateFoodViaApiAsync(
         HttpClient httpClient,
@@ -2367,7 +2433,7 @@ internal class MigrationJob
                         importing.Add(food);
                     totalMigrated++;
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
                     totalFailed++;
                 }
@@ -2517,7 +2583,7 @@ internal class MigrationJob
         var failedIds = new HashSet<string>(StringComparer.Ordinal);
 
         using var scope = CreateTenantScope();
-        var decompose = collection.Decompose(scope.ServiceProvider);
+        var decompose = collection.Decompose(scope.ServiceProvider, ImportSource);
 
         using var cursor = await source.FindAsync(
             FilterDefinition<BsonDocument>.Empty,
@@ -2596,8 +2662,7 @@ internal class MigrationJob
             value.AsBsonDocument.Select(e => KeyValuePair.Create(e.Name, ToJsonNode(e.Value)))),
         BsonType.Array => new System.Text.Json.Nodes.JsonArray([.. value.AsBsonArray.Select(ToJsonNode)]),
         BsonType.ObjectId => value.AsObjectId.ToString(),
-        BsonType.DateTime => value.ToUniversalTime().ToString(
-            "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture),
+        BsonType.DateTime => IsoTimestamp.Format(value.ToUniversalTime()),
         BsonType.String => value.AsString,
         BsonType.Boolean => value.AsBoolean,
         BsonType.Int32 => value.AsInt32,
@@ -2724,7 +2789,7 @@ internal class MigrationJob
 
         using var scope = CreateTenantScope();
         await scope.ServiceProvider.GetRequiredService<IDeviceStatusService>()
-            .CreateDeviceStatusesAsync([status], source: null, WriteOrigin.Backfill, ct);
+            .CreateDeviceStatusesAsync([status], ImportSource, WriteOrigin.Backfill, ct);
     }
 
     private async Task TransformProfileAsync(
@@ -2789,6 +2854,10 @@ internal class MigrationJob
     {
         var held = dbContext.Foods.IncludingDeleted().WhereBlocksRecreation();
         return (originalId is not null && await held.AnyAsync(RecordIdKey.Matching<FoodEntity>(originalId), ct))
+            || (!string.IsNullOrEmpty(originalId)
+                && ((await dbContext.HeldKeysAsync<FoodEntity>(RecreationBlockKind.OriginalId, [originalId], ct)).Count > 0
+                    || (await dbContext.HeldKeysAsync<FoodEntity>(
+                        RecreationBlockKind.Id, [RecordIdKey.ParseIdToGuid(originalId).ToString()], ct)).Count > 0))
             || await held.AnyAsync(f => f.Name == name && f.Type == type, ct);
     }
 
@@ -2845,7 +2914,7 @@ internal class MigrationJob
             content = await ReadFromSourceAsync(
                 httpClient, "api/v2/authorization/subjects", collectionName, ct);
         }
-        catch (MigrationSourceException ex) when (ex.Cause is not MigrationFailureCause.Unreachable)
+        catch (MigrationSourceException ex) when (ex.Cause is not (MigrationFailureCause.Unreachable or MigrationFailureCause.NotSent))
         {
             if (ex.Cause is MigrationFailureCause.ApiSecretRejected)
             {

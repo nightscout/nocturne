@@ -62,6 +62,24 @@ describe("coach mark overlay continuity", () => {
     expectUninterrupted(watch, backdrop);
   });
 
+  it("says whether a tip is on screen, from the tour's start to its end", async () => {
+    render(Harness, { props: { forced: true } });
+    const shown = page.getByTestId("tip-shown");
+    await expect.element(shown).toHaveTextContent("no tip");
+
+    await page.getByRole("button", { name: "Start tour" }).click();
+    await expect.element(page.getByText("First stop.")).toBeVisible();
+    await expect.element(shown).toHaveTextContent("tip shown");
+
+    for (const next of ["Second stop.", "Third stop."]) {
+      await page.getByRole("button", { name: "Done", exact: true }).click();
+      await expect.element(page.getByText(next)).toBeVisible();
+    }
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await expect.element(page.getByText("Third stop.")).not.toBeInTheDocument();
+    await expect.element(shown).toHaveTextContent("no tip");
+  });
+
   it("keeps the same backdrop across a forced sequence advance", async () => {
     render(Harness, { props: { forced: true } });
 

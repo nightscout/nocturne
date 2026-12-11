@@ -149,7 +149,7 @@ public class EversenseConnectorService
             await PublishRecordTypeAsync(result, activeTypes,
                 records, config, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             RecordSyncError(result, ex);
         }
@@ -185,7 +185,7 @@ public class EversenseConnectorService
         for (var windowStart = start; windowStart < end; windowStart += HistoryChunk)
         {
             var windowEnd = windowStart + HistoryChunk;
-            windows.Add((windowStart, windowEnd < end ? windowEnd : end));
+            windows.Add((windowStart, TimeBounds.Earlier(windowEnd, end)));
         }
 
         return windows;

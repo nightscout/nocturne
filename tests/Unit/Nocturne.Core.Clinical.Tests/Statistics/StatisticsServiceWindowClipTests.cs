@@ -1,6 +1,4 @@
-using FluentAssertions;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.Statistics.WindowEnd;
 
@@ -28,7 +26,7 @@ public class StatisticsServiceWindowClipTests
     [Fact]
     public void BasalAnalysis_TempRunningPastTheWindowEnd_CountsOnlyTheTimeInsideIt()
     {
-        var analysis = _sut.CalculateBasalAnalysis(RunningPastTheEnd(), Start, End, Mills(End), TimeZoneInfo.Utc);
+        var analysis = _sut.CalculateBasalAnalysis(RunningPastTheEnd(), PumpSuspensions.None, Start, End, Mills(End), TimeZoneInfo.Utc);
 
         analysis.Stats.TotalDelivered.Should().Be(2.5);
         analysis.Stats.AvgRate.Should().Be(1.67);
@@ -39,7 +37,7 @@ public class StatisticsServiceWindowClipTests
     [Fact]
     public void BasalAnalysis_TempRunningFromBeforeTheWindowStart_CountsOnlyTheTimeInsideIt()
     {
-        var analysis = _sut.CalculateBasalAnalysis(RunningFromBeforeTheStart(), Start, End, Mills(End), TimeZoneInfo.Utc);
+        var analysis = _sut.CalculateBasalAnalysis(RunningFromBeforeTheStart(), PumpSuspensions.None, Start, End, Mills(End), TimeZoneInfo.Utc);
 
         analysis.Stats.TotalDelivered.Should().Be(4.0);
         analysis.Stats.AvgRate.Should().Be(1.6);
@@ -52,9 +50,9 @@ public class StatisticsServiceWindowClipTests
     public void InsulinDelivery_TempStraddlingEitherEdge_CountsOnlyTheTimeInsideTheWindow()
     {
         var pastEnd = _sut.CalculateInsulinDeliveryStatistics(
-            [], [], RunningPastTheEnd(), [], Start, End, Mills(End));
+            [], [], RunningPastTheEnd(), PumpSuspensions.None, [], Start, End, Mills(End));
         var fromBefore = _sut.CalculateInsulinDeliveryStatistics(
-            [], [], RunningFromBeforeTheStart(), [], Start, End, Mills(End));
+            [], [], RunningFromBeforeTheStart(), PumpSuspensions.None, [], Start, End, Mills(End));
 
         pastEnd.TotalBasal.Should().Be(2.5);
         fromBefore.TotalBasal.Should().Be(4.0);
@@ -64,9 +62,9 @@ public class StatisticsServiceWindowClipTests
     public void DailyRatios_TempStraddlingEitherEdge_CountsOnlyTheTimeInsideTheWindow()
     {
         var pastEnd = _sut.CalculateDailyBasalBolusRatios(
-            [], [], RunningPastTheEnd(), Start, Mills(End), TimeZoneInfo.Utc);
+            [], [], RunningPastTheEnd(), PumpSuspensions.None, Start, Mills(End), TimeZoneInfo.Utc);
         var fromBefore = _sut.CalculateDailyBasalBolusRatios(
-            [], [], RunningFromBeforeTheStart(), Start, Mills(End), TimeZoneInfo.Utc);
+            [], [], RunningFromBeforeTheStart(), PumpSuspensions.None, Start, Mills(End), TimeZoneInfo.Utc);
 
         pastEnd.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2024-01-01", 2.5));
         fromBefore.DailyData.Select(d => (d.Date, d.Basal)).Should().Equal(("2024-01-01", 4.0));
@@ -76,9 +74,9 @@ public class StatisticsServiceWindowClipTests
     public void HourlyDelivery_TempStraddlingEitherEdge_CountsOnlyTheTimeInsideTheWindow()
     {
         var pastEnd = _sut.CalculateHourlyInsulinDelivery(
-            RunningPastTheEnd(), [], [], Start, End, Mills(End), TimeZoneInfo.Utc);
+            RunningPastTheEnd(), PumpSuspensions.None, [], [], Start, End, Mills(End), TimeZoneInfo.Utc);
         var fromBefore = _sut.CalculateHourlyInsulinDelivery(
-            RunningFromBeforeTheStart(), [], [], Start, End, Mills(End), TimeZoneInfo.Utc);
+            RunningFromBeforeTheStart(), PumpSuspensions.None, [], [], Start, End, Mills(End), TimeZoneInfo.Utc);
 
         pastEnd.Hours[23].Basal.Should().Be(1.5);
         pastEnd.Hours[0].Basal.Should().Be(0);
@@ -93,7 +91,7 @@ public class StatisticsServiceWindowClipTests
     public void DeliveredWithin_WindowEndsBeforeAClosedTempDoes_StopsAtTheEnd()
     {
         var pieces = StatisticsService.DeliveredWithin(
-            [TempBasalAt(2.0, Start.AddHours(1), Start.AddHours(5))], Start, Mills(Start.AddHours(2)));
+            [TempBasalAt(2.0, Start.AddHours(1), Start.AddHours(5))], PumpSuspensions.None, Start, Mills(Start.AddHours(2)));
 
         var piece = pieces.Should().ContainSingle().Subject;
         piece.StartMills.Should().Be(Mills(Start.AddHours(1)));
@@ -104,7 +102,7 @@ public class StatisticsServiceWindowClipTests
     public void DeliveredWithin_TempEntirelyOutsideTheWindow_IsDropped()
     {
         StatisticsService.DeliveredWithin(
-            [TempBasalAt(2.0, Start.AddHours(-3), Start.AddHours(-1))], Start, Mills(End))
+            [TempBasalAt(2.0, Start.AddHours(-3), Start.AddHours(-1))], PumpSuspensions.None, Start, Mills(End))
             .Should().BeEmpty();
     }
 

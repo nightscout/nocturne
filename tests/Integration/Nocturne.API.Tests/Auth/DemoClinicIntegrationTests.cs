@@ -5,13 +5,20 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Reports;
+using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Demo;
+using Nocturne.API.Services.Jobs;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Demo;
 using Nocturne.Core.Models.Identity;
 using Nocturne.API.Services.Caching;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -75,6 +82,47 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
     }
 
     [Fact]
+    public async Task Each_persons_goals_are_seeded_once_in_their_owners_and_the_clinics_names_and_afresh_after_a_reset()
+    {
+        string Owned(string key, string field, string state)
+        {
+            var name = DemoClinic.People.Single(p => p.Key == key).DisplayName;
+            return $"{key}:{field}:{state}:{name}:{name}";
+        }
+        string[] expected =
+        [
+            $"sam:timeInRangePercent:active:{DemoClinic.PersonaName}:Sam Steady",
+            $"sam:cv:active:{DemoClinic.PersonaName}:Sam Steady",
+            Owned("tom", "timeInRangePercent", "active"),
+            Owned("lena", "timeBelow", "active"),
+            Owned("liam", "timeInRangePercent", "reached"),
+            Owned("liam", "timeInRangePercent", "active"),
+            $"rory:timeAbove:proposed:{DemoClinic.PersonaName}:",
+            Owned("paula", "timeBelow", "active"),
+            Owned("katie", "mean", "active"),
+            Owned("john", "timeInRangePercent", "active"),
+        ];
+
+        await ProvisionAsync();
+        await ProvisionAsync();
+        (await GoalRowsAsync()).Should().BeEquivalentTo(expected);
+        var owners = await PersonOwnerIdsAsync();
+        owners.Should().HaveCount(DemoClinic.People.Count);
+
+        using (var admin = AdminClient())
+        {
+            var reset = await admin.PostAsync("/api/v4/admin/demo/reset", null);
+            reset.StatusCode.Should().Be(HttpStatusCode.OK, await reset.Content.ReadAsStringAsync());
+        }
+
+        (await GoalRowsAsync()).Should().BeEquivalentTo(expected);
+        (await PersonOwnerIdsAsync()).Should().HaveCount(DemoClinic.People.Count).And.NotIntersectWith(owners);
+        await using var conn = await OpenPostgresAsync();
+        foreach (var old in owners)
+            (await conn.ScalarAsync<long>("SELECT count(*) FROM subjects WHERE id = @s", ("s", old))).Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_second_provision_changes_nothing()
     {
         await ProvisionAsync();
@@ -114,13 +162,15 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         (await check.ScalarAsync<long>("SELECT count(*) FROM people_views WHERE subject_id = @p", ("p", personaId)))
             .Should().Be(DemoClinicSeeds.Views.Count);
         (await check.ScalarAsync<long>("SELECT count(*) FROM flag_rules WHERE subject_id = @p", ("p", personaId)))
-            .Should().Be(DemoClinicSeeds.Rules.Count);
+            .Should().Be(0, "the clinic's rules are its team's");
+        (await check.ScalarAsync<long>("SELECT count(*) FROM flag_rules WHERE team_id = @t", ("t", await ClinicTeamIdAsync())))
+            .Should().Be(DemoClinicSeeds.TeamRules.Count);
         (await check.ScalarAsync<long>("SELECT count(*) FROM tenant_members WHERE subject_id = @p", ("p", personaId)))
             .Should().Be(11);
     }
 
     [Fact]
-    public async Task A_visitor_reset_returns_the_personas_views_and_rules_to_their_seeds_and_keeps_its_sessions()
+    public async Task A_visitor_reset_returns_the_personas_views_to_their_seeds_drops_its_rules_and_keeps_its_sessions()
     {
         await ProvisionAsync();
         var personaId = await PersonaIdAsync();
@@ -132,7 +182,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             await views.CreateAsync(personaId, DemoClinicSeeds.Views[0] with { Name = "Visitor view" }, default);
             var seeded = (await views.GetOfSubjectAsync(personaId, default)).Single(v => v.Name == DemoClinicSeeds.Views[1].Name);
             await views.UpdateAsync(personaId, seeded.Id, DemoClinicSeeds.Views[1] with { Lens = PeopleLens.Review, ReviewDays = 14 }, default);
-            await rules.DeleteAsync(personaId, (await rules.GetOfSubjectAsync(personaId, default))[0].Id, default);
+            await rules.CreateAsync(personaId, DemoClinicSeeds.TeamRules[0], default);
         }
         var teamRule = await SeedTeamRuleAsync(await ClinicTeamIdAsync());
         var sessionsBefore = await SessionCountAsync(personaId);
@@ -149,8 +199,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             var rules = await scope.ServiceProvider.GetRequiredService<IFlagRuleRepository>().GetOfSubjectAsync(personaId, default);
             views.Select(v => (v.Name, v.Lens, v.ReviewDays))
                 .Should().BeEquivalentTo(DemoClinicSeeds.Views.Select(v => (v.Name, v.Lens, v.ReviewDays)));
-            rules.Select(r => (r.Dataset, r.Field, r.Days, r.Comparison, r.Value, r.Level))
-                .Should().BeEquivalentTo(DemoClinicSeeds.Rules.Select(r => (r.Dataset, r.Field, r.Days, r.Comparison, r.Value, r.Level)));
+            rules.Should().BeEmpty("a personal rule of the persona's is a seed of an earlier release");
         }
         (await PersonaIdAsync()).Should().Be(personaId);
         await using (var conn = await OpenPostgresAsync())
@@ -405,7 +454,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
     }
 
     [Fact]
-    public async Task The_personas_views_and_rules_check_against_the_reports_engine()
+    public async Task The_personas_views_and_the_teams_rules_check_against_the_reports_engine()
     {
         await ProvisionAsync();
         var personaId = await PersonaIdAsync();
@@ -413,10 +462,12 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         using var scope = Fixture.Services.CreateScope();
         var catalogue = scope.ServiceProvider.GetRequiredService<IFlagRuleCatalogue>();
         var views = await scope.ServiceProvider.GetRequiredService<IPeopleViewRepository>().GetOfSubjectAsync(personaId, default);
-        var rules = await scope.ServiceProvider.GetRequiredService<IFlagRuleRepository>().GetOfSubjectAsync(personaId, default);
+        var rules = await scope.ServiceProvider.GetRequiredService<IFlagRuleRepository>()
+            .GetOfTeamAsync(await ClinicTeamIdAsync(), personaId, DateTime.UtcNow, default);
 
         views.Should().HaveCount(3);
-        rules.Should().HaveCount(3);
+        rules.Should().HaveCount(DemoClinicSeeds.TeamRules.Count);
+        rules!.Should().NotContain(r => r.Level == NotificationUrgency.Hazard);
         foreach (var view in views)
             catalogue.CheckFacts(view.Query).Should().BeEmpty(view.Name);
         foreach (var rule in rules)
@@ -429,20 +480,27 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         new { dataset = "current_status", field = "hoursSinceReading", comparison = "Above", value = 3, level = "Hazard" };
 
     [Fact]
-    public async Task The_persona_writes_its_own_views_and_rules_and_nothing_of_the_team()
+    public async Task The_persona_writes_its_own_views_and_no_rule_its_own_or_the_teams()
     {
         await ProvisionAsync();
         using var persona = await PersonaClientAsync();
         var teamId = await OnlyTeamIdAsync(persona);
-        var ruleId = await FirstRuleIdAsync(persona);
+        var ruleId = await FirstTeamRuleIdAsync(persona, teamId);
 
         var view = await persona.PostAsJsonAsync("/api/v4/me/people-views", OwnView);
         view.StatusCode.Should().Be(HttpStatusCode.Created, await view.Content.ReadAsStringAsync());
-        var rule = await persona.PutAsJsonAsync($"/api/v4/me/flag-rules/{ruleId}", StaleReading);
-        rule.StatusCode.Should().Be(HttpStatusCode.OK, await rule.Content.ReadAsStringAsync());
+        (await persona.PostAsJsonAsync("/api/v4/me/flag-rules", StaleReading)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await persona.PutAsJsonAsync($"/api/v4/me/flag-rules/{ruleId}", StaleReading)).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+        (await persona.DeleteAsync($"/api/v4/me/flag-rules/{ruleId}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
         (await persona.GetAsync($"/api/v4/me/teams/{teamId}/flag-rules")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await persona.GetAsync(
+            $"/api/v4/me/flag-rules/preview?dataset=glucose_statistics&field=timeBelow&days=14&comparison=Above&value=4&teamId={teamId}"))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
         (await persona.PostAsJsonAsync($"/api/v4/me/teams/{teamId}/flag-rules", StaleReading)).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+        (await persona.DeleteAsync($"/api/v4/me/teams/{teamId}/flag-rules/{ruleId}")).StatusCode
             .Should().Be(HttpStatusCode.Forbidden);
         (await persona.PutAsJsonAsync($"/api/v4/me/teams/{teamId}/name", new { name = "Renamed" })).StatusCode
             .Should().Be(HttpStatusCode.Forbidden);
@@ -476,24 +534,106 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         return teams.GetProperty("items").EnumerateArray().Should().ContainSingle().Subject.GetProperty("id").GetGuid();
     }
 
-    private static async Task<Guid> FirstRuleIdAsync(HttpClient client)
+    private static async Task<Guid> FirstTeamRuleIdAsync(HttpClient client, Guid teamId)
     {
-        var rules = await client.GetFromJsonAsync<JsonElement>("/api/v4/me/flag-rules");
+        var rules = await client.GetFromJsonAsync<JsonElement>($"/api/v4/me/teams/{teamId}/flag-rules");
         return rules.GetProperty("rules").EnumerateArray().First().GetProperty("rule").GetProperty("id").GetGuid();
     }
 
     private static Task<JsonElement> PermissionsAsync(HttpClient client) =>
         client.GetFromJsonAsync<JsonElement>("/api/v4/me/permissions");
 
+    private const string Tom = "tom";
+    private const string Rory = "rory";
+    private const string Lena = "lena";
+    private const string Katie = "katie";
+
+    /// <summary>
+    /// The people the flagged test seeds and asserts on. The other people are seeded by
+    /// <see cref="Every_other_person_of_the_clinic_seeds_through_the_seed_extras_endpoint"/>: seeding all ten for
+    /// <see cref="DemoClinic.PersonBackfillDays"/> in one test takes about three times as long.
+    /// </summary>
+    private static readonly string[] AssertedPeople = [Tom, Rory, Lena, Katie];
+
+    /// <summary>
+    /// The days the smoke seed covers: one full sensor cycle. Device changes are scheduled a cycle further back than the
+    /// seed, so every kind is written whatever the length.
+    /// </summary>
+    private const int SmokeSeedDays = 10;
+
     [Fact]
-    public async Task After_provision_and_seed_Lena_Tom_and_Rory_are_flagged_and_Katie_is_stale()
+    public async Task After_provision_and_seed_Tom_and_Rory_are_flagged_Lena_is_low_in_the_last_day_and_Katie_is_stale()
     {
         await ProvisionAsync();
+        await InDemoModeAsync(AssertSeededPeopleAreFlaggedAsync);
+    }
+
+    [Fact]
+    public async Task Every_other_person_of_the_clinic_seeds_through_the_seed_extras_endpoint()
+    {
+        await ProvisionAsync();
+        await InDemoModeAsync(async () =>
+        {
+            var seeded = await SeedPeopleAsync(DemoClinic.People.Select(p => p.Key).Except(AssertedPeople), SmokeSeedDays);
+            seeded.Should().HaveCount(DemoClinic.People.Count - AssertedPeople.Length);
+            foreach (var (key, holdsGlucose) in seeded)
+                holdsGlucose.Should().BeTrue($"{key} is seeded with glucose");
+        });
+    }
+
+    [Fact]
+    public async Task The_host_seed_runs_as_a_job_and_a_run_replaces_what_an_earlier_one_left()
+    {
+        await ProvisionAsync();
+        await InDemoModeAsync(async () =>
+        {
+            using var admin = AdminClient();
+            var tenants = Fixture.Services.GetRequiredService<ITenantRepository>();
+            async Task<TenantContext> RequestAsync(int days)
+            {
+                var seed = await admin.PostAsJsonAsync("/api/v4/admin/demo/seed-extras", new { days });
+                seed.StatusCode.Should().Be(HttpStatusCode.Accepted, await seed.Content.ReadAsStringAsync());
+                var status = await admin.GetFromJsonAsync<JsonElement>("/api/v4/admin/demo/seed-status");
+                status.GetProperty("pending").GetBoolean().Should().BeTrue("the seed waits for the scheduler");
+                var host = (await tenants.FindDemoTenantAsync(CancellationToken.None))!;
+                host.DemoConfig!.BackfillDays.Should().Be(days, "the request sets the days the job seeds");
+                return new TenantContext(host.Id, host.Slug, host.DisplayName, host.IsActive, host.IsDemo);
+            }
+
+            var longer = await RunSeedAsync(await RequestAsync(3));
+            longer.Readings.Should().BePositive();
+            longer.Treatments.Should().BePositive();
+            var shorter = await RunSeedAsync(await RequestAsync(2));
+            shorter.Readings.Should().BeLessThan(longer.Readings, "the third day the first run left is purged");
+            shorter.Treatments.Should().BeLessThan(longer.Treatments, "the third day the first run left is purged");
+        });
+    }
+
+    /// <summary>Runs the seed job for <paramref name="tenant"/> as the scheduler does, then counts what it holds.</summary>
+    private async Task<(int Readings, long Treatments)> RunSeedAsync(TenantContext tenant)
+    {
+        var job = Fixture.Services.GetServices<IScheduledJob>().Single(j => j.Name == DemoSampleSeedJob.JobName);
+        await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(DemoSampleSeedJob.JobName)))
+        {
+            (await job.RunAsync(new JobRun(tenant, null, 1, scope.ServiceProvider, DateTimeOffset.UtcNow), CancellationToken.None))
+                .Should().Be(JobOutcome.Done);
+        }
+
+        await using var read = TenantJobScope.Open(Fixture.Services, tenant, "test:demo-seed");
+        return (
+            await read.ServiceProvider.GetRequiredService<ISensorGlucoseRepository>()
+                .CountAsync(from: null, to: null, device: null, source: null, patientDeviceId: null),
+            await read.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.Treatments.ITreatmentService>()
+                .CountTreatmentsAsync());
+    }
+
+    private async Task InDemoModeAsync(Func<Task> act)
+    {
         var originalDemoMode = Fixture.DemoModeService.IsEnabled;
         Fixture.DemoModeService.IsEnabled = true;
         try
         {
-            await AssertSeededPeopleAreFlaggedAsync();
+            await act();
         }
         finally
         {
@@ -501,31 +641,123 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         }
     }
 
+    /// <summary>
+    /// Seeds each of <paramref name="keys"/> as the demo service does, side by side: each is its own tenant's. The
+    /// endpoint requests the seed job, which runs here as the scheduler runs it.
+    /// </summary>
+    /// <returns>Each person's key and whether their tenant then holds glucose.</returns>
+    private async Task<IReadOnlyList<(string Key, bool HoldsGlucose)>> SeedPeopleAsync(
+        IEnumerable<string> keys, int days = DemoClinic.PersonBackfillDays)
+    {
+        using var admin = AdminClient();
+        var tenants = Fixture.Services.GetRequiredService<ITenantRepository>();
+        var host = (await tenants.FindDemoTenantAsync(CancellationToken.None))!;
+        var job = Fixture.Services.GetServices<IScheduledJob>().Single(j => j.Name == DemoSampleSeedJob.JobName);
+        return await Task.WhenAll(keys.Select(async key =>
+        {
+            var seed = await admin.PostAsJsonAsync("/api/v4/admin/demo/seed-extras", new { days, person = key });
+            seed.StatusCode.Should().Be(HttpStatusCode.Accepted, $"{key}: {await seed.Content.ReadAsStringAsync()}");
+            (await seed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("pending").GetBoolean()
+                .Should().BeTrue($"{key}'s seed waits for the scheduler");
+
+            var person = DemoClinic.People.Single(p => p.Key == key);
+            var tenant = (await tenants.FindBySlugAsync(DemoClinic.SlugOf(host.Slug, person), CancellationToken.None))!;
+            tenant.DemoConfig!.BackfillDays.Should().Be(days, "the request sets the days the job seeds");
+            var context = new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.IsDemo);
+            await using var scope = TenantJobScope.Open(Fixture.Services, context, JobScheduler.AuditEndpointOf(DemoSampleSeedJob.JobName));
+            (await job.RunAsync(new JobRun(context, null, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), CancellationToken.None))
+                .Should().Be(JobOutcome.Done);
+            var glucose = await scope.ServiceProvider.GetRequiredService<ISensorGlucoseRepository>()
+                .GetAsync(from: null, to: null, device: null, source: null, limit: 1);
+            return (key, glucose.Any());
+        }));
+    }
+
+    [Fact]
+    public async Task Rory_is_flagged_by_the_rising_rule_while_he_climbs_and_Tom_is_not()
+    {
+        await ProvisionAsync();
+        await InDemoModeAsync(async () =>
+        {
+            await SeedPeopleAsync([Tom, Rory], SmokeSeedDays);
+            await EndWithAReadingRisingAsync(Rory, mgdlPerMinute: 4);
+            await EndWithAReadingRisingAsync(Tom, mgdlPerMinute: 0);
+
+            using var persona = await PersonaClientAsync();
+            JsonElement overview = default;
+            await Eventually.UntilAsync(
+                "the team's flag rules to be judged for every person",
+                async () =>
+                {
+                    var response = await persona.PostAsJsonAsync("/api/v4/me/tenants/overview", new { rules = "All" });
+                    overview = await response.Content.ReadFromJsonAsync<JsonElement>();
+                    return overview.GetProperty("peopleWithRulesPending").GetInt32() == 0;
+                },
+                step: TimeSpan.FromMilliseconds(250),
+                lastSeen: () => overview.ToString());
+
+            IEnumerable<JsonElement> RulesOf(string key) => overview.GetProperty("tenants").EnumerateArray()
+                .Single(t => t.GetProperty("slug").GetString() == DemoClinic.SlugOf(HostSlug, DemoClinic.People.Single(p => p.Key == key)))
+                .GetProperty("attention").EnumerateArray()
+                .Where(a => a.GetProperty("kind").GetString() == "FlagRule")
+                .Select(a => a.GetProperty("rule"));
+            bool Rising(string key) => RulesOf(key).Any(r => r.GetProperty("field").GetString() == CurrentStatusDataset.GlucoseRate);
+
+            Rising(Rory).Should().BeTrue("his latest reading says 4 mg/dL per minute, over the rule's rate");
+            RulesOf(Rory).Single(r => r.GetProperty("field").GetString() == CurrentStatusDataset.GlucoseRate)
+                .GetProperty("value").GetDouble().Should().Be(4);
+            Rising(Tom).Should().BeFalse("his latest reading says flat");
+        });
+    }
+
+    /// <summary>
+    /// How far ahead the reading is dated. The demo clinic's people are fed once a minute (<c>SampleDataFeedScope</c>), and a
+    /// feed reading written after the test's would be the latest and carry no stored rate; no feed reading is dated this far on.
+    /// </summary>
+    private static readonly TimeSpan NewestAhead = TimeSpan.FromMinutes(10);
+
+    /// <summary>Gives the person the newest reading, which carries <paramref name="mgdlPerMinute"/> as the rate its device stored.</summary>
+    private async Task EndWithAReadingRisingAsync(string key, double mgdlPerMinute)
+    {
+        var host = (await Fixture.Services.GetRequiredService<ITenantRepository>().FindDemoTenantAsync(CancellationToken.None))!;
+        var person = DemoClinic.People.Single(p => p.Key == key);
+        var tenant = (await Fixture.Services.GetRequiredService<ITenantRepository>()
+            .FindBySlugAsync(DemoClinic.SlugOf(host.Slug, person), CancellationToken.None))!;
+        var context = new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.IsDemo);
+        await using var scope = TenantJobScope.Open(Fixture.Services, context, "test:demo-rate");
+
+        var readings = scope.ServiceProvider.GetRequiredService<ISensorGlucoseRepository>();
+        var seeded = (await readings.GetAsync(from: null, to: null, device: null, source: null, limit: 1)).Single();
+        await readings.CreateAsync(
+            new SensorGlucose
+            {
+                Id = Guid.CreateVersion7(),
+                Timestamp = DateTime.UtcNow + NewestAhead,
+                Mgdl = seeded.Mgdl,
+                TrendRate = mgdlPerMinute,
+                DataSource = seeded.DataSource,
+                Device = seeded.Device,
+                PatientDeviceId = seeded.PatientDeviceId,
+            },
+            WriteOrigin.Live);
+    }
+
     private async Task AssertSeededPeopleAreFlaggedAsync()
     {
-        using (var admin = AdminClient())
-        {
-            foreach (var person in DemoClinic.People)
-            {
-                var seed = await admin.PostAsJsonAsync(
-                    "/api/v4/admin/demo/seed-extras",
-                    new { days = DemoClinic.PersonBackfillDays, includeGlucose = true, person = person.Key });
-                seed.StatusCode.Should().Be(HttpStatusCode.OK, await seed.Content.ReadAsStringAsync());
-            }
-        }
+        // The people not seeded here stay empty, and an empty site is judged at once.
+        await SeedPeopleAsync(AssertedPeople);
 
         using var persona = await PersonaClientAsync();
         JsonElement overview = default;
         await Eventually.UntilAsync(
-            "the persona's flag rules to be judged for every person",
+            "the team's flag rules to be judged for every person",
             async () =>
             {
                 var response = await persona.PostAsJsonAsync("/api/v4/me/tenants/overview", new { rules = "All" });
                 overview = await response.Content.ReadFromJsonAsync<JsonElement>();
                 return overview.GetProperty("peopleWithRulesPending").GetInt32() == 0;
             },
-            patience: TimeSpan.FromMinutes(2),
-            step: TimeSpan.FromSeconds(1),
+            step: TimeSpan.FromMilliseconds(250),
             lastSeen: () => overview.ToString());
 
         JsonElement ItemOf(string key) => overview.GetProperty("tenants").EnumerateArray()
@@ -533,15 +765,38 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         IEnumerable<string?> ReasonsOf(string key) => ItemOf(key).GetProperty("attention").EnumerateArray()
             .Select(a => a.GetProperty("kind").GetString());
 
-        foreach (var flagged in new[] { "lena", "tom", "rory" })
+        foreach (var flagged in new[] { Tom, Rory })
         {
             ItemOf(flagged).GetProperty("latest").ValueKind.Should().NotBe(JsonValueKind.Null, $"{flagged} has readings: {ItemOf(flagged)}");
             ReasonsOf(flagged).Should().Contain("FlagRule", $"{flagged} meets a flag rule").And.NotContain("NoRecentReading");
         }
 
-        ItemOf("katie").GetProperty("latest").ValueKind.Should().NotBe(JsonValueKind.Null, "Katie has readings, but old ones");
-        ItemOf("katie").GetProperty("status").GetString().Should().Be("Stale");
-        var quiet = ItemOf("katie").GetProperty("attention").EnumerateArray()
+        ReasonsOf(Lena).Should().NotContain("FlagRule", "a short low each night is under every two-week rule");
+        var lowView = DemoClinicSeeds.Views.Single(v => v.Name == "Low in the last day").Query.Filters!.Single();
+        JsonElement low = default;
+        await Eventually.UntilAsync(
+            "the low in the last day filter to be judged for every person",
+            async () =>
+            {
+                var response = await persona.PostAsJsonAsync("/api/v4/me/tenants/overview", new
+                {
+                    query = new { filters = new[] { new
+                    {
+                        kind = "Fact", dataset = lowView.Dataset, field = lowView.Field, days = lowView.Days,
+                        comparison = lowView.Comparison.ToString(), value = lowView.Value,
+                    } } },
+                });
+                low = await response.Content.ReadFromJsonAsync<JsonElement>();
+                return low.GetProperty("peopleWithRulesPending").GetInt32() == 0;
+            },
+            step: TimeSpan.FromMilliseconds(250),
+            lastSeen: () => low.ToString());
+        low.GetProperty("tenants").EnumerateArray().Select(t => t.GetProperty("slug").GetString())
+            .Should().Contain(DemoClinic.SlugOf(HostSlug, DemoClinic.People.Single(p => p.Key == Lena)));
+
+        ItemOf(Katie).GetProperty("latest").ValueKind.Should().NotBe(JsonValueKind.Null, "Katie has readings, but old ones");
+        ItemOf(Katie).GetProperty("status").GetString().Should().Be("Stale");
+        var quiet = ItemOf(Katie).GetProperty("attention").EnumerateArray()
             .Single(a => a.GetProperty("kind").GetString() == "NoRecentReading");
         quiet.GetProperty("minutesSinceReading").GetInt32().Should().BeGreaterThan(120);
     }
@@ -588,6 +843,42 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         return AuthTestHelpers.CreateTenantBearerClient(Fixture, HostSlug, BaseDomain, token!);
     }
 
+    /// <summary>Each person's goals as <c>key:field:state:proposer:accepter</c>, by the names their record gives.</summary>
+    private async Task<List<string>> GoalRowsAsync()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var rows = new List<string>();
+        foreach (var person in DemoClinic.People)
+        {
+            rows.AddRange(await conn.QueryAsync(
+                """
+                SELECT g.field || ':' || g.state || ':' || coalesce(p.name, '') || ':' || coalesce(a.name, '')
+                FROM goals g JOIN tenants t ON t.id = g.tenant_id
+                LEFT JOIN subjects p ON p.id = g.proposed_by
+                LEFT JOIN subjects a ON a.id = g.agreed_by
+                WHERE t.slug = @slug
+                """,
+                r => $"{person.Key}:{r.GetString(0)}",
+                ("slug", DemoClinic.SlugOf(HostSlug, person))));
+        }
+
+        return rows;
+    }
+
+    private async Task<List<Guid>> PersonOwnerIdsAsync()
+    {
+        await using var conn = await OpenPostgresAsync();
+        return await conn.QueryAsync(
+            """
+            SELECT m.subject_id FROM tenant_members m
+            JOIN tenant_demo_config c ON c.tenant_id = m.tenant_id
+            JOIN subjects s ON s.id = m.subject_id
+            WHERE c.kind = 'person' AND m.username = @owner AND s.is_demo_subject
+            """,
+            r => r.GetGuid(0),
+            ("owner", DemoTenantService.PersonOwnerUsername));
+    }
+
     private async Task<Guid> PersonaIdAsync()
     {
         await using var conn = await OpenPostgresAsync();
@@ -626,7 +917,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
             ["tenant_member_reasons"] = "SELECT r.id::text FROM tenant_member_reasons r JOIN tenant_members m ON m.id = r.tenant_member_id WHERE m.subject_id = @p",
             ["tenant_member_roles"] = "SELECT r.tenant_member_id::text || ':' || r.tenant_role_id::text FROM tenant_member_roles r JOIN tenant_members m ON m.id = r.tenant_member_id WHERE m.subject_id = @p",
             ["people_views"] = "SELECT id::text FROM people_views WHERE subject_id = @p",
-            ["flag_rules"] = "SELECT id::text FROM flag_rules WHERE subject_id = @p",
+            ["flag_rules"] = "SELECT r.id::text FROM flag_rules r JOIN tenant_demo_config c ON c.clinic_team_id = r.team_id",
         };
 
         var rows = new Dictionary<string, List<string>>();
@@ -670,7 +961,7 @@ public class DemoClinicIntegrationTests(ApiIntegrationTestFixture fixture, ITest
     /// <summary>A rule of the team's own, written past the policies on <c>flag_rules</c>, which let only a manager write one.</summary>
     private async Task<Guid> SeedTeamRuleAsync(Guid teamId)
     {
-        var seed = DemoClinicSeeds.Rules[0];
+        var seed = DemoClinicSeeds.TeamRules[0];
         var ruleId = Guid.CreateVersion7();
         await using var conn = await OpenPostgresAsync();
         await conn.ExecuteAsync(

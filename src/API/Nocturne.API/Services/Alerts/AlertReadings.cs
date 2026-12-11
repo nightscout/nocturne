@@ -16,8 +16,11 @@ internal static class AlertReadings
     /// <summary>How far before a reading with no value an alert context looks for one with a value.</summary>
     internal static readonly TimeSpan UsableReadingLookback = TimeSpan.FromHours(24);
 
-    /// <summary>Whether <paramref name="reading"/> carries a glucose value.</summary>
-    public static bool HasValue(SensorGlucose reading) => reading.Mgdl > 0;
+    /// <summary>
+    /// Whether <paramref name="reading"/> carries a glucose value an alert reads
+    /// (<see cref="SensorGlucoseQualityRules.HasUsableValue"/>): an untrusted reading has none.
+    /// </summary>
+    public static bool HasValue(SensorGlucose reading) => reading.HasUsableValue();
 
     /// <summary>
     /// The <see cref="UsableLookBack"/> for <paramref name="newest"/>, a reading with no value,

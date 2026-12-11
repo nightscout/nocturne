@@ -9,7 +9,7 @@ public static class ConnectorUrl
     /// </summary>
     /// <param name="url">The URL as stored in the tenant's connector configuration.</param>
     /// <param name="connectorName">Names the connector in the rejection messages.</param>
-    /// <exception cref="InvalidOperationException">
+    /// <exception cref="UnusableConnectorAddressException">
     ///     <paramref name="url"/> is blank; or carries a scheme other than http/https; or is
     ///     neither, and does not read as a host — a leading slash, a colon introducing something
     ///     other than a port, or anything that will not parse once behind <c>https://</c>.
@@ -18,11 +18,11 @@ public static class ConnectorUrl
     {
         // Blank is separated from the rest only to name it in the message.
         if (string.IsNullOrWhiteSpace(url))
-            throw new InvalidOperationException($"{connectorName} URL is not configured");
+            throw new UnusableConnectorAddressException($"{connectorName} URL is not configured");
 
         return TryResolveBase(url, out var resolved)
             ? resolved
-            : throw new InvalidOperationException($"{connectorName} URL must be http or https");
+            : throw new UnusableConnectorAddressException($"{connectorName} URL must be http or https");
     }
 
     /// <summary>

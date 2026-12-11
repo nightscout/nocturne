@@ -48,6 +48,10 @@ public class PeopleViewEntity : IEntityTimestamped
     [Column("review_days")]
     public int? ReviewDays { get; set; }
 
+    /// <summary>The <see cref="PeopleView.Columns"/> as a JSON list; null when the view names none.</summary>
+    [Column("columns", TypeName = "jsonb")]
+    public string? Columns { get; set; }
+
     [Column("created_at")]
     public DateTime CreatedAt { get; set; }
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
@@ -13,7 +14,7 @@ namespace Nocturne.Connectors.Core.Services;
 /// </summary>
 public abstract class ConnectorCredentialVerifier<TConfig>(
     IConnectorRegistration<TConfig> registration,
-    IConnectorConfigurationService configService)
+    [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService)
     : IConnectorCredentialVerifier
     where TConfig : BaseConnectorConfiguration, new()
 {
@@ -56,7 +57,7 @@ public abstract class ConnectorCredentialVerifier<TConfig>(
 
                 await _reader.ApplySecretsAsync(config, storedSecrets, ct);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or JsonException)
+            catch (JsonException)
             {
                 return ConnectorCredentialVerificationResult.Failed("The stored configuration could not be read.");
             }

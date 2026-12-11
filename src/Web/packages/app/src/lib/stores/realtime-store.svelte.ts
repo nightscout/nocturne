@@ -12,6 +12,7 @@ import {
 } from "./initial-reads";
 import { relativeAge, toDate } from "#lib/utils/formatting.js";
 import { afterNextPaint } from "#lib/utils/after-next-paint.js";
+import type { MissingTherapySetting } from "@nocturne/charts";
 import type {
   Entry,
   WebSocketConfig,
@@ -43,24 +44,21 @@ import type {
 } from "#lib/api/index.js";
 
 /**
- * Nightscout v1/v2 device status shape received via WebSocket and legacy API.
- * The generated client no longer exports this type; define it locally.
+ * Nightscout v1/v2 device status shape received via WebSocket and legacy API. The generated client
+ * no longer exports this type; define it locally.
  */
 export interface DeviceStatus extends PillsDeviceStatus {
   _id?: string;
   uploader?: Record<string, unknown>;
 }
-import { NotificationUrgency, TrackerRealtimeAction } from "#lib/api/index.js";
+import { AlarmUrgency, NotificationUrgency, TrackerRealtimeAction } from "#lib/api/index.js";
 import { reachedStep } from "#lib/components/trackers/schedule.js";
-import {
-  mergeEntryRecords,
-  type EntryRecord,
-} from "#lib/constants/entry-categories.js";
+import { mergeEntryRecords, type EntryRecord } from "#lib/constants/entry-categories.js";
 import { toast } from "svelte-sonner";
 import { isErrorStatus, presentConnection } from "./connection-indicator.svelte";
 import * as alarmState from "#lib/stores/alarm-state.svelte.js";
 import { closeAlertNotification, raiseAlertNotification } from "./alert-notifications.svelte";
-import { getContext, setContext } from "svelte";
+import { getContext, setContext, untrack } from "svelte";
 import {
   apsSnapshotClient,
   bgCheckClient,
@@ -82,28 +80,24 @@ import {
 } from "#lib/api/pills-processor.js";
 import { isEntryDocument, isRecordDocument } from "#lib/websocket/payloads.js";
 import { isRecord } from "#lib/utils/type-guards.js";
-import {
-  SyncPhase,
-  type V4BasalInjectionStatus,
-} from "@nocturne/api-client";
+import { SyncPhase, type V4BasalInjectionStatus } from "@nocturne/api-client";
 import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
 import { toIsoString } from "#lib/utils/api-date.js";
-import {
-  resolveChartThresholds,
-  type ChartThresholds,
-} from "@nocturne/charts/core";
+import { resolveChartThresholds, type ChartThresholds } from "@nocturne/charts/core";
 
 /** The tracker levels loud enough for the notifications list; Info stays on the pill. */
-const TRACKER_NOTIFICATION_LEVELS: Partial<Record<NotificationUrgency, "warn" | "hazard" | "urgent">> = {
+const TRACKER_NOTIFICATION_LEVELS: Partial<
+  Record<NotificationUrgency, "warn" | "hazard" | "urgent">
+> = {
   [NotificationUrgency.Warn]: "warn",
   [NotificationUrgency.Hazard]: "hazard",
   [NotificationUrgency.Urgent]: "urgent",
 };
 
 /**
- * Normalize a V4 SensorGlucose DTO (REST shape: `id` + `mgdl`, no `_id`/`sgv`) into the Entry
- * shape the store uses. `_id` is the id the reading is served under on the legacy surfaces, which
- * is the one the realtime broadcast carries, so REST-backfilled and live-pushed copies pair by id.
+ * Normalize a V4 SensorGlucose DTO (REST shape: `id` + `mgdl`, no `_id`/`sgv`) into the Entry shape
+ * the store uses. `_id` is the id the reading is served under on the legacy surfaces, which is the
+ * one the realtime broadcast carries, so REST-backfilled and live-pushed copies pair by id.
  */
 export function sensorGlucoseToEntry(sg: SensorGlucose): Entry {
   // `trend` is dropped: SensorGlucose names it (GlucoseTrend) where Entry holds
@@ -126,21 +120,21 @@ export const RECENT_READINGS = 5;
  * The readings the store starts from: those since `from`, which the caller sets to the sidebar
  * sparkline's window ({@link GLUCOSE_WINDOW_HOURS}), the only reader of the store's history. The
  * window is left open-ended so a reading stamped ahead of the browser's clock is still the current
- * one. An uploader that has been quiet for most of the window still has a current reading, delta and
- * recent list to show, so a sparse window is topped up with the newest readings.
+ * one. An uploader that has been quiet for most of the window still has a current reading, delta
+ * and recent list to show, so a sparse window is topped up with the newest readings.
  */
 export async function loadInitialGlucose(
   sensorGlucose: SensorGlucoseClient,
   from: string
 ): Promise<Entry[]> {
   try {
-    const recent = ((await sensorGlucose.getAll(from, undefined, 1000)).data ?? []).map(
+    const recent = ((await sensorGlucose.getTrusted(from, undefined, 1000)).data ?? []).map(
       sensorGlucoseToEntry
     );
     if (recent.length >= RECENT_READINGS) return recent;
-    const latest = ((await sensorGlucose.getAll(undefined, undefined, RECENT_READINGS)).data ?? []).map(
-      sensorGlucoseToEntry
-    );
+    const latest = (
+      (await sensorGlucose.getTrusted(undefined, undefined, RECENT_READINGS)).data ?? []
+    ).map(sensorGlucoseToEntry);
     return [...recent, ...unseenEntries(recent, latest)];
   } catch {
     return [];
@@ -191,24 +185,32 @@ export class RealtimeStore {
   private _initStarted = false;
 
   /**
-   * Storage creates can arrive as hundreds of individual Socket.IO messages
-   * during connector catch-up. Applying each one immediately replaces and
-   * sorts the full entries array, which also recomputes every chart derived
-   * from it. Buffer a short burst and commit it as one reactive update.
+   * Storage creates can arrive as hundreds of individual Socket.IO messages during connector
+   * catch-up. Applying each one immediately replaces and sorts the full entries array, which also
+   * recomputes every chart derived from it. Buffer a short burst and commit it as one reactive
+   * update.
    */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- batch buffer; the flush commits it to $state as one update
   private pendingEntryCreates = new Map<string, Entry>();
   private entryCreateFlushTimeout: ReturnType<typeof setTimeout> | null = null;
   private pendingRemovals: Record<string, InAppNotificationDto> = {};
-  /** Ids the server has archived, newest last. A broadcast that crosses the archive on the wire
-   *  (mark all read sends an update for every notification it touched) must not list one again. */
+  /**
+   * Ids the server has archived, newest last. A broadcast that crosses the archive on the wire
+   * (mark all read sends an update for every notification it touched) must not list one again.
+   */
   private archivedIds: string[] = [];
   private static readonly ENTRY_CREATE_BATCH_MS = 100;
 
-  /** True once every starting read is applied, not only the current reading ({@link currentReadingLoaded}). */
+  /**
+   * True once every starting read is applied, not only the current reading
+   * ({@link currentReadingLoaded}).
+   */
   isReady = $state(false);
 
-  /** True once the starting readings, loop snapshots and therapy state are applied; ahead of {@link isReady}. */
+  /**
+   * True once the starting readings, loop snapshots and therapy state are applied; ahead of
+   * {@link isReady}.
+   */
   currentReadingLoaded = $state(false);
 
   /** Current time state (updated every second) */
@@ -238,16 +240,22 @@ export class RealtimeStore {
   private backgroundPollInterval: ReturnType<typeof setInterval> | null = null;
   private static readonly BACKGROUND_POLL_MS = 30_000; // 30s — browsers throttle setInterval to ~60s in hidden tabs, so aim for ~1 poll per minute worst-case
 
-  /** Whether the user has been told the connection is down, so the recovery
-   *  notice only appears if there was a loss to recover from. */
+  /**
+   * Whether the user has been told the connection is down, so the recovery notice only appears if
+   * there was a loss to recover from.
+   */
   private announcedDisconnect = $state(false);
   private disconnectNoticeTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Socket.io disconnects on transport churn and page teardown, so wait to see
-   *  whether the loss is real before interrupting the user. */
+  /**
+   * Socket.io disconnects on transport churn and page teardown, so wait to see whether the loss is
+   * real before interrupting the user.
+   */
   private static readonly DISCONNECT_NOTICE_DELAY_MS = 10_000;
 
-  /** Foreground safety-net poll: runs while the tab is visible to recover from a
-   *  silently-stalled ("zombie") socket the browser still believes is connected. */
+  /**
+   * Foreground safety-net poll: runs while the tab is visible to recover from a silently-stalled
+   * ("zombie") socket the browser still believes is connected.
+   */
   private foregroundPollInterval: ReturnType<typeof setInterval> | null = null;
   private static readonly FOREGROUND_POLL_MS = 60_000; // re-check staleness every 60s while visible
   private static readonly DATA_STALE_MS = 5 * 60_000;
@@ -271,6 +279,8 @@ export class RealtimeStore {
   deviceStatuses = $state.raw<DeviceStatus[]>([]);
   profile = $state<ProfileSummary | null>(null);
   trackerInstances = $state.raw<TrackerInstanceDto[]>([]);
+  /** Bumped when a realtime tracker Complete or Delete changes what the history lists. */
+  trackerHistoryRevision = $state(0);
   trackerDefinitions = $state.raw<TrackerDefinitionDto[]>([]);
   /** The legacy consumable ages no tracker covers; empty for a reader the server shows none. */
   legacyFallbacks = $state.raw<LegacyFallbackDto[]>([]);
@@ -280,7 +290,8 @@ export class RealtimeStore {
 
   /**
    * Bumped on every legacy treatments event, which the store does not otherwise apply, and on every
-   * native record event, whose in-place update leaves the record arrays' length and ends unchanged.
+   * native record event, whose in-place update leaves the record arrays' length and ends
+   * unchanged.
    */
   treatmentRevision = $state(0);
 
@@ -302,6 +313,13 @@ export class RealtimeStore {
   apsSnapshots = $state.raw<ApsSnapshot[]>([]);
   /** Server-calculated IOB for the IOB pill's fallback, set by the authenticated layout. */
   calculatedIob = $state<number | undefined>();
+  /**
+   * Whether the server has no IOB because no insulin action time is set, set by the authenticated
+   * layout.
+   */
+  noInsulinActionTime = $state(false);
+  /** The settings whose absence leaves the server with no COB, set by the authenticated layout. */
+  cobMissingSettings = $state<readonly MissingTherapySetting[]>([]);
   /** Server-calculated COB for the COB pill's fallback, set by the authenticated layout. */
   calculatedCob = $state<number | undefined>();
   /** Server-read last long-acting dose for the Basal pill, set by the authenticated layout. */
@@ -317,15 +335,15 @@ export class RealtimeStore {
   chartThresholds = $state.raw<ChartThresholdsDto | null>(null);
 
   /** Connection state (with safe initialization) */
-  connectionStatus = $derived(
-    this.websocketClient?.connectionStatus || "idle"
-  );
+  connectionStatus = $derived(this.websocketClient?.connectionStatus || "idle");
   isConnected = $derived(this.websocketClient?.isConnected || false);
   connectionError = $derived(this.websocketClient?.lastError || null);
-  /** The user-facing "Connection Error": latched only once the socket has stayed
-   *  in an error status for `DISCONNECT_NOTICE_DELAY_MS` while the page is
-   *  visible, so a background-tab suspension never presents as an outage. A
-   *  definitive denial ends it: that session is shown as not live, not failed. */
+  /**
+   * The user-facing "Connection Error": latched only once the socket has stayed in an error status
+   * for `DISCONNECT_NOTICE_DELAY_MS` while the page is visible, so a background-tab suspension
+   * never presents as an outage. A definitive denial ends it: that session is shown as not live,
+   * not failed.
+   */
   connectionUnavailable = $derived(
     this.announcedDisconnect &&
       this.connectionStatus !== "connected" &&
@@ -346,13 +364,11 @@ export class RealtimeStore {
   );
 
   /**
-   * Meter and calibration entries share the entries collection, but the current reading, its
-   * delta and its trend are the CGM's, matching the summary's `current` on `mills`.
+   * Meter and calibration entries share the entries collection, but the current reading, its delta
+   * and its trend are the CGM's, matching the summary's `current` on `mills`.
    */
   private sensorReadingsNewestFirst = $derived(
-    this.entries
-      .filter((e) => e.type === "sgv")
-      .sort((a, b) => (b.mills || 0) - (a.mills || 0))
+    this.entries.filter((e) => e.type === "sgv").sort((a, b) => (b.mills || 0) - (a.mills || 0))
   );
 
   currentEntry = $derived(this.sensorReadingsNewestFirst[0] ?? null);
@@ -363,9 +379,7 @@ export class RealtimeStore {
 
   /** Current glucose values */
   currentBG = $derived(this.currentEntry?.sgv ?? this.currentEntry?.mgdl ?? 0);
-  previousBG = $derived(
-    this.previousEntry?.sgv ?? this.previousEntry?.mgdl ?? null
-  );
+  previousBG = $derived(this.previousEntry?.sgv ?? this.previousEntry?.mgdl ?? null);
 
   bgDelta = $derived(
     glucoseDelta(
@@ -376,9 +390,9 @@ export class RealtimeStore {
   );
 
   /**
-   * Trend direction exactly as the reading carried it, empty when it carried none.
-   * Consumers render the unknown state; substituting a drawable direction here would
-   * report a trend the CGM never sent.
+   * Trend direction exactly as the reading carried it, empty when it carried none. Consumers render
+   * the unknown state; substituting a drawable direction here would report a trend the CGM never
+   * sent.
    */
   direction = $derived(this.currentEntry?.direction ?? "");
 
@@ -391,7 +405,10 @@ export class RealtimeStore {
   /** Human readable time since last update */
   timeSinceReading = $derived(relativeAge(this.lastUpdated, { now: this.now }));
 
-  /** `now` at minute resolution, so windows cut from it re-evaluate once a minute rather than every tick. */
+  /**
+   * `now` at minute resolution, so windows cut from it re-evaluate once a minute rather than every
+   * tick.
+   */
   nowMinute = $derived(Math.floor(this.now / 60_000) * 60_000);
 
   /** Recent v4 entries — merged boluses + carb intakes + bg checks + notes + device events */
@@ -434,7 +451,7 @@ export class RealtimeStore {
 
         const age = instance.startedAt
           ? (this.now - (toDate(instance.startedAt)?.getTime() ?? this.now)) / (1000 * 60 * 60)
-          : instance.ageHours ?? 0;
+          : (instance.ageHours ?? 0);
         return {
           ...instance,
           level,
@@ -443,7 +460,9 @@ export class RealtimeStore {
         };
       })
       .filter(
-        (n): n is TrackerInstanceDto & {
+        (
+          n
+        ): n is TrackerInstanceDto & {
           level: "warn" | "hazard" | "urgent";
           reachedDescription: string | undefined;
           ageHours: number;
@@ -454,6 +473,29 @@ export class RealtimeStore {
   constructor(private readonly config: WebSocketConfig) {
     this.websocketClient = new WebSocketClient(config);
     this.setupEventHandlers();
+  }
+
+  /**
+   * Disposes the effect root the store's deriveds belong to; null for a store built outside
+   * {@link owned}.
+   */
+  private releaseReactivity: (() => void) | null = null;
+
+  /**
+   * A store whose deriveds belong to an effect root of its own, released by {@link destroy}. Built
+   * in a component instead, they would belong to that component's effect, and a later component
+   * reusing the store after that one is destroyed (as the app mounted again after a failed
+   * hydration does) would read every derived at the value it last held.
+   */
+  static owned(config: WebSocketConfig): RealtimeStore {
+    let store: RealtimeStore | undefined;
+    const release = $effect.root(() => {
+      store = untrack(() => new RealtimeStore(config));
+    });
+    // A server render never runs an effect root's function, and its deriveds track nothing.
+    if (!store) return new RealtimeStore(config);
+    store.releaseReactivity = release;
+    return store;
   }
 
   /** Initialize WebSocket connection - data will be populated via real-time events */
@@ -473,7 +515,7 @@ export class RealtimeStore {
       // socket. A silently-stalled socket (still "connected" but not delivering) otherwise
       // only recovers on refocus/reload. Re-check periodically; backfill once data is stale.
       this.foregroundPollInterval = setInterval(() => {
-        if (document.visibilityState !== 'visible') return;
+        if (document.visibilityState !== "visible") return;
         if (this.isDataStale()) {
           this.performBackfillIfNeeded(true);
         }
@@ -481,33 +523,33 @@ export class RealtimeStore {
 
       // Add visibility change listener for sleep/wake detection (tab switching)
       this.handleVisibilityChange = () => {
-        if (document.visibilityState === 'visible') {
+        if (document.visibilityState === "visible") {
           // Snap now immediately so time-since displays don't lag
           this.now = Date.now();
           this.stopBackgroundPolling();
           this.clearDisconnectNotice();
           this.websocketClient.ensureConnected();
           if (!this.websocketClient.isConnected) this.scheduleDisconnectNotice();
-          console.log('[RealtimeStore] Page became visible, backfilling missed data...');
+          console.log("[RealtimeStore] Page became visible, backfilling missed data...");
           // Always backfill on return — timers are unreliable in hidden tabs
           // so we can't trust lastEventReceived to be meaningful
           this.performBackfillIfNeeded(true);
           void this.refreshTrackers();
         } else {
           this.clearDisconnectNotice();
-          console.log('[RealtimeStore] Page hidden, starting background polling...');
+          console.log("[RealtimeStore] Page hidden, starting background polling...");
           this.startBackgroundPolling();
         }
       };
-      document.addEventListener('visibilitychange', this.handleVisibilityChange);
+      document.addEventListener("visibilitychange", this.handleVisibilityChange);
 
       // Add window focus listener for app switching (browser stays visible but loses focus)
       this.handleWindowFocus = () => {
         this.now = Date.now();
-        console.log('[RealtimeStore] Window focused, checking for backfill...');
+        console.log("[RealtimeStore] Window focused, checking for backfill...");
         this.performBackfillIfNeeded();
       };
-      window.addEventListener('focus', this.handleWindowFocus);
+      window.addEventListener("focus", this.handleWindowFocus);
     }
 
     // Skip if WebSocket URL is not available (SSR scenario)
@@ -524,20 +566,69 @@ export class RealtimeStore {
       } = initialReadWindows(initialReadsClock(initialReadsStash(), Date.now()));
       const currentReading = Promise.all([
         loadInitialGlucose(sensorGlucoseClient(), glucoseFrom),
-        apsSnapshotClient().getAll(oneDayAgo, now, APS_SNAPSHOT_CAP).then((r) => r.data ?? []).catch((e) => { console.error("Failed to load apsSnapshots:", e); return []; }),
-        currentTherapyStateClient().getCurrentTherapyState().catch((e) => { console.error("Failed to load currentTherapyState:", e); return null; }),
+        apsSnapshotClient()
+          .getAll(oneDayAgo, now, APS_SNAPSHOT_CAP)
+          .then((r) => r.data ?? [])
+          .catch((e) => {
+            console.error("Failed to load apsSnapshots:", e);
+            return [];
+          }),
+        currentTherapyStateClient()
+          .getCurrentTherapyState()
+          .catch((e) => {
+            console.error("Failed to load currentTherapyState:", e);
+            return null;
+          }),
       ]);
       void this.readLegacyFallbacks();
       const rest = Promise.all([
-        profileClient().getProfileSummary().catch(() => null),
-        trackersClient().getDefinitions().catch(() => null),
-        trackersClient().getActiveInstances().catch(() => null),
-        notificationsClient().getNotifications().catch(() => []),
-        bolusClient().getAll(oneDayAgo, now, CARE_RECORD_CAP).then((r) => r.data ?? []).catch((e) => { console.error("Failed to load boluses:", e); return []; }),
-        carbIntakeClient().getAll(oneDayAgo, now, CARE_RECORD_CAP).then((r) => r.data ?? []).catch((e) => { console.error("Failed to load carbIntakes:", e); return []; }),
-        bgCheckClient().getAll(oneDayAgo, now, CARE_RECORD_CAP).then((r) => r.data ?? []).catch((e) => { console.error("Failed to load bgChecks:", e); return []; }),
-        noteClient().getAll(oneDayAgo, now, CARE_RECORD_CAP).then((r) => r.data ?? []).catch((e) => { console.error("Failed to load notes:", e); return []; }),
-        deviceEventClient().getAll(oneDayAgo, now, CARE_RECORD_CAP).then((r) => r.data ?? []).catch((e) => { console.error("Failed to load deviceEvents:", e); return []; }),
+        profileClient()
+          .getProfileSummary()
+          .catch(() => null),
+        trackersClient()
+          .getDefinitions()
+          .catch(() => null),
+        trackersClient()
+          .getActiveInstances()
+          .catch(() => null),
+        notificationsClient()
+          .getNotifications()
+          .catch(() => []),
+        bolusClient()
+          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
+          .then((r) => r.data ?? [])
+          .catch((e) => {
+            console.error("Failed to load boluses:", e);
+            return [];
+          }),
+        carbIntakeClient()
+          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
+          .then((r) => r.data ?? [])
+          .catch((e) => {
+            console.error("Failed to load carbIntakes:", e);
+            return [];
+          }),
+        bgCheckClient()
+          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
+          .then((r) => r.data ?? [])
+          .catch((e) => {
+            console.error("Failed to load bgChecks:", e);
+            return [];
+          }),
+        noteClient()
+          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
+          .then((r) => r.data ?? [])
+          .catch((e) => {
+            console.error("Failed to load notes:", e);
+            return [];
+          }),
+        deviceEventClient()
+          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
+          .then((r) => r.data ?? [])
+          .catch((e) => {
+            console.error("Failed to load deviceEvents:", e);
+            return [];
+          }),
       ]);
       this.websocketClient.prefetchTicket();
       releaseInitialReads();
@@ -691,7 +782,10 @@ export class RealtimeStore {
     });
 
     this.websocketClient.on("syncProgress", (event: SyncProgressEvent) => {
-      this.syncProgressByConnector = { ...this.syncProgressByConnector, [event.connectorId]: event };
+      this.syncProgressByConnector = {
+        ...this.syncProgressByConnector,
+        [event.connectorId]: event,
+      };
       if (event.phase === SyncPhase.Syncing) return;
 
       // Show the completed/failed state briefly, then clear — unless a new run for the same
@@ -702,7 +796,6 @@ export class RealtimeStore {
         this.syncProgressByConnector = rest;
       }, RealtimeStore.TERMINAL_SYNC_PROGRESS_LINGER_MS);
     });
-
   }
 
   /** Handle real-time data updates */
@@ -770,9 +863,7 @@ export class RealtimeStore {
     if (colName === "entries" && this.isEntry(doc)) {
       this.queueEntryCreate(doc);
     } else if (colName === "devicestatus" && this.isDeviceStatus(doc)) {
-      const exists = this.deviceStatuses.some(
-        (ds) => ds._id === doc._id
-      );
+      const exists = this.deviceStatuses.some((ds) => ds._id === doc._id);
 
       if (!exists) {
         this.advanceBackfillCursor();
@@ -795,7 +886,7 @@ export class RealtimeStore {
 
     this.entryCreateFlushTimeout = setTimeout(
       () => this.flushPendingEntryCreates(),
-      RealtimeStore.ENTRY_CREATE_BATCH_MS,
+      RealtimeStore.ENTRY_CREATE_BATCH_MS
     );
   }
 
@@ -829,11 +920,7 @@ export class RealtimeStore {
     if (colName === "entries" && this.isEntry(doc)) {
       const index = this.entries.findIndex(namedEntry(doc));
       if (index !== -1) {
-        this.entries = [
-          ...this.entries.slice(0, index),
-          doc,
-          ...this.entries.slice(index + 1),
-        ];
+        this.entries = [...this.entries.slice(0, index), doc, ...this.entries.slice(index + 1)];
       } else {
         // If not found, treat as create
         this.handleCreate(event);
@@ -860,12 +947,7 @@ export class RealtimeStore {
 
   /** Handle system announcements */
   private handleAnnouncement(event: AnnouncementEvent): void {
-    const level =
-      event.level === "warn"
-        ? "warning"
-        : event.level === "error"
-          ? "error"
-          : "info";
+    const level = event.level === "warn" ? "warning" : event.level === "error" ? "error" : "info";
 
     toast[level](event.message, {
       description: event.title !== NightscoutEventType.Announcement ? event.title : undefined,
@@ -874,11 +956,11 @@ export class RealtimeStore {
 
   /** Handle alarms */
   private handleAlarm(event: AlarmEvent): void {
-    const isUrgent = event.level === "urgent";
+    const isUrgent = alarmState.urgencyOf(event) === AlarmUrgency.Urgent;
     const toastMethod = isUrgent ? "error" : "warning";
 
     // Trigger full-screen alarm overlay and sound
-    alarmState.trigger(event);
+    void alarmState.trigger(event);
 
     // Keep toast as secondary notification
     toast[toastMethod](event.message || "Glucose alarm", {
@@ -902,10 +984,12 @@ export class RealtimeStore {
   private legacyFallbacksStarted = 0;
   private legacyFallbacksApplied = 0;
 
-  /** Re-reads the tenant's tracker definitions and running instances together after a definition
-   *  was created, changed or deleted: an instance carries its definition's name, icon and schedule,
-   *  and a deleted definition takes its instances with it. The legacy fallbacks, which a new
-   *  definition can cover, are re-read beside them under their own guard. */
+  /**
+   * Re-reads the tenant's tracker definitions and running instances together after a definition was
+   * created, changed or deleted: an instance carries its definition's name, icon and schedule, and
+   * a deleted definition takes its instances with it. The legacy fallbacks, which a new definition
+   * can cover, are re-read beside them under their own guard.
+   */
   async refreshTrackers(): Promise<void> {
     const fallbacks = this.readLegacyFallbacks();
     await this.readTrackers();
@@ -940,6 +1024,7 @@ export class RealtimeStore {
     this.trackersApplied = read;
     this.trackerDefinitions = definitions;
     this.trackerInstances = instances;
+    this.trackerHistoryRevision++;
   }
 
   /**
@@ -1010,6 +1095,7 @@ export class RealtimeStore {
       case TrackerRealtimeAction.Delete:
         // Remove from active instances
         this.trackerInstances = this.trackerInstances.filter((i) => i.id !== instance.id);
+        this.trackerHistoryRevision++;
         if (action === TrackerRealtimeAction.Complete) {
           toast.success(`Tracker completed: ${instance.definitionName}`);
         }
@@ -1017,10 +1103,12 @@ export class RealtimeStore {
     }
   }
 
-  /** Optimistically marks the notifications `match` accepts read, ahead of the server's
-   *  notificationUpdated broadcast. The returned function undoes it for each one no
-   *  broadcast has replaced since. */
-  markNotificationsRead(match?: (notification: InAppNotificationDto) => boolean): () => void {
+  /**
+   * Optimistically marks the notifications `match` accepts read, ahead of the server's
+   * notificationUpdated broadcast. The returned function undoes it for each one no broadcast has
+   * replaced since.
+   */
+  markNotificationsRead(match: (notification: InAppNotificationDto) => boolean): () => void {
     const before = this.inAppNotifications;
     const marked = markedRead(before, match);
     const changed = marked.flatMap((n, i) => (n === before[i] ? [] : [[n, before[i]] as const]));
@@ -1032,11 +1120,26 @@ export class RealtimeStore {
     };
   }
 
-  /** Optimistically takes a notification off the list, ahead of the server's
-   *  notificationArchived broadcast. Until the removal settles, an update broadcast
-   *  for it does not bring it back. `settle` records the server archived it; `release` ends the
-   *  wait without that record, for an answer that does not say the notification was archived.
-   *  `restore` puts it back unless its archive broadcast has arrived since. */
+  /**
+   * Applies a saved bell switch to the listed notifications of `type`. The API has refused the
+   * switch for a type that always shows, so it only reaches a type the member can turn off.
+   */
+  setShownInBell(type: string, shownInBell: boolean): void {
+    const apply = (n: InAppNotificationDto) =>
+      n.type === type && n.shownInBell !== shownInBell ? { ...n, shownInBell } : n;
+    this.inAppNotifications = this.inAppNotifications.map(apply);
+    for (const [id, pending] of Object.entries(this.pendingRemovals)) {
+      this.pendingRemovals[id] = apply(pending);
+    }
+  }
+
+  /**
+   * Optimistically takes a notification off the list, ahead of the server's notificationArchived
+   * broadcast. Until the removal settles, an update broadcast for it does not bring it back.
+   * `settle` records the server archived it; `release` ends the wait without that record, for an
+   * answer that does not say the notification was archived. `restore` puts it back unless its
+   * archive broadcast has arrived since.
+   */
   removeNotification(id: string): { settle(): void; release(): void; restore(): void } {
     const removed = this.inAppNotifications.find((n) => n.id === id);
     if (removed) this.pendingRemovals[id] = removed;
@@ -1108,58 +1211,43 @@ export class RealtimeStore {
 
   /* Type guards for runtime type checking */
   private isEntry(obj: unknown): obj is Entry {
-    return (
-      isEntryDocument(obj) &&
-      ("sgv" in obj || "mgdl" in obj || "mmol" in obj)
-    );
-  }
-
-  /** The nested loop/openaps/pump shapes are the Nightscout uploader contract
-   *  and are taken on trust; the pills processor reads them null-safely. */
-  private isDeviceStatus(obj: unknown): obj is DeviceStatus {
-    return (
-      isRecord(obj) &&
-      ("device" in obj || "loop" in obj || "openaps" in obj || "pump" in obj)
-    );
+    return isEntryDocument(obj) && ("sgv" in obj || "mgdl" in obj || "mmol" in obj);
   }
 
   /**
-   * Find a v4 entry record by the treatmentId used in chart markers.
-   * Chart markers use `LegacyId ?? Id.ToString()` as treatmentId,
-   * so we match against both `legacyId` and `id` on v4 records.
+   * The nested loop/openaps/pump shapes are the Nightscout uploader contract and are taken on
+   * trust; the pills processor reads them null-safely.
+   */
+  private isDeviceStatus(obj: unknown): obj is DeviceStatus {
+    return isRecord(obj) && ("device" in obj || "loop" in obj || "openaps" in obj || "pump" in obj);
+  }
+
+  /**
+   * Find a v4 entry record by the treatmentId used in chart markers. Chart markers use `LegacyId ??
+   * Id.ToString()` as treatmentId, so we match against both `legacyId` and `id` on v4 records.
    */
   findEntryByTreatmentId(treatmentId: string): EntryRecord | undefined {
-    const bolus = this.boluses.find(
-      (b) => b.id === treatmentId || b.legacyId === treatmentId,
-    );
+    const bolus = this.boluses.find((b) => b.id === treatmentId || b.legacyId === treatmentId);
     if (bolus) return { kind: "bolus", data: bolus };
 
-    const carb = this.carbIntakes.find(
-      (c) => c.id === treatmentId || c.legacyId === treatmentId,
-    );
+    const carb = this.carbIntakes.find((c) => c.id === treatmentId || c.legacyId === treatmentId);
     if (carb) return { kind: "carbs", data: carb };
 
-    const bg = this.bgChecks.find(
-      (b) => b.id === treatmentId || b.legacyId === treatmentId,
-    );
+    const bg = this.bgChecks.find((b) => b.id === treatmentId || b.legacyId === treatmentId);
     if (bg) return { kind: "bgCheck", data: bg };
 
-    const note = this.notes.find(
-      (n) => n.id === treatmentId || n.legacyId === treatmentId,
-    );
+    const note = this.notes.find((n) => n.id === treatmentId || n.legacyId === treatmentId);
     if (note) return { kind: "note", data: note };
 
-    const de = this.deviceEvents.find(
-      (d) => d.id === treatmentId || d.legacyId === treatmentId,
-    );
+    const de = this.deviceEvents.find((d) => d.id === treatmentId || d.legacyId === treatmentId);
     if (de) return { kind: "deviceEvent", data: de };
 
     return undefined;
   }
 
   /**
-   * Find all v4 entry records correlated with a given record via correlationId.
-   * Excludes the record itself.
+   * Find all v4 entry records correlated with a given record via correlationId. Excludes the record
+   * itself.
    */
   findCorrelatedEntries(record: EntryRecord): EntryRecord[] {
     const corrId = record.data.correlationId;
@@ -1221,7 +1309,7 @@ export class RealtimeStore {
     const elapsed = Date.now() - startTime;
     const minDisplayTime = 1000;
     if (elapsed < minDisplayTime) {
-      await new Promise(resolve => setTimeout(resolve, minDisplayTime - elapsed));
+      await new Promise((resolve) => setTimeout(resolve, minDisplayTime - elapsed));
     }
   }
 
@@ -1244,8 +1332,11 @@ export class RealtimeStore {
     }, RealtimeStore.DISCONNECT_NOTICE_DELAY_MS);
   }
 
-  /** Cleanup */
-  destroy(): void {
+  /**
+   * Stops the connection, timers and listeners. The store keeps its data and may be initialized
+   * again; {@link destroy} also releases it.
+   */
+  stop(): void {
     this.clearDisconnectNotice();
     if (this.decompositionRefreshTimer) {
       clearTimeout(this.decompositionRefreshTimer);
@@ -1262,12 +1353,12 @@ export class RealtimeStore {
       clearInterval(this.foregroundPollInterval);
     }
     this.stopBackgroundPolling();
-    if (typeof window !== 'undefined') {
+    if (typeof window !== "undefined") {
       if (this.handleVisibilityChange) {
-        document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+        document.removeEventListener("visibilitychange", this.handleVisibilityChange);
       }
       if (this.handleWindowFocus) {
-        window.removeEventListener('focus', this.handleWindowFocus);
+        window.removeEventListener("focus", this.handleWindowFocus);
       }
     }
     this.websocketClient.destroy();
@@ -1280,20 +1371,25 @@ export class RealtimeStore {
       this.entryCreateFlushTimeout = null;
     }
     this.pendingEntryCreates.clear();
-
-    // Clear the module-level singleton so the next createRealtimeStore() builds
-    // a fresh store rather than resurrecting this torn-down instance with stale
-    // realtime state (e.g. when re-entering the authenticated layout).
-    if (singletonStore === this) {
-      singletonStore = null;
-    }
   }
 
   /**
-   * Start polling for data while the tab is hidden.
-   * Browsers throttle setInterval in background tabs (Chrome: ~60s minimum),
-   * so we set a 30s interval knowing it'll fire roughly once per minute.
-   * Each tick backfills only when the socket is down or data is stale, so a
+   * Stops the store and releases it: the next createRealtimeStore() builds a fresh one rather than
+   * resurrecting this one with stale realtime state, and its deriveds stop updating.
+   */
+  destroy(): void {
+    this.stop();
+    if (singletonStore === this) {
+      singletonStore = null;
+    }
+    this.releaseReactivity?.();
+    this.releaseReactivity = null;
+  }
+
+  /**
+   * Start polling for data while the tab is hidden. Browsers throttle setInterval in background
+   * tabs (Chrome: ~60s minimum), so we set a 30s interval knowing it'll fire roughly once per
+   * minute. Each tick backfills only when the socket is down or data is stale, so a
    * connected-but-silent socket is caught within about 5-6 minutes.
    */
   private startBackgroundPolling(): void {
@@ -1321,10 +1417,9 @@ export class RealtimeStore {
   }
 
   /**
-   * Queue a refetch of the records the backend derives from a devicestatus write
-   * (APS snapshots, pump snapshots), which it decomposes asynchronously. Uploaders
-   * post devicestatus in bursts, so an already-pending refresh absorbs the burst
-   * rather than firing once per document.
+   * Queue a refetch of the records the backend derives from a devicestatus write (APS snapshots,
+   * pump snapshots), which it decomposes asynchronously. Uploaders post devicestatus in bursts, so
+   * an already-pending refresh absorbs the burst rather than firing once per document.
    */
   private scheduleDecompositionRefresh(): void {
     if (this.decompositionRefreshTimer) return;
@@ -1367,8 +1462,9 @@ export class RealtimeStore {
   }
 
   /**
-   * Check if backfill is needed and perform it.
-   * Called on visibility change (wake from sleep) and WebSocket reconnection.
+   * Check if backfill is needed and perform it. Called on visibility change (wake from sleep) and
+   * WebSocket reconnection.
+   *
    * @param force If true, skip the time threshold check (for manual sync)
    */
   private async performBackfillIfNeeded(force = false): Promise<void> {
@@ -1381,7 +1477,7 @@ export class RealtimeStore {
 
     // Only backfill if more than 5 minutes have passed (unless forced)
     if (!force && timeSinceLastData < RealtimeStore.DATA_STALE_MS) {
-      console.log('[RealtimeStore] Data is recent, skipping backfill');
+      console.log("[RealtimeStore] Data is recent, skipping backfill");
       return;
     }
 
@@ -1392,21 +1488,51 @@ export class RealtimeStore {
 
     console.log(
       `[RealtimeStore] Backfilling data from ${backfillFromDate} ` +
-      `(${Math.round((Date.now() - backfillFrom) / 60000)} minutes ago)`
+        `(${Math.round((Date.now() - backfillFrom) / 60000)} minutes ago)`
     );
 
     try {
       // Fetch all data types since last received using existing API methods
       const reservoirRefresh = this.refreshCurrentTherapyState();
-      const [entries, deviceStatuses, boluses, carbIntakes, bgChecks, notes, devEvents, newApsSnapshots] = await Promise.all([
-        sensorGlucoseClient().getAll(backfillFromDate, nowDate, 1000).then((r) => (r.data ?? []).map(sensorGlucoseToEntry)).catch((): Entry[] => []),
+      const [
+        entries,
+        deviceStatuses,
+        boluses,
+        carbIntakes,
+        bgChecks,
+        notes,
+        devEvents,
+        newApsSnapshots,
+      ] = await Promise.all([
+        sensorGlucoseClient()
+          .getTrusted(backfillFromDate, nowDate, 1000)
+          .then((r) => (r.data ?? []).map(sensorGlucoseToEntry))
+          .catch((): Entry[] => []),
         Promise.resolve<DeviceStatus[]>([]),
-        bolusClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP).then((r) => r.data ?? []).catch(() => []),
-        carbIntakeClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP).then((r) => r.data ?? []).catch(() => []),
-        bgCheckClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP).then((r) => r.data ?? []).catch(() => []),
-        noteClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP).then((r) => r.data ?? []).catch(() => []),
-        deviceEventClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP).then((r) => r.data ?? []).catch(() => []),
-        apsSnapshotClient().getAll(backfillFromDate, nowDate, 20).then((r) => r.data ?? []).catch(() => []),
+        bolusClient()
+          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
+          .then((r) => r.data ?? [])
+          .catch(() => []),
+        carbIntakeClient()
+          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
+          .then((r) => r.data ?? [])
+          .catch(() => []),
+        bgCheckClient()
+          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
+          .then((r) => r.data ?? [])
+          .catch(() => []),
+        noteClient()
+          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
+          .then((r) => r.data ?? [])
+          .catch(() => []),
+        deviceEventClient()
+          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
+          .then((r) => r.data ?? [])
+          .catch(() => []),
+        apsSnapshotClient()
+          .getAll(backfillFromDate, nowDate, 20)
+          .then((r) => r.data ?? [])
+          .catch(() => []),
       ]);
       await reservoirRefresh;
 
@@ -1500,11 +1626,11 @@ export class RealtimeStore {
         console.log(`[RealtimeStore] Backfilled ${backfilledCount} items`);
         toast.success(`Synced ${backfilledCount} missed data points`);
       } else {
-        console.log('[RealtimeStore] Backfill complete, no new data');
+        console.log("[RealtimeStore] Backfill complete, no new data");
       }
     } catch (error) {
-      console.error('[RealtimeStore] Backfill failed:', error);
-      toast.error('Failed to sync missed data');
+      console.error("[RealtimeStore] Backfill failed:", error);
+      toast.error("Failed to sync missed data");
     } finally {
       this.isSyncing = false;
     }
@@ -1558,7 +1684,7 @@ export function createRealtimeStore(config: WebSocketConfig): RealtimeStore {
     return singletonStore;
   }
 
-  const store = new RealtimeStore(config);
+  const store = RealtimeStore.owned(config);
   singletonStore = store;
   setContext(REALTIME_STORE_KEY, store);
   return store;
@@ -1581,9 +1707,9 @@ export function tryGetRealtimeStore(): RealtimeStore | null {
 }
 
 /**
- * The tenant's chart thresholds with the shared fallbacks laid over whatever the
- * realtime store has not loaded. Call during component initialisation, like
- * {@link tryGetRealtimeStore}; `current` is reactive.
+ * The tenant's chart thresholds with the shared fallbacks laid over whatever the realtime store has
+ * not loaded. Call during component initialisation, like {@link tryGetRealtimeStore}; `current` is
+ * reactive.
  */
 export function tenantChartThresholds(): { readonly current: ChartThresholds } {
   const store = tryGetRealtimeStore();
@@ -1595,10 +1721,9 @@ export function tenantChartThresholds(): { readonly current: ChartThresholds } {
 }
 
 /**
- * The minimal live-glucose surface a clock face renders. Satisfied by the
- * lightweight polling `PublicClockStore` (anonymous public clock links) and by
- * {@link clockGlucoseSourceOf} over the full {@link RealtimeStore}
- * (authenticated views), so `ClockFaceRenderer` works with either without
+ * The minimal live-glucose surface a clock face renders. Satisfied by the lightweight polling
+ * `PublicClockStore` (anonymous public clock links) and by {@link clockGlucoseSourceOf} over the
+ * full {@link RealtimeStore} (authenticated views), so `ClockFaceRenderer` works with either without
  * knowing which one it has.
  */
 export interface ClockGlucoseSource {
@@ -1616,9 +1741,8 @@ export interface ClockGlucoseSource {
 }
 
 /**
- * The change a surface may show: the reading's own delta, else the gap to the
- * previous reading. Null when there is neither, since a lone reading is not a rise
- * from zero.
+ * The change a surface may show: the reading's own delta, else the gap to the previous reading.
+ * Null when there is neither, since a lone reading is not a rise from zero.
  */
 export function glucoseDelta(
   carried: number | null | undefined,
@@ -1631,9 +1755,8 @@ export function glucoseDelta(
 }
 
 /**
- * The store's own `currentBG`/`lastUpdated` fall back to 0 and the
- * current time for the dashboard tiles, which cannot tell an absent reading
- * from a real one.
+ * The store's own `currentBG`/`lastUpdated` fall back to 0 and the current time for the dashboard
+ * tiles, which cannot tell an absent reading from a real one.
  */
 export function clockGlucoseSourceOf(
   store: Pick<
@@ -1676,9 +1799,8 @@ export function setClockGlucoseSource(source: ClockGlucoseSource): void {
 }
 
 /**
- * Get the clock's glucose source. Prefers an explicitly-provided
- * {@link ClockGlucoseSource} (public clock); falls back to the realtime store
- * so authenticated clock previews keep working unchanged.
+ * Get the clock's glucose source. Prefers an explicitly-provided {@link ClockGlucoseSource} (public
+ * clock); falls back to the realtime store so authenticated clock previews keep working unchanged.
  */
 export function getClockGlucoseSource(): ClockGlucoseSource {
   return (

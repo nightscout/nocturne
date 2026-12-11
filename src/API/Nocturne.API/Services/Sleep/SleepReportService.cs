@@ -130,7 +130,7 @@ public class SleepReportService : ISleepReportService
     private async Task<IReadOnlyList<SensorGlucose>> ReadCanonicalGlucoseAsync(
         DateTime from, DateTime to, CancellationToken ct)
     {
-        var raw = await _glucose.GetAsync(
+        var raw = await _glucose.GetForAnalyticsAsync(
             from:           from,
             to:             to,
             device:         null,

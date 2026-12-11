@@ -6,6 +6,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Hosting;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Aspire.ServiceDefaults.Tests.Deployment;
@@ -15,6 +16,7 @@ namespace Nocturne.Aspire.ServiceDefaults.Tests.Deployment;
 /// A probe on an unserved path never succeeds: the pod stays NotReady and the Deployment never
 /// becomes Available, so a rollout wait never converges even though the chart installed cleanly.
 /// </summary>
+[Trait("Category", "Guard")]
 public class HelmProbePathCoverageTests
 {
     private static readonly IReadOnlyList<string> MappedPaths = MapDefaultEndpointPaths();
@@ -103,17 +105,6 @@ public class HelmProbePathCoverageTests
     private static int IndentOf(string line) =>
         line.Trim().Length == 0 ? int.MaxValue : line.Length - line.TrimStart().Length;
 
-    private static string TemplateDirectory()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "nocturne.sln")))
-        {
-            dir = dir.Parent;
-        }
-
-        return Path.Combine(
-            dir?.FullName ?? throw new InvalidOperationException(
-                "Could not locate the repo root (nocturne.sln) above " + AppContext.BaseDirectory),
-            "deploy", "helm", "nocturne", "templates");
-    }
+    private static string TemplateDirectory() =>
+        Path.Combine(RepoTree.Root, "deploy", "helm", "nocturne", "templates");
 }

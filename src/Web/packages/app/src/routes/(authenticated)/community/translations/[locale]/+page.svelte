@@ -22,11 +22,9 @@
   } from "@nocturne/cms/translations";
   import * as translationsApi from "#lib/api/generated/translations.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import {
-    getLanguageLabel,
-    isSupportedLocale,
-  } from "#lib/stores/appearance-store.svelte.js";
+  import { getLanguageLabel, isSupportedLocale } from "#lib/stores/appearance-store.svelte.js";
   import { SvelteMap } from "svelte/reactivity";
+  import { plural } from "#lib/utils/plural.js";
 
   // The repository coordinates are configurable per instance, so the base the
   // drafts are edited against comes from the same options the contribution is
@@ -34,9 +32,7 @@
   const catalogSourceQuery = translationsApi.getCatalogSource();
 
   const locale = $derived(page.params.locale ?? "");
-  const supportedLocale = $derived(
-    isSupportedLocale(locale) && locale !== "en" ? locale : null
-  );
+  const supportedLocale = $derived(isSupportedLocale(locale) && locale !== "en" ? locale : null);
   const localeValid = $derived(supportedLocale !== null);
   const languageLabel = $derived(supportedLocale ? getLanguageLabel(supportedLocale) : "");
   const nativeLanguageLabel = $derived(
@@ -47,9 +43,7 @@
   let catalogError = $state<string | null>(null);
   let catalogLoading = $state(true);
 
-  const draftsQuery = $derived(
-    localeValid ? translationsApi.getDrafts({ locale }) : null,
-  );
+  const draftsQuery = $derived(localeValid ? translationsApi.getDrafts({ locale }) : null);
 
   const drafts = new SvelteMap<string, string[]>();
   let serverSeeded = $state(false);
@@ -122,7 +116,7 @@
         const res = await fetch(`${catalogBase}/${l}.po`);
         if (!res.ok) throw new Error(`Failed to load the ${l} catalog (${res.status})`);
         return parsePo(await res.text());
-      }),
+      })
     )
       .then(([source, targetCatalog]) => {
         if (seq !== fetchSeq) return;
@@ -151,10 +145,7 @@
   let flushChain: Promise<void> = Promise.resolve();
   let saveState = $state<"idle" | "saving" | "error">("idle");
 
-  function perLocale<V>(
-    store: Map<string, Map<string, V>>,
-    forLocale: string,
-  ): Map<string, V> {
+  function perLocale<V>(store: Map<string, Map<string, V>>, forLocale: string): Map<string, V> {
     let inner = store.get(forLocale);
     if (!inner) {
       inner = new Map();
@@ -190,15 +181,19 @@
   async function sendBatch(forLocale: string, batch: PendingEdit[]) {
     // A partly-filled plural draft cannot be stored (the API requires
     // non-empty values); it stays local-only until completed.
-    const isCleared = (values: string[] | null) => values === null || values.every((v) => v.length === 0);
+    const isCleared = (values: string[] | null) =>
+      values === null || values.every((v) => v.length === 0);
 
-    const isStorable = (values: string[] | null) => isCleared(values) || !(values!).some((v) => v.length === 0);
+    const isStorable = (values: string[] | null) =>
+      isCleared(values) || !values!.some((v) => v.length === 0);
 
-    const entries = batch.filter(({ values }) => isStorable(values)).map(({ message, values }) => ({
-      msgId: message.msgid,
-      context: message.context.length === 0 ? null : message.context,
+    const entries = batch
+      .filter(({ values }) => isStorable(values))
+      .map(({ message, values }) => ({
+        msgId: message.msgid,
+        context: message.context.length === 0 ? null : message.context,
         translations: isCleared(values) ? [] : values!,
-    }));
+      }));
     if (entries.length === 0) return;
     if (forLocale === activeLocale) saveState = "saving";
     try {
@@ -262,7 +257,7 @@
           name: contributorName,
           gitHubUsername: contributorGitHub,
           email: contributorEmail,
-        }),
+        })
       );
       const result = await translationsApi.submitDrafts({
         locale,
@@ -285,8 +280,7 @@
       serverSeeded = false;
       await draftsQuery?.refresh();
     } catch (e) {
-      submitError =
-        describeSubmitError(e, "Failed to submit the contribution.");
+      submitError = describeSubmitError(e, "Failed to submit the contribution.");
     } finally {
       submitting = false;
     }
@@ -308,8 +302,7 @@
       await draftsQuery?.refresh();
       clearOpen = false;
     } catch (e) {
-      clearError =
-        describeSubmitError(e, "Failed to clear drafts.");
+      clearError = describeSubmitError(e, "Failed to clear drafts.");
     }
   }
 </script>
@@ -330,7 +323,7 @@
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <a
-            href={resolve('community')}
+            href={resolve("community")}
             class="mb-1 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft class="h-3.5 w-3.5" />
@@ -347,13 +340,13 @@
           {#if saveState === "saving"}
             <span class="text-sm text-muted-foreground">Saving…</span>
           {:else if saveState === "error"}
-            <span class="text-sm text-destructive">Draft save failed. Edits retry on next change</span>
+            <span class="text-sm text-destructive"
+              >Draft save failed. Edits retry on next change</span
+            >
           {/if}
-          <Button
-            variant="outline"
-            disabled={drafts.size === 0}
-            onclick={() => clearOpen = true}
-          ><Trash2 class="mr-1 h-4 w-4" />Clear drafts</Button>
+          <Button variant="outline" disabled={drafts.size === 0} onclick={() => (clearOpen = true)}
+            ><Trash2 class="mr-1 h-4 w-4" />Clear drafts</Button
+          >
 
           <Button
             disabled={drafts.size === 0}
@@ -364,7 +357,7 @@
             }}
           >
             <GitPullRequest class="mr-1 h-4 w-4" />
-            Submit {drafts.size || ""} draft{drafts.size === 1 ? "" : "s"}
+            {plural(drafts.size, ["Submit # draft", "Submit # drafts"])}
           </Button>
         </div>
       </div>
@@ -377,11 +370,7 @@
       {:else if catalogError}
         <p class="py-12 text-center text-sm text-destructive">{catalogError}</p>
       {:else}
-        <TranslationEditor
-          messages={messages}
-          drafts={drafts}
-          ondraft={onDraft}
-        />
+        <TranslationEditor {messages} {drafts} ondraft={onDraft} />
       {/if}
     </div>
   </div>
@@ -392,9 +381,9 @@
         <Dialog.Header>
           <Dialog.Title>Contribution submitted</Dialog.Title>
           <Dialog.Description>
-            {submitResult.applied} translation{submitResult.applied === 1 ? "" : "s"} proposed
+            {plural(submitResult.applied, ["# translation proposed", "# translations proposed"])}
             {#if submitResult.remaining > 0}
-              · {submitResult.remaining} draft{submitResult.remaining === 1 ? "" : "s"} kept
+              · {plural(submitResult.remaining, ["# draft kept", "# drafts kept"])}
             {/if}
           </Dialog.Description>
         </Dialog.Header>
@@ -409,13 +398,13 @@
           </a>
         {/if}
 
-        <Dialog.Footer><Button onclick={() => submitOpen = false}>Done</Button></Dialog.Footer>
+        <Dialog.Footer><Button onclick={() => (submitOpen = false)}>Done</Button></Dialog.Footer>
       {:else}
         <Dialog.Header>
           <Dialog.Title>Submit translations</Dialog.Title>
           <Dialog.Description>
-            Your drafts are proposed to the Nocturne project as a pull request.
-            Your name appears in the commit credit.
+            Your drafts are proposed to the Nocturne project as a pull request. Your name appears in
+            the commit credit.
           </Dialog.Description>
         </Dialog.Header>
         <div class="space-y-3">
@@ -426,9 +415,7 @@
           <div class="space-y-1">
             <Label for="contrib-github">GitHub username (optional)</Label>
             <Input id="contrib-github" bind:value={contributorGitHub} placeholder="octocat" />
-            <p class="text-xs text-muted-foreground">
-              Used for commit co-author credit.
-            </p>
+            <p class="text-xs text-muted-foreground">Used for commit co-author credit.</p>
           </div>
           <div class="space-y-1">
             <Label for="contrib-email">Email (optional)</Label>
@@ -443,16 +430,11 @@
           {/if}
         </div>
         <Dialog.Footer>
-          <Button
-            variant="outline"
-            onclick={() => submitOpen = false}
-            disabled={submitting}
-          >Cancel</Button>
-
-          <Button
-            onclick={submit}
-            disabled={submitting || contributorName.trim().length === 0}
+          <Button variant="outline" onclick={() => (submitOpen = false)} disabled={submitting}
+            >Cancel</Button
           >
+
+          <Button onclick={submit} disabled={submitting || contributorName.trim().length === 0}>
             {#if submitting}
               <Loader2 class="mr-1 h-4 w-4 animate-spin" />
             {/if}
@@ -468,7 +450,7 @@
       <AlertDialog.Header>
         <AlertDialog.Title>Clear all drafts?</AlertDialog.Title>
         <AlertDialog.Description>
-          All {drafts.size} draft{drafts.size === 1 ? "" : "s"} for
+          {plural(drafts.size, ["All # draft for", "All # drafts for"])}
           {languageLabel} will be deleted. This cannot be undone.
         </AlertDialog.Description>
       </AlertDialog.Header>

@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Xunit;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Entries;
 
@@ -33,7 +34,7 @@ public class EntryReadServiceFindFilterTests
             _sgRepo.Object,
             _mgRepo.Object,
             _calRepo.Object,
-            _demoMode.Object,
+            new DemoReadScope(_demoMode.Object, new SettableTenantAccessor()),
             Mock.Of<ILogger<EntryReadService>>());
 
         _sgRepo.Setup(r => r.GetForEntriesAsync(
@@ -130,7 +131,7 @@ public class EntryReadServiceFindFilterTests
     [Fact]
     public async Task CountAsync_FindTypeEquality_CountsSingleRepo()
     {
-        _sgRepo.Setup(r => r.CountAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+        _sgRepo.Setup(r => r.CountForEntriesAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(7);
 
         var count = await _sut.CountAsync(find: "find[type]=sgv");

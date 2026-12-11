@@ -2,7 +2,7 @@
 import { adapter as svelte, svelteKitDefaultHeuristic } from "@wuchale/svelte"
 import { adapter as js } from 'wuchale/adapter-vanilla'
 import { defineConfig, gemini, pofile } from "wuchale"
-import supportedLocales from "./supportedLocales.json" with { type: 'json' };
+import supportedLocales from "./packages/locales/supportedLocales.json" with { type: 'json' };
 import { DEV_LOCALES_DIR_ENV } from "./packages/app/wuchale.dev.js"
 
 // The monorepo's one wuchale config. It is loaded only as packages/app/wuchale.config.js:

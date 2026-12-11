@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.js";
+  import type { MissingTherapySetting } from "@nocturne/charts/core";
   import { formatInsulinToCarbRatio } from "#lib/utils/formatting.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -42,9 +44,11 @@
     entry?: EntryRecord | null;
     correlatedRecords?: EntryRecord[];
     iob?: number;
+    noInsulinActionTime?: boolean;
     cob?: number;
+    cobMissingSettings?: readonly MissingTherapySetting[];
     glucoseValue?: number;
-    glucoseData: { time: Date; sgv: number; color: string }[];
+    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
     highThreshold: number;
     lowThreshold: number;
     hasGlucoseContext: boolean;
@@ -68,7 +72,9 @@
     entry: _entry,
     correlatedRecords,
     iob,
+    noInsulinActionTime = false,
     cob,
+    cobMissingSettings = [],
     glucoseValue,
     glucoseData,
     highThreshold,
@@ -87,16 +93,14 @@
   const carbSourceName = $derived(getDataSourceDisplayName(carbDataSource));
   // Show a single "Source" row if both come from the same source, otherwise per-treatment sources
   const unifiedSourceName = $derived(
-    bolusSourceName && carbSourceName && bolusSourceName === carbSourceName
-      ? bolusSourceName
-      : null,
+    bolusSourceName && carbSourceName && bolusSourceName === carbSourceName ? bolusSourceName : null
   );
 
   let bolusCalc: BolusCalculation | null = $state(null);
 
   const aps = useApsPrediction(
     () => open,
-    () => timestamp,
+    () => timestamp
   );
 
   // Build the treatment header summary
@@ -119,8 +123,7 @@
     if (bolusInsulin != null && carbGrams != null) {
       return `${formatInsulinDisplay(bolusInsulin)}U + ${formatCarbDisplay(carbGrams)}g`;
     }
-    if (bolusInsulin != null)
-      return `${formatInsulinDisplay(bolusInsulin)}U bolus`;
+    if (bolusInsulin != null) return `${formatInsulinDisplay(bolusInsulin)}U bolus`;
     if (carbGrams != null) return `${formatCarbDisplay(carbGrams)}g carbs`;
     return undefined;
   });
@@ -138,7 +141,6 @@
         return "secondary" as const;
     }
   });
-
 
   // Fetch the bolus calculation behind the treatment on open
   $effect(() => {
@@ -191,7 +193,7 @@
     </Dialog.Header>
 
     <!-- Context row: IOB, COB, glucose, source -->
-    {#if iob != null || cob != null || glucoseValue != null || bolusSourceName || carbSourceName}
+    {#if iob != null || noInsulinActionTime || cob != null || cobMissingSettings.length > 0 || glucoseValue != null || bolusSourceName || carbSourceName}
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         {#if glucoseValue != null}
           <span class="text-muted-foreground">BG at time</span>
@@ -201,11 +203,19 @@
         {#if iob != null}
           <span class="text-muted-foreground">IOB</span>
           <span class="font-medium">{iob.toFixed(1)} U</span>
+        {:else if noInsulinActionTime}
+          <span class="text-muted-foreground">IOB</span>
+          <span class="font-medium">No insulin action time</span>
         {/if}
 
         {#if cob != null && cob > 0}
           <span class="text-muted-foreground">COB</span>
           <span class="font-medium">{cob.toFixed(0)} g</span>
+        {:else if cob == null && cobMissingSettings.length > 0}
+          <span class="text-muted-foreground">COB</span>
+          <span class="font-medium">
+            {missingSettingLabels(cobMissingSettings)}
+          </span>
         {/if}
 
         {#if unifiedSourceName}
@@ -234,7 +244,8 @@
           {#if bolusCalc.bloodGlucoseInput != null}
             <span class="text-muted-foreground">BG input</span>
             <span class="font-medium">
-              {bg(bolusCalc.bloodGlucoseInput, glucoseUnits)} {bgLabel(glucoseUnits)}
+              {bg(bolusCalc.bloodGlucoseInput, glucoseUnits)}
+              {bgLabel(glucoseUnits)}
               {#if bolusCalc.bloodGlucoseInputSource}
                 <span class="text-xs text-muted-foreground">
                   ({bolusCalc.bloodGlucoseInputSource})
@@ -317,9 +328,7 @@
                   {entrySummary(record)}
                 </div>
                 <div class="text-xs text-muted-foreground">
-                  {record.data.mills
-                    ? time(record.data.mills)
-                    : ""}
+                  {record.data.mills ? time(record.data.mills) : ""}
                 </div>
               </div>
               <Badge variant={category.badge}>

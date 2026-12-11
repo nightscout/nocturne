@@ -148,6 +148,7 @@ public sealed class PeopleViewRepository(INocturneDbContextFactory contexts) : I
         row.Query = JsonSerializer.Serialize(draft.Query, QueryJson);
         row.Lens = PeopleViewColumns.Of(draft.Lens);
         row.ReviewDays = draft.ReviewDays;
+        row.Columns = draft.Columns is { } columns ? JsonSerializer.Serialize(columns, QueryJson) : null;
     }
 
     private static PeopleView ToModel(PeopleViewEntity row) => new(
@@ -157,6 +158,7 @@ public sealed class PeopleViewRepository(INocturneDbContextFactory contexts) : I
         JsonSerializer.Deserialize<PeopleQuery>(row.Query, QueryJson) ?? PeopleQuery.Empty,
         PeopleViewColumns.LensOf(row.Lens),
         row.ReviewDays,
+        row.Columns is { } columns ? JsonSerializer.Deserialize<List<PeopleColumn>>(columns, QueryJson) : null,
         row.CreatedAt,
         row.UpdatedAt);
 }

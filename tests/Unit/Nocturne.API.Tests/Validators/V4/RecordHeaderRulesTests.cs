@@ -14,6 +14,7 @@ namespace Nocturne.API.Tests.Validators.V4;
 /// refused the same way by every validator, whichever record it belongs to.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class RecordHeaderRulesTests
 {
     private static readonly Type[] ValidatorTypes = typeof(CreateBolusRequestValidator).Assembly.GetTypes()
@@ -33,7 +34,21 @@ public class RecordHeaderRulesTests
         return data;
     }
 
-    public static TheoryData<Type> DataSourceValidators() => ValidatorsOf("DataSource");
+    /// <summary>
+    /// Every validator whose body's <c>DataSource</c> is stored in a provenance column. A food's is stored in
+    /// <c>foods.external_source</c>, which is narrower (<see cref="A_food_data_source_longer_than_its_column_is_refused"/>).
+    /// </summary>
+    public static TheoryData<Type> DataSourceValidators()
+    {
+        var data = new TheoryData<Type>();
+        foreach (var type in ValidatorTypes.Where(t => t != typeof(FoodValidator)
+                                                       && RequestTypeOf(t).GetProperty("DataSource")?.PropertyType == typeof(string)))
+        {
+            data.Add(type);
+        }
+
+        return data;
+    }
 
     public static TheoryData<Type> SyncIdentifierValidators() => ValidatorsOf("SyncIdentifier");
 
@@ -104,6 +119,13 @@ public class RecordHeaderRulesTests
         Errors(validatorType, ("DataSource", new string('a', RecordColumnLengths.Provenance))).Should().NotContain("DataSource");
     }
 
+    [Fact]
+    public void A_food_data_source_longer_than_its_column_is_refused()
+    {
+        Errors(typeof(FoodValidator), ("DataSource", new string('a', ColumnLengths.Food.ExternalSource + 1))).Should().Contain("DataSource");
+        Errors(typeof(FoodValidator), ("DataSource", new string('a', ColumnLengths.Food.ExternalSource))).Should().NotContain("DataSource");
+    }
+
     [Theory]
     [MemberData(nameof(SyncIdentifierValidators))]
     public void A_sync_identifier_longer_than_its_column_is_refused(Type validatorType)
@@ -127,7 +149,7 @@ public class RecordHeaderRulesTests
     }
 
     [Theory]
-    [MemberData(nameof(BasalInjectionValidators))]
+    [InlineData(typeof(CreateBasalInjectionRequestValidator))]
     public void A_basal_injection_sync_identifier_needs_a_data_source_in_the_words_every_record_uses(Type validatorType)
     {
         var failures = Validate(validatorType, ("DataSource", null), ("SyncIdentifier", "abc"));
@@ -190,7 +212,6 @@ public class RecordHeaderRulesTests
         { typeof(CreateStateSpanRequestValidator), "Source", 50 },
         { typeof(CreateStateSpanRequestValidator), "OriginalId", 255 },
         { typeof(UpdateStateSpanRequestValidator), "State", 100 },
-        { typeof(UpdateStateSpanRequestValidator), "Source", 50 },
         { typeof(TherapySettingsValidator), "ProfileName", RecordColumnLengths.ScheduleProfileName },
         { typeof(TherapySettingsValidator), "LegacyId", 255 },
         { typeof(TherapySettingsValidator), "Timezone", 64 },
@@ -225,7 +246,6 @@ public class RecordHeaderRulesTests
         { typeof(ConnectorFoodImportValidator), "ExternalId", 255 },
         { typeof(ConnectorFoodImportValidator), "Name", 500 },
         { typeof(ConnectorFoodImportValidator), "BrandName", 200 },
-        { typeof(UpsertTimezoneEntryRequestValidator), "Timezone", 64 },
         { typeof(UpdateCoachMarkRequestValidator), "Status", 50 },
         { typeof(AcknowledgeRequestValidator), "AcknowledgedBy", 256 },
         { typeof(MarkDeliveredRequestValidator), "PlatformMessageId", 256 },

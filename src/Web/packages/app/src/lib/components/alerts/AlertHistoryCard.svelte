@@ -16,7 +16,7 @@
   import { conditionLabel } from "./conditionLabel.svelte";
   import { resolutionReasonText } from "./holdText.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { formatElapsedDuration } from "#lib/utils/duration.js";
+  import { formatElapsedDuration } from "#lib/utils/duration.svelte.js";
 
   interface Props {
     history: AlertHistoryResponse | null;
@@ -28,7 +28,7 @@
   let { history, page, loading, onLoadPage }: Props = $props();
 
   function getConditionBadgeVariant(
-    conditionType: AlertConditionType | undefined,
+    conditionType: AlertConditionType | undefined
   ): "default" | "secondary" | "destructive" | "outline" {
     switch (conditionType) {
       case AlertConditionType.Threshold:
@@ -53,17 +53,11 @@
       <Clock class="h-5 w-5" />
       Alert history
     </CardTitle>
-    <CardDescription>
-      Past alert excursions and their resolution
-    </CardDescription>
+    <CardDescription>Past alert excursions and their resolution</CardDescription>
   </CardHeader>
   <CardContent>
     {#if !history || !history.items || history.items.length === 0}
-      <EmptyState
-        art="clock"
-        title="No alert history"
-        body="Resolved alerts will appear here"
-      />
+      <EmptyState art="clock" title="No alert history" body="Resolved alerts will appear here" />
     {:else}
       <div class="overflow-x-auto">
         <table class="w-full text-sm">
@@ -83,9 +77,7 @@
                   {item.ruleName ?? "-"}
                 </td>
                 <td class="py-2 pr-4">
-                  <Badge
-                    variant={getConditionBadgeVariant(item.conditionType)}
-                  >
+                  <Badge variant={getConditionBadgeVariant(item.conditionType)}>
                     {conditionLabel(item.conditionType)}
                   </Badge>
                 </td>
@@ -95,7 +87,10 @@
                 <td class="py-2 pr-4 text-muted-foreground">
                   {formatElapsedDuration(item.startedAt, item.endedAt, "-")}
                   {#if resolutionReasonText(item.resolutionReason)}
-                    <span class="mt-0.5 flex items-start gap-1 text-xs" data-testid="history-hold-close">
+                    <span
+                      class="mt-0.5 flex items-start gap-1 text-xs"
+                      data-testid="history-hold-close"
+                    >
                       <Hourglass class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                       {resolutionReasonText(item.resolutionReason)}
                     </span>

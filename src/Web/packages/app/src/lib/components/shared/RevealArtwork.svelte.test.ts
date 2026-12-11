@@ -10,7 +10,6 @@ function deferred<T = void>() {
 
 const engine = vi.hoisted(() => ({
   presentation: "animated" as "animated" | "still" | "off",
-  reducedMotion: false,
   wanted: true,
   ready: false,
   booting: null as Promise<void> | null,
@@ -23,10 +22,17 @@ vi.mock("#lib/stores/illustrations.svelte.js", () => ({
   watercolourWanted: () => engine.wanted,
 }));
 
+vi.mock("#lib/utils/when-idle.js", () => import("#lib/test-stubs/when-idle.js"));
+
+vi.mock("svelte/motion", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("svelte/motion")>()),
+  prefersReducedMotion: (await import("#lib/test-stubs/reduced-motion.svelte.js"))
+    .prefersReducedMotion,
+}));
+
 vi.mock("water-ui", async () => ({
   Artwork: (await import("#lib/test-stubs/Artwork.test-stub.svelte")).default,
   getPresentation: () => engine.presentation,
-  prefersReducedMotion: () => engine.presentation !== "animated" || engine.reducedMotion,
   WARM_IDLE_TIMEOUT_MS: 0,
   getEngineHost: () => ({
     get ready() {
@@ -44,15 +50,23 @@ vi.mock("water-ui", async () => ({
 }));
 
 import RevealArtwork from "./RevealArtwork.svelte";
+import { motion } from "#lib/test-stubs/reduced-motion.svelte.js";
+import { flushIdle, resetIdle } from "#lib/test-stubs/when-idle.js";
 
 const artwork = () => page.getByTestId("artwork");
 const mounted = () => document.querySelector("[data-testid=artwork]") !== null;
+const warmed = () =>
+  expect
+    .poll(() => {
+      flushIdle();
+      return engine.warms;
+    })
+    .toBe(1);
 
 describe("RevealArtwork", () => {
   beforeEach(() => {
     Object.assign(engine, {
       presentation: "animated",
-      reducedMotion: false,
       wanted: true,
       ready: false,
       booting: null,
@@ -60,12 +74,34 @@ describe("RevealArtwork", () => {
       warm: deferred<boolean>(),
       notBooting: undefined,
     });
+    motion.reduced = false;
+    resetIdle();
+  });
+
+  it("holds the warm back until the page is idle", async () => {
+    render(RevealArtwork, { artwork: "plug" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(engine.warms).toBe(0);
+
+    flushIdle();
+
+    expect(engine.warms).toBe(1);
+  });
+
+  it("drops the wait for idle when it unmounts first", async () => {
+    const view = render(RevealArtwork, { artwork: "plug" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    view.unmount();
+    flushIdle();
+
+    expect(engine.warms).toBe(0);
   });
 
   it("holds its slot while the engine warms, then mounts the artwork", async () => {
     const view = render(RevealArtwork, { artwork: "plug", class: "size-56" });
 
-    await expect.poll(() => engine.warms).toBe(1);
+    await warmed();
     expect(mounted()).toBe(false);
     expect(view.container.querySelector("div.size-56")).not.toBeNull();
 
@@ -78,7 +114,7 @@ describe("RevealArtwork", () => {
   it("waits for a boot still clearing after the warm resolves", async () => {
     engine.notBooting = deferred();
     render(RevealArtwork, { artwork: "plug" });
-    await expect.poll(() => engine.warms).toBe(1);
+    await warmed();
 
     engine.warm!.resolve(true);
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -90,7 +126,7 @@ describe("RevealArtwork", () => {
 
   it("mounts the artwork when there is no GPU to warm", async () => {
     render(RevealArtwork, { artwork: "plug" });
-    await expect.poll(() => engine.warms).toBe(1);
+    await warmed();
 
     engine.warm!.resolve(false);
 
@@ -112,13 +148,13 @@ describe("RevealArtwork", () => {
 
     render(RevealArtwork, { artwork: "plug" });
 
-    await expect.poll(() => engine.warms).toBe(1);
+    await warmed();
     expect(mounted()).toBe(false);
   });
 
   it("drops a warm that settles after it unmounts", async () => {
     const view = render(RevealArtwork, { artwork: "plug" });
-    await expect.poll(() => engine.warms).toBe(1);
+    await warmed();
 
     view.unmount();
     engine.warm!.resolve(true);
@@ -131,7 +167,7 @@ describe("RevealArtwork", () => {
     ["under still", () => (engine.presentation = "still")],
     ["under off", () => (engine.presentation = "off")],
     ["when the browser saves data", () => (engine.wanted = false)],
-    ["under reduced motion", () => (engine.reducedMotion = true)],
+    ["under reduced motion", () => (motion.reduced = true)],
   ])("mounts at once %s, booting nothing", async (_, arrange) => {
     arrange();
 
@@ -139,6 +175,16 @@ describe("RevealArtwork", () => {
 
     await expect.element(artwork()).toBeInTheDocument();
     expect(engine.warms).toBe(0);
+  });
+
+  it("mounts without warming when reduced motion is asked for while the engine warms", async () => {
+    render(RevealArtwork, { artwork: "plug" });
+    await warmed();
+    expect(mounted()).toBe(false);
+
+    motion.reduced = true;
+
+    await expect.element(artwork()).toBeInTheDocument();
   });
 
   it("mounts at once for a mode the engine does not decide", async () => {
@@ -149,11 +195,11 @@ describe("RevealArtwork", () => {
   });
 
   it("warms under reduced motion when the artwork plays in full regardless", async () => {
-    engine.reducedMotion = true;
+    motion.reduced = true;
 
     render(RevealArtwork, { artwork: "plug", motion: "full" });
 
-    await expect.poll(() => engine.warms).toBe(1);
+    await warmed();
     expect(mounted()).toBe(false);
   });
 });

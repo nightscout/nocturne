@@ -10,7 +10,9 @@ use uuid::Uuid;
 
 use crate::clock_anomaly::ClockAnchor;
 use crate::eval::elapsed::{Elapsed, Measure};
-use crate::lifecycle::{self, ActOutcome, Action, Lifecycle, Open};
+use crate::lifecycle::{self, ActOutcome, Action, Lifecycle, Open, Renotification};
+use crate::renotify::Renotify;
+use crate::supersession::Supersession;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -114,6 +116,9 @@ pub struct Transition {
     /// The excursion involved, as its rule's 1-based ordinal for it.
     pub excursion: Option<u32>,
     pub close_reason: Option<CloseReason>,
+    /// An opening while the rule is silent (engine-semantics.md §6.5.6),
+    /// which is settled without sending.
+    pub silent: bool,
 }
 
 impl Transition {
@@ -122,12 +127,13 @@ impl Transition {
             kind: TransitionType::None,
             excursion: None,
             close_reason: None,
+            silent: false,
         }
     }
 
-    /// `{type, excursion_ordinal?, close_reason?}`; the ordinal names the
-    /// excursion the transition involved, which a close has already cleared
-    /// from the state.
+    /// `{type, excursion_ordinal?, close_reason?, silent?}`; the ordinal names
+    /// the excursion the transition involved, which a close has already
+    /// cleared from the state.
     #[must_use]
     pub fn to_json(self) -> Value {
         let mut o = Map::new();
@@ -137,6 +143,9 @@ impl Transition {
         }
         if let Some(reason) = self.close_reason {
             o.insert("close_reason".into(), reason.wire().into());
+        }
+        if self.silent {
+            o.insert("silent".into(), true.into());
         }
         Value::Object(o)
     }
@@ -488,19 +497,94 @@ impl ExcursionTracker {
             kind: TransitionType::ExcursionClosed,
             excursion: Some(excursion),
             close_reason: Some(reason),
+            silent: false,
         }
     }
 
     /// Applies a lifecycle action to the rule's open excursion
-    /// (engine-semantics.md §6.5). Only the lifecycle changes: the state
-    /// machine's fields, `updated_at` among them, are left as they are. A
-    /// rule with no excursion open refuses it.
-    pub fn act(&mut self, rule_id: Uuid, action: &Action, now: DateTime<Utc>) -> ActOutcome {
+    /// (engine-semantics.md §6.5), reading the rule's `renotify`. Only the
+    /// lifecycle changes: the state machine's fields, `updated_at` among them,
+    /// are left as they are. A rule with no excursion open refuses it.
+    pub fn act(
+        &mut self,
+        rule_id: Uuid,
+        action: &Action,
+        renotify: Option<&Renotify>,
+        now: DateTime<Utc>,
+    ) -> ActOutcome {
         let Some(state) = self.states.get_mut(&rule_id) else {
-            return lifecycle::act(&mut Lifecycle::default(), None, action, now);
+            return lifecycle::act(
+                &mut Lifecycle::default(),
+                None,
+                rule_id,
+                action,
+                renotify,
+                now,
+            );
         };
         let open = state.open();
-        lifecycle::act(&mut state.lifecycle, open, action, now)
+        lifecycle::act(&mut state.lifecycle, open, rule_id, action, renotify, now)
+    }
+
+    /// Starts the repeat clock of an excursion `transition` opened, unless it
+    /// opened silent: the opening is its first notification
+    /// (engine-semantics.md §6.5.7). A rule without `renotify` has no clock.
+    pub fn start_renotify_clock(
+        &mut self,
+        rule_id: Uuid,
+        transition: Transition,
+        renotify: Option<&Renotify>,
+        now: DateTime<Utc>,
+    ) {
+        if transition.kind != TransitionType::ExcursionOpened
+            || transition.silent
+            || renotify.is_none()
+        {
+            return;
+        }
+        if let Some(state) = self.states.get_mut(&rule_id) {
+            state.lifecycle.renotify_from = Some(now);
+        }
+    }
+
+    /// The interval repeat of the rule's open excursion due at `now`, if one
+    /// is (engine-semantics.md §6.5.7).
+    pub fn repeat(
+        &mut self,
+        rule_id: Uuid,
+        renotify: &Renotify,
+        now: DateTime<Utc>,
+    ) -> Option<Renotification> {
+        let state = self.states.get_mut(&rule_id)?;
+        let open = state.open()?;
+        state.lifecycle.repeat(open, renotify, now)
+    }
+
+    /// Where the rule's next interval repeat falls while one can.
+    #[must_use]
+    pub fn repeat_due_at(&self, rule_id: Uuid, renotify: &Renotify) -> Option<DateTime<Utc>> {
+        let state = self.states.get(&rule_id)?;
+        state.lifecycle.repeat_due_at(state.open()?, renotify)
+    }
+
+    /// Marks `transition` silent when it opened the rule's excursion while
+    /// `supersession` silences the rule, and starts that excursion's
+    /// lifecycle silenced from `now` (engine-semantics.md §6.5.6).
+    pub fn silence_opening(
+        &mut self,
+        rule_id: Uuid,
+        mut transition: Transition,
+        supersession: &Supersession,
+        now: DateTime<Utc>,
+    ) -> Transition {
+        if transition.kind != TransitionType::ExcursionOpened || !supersession.silent(rule_id) {
+            return transition;
+        }
+        if let Some(state) = self.states.get_mut(&rule_id) {
+            state.lifecycle.silenced_since = Some(now);
+            transition.silent = true;
+        }
+        transition
     }
 }
 
@@ -548,6 +632,7 @@ fn open_excursion(state: &mut TrackerState) -> Transition {
         kind: TransitionType::ExcursionOpened,
         excursion: Some(ordinal),
         close_reason: None,
+        silent: false,
     }
 }
 
@@ -557,6 +642,7 @@ fn handle_active(state: &mut TrackerState, condition_met: bool, now: DateTime<Ut
             kind: TransitionType::ExcursionContinues,
             excursion: state.active_excursion,
             close_reason: None,
+            silent: false,
         };
     }
     state.state = TrackerStateKind::Hysteresis;
@@ -565,6 +651,7 @@ fn handle_active(state: &mut TrackerState, condition_met: bool, now: DateTime<Ut
         kind: TransitionType::HysteresisStarted,
         excursion: state.active_excursion,
         close_reason: None,
+        silent: false,
     }
 }
 
@@ -576,10 +663,14 @@ fn handle_hysteresis(
     if condition_met {
         state.state = TrackerStateKind::Active;
         state.hysteresis_started_at = None;
+        if let Some(from) = state.lifecycle.renotify_from {
+            state.lifecycle.renotify_from = Some(from.max(now));
+        }
         return Transition {
             kind: TransitionType::HysteresisResumed,
             excursion: state.active_excursion,
             close_reason: None,
+            silent: false,
         };
     }
 
@@ -613,6 +704,7 @@ fn close_from_hysteresis(state: &mut TrackerState) -> Transition {
         kind: TransitionType::ExcursionClosed,
         excursion,
         close_reason: Some(reason),
+        silent: false,
     }
 }
 

@@ -69,6 +69,7 @@ public class AuthHandlerPriorityTests
     [Fact]
     public async Task AuthMiddleware_WhenBothHandlersSucceed_ShouldUseHigherPriorityHandler()
     {
+        var subjectId = Guid.NewGuid();
         var sessionHandler = new StubAuthHandler(
             priority: 50,
             name: "SessionCookie",
@@ -76,7 +77,7 @@ public class AuthHandlerPriorityTests
             {
                 IsAuthenticated = true,
                 AuthType = AuthType.SessionCookie,
-                SubjectId = Guid.NewGuid(),
+                SubjectId = subjectId,
                 SubjectName = "real-user",
                 Permissions = ["*"],
                 Roles = ["admin"],
@@ -100,6 +101,11 @@ public class AuthHandlerPriorityTests
             NullLogger<PublicAccessCacheService>.Instance);
 
         using var db = TestDbContextFactory.CreateSqlite();
+        using (var seed = db.CreateContext())
+        {
+            seed.Subjects.Add(new Nocturne.Infrastructure.Data.Entities.SubjectEntity { Id = subjectId, Name = "real-user" });
+            seed.SaveChanges();
+        }
         var scopeFactory = CreateScopeFactoryWithDb(db);
 
         var middleware = new AuthenticationMiddleware(

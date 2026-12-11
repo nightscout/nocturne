@@ -3,6 +3,7 @@ import type { BotApiClient, AlertDispatchEvent } from "../types.js";
 import { AlertCard } from "../cards/alert.js";
 import { withAlertAccent } from "../lib/severity.js";
 import { createLogger } from "../lib/logger.js";
+import { errorMessage, fitFailureError } from "../lib/error-message.js";
 import {
   WINDOW_CLOSED_REASON,
   WhatsAppWindow,
@@ -109,7 +110,7 @@ export class AlertDeliveryHandler {
         await this.sendTemplateOrFail(event, window, threadId);
         return;
       }
-      await this.fail(deliveryId, err instanceof Error ? err.message : String(err));
+      await this.fail(deliveryId, errorMessage(err));
     }
   }
 
@@ -169,7 +170,7 @@ export class AlertDeliveryHandler {
       sentId = (await adapter.sendTemplate(threadId, message)).id;
     } catch (err) {
       logger.error(`The alert template failed for ${event.deliveryId}:`, err);
-      await this.fail(event.deliveryId, err instanceof Error ? err.message : String(err), failedCardId);
+      await this.fail(event.deliveryId, errorMessage(err), failedCardId);
       return;
     }
     const early = await window
@@ -191,7 +192,7 @@ export class AlertDeliveryHandler {
 
   private async fail(deliveryId: string, error: string, platformMessageId?: string): Promise<void> {
     await this.api.alerts
-      .markFailed(deliveryId, { error, platformMessageId })
+      .markFailed(deliveryId, { error: fitFailureError(error), platformMessageId })
       .catch((e: unknown) => logger.error("Failed to report delivery failure:", e));
   }
 }

@@ -12,7 +12,7 @@ namespace Nocturne.API.Tests.Integration;
 /// A Loop profile's target ranges are served as the <c>[min, max]</c> arrays Loop uploaded on every
 /// legacy read, whichever form the upload used, while the v4 settings keep their object form.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class LoopProfileTargetRangeIntegrationTests : ApiIntegrationTestBase
 {

@@ -12,6 +12,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import {
     createCustomReport,
     getCustomReport,
@@ -24,11 +25,22 @@
   import DraftConflict from "#lib/components/reports/custom/workspace/DraftConflict.svelte";
   import DraftNotice from "#lib/components/reports/custom/workspace/DraftNotice.svelte";
   import { Report } from "#lib/components/reports/custom/workspace/report.svelte.js";
-  import { ReportDraft, clearDraft, draftOwner } from "#lib/components/reports/custom/workspace/report-draft.svelte.js";
-  import { summarise, type ReportSummary } from "#lib/components/reports/custom/workspace/report-summary.js";
-  import UnsavedGuard from "#lib/components/reports/custom/workspace/UnsavedGuard.svelte";
+  import {
+    ReportDraft,
+    clearDraft,
+    draftOwner,
+  } from "#lib/components/reports/custom/workspace/report-draft.svelte.js";
+  import {
+    summarise,
+    type ReportSummary,
+  } from "#lib/components/reports/custom/workspace/report-summary.js";
+  import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
   import ReportWorkspace from "#lib/components/reports/custom/workspace/ReportWorkspace.svelte";
-  import { normaliseWith, openSaved, specToSave } from "#lib/components/reports/custom/workspace/saved-report.js";
+  import {
+    normaliseWith,
+    openSaved,
+    specToSave,
+  } from "#lib/components/reports/custom/workspace/saved-report.js";
   import SaveControl from "#lib/components/reports/custom/workspace/SaveControl.svelte";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { untrack } from "svelte";
@@ -44,22 +56,27 @@
 
   const id = $derived(page.params.id ?? "");
 
-  const report = contextResource(() => getCustomReport(id), { errorTitle: "Could not load the custom report" });
+  const report = contextResource(() => getCustomReport(id), {
+    errorTitle: "Could not load the custom report",
+  });
   const catalogue = contextResource(() => getCustomReportCatalogue(), {
     errorTitle: "Could not load what a report can show",
   });
 
   let busy = $state(false);
 
-  /** A member limited to the last 24 hours can neither change nor copy a report; the API refuses both. */
+  /**
+   * A member limited to the last 24 hours can neither change nor copy a report; the API refuses
+   * both.
+   */
   const clamped = $derived(page.data.limitTo24Hours === true);
-  const handedOff = $derived(page.data.isHandedOffSession === true);
+  const handedOff = $derived(isHandedOffSession());
   const canEdit = $derived(report.current?.canEdit === true && !clamped && !handedOff);
   const name = $derived(report.current?.name ?? "");
 
   /**
-   * The report as the workspace opened it, for the report of `id`; `failed` while how it opens could
-   * not be checked, `unreadable` when its spec has no panels to open.
+   * The report as the workspace opened it, for the report of `id`; `failed` while how it opens
+   * could not be checked, `unreadable` when its spec has no panels to open.
    */
   let opening = $state<
     | { id: string; state: "open"; report: Report; saved: Report; savedAt: string | null }
@@ -83,19 +100,36 @@
     const forId = id;
     // "Try again" bumps it, so a failed check runs once more.
     void attempt;
-    if (!saved || !known || untrack(() => opening?.id === forId && opening.state !== "failed")) return;
+    if (!saved || !known || untrack(() => opening?.id === forId && opening.state !== "failed"))
+      return;
     let current = true;
     opening = null;
     // The restored report's state is made and read here; the effect depends on none of it.
-    untrack(() => openSaved(known, saved.spec, (spec) => normaliseWith(validateCustomReport, spec), minuteLabel, spanLabel)).then(
+    untrack(() =>
+      openSaved(
+        known,
+        saved.spec,
+        (spec) => normaliseWith(validateCustomReport, spec),
+        minuteLabel,
+        spanLabel
+      )
+    ).then(
       (made) => {
         if (!current) return;
         if (!made) {
           opening = { id: forId, state: "unreadable" };
           return;
         }
-        const shown = untrack(() => draft).open(made, saved.updatedAt ?? null, (d) => Report.fromState(known, d.version, d.state, minuteLabel, spanLabel));
-        opening = { id: forId, state: "open", report: shown ?? made, saved: made, savedAt: saved.updatedAt ?? null };
+        const shown = untrack(() => draft).open(made, saved.updatedAt ?? null, (d) =>
+          Report.fromState(known, d.version, d.state, minuteLabel, spanLabel)
+        );
+        opening = {
+          id: forId,
+          state: "open",
+          report: shown ?? made,
+          saved: made,
+          savedAt: saved.updatedAt ?? null,
+        };
       },
       () => {
         if (current) opening = { id: forId, state: "failed" };
@@ -134,7 +168,10 @@
   /** Whether the dialog that discards the unsaved changes on Cancel is open. */
   let confirmingCancel = $state(false);
 
-  /** Cancel discards the unsaved changes, after the member confirms it, and opens the report as saved. */
+  /**
+   * Cancel discards the unsaved changes, after the member confirms it, and opens the report as
+   * saved.
+   */
   function cancel() {
     if (draft.dirty) confirmingCancel = true;
     else void opened();
@@ -150,10 +187,16 @@
    * The version saved somewhere else that refused the member's save: what it holds and when it was
    * saved, beside the name the member saved under. The member's changes stay on screen.
    */
-  let conflict = $state<{ theirs: ReportSummary; report: Report | null; changedAt: string | null; name: string } | null>(null);
+  let conflict = $state<{
+    theirs: ReportSummary;
+    report: Report | null;
+    changedAt: string | null;
+    name: string;
+  } | null>(null);
 
   const problemCodes = {
-    [CHANGED]: "This report changed somewhere else. Read what changed above the report, then choose.",
+    [CHANGED]:
+      "This report changed somewhere else. Read what changed above the report, then choose.",
   };
 
   /**
@@ -167,7 +210,11 @@
     try {
       await updateCustomReport({
         id,
-        request: { name: newName, spec: specToSave(workspace), ...(replace || !savedAt ? {} : { expectedUpdatedAt: savedAt }) },
+        request: {
+          name: newName,
+          spec: specToSave(workspace),
+          ...(replace || !savedAt ? {} : { expectedUpdatedAt: savedAt }),
+        },
       });
       draft.clear();
       conflict = null;
@@ -188,7 +235,13 @@
     const unknown: ReportSummary = { name: now?.name ?? "", title: "", blocks: [], state: "" };
     const theirs =
       now && known
-        ? await openSaved(known, now.spec, (spec) => normaliseWith(validateCustomReport, spec), minuteLabel, spanLabel).catch(() => null)
+        ? await openSaved(
+            known,
+            now.spec,
+            (spec) => normaliseWith(validateCustomReport, spec),
+            minuteLabel,
+            spanLabel
+          ).catch(() => null)
         : null;
     conflict = {
       theirs: theirs ? summarise(theirs, now?.name ?? "") : unknown,
@@ -256,49 +309,60 @@
           ondiscard={() => draft.discardStale()}
         />
       {:else}
-      {#if conflict}
-        <DraftConflict
-          kind="save"
-          mine={summarise(workspace, conflict.name)}
-          theirs={conflict.theirs}
-          changedAt={conflict.changedAt}
-          {busy}
-          onkeep={() => {
-            if (conflict) saveWorkspace(workspace, conflict.name, true).catch(() => {});
-          }}
-          ondiscard={discardAfterConflict}
-        />
-      {/if}
-      {#if draft.restored}
-        <DraftNotice ondiscard={discard} />
-      {/if}
-      {#key workspace}
-        <ReportWorkspace report={workspace}>
-          {#snippet actions(problem: string | null)}
-            {#if canEdit}
-              <SaveControl report={workspace} {name} reason={problem} disabled={busy} codes={problemCodes} onsave={(n) => saveWorkspace(workspace, n)} />
-            {/if}
-            {#if !clamped && !handedOff}
-              <SaveControl
-                report={workspace}
-                kind="copy"
-                variant="outline"
-                reason={problem}
-                showReason={!canEdit}
-                disabled={busy}
-                onsave={(n) => copyWorkspace(workspace, n)}
-              />
-            {/if}
-            <Button variant="ghost" size="sm" onclick={cancel} disabled={busy}>
-              <Undo2 aria-hidden="true" />
-              Cancel
-            </Button>
-          {/snippet}
-        </ReportWorkspace>
-      {/key}
+        {#if conflict}
+          <DraftConflict
+            kind="save"
+            mine={summarise(workspace, conflict.name)}
+            theirs={conflict.theirs}
+            changedAt={conflict.changedAt}
+            {busy}
+            onkeep={() => {
+              if (conflict) saveWorkspace(workspace, conflict.name, true).catch(() => {});
+            }}
+            ondiscard={discardAfterConflict}
+          />
+        {/if}
+        {#if draft.restored}
+          <DraftNotice ondiscard={discard} />
+        {/if}
+        {#key workspace}
+          <ReportWorkspace report={workspace}>
+            {#snippet actions(problem: string | null)}
+              {#if canEdit}
+                <SaveControl
+                  report={workspace}
+                  {name}
+                  reason={problem}
+                  disabled={busy}
+                  codes={problemCodes}
+                  onsave={(n) => saveWorkspace(workspace, n)}
+                />
+              {/if}
+              {#if !clamped && !handedOff}
+                <SaveControl
+                  report={workspace}
+                  kind="copy"
+                  variant="outline"
+                  reason={problem}
+                  showReason={!canEdit}
+                  disabled={busy}
+                  onsave={(n) => copyWorkspace(workspace, n)}
+                />
+              {/if}
+              <Button variant="ghost" size="sm" onclick={cancel} disabled={busy}>
+                <Undo2 aria-hidden="true" />
+                Cancel
+              </Button>
+            {/snippet}
+          </ReportWorkspace>
+        {/key}
       {/if}
     {:else if opening.state === "failed"}
-      <div class="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-4" role="alert" data-testid="opening-failed">
+      <div
+        class="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-4"
+        role="alert"
+        data-testid="opening-failed"
+      >
         <p class="text-sm">Could not check how this report opens. Your report is not changed.</p>
         <Button variant="outline" size="sm" onclick={() => attempt++}>
           <RotateCcw aria-hidden="true" />
@@ -325,6 +389,7 @@
   onConfirm={discardAndClose}
 >
   {#snippet description()}
-    Nocturne discards the changes that are not saved, also in this browser. The report opens as it was saved.
+    Nocturne discards the changes that are not saved, also in this browser. The report opens as it
+    was saved.
   {/snippet}
 </ConfirmDialog>

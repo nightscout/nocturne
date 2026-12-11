@@ -2,6 +2,7 @@
   import type { ScheduleEntry } from "@nocturne/api-client";
   import { AreaChart } from "layerchart";
   import { curveStepAfter } from "d3";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
   interface Props {
     entries: ScheduleEntry[];
@@ -22,9 +23,7 @@
   const chartData = $derived.by(() => {
     if (entries.length === 0) return [];
 
-    const sorted = [...entries].sort(
-      (a, b) => getTimeAsSeconds(a) - getTimeAsSeconds(b),
-    );
+    const sorted = [...entries].sort((a, b) => getTimeAsSeconds(a) - getTimeAsSeconds(b));
 
     return sorted.map((entry) => ({
       hour: getTimeAsSeconds(entry) / 3600,
@@ -52,6 +51,7 @@
 </script>
 
 {#if hasData}
+  <ChartSummary text="Step chart of the scheduled basal rate across the day, in units per hour." />
   <AreaChart
     data={chartData}
     x="hour"

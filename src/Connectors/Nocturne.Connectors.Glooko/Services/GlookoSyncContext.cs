@@ -64,6 +64,15 @@ internal sealed class GlookoSyncContext
 
     internal GlookoUserData? UserData { get; set; }
 
+    /// <summary>
+    ///     The region the session signed in on, which every request made with its cookie goes to.
+    ///     Null until authenticated.
+    /// </summary>
+    internal string? Region { get; set; }
+
+    /// <summary>The region this run's requests go to.</summary>
+    internal string ServerRegion => Region ?? Config.Server;
+
     /// <summary>The patient code every patient-scoped Glooko URL is built from.</summary>
     internal string? PatientCode => UserData?.GlookoCode;
 
@@ -88,6 +97,7 @@ internal sealed class GlookoSyncContext
     {
         SessionCookie = null;
         UserData = null;
+        Region = null;
         MeterUnits = null;
         Timezone = null;
     }

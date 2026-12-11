@@ -39,7 +39,7 @@ function dialog(initiallyOpen: boolean, options?: DialogHistoryOptions) {
   cleanups.push(
     $effect.root(() => {
       useDialogHistory(() => state.open, close, options);
-    }),
+    })
   );
   flushSync();
   return {

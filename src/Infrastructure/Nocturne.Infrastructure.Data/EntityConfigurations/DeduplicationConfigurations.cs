@@ -50,3 +50,9 @@ internal sealed class DedupReconcileStateEntityConfiguration : IEntityTypeConfig
         entity.HasKey(e => e.TenantId);
     }
 }
+
+internal sealed class RecreationBlockEntityConfiguration : IEntityTypeConfiguration<RecreationBlockEntity>
+{
+    public void Configure(EntityTypeBuilder<RecreationBlockEntity> entity) =>
+        entity.HasKey(b => new { b.TenantId, b.RecordTable, b.KeyKind, b.Key });
+}

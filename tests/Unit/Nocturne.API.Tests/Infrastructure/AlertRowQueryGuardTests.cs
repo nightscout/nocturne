@@ -23,9 +23,10 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// filter through the predicate's sub-queries as <c>HomeAssistantHub</c>'s catch-up does; SQL whose
 /// table name is built from pieces or comes from outside the literal; and a receiver it takes for a
 /// type, a capitalised name that does not end in <c>Context</c> (<c>ReportDataSources.AlertExcursions</c>,
-/// a string).
+/// a source of records, not the table).
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class AlertRowQueryGuardTests
 {
     private static readonly HashSet<string> Tables = ["AlertExcursions", "AlertInstances"];
@@ -82,6 +83,8 @@ public class AlertRowQueryGuardTests
         ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertTrackerRepository.cs:AlertTrackerRepository.SetHysteresisStartedAsync"] =
             "the engine's own excursion, named by the tracker state; never a notice",
         ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertTrackerRepository.cs:AlertTrackerRepository.ClearHysteresisAsync"] =
+            "the engine's own excursion, named by the tracker state; never a notice",
+        ["src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertTrackerRepository.cs:AlertTrackerRepository.GetTrackerStateAsync"] =
             "the engine's own excursion, named by the tracker state; never a notice",
     };
 

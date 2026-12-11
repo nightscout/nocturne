@@ -37,7 +37,7 @@ public class PeopleViewsControllerTests
     private static PeopleFilter Filter(PeopleFilterKind kind) => new(kind, null, null, null, null, null, null, null, null, null);
 
     private PeopleView ViewOf(PeopleQuery query, int position = 0) =>
-        new(Guid.CreateVersion7(), $"View {position}", position, query, PeopleLens.Now, null, _time.GetUtcNow().UtcDateTime, _time.GetUtcNow().UtcDateTime);
+        new(Guid.CreateVersion7(), $"View {position}", position, query, PeopleLens.Now, null, null, _time.GetUtcNow().UtcDateTime, _time.GetUtcNow().UtcDateTime);
 
     [Fact]
     public async Task A_view_is_created_for_the_caller_with_its_name_trimmed_and_an_empty_query_when_none_is_sent()
@@ -54,6 +54,19 @@ public class PeopleViewsControllerTests
     }
 
     [Fact]
+    public async Task A_view_is_stored_with_the_columns_it_names()
+    {
+        PeopleColumn[] columns = [PeopleColumn.Glucose, PeopleColumn.Iob, PeopleColumn.Cob];
+        _views.Setup(v => v.CreateAsync(_subjectId, It.IsAny<PeopleViewDraft>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PeopleViewWrite(PeopleViewChange.Changed, ViewOf(PeopleQuery.Empty)));
+
+        await Controller().CreatePeopleView(new PeopleViewRequest("On board", null, PeopleLens.Now, null, columns), CancellationToken.None);
+
+        _views.Verify(v => v.CreateAsync(_subjectId,
+            It.Is<PeopleViewDraft>(d => d.Columns != null && d.Columns.SequenceEqual(columns)), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
     public async Task A_view_whose_fact_filter_the_catalogue_refuses_is_a_validation_problem_and_is_not_stored()
     {
         _catalogue.Setup(c => c.CheckFacts(It.IsAny<PeopleQuery>()))
@@ -67,6 +80,13 @@ public class PeopleViewsControllerTests
             var problem = result.Should().BeAssignableTo<ObjectResult>().Which;
             problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
             problem.Value.Should().BeOfType<ValidationProblemDetails>().Which.Errors.Keys.Should().Equal("query.filters[0].field");
+            result.ShouldWriteBody("""
+                {
+                  "title": "One or more validation errors occurred.",
+                  "status": 400,
+                  "errors": { "query.filters[0].field": ["Send a fact a flag rule can name."] }
+                }
+                """);
         }
         _views.VerifyNoOtherCalls();
     }

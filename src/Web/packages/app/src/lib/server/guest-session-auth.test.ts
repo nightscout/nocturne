@@ -7,23 +7,19 @@ vi.mock("$app/env/private", () => ({
   },
 }));
 
-
 const { authenticateGuestSession } = await import("./guest-session-auth");
 const { AUTH_COOKIE_NAMES } = await import("#lib/config/auth-cookies.js");
 
 /**
- * Answers `/api/auth/oidc/session` the way the API's handler chain does: a
- * valid guest cookie authenticates as that guest, and failing that, the
- * instance key and service marker authenticate as the instance service with
- * `*`. Anything else is anonymous.
+ * Answers `/api/auth/oidc/session` the way the API's handler chain does: a valid guest cookie
+ * authenticates as that guest, and failing that, the instance key and service marker authenticate
+ * as the instance service with `*`. Anything else is anonymous.
  */
 function sessionApi(validGuestCookie: string) {
   return vi.fn<typeof fetch>(async (_url, init) => {
     const headers = new Headers(init?.headers);
     const cookie = headers.get("Cookie") ?? "";
-    const body = cookie.includes(
-      `${AUTH_COOKIE_NAMES.guestSession}=${validGuestCookie}`
-    )
+    const body = cookie.includes(`${AUTH_COOKIE_NAMES.guestSession}=${validGuestCookie}`)
       ? { isAuthenticated: true, permissions: ["api:entries:read"] }
       : headers.has("X-Instance-Key") && headers.has("X-Instance-Service")
         ? { isAuthenticated: true, permissions: ["*"] }
@@ -39,8 +35,7 @@ function guestRequest(guestCookie: string) {
   return {
     request: new Request("https://sleepy.nocturne.run/"),
     cookies: {
-      get: (name: string) =>
-        name === AUTH_COOKIE_NAMES.guestSession ? guestCookie : undefined,
+      get: (name: string) => (name === AUTH_COOKIE_NAMES.guestSession ? guestCookie : undefined),
     },
     locals: { isAuthenticated: false, user: null },
   } as unknown as Parameters<typeof authenticateGuestSession>[0];
@@ -67,11 +62,7 @@ describe("authenticateGuestSession", () => {
   it("signs in a request the API accepts as a guest", async () => {
     const event = guestRequest("real-guest-session");
 
-    await authenticateGuestSession(
-      event,
-      "http://api.internal",
-      sessionApi("real-guest-session")
-    );
+    await authenticateGuestSession(event, "http://api.internal", sessionApi("real-guest-session"));
 
     expect(event.locals.isAuthenticated).toBe(true);
     expect(event.locals.isGuestSession).toBe(true);

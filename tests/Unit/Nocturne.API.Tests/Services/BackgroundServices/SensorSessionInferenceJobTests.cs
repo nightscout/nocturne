@@ -27,14 +27,10 @@ public class SensorSessionInferenceJobTests
         outcome.Should().Be(JobOutcome.Resume(null, Now + SensorSessionInferenceJob.Interval));
     }
 
+    /// <summary>An inactive tenant's row is left to the scheduler, which does not claim it.</summary>
     [Fact]
-    public async Task An_inactive_tenant_is_not_inferred()
-    {
-        var outcome = await RunAsync(active: false);
-
-        _inference.VerifyNoOtherCalls();
-        outcome.Should().Be(JobOutcome.Resume(null, Now + SensorSessionInferenceJob.Interval));
-    }
+    public void An_inactive_tenants_row_is_not_claimed() =>
+        new SensorSessionInferenceJob().SkipsInactiveTenants.Should().BeTrue();
 
     private async Task<JobOutcome> RunAsync(bool active)
     {

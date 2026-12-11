@@ -74,8 +74,6 @@ public class SubjectRepositoryDeleteAuditScrubTests : IAsyncLifetime
 
                 await InsertNoticeAsync(conn, tenant, _bystander, "membership.requested",
                     $"Membership request from {Name(actor)}", Message(actor), request.ToString());
-                await InsertNoticeAsync(conn, tenant, _bystander, "passkey.anonymous_login_request",
-                    $"Access request from {Name(actor)}", null, actor.ToString());
             }
 
             await InsertNoticeAsync(conn, tenant, _bystander, "tracker.alert", "Tracker due", null,
@@ -182,7 +180,6 @@ public class SubjectRepositoryDeleteAuditScrubTests : IAsyncLifetime
             notices.Select(n => (n.UserId, n.Type, n.SourceId)).Should().BeEquivalentTo(
             [
                 (_bystander.ToString(), "membership.requested", _requests[(tenant, _bystander)].ToString()),
-                (_bystander.ToString(), "passkey.anonymous_login_request", _bystander.ToString()),
                 (_bystander.ToString(), "tracker.alert", _requests[(tenant, _leaver)].ToString()),
                 (_bystander.ToString(), "sharing.link_rotated", tenant.ToString()),
                 (_bystander.ToString(), InAppNotificationType.AlertChannelNotSending.ToWireString(),
@@ -223,7 +220,6 @@ public class SubjectRepositoryDeleteAuditScrubTests : IAsyncLifetime
         foreach (var tenant in Tenants)
         {
             expected.Add((tenant, _bystander.ToString(), "membership.requested", _requests[(tenant, _leaver)].ToString()));
-            expected.Add((tenant, _bystander.ToString(), "passkey.anonymous_login_request", _leaver.ToString()));
             expected.Add((tenant, _bystander.ToString(), InAppNotificationType.AlertChannelNotSending.ToWireString(),
                 _channels[(tenant, NotificationSubjectNaming.MemberSubjectIdKey, _leaver)]));
             expected.Add((tenant, _bystander.ToString(), InAppNotificationType.AlertChannelNotSending.ToWireString(),

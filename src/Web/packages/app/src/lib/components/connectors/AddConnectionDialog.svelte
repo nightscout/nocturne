@@ -23,10 +23,7 @@
   import { resolve } from "$app/paths";
   import { createCopyFeedback } from "#lib/hooks/copy-feedback.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
-  import {
-    getUploaderDescription,
-    getUploaderName,
-  } from "#lib/utils/uploader-labels.js";
+  import { getUploaderDescription, getUploaderName } from "#lib/utils/uploader-labels.js";
 
   let {
     open = $bindable(false),
@@ -90,18 +87,16 @@
     [UploaderPlatform.IOS]: "iOS",
     [UploaderPlatform.Desktop]: "Desktop",
     [UploaderPlatform.Web]: "Web",
+    [UploaderPlatform.Mobile]: "Android and iOS",
   };
 
   const term = $derived(search.trim().toLowerCase());
   const visibleApps = $derived(
-    (uploaderApps ?? []).filter(
-      (app) => !term || getUploaderName(app).toLowerCase().includes(term)
-    )
+    (uploaderApps ?? []).filter((app) => !term || getUploaderName(app).toLowerCase().includes(term))
   );
   const visibleConnectors = $derived(
     (connectors ?? []).filter(
-      (connector) =>
-        !term || (connector.name ?? "").toLowerCase().includes(term)
+      (connector) => !term || (connector.name ?? "").toLowerCase().includes(term)
     )
   );
   const googleHealthVisible = $derived(
@@ -137,10 +132,7 @@
 {/snippet}
 
 {#snippet chevron()}
-  <ChevronRight
-    class="size-4 shrink-0 text-muted-foreground"
-    aria-hidden="true"
-  />
+  <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 {/snippet}
 
 {#snippet listControls(searchLabel: string)}
@@ -153,12 +145,7 @@
         </Button>
       </div>
     {/if}
-    <Input
-      type="search"
-      placeholder={searchLabel}
-      aria-label={searchLabel}
-      bind:value={search}
-    />
+    <Input type="search" placeholder={searchLabel} aria-label={searchLabel} bind:value={search} />
   </div>
 {/snippet}
 
@@ -166,20 +153,11 @@
   {#if googleHealthUnavailable}
     <li>
       <Item variant="row">
-        <span
-          class="flex size-8 shrink-0 items-center justify-center"
-          aria-hidden="true"
-        >
-          <AppLogo
-            icon="google-health"
-            invertMode
-            class="size-8 object-contain"
-          />
+        <span class="flex size-8 shrink-0 items-center justify-center" aria-hidden="true">
+          <AppLogo icon="google-health" invertMode class="size-8 object-contain" />
         </span>
         <span class="min-w-0 flex-1">
-          <span class="block font-medium text-muted-foreground">
-            Google Health
-          </span>
+          <span class="block font-medium text-muted-foreground"> Google Health </span>
           <span class="block text-sm text-muted-foreground">
             Not enabled on this Nocturne server
           </span>
@@ -189,15 +167,8 @@
   {:else}
     <li>
       <Item variant="row" href={resolve("settings/connectors/google-health")}>
-        <span
-          class="flex size-8 shrink-0 items-center justify-center"
-          aria-hidden="true"
-        >
-          <AppLogo
-            icon="google-health"
-            invertMode
-            class="size-8 object-contain"
-          />
+        <span class="flex size-8 shrink-0 items-center justify-center" aria-hidden="true">
+          <AppLogo icon="google-health" invertMode class="size-8 object-contain" />
         </span>
         <span class="min-w-0 flex-1">
           <span class="block font-medium">Google Health</span>
@@ -239,14 +210,9 @@
       <ul class="divide-y border-y">
         <li>
           <Item variant="row" onclick={() => go("app")}>
-            <Smartphone
-              class="size-5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
+            <Smartphone class="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span class="min-w-0 flex-1">
-              <span class="block font-medium">
-                An app on your phone or computer
-              </span>
+              <span class="block font-medium"> An app on your phone or computer </span>
               <span class="block text-sm text-muted-foreground">
                 The app sends data to Nocturne.
               </span>
@@ -256,10 +222,7 @@
         </li>
         <li>
           <Item variant="row" onclick={() => go("cloud")}>
-            <Cloud
-              class="size-5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
+            <Cloud class="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span class="min-w-0 flex-1">
               <span class="block font-medium">A cloud account</span>
               <span class="block text-sm text-muted-foreground">
@@ -300,11 +263,7 @@
                   }}
                 >
                   <span class="flex size-8 shrink-0 items-center justify-center">
-                    <AppLogo
-                      icon={uploader.icon}
-                      invertMode
-                      class="size-8 object-contain"
-                    />
+                    <AppLogo icon={uploader.icon} invertMode class="size-8 object-contain" />
                   </span>
                   <span class="min-w-0 flex-1">
                     <span class="block font-medium">
@@ -329,44 +288,41 @@
         <section class="space-y-2">
           <h3 class="text-sm font-semibold">Set up manually</h3>
           {#if !signInRequiredForApps}
-          <ul class="divide-y border-y">
-            <li>
-              <Item
-                variant="row"
-                onclick={() => {
-                  reset();
-                  onCreateToken();
-                }}
-              >
-                <KeyRound
-                  class="size-5 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <span class="min-w-0 flex-1">
-                  <span class="block font-medium">Create API token</span>
-                  <span class="block text-sm text-muted-foreground">
-                    An app uses the token to send data or read data.
+            <ul class="divide-y border-y">
+              <li>
+                <Item
+                  variant="row"
+                  onclick={() => {
+                    reset();
+                    onCreateToken();
+                  }}
+                >
+                  <KeyRound class="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span class="min-w-0 flex-1">
+                    <span class="block font-medium">Create API token</span>
+                    <span class="block text-sm text-muted-foreground">
+                      An app uses the token to send data or read data.
+                    </span>
                   </span>
-                </span>
-                {@render chevron()}
-              </Item>
-            </li>
-            <li>
-              <Item variant="row" href={resolve("oauth/device")}>
-                <TabletSmartphone
-                  class="size-5 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <span class="min-w-0 flex-1">
-                  <span class="block font-medium">Enter a device code</span>
-                  <span class="block text-sm text-muted-foreground">
-                    Authorize an app that shows a code.
+                  {@render chevron()}
+                </Item>
+              </li>
+              <li>
+                <Item variant="row" href={resolve("oauth/device")}>
+                  <TabletSmartphone
+                    class="size-5 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <span class="min-w-0 flex-1">
+                    <span class="block font-medium">Enter a device code</span>
+                    <span class="block text-sm text-muted-foreground">
+                      Authorize an app that shows a code.
+                    </span>
                   </span>
-                </span>
-                {@render chevron()}
-              </Item>
-            </li>
-          </ul>
+                  {@render chevron()}
+                </Item>
+              </li>
+            </ul>
           {/if}
 
           {#if baseUrl}
@@ -376,9 +332,7 @@
                 Enter this base URL in an app that you configure manually.
               </p>
               <div class="flex gap-2">
-                <code
-                  class="flex-1 truncate rounded-md bg-muted px-3 py-2 font-mono text-sm"
-                >
+                <code class="flex-1 truncate rounded-md bg-muted px-3 py-2 font-mono text-sm">
                   {baseUrl}
                 </code>
                 <Button
@@ -423,16 +377,10 @@
               <li>
                 <Item
                   variant="row"
-                  href={resolve(
-                    `settings/connectors/${connector.id?.toLowerCase()}`
-                  )}
+                  href={resolve(`settings/connectors/${connector.id?.toLowerCase()}`)}
                 >
                   <span class="flex size-8 shrink-0 items-center justify-center">
-                    <AppLogo
-                      icon={connector.icon}
-                      invertMode
-                      class="size-8 object-contain"
-                    />
+                    <AppLogo icon={connector.icon} invertMode class="size-8 object-contain" />
                   </span>
                   <span class="min-w-0 flex-1">
                     <span class="block font-medium">{connector.name}</span>

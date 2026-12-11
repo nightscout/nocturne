@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
@@ -20,12 +21,13 @@ public class FoodStoredIdsTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly FoodRepository _foods;
+    private readonly RecordingRecordChanges _changes = new();
 
     public FoodStoredIdsTests()
     {
         _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test");
         _context = _db.CreateContext();
-        _foods = new FoodRepository(_context.AsFactory(), NullLogger<FoodRepository>.Instance);
+        _foods = new FoodRepository(_context.AsFactory(), NullLogger<FoodRepository>.Instance, _changes);
     }
 
     public void Dispose()
@@ -51,5 +53,13 @@ public class FoodStoredIdsTests : IDisposable
             [live.ToUpperInvariant()] = false,
             [deleted] = true,
         });
+    }
+
+    [Fact]
+    public async Task StoringDeletedFoods_PublishesTheFoodTypeOnce()
+    {
+        await _foods.StoreDeletedAsync([new Food { Id = "5f8d0c1e8a7b4c3d9e5f0003", Name = "rice", Carbs = 30 }]);
+
+        _changes.Changes.Select(change => change.RecordType).Should().Equal(typeof(Food));
     }
 }

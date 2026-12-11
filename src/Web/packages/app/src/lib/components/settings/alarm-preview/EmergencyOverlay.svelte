@@ -3,51 +3,51 @@
   import Mail from "@lucide/svelte/icons/mail";
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
   import { Button } from "#lib/components/ui/button/index.js";
-  import type {
-    AlarmProfileConfiguration,
-    EmergencyContactConfig,
-  } from "#lib/types/alarm-profile.js";
+  import { heldModal } from "#lib/utils/held-modal.js";
+  import type { AlarmProfileConfiguration, EmergencyContactConfig } from "#lib/api/index.js";
 
   interface Props {
     profile: AlarmProfileConfiguration;
-    enabledContacts: EmergencyContactConfig[];
+    contacts: EmergencyContactConfig[];
     onClose: () => void;
   }
 
-  let { profile, enabledContacts, onClose }: Props = $props();
+  let { profile, contacts, onClose }: Props = $props();
 </script>
 
-<!-- Full Screen Emergency View -->
-<div
-  class="fixed inset-0 z-[1002] bg-background flex flex-col items-center justify-center p-6 animate-in zoom-in-95 duration-300"
+<dialog
+  {@attach heldModal}
+  oncancel={(e) => e.preventDefault()}
+  aria-labelledby="emergency-contacts-title"
+  class="m-0 hidden open:flex h-dvh max-h-none w-screen max-w-none flex-col items-center justify-center border-0 bg-background p-6 text-foreground animate-in zoom-in-95 duration-300"
 >
   <div class="max-w-2xl w-full space-y-8 text-center">
     <div class="space-y-4">
-      <div
-        class="flex items-center justify-center gap-3 text-destructive animate-pulse"
-      >
+      <div class="flex items-center justify-center gap-3 text-destructive animate-pulse">
         <AlertCircle class="h-12 w-12" />
-        <h1 class="text-4xl font-black uppercase tracking-wider">
+        <h1
+          id="emergency-contacts-title"
+          tabindex="-1"
+          class="text-4xl font-black uppercase tracking-wider outline-none"
+        >
           Emergency contacts
         </h1>
         <AlertCircle class="h-12 w-12" />
       </div>
 
       <p class="text-2xl font-medium leading-relaxed max-w-xl mx-auto">
-        {profile.visual.emergencyInstructions ||
+        {profile.visual?.emergencyInstructions ||
           "Contact one of the following people immediately."}
       </p>
     </div>
 
     <div class="grid gap-4 sm:grid-cols-2">
-      {#each enabledContacts as contact, i (i)}
+      {#each contacts as contact, i (i)}
         <div
           class="bg-muted p-6 rounded-xl flex flex-col gap-4 text-left shadow-lg border-2 border-border/50"
         >
           <div class="space-y-1">
-            <span
-              class="text-xs font-bold uppercase tracking-wider text-muted-foreground"
-            >
+            <span class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
               Contact name
             </span>
             <p class="text-2xl font-bold">{contact.name}</p>
@@ -81,8 +81,6 @@
       {/each}
     </div>
 
-    <Button variant="ghost" size="lg" class="mt-8" onclick={onClose}>
-      Close emergency view
-    </Button>
+    <Button variant="ghost" size="lg" class="mt-8" onclick={onClose}>Close emergency view</Button>
   </div>
-</div>
+</dialog>

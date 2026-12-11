@@ -26,8 +26,8 @@ namespace Nocturne.API.Tests.Services.Alerts;
 
 /// <summary>
 /// <see cref="AlertDeliveryService.DispatchAsync"/> is the gate every alert delivery passes, so a
-/// snoozed instance must leave no trace on any channel: no SignalR broadcast, no delivery row, no
-/// provider call.
+/// snoozed instance, or one whose excursion is silent (docs/alerts/engine-semantics.md §6.5.6), must
+/// leave no trace on any channel: no SignalR broadcast, no delivery row, no provider call.
 /// </summary>
 [Trait("Category", "Unit")]
 public class AlertDeliveryServiceSnoozeTests : IDisposable
@@ -76,7 +76,7 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
             alarmRelay: _alarmRelay.Object);
     }
 
-    private async Task<Guid> SeedInstanceAsync(DateTime? snoozedUntil)
+    private async Task<Guid> SeedInstanceAsync(DateTime? snoozedUntil, DateTime? silencedAt = null)
     {
         await using var db = await _factory.CreateDbContextAsync();
         var excursion = new AlertExcursionEntity
@@ -85,6 +85,7 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
             TenantId = Tenant,
             AlertRuleId = Guid.NewGuid(),
             StartedAt = DateTime.UtcNow.AddMinutes(-20),
+            SilencedAt = silencedAt,
         };
         var instance = new AlertInstanceEntity
         {
@@ -153,6 +154,22 @@ public class AlertDeliveryServiceSnoozeTests : IDisposable
         _haHub.Verify(h => h.Clients, Times.Never, "Home Assistant must not be called");
         _alarmRelay.Verify(r => r.RaiseAsync(It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Never,
             "no /alarm subscriber may hear a snoozed alarm");
+    }
+
+    [Fact]
+    public async Task Silent_instance_is_delivered_on_no_channel()
+    {
+        var instanceId = await SeedInstanceAsync(snoozedUntil: null, silencedAt: DateTime.UtcNow.AddMinutes(-1));
+
+        await CreateService().DispatchAsync(instanceId, EveryChannel(), Payload(instanceId), CancellationToken.None);
+
+        (await DeliveriesAsync()).Should().BeEmpty();
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+        _broadcast.Verify(b => b.BroadcastDeviceActionAsync(It.IsAny<DeviceActionIntent>()), Times.Never);
+        _inApp.VerifyNoOtherCalls();
+        _httpClientFactory.Verify(f => f.CreateClient(It.IsAny<string>()), Times.Never);
+        _haHub.Verify(h => h.Clients, Times.Never);
+        _alarmRelay.Verify(r => r.RaiseAsync(It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

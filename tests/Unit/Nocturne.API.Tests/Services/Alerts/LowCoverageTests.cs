@@ -95,7 +95,7 @@ public class LowCoverageTests
 
     private static TenantMemberRecord Member(Guid subject) => new(
         Id: Guid.CreateVersion7(), TenantId: Tenant, SubjectId: subject, SubjectName: "Live",
-        SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: false, IsDemoSubject: false,
+        SubjectUsername: null, SubjectIsActive: true, IsSystemSubject: false, IsDemoSubject: false, SubjectKind: Nocturne.Core.Models.Authorization.SubjectKind.Local, HomeServer: null,
         IsPlatformAdmin: false, HasConfirmedEmail: true,
         Roles: [new TenantMemberRoleRecord(Guid.CreateVersion7(), "Caretaker", "caretaker", ["*"])],
         DirectPermissions: null, Label: null, Username: null, LimitTo24Hours: false, AccessEndsAt: null,

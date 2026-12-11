@@ -2,6 +2,7 @@
 export {
   cn,
   copyToClipboard,
+  copyDeferredToClipboard,
   type WithoutChild,
   type WithoutChildren,
   type WithoutChildrenOrChild,
@@ -9,18 +10,11 @@ export {
   type Prettify,
 } from "@nocturne/ui/utils";
 
-export interface DateRange {
-  /** ISO 8601 */
-  start: string;
-  /** ISO 8601 */
-  end: string;
-}
-
 /**
  * Base64-encode a string of any content.
  *
- * `btoa` throws on code points above U+00FF, so it cannot carry text the user
- * typed — an accented or non-Latin name is enough to break it.
+ * `btoa` throws on code points above U+00FF, so it cannot carry text the user typed — an accented
+ * or non-Latin name is enough to break it.
  */
 export function encodeBase64Utf8(value: string): string {
   const bytes = new TextEncoder().encode(value);
@@ -32,9 +26,8 @@ export function encodeBase64Utf8(value: string): string {
 /**
  * Decode a string produced by {@link encodeBase64Utf8}.
  *
- * Payloads written by plain `btoa` still decode: ASCII is identical in UTF-8,
- * and a Latin-1 payload that isn't valid UTF-8 falls back to the byte-per-char
- * reading `atob` gives.
+ * Payloads written by plain `btoa` still decode: ASCII is identical in UTF-8, and a Latin-1 payload
+ * that isn't valid UTF-8 falls back to the byte-per-char reading `atob` gives.
  */
 export function decodeBase64Utf8(encoded: string): string {
   const binary = atob(encoded);
@@ -47,8 +40,8 @@ export function decodeBase64Utf8(encoded: string): string {
 }
 
 /**
- * Generate a UUID v4 string
- * Uses crypto.randomUUID() if available, otherwise falls back to a polyfill
+ * Generate a UUID v4 string Uses crypto.randomUUID() if available, otherwise falls back to a
+ * polyfill
  */
 export function randomUUID(): string {
   // Use native crypto.randomUUID() if available (Node.js 15.6+, modern browsers)

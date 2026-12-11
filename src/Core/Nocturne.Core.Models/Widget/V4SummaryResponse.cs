@@ -36,6 +36,13 @@ public class V4SummaryResponse
     public bool IobKnown { get; set; }
 
     /// <summary>
+    /// Whether <see cref="IobKnown"/> is false because no insulin action time is set (no insulin, or
+    /// one with no action time) while insulin with no curve of its own is on board.
+    /// </summary>
+    [JsonPropertyName("noInsulinActionTime")]
+    public bool NoInsulinActionTime { get; set; }
+
+    /// <summary>
     /// Current carbs on board in grams. 0 when <see cref="CobKnown"/> is false.
     /// </summary>
     [JsonPropertyName("cob")]
@@ -48,6 +55,13 @@ public class V4SummaryResponse
     /// </summary>
     [JsonPropertyName("cobKnown")]
     public bool CobKnown { get; set; }
+
+    /// <summary>
+    /// When <see cref="CobKnown"/> is false because the calculation lacked settings, every one it
+    /// lacked; null when COB is known, no carbs stood in the window or the calculation failed.
+    /// </summary>
+    [JsonPropertyName("cobMissingSettings")]
+    public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; set; }
 
     /// <summary>
     /// The last long-acting dose, present when the tenant records basal injections and no temp
@@ -76,6 +90,23 @@ public class V4SummaryResponse
     /// </summary>
     [JsonPropertyName("predictions")]
     public V4Predictions? Predictions { get; set; }
+
+    /// <summary>
+    /// The bounds <see cref="Current"/>'s <see cref="V4GlucoseReading.Status"/> was classified
+    /// against: the tenant's enabled threshold alert rules over the configured defaults, or the
+    /// defaults alone on a public share. Null when there is no current reading, the thresholds
+    /// could not be read, or the caller may not read glucose.
+    /// </summary>
+    [JsonPropertyName("thresholds")]
+    public V4GlucoseThresholds? Thresholds { get; set; }
+
+    /// <summary>
+    /// How old the newest reading may be, in milliseconds, before the server classifies it as
+    /// <see cref="V4.GlucoseStatus.Stale"/>. A display that keeps a reading on screen between
+    /// polls, or after it loses its connection, ages the reading against this.
+    /// </summary>
+    [JsonPropertyName("staleAfterMills")]
+    public long StaleAfterMills { get; set; }
 
     /// <summary>
     /// Server timestamp when this response was generated in milliseconds since Unix epoch.

@@ -21,12 +21,11 @@ public static class LoopAnalysisRanges
     {
         var nowMills = nowUtc.ToMills();
         var today = LocalSlotBinning.LocalDay(nowMills - 1, tz);
-        var firstDate = startDate < today ? startDate : today;
-        var lastDate = endDate < today ? endDate : today;
+        var firstDate = TimeBounds.Earlier(startDate, today);
+        var lastDate = TimeBounds.Earlier(endDate, today);
         var shortened = lastDate.DayNumber - firstDate.DayNumber + 1 > maxDays;
         var range = Of(shortened ? lastDate.AddDays(1 - maxDays) : firstDate, lastDate, tz, shortened);
-        if (range.To > nowUtc)
-            range.To = nowUtc;
+        range.To = TimeBounds.Earlier(range.To, nowUtc);
         return range;
     }
 
@@ -59,8 +58,8 @@ public static class LoopAnalysisRanges
     public static LoopAnalysisResolvedRange Intersect(
         LoopAnalysisResolvedRange range, DateTime from, DateTime to, TimeZoneInfo tz)
     {
-        var start = range.From > from ? range.From : from;
-        var end = range.To < to ? range.To : to;
+        var start = TimeBounds.Later(range.From, from);
+        var end = TimeBounds.Earlier(range.To, to);
         if (end <= start)
         {
             var day = LocalSlotBinning.LocalDay(from.ToMills(), tz);

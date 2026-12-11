@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Glooko.Services;
 
@@ -77,6 +78,10 @@ public class GlookoConnectorService
             context.UserData = JsonSerializer.Deserialize<GlookoUserData>(userDataJson);
         }
 
+        if (cached?.Metadata != null
+            && cached.Metadata.TryGetValue(GlookoAuthTokenProvider.RegionMetadataKey, out var region))
+            context.Region = region;
+
         TrackSuccessfulRequest();
     }
 
@@ -100,12 +105,12 @@ public class GlookoConnectorService
 
     /// <summary>
     ///     Sends a GET request to a Glooko API endpoint with standard headers.
-    ///     Relative paths are resolved against the configured server region.
+    ///     Relative paths are resolved against the region the session signed in on.
     /// </summary>
     private async Task<JsonElement?> FetchFromGlookoEndpoint(GlookoSyncContext context, string url)
     {
-        var baseUrl = GlookoConstants.ResolveBaseUrl(context.Config.Server);
-        var webOrigin = GlookoConstants.ResolveWebOrigin(context.Config.Server);
+        var baseUrl = GlookoConstants.ResolveBaseUrl(context.ServerRegion);
+        var webOrigin = GlookoConstants.ResolveWebOrigin(context.ServerRegion);
         var absoluteUrl = url.StartsWith("http", StringComparison.OrdinalIgnoreCase)
             ? url
             : $"{baseUrl}{url}";
@@ -115,7 +120,16 @@ public class GlookoConnectorService
         var request = new HttpRequestMessage(HttpMethod.Get, absoluteUrl);
         GlookoHttpHelper.ApplyStandardHeaders(request, webOrigin, context.SessionCookie);
 
-        var response = await _httpClient.SendAsync(request, context.CancellationToken);
+        HttpResponseMessage response;
+        try
+        {
+            response = await _httpClient.SendAsync(request, context.CancellationToken);
+        }
+        catch (OutboundRefusedException ex) when (ex.IsFinal)
+        {
+            TrackRefusedRequest(ex, "A Glooko request");
+            throw;
+        }
 
         if (response.IsSuccessStatusCode)
         {
@@ -202,6 +216,12 @@ public class GlookoConnectorService
                     // request fails the same way. The caller re-authenticates and rebuilds URLs.
                     throw;
                 }
+                catch (OutboundRefusedException ex) when (ex.IsFinal)
+                {
+                    // A request that was never sent fails the same way again, and
+                    // FetchFromGlookoEndpoint has already recorded it.
+                    throw;
+                }
                 catch (HttpRequestException ex) when (ex.Message.Contains("422"))
                 {
                     lastException = ex;
@@ -238,10 +258,10 @@ public class GlookoConnectorService
         var maxCount = Math.Max(1, (int)Math.Ceiling((endDate - startDate).TotalMinutes / 5));
 
         return $"{endpoint}?patient={patientCode}"
-             + $"&startDate={startDate.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)}"
-             + $"&endDate={endDate.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)}"
+             + $"&startDate={IsoTimestamp.Format(startDate)}"
+             + $"&endDate={IsoTimestamp.Format(endDate)}"
              + $"&lastGuid={GlookoConstants.LegacyLastGuid}"
-             + $"&lastUpdatedAt={startDate.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)}"
+             + $"&lastUpdatedAt={IsoTimestamp.Format(startDate)}"
              + $"&limit={maxCount}";
     }
 
@@ -258,8 +278,8 @@ public class GlookoConnectorService
         var seriesParams = string.Join("&", series.Select(s => $"series[]={s}"));
 
         return $"{GlookoConstants.V3GraphDataPath}?patient={patientCode}"
-             + $"&startDate={startDate.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)}"
-             + $"&endDate={endDate.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)}"
+             + $"&startDate={IsoTimestamp.Format(startDate)}"
+             + $"&endDate={IsoTimestamp.Format(endDate)}"
              + $"&{seriesParams}"
              + "&locale=en&insulinTooltips=false&filterBgReadings=false&splitByDay=false";
     }
@@ -277,8 +297,8 @@ public class GlookoConnectorService
         var seriesParams = string.Join("&", GlookoConstants.V3PumpModeSeries.Select(s => $"series[]={s}"));
 
         return $"{GlookoConstants.V3GraphDataPath}?patient={patientCode}"
-             + $"&startDate={startDate.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)}"
-             + $"&endDate={endDate.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)}"
+             + $"&startDate={IsoTimestamp.Format(startDate)}"
+             + $"&endDate={IsoTimestamp.Format(endDate)}"
              + $"&{seriesParams}"
              + "&locale=en&insulinTooltips=false&filterBgReadings=false&splitByDay=false";
     }
@@ -410,11 +430,13 @@ public class GlookoConnectorService
 
             return result;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
-            _logger.LogError(ex, "Error during Glooko batch sync");
+            var refused = TrackIfRefused(ex, "The batch sync");
+            if (!refused)
+                _logger.LogError(ex, "Error during Glooko batch sync");
             result.Success = false;
-            result.Message = "Sync failed with exception";
+            result.Message = refused ? ex.Message : "Sync failed with exception";
             result.Errors.Add(ex.Message);
             return result;
         }
@@ -636,8 +658,7 @@ public class GlookoConnectorService
                 }
             }
             catch (Exception profileEx) when (profileEx is not GlookoSessionRejectedException
-                                              && (profileEx is not OperationCanceledException
-                                                  || ConnectorFaults.IsTimeout(profileEx, cancellationToken)))
+                                              && ConnectorFaults.IsSourceFailure(profileEx, cancellationToken))
             {
                 _logger.LogWarning(profileEx, "[{ConnectorSource}] Failed to fetch/publish profile data", ConnectorSource);
                 RecordFetchFailure(result, SyncDataType.Profiles, activeTypes);
@@ -892,7 +913,7 @@ public class GlookoConnectorService
                 [.. carbLegacyIdByEntry.Select(e => e.LegacyId!).Distinct(StringComparer.Ordinal)],
                 cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex,
                 "[{ConnectorSource}] Failed to read the stored carb intakes, so {Count} food entries are not attributed",
@@ -914,7 +935,7 @@ public class GlookoConnectorService
                     == AcceptMatchOutcome.Linked)
                     attributedCount++;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 _logger.LogWarning(ex,
                     "[{ConnectorSource}] Failed to attribute food entry {FoodEntryId} to CarbIntake {CarbIntakeId}",
@@ -1697,7 +1718,7 @@ public class GlookoConnectorService
                 + "&sendSoftDeleted=false&allDevicesFlag=true";
 
         if (startDate.HasValue)
-            url += $"&startDate={startDate.Value.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)}";
+            url += $"&startDate={IsoTimestamp.Format(startDate.Value)}";
 
         return url;
     }
@@ -1765,7 +1786,7 @@ public class GlookoConnectorService
                 + "derived clock segments: {SegmentCount})",
                 ConnectorSource, resolver.HasEntries, context.Timezone ?? "(none)", segments.Count);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             // Never fail a sync over timeline setup — fall back to the static offset.
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to configure timezone timeline; using static offset", ConnectorSource);
@@ -1843,7 +1864,7 @@ public class GlookoConnectorService
 
             return context.Config.AutoClockCorrection ? segments : [];
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex,
                 "[{ConnectorSource}] Device clock observation failed; syncing without it", ConnectorSource);
@@ -1870,7 +1891,7 @@ public class GlookoConnectorService
         return JsonSerializer.Deserialize<T>(result.Value.GetRawText());
     }
 
-    private static string FormatSsv2Cursor(DateTime utc) => utc.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+    private static string FormatSsv2Cursor(DateTime utc) => IsoTimestamp.Format(utc);
 
     /// <summary>Page budget for the one-time historical scan: 12 × 500 boluses ≈ years of pump use.</summary>
     private const int HistoricalScanMaxPages = 12;
@@ -2017,8 +2038,8 @@ public class GlookoConnectorService
             if (patientCode == null) return null;
 
             var url = $"{GlookoConstants.V3HistoriesPath}?patient={patientCode}"
-                    + $"&startDate={fromDate.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)}"
-                    + $"&endDate={toDate.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)}";
+                    + $"&startDate={IsoTimestamp.Format(fromDate)}"
+                    + $"&endDate={IsoTimestamp.Format(toDate)}";
 
             _logger.LogInformation("[{ConnectorSource}] Fetching v3 histories from {StartDate:yyyy-MM-dd} to {EndDate:yyyy-MM-dd}",
                 ConnectorSource, fromDate, toDate);

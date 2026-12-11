@@ -27,6 +27,13 @@ internal sealed record ReportResult
     /// </summary>
     public string? TimeZone { get; init; }
 
+    /// <summary>
+    /// Why the report has no <see cref="TimeZone"/>: none is set, the stored one is not recognised, or the lookup
+    /// failed; null when it has one. A host page says what that changes, as its own reports do.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Nocturne.Core.Models.TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; init; }
+
     public required IReadOnlyList<ReportPanelResult> Panels { get; init; }
 
     /// <summary>Every panel's summary, joined.</summary>

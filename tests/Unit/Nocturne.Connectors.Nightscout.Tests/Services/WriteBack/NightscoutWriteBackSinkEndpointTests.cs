@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
@@ -129,6 +130,51 @@ public class NightscoutWriteBackSinkEndpointTests
             "https://nscout.example.com/AGYLdvgzOeq24CB8XwYVaZDkXyxFxPGI/api/v1/entries?token=writer-abc123"));
     }
 
+    /// <summary>
+    /// Stock Nightscout answers a request over plain <c>http</c> with a redirect to the same address
+    /// over <c>https</c>. A site configured with its <c>http</c> address gets its writes there: the
+    /// connector client follows that redirect with the body, the address's query and the secret
+    /// (<see cref="LinkLocalGuardHandler"/>).
+    /// </summary>
+    [Theory]
+    [InlineData(HttpStatusCode.TemporaryRedirect)]
+    [InlineData(HttpStatusCode.PermanentRedirect)]
+    public async Task EntrySink_SiteConfiguredOverHttpThatRedirectsToHttps_WritesThere(HttpStatusCode redirect)
+    {
+        var handler = new RecordingHttpMessageHandler
+        {
+            Respond = uri => uri.Scheme == Uri.UriSchemeHttps
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                : new HttpResponseMessage(redirect)
+                {
+                    Headers = { Location = new Uri($"https://{uri.Host}{uri.PathAndQuery}") },
+                },
+        };
+        var config = new NightscoutConnectorConfiguration
+        {
+            Url = "http://nightscout.example.com/?token=writer-abc123",
+            ApiSecret = "test-secret-12345",
+            WriteBackEnabled = true,
+        };
+        var guard = new LinkLocalGuardHandler(
+            NullLogger<LinkLocalGuardHandler>.Instance,
+            (_, _) => ValueTask.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Parse("93.184.216.34")]))
+        {
+            InnerHandler = handler,
+        };
+        var sink = new NightscoutEntryWriteBackSink(
+            new HttpClient(guard), LoaderFor(config), _breaker, NullLogger<NightscoutEntryWriteBackSink>.Instance);
+
+        await sink.OnCreatedAsync(new Entry { Id = "1", Sgv = 120, DataSource = "nocturne" });
+
+        handler.Uris.Should().Equal(
+            new Uri("http://nightscout.example.com/api/v1/entries?token=writer-abc123"),
+            new Uri("https://nightscout.example.com/api/v1/entries?token=writer-abc123"));
+        handler.Methods.Should().Equal(HttpMethod.Post, HttpMethod.Post);
+        handler.Bodies[1].Should().Be(handler.Bodies[0]).And.Contain("120");
+        handler.CarriedApiSecret.Should().Equal(true, true);
+    }
+
     [Fact]
     public async Task EntrySink_PostsToV1Entries()
     {
@@ -244,31 +290,91 @@ public class NightscoutWriteBackSinkEndpointTests
         handler.Bodies.Should().ContainSingle().Which.Should().Contain("\"identifier\":\"1\"").And.NotContain("\"identifier\":\"2\"");
     }
 
-    /// <summary>
-    /// Pins current behaviour: only entries, treatments and device statuses carry a DataSource, so the
-    /// remaining three sinks have no loop guard. Records the connector just pulled from
-    /// the tenant's Nightscout are written straight back to it.
-    /// </summary>
     [Fact]
-    public async Task ProfileFoodAndActivitySinks_HaveNoLoopPreventionFilter()
+    public async Task ActivitySink_SkipsRecordsSourcedFromTheNightscoutConnector()
     {
-        var profile = new RecordingHttpMessageHandler();
-        var food = new RecordingHttpMessageHandler();
-        var activity = new RecordingHttpMessageHandler();
+        var handler = new RecordingHttpMessageHandler();
+        var pulled = new Activity { Id = "1", Type = "Exercise", DataSource = DataSources.NightscoutConnector };
 
-        await ProfileSink(profile).OnCreatedAsync(new Profile { Id = "1", DefaultProfile = "Default" });
-        await FoodSink(food).OnCreatedAsync(new Food { Id = "1", Name = "Apple" });
-        await ActivitySink(activity).OnCreatedAsync(new Activity { Id = "1", Type = "Exercise" });
+        await ActivitySink(handler).OnCreatedAsync(pulled);
+        await ActivitySink(handler).OnCreatedAsync([pulled]);
+        await ActivitySink(handler).OnUpdatedAsync(pulled);
 
-        const string because =
-            "this pins CURRENT behaviour, not desired behaviour: only Entry, Treatment and "
-            + "DeviceStatus carry a DataSource, so these three sinks have no loop guard and echo "
-            + "connector-pulled records straight back to the instance they came from. "
-            + "Invert once these models can be attributed to a source";
+        handler.RequestCount.Should().Be(0);
+    }
 
-        profile.RequestCount.Should().Be(1, because);
-        food.RequestCount.Should().Be(1, because);
-        activity.RequestCount.Should().Be(1, because);
+    [Fact]
+    public async Task FoodSink_SkipsRecordsSourcedFromTheNightscoutConnector()
+    {
+        var handler = new RecordingHttpMessageHandler();
+        var pulled = new Food { Id = "1", Name = "Apple", DataSource = DataSources.NightscoutConnector };
+
+        await FoodSink(handler).OnCreatedAsync(pulled);
+        await FoodSink(handler).OnCreatedAsync([pulled]);
+        await FoodSink(handler).OnUpdatedAsync(pulled);
+
+        handler.RequestCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ProfileSink_SkipsRecordsSourcedFromTheNightscoutConnector()
+    {
+        var handler = new RecordingHttpMessageHandler();
+        var pulled = new Profile { Id = "1", DefaultProfile = "Default", DataSource = DataSources.NightscoutConnector };
+
+        await ProfileSink(handler).OnCreatedAsync(pulled);
+        await ProfileSink(handler).OnCreatedAsync([pulled]);
+        await ProfileSink(handler).OnUpdatedAsync(pulled);
+
+        handler.RequestCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(DataSources.DexcomConnector)]
+    public async Task ActivitySink_WritesBackAnUploadAndAnotherConnectorsRecords(string? dataSource)
+    {
+        var handler = new RecordingHttpMessageHandler();
+
+        await ActivitySink(handler).OnCreatedAsync(new[]
+        {
+            new Activity { Id = "1", Type = "Exercise", DataSource = dataSource },
+            new Activity { Id = "2", Type = "Exercise", DataSource = DataSources.NightscoutConnector },
+        });
+
+        handler.Bodies.Should().ContainSingle().Which.Should().Contain("\"_id\":\"1\"").And.NotContain("\"_id\":\"2\"");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(DataSources.DexcomConnector)]
+    public async Task FoodSink_WritesBackAnUploadAndAnotherConnectorsRecords(string? dataSource)
+    {
+        var handler = new RecordingHttpMessageHandler();
+
+        await FoodSink(handler).OnCreatedAsync(new[]
+        {
+            new Food { Id = "1", Name = "Apple", DataSource = dataSource },
+            new Food { Id = "2", Name = "Pear", DataSource = DataSources.NightscoutConnector },
+        });
+
+        handler.Bodies.Should().ContainSingle().Which.Should().Contain("Apple").And.NotContain("Pear");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(DataSources.DexcomConnector)]
+    public async Task ProfileSink_WritesBackAnUploadAndAnotherConnectorsRecords(string? dataSource)
+    {
+        var handler = new RecordingHttpMessageHandler();
+
+        await ProfileSink(handler).OnCreatedAsync(new[]
+        {
+            new Profile { Id = "1", DefaultProfile = "Mine", DataSource = dataSource },
+            new Profile { Id = "2", DefaultProfile = "Pulled", DataSource = DataSources.NightscoutConnector },
+        });
+
+        handler.Bodies.Should().ContainSingle().Which.Should().Contain("Mine").And.NotContain("Pulled");
     }
 
     /// <summary>

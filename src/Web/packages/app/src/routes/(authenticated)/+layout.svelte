@@ -6,6 +6,8 @@
     calculatedBasalInjection,
     calculatedCob,
     calculatedIob,
+    noInsulinActionTime,
+    cobMissingSettings,
     displayedGlucose,
     refreshSummaryOnNewReading,
   } from "#lib/stores/current-glucose-status.svelte.js";
@@ -20,7 +22,7 @@
   import type { LayoutData } from "./$types";
   import { getTitleFaviconService } from "#lib/services/title-favicon-service.svelte.js";
   import { getDefaultSettings } from "#lib/components/settings/constants.js";
-  import type { AlarmVisualSettings } from "#lib/types/alarm-profile.js";
+  import type { AlarmVisualSettings } from "#lib/api/index.js";
   import type { TitleFaviconSettings } from "#lib/stores/serverSettings.js";
   import { browser, dev } from "$app/env";
   import { invalidate } from "$app/navigation";
@@ -36,6 +38,7 @@
   import InitialReadsPrefetch from "#lib/components/layout/InitialReadsPrefetch.svelte";
   import GuestBanner from "#lib/components/layout/GuestBanner.svelte";
   import BackupSignInPrompt from "#lib/components/layout/BackupSignInPrompt.svelte";
+  import WrappedAnnouncement from "#lib/components/wrapped/entry/WrappedAnnouncement.svelte";
   import RecoveryEmailPrompt from "#lib/components/layout/RecoveryEmailPrompt.svelte";
   import ImportInBackgroundBanner from "#lib/components/migration/ImportInBackgroundBanner.svelte";
   import ImportInBackgroundNotice from "#lib/components/migration/ImportInBackgroundNotice.svelte";
@@ -45,9 +48,7 @@
   import { WELCOME_PARAM } from "#lib/components/members/welcome.js";
   import { page } from "$app/state";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
-  import { getEngineHost, WARM_IDLE_TIMEOUT_MS } from "water-ui";
-  import { whenIdle } from "#lib/utils/when-idle.js";
-  import { deferredWatercolour } from "#lib/watercolour-deferral.svelte.js";
+  import { warmEngineWhenDue } from "#lib/engine-warm.svelte.js";
   import { CoachMarkProvider, coachmark } from "@nocturne/coach";
   import "@nocturne/coach/theme.css";
   import "../../styles/coach-theme-overrides.css";
@@ -96,6 +97,8 @@
       data.canViewRealtimeData &&
       satisfiesScope(data.effectivePermissions ?? [], "treatments.read");
     realtimeStore.calculatedIob = canViewTreatments ? calculatedIob() : undefined;
+    realtimeStore.noInsulinActionTime = canViewTreatments && noInsulinActionTime();
+    realtimeStore.cobMissingSettings = canViewTreatments ? cobMissingSettings() : [];
     realtimeStore.calculatedCob = canViewTreatments ? calculatedCob() : undefined;
     realtimeStore.calculatedBasalInjection = canViewTreatments
       ? calculatedBasalInjection()
@@ -126,7 +129,7 @@
   });
 
   const commandPalette = lazyComponent(
-    () => import("#lib/components/command-palette/CommandPalette.svelte"),
+    () => import("#lib/components/command-palette/CommandPalette.svelte")
   );
   // Kept once loaded: the greeting strips the marker it was loaded for.
   const joinWelcome = lazyComponent(() => import("#lib/components/members/JoinWelcome.svelte"));
@@ -173,9 +176,7 @@
   }
 
   // Reactive settings state - reloads when localStorage changes
-  let titleFaviconSettings = $state<TitleFaviconSettings>(
-    loadTitleFaviconSettings()
-  );
+  let titleFaviconSettings = $state<TitleFaviconSettings>(loadTitleFaviconSettings());
 
   function handleCommandPaletteKeydown(e: KeyboardEvent) {
     if ((e.metaKey || e.ctrlKey) && e.key === Key.K) {
@@ -201,7 +202,7 @@
       titleFaviconService.initialize();
     } else if (realtimeRunning) {
       realtimeRunning = false;
-      realtimeStore.destroy();
+      realtimeStore.stop();
       titleFaviconService.destroy();
     }
   });
@@ -227,26 +228,9 @@
     }
   });
 
-  /**
-   * The first engine acquire blocks the main thread for a few hundred ms while the wasm loads.
-   * Paid on a pointer-enter it freezes the transition that pointer started, and a paint drop's
-   * backend is settled within 90 ms of the hover or it falls back to a still. It waits for the
-   * current reading as well as {@link deferredWatercolour}, then for idle.
-   *
-   * Resolves false where there is no GPU, which needs no handling: that is the case the baked
-   * and static paths exist for. Artwork mounted before it draws its still and keeps it; the
-   * unauthenticated pages warm the engine through `RevealArtwork` instead.
-   */
-  const engineWarmDeferral = deferredWatercolour();
-  let engineWarmScheduled = false;
-  let cancelEngineWarm: (() => void) | undefined;
-  $effect(() => {
-    if (engineWarmScheduled || !engineWarmDeferral.due) return;
-    if (data.canViewRealtimeData && !realtimeStore.currentReadingLoaded) return;
-    engineWarmScheduled = true;
-    cancelEngineWarm = whenIdle(() => void getEngineHost().warm(), { timeout: WARM_IDLE_TIMEOUT_MS });
+  warmEngineWhenDue({
+    ready: () => !data.canViewRealtimeData || realtimeStore.currentReadingLoaded,
   });
-  onDestroy(() => cancelEngineWarm?.());
 
   // Track current time for stale calculation - use shared store
   const now = $derived(realtimeStore.now);
@@ -295,11 +279,7 @@
 
   $effect(() => {
     const bg = glucose.currentBG;
-    if (
-      bg &&
-      titleFaviconSettings.enabled &&
-      titleFaviconSettings.flashOnAlarm
-    ) {
+    if (bg && titleFaviconSettings.enabled && titleFaviconSettings.flashOnAlarm) {
       titleFaviconService.syncAlarmFlash(glucose.status, alarmVisual);
     }
   });
@@ -331,7 +311,16 @@
     Skip to main content
   </a>
   <Sidebar.Provider open={data.sidebarOpen}>
-    <AppSidebar user={data.user} isPlatformAdmin={data.isPlatformAdmin} isPlatformAccessGrant={data.isPlatformAccessGrant} isGuestSession={data.isGuestSession} currentSlug={data.tenantSlug} baseDomain={data.baseDomain} tenantless={data.tenantless} tenantTargets={data.tenantTargets} />
+    <AppSidebar
+      user={data.user}
+      isPlatformAdmin={data.isPlatformAdmin}
+      isPlatformAccessGrant={data.isPlatformAccessGrant}
+      isGuestSession={data.isGuestSession}
+      currentSlug={data.tenantSlug}
+      baseDomain={data.baseDomain}
+      tenantless={data.tenantless}
+      tenantTargets={data.tenantTargets}
+    />
     <!-- --app-sticky-top is the top of the usable viewport below the app chrome (the visible
          MobileHeader on a phone, where the banner strip scrolls away; the banner strip from md);
          page-level sticky bars pin to it with the header's 300ms transition. -->
@@ -340,33 +329,30 @@
       style="--app-banner-height: {bannerStripHeight}px"
     >
       <MobileHeader />
-      <div
-        class="@container z-40 md:sticky md:top-0"
-        bind:offsetHeight={bannerStripHeight}
-      >
-          {#if data.isDemo}
-            <DemoBanner
-              persona={demoSubjectAccess(data).persona ?? "personal"}
-              nextResetAt={data.nextResetAt}
-              nextVisitorResetAt={data.nextVisitorResetAt}
-              canSwitch={data.demoKind !== "person"}
-            />
-          {/if}
-          {#if data.isGuestSession && data.guestExpiresAt}
-            <div {@attach coachmark(coachFor("guest-tour.access"))}>
-              <GuestBanner expiresAt={data.guestExpiresAt} />
-            </div>
-          {/if}
-          {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
-            <BackupSignInPrompt show={data.showBackupSignInPrompt} />
-            <RecoveryEmailPrompt
-              show={data.showRecoveryEmailPrompt}
-              hasAddress={data.recoveryEmailHasAddress}
-            />
-          {/if}
-          {#if watchesImport}
-            <ImportInBackgroundBanner watcher={importWatcher} />
-          {/if}
+      <div class="@container z-40 md:sticky md:top-0" bind:offsetHeight={bannerStripHeight}>
+        {#if data.isDemo}
+          <DemoBanner
+            persona={demoSubjectAccess(data).persona ?? "personal"}
+            nextResetAt={data.nextResetAt}
+            nextVisitorResetAt={data.nextVisitorResetAt}
+            canSwitch={data.demoKind !== "person"}
+          />
+        {/if}
+        {#if data.isGuestSession && data.guestExpiresAt}
+          <div {@attach coachmark(coachFor("guest-tour.access"))}>
+            <GuestBanner expiresAt={data.guestExpiresAt} />
+          </div>
+        {/if}
+        {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
+          <BackupSignInPrompt show={data.showBackupSignInPrompt} />
+          <RecoveryEmailPrompt
+            show={data.showRecoveryEmailPrompt}
+            hasAddress={data.recoveryEmailHasAddress}
+          />
+        {/if}
+        {#if watchesImport}
+          <ImportInBackgroundBanner watcher={importWatcher} />
+        {/if}
       </div>
       {#if watchesImport}
         <ImportInBackgroundNotice watcher={importWatcher} />
@@ -376,7 +362,16 @@
           <AlertSurfaces />
         {/if}
       {/if}
-      <main id="main-content" tabindex="-1" class="@container/main flex-1 overflow-x-clip focus:outline-none">
+      {#if !tenantless && data.user && !data.isGuestSession && !data.isDemo}
+        <WrappedAnnouncement
+          allowed={satisfiesScope(data.effectivePermissions ?? [], "reports.read")}
+        />
+      {/if}
+      <main
+        id="main-content"
+        tabindex="-1"
+        class="@container/main flex-1 overflow-x-clip focus:outline-none"
+      >
         {#if joinWelcome.component}
           <joinWelcome.component />
         {/if}
@@ -384,7 +379,12 @@
           {@render children()}
 
           {#snippet failed(e, reset)}
-            {@const message = e instanceof Error ? e.message : typeof e === 'string' ? e : remoteErrorMessage(e, 'An unexpected error occurred')}
+            {@const message =
+              e instanceof Error
+                ? e.message
+                : typeof e === "string"
+                  ? e
+                  : remoteErrorMessage(e, "An unexpected error occurred")}
             {@const stack = dev && e instanceof Error ? e.stack : undefined}
             <Card.Root class="mx-auto mt-10 max-w-2xl">
               <Card.Header>
@@ -393,7 +393,8 @@
               <Card.Content class="space-y-4">
                 <p class="text-destructive">{message}</p>
                 {#if stack}
-                  <pre class="max-h-48 overflow-auto rounded bg-muted p-3 text-xs text-muted-foreground">{stack}</pre>
+                  <pre
+                    class="max-h-48 overflow-auto rounded bg-muted p-3 text-xs text-muted-foreground">{stack}</pre>
                 {/if}
                 <div class="flex gap-2">
                   <Button variant="outline" onclick={reset}>Retry</Button>

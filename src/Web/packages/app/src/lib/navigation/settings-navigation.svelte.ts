@@ -5,6 +5,7 @@
  * read in the current locale (see `app-navigation.svelte.ts`).
  */
 import type { Component } from "svelte";
+import Bell from "@lucide/svelte/icons/bell";
 import Building from "@lucide/svelte/icons/building";
 import Building2 from "@lucide/svelte/icons/building-2";
 import MailPlus from "@lucide/svelte/icons/mail-plus";
@@ -68,7 +69,8 @@ function settingsGroups(): SettingsGroup[] {
     {
       id: "personal",
       title: "My settings",
-      description: "Your sign-in, your display, your teams, and your linked chat accounts.",
+      description:
+        "Your sign-in, your display, your notifications, your teams, and your linked chat accounts.",
       links: [
         {
           title: "Account",
@@ -83,8 +85,14 @@ function settingsGroups(): SettingsGroup[] {
           icon: Palette,
         },
         {
+          title: "Notifications",
+          description: "The notifications that show in your bell.",
+          href: "/settings/notifications",
+          icon: Bell,
+        },
+        {
           title: "Teams",
-          description: "The teams that you are a member of, and their managers.",
+          description: "The teams that you are a member of.",
           href: "/settings/teams",
           icon: UsersRound,
           needsTeamReads: true,
@@ -139,7 +147,8 @@ function settingsGroups(): SettingsGroup[] {
         },
         {
           title: "Connectors & apps",
-          description: "Data sources, your connected apps and API keys, and the move from Nightscout.",
+          description:
+            "Data sources, your connected apps and API keys, and the move from Nightscout.",
           href: "/settings/connectors",
           icon: Plug,
         },
@@ -225,9 +234,9 @@ export function helpLinks(): SettingsLink[] {
 }
 
 /**
- * The groups and links the viewer is offered. A link shows when the viewer holds one of its
- * scopes, the platform group only to a platform administrator, and a group left with no links is
- * dropped. An offer is not a grant: each page's endpoints still answer on the server's terms.
+ * The groups and links the viewer is offered. A link shows when the viewer holds one of its scopes,
+ * the platform group only to a platform administrator, and a group left with no links is dropped.
+ * An offer is not a grant: each page's endpoints still answer on the server's terms.
  */
 export function visibleSettingsGroups(viewer: SettingsViewer): SettingsGroup[] {
   return settingsGroups()

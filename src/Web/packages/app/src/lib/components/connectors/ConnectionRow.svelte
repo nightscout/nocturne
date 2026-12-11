@@ -34,29 +34,20 @@
   const isConnector = $derived(connection.kind === ConnectionKind.Connector);
   // The API withholds when another member's credential was last used, so "Never" is a claim only
   // about the viewer's own.
-  const hasOwnCredential = $derived(
-    (connection.credentials ?? []).some((c) => c.isOwn === true)
-  );
+  const hasOwnCredential = $derived((connection.credentials ?? []).some((c) => c.isOwn === true));
 </script>
 
 <li>
-  <Item
-    variant="row"
-    id={connection.id ? connectionRowId(connection.id) : undefined}
-    {onclick}
-  >
+  <Item variant="row" id={connection.id ? connectionRowId(connection.id) : undefined} {onclick}>
     <ConnectionLogo {connection} />
 
     <span class="min-w-0 flex-1 space-y-0.5">
-      <span class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <span class="truncate font-medium">
-          {#if connection.name}
-            {connection.name}
-          {:else}
-            API token
-          {/if}
-        </span>
-        <ConnectionStatusLabel status={connection.status} {syncing} />
+      <span class="block truncate font-medium">
+        {#if connection.name}
+          {connection.name}
+        {:else}
+          API token
+        {/if}
       </span>
 
       <span class="block text-sm text-muted-foreground">
@@ -75,9 +66,7 @@
         {/if}
       </span>
 
-      <span
-        class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground"
-      >
+      <span class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground">
         {#if connection.lastRecordAt}
           <ConnectionTime label="Last record" at={connection.lastRecordAt} />
         {:else if !isConnector}
@@ -88,11 +77,7 @@
           />
         {/if}
         {#if connection.direction === ConnectionDirection.Fetches}
-          <ConnectionTime
-            label="Last sync"
-            at={connection.lastSyncAt}
-            fallback="Never"
-          />
+          <ConnectionTime label="Last sync" at={connection.lastSyncAt} fallback="Never" />
         {/if}
       </span>
 
@@ -103,9 +88,10 @@
       {/if}
     </span>
 
-    <ChevronRight
-      class="size-4 shrink-0 text-muted-foreground"
-      aria-hidden="true"
-    />
+    <span class="max-w-1/3 shrink-0">
+      <ConnectionStatusLabel status={connection.status} {syncing} />
+    </span>
+
+    <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
   </Item>
 </li>

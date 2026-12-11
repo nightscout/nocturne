@@ -19,7 +19,8 @@ public class ReportSpecValidatorTests
         new DeviceEventsDataset(), new SystemEventsDataset(), new TrackersDataset(), new SleepStagesDataset(), new SleepNightsDataset(),
         new SleepBiometricsDataset(), new LabHbA1cDataset(), new BodyWeightDataset(), new AlertExcursionsDataset(),
         new AlertInstancesDataset(), new DndWindowsDataset(), new SensorDetailDataset(), new MeterGlucoseDataset(),
-        new CompressionLowsDataset(), new GlucoseEpisodesDataset(), new CurrentStatusDataset(),
+        new CompressionLowsDataset(), new GlucoseEpisodesDataset(), new CurrentStatusDataset(), new GoalsDataset(),
+        new RollingFiguresDataset(), new AidUseDataset(), new MealHabitsDataset(),
     ]);
 
     private static readonly ReportSpecValidator Validator = new(Registry, TimeProvider.System);
@@ -32,6 +33,19 @@ public class ReportSpecValidatorTests
         var validation = Validate(json);
         validation.IsValid.Should().BeFalse();
         return validation.Errors.Should().ContainSingle(string.Join("\n", validation.Errors)).Subject;
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"none\"")]
+    [InlineData("7")]
+    public void A_chart_whose_tracks_or_layers_are_not_a_list_is_refused_at_that_path(string notAList)
+    {
+        var tracks = $$"""{ "version": 1, "panels": [ { "kind": "chart", "tracks": {{notAList}} } ] }""";
+        var layers = $$"""{ "version": 1, "panels": [ { "kind": "chart", "tracks": [ { "layers": {{notAList}} } ] } ] }""";
+
+        SingleError(tracks).Path.Should().Be("panels[0].tracks");
+        SingleError(layers).Path.Should().Be("panels[0].tracks[0].layers");
     }
 
     /// <summary>A report of one chart panel with <paramref name="tracks"/> (JSON of the tracks' contents, comma-separated).</summary>
@@ -87,7 +101,36 @@ public class ReportSpecValidatorTests
 
         var stats = spec.Panels[1];
         stats.Range!.From.Should().Be(new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero));
-        stats.Bindings!.Columns.Should().Equal(new GlucoseStatisticsDataset().Fields.Select(f => f.Name));
+        stats.Bindings!.Columns.Should().Equal(new GlucoseStatisticsDataset().Fields.Where(f => !f.OnRequest).Select(f => f.Name));
+    }
+
+    [Fact]
+    public void A_field_shown_on_request_follows_the_others_is_no_default_column_and_may_be_named()
+    {
+        string[] byDefault =
+        [
+            "timeInRangePercent", "timeBelow", "timeVeryLow", "timeAbove", "timeVeryHigh", "mean", "gmi", "cv", "sd", "readings",
+            "targetLow", "targetHigh", "sensorWornPercent", "timeInOwnRange", "timeBelowOwnRange", "timeAboveOwnRange", "ownRangeLow",
+            "ownRangeHigh", "ownRangeVaries", "tdd", "basalPercent", "carbsPerDay",
+        ];
+        var onRequest = GlucoseStatisticsDataset.ComparisonFigures.Select(f => f.Key).Append(GlucoseStatisticsDataset.BasalEstimatedField.Name).ToArray();
+        var statistics = ReportCatalogueTests.Catalogue().Datasets.Single(d => d.Name == "glucose_statistics");
+
+        new GlucoseStatisticsDataset().Fields.Select(f => f.Name).Should().Equal(byDefault.Concat(onRequest));
+        foreach (var kind in new[] { "stat_tiles", "table" })
+        {
+            var unasked = Validate($$"""{ "version": 1, "panels": [ { "kind": "{{kind}}", "dataset": { "name": "glucose_statistics" } } ] }""");
+            unasked.Spec!.Panels[0].Bindings!.Columns.Should().Equal(byDefault);
+            statistics.PanelKinds.Single(k => k.Name == kind).Columns.Should().Equal(byDefault);
+        }
+        statistics.Fields.Select(f => f.Name).Should().Contain(onRequest);
+
+        var named = Validate("""
+            { "version": 1, "panels": [ { "kind": "stat_tiles", "dataset": { "name": "glucose_statistics" },
+              "bindings": { "columns": ["gri", "timeBelow", "icr"] } } ] }
+            """);
+        named.Errors.Should().BeEmpty();
+        named.Spec!.Panels[0].Bindings!.Columns.Should().Equal("gri", "timeBelow", "icr");
     }
 
     [Fact]
@@ -425,6 +468,12 @@ public class ReportSpecValidatorTests
         error.Path.Should().Be("panels[0].tracks[0].layers[0].bindings");
         error.Message.Should().Contain("'Level' cannot be folded onto the grid");
         validator.Validate(JsonDocument.Parse(Layers(Layer("""{ "name": "loose" }""", "line"))).RootElement).Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_dataset_that_declares_no_layer_check_refuses_no_layer()
+    {
+        ((IReportDataset)new LooseDataset()).RefusesLayerWithoutParameters(ReportMark.Line).Should().BeFalse();
     }
 
     private sealed record LooseParameters : ReportDatasetParameters

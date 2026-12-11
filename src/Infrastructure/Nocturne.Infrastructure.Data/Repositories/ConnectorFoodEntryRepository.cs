@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -18,19 +18,19 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
 {
     private readonly INocturneDbContextFactory _contexts;
     private readonly ILogger<ConnectorFoodEntryRepository> _logger;
-    private readonly ILegacyReadCacheInvalidation? _legacyReads;
+    private readonly IRecordChangePublisher? _changes;
     private readonly TimeProvider _time;
 
     /// <inheritdoc cref="IConnectorFoodEntryRepository" />
     public ConnectorFoodEntryRepository(
         INocturneDbContextFactory contexts,
         ILogger<ConnectorFoodEntryRepository> logger,
-        ILegacyReadCacheInvalidation? legacyReads = null,
+        IRecordChangePublisher? changes = null,
         TimeProvider? time = null)
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _legacyReads = legacyReads;
+        _changes = changes;
         _time = time ?? TimeProvider.System;
     }
 
@@ -126,7 +126,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         var db = unit.Context;
         var breakdowns = new TreatmentFoodRepository(unit);
 
-        var outcome = await unit.CommitAsync(
+        var outcome = await unit.CommitJudgedByCommitAsync(
             async token =>
             {
                 var now = _time.GetUtcNow();
@@ -160,15 +160,11 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                     _ => AcceptMatchOutcome.AlreadyResolved,
                 };
             },
-            async (result, token) =>
-                result == AcceptMatchOutcome.Linked
-                && await db.TreatmentFoods.AsNoTracking().AnyAsync(t => t.Id == treatmentFood.Id, token),
+            standsWithoutCheck: result => result != AcceptMatchOutcome.Linked,
             ct: ct);
 
-        if (outcome == AcceptMatchOutcome.Linked && _legacyReads is not null)
-        {
-            await _legacyReads.WrittenAsync([typeof(TreatmentFood)]);
-        }
+        if (outcome == AcceptMatchOutcome.Linked)
+            await _changes.PublishWrittenAsync([typeof(TreatmentFood)]);
 
         return outcome;
     }
@@ -236,7 +232,9 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                         f => f.ExternalSource == connectorSource && f.ExternalId == foodExternalId);
                     var blocking = await stored.WhereBlocksRecreation().FirstOrDefaultAsync(ct);
 
-                    if (blocking is { DeletedAt: not null })
+                    if (blocking is { DeletedAt: not null }
+                        || (blocking is null && (await db.HeldKeysAsync<FoodEntity>(
+                            RecreationBlockKind.ExternalKey, [$"{connectorSource}|{foodExternalId}"], ct)).Count > 0))
                     {
                         foodEntity = null;
                     }
@@ -370,10 +368,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
 
         await db.SaveChangesAsync(ct);
 
-        if (foodsChanged && _legacyReads is not null)
-        {
-            await _legacyReads.WrittenAsync([typeof(Food)]);
-        }
+        if (foodsChanged)
+            await _changes.PublishWrittenAsync([typeof(Food)]);
 
         return new ConnectorFoodEntryUpsert(results, idsForMatching);
     }
@@ -411,13 +407,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
 
         // Each entry is withdrawn by its own claim on Pending, as an accept claims it, so one an
         // accept linked after the read above stays linked and is not reported as withdrawn.
-        // A commit that landed but reported failure reruns the claims, which then find every entry
-        // already Deleted, so the verification returns the attempt's own ids instead. One
-        // transaction commits all of them or none, so the first id decides. The stored precision is
-        // the microsecond, hence the window around the stamp.
-        var stampFrom = resolvedAt.AddTicks(-10);
-        var stampTo = resolvedAt.AddTicks(10);
-        return await db.ExecuteInTransactionAsync<IReadOnlyList<Guid>>(
+        return await db.ExecuteInTransactionJudgedByCommitAsync<IReadOnlyList<Guid>>(
             async token =>
             {
                 var withdrawn = new List<Guid>(removed.Count);
@@ -440,14 +430,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
 
                 return withdrawn;
             },
-            verifySucceeded: async (withdrawn, token) =>
-                withdrawn.Count > 0
-                && await db.ConnectorFoodEntries.AnyAsync(
-                    e => e.Id == withdrawn[0]
-                         && e.Status == ConnectorFoodEntryStatus.Deleted
-                         && e.ResolvedAt >= stampFrom
-                         && e.ResolvedAt <= stampTo,
-                    token),
+            standsWithoutCheck: withdrawn => withdrawn.Count == 0,
             ct: ct);
     }
 

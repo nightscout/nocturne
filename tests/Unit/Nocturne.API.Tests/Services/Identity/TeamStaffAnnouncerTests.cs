@@ -61,7 +61,7 @@ public class TeamStaffAnnouncerTests
             .Returns((Guid _, Guid _, DateTime _, Func<TeamStaffWaiting?, Task> work, CancellationToken _) => work(read()));
 
     private static TenantMemberRecord Member(Guid site, Guid subject, string role) => new(
-        Guid.CreateVersion7(), site, subject, "Person", null, true, false, false, false, false,
+        Guid.CreateVersion7(), site, subject, "Person", null, true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, null, false, false,
         [new TenantMemberRoleRecord(Guid.CreateVersion7(), role, role, [Scope.GlucoseRead])],
         null, null, null, false, null, null, null, DateTime.UtcNow, []);
 
@@ -274,7 +274,7 @@ public class TeamStaffAnnouncerTests
             Title = title,
             Category = NotificationCategory.Informational,
             Urgency = NotificationUrgency.Info,
-        }).Should().BeFalse("a label key reads as nothing on a device, which has no translations");
+        }, typeMirrored: true).Should().BeFalse("a label key reads as nothing on a device, which has no translations");
         DeviceNotificationMirror.IsLabelKey(title).Should().BeTrue();
         new NotificationTemplateRegistry().AddBuiltInTemplates().GetTemplate(type)!.Category.Should().Be(NotificationCategory.Informational);
     }

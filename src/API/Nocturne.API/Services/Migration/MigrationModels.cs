@@ -280,6 +280,13 @@ internal enum MigrationFailureCause
     /// <summary>The request never got an answer: name lookup, connection or timeout failure.</summary>
     Unreachable,
 
+    /// <summary>
+    /// Nocturne did not send the request, and every later request to the source is refused the same
+    /// way: a final <see cref="Nocturne.Infrastructure.Outbound.OutboundRefusedException"/>, whose
+    /// message says why.
+    /// </summary>
+    NotSent,
+
     /// <summary>The source answered, with a status that is not success.</summary>
     Status,
 
@@ -345,7 +352,7 @@ public record PendingMigrationConfig
     public MigrationMode? Mode { get; init; }
 
     /// <summary>
-    /// <c>MIGRATION_NS_URL</c> in its <c>NightscoutAddress.Shown</c> form, never the URL itself: its
+    /// <c>MIGRATION_NS_URL</c> in its <c>ConnectorAddress.Shown</c> form, never the URL itself: its
     /// path or query can be the credential. An API-mode request that sends no URL reads the
     /// configured one (<see cref="IMigrationJobService.ResolveNightscoutUrl"/>).
     /// </summary>
@@ -383,7 +390,7 @@ public record MigrationSourceDto
     public required MigrationMode Mode { get; init; }
 
     /// <summary>
-    /// The Nightscout URL in its <c>NightscoutAddress.Shown</c> form (for API mode)
+    /// The Nightscout URL in its <c>ConnectorAddress.Shown</c> form (for API mode)
     /// </summary>
     public string? NightscoutUrl { get; init; }
 

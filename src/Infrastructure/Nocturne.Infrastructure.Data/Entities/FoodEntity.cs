@@ -32,7 +32,7 @@ public class FoodEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISoftDe
     /// External source identifier for connector imports (e.g., "myfitnesspal")
     /// </summary>
     [Column("external_source")]
-    [MaxLength(50)]
+    [MaxLength(ColumnLengths.Food.ExternalSource)]
     public string? ExternalSource { get; set; }
 
     /// <summary>

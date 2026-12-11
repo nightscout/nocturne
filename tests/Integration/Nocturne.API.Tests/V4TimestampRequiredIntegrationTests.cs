@@ -21,7 +21,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Every V4 endpoint that writes a record answers a missing timestamp with <see cref="TimestampRule.Message"/>,
 /// in the problem shape its route is listed with.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class V4TimestampRequiredIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)

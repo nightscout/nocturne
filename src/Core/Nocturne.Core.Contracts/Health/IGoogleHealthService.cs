@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Health;
 using Nocturne.Core.Models;
 
@@ -59,6 +60,7 @@ public interface IGoogleHealthReadingWriter
         IReadOnlyCollection<GoogleHealthReading> readings,
         IReadOnlyCollection<SleepSession> sleepSessions,
         int batchSize,
+        WriteOrigin origin,
         CancellationToken ct);
     /// <summary>
     /// Erases every Google Health record of the tenant, user tombstones included, for a disconnect: the

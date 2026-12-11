@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
-import { describe, it, expect, vi } from "vitest";
+import { tick } from "svelte";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   NotificationUrgency,
   TrackerCategory,
@@ -44,6 +45,11 @@ const withValues: ClockFaceDataSource = { data: values, chart: null, predictions
 const withChart: ClockFaceDataSource = {
   data: null,
   chart: transformChartData({
+    maxBasalRate: 0,
+    maxIob: 0,
+    minIob: 0,
+    maxCob: 0,
+    thresholds: { glucoseYMax: 400 },
     glucoseData: Array.from({ length: 12 }, (_, i) => ({
       time: Date.now() - (12 - i) * 5 * 60_000,
       sgv: 100 + i * 5,
@@ -88,14 +94,29 @@ const noReading: ClockGlucoseSource = {
   thresholds: resolveChartThresholds(),
 };
 
-/** Computed value of a CSS variable, to compare a rendered colour against. */
+/** Computed value of a CSS variable in the dark theme every face is drawn in. */
 function cssColor(variable: string) {
+  const scope = document.createElement("div");
+  scope.className = "dark";
   const probe = document.createElement("div");
   probe.style.backgroundColor = `var(${variable})`;
-  document.body.append(probe);
+  scope.append(probe);
+  document.body.append(scope);
   const color = getComputedStyle(probe).backgroundColor;
-  probe.remove();
+  scope.remove();
   return color;
+}
+
+/** Relative luminance of a computed colour, 0 for black to 1 for white, read off a canvas. */
+function luminance(color: string) {
+  const context = document.createElement("canvas").getContext("2d")!;
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 function face(
@@ -207,27 +228,39 @@ describe("ClockFaceRenderer", () => {
   });
 
   it.each([
-    ["a chart", { type: "chart", hours: 3, width: 400, height: 200 }],
-    ["a background chart", { type: "chart", hours: 3, chartConfig: { asBackground: true } }],
-  ] as const)("draws %s's glucose line in the viewer's line colour mode", async (_, element) => {
-    chartLineColorMode.current = "threshold";
-    try {
-      const { container } = render(Harness, {
-        config: { rows: [{ elements: [element, { type: "sg", size: 40 }] }] },
-        glucose: reading,
-        faceData: withChart,
-        showCharts: true,
-      });
+    [
+      "a chart",
+      {
+        type: "chart",
+        hours: 3,
+        width: 400,
+        height: 200,
+        chartConfig: { lineColorMode: "threshold" },
+      },
+    ],
+    [
+      "a background chart",
+      {
+        type: "chart",
+        hours: 3,
+        chartConfig: { asBackground: true, lineColorMode: "threshold" },
+      },
+    ],
+  ] as const)("draws %s's glucose line in the face's line colour mode", async (_, element) => {
+    chartLineColorMode.current = "continuous";
+    const { container } = render(Harness, {
+      config: { rows: [{ elements: [element, { type: "sg", size: 40 }] }] },
+      glucose: reading,
+      faceData: withChart,
+      showCharts: true,
+    });
 
-      await vi.waitFor(() => {
-        const stopColors = [...container.querySelectorAll("linearGradient stop")].map(
-          (stop) => stop.getAttribute("stop-color")
-        );
-        expect(stopColors).toContain("var(--glucose-in-range)");
-      });
-    } finally {
-      chartLineColorMode.current = "continuous";
-    }
+    await vi.waitFor(() => {
+      const stopColors = [...container.querySelectorAll("linearGradient stop")].map((stop) =>
+        stop.getAttribute("stop-color")
+      );
+      expect(stopColors).toContain("var(--glucose-in-range)");
+    });
   });
 
   it("paints a muted element in the theme's muted foreground", () => {
@@ -236,9 +269,7 @@ describe("ClockFaceRenderer", () => {
       settings: config.settings,
     };
 
-    expect(face(reading, muted).glucoseColor(sevenMinutesAgo)).toBe(
-      cssColor("--muted-foreground")
-    );
+    expect(face(reading, muted).glucoseColor(sevenMinutesAgo)).toBe(cssColor("--muted-foreground"));
   });
 
   it("does not paint the whole face with a colour nothing reported", () => {
@@ -266,7 +297,12 @@ describe("ClockFaceRenderer", () => {
       rows: [
         {
           elements: [
-            { type: "trackers", size: 14, show: ["name", "remaining"], visibilityThreshold: "warn" },
+            {
+              type: "trackers",
+              size: 14,
+              show: ["name", "remaining"],
+              visibilityThreshold: "warn",
+            },
           ],
         },
       ],
@@ -285,6 +321,70 @@ describe("ClockFaceRenderer", () => {
     expect(face(reading, iobFace).text).toBe("");
   });
 
+  it("draws a dark screen with light text in the light theme", () => {
+    document.documentElement.classList.remove("dark");
+    const { background, glucoseColor } = face(noReading);
+
+    expect(background).toBe(cssColor("--background"));
+    expect(luminance(background)).toBeLessThan(0.05);
+    expect(luminance(glucoseColor("--"))).toBeGreaterThan(0.9);
+  });
+
+  it("draws the face the screen shows in the editor, with the editor's controls around it", () => {
+    const iobFace: ClockFaceConfig = {
+      rows: [
+        {
+          elements: [
+            { type: "iob", size: 20 },
+            { type: "sg", size: 40 },
+          ],
+        },
+        { elements: [{ type: "time" }] },
+      ],
+    };
+    const { container } = render(Harness, {
+      config: iobFace,
+      glucose: reading,
+      faceData: withValues,
+      editing: true,
+    });
+
+    expect(container.querySelectorAll("[data-testid='edit-row']")).toHaveLength(2);
+    const elements = [...container.querySelectorAll("[data-testid='edit-element']")];
+    expect(elements.map((e) => e.textContent?.trim()).slice(0, 2)).toEqual(["1.2U", "55 mg/dL"]);
+    expect(container.querySelector("[data-testid='edit-above']")).not.toBeNull();
+    expect(container.querySelector("[data-testid='edit-below']")).not.toBeNull();
+  });
+
+  it("names an element that shows nothing in the editor, so it can be selected", () => {
+    const emptyFace: ClockFaceConfig = {
+      rows: [
+        { elements: [{ type: "iob" }, { type: "trackers" }, { type: "delta" }, { type: "sg" }] },
+      ],
+    };
+    const { container } = render(Harness, { config: emptyFace, glucose: noReading, editing: true });
+
+    const names = [...container.querySelectorAll("[data-testid='edit-element']")].map((e) =>
+      e.textContent?.trim()
+    );
+    expect(names).toEqual(["IOB", "Trackers", "Delta", "--"]);
+  });
+
+  it("puts the editor's control over a background chart", () => {
+    const { container } = render(Harness, {
+      config: {
+        rows: [
+          { elements: [{ type: "chart", chartConfig: { asBackground: true } }, { type: "sg" }] },
+        ],
+      },
+      glucose: reading,
+      editing: true,
+    });
+
+    expect(container.querySelector("[data-testid='edit-background-chart']")).not.toBeNull();
+    expect(container.querySelectorAll("[data-testid='edit-element']")).toHaveLength(1);
+  });
+
   it("draws a chart from the face's chart window, without the realtime store", async () => {
     const { container } = render(Harness, {
       config: { rows: [{ elements: [{ type: "chart", hours: 3, width: 400, height: 200 }] }] },
@@ -296,5 +396,43 @@ describe("ClockFaceRenderer", () => {
     await vi.waitFor(() => {
       expect(container.querySelector("[data-testid='clock-face-rows'] svg path")).not.toBeNull();
     });
+  });
+});
+
+describe("ClockFaceRenderer time", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const timeFace: ClockFaceConfig = {
+    rows: [{ elements: [{ type: "time", size: 20 }] }],
+    settings: { timeFormat: "24" },
+  };
+  const rowsText = (container: Element) =>
+    container.querySelector("[data-testid='clock-face-rows']")?.textContent?.trim();
+
+  it("moves the time on every second", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date(2026, 10, 30, 9, 59, 58));
+    const { container } = render(Harness, { config: timeFace, glucose: reading });
+    expect(rowsText(container)).toBe("09:59");
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await tick();
+    expect(rowsText(container)).toBe("09:59");
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await tick();
+    expect(rowsText(container)).toBe("10:00");
+  });
+
+  it("holds no timer once it is gone", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    const screen = render(Harness, { config: timeFace, glucose: reading });
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    await screen.unmount();
+
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

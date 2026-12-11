@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Attributes;
@@ -107,6 +106,7 @@ public class Entry : ProcessableDocumentBase
     /// If not set but Date or Mills is available, will be calculated
     /// </summary>
     [JsonPropertyName("dateString")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? DateString
     {
         get
@@ -114,14 +114,12 @@ public class Entry : ProcessableDocumentBase
             // If dateString is not set but we have date, format it
             if (string.IsNullOrEmpty(_dateString) && _date.HasValue)
             {
-                return _date.Value.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+                return IsoTimestamp.Format(_date.Value);
             }
             // If dateString is not set but we have mills, format it
             if (string.IsNullOrEmpty(_dateString) && _mills > 0)
             {
-                return DateTimeOffset
-                    .FromUnixTimeMilliseconds(_mills)
-                    .ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+                return IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(_mills));
             }
             return _dateString;
         }
@@ -198,14 +196,22 @@ public class Entry : ProcessableDocumentBase
     /// Entry type (e.g., "sgv", "cal", "mbg")
     /// </summary>
     [JsonPropertyName("type")]
+    [JsonConverter(typeof(StringOrMissingConverter))]
     [Sanitizable]
-    public string Type { get; set; } = "sgv";
+    public string Type
+    {
+        get => _type;
+        set => _type = value ?? "sgv";
+    }
+    private string _type = "sgv";
 
     [JsonPropertyName("device")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     [Sanitizable]
     public string? Device { get; set; }
 
     [JsonPropertyName("notes")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Notes { get; set; }
 
     /// <summary>
@@ -221,6 +227,7 @@ public class Entry : ProcessableDocumentBase
     /// System time when the entry was processed.
     /// </summary>
     [JsonPropertyName("sysTime")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? SysTime { get; set; }
 
     /// <summary>
@@ -255,6 +262,19 @@ public class Entry : ProcessableDocumentBase
     /// </summary>
     [JsonPropertyName("rssi")]
     public int? Rssi { get; set; }
+
+    /// <summary>
+    /// The sensor's verdict on the reading, as an uploader that knows <see cref="V4.SensorGlucose.Quality"/> sends it.
+    /// Not a Nightscout field; an <c>sgv</c> carries it like any other key.
+    /// </summary>
+    [JsonPropertyName("quality")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? Quality { get; set; }
+
+    /// <summary>The vendor's raw state behind <see cref="Quality"/>.</summary>
+    [JsonPropertyName("sensorStatus")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? SensorStatus { get; set; }
 
     [JsonPropertyName("slope")]
     public double? Slope { get; set; }
@@ -295,12 +315,14 @@ public class Entry : ProcessableDocumentBase
     public Dictionary<string, object>? Meta { get; set; }
 
     [JsonPropertyName("app")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? App { get; set; }
 
     /// <summary>
     /// Glucose units (e.g., "mg/dl", "mmol"). V3 compatibility field.
     /// </summary>
     [JsonPropertyName("units")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Units { get; set; }
 
     /// <summary>
@@ -361,6 +383,7 @@ public class Entry : ProcessableDocumentBase
     /// Subject identifier. V3 compatibility field.
     /// </summary>
     [JsonPropertyName("subject")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Subject { get; set; }
 
     /// <summary>

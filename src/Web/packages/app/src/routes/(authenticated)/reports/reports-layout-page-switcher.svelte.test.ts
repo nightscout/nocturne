@@ -2,7 +2,10 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
-import { releaseWatercolour, resetWatercolour } from "#lib/test-stubs/watercolour-deferral.svelte.js";
+import {
+  releaseWatercolour,
+  resetWatercolour,
+} from "#lib/test-stubs/watercolour-deferral.svelte.js";
 import { ALL_SCOPES } from "#lib/components/reports/loop-analysis/daily-profile.test-fixtures.js";
 import Harness from "./ReportsLayoutHarness.test.svelte";
 
@@ -11,9 +14,19 @@ vi.mock("$app/state", async () => {
   const { reactiveFields } = await import("#lib/test-stubs/reactive-fields.svelte.js");
   return { ...stub, page: reactiveFields({ ...stub.page }) };
 });
-vi.mock("#lib/watercolour-deferral.svelte.js", () => import("#lib/test-stubs/watercolour-deferral.svelte.js"));
+vi.mock(
+  "#lib/watercolour-deferral.svelte.js",
+  () => import("#lib/test-stubs/watercolour-deferral.svelte.js")
+);
 
-const PAGES = ["Daily profile", "Meals and events", "Prediction accuracy", "Loop health", "Settings evidence"];
+const PAGES = [
+  "Daily profile",
+  "Meals and events",
+  "Prediction accuracy",
+  "Loop health",
+  "Settings evidence",
+  "Recurring events",
+];
 
 /** The element a pointer at the centre of the given one lands on. */
 function hit(element: Element) {
@@ -25,13 +38,17 @@ describe("the reports layout page switcher", () => {
   afterEach(() => resetWatercolour());
 
   it("takes a click on every page link once the header wash is painted", async () => {
-    pageState.url = new URL("http://localhost/reports/loop-analysis/daily-profile?days=30&weekdays=6") as typeof pageState.url;
+    pageState.url = new URL(
+      "http://localhost/reports/loop-analysis/daily-profile?days=30&weekdays=6"
+    ) as typeof pageState.url;
     for (const key of Object.keys(pageState.data)) delete pageState.data[key];
     Object.assign(pageState.data, { effectivePermissions: ALL_SCOPES, user: { id: "member" } });
 
     render(Harness, { oncontext: () => {} });
     releaseWatercolour();
-    await vi.waitFor(() => expect(document.querySelector("[data-report-root] canvas")).toBeTruthy());
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-report-root] canvas")).toBeTruthy()
+    );
 
     const pages = page.getByRole("navigation", { name: "Loop analysis pages" });
     for (const name of PAGES) {

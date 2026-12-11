@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * The stage of the therapy timeline: each schedule in real time with what
-   * was in effect over it, the glucose under them, and the pump, life and
-   * device lanes, all on one time axis. Change marks run through every lane.
+   * The stage of the therapy timeline: each schedule in real time with what was in effect over it,
+   * the glucose under them, and the pump, life and device lanes, all on one time axis. Change marks
+   * run through every lane.
    */
   import { scaleTime } from "d3-scale";
   import {
@@ -28,7 +28,13 @@
   import type { GlucoseThresholds } from "@nocturne/charts/core";
   import TimelineLane, { type LaneBandPoint, type LanePoint } from "./TimelineLane.svelte";
   import SpanLane from "./SpanLane.svelte";
-  import { DAY_MS, attributeUnit, attributeValue, fractionOf, isSwitch } from "./timeline-format.js";
+  import {
+    DAY_MS,
+    attributeUnit,
+    attributeValue,
+    fractionOf,
+    isSwitch,
+  } from "./timeline-format.js";
 
   interface LaneSpan {
     id: string;
@@ -59,7 +65,7 @@
     changes: ProfileChange[];
     selectedChange: number | null;
     hidden: ReadonlySet<LaneGroup>;
-    thresholds: GlucoseThresholds & { glucoseYMax: number };
+    thresholds: GlucoseThresholds & { glucoseYMax: number | null };
     onSelectChange?: (mills: number) => void;
   }
 
@@ -122,18 +128,31 @@
   });
 
   const basalScheduled = $derived(stepPoints(lanes?.basal));
-  const basalDomain = $derived(domain([...basalScheduled, ...delivered].map((p) => p.v), true));
+  const basalDomain = $derived(
+    domain(
+      [...basalScheduled, ...delivered].map((p) => p.v),
+      true
+    )
+  );
 
   const sensitivityScheduled = $derived(stepPoints(lanes?.sensitivity));
   const sensitivityLoop = $derived(
     (lanes?.loop ?? []).map((p) => ({ t: p.mills ?? 0, v: p.sensitivity ?? 0 }))
   );
   const sensitivityDomain = $derived(
-    domain([...sensitivityScheduled, ...sensitivityLoop].map((p) => p.v), false)
+    domain(
+      [...sensitivityScheduled, ...sensitivityLoop].map((p) => p.v),
+      false
+    )
   );
 
   const carbRatioScheduled = $derived(stepPoints(lanes?.carbRatio));
-  const carbRatioDomain = $derived(domain(carbRatioScheduled.map((p) => p.v), false));
+  const carbRatioDomain = $derived(
+    domain(
+      carbRatioScheduled.map((p) => p.v),
+      false
+    )
+  );
 
   const targetBand = $derived(bandPoints(lanes?.targets));
   const temporaryTargets = $derived(
@@ -160,18 +179,31 @@
 
   /** Wide enough for the readings and the high threshold, so the trace fills the lane. */
   const glucoseMax = $derived(
-    Math.min(thresholds.glucoseYMax, Math.max(thresholds.high * 1.4, ...trace.map((p) => p.high * 1.05)))
+    thresholds.glucoseYMax === null
+      ? null
+      : Math.min(
+          thresholds.glucoseYMax,
+          Math.max(thresholds.high * 1.4, ...trace.map((p) => p.high * 1.05))
+        )
   );
 
   const hasProfile = $derived(
-    basalScheduled.length + sensitivityScheduled.length + carbRatioScheduled.length + targetBand.length > 0
+    basalScheduled.length +
+      sensitivityScheduled.length +
+      carbRatioScheduled.length +
+      targetBand.length >
+      0
   );
 
   const visibleChanges = $derived(
     changes.filter((c) => (c.mills ?? 0) > from && (c.mills ?? 0) < to)
   );
 
-  const ticks = $derived(scaleTime().domain([new Date(from), new Date(to)]).ticks(7));
+  const ticks = $derived(
+    scaleTime()
+      .domain([new Date(from), new Date(to)])
+      .ticks(7)
+  );
 
   function isMidnight(tick: Date): boolean {
     return tick.getHours() === 0 && tick.getMinutes() === 0;
@@ -224,11 +256,19 @@
     const items: { label: string; value: string }[] = [];
 
     const basal = stepAt(lanes?.basal, at);
-    const rate = (basalDelivery ?? []).find((s) => (s.startMills ?? 0) <= at && at < (s.endMills ?? to));
+    const rate = (basalDelivery ?? []).find(
+      (s) => (s.startMills ?? 0) <= at && at < (s.endMills ?? to)
+    );
     if (basal || rate) {
       const scheduled = basal ? `${attributeValue(ProfileAttribute.Basal, basal.value)} U/h` : null;
       const given = rate ? `${(rate.rate ?? 0).toFixed(2)} U/h delivered` : null;
-      items.push({ label: "Basal", value: formatList([scheduled, given].filter((part) => part !== null), "unit") });
+      items.push({
+        label: "Basal",
+        value: formatList(
+          [scheduled, given].filter((part) => part !== null),
+          "unit"
+        ),
+      });
     }
 
     const sensitivity = stepAt(lanes?.sensitivity, at);
@@ -251,7 +291,10 @@
 
     const carbRatio = stepAt(lanes?.carbRatio, at);
     if (carbRatio) {
-      items.push({ label: "Carb ratio", value: attributeValue(ProfileAttribute.CarbRatio, carbRatio.value) });
+      items.push({
+        label: "Carb ratio",
+        value: attributeValue(ProfileAttribute.CarbRatio, carbRatio.value),
+      });
     }
 
     const target = stepAt(lanes?.temporaryTargets, at) ?? stepAt(lanes?.targets, at);
@@ -310,7 +353,9 @@
           unit="U/h"
           xDomain={stageWindow}
           yDomain={basalDomain}
-          areas={[{ key: "delivered", points: delivered, class: "fill-basal/40 stroke-basal stroke-1" }]}
+          areas={[
+            { key: "delivered", points: delivered, class: "fill-basal/40 stroke-basal stroke-1" },
+          ]}
           lines={[
             {
               key: "scheduled",
@@ -381,7 +426,7 @@
     {/if}
 
     {#if !hidden.has("glucose") && glucose !== null}
-      {#if trace.length > 1}
+      {#if trace.length > 1 && glucoseMax !== null}
         <TimelineLane
           label="Glucose"
           unit={bgLabel()}
@@ -401,7 +446,7 @@
           lines={[{ key: "average", points: trace, class: "stroke-glucose-in-range stroke-2" }]}
           axisFormat={(v) => String(bg(v))}
         />
-      {:else}
+      {:else if trace.length <= 1}
         <p class="border-t border-border py-3 text-sm text-muted-foreground">
           No glucose readings in this time.
         </p>
@@ -442,16 +487,18 @@
       {#each visibleChanges as change (change.mills)}
         {@const selected = selectedChange === change.mills}
         <div
-          class="absolute inset-y-0 left-(--mark-left) w-px {selected ? 'bg-foreground' : 'bg-foreground/35'}"
+          class="absolute inset-y-0 left-(--mark-left) w-px {selected
+            ? 'bg-foreground'
+            : 'bg-foreground/35'}"
           style:--mark-left="{fractionOf(change.mills ?? 0, from, to) * 100}%"
         >
           <Button
             variant="ghost"
             size="icon-2xs"
             class="pointer-events-auto absolute top-0 left-1/2 -translate-x-1/2"
-            aria-label="{isSwitch(change) ? 'Profile switch' : 'Profile edit'}, {formatDateTimeCompact(
-              new Date(change.mills ?? 0)
-            )}"
+            aria-label="{isSwitch(change)
+              ? 'Profile switch'
+              : 'Profile edit'}, {formatDateTimeCompact(new Date(change.mills ?? 0))}"
             aria-pressed={selected}
             onclick={() => onSelectChange?.(change.mills ?? 0)}
           >
@@ -479,7 +526,9 @@
     <div class="relative h-5 text-2xs text-muted-foreground tabular-nums" aria-hidden="true">
       {#each ticks as tick (tick.getTime())}
         <span
-          class="absolute top-1 left-(--tick-left) -translate-x-1/2 whitespace-nowrap {isMidnight(tick) || to - from <= DAY_MS
+          class="absolute top-1 left-(--tick-left) -translate-x-1/2 whitespace-nowrap {isMidnight(
+            tick
+          ) || to - from <= DAY_MS
             ? ''
             : 'max-sm:hidden'}"
           style:--tick-left="{fractionOf(tick.getTime(), from, to) * 100}%"

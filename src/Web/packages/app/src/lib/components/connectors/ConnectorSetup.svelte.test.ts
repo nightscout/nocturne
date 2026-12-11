@@ -1,20 +1,28 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { page as pageState } from "$app/state";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 /** When each query answers: the mocks read this, so a test can make one arrive after the others. */
-const loads = $state({ permissions: true, configuration: "loaded" as "loaded" | "loading" | 404 | 500 });
+const loads = $state({
+  permissions: true,
+  configuration: "loaded" as "loaded" | "loading" | 404 | 500,
+  status: "answered" as "answered" | "loading" | "reloading" | "failed",
+  capabilities: "answered" as "answered" | "loading" | "reloading" | "failed",
+});
 
 const calls = vi.hoisted(() => ({
   saved: 0,
   activated: 0,
   failActivation: false,
+  refusal: undefined as unknown,
   request: undefined as Record<string, unknown> | undefined,
 }));
 const capabilities = vi.hoisted(() => ({
   supportsHistoricalSync: true,
   savedSecretStopsAt: undefined as string | undefined,
   savedSecretMakesNoCredential: false,
+  adoptsSecret: false,
 }));
 const stored = vi.hoisted(() => ({
   lockedKeys: [] as string[],
@@ -26,6 +34,7 @@ const secretsSave = vi.hoisted(() => ({
   withSecretField: false,
   result: {} as { secretAlreadyInUse?: boolean; secretInUseStopsAt?: string },
 }));
+const status = vi.hoisted(() => ({ hasSecrets: false }));
 const grant = vi.hoisted(() => ({
   scopes: ["tenant.settings"] as string[],
   refusedAsDemoSubject: false,
@@ -43,7 +52,19 @@ vi.mock("#lib/api/generated/myPermissions.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
-  getAllConnectorStatus: () => ({ current: [], loading: false }),
+  getAllConnectorStatus: () => ({
+    get current() {
+      return loads.status === "answered" || loads.status === "reloading"
+        ? [{ connectorName: "nightscout", hasSecrets: status.hasSecrets }]
+        : undefined;
+    },
+    get loading() {
+      return loads.status === "loading" || loads.status === "reloading";
+    },
+    get error() {
+      return loads.status === "failed" ? { status: 500, message: "Internal Error" } : undefined;
+    },
+  }),
   getSchema: () => ({
     loading: false,
     current: {
@@ -73,7 +94,10 @@ vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
     },
     get error() {
       return typeof loads.configuration === "number"
-        ? { status: loads.configuration, message: loads.configuration === 404 ? "Not found" : "Internal Error" }
+        ? {
+            status: loads.configuration,
+            message: loads.configuration === 404 ? "Not found" : "Internal Error",
+          }
         : undefined;
     },
   }),
@@ -81,12 +105,14 @@ vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
   saveConfiguration: ({ request }: { request: Record<string, unknown> }) => {
     calls.saved++;
     calls.request = request;
-    return Promise.resolve({});
+    return calls.refusal ? Promise.reject(calls.refusal) : Promise.resolve({});
   },
   saveSecrets: () => Promise.resolve(secretsSave.result),
   setActive: () => {
     calls.activated++;
-    return calls.failActivation ? Promise.reject(new Error("activation failed")) : Promise.resolve({});
+    return calls.failActivation
+      ? Promise.reject(new Error("activation failed"))
+      : Promise.resolve({});
   },
   deleteConfiguration: () => Promise.resolve({}),
 }));
@@ -102,15 +128,22 @@ vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
     },
   }),
   getConnectorCapabilities: () => ({
-    current: {
-      supportedDataTypes: ["Glucose", "Treatments"],
-      supportsHistoricalSync: capabilities.supportsHistoricalSync,
-      historyReach: { unit: "Months", amount: 6 },
-      supportsManualSync: false,
-      savedSecretStopsAt: capabilities.savedSecretStopsAt,
-      savedSecretMakesNoCredential: capabilities.savedSecretMakesNoCredential,
+    get current() {
+      return loads.capabilities === "answered" || loads.capabilities === "reloading"
+        ? {
+            supportedDataTypes: ["Glucose", "Treatments"],
+            supportsHistoricalSync: capabilities.supportsHistoricalSync,
+            historyReach: { unit: "Months", amount: 6 },
+            supportsManualSync: false,
+            savedSecretStopsAt: capabilities.savedSecretStopsAt,
+            savedSecretMakesNoCredential: capabilities.savedSecretMakesNoCredential,
+            adoptsSecret: capabilities.adoptsSecret,
+          }
+        : undefined;
     },
-    loading: false,
+    get loading() {
+      return loads.capabilities === "loading" || loads.capabilities === "reloading";
+    },
   }),
   getConnectorDataSummary: () => ({ current: { total: 0 }, loading: false }),
   deleteConnectorData: () => Promise.resolve({}),
@@ -125,9 +158,19 @@ vi.mock("#lib/api/generated/careLinkConnects.generated.remote.js", () => ({
 import ConnectorSetup from "./ConnectorSetup.svelte";
 
 const CARETAKER = [
-  "glucose.read", "treatments.readwrite", "devices.read", "food.read", "heartrate.read",
-  "stepcount.read", "sleep.read", "reports.read", "therapy.read", "alerts.readwrite",
-  "connectors.readwrite", "device.notify", "device.actuate",
+  "glucose.read",
+  "treatments.readwrite",
+  "devices.read",
+  "food.read",
+  "heartrate.read",
+  "stepcount.read",
+  "sleep.read",
+  "reports.read",
+  "therapy.read",
+  "alerts.readwrite",
+  "connectors.readwrite",
+  "device.notify",
+  "device.actuate",
 ];
 const VIEWER = ["glucose.read", "reports.read", "device.notify", "device.actuate"];
 
@@ -150,7 +193,10 @@ describe("ConnectorSetup", () => {
     calls.saved = 0;
     calls.activated = 0;
     calls.failActivation = false;
+    calls.refusal = undefined;
     calls.request = undefined;
+    status.hasSecrets = false;
+    pageState.data = {};
     grant.scopes = ["tenant.settings"];
     grant.refusedAsDemoSubject = false;
     capabilities.supportsHistoricalSync = true;
@@ -162,6 +208,9 @@ describe("ConnectorSetup", () => {
     stored.noDefaults = false;
     loads.permissions = true;
     loads.configuration = "loaded";
+    loads.status = "answered";
+    loads.capabilities = "answered";
+    capabilities.adoptsSecret = false;
     secretsSave.result = {};
     secretsSave.withSecretField = false;
   });
@@ -173,7 +222,9 @@ describe("ConnectorSetup", () => {
     render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
 
     await page.getByRole("textbox").first().fill("https://new.example");
-    await page.getByPlaceholder("Enter to update (leave blank to keep current)").fill("the-site-secret");
+    await page
+      .getByPlaceholder("Enter to update (leave blank to keep current)")
+      .fill("the-site-secret");
     await page.getByRole("button", { name: "Save" }).click();
 
     await expect
@@ -189,7 +240,9 @@ describe("ConnectorSetup", () => {
     render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
 
     await page.getByRole("textbox").first().fill("https://new.example");
-    await page.getByPlaceholder("Enter to update (leave blank to keep current)").fill("the-site-secret");
+    await page
+      .getByPlaceholder("Enter to update (leave blank to keep current)")
+      .fill("the-site-secret");
     await page.getByRole("button", { name: "Save" }).click();
     await expect.poll(() => calls.saved).toBe(1);
 
@@ -289,6 +342,26 @@ describe("ConnectorSetup", () => {
     expect(onComplete).not.toHaveBeenCalled();
   });
 
+  it("puts each refused field's message under that field", async () => {
+    calls.refusal = {
+      status: 400,
+      body: {
+        message: "Field 'url' must be an http or https URL",
+        fields: { url: ["Field 'url' must be an http or https URL"] },
+      },
+    };
+    render(ConnectorSetup, {
+      props: { connectorId: "nightscout", primaryAction: "save-only" },
+    });
+
+    await page.getByRole("textbox").first().fill("ftp://new.example");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect
+      .element(page.getByTestId("field-error-url"))
+      .toHaveTextContent("Field 'url' must be an http or https URL");
+  });
+
   it("keeps the user on the form when managing an existing connector", async () => {
     const onComplete = await save("save-only");
 
@@ -350,7 +423,9 @@ describe("ConnectorSetup", () => {
 
       await expect
         .element(page.getByTestId("connector-secret-makes-no-credential"))
-        .toHaveTextContent("Saving a Nightscout API secret here does not create an API secret for uploaders.");
+        .toHaveTextContent(
+          "Saving a Nightscout API secret here does not create an API secret for uploaders."
+        );
     });
 
     it("is not told so when the API says the secret makes a credential", async () => {
@@ -383,7 +458,9 @@ describe("ConnectorSetup", () => {
 
     it("is told CareLink sign-in needs the site's settings, and a settings holder gets the sign-in", async () => {
       grant.scopes = CARETAKER;
-      const caretaker = render(ConnectorSetup, { props: { connectorId: "carelink", primaryAction: "save-only" } });
+      const caretaker = render(ConnectorSetup, {
+        props: { connectorId: "carelink", primaryAction: "save-only" },
+      });
       await expect.element(page.getByTestId("carelink-read-only")).toBeVisible();
       caretaker.unmount();
 
@@ -467,5 +544,133 @@ describe("ConnectorSetup", () => {
 
     await expect.element(page.getByText("Not supported", { exact: true })).toBeVisible();
     expect(page.getByText("A date range with no start date").elements()).toHaveLength(0);
+  });
+
+  describe("on a handed-off session", () => {
+    beforeEach(() => {
+      pageState.data = { isHandedOffSession: true };
+      capabilities.adoptsSecret = true;
+    });
+
+    it("shows the sign-in gate in place of save for a Nightscout connector with no stored secret", async () => {
+      render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+      await expect.element(page.getByTestId("sign-in-gate")).toBeVisible();
+      expect(page.getByRole("textbox").elements()).toHaveLength(0);
+      expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(0);
+    });
+
+    it("shows neither the gate nor the form until the status answers", async () => {
+      loads.status = "loading";
+      render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+      expect(page.getByRole("textbox").elements()).toHaveLength(0);
+
+      loads.status = "answered";
+      await expect.element(page.getByTestId("sign-in-gate")).toBeVisible();
+    });
+
+    it("shows the form when the status failed, so the person is not stuck", async () => {
+      loads.status = "failed";
+      render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+      expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+    });
+
+    it("shows the form when a secret is already stored", async () => {
+      status.hasSecrets = true;
+      render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+      expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+    });
+
+    it("gates any connector the server says adopts a saved secret, by its own name", async () => {
+      render(ConnectorSetup, {
+        props: { connectorId: "carelink", primaryAction: "save-only" },
+      });
+
+      await expect.element(page.getByText("Sign in again to connect CareLink.")).toBeVisible();
+      expect(page.getByRole("textbox").elements()).toHaveLength(0);
+    });
+
+    it("shows the form for a connector the server says adopts no saved secret", async () => {
+      capabilities.adoptsSecret = false;
+      render(ConnectorSetup, {
+        props: { connectorId: "nightscout", primaryAction: "save-only" },
+      });
+
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+      expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+    });
+
+    it("shows neither the gate nor the form until the capabilities answer", async () => {
+      loads.capabilities = "loading";
+      render(ConnectorSetup, {
+        props: { connectorId: "nightscout", primaryAction: "save-only" },
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+      expect(page.getByRole("textbox").elements()).toHaveLength(0);
+
+      loads.capabilities = "answered";
+      await expect.element(page.getByTestId("sign-in-gate")).toBeVisible();
+    });
+
+    it("shows the form when the capabilities failed, so the person is not stuck", async () => {
+      loads.capabilities = "failed";
+      render(ConnectorSetup, {
+        props: { connectorId: "nightscout", primaryAction: "save-only" },
+      });
+
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+      expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
+    });
+
+    it.each([
+      [
+        "capabilities",
+        () => {
+          loads.capabilities = "reloading";
+          capabilities.adoptsSecret = false;
+        },
+      ],
+      [
+        "status",
+        () => {
+          loads.status = "reloading";
+          status.hasSecrets = true;
+        },
+      ],
+    ])("keeps the form on screen while the %s reload", async (_query, reload) => {
+      reload();
+      render(ConnectorSetup, {
+        props: { connectorId: "nightscout", primaryAction: "save-only" },
+      });
+
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    });
+
+    it("shows the form while the status loads for a connector that adopts no saved secret", async () => {
+      capabilities.adoptsSecret = false;
+      loads.status = "loading";
+      render(ConnectorSetup, {
+        props: { connectorId: "nightscout", primaryAction: "save-only" },
+      });
+
+      await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    });
+  });
+
+  it("shows no gate for a connector that adopts a saved secret on an ordinary session", async () => {
+    capabilities.adoptsSecret = true;
+    render(ConnectorSetup, { props: { connectorId: "nightscout", primaryAction: "save-only" } });
+
+    await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
   });
 });

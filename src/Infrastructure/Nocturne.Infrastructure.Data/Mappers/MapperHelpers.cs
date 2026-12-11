@@ -1,5 +1,5 @@
-using System.Globalization;
 using System.Text.Json;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Infrastructure.Data.Mappers;
 
@@ -13,7 +13,7 @@ internal static class MapperHelpers
     /// reading's own timestamp so a v1 reader paging on <c>created_at</c> sees a stable value.
     /// </summary>
     public static string CreatedAtFromReading(DateTime timestamp) =>
-        DateTime.SpecifyKind(timestamp, DateTimeKind.Utc).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+        IsoTimestamp.Format(DateTime.SpecifyKind(timestamp, DateTimeKind.Utc));
 
     /// <summary>
     /// Deserialize a JSON string, returning default for null, empty, "null", or malformed input.

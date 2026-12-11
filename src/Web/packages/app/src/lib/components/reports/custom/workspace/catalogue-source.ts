@@ -1,12 +1,13 @@
 import type { LensId, SignalId, Vocabulary } from "./catalogue-vocabulary.js";
 import type { ChartBlock, GivenBlock, Report } from "./report.svelte.js";
 import { accessReason } from "./vocabulary-words.svelte.js";
-import { unitLabel, type CatalogueEntry, type Reason, type RangeNeed } from "./workspace.svelte.js";
+import { bgLabel } from "#lib/utils/formatting.js";
+import type { CatalogueEntry, Reason, RangeNeed } from "./workspace.svelte.js";
 
 /**
- * What the signal catalogue lists and how it changes the chart it was opened from: a chart of signals
- * (every signal, with other views offered) or a chart held as a spec gave it (only the signals along
- * its axis).
+ * What the signal catalogue lists and how it changes the chart it was opened from: a chart of
+ * signals (every signal, with other views offered) or a chart held as a spec gave it (only the
+ * signals along its axis).
  */
 export interface CatalogueSource {
   vocab: Vocabulary;
@@ -60,9 +61,9 @@ export function chartSource(report: Report, block: ChartBlock): CatalogueSource 
 }
 
 /**
- * The catalogue of a chart held as a spec gave it: the signals with a cell under the lens of its axis.
- * Adding one adds a row to the chart; a signal is taken off from the chart's own list of layers, so
- * none counts as placed here.
+ * The catalogue of a chart held as a spec gave it: the signals with a cell under the lens of its
+ * axis. Adding one adds a row to the chart; a signal is taken off from the chart's own list of
+ * layers, so none counts as placed here.
  */
 export function givenSource(report: Report, block: GivenBlock): CatalogueSource {
   const vocab = report.vocab;
@@ -77,10 +78,10 @@ export function givenSource(report: Report, block: GivenBlock): CatalogueSource 
     get rangeHours() {
       return report.hoursOf(block);
     },
-    glucoseUnit: unitLabel(unit === "mmol/L" ? "mmol" : "mg/dl"),
+    glucoseUnit: bgLabel(unit === "mmol/L" ? "mmol" : "mg/dl"),
     get entries() {
       const lens = report.givenLens(block);
-      const most = report.catalogue.maxRangeHours;
+      const most = report.catalogue.workspace.maxRangeHours;
       return vocab.signals.flatMap((s): CatalogueEntry[] => {
         const cell = vocab.cellOf(lens, s.id);
         if (!cell) return [];

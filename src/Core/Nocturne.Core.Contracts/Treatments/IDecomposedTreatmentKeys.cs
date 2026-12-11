@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Treatments;
@@ -10,11 +11,24 @@ namespace Nocturne.Core.Contracts.Treatments;
 /// </summary>
 public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
 {
-    /// <summary>
-    /// The ids among <paramref name="legacyIds"/> a re-upload would find stored, from any source, and of
-    /// those the ones held only by a record the user deleted.
-    /// </summary>
+    /// <inheritdoc cref="IFingerprintedLegacyKeys.GetHeldLegacyIdsAsync"/>
     Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// The rows that hold each of <paramref name="legacyIds"/> against a re-upload, as
+    /// <see cref="GetHeldLegacyIdsAsync"/> finds them, each with the client ids it keeps.
+    /// </summary>
+    Task<IReadOnlyList<HeldClientIds>> GetHeldClientIdsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live rows of the decomposed tables stored under <paramref name="legacyIds"/>, whether or not the
+    /// caller's history clamp shows them. They decide only which group a re-sent treatment is written
+    /// under and which of its kinds it no longer writes, and are never answered. Null, read with no query,
+    /// when the clamp does not limit the caller, whose own reads then hold every row.
+    /// </summary>
+    Task<IReadOnlyList<StoredGroupRow>?> GetStoredGroupRowsAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
     /// <summary>The ids among <paramref name="legacyIds"/> a deleted row is stored under, whoever deleted it.</summary>
     Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(
@@ -56,10 +70,7 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task<IReadOnlyDictionary<string, IReadOnlyList<StoredFingerprint>>> GetFingerprintsFromSourceAsync(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
-    /// <summary>
-    /// Stamps <paramref name="source"/>'s rows under each legacy id of <paramref name="fingerprints"/>
-    /// that carry no fingerprint yet, in one transaction.
-    /// </summary>
+    /// <inheritdoc cref="IFingerprintedLegacyKeys.StampUnfingerprintedAsync"/>
     Task StampUnfingerprintedAsync(
         string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct = default);
 }
@@ -72,6 +83,15 @@ public readonly record struct StoredFingerprint(string? Fingerprint, bool OnSpan
 /// <param name="Held">Every id a re-upload would find stored.</param>
 /// <param name="DeletedByUser">The ids in <paramref name="Held"/> held only by a record the user deleted.</param>
 public sealed record HeldLegacyIds(IReadOnlySet<string> Held, IReadOnlySet<string> DeletedByUser);
+
+/// <summary>
+/// A row holding <paramref name="LegacyId"/>, whether it is <paramref name="Live"/> or a tombstone, and its
+/// client ids by <see cref="TreatmentClientId.Fields"/>, null at each field it keeps none of.
+/// </summary>
+public sealed record HeldClientIds(string LegacyId, bool Live, IReadOnlyList<string?> ClientIds);
+
+/// <summary>A live row a treatment was decomposed into, as the model type its table is served as.</summary>
+public sealed record StoredGroupRow(Type Model, string LegacyId, Guid? CorrelationId);
 
 /// <summary>A treatment delivered under <paramref name="ClientId"/> with its own <paramref name="Id"/>.</summary>
 public sealed record ClientIdEquivalent(string ClientId, string Id, long Mills);

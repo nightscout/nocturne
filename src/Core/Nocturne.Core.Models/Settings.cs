@@ -88,7 +88,8 @@ public class Settings : ProcessableDocumentBase
     public long? SrvCreated { get; set; }
 
     /// <summary>
-    /// Server timestamp when the setting was last modified (Unix timestamp in milliseconds)
+    /// The server's time of the document's latest write or delete (Unix milliseconds), which the v3
+    /// settings history pages on.
     /// </summary>
     [JsonPropertyName("srvModified")]
     [JsonConverter(typeof(FlexibleNullableLongConverter))]
@@ -125,6 +126,14 @@ public class Settings : ProcessableDocumentBase
     [JsonPropertyName("notes")]
     [Sanitizable]
     public string? Notes { get; set; }
+
+    /// <summary>
+    /// <c>false</c> on a deleted document, which a v3 history read still returns so a syncing client
+    /// learns of the delete; unset on a live one, as Nightscout leaves it.
+    /// </summary>
+    [JsonPropertyName("isValid")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsValid { get; set; }
 
     /// <summary>
     /// The V3 identifier, which addresses a settings document by its key.

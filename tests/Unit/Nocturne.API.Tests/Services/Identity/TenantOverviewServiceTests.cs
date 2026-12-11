@@ -1,35 +1,30 @@
 using Nocturne.Core.Models.Identity;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Tests.Shared.Infrastructure;
-using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Linq.Expressions;
-using Moq;
 using Nocturne.API.Services.Glucose;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
-using Nocturne.Core.Models.Widget;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
-using Xunit;
 using static Nocturne.API.Tests.Services.Identity.TenantOverviewTestKit;
 
 namespace Nocturne.API.Tests.Services.Identity;
@@ -603,7 +598,7 @@ public partial class TenantOverviewServiceTests
             var category = sp.GetRequiredService<ICategoryReadContext>();
             var accessor = sp.GetRequiredService<ITenantAccessor>();
             var canonical = new Mock<ICanonicalGlucoseService>();
-            canonical.Setup(s => s.GetLatestAsync(It.IsAny<CancellationToken>()))
+            canonical.Setup(s => s.GetLatestTrustedAsync(It.IsAny<CancellationToken>()))
                 .Returns(() =>
                 {
                     lock (clampSeen)
@@ -691,6 +686,30 @@ public partial class TenantOverviewServiceTests
         fakes.Canonical.Verify(s => s.GetRecentAsync(
             It.Is<DateTime>(since => since >= before.AddHours(-3) && since <= after.AddHours(-3)),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetOverview_latestAndTrace_leaveOutInvalidReadings()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        SeedMembership(options, subjectId, "family", [Scope.GlucoseRead]);
+        var fakes = new Fakes();
+        fakes.Default = new TenantData
+        {
+            Recent =
+            [
+                new SensorGlucose { Mgdl = 40, Timestamp = DateTime.UtcNow.AddMinutes(-5), Quality = SensorGlucoseQuality.Invalid },
+                new SensorGlucose { Mgdl = 118, Timestamp = DateTime.UtcNow.AddMinutes(-20) },
+            ],
+        };
+
+        var item = (await NewService(options, fakes: fakes)
+            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+
+        item.Latest!.Mgdl.Should().Be(118);
+        item.RecentReadings.Select(p => p.Mgdl).Should().Equal(118);
+        fakes.Canonical.Verify(s => s.GetLatestTrustedAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -873,10 +892,9 @@ public partial class TenantOverviewServiceTests
 
     [Theory]
     [InlineData(AlertRuleSeverity.Critical, NotificationUrgency.Urgent)]
-    [InlineData(AlertRuleSeverity.Warning, NotificationUrgency.Warn)]
-    [InlineData(AlertRuleSeverity.Info, NotificationUrgency.Info)]
+    [InlineData(null, NotificationUrgency.Warn)]
     public void BuildAttention_anActiveAlert_takesItsLevelFromTheHighestSeverity(
-        AlertRuleSeverity severity, NotificationUrgency level)
+        AlertRuleSeverity? severity, NotificationUrgency level)
     {
         var reasons = TenantOverviewService.BuildAttention(
             GlucoseStatus.InRange, Reading(), lastReadingAt: null,
@@ -900,9 +918,31 @@ public partial class TenantOverviewServiceTests
         var response = await NewService(options, latest)
             .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
 
-        response.Tenants.Single(t => t.TenantId == withScope).Attention.Should().ContainSingle().Which.Should().Be(
-            new TenantOverviewAttention(TenantOverviewAttentionKind.ActiveAlert, NotificationUrgency.Urgent));
+        var reason = response.Tenants.Single(t => t.TenantId == withScope).Attention.Should().ContainSingle().Subject;
+        reason.Kind.Should().Be(TenantOverviewAttentionKind.ActiveAlert);
+        reason.Level.Should().Be(NotificationUrgency.Urgent);
+        reason.AlertNames.Should().Equal("Low");
         response.Tenants.Single(t => t.TenantId == withoutScope).Attention.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetOverview_anActiveAlertNamesEachActiveRuleOnce_mostSevereFirst()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "named", [Scope.GlucoseRead, Scope.AlertsRead]);
+        SeedActiveExcursion(options, tenantId, AlertRuleSeverity.Warning, name: "Signal Loss");
+        SeedActiveExcursion(options, tenantId, AlertRuleSeverity.Critical, name: "Urgent Low");
+        SeedActiveExcursion(options, tenantId, AlertRuleSeverity.Warning, name: "Signal Loss");
+
+        var latest = new SensorGlucose { Mgdl = 120, Timestamp = DateTime.UtcNow.AddMinutes(-1) };
+        var item = (await NewService(options, latest)
+            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty))
+            .Tenants.Single();
+
+        item.ActiveAlertCount.Should().Be(3);
+        item.Attention.Single(r => r.Kind == TenantOverviewAttentionKind.ActiveAlert)
+            .AlertNames.Should().Equal("Urgent Low", "Signal Loss");
     }
 
     [Fact]
@@ -1017,7 +1057,7 @@ public partial class TenantOverviewServiceTests
 
     private static IobCobReading OnBoard(double iob, double cob, bool insulin = true, bool carbs = true) =>
         new(new IobResult { Iob = iob }, new CobResult { Cob = cob },
-            new IobCobInputs([], [], carbs ? [new CarbIntake()] : []))
+            new IobCobInputs([], [], carbs ? [new CarbIntake()] : [], PumpSuspensions.None))
         {
             InsulinInWindow = insulin,
         };
@@ -1086,10 +1126,10 @@ public partial class TenantOverviewServiceTests
             {
                 var accessor = sp.GetRequiredService<ITenantAccessor>();
                 var canonical = new Mock<ICanonicalGlucoseService>();
-                canonical.Setup(s => s.GetLatestAsync(It.IsAny<CancellationToken>()))
+                canonical.Setup(s => s.GetLatestTrustedAsync(It.IsAny<CancellationToken>()))
                     .Returns((CancellationToken ct) =>
                     {
-                        Canonical.Object.GetLatestAsync(ct);
+                        Canonical.Object.GetLatestTrustedAsync(ct);
                         return accessor.TenantId == failingTenantId
                             ? Task.FromException<SensorGlucose?>(new InvalidOperationException("boom"))
                             : Task.FromResult(For(accessor.TenantId).Latest ?? latest);
@@ -1148,13 +1188,15 @@ public partial class TenantOverviewServiceTests
         DbContextOptions<NocturneDbContext> options,
         Guid tenantId,
         AlertRuleSeverity severity,
-        string? conditionParams = null)
+        string? conditionParams = null,
+        string name = "Low")
     {
         using var db = new NocturneDbContext(options) { TenantId = tenantId };
         var rule = new AlertRuleEntity
         {
             Id = Guid.NewGuid(),
             TenantId = tenantId,
+            Name = name,
             Severity = severity,
             ConditionType = AlertConditionType.Threshold,
             ConditionParams = conditionParams ?? """{"schema_version":2,"operator":"<","value":70}""",
@@ -1176,10 +1218,24 @@ public partial class TenantOverviewServiceTests
         Guid? failingTenantId = null,
         Fakes? fakes = null,
         TimeProvider? clock = null,
-        IViewerFlagRules? flagRules = null)
+        IViewerFlagRules? flagRules = null,
+        Func<Guid, IGoalRepository>? goalsOf = null,
+        ITherapySettingsResolver? zones = null,
+        ServiceCollection? registered = null)
     {
-        var services = new ServiceCollection();
+        var services = registered ?? new ServiceCollection();
         (fakes ?? new Fakes()).Register(services, latest, failingTenantId);
+        if (goalsOf is not null)
+        {
+            services.AddScoped(sp => goalsOf(sp.GetRequiredService<ITenantAccessor>().TenantId));
+            AddTenantCache(services);
+        }
+        if (zones is not null)
+        {
+            services.AddSingleton(new TenantClockResolver(
+                zones, new Nocturne.Infrastructure.Data.Services.CategoryReadContext(), Mock.Of<IShareClockReader>(),
+                NullLogger<TenantClockResolver>.Instance));
+        }
         services.AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
         services.AddScoped<ICategoryReadContext>(_ => new Nocturne.Infrastructure.Data.Services.CategoryReadContext());
         services.AddScoped<ScopeConnection>();

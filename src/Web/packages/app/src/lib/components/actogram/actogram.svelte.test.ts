@@ -14,9 +14,7 @@ describe.each(["steps", "heart-rate"] as const)("%s actogram", (metric) => {
     { targetLow: 0, targetHigh: 0 },
   ])("renders readings with target bounds $targetLow / $targetHigh", async (targets) => {
     render(Harness, { metric, ...targets });
-    const readings = page.getByTestId(
-      metric === "steps" ? "step-reading" : "heart-rate-reading"
-    );
+    const readings = page.getByTestId(metric === "steps" ? "step-reading" : "heart-rate-reading");
     const glucose = page.getByTestId("actogram-glucose-reading");
     const limits = page.getByTestId("actogram-target-limit");
 
@@ -27,9 +25,20 @@ describe.each(["steps", "heart-rate"] as const)("%s actogram", (metric) => {
     expect(glucose.elements()).toHaveLength(2);
     expect(limits.elements()).toHaveLength(2);
     for (const [index, value] of [targets.targetLow, targets.targetHigh].entries()) {
-      await expect.poll(() => Number(limits.nth(index).element().getAttribute("y1")))
+      await expect
+        .poll(() => Number(limits.nth(index).element().getAttribute("y1")))
         .toBeCloseTo(64 * (1 - value / 300));
     }
+  });
+});
+
+describe("an actogram whose profile has no target", () => {
+  it("draws no target limit and no target key", async () => {
+    render(Harness, { metric: "steps", targetLow: null, targetHigh: null });
+
+    await expect.element(page.getByTestId("actogram-glucose-reading").nth(1)).toBeInTheDocument();
+    expect(page.getByTestId("actogram-target-limit").elements()).toHaveLength(0);
+    await expect.element(page.getByText(/Glucose target range/)).not.toBeInTheDocument();
   });
 });
 
@@ -73,7 +82,9 @@ describe("week buttons", () => {
 
   it("Older week shows older days and Newer week returns", async () => {
     const onVisibleRangeChange = vi.fn();
-    render(Actogram, { props: { data: [], days: newestFirst, visibleCount: 5, onVisibleRangeChange, row } });
+    render(Actogram, {
+      props: { data: [], days: newestFirst, visibleCount: 5, onVisibleRangeChange, row },
+    });
     const firstVisible = () => onVisibleRangeChange.mock.calls.at(-1)![0] as ActogramDay;
 
     await expect.element(page.getByRole("button", { name: "Newer week" })).toBeDisabled();
@@ -96,7 +107,9 @@ describe("hour marks on DST rows", () => {
   };
 
   async function renderRow(hours: number, nextHours = 24) {
-    render(Actogram, { props: { data: [], days: [servedDay("2026-03-08", 0, hours, nextHours)], row } });
+    render(Actogram, {
+      props: { data: [], days: [servedDay("2026-03-08", 0, hours, nextHours)], row },
+    });
     await expect.element(page.getByTestId("actogram-dim-boundary")).toBeInTheDocument();
   }
 
@@ -105,7 +118,11 @@ describe("hour marks on DST rows", () => {
     await expect.element(marks.nth(7)).toBeInTheDocument();
     expect(marks.elements()).toHaveLength(8);
     const boundary = page.getByTestId("actogram-dim-boundary").element().getBoundingClientRect();
-    const chart = page.getByTestId("actogram-row").element().querySelector("svg")!.getBoundingClientRect();
+    const chart = page
+      .getByTestId("actogram-row")
+      .element()
+      .querySelector("svg")!
+      .getBoundingClientRect();
     for (const mark of marks.elements()) {
       const box = mark.getBoundingClientRect();
       expect(box.left).toBeGreaterThanOrEqual(chart.left - 0.5);
@@ -140,5 +157,15 @@ describe("hour marks on DST rows", () => {
     await renderRow(24);
 
     expect(page.getByTestId("actogram-hour-mark").elements()).toHaveLength(0);
+  });
+});
+
+describe("an actogram's summary", () => {
+  it("tells a screen reader how many days it draws and that each row covers 48 hours", async () => {
+    render(Harness, { metric: "steps", targetLow: 70, targetHigh: 180 });
+
+    const summary = page.getByTestId("chart-summary").first();
+    await expect.element(summary).toHaveClass("sr-only");
+    await expect.element(summary).toHaveTextContent(/one row for each of \d+ days.*48 hours/);
   });
 });

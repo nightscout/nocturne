@@ -54,10 +54,15 @@ internal static class RustEnvelopeMapper
     /// Builds the FFI rule object from the stored rule row. Malformed stored condition JSON
     /// throws <see cref="JsonException"/> into the orchestrator's per-rule catch. Auto-resolve
     /// params are sent only when auto-resolve is enabled, and unparseable ones as null. They only
-    /// gate auto-resolve, which the engine never fires for a tree that does not parse.
+    /// gate auto-resolve, which the engine never fires for a tree that does not parse. The rule's
+    /// repeat policy is sent only with <paramref name="opening"/>, a tracker with no active
+    /// excursion, so the engine starts the clock of the excursion it opens; the evaluation tracker
+    /// carries none of the lifecycle a repeat reads, so this host takes repeats from the sweep
+    /// (<see cref="AlertRepeatCheck"/>).
     /// </summary>
-    public static RustAlertRule BuildRule(AlertRule rule) => new()
+    public static RustAlertRule BuildRule(AlertRule rule, bool opening = false) => new()
     {
+        Renotify = opening ? BuildRenotify(rule.Renotify) : null,
         Id = rule.Id,
         ConditionType = AlertConditionTypeNames.ToWireString(rule.ConditionType),
         ConditionParams = ParseJson(rule.ConditionParams),
@@ -67,6 +72,24 @@ internal static class RustEnvelopeMapper
         GlucoseFreshnessMinutes = rule.GlucoseFreshnessMinutes,
         EnabledAt = rule.EnabledAt,
     };
+
+    public static RustRenotify? BuildRenotify(AlertRenotify? renotify) =>
+        renotify is null
+            ? null
+            : new RustRenotify
+            {
+                IntervalMinutes = renotify.IntervalMinutes,
+                Steps = [.. renotify.Steps.Select(s => new RustEscalationStep(s.After, s.Level))],
+            };
+
+    public static RustSupersession? BuildSupersession(AlertSupersession? supersession) =>
+        supersession is null
+            ? null
+            : new RustSupersession
+            {
+                Supersedes = supersession.Supersedes.ToDictionary(r => r.Key, r => r.Value.ToList()),
+                Open = [.. supersession.Open],
+            };
 
     /// <summary>
     /// Maps persisted tracker state into the envelope's tracker object. The stored GUID
@@ -84,6 +107,7 @@ internal static class RustEnvelopeMapper
                 HysteresisStartedAt = Utc(state.HysteresisStartedAt),
                 AwaitingRearm = state.AwaitingRearm,
                 HeldSince = Utc(state.HeldSince),
+                RenotifyFrom = Utc(state.RenotifyFrom),
             };
 
     public static JsonElement ParseJson(string json)
@@ -193,6 +217,8 @@ internal static class RustEnvelopeMapper
             CobGrams = ctx.CobGrams,
             ReservoirUnits = ctx.ReservoirUnits,
             ReservoirIsLowerBound = ctx.ReservoirIsLowerBound ? true : null,
+            ReservoirIsUpperBound = ctx.ReservoirIsUpperBound ? true : null,
+            ReservoirFloor = ctx.ReservoirFloor,
             LastSiteChangeAt = Utc(ctx.LastSiteChangeAt),
             LastSensorStartAt = Utc(ctx.LastSensorStartAt),
             Predictions = ctx.Predictions.Count == 0 ? null : WirePoints(ctx.Predictions),
@@ -379,7 +405,8 @@ internal static class RustEnvelopeMapper
                 tracker.HysteresisStartedAt,
                 tracker.AwaitingRearm,
                 Utc(tracker.HeldSince),
-                tracker.HeldSince is null ? null : heldFacts);
+                tracker.HeldSince is null ? null : heldFacts,
+                Utc(tracker.RenotifyFrom));
 
     private static DateTime? Utc(DateTime? value) =>
         value is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Utc) : null;
@@ -403,6 +430,8 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("cob_grams")] public decimal? CobGrams { get; init; }
         [JsonPropertyName("reservoir_units")] public decimal? ReservoirUnits { get; init; }
         [JsonPropertyName("reservoir_is_lower_bound")] public bool? ReservoirIsLowerBound { get; init; }
+        [JsonPropertyName("reservoir_is_upper_bound")] public bool? ReservoirIsUpperBound { get; init; }
+        [JsonPropertyName("reservoir_floor")] public decimal? ReservoirFloor { get; init; }
         [JsonPropertyName("last_site_change_at")] public DateTime? LastSiteChangeAt { get; init; }
         [JsonPropertyName("last_sensor_start_at")] public DateTime? LastSensorStartAt { get; init; }
         [JsonPropertyName("predictions")] public List<WirePrediction>? Predictions { get; init; }

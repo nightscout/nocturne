@@ -10,6 +10,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// from <c>HttpContext.GetClientAddress()</c>, which <c>ClientAddressResolver</c> settles.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ClientAddressReadGuardTests
 {
     /// <summary>The two members that read the connection: the resolver and the fallback beside the accessor.</summary>

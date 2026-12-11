@@ -26,6 +26,18 @@ public static class TempBasalAutomaticFlag
         return record;
     }
 
+    /// <summary>
+    /// A copy of <paramref name="record"/> with the flag <paramref name="origin"/> gives, or with none where the
+    /// origin has no <c>automatic</c> meaning, so a flag kept for another origin does not outlive an edit of it.
+    /// </summary>
+    public static Dictionary<string, object?>? Restate(
+        IReadOnlyDictionary<string, object?>? record, TempBasalOrigin origin)
+    {
+        var restated = record is null ? null : new Dictionary<string, object?>(record);
+        restated?.Remove(Field);
+        return Keep(restated, Of(origin));
+    }
+
     public static bool? Of(TempBasalOrigin origin) =>
         origin switch
         {

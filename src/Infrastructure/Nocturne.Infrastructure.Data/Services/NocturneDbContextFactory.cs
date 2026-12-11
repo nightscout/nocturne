@@ -56,7 +56,7 @@ public interface INocturneDbContextFactory
     /// <remarks>
     /// For an allowlist of reads that a public-share request needs answered but may not see as a
     /// reader, since a share is hidden every table no category governs. A singleton has no use for
-    /// it, since its root-resolved factory already reads as no reader. Two kinds of read use it:
+    /// it, since its root-resolved factory already reads as no reader. Three kinds of read use it:
     /// <list type="bullet">
     /// <item>The setup state: whether the tenant is past setup or has an orphaned member, and its
     /// owners. These read identity tables (tenant_members, member_roles, tenant_roles, subjects,
@@ -67,6 +67,9 @@ public interface INocturneDbContextFactory
     /// <c>membership_requests</c>, which is tenant-scoped and governed by no share category, so a
     /// share reader sees none of it and only this pin returns the tenant's rows; it returns a bool,
     /// which a visitor of the tenant's own host gets anyway.</item>
+    /// <item>A public year-in-review link and its images, read by the link id its token resolved to. The request
+    /// on <c>wrapped.{baseDomain}</c> has no tenant, share or caller to read as; it reads one published snapshot,
+    /// checked live and unexpired in the query.</item>
     /// </list>
     /// <c>SystemPinnedAllowlistTests</c> pins the calling members.
     /// </remarks>

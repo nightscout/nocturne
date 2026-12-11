@@ -6,12 +6,14 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
-/// The engine decides an open excursion's acknowledgement and snooze (docs/alerts/engine-semantics.md
-/// §6.5), and the host stores only what an engine action returned: <c>ExcursionLifecycle.Store</c>
-/// for a tracked row, and the lapse writes of <c>AlertRepository</c>, which persist a lapse under a
-/// compare-and-set on the snooze the decision read. Each member that writes
-/// <c>acknowledged_at</c>, <c>acknowledged_by</c>, <c>snoozed_until</c>, <c>snooze_count</c> or
-/// <c>renotified_at</c> is listed here, by the kind of write it makes, with the reason it may.
+/// The engine decides an open excursion's acknowledgement, snooze, silence and repeats
+/// (docs/alerts/engine-semantics.md §6.5), and the host stores only what an engine action or
+/// evaluation returned: <c>ExcursionLifecycle.Store</c> for a tracked row, and the snooze, lapse, silence
+/// and repeat writes of <c>AlertRepository</c>, which persist a decision under a compare-and-set on the row
+/// the decision read. Each member that writes <c>acknowledged_at</c>, <c>acknowledged_by</c>,
+/// <c>snoozed_until</c>, <c>snooze_count</c>, <c>renotified_at</c>, <c>renotify_count</c>,
+/// <c>renotify_level</c>, <c>renotify_cause</c>, <c>silenced_at</c> or <c>renotify_from</c> is listed
+/// here, by the kind of write it makes, with the reason it may.
 /// </summary>
 /// <remarks>
 /// Syntax only, so a write is recognised by its shape: an assignment or increment of a member with
@@ -26,6 +28,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// apart from its literal, or an <c>INSERT</c> without a column list.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public partial class ExcursionLifecycleWriterGuardTests
 {
     private const string Api = "src/API/Nocturne.API";
@@ -37,18 +40,38 @@ public partial class ExcursionLifecycleWriterGuardTests
     private static readonly Dictionary<string, string> Writers = new()
     {
         [$"{Api}/Services/Alerts/ExcursionLifecycle.cs: ExcursionLifecycle.Store ({Assign})"] =
-            "writes the post-state an engine action returned onto the tracked excursion or instance",
+            "writes the acknowledgement an engine action returned onto the tracked excursion",
         [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.EndLapsedSnoozeAsync ({Set})"] =
             "ends a lapse the engine did not extend, while the snooze still holds the lapse that was decided, with the re-notification it owes in the same write",
+        [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.SilenceExcursionAsync ({Set})"] =
+            "stores the silence the engine recorded, while the excursion is open and not silent already",
+        [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.EndSilenceAsync ({Set})"] =
+            "ends a silence the engine found over, while the excursion still holds the silence that was decided, with the re-notification it owes in the same write",
+        [$"{Data}/Repositories/AlertTrackerRepository.cs: AlertTrackerRepository.CreateExcursionAsync ({Create})"] =
+            "opens the excursion the engine's evaluation opened, silent from its opening when the evaluation found it silent",
         [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.ExtendLapsedSnoozeAsync ({Set})"] =
             "writes the extension the engine decided, while the snooze still holds the lapse that was decided",
+        [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.RecordSnoozesAsync ({Set})"] =
+            "writes the snoozes the engine decided, all or none, while every instance still holds the snooze and count that were decided",
+        [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.RecordRepeatAsync ({Set})"] =
+            "records the interval repeat the engine decided, with the send it owes in the same write, while every value the decision read still holds",
+        [$"{Data}/Repositories/AlertRepository.cs: AlertRepository.StartRepeatClockAsync ({Set})"] =
+            "stores the repeat clock the engine started on an excursion that had none, while it still has none",
+        [$"{Data}/Repositories/AlertTrackerRepository.cs: AlertTrackerRepository.ClearHysteresisAsync ({Assign})"] =
+            "stores the repeat clock the engine's evaluation returned for the resume from hysteresis it decided",
+        [$"{Data}/Repositories/AlertTrackerRepository.cs: AlertTrackerRepository.GetTrackerStateAsync ({Assign})"] =
+            "reads the active excursion's stored repeat clock onto the tracker state the engine is given; it writes no row",
         [$"{Data}/Repositories/AlertTrackerRepository.cs: AlertTrackerRepository.MapAlertExcursion ({Create})"] =
             "maps a row to the domain AlertExcursion through a target-typed new(), which syntax cannot tell from a row; it writes no row",
         [$"{Api}/Services/Seeding/SampleDataSeeder.cs: SampleDataSeeder.SeedAlertsAsync ({Create})"] =
             "creates sample alert history: closed excursions, some acknowledged, which no engine action reaches",
     };
 
-    private static readonly string[] Names = ["AcknowledgedAt", "AcknowledgedBy", "SnoozedUntil", "SnoozeCount", "RenotifiedAt"];
+    private static readonly string[] Names =
+    [
+        "AcknowledgedAt", "AcknowledgedBy", "SnoozedUntil", "SnoozeCount", "RenotifiedAt", "RenotifyCount", "RenotifyLevel",
+        "RenotifyCause", "SilencedAt", "RenotifyFrom",
+    ];
 
     private static readonly string[] Rows = ["AlertExcursionEntity", "AlertInstanceEntity"];
 
@@ -79,6 +102,9 @@ public partial class ExcursionLifecycleWriterGuardTests
     [InlineData("class C { void M(AlertInstanceEntity i) => ++i.SnoozeCount; }", Assign)]
     [InlineData("class C { void M(AlertInstanceEntity i) => i.SnoozeCount += 1; }", Assign)]
     [InlineData("class C { void M(AlertInstanceEntity i) => i.RenotifiedAt = now; }", Assign)]
+    [InlineData("class C { void M(AlertInstanceEntity i) => i.RenotifyCount++; }", Assign)]
+    [InlineData("class C { void M(AlertExcursionEntity e) => e.RenotifyFrom = now; }", Assign)]
+    [InlineData("class C { string Sql => \"UPDATE alert_instances SET renotify_level = 2 WHERE id = @id\"; }", Set)]
     [InlineData("class C { object M() => new AlertExcursionEntity { AcknowledgedAt = now }; }", Create)]
     [InlineData("class C { object M() => new Nocturne.Infrastructure.Data.Entities.AlertInstanceEntity { SnoozeCount = 2 }; }", Create)]
     [InlineData("class C { object M() => new AlertDto { AcknowledgedAt = e.AcknowledgedAt }; }", null)]
@@ -163,9 +189,9 @@ public partial class ExcursionLifecycleWriterGuardTests
         _ => string.Empty,
     };
 
-    [GeneratedRegex(@"\bset\b[^;]*\b(acknowledged_at|acknowledged_by|snoozed_until|snooze_count|renotified_at)""?\s*=", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bset\b[^;]*\b(acknowledged_at|acknowledged_by|snoozed_until|snooze_count|renotified_at|renotify_count|renotify_level|renotify_cause|silenced_at|renotify_from)""?\s*=", RegexOptions.IgnoreCase)]
     private static partial Regex ColumnWrite();
 
-    [GeneratedRegex(@"\binsert\s+into\s+[^(;]*\([^);]*\b(acknowledged_at|acknowledged_by|snoozed_until|snooze_count|renotified_at)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\binsert\s+into\s+[^(;]*\([^);]*\b(acknowledged_at|acknowledged_by|snoozed_until|snooze_count|renotified_at|renotify_count|renotify_level|renotify_cause|silenced_at|renotify_from)\b", RegexOptions.IgnoreCase)]
     private static partial Regex ColumnInsert();
 }

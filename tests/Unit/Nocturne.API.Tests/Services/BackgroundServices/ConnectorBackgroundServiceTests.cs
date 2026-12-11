@@ -4,24 +4,22 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Jobs;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Mocks;
-using Xunit;
 using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.BackgroundServices;
@@ -136,13 +134,13 @@ public class ConnectorBackgroundServiceTests
         TestConnectorBackgroundService sut,
         IServiceProvider root,
         Guid tenantId,
-        CancellationToken ct = default,
         DateTimeOffset? startedAt = null,
         bool isActive = true,
-        string slug = "test-tenant")
+        string slug = "test-tenant",
+        CancellationToken ct = default)
     {
         var tenant = new TenantContext(tenantId, slug, "Test", isActive, false);
-        await using var scope = TenantJobScope.Open(root, tenant, $"job:{sut.Name}");
+        await using var scope = TenantJobScope.Open(root, tenant, JobScheduler.AuditEndpointOf(sut.Name));
         return await sut.RunAsync(new JobRun(tenant, null, 0, scope.ServiceProvider, startedAt ?? Start + PhaseOf(tenantId)), ct);
     }
 
@@ -247,6 +245,22 @@ public class ConnectorBackgroundServiceTests
         sut.MaxBackoff.Should().Be(TimeSpan.FromMinutes(15));
         sut.Spread.Should().Be(TimeSpan.FromMinutes(1));
         sut.MaxConcurrency.Should().Be(8, "a connector whose tenants are all stuck leaves slots to the other jobs");
+    }
+
+    [Fact]
+    public async Task AScheduledSync_RunsAsACallOfItsTenantAndConnector()
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        ConnectorCall? during = null;
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = true }, NullLogger.Instance, onSync: () => during = ConnectorCall.Current);
+
+        await RunAsync(sut, BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled()), tenant);
+
+        during.Should().NotBeNull("the capture handler learns the tenant and connector of a sync from it");
+        during!.TenantId.Should().Be(tenant);
+        during.ConnectorId.Should().Be("testconnector");
     }
 
     [Fact]
@@ -552,7 +566,7 @@ public class ConnectorBackgroundServiceTests
             onSyncCompleted: () => secondDone.TrySetResult(),
             budget: budget);
 
-        var firstRun = RunAsync(first, BuildServiceProvider(db, configServiceMock, Enabled()), tenant, firstCts.Token);
+        var firstRun = RunAsync(first, BuildServiceProvider(db, configServiceMock, Enabled()), tenant, ct: firstCts.Token);
         try
         {
             (await Task.WhenAny(firstStarted.Task, Task.Delay(Eventually.DefaultPatience)))
@@ -614,7 +628,7 @@ public class ConnectorBackgroundServiceTests
             perTenantTimeout: TimeSpan.FromMilliseconds(200),
             budget: budget);
 
-        var firstRun = RunAsync(first, root, tenant, firstCts.Token);
+        var firstRun = RunAsync(first, root, tenant, ct: firstCts.Token);
         try
         {
             (await Task.WhenAny(firstStarted.Task, Task.Delay(Eventually.DefaultPatience)))
@@ -661,7 +675,7 @@ public class ConnectorBackgroundServiceTests
             budget: budget,
             timeProvider: clock);
 
-        var run = RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant, shutdown.Token);
+        var run = RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant, ct: shutdown.Token);
         await started.Task.WaitAsync(Eventually.DefaultPatience);
 
         clock.Advance(TimeSpan.FromMinutes(3) - TimeSpan.FromSeconds(1));
@@ -696,7 +710,7 @@ public class ConnectorBackgroundServiceTests
             onSync: () => started.TrySetResult(),
             hangFirstNCalls: 1);
 
-        var run = RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant, shutdown.Token);
+        var run = RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant, ct: shutdown.Token);
         await started.Task.WaitAsync(Eventually.DefaultPatience);
         await shutdown.CancelAsync();
 
@@ -773,13 +787,13 @@ public class ConnectorBackgroundServiceTests
     }
 
     /// <summary>
-    /// Almost every tenant has no configuration for almost every connector. A tenant found with no
-    /// usable configuration (none, disabled, or no interval) is parked for a day.
+    /// A tenant whose stored configuration is not usable (disabled, or no interval) is parked for a
+    /// day, since it can become usable without a configuration write.
     /// </summary>
     [Theory]
     [InlineData(false, 5)]
     [InlineData(true, 0)]
-    public async Task AnUnconfiguredTenant_IsNotSynced_AndParksForADay(bool enabled, int intervalMinutes)
+    public async Task ATenantWithAnUnusableStoredConfiguration_IsNotSynced_AndParksForADay(bool enabled, int intervalMinutes)
     {
         var (tenant, db) = Tenant();
         using var _ = db;
@@ -798,25 +812,34 @@ public class ConnectorBackgroundServiceTests
         DueAt(outcome).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromDays(1));
     }
 
-    /// <summary>An inactive tenant's row is parked for an hour, so a reactivated tenant needs no reopen.</summary>
+    /// <summary>
+    /// Almost every tenant has no configuration for almost every connector. A tenant with none stored
+    /// finishes its row: only a configuration write can store one, and that write's request reopens it.
+    /// </summary>
     [Fact]
-    public async Task AnInactiveTenant_IsNeitherReadNorSynced_AndParksForAnHour()
+    public async Task ATenantWithNoStoredConfiguration_IsNotSynced_AndFinishesItsRow()
     {
         var (tenant, db) = Tenant();
         using var _ = db;
-        var configLoads = 0;
+        var configService = BuildEnabledConfigMock();
+        configService.Setup(x => x.GetConfigurationAsync("TestConnector", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ConnectorConfigurationResponse?)null);
         var sut = new TestConnectorBackgroundService(new SyncResult { Success = true }, NullLogger.Instance);
 
         var outcome = await RunAsync(
             sut,
-            BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(), onConfigLoad: () => Interlocked.Increment(ref configLoads)),
-            tenant,
-            isActive: false);
+            BuildServiceProvider(db, configService, new TestConnectorConfig { Enabled = false, SyncIntervalMinutes = 5 }),
+            tenant);
 
-        configLoads.Should().Be(0);
         sut.CallCount.Should().Be(0);
-        DueAt(outcome).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromHours(1));
+        outcome.Should().Be(JobOutcome.Done);
     }
+
+    /// <summary>An inactive tenant's row is left to the scheduler, which does not claim it.</summary>
+    [Fact]
+    public void AnInactiveTenantsRow_IsNotClaimed() =>
+        new TestConnectorBackgroundService(new SyncResult { Success = true }, NullLogger.Instance)
+            .SkipsInactiveTenants.Should().BeTrue();
 
     /// <summary>
     /// A manual sync holds the same (tenant, connector) key the poller uses, so the run skips the
@@ -978,6 +1001,51 @@ public class ConnectorBackgroundServiceTests
         clock.Advance(TimeSpan.FromSeconds(1));
         sut.RequestImmediateSync(tenant);
         ledger.Verify(l => l.RequestAsync(JobName, tenant, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    /// <summary>
+    /// A configuration write's request is the only thing that reopens a finished row, so one the
+    /// ledger refuses is tried again after each of <see cref="ConnectorBackgroundService{TConfig}.ConfigurationRequestRetryDelays"/>,
+    /// and logged as an error once they run out.
+    /// </summary>
+    [Fact]
+    public async Task AConfigurationWritesRequestTheLedgerRefuses_IsTriedAgain_ThenLoggedAsAnError()
+    {
+        var tenant = Guid.NewGuid();
+        var ledger = new Mock<IJobLedger>();
+        ledger.Setup(l => l.RequestAsync(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database down"));
+        var clock = new FakeTimeProvider(Start);
+        var logger = new ListLogger();
+        var nudge = new ConnectorPollerNudge();
+        _ = new TestConnectorBackgroundService(new SyncResult(), logger, nudge: nudge, ledger: ledger.Object, timeProvider: clock);
+
+        nudge.Invalidate("testconnector", tenant);
+        var delays = TestConnectorBackgroundService.ConfigurationRequestRetryDelays;
+        await Eventually.UntilAsync("the first request", () => Task.FromResult(ledger.Invocations.Count == 1));
+        for (var attempt = 2; attempt <= delays.Length + 1; attempt++)
+        {
+            var expected = attempt;
+            var delay = delays[attempt - 2];
+            logger.Errors.Should().BeEmpty();
+            // The retry's timer may not exist yet when the call is seen, so time is moved on until it fires.
+            await Eventually.UntilAsync(
+                $"request attempt {expected}",
+                () =>
+                {
+                    if (ledger.Invocations.Count >= expected)
+                        return Task.FromResult(true);
+                    clock.Advance(delay);
+                    return Task.FromResult(false);
+                });
+        }
+
+        await Eventually.UntilAsync(
+            "the last attempt to be logged as an error",
+            () => Task.FromResult(logger.Errors.Any(m => m.Contains("not until its configuration is written again"))));
+        ledger.Verify(
+            l => l.RequestAsync(JobName, tenant, TimeSpan.FromMinutes(1), It.IsAny<CancellationToken>()),
+            Times.Exactly(delays.Length + 1));
     }
 
     [Fact]

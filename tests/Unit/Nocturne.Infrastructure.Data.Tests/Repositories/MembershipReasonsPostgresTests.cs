@@ -197,11 +197,12 @@ public class MembershipReasonsPostgresTests(MembershipReasonsPostgresTests.Datab
             await db.SaveChangesAsync();
             foreach (var row in rows)
             {
-                DevSnapshotMemberships.Restore(
+                await DevSnapshotMemberships.RestoreAsync(
                     db,
                     new TenantMemberEntity { Id = Guid.CreateVersion7(), TenantId = row.TenantId, SubjectId = row.SubjectId },
                     new MembershipGrant([s.ViewerRole], row.DirectPermissions, row.LimitTo24Hours, AccessEndsAt: null),
-                    createdFromInviteId: null);
+                    createdFromInviteId: null,
+                    Ct);
             }
 
             await db.SaveChangesAsync();
@@ -435,7 +436,7 @@ public class MembershipReasonsPostgresTests(MembershipReasonsPostgresTests.Datab
         var logger = new ListLogger();
         var check = () => DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(migrator, Now, TeamWrites.Apply(Now), logger, Ct);
 
-        await check.Should().NotThrowAsync();
+        (await check.Should().NotThrowAsync()).Which.Should().BeFalse("a membership it could not check leaves the step unfinished");
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error);
     }
 
@@ -456,7 +457,7 @@ public class MembershipReasonsPostgresTests(MembershipReasonsPostgresTests.Datab
         var check = () => DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(
             migrator, Now, (_, _, _) => throw new NullReferenceException(), logger, Ct);
 
-        await check.Should().NotThrowAsync();
+        (await check.Should().NotThrowAsync()).Which.Should().BeFalse("a membership it could not check leaves the step unfinished");
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error)
             .Which.Message.Should().StartWith("Could not check memberships against their reasons");
     }

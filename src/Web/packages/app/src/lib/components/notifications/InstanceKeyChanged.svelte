@@ -1,8 +1,5 @@
 <script lang="ts">
-  import type {
-    InAppNotificationDto,
-    UndecryptableAlertChannel,
-  } from "@nocturne/api-client";
+  import type { InAppNotificationDto, UndecryptableAlertChannel } from "@nocturne/api-client";
   import { formatList } from "#lib/utils/formatting.js";
   import { platformCategoryName } from "#lib/utils/platform-categories.js";
 

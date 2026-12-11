@@ -17,6 +17,7 @@ use crate::facts::{ContextFact, RuleConditions, rule_reads};
 use crate::leaf_identity::collect_leaves;
 use crate::model::{Node, Payload};
 use crate::next_change::next_change_at;
+use crate::supersession::Supersession;
 use crate::truth::Truth;
 use crate::wall_clock::references_wall_clock;
 
@@ -56,6 +57,9 @@ pub enum ReplayEventKind {
     Fired,
     /// An excursion opened while Do Not Disturb would have kept it silent.
     SuppressedByDnd,
+    /// An excursion opened while an open rule superseded it
+    /// (engine-semantics.md §6.5.6).
+    Superseded,
     HysteresisStarted,
     HysteresisResumed,
     /// The excursion closed when its hysteresis window ran out.
@@ -69,6 +73,7 @@ impl ReplayEventKind {
         match self {
             ReplayEventKind::Fired => "fired",
             ReplayEventKind::SuppressedByDnd => "suppressed_by_dnd",
+            ReplayEventKind::Superseded => "superseded",
             ReplayEventKind::HysteresisStarted => "hysteresis_started",
             ReplayEventKind::HysteresisResumed => "hysteresis_resumed",
             ReplayEventKind::Closed => "closed",
@@ -166,7 +171,9 @@ impl std::fmt::Display for ReplayError {
 
 impl std::error::Error for ReplayError {}
 
-/// Replays `rules` over `ticks`, which are in time order.
+/// Replays `rules` over `ticks`, which are in time order. A rule's
+/// `renotify` is not read: replay reports no re-notification
+/// (engine-semantics.md §8), so a repeat would only add steps.
 ///
 /// # Errors
 /// Two rules share an id, or a rule reaches [`MAX_STEPS_PER_GAP`].
@@ -175,13 +182,23 @@ pub fn replay(
     ticks: impl IntoIterator<Item = ReplayTick>,
     options: ReplayOptions,
 ) -> Result<ReplayOutcome, ReplayError> {
+    let rules: Vec<Rule> = rules
+        .iter()
+        .map(|r| Rule {
+            renotify: None,
+            ..r.clone()
+        })
+        .collect();
+    let rules = rules.as_slice();
+    let mut state = EngineState::new();
+    state.supersession = Supersession::of(rules.iter().map(|r| (r.id, r.supersedes.as_slice())));
     let mut run = Run {
         rules: evaluation_order(rules)?
             .into_iter()
             .filter_map(|i| rules.get(i))
             .map(Prepared::new)
             .collect(),
-        state: EngineState::new(),
+        state,
         ctx: SensorContext::default(),
         suppressed: HashSet::new(),
         events: Vec::new(),
@@ -409,7 +426,7 @@ impl Run<'_> {
             _ => None,
         };
         if transition.kind == TransitionType::ExcursionClosed {
-            self.ctx.active_alerts.remove(&rule.id);
+            self.closed(rule.id);
             self.push(at, rule.id, ReplayEventKind::Closed);
         }
     }
@@ -417,11 +434,14 @@ impl Run<'_> {
     fn record_evaluation(&mut self, rule_id: Uuid, e: &Evaluation, at: DateTime<Utc>) {
         match e.transition.kind {
             TransitionType::ExcursionOpened => {
-                let kind = if self.suppressed.contains(&rule_id) {
+                let kind = if e.transition.silent {
+                    ReplayEventKind::Superseded
+                } else if self.suppressed.contains(&rule_id) {
                     ReplayEventKind::SuppressedByDnd
                 } else {
                     ReplayEventKind::Fired
                 };
+                self.state.supersession.open.insert(rule_id);
                 self.ctx.active_alerts.insert(
                     rule_id,
                     ActiveAlertSnapshot {
@@ -439,7 +459,7 @@ impl Run<'_> {
                 self.push(at, rule_id, ReplayEventKind::HysteresisResumed);
             }
             TransitionType::ExcursionClosed => {
-                self.ctx.active_alerts.remove(&rule_id);
+                self.closed(rule_id);
                 let kind = match e.transition.close_reason {
                     Some(CloseReason::AutoResolve) => ReplayEventKind::AutoResolved,
                     _ => ReplayEventKind::Closed,
@@ -449,9 +469,14 @@ impl Run<'_> {
             _ => {}
         }
         if e.auto_resolved {
-            self.ctx.active_alerts.remove(&rule_id);
+            self.closed(rule_id);
             self.push(at, rule_id, ReplayEventKind::AutoResolved);
         }
+    }
+
+    fn closed(&mut self, rule_id: Uuid) {
+        self.ctx.active_alerts.remove(&rule_id);
+        self.state.supersession.open.remove(&rule_id);
     }
 
     fn push(&mut self, at: DateTime<Utc>, rule_id: Uuid, kind: ReplayEventKind) {
@@ -502,7 +527,11 @@ fn record_leaves(log: &mut Vec<(Truth, Vec<LeafPoint>)>, values: Vec<Truth>, at:
 }
 
 /// Indices into `rules`, each rule after every rule it references through
-/// `alert_state`; a cycle keeps the given order.
+/// `alert_state`, and after every rule that supersedes it where that closes no
+/// cycle, so an opening at an instant is seen by the rules it silences there.
+/// A supersedes edge is tried rule by rule in the given order and dropped when
+/// the rule that supersedes already depends on it; a cycle of references keeps
+/// the given order.
 fn evaluation_order(rules: &[Rule]) -> Result<Vec<usize>, ReplayError> {
     let mut index = HashMap::with_capacity(rules.len());
     for (i, rule) in rules.iter().enumerate() {
@@ -510,7 +539,7 @@ fn evaluation_order(rules: &[Rule]) -> Result<Vec<usize>, ReplayError> {
             return Err(ReplayError::DuplicateRuleId(rule.id));
         }
     }
-    let dependencies: Vec<Vec<usize>> = rules
+    let mut dependencies: Vec<Vec<usize>> = rules
         .iter()
         .map(|rule| {
             let mut deps = Vec::new();
@@ -524,16 +553,57 @@ fn evaluation_order(rules: &[Rule]) -> Result<Vec<usize>, ReplayError> {
             deps
         })
         .collect();
-
-    let mut visited = vec![false; rules.len()];
-    let mut order = Vec::with_capacity(rules.len());
-    for i in 0..rules.len() {
-        let mut path = HashSet::new();
-        if !visit(i, &dependencies, &mut visited, &mut path, &mut order) {
-            return Ok((0..rules.len()).collect());
+    if topological(&dependencies).is_none() {
+        return Ok((0..rules.len()).collect());
+    }
+    for (i, rule) in rules.iter().enumerate() {
+        for (higher, _) in rules
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.supersedes.contains(&rule.id))
+        {
+            if higher != i
+                && !depends_on(higher, i, &dependencies)
+                && let Some(deps) = dependencies.get_mut(i)
+                && !deps.contains(&higher)
+            {
+                deps.push(higher);
+            }
         }
     }
-    Ok(order)
+    Ok(topological(&dependencies).unwrap_or_else(|| (0..rules.len()).collect()))
+}
+
+/// Dependencies first, or none on a cycle.
+fn topological(dependencies: &[Vec<usize>]) -> Option<Vec<usize>> {
+    let mut visited = vec![false; dependencies.len()];
+    let mut order = Vec::with_capacity(dependencies.len());
+    for i in 0..dependencies.len() {
+        let mut path = HashSet::new();
+        if !visit(i, dependencies, &mut visited, &mut path, &mut order) {
+            return None;
+        }
+    }
+    Some(order)
+}
+
+/// Whether `from` depends on `target`, directly or through other rules.
+fn depends_on(from: usize, target: usize, dependencies: &[Vec<usize>]) -> bool {
+    let mut seen = vec![false; dependencies.len()];
+    let mut stack = vec![from];
+    while let Some(i) = stack.pop() {
+        if i == target {
+            return true;
+        }
+        match seen.get_mut(i) {
+            Some(seen) if !*seen => *seen = true,
+            _ => continue,
+        }
+        if let Some(next) = dependencies.get(i) {
+            stack.extend(next.iter().copied());
+        }
+    }
+    false
 }
 
 /// Depth-first, dependencies first; false on a cycle.

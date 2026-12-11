@@ -14,6 +14,8 @@
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import * as InputOTP from "#lib/components/ui/input-otp/index.js";
   import { FormError, FormField, useSubmission } from "#lib/forms/index.js";
+  import { signInFailedError } from "#lib/forms/submit-messages.svelte.js";
+  import type { PasskeyLoginCompleteResponse } from "@nocturne/api-client";
   import { WebAuthnAbortService } from "@simplewebauthn/browser";
   import {
     getOidcProviders,
@@ -26,7 +28,8 @@
   } from "#lib/api/generated/passkeys.generated.remote.js";
   import { getTrustedDevicePolicy } from "#lib/api/generated/totps.generated.remote.js";
   import { goToReturnUrl } from "#lib/navigation/return-url.js";
-  import { invalidateAll } from "$app/navigation";
+  import { plural } from "#lib/utils/plural.js";
+  import { goto, invalidateAll } from "$app/navigation";
   import { page } from "$app/state";
   import FirstRecoveryCodes from "./FirstRecoveryCodes.svelte";
   import { describePasskeyError } from "./passkey-errors";
@@ -35,7 +38,8 @@
     runPasskeyAssertion,
     type CeremonyOptionsResponse,
   } from "./passkey-login";
-  import { completePasskeySignIn, settleSignIn, type SignInResult } from "./sign-in-result";
+  import { completePasskeySignIn, settleSignIn } from "./sign-in-result";
+  import { lateSignIn } from "./late-sign-in.svelte";
   import { brandColors } from "./brand-colors";
   import { isLastUsed, withLastUsedFirst } from "./last-sign-in";
   import { signInMethodLabels } from "./labels";
@@ -45,19 +49,24 @@
     onSuccess?: () => void;
     /**
      * Whether this page is served on a host that resolves no tenant. Passkeys and recovery codes
-     * are checked against a resolved tenant's members, so on such a host only the
-     * identity-provider path can start a sign-in and it is the only one offered.
+     * are checked against a resolved tenant's members, so on such a host only the identity-provider
+     * path can start a sign-in and it is the only one offered.
      */
     tenantless?: boolean;
     /** A step-up token from an identity-provider sign-in that still needs the authenticator code. */
     pendingStepUpToken?: string;
     /**
      * Told when a passkey sign-in starts and stops being in flight, and while first recovery codes
-     * show. A dialog that holds the form must not close in between: the request finishes whether
-     * or not the form is still there, and the codes are shown nowhere else. Told false when the
-     * form unmounts.
+     * show. A dialog that holds the form must not close in between: the request finishes whether or
+     * not the form is still there, and the codes are shown nowhere else. Told false when the form
+     * unmounts.
      */
     onBusyChange?: (busy: boolean) => void;
+    /**
+     * Told when an accepted recovery code takes the page to the enrolment page. The person is not
+     * signed in, so `onSuccess` does not run.
+     */
+    onLeave?: () => void;
   }
 
   let {
@@ -66,6 +75,7 @@
     tenantless = false,
     pendingStepUpToken,
     onBusyChange,
+    onLeave,
   }: Props = $props();
 
   const oidcQuery = getOidcProviders();
@@ -78,14 +88,10 @@
   const lastSignIn = $derived(page.data.lastSignIn ?? null);
 
   const providers = $derived(oidcQuery.current?.providers ?? []);
-  const hasOidc = $derived(
-    (oidcQuery.current?.enabled ?? false) && providers.length > 0
-  );
+  const hasOidc = $derived((oidcQuery.current?.enabled ?? false) && providers.length > 0);
   const orderedProviders = $derived(withLastUsedFirst(providers, lastSignIn));
   /** Whether an identity provider leads the form, ahead of the passkey controls. */
-  const providerFirst = $derived(
-    isLastUsed(lastSignIn, "oidc", orderedProviders[0]?.id)
-  );
+  const providerFirst = $derived(isLastUsed(lastSignIn, "oidc", orderedProviders[0]?.id));
   const passkeyLastUsed = $derived(isLastUsed(lastSignIn, "passkey"));
 
   /** How long the API trusts a device for. 0 when it does not offer to, so nothing is shown. */
@@ -95,25 +101,19 @@
 
   // UI mode
   type LoginMode = "default" | "username" | "recovery" | "totp" | "recovery-codes";
-  let mode = $state<LoginMode>(
-    untrack(() => (pendingStepUpToken ? "totp" : "default"))
-  );
+  let mode = $state<LoginMode>(untrack(() => (pendingStepUpToken ? "totp" : "default")));
   let isLoading = $state(false);
   let isRedirecting = $state(false);
   let selectedProvider = $state<string | null>(null);
 
   /**
-   * Errors from the two passkey ceremonies. The code-based forms carry their own
-   * errors on the remote form's fields.
+   * Errors from the two passkey ceremonies. The code-based forms carry their own errors on the
+   * remote form's fields.
    */
   let passkeyError = $state<string | null>(null);
 
-  const recovery = useSubmission({
-    fallback: "Could not sign you in just now. Try again.",
-  });
-  const authenticator = useSubmission({
-    fallback: "Could not sign you in just now. Try again.",
-  });
+  const recovery = useSubmission({ fallback: signInFailedError() });
+  const authenticator = useSubmission({ fallback: signInFailedError() });
 
   // Browser support
   let passkeysSupported = $state(
@@ -126,8 +126,8 @@
   /** Submitted from the code field's onComplete, so a full code submits itself. */
   let totpFormEl = $state<HTMLFormElement | null>(null);
   /**
-   * Proof from the API that the passkey or identity-provider step succeeded. The
-   * authenticator code is a second factor, so it is only accepted alongside this token.
+   * Proof from the API that the passkey or identity-provider step succeeded. The authenticator code
+   * is a second factor, so it is only accepted alongside this token.
    */
   let stepUpToken = $state(untrack(() => pendingStepUpToken ?? ""));
 
@@ -138,17 +138,56 @@
   $effect(() => onBusyChange?.(busy));
   $effect(() => () => onBusyChange?.(false));
 
+  /** Set once the person saves the codes the form shows, so the teardown does not hand them on. */
+  let codesSaved = false;
+
+  /**
+   * Set when the form unmounts. A sign-in that completes after that still has its session cookies,
+   * which the server already issued, but must not run `onSuccess` or navigate: the visitor left, or
+   * a dialog reopened with a different form. It goes to {@link lateSignIn} instead, and so do codes
+   * on screen that the person has not saved.
+   */
+  let destroyed = false;
+  $effect(() => () => {
+    destroyed = true;
+    if (mode === "recovery-codes" && !codesSaved) void lateSignIn.land(issuedRecoveryCodes);
+  });
+
+  const finishAuthenticatorSignIn = () => (destroyed ? lateSignIn.land([]) : finishSignIn());
+
+  /** A spent recovery code holds a recovery session, not a sign-in, so it never runs `onSuccess`. */
+  async function finishRecoverySignIn() {
+    // Only a successful enhanced submit gets here, and the server answers every one with the address.
+    const { enrolment } = signInWithRecoveryCode.result!;
+    if (destroyed) return lateSignIn.holdRecoveryEnrolment(enrolment);
+    onLeave?.();
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- a resolved route plus its query
+    await goto(enrolment);
+  }
+
+  function saveCodesAndFinish() {
+    codesSaved = true;
+    return finishSignIn();
+  }
+
   async function finishSignIn() {
+    if (destroyed) return;
     if (onSuccess) {
       await invalidateAll();
+      if (destroyed) return;
       onSuccess();
     } else {
       await goToReturnUrl(returnUrl, { refreshAll: true });
     }
   }
 
-  async function handleAuthResult(result: SignInResult) {
+  async function handleAuthResult(result: PasskeyLoginCompleteResponse) {
     const outcome = await settleSignIn(result);
+
+    if (destroyed) {
+      if (outcome.state === "signed-in") await lateSignIn.land(outcome.recoveryCodes);
+      return;
+    }
 
     if (outcome.state === "refused") {
       passkeyError = outcome.message;
@@ -175,19 +214,15 @@
 
   /**
    * A passkey sign-in the visitor asked for by pressing a button, so a failure is theirs to see.
-   * The WebAuthn ceremony runs in the browser, which is why neither entry point has a
-   * server-side counterpart that works without JavaScript.
+   * The WebAuthn ceremony runs in the browser, which is why neither entry point has a server-side
+   * counterpart that works without JavaScript.
    */
-  async function signInWithPasskey(
-    requestOptions: () => Promise<CeremonyOptionsResponse>
-  ) {
+  async function signInWithPasskey(requestOptions: () => Promise<CeremonyOptionsResponse>) {
     isLoading = true;
     passkeyError = null;
 
     try {
-      await handleAuthResult(
-        await runPasskeyAssertion(requestOptions, completePasskeySignIn)
-      );
+      await handleAuthResult(await runPasskeyAssertion(requestOptions, completePasskeySignIn));
     } catch (err) {
       console.error("Passkey sign-in failed:", err);
       passkeyError = describePasskeyError(err, "login");
@@ -209,12 +244,12 @@
   }
 
   /**
-   * While the username field is on screen, offer the passkey in the browser's own autofill
-   * dropdown rather than making the visitor press anything. The challenge has to be requested
-   * before they touch the field, so this starts on the way in and is abandoned on the way out:
-   * a browser allows only one WebAuthn request at a time, and a stale one would swallow the
-   * explicit buttons. Silent throughout — a browser without conditional mediation, and a
-   * dropdown nobody used, are both just the ordinary form.
+   * While the username field is on screen, offer the passkey in the browser's own autofill dropdown
+   * rather than making the visitor press anything. The challenge has to be requested before they
+   * touch the field, so this starts on the way in and is abandoned on the way out: a browser allows
+   * only one WebAuthn request at a time, and a stale one would swallow the explicit buttons. Silent
+   * throughout — a browser without conditional mediation, and a dropdown nobody used, are both just
+   * the ordinary form.
    */
   $effect(() => {
     if (mode !== "username" || tenantless || !passkeysSupported) return;
@@ -269,20 +304,33 @@
 
 {#snippet providerIcon(name: string | undefined)}
   {#if name && name.toLowerCase().includes("google")}
-    <img src="/logos/google.webp" alt="" class="mr-2 h-4 w-4 shrink-0 object-contain" aria-hidden="true" />
+    <img
+      src="/logos/google.webp"
+      alt=""
+      class="mr-2 h-4 w-4 shrink-0 object-contain"
+      aria-hidden="true"
+    />
   {:else if name && name.toLowerCase().includes("apple")}
-    <img src="/logos/apple.svg" alt="" class="mr-2 h-4 w-4 shrink-0 object-contain" aria-hidden="true" />
+    <img
+      src="/logos/apple.svg"
+      alt=""
+      class="mr-2 h-4 w-4 shrink-0 object-contain"
+      aria-hidden="true"
+    />
   {:else if name && name.toLowerCase().includes("github")}
-    <img src="/logos/github.png" alt="" class="mr-2 h-4 w-4 shrink-0 object-contain" aria-hidden="true" />
+    <img
+      src="/logos/github.png"
+      alt=""
+      class="mr-2 h-4 w-4 shrink-0 object-contain"
+      aria-hidden="true"
+    />
   {:else}
     <ExternalLink class="mr-2 h-4 w-4" />
   {/if}
 {/snippet}
 
 {#snippet lastUsedBadge()}
-  <Badge variant="secondary" size="sm" class="ml-2">
-    Last used
-  </Badge>
+  <Badge variant="secondary" size="sm" class="ml-2">Last used</Badge>
 {/snippet}
 
 {#snippet divider(label: string)}
@@ -387,8 +435,8 @@
   <div class="space-y-4">
     {#if tenantless && mode !== "totp"}
       <p class="text-sm text-muted-foreground">
-        Passkeys, authenticator codes, and recovery codes are checked against one
-        tenant, so they are used at that tenant's own web address.
+        Passkeys, authenticator codes, and recovery codes are checked against one tenant, so they
+        are used at that tenant's own web address.
         {#if !hasOidc}
           Open your tenant's address to sign in.
         {/if}
@@ -399,7 +447,8 @@
       <div class="flex items-start gap-3 rounded-md border border-warning/30 bg-warning/5 p-3">
         <ShieldAlert class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
         <p class="text-sm text-warning">
-          Your browser does not support passkeys. Use a recovery code, or try a different browser. An authenticator app is a second step after a passkey, so it cannot get you in on its own.
+          Your browser does not support passkeys. Use a recovery code, or try a different browser.
+          An authenticator app is a second step after a passkey, so it cannot get you in on its own.
         </p>
       </div>
     {/if}
@@ -431,7 +480,6 @@
           {@render otherMethodLinks()}
         </div>
       {/if}
-
     {:else if mode === "username"}
       <!-- Username-first passkey sign-in. JavaScript-only, as above. -->
       <form onsubmit={handleUsernameLogin} class="space-y-3">
@@ -478,14 +526,13 @@
           {@render otherMethodLinks()}
         </div>
       </div>
-
     {:else if mode === "recovery"}
-      <!-- Recovery-code sign-in. Verified entirely on the server, so this posts
-           and works with JavaScript disabled. -->
+      <!-- Recovery-code sign-in. Verified on the server, so this posts and works with
+           JavaScript disabled. `updates()` stops SvelteKit refreshing every load after it. -->
       <form
         class="space-y-3"
         {...signInWithRecoveryCode.enhance(async ({ submit }) => {
-          await recovery.run(submit, onSuccess);
+          await recovery.run(() => submit().updates(), finishRecoverySignIn);
         })}
       >
         <FormError issues={recovery.error} focusOnShow />
@@ -541,11 +588,7 @@
           {/snippet}
         </FormField>
 
-        <Button
-          type="submit"
-          class="w-full"
-          disabled={signInWithRecoveryCode.pending > 0}
-        >
+        <Button type="submit" class="w-full" disabled={signInWithRecoveryCode.pending > 0}>
           {#if signInWithRecoveryCode.pending > 0}
             <Loader2 class="mr-2 h-4 w-4 animate-spin" />
             Verifying...
@@ -558,18 +601,17 @@
       <div class="text-center">
         {@render backToSignIn("Back to sign in")}
       </div>
-
     {:else if mode === "totp"}
-      <!-- Second step after a passkey or identity provider: the authenticator code, verified on the server. -->
+      <!-- Second step after a passkey or identity provider: the authenticator code, verified on the server.
+           `updates()` stops SvelteKit refreshing every load after it: the form decides what to refresh. -->
       <form
         bind:this={totpFormEl}
         class="space-y-3"
         data-testid="authenticator-step"
         {...signInWithAuthenticator.enhance(async ({ submit }) => {
-          await authenticator.run(submit, onSuccess);
+          await authenticator.run(() => submit().updates(), finishAuthenticatorSignIn);
         })}
       >
-        <input {...signInWithAuthenticator.fields.returnUrl.as("hidden", returnUrl)} />
         <input {...signInWithAuthenticator.fields.stepUpToken.as("hidden", stepUpToken)} />
 
         <FormError issues={authenticator.error} focusOnShow />
@@ -590,15 +632,11 @@
             />
             <div class="space-y-1">
               <Label for="totp-trust-device">
-                {#if trustDays === 1}
-                  Trust this device for 1 day
-                {:else}
-                  Trust this device for {trustDays} days
-                {/if}
+                {plural(trustDays, ["Trust this device for # day", "Trust this device for # days"])}
               </Label>
               <p id="totp-trust-device-help" class="text-xs text-muted-foreground">
-                You will not need a code on this device during that time.
-                Select this only on a device that only you use.
+                You will not need a code on this device during that time. Select this only on a
+                device that only you use.
               </p>
             </div>
           </div>
@@ -643,9 +681,7 @@
         <Button
           type="submit"
           class="w-full"
-          disabled={signInWithAuthenticator.pending > 0 ||
-            !stepUpToken ||
-            totpCode.length !== 6}
+          disabled={signInWithAuthenticator.pending > 0 || !stepUpToken || totpCode.length !== 6}
         >
           {#if signInWithAuthenticator.pending > 0}
             <Loader2 class="mr-2 h-4 w-4 animate-spin" />
@@ -660,9 +696,8 @@
       <div class="text-center">
         {@render backToSignIn("Back to sign in")}
       </div>
-
     {:else if mode === "recovery-codes"}
-      <FirstRecoveryCodes codes={issuedRecoveryCodes} onContinue={finishSignIn} />
+      <FirstRecoveryCodes codes={issuedRecoveryCodes} onContinue={saveCodesAndFinish} />
     {/if}
   </div>
 {/if}

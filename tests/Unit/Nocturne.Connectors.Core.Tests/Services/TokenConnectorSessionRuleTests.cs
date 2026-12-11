@@ -14,6 +14,7 @@ namespace Nocturne.Connectors.Core.Tests.Services;
 /// It cannot see a token reached through a helper in another file, an aliased provider member, or a
 /// session passed on before its <c>.Token</c> is read.
 /// </remarks>
+[Trait("Category", "Guard")]
 public partial class TokenConnectorSessionRuleTests
 {
     [GeneratedRegex(@"\bclass\s+\w+[^{;]*?:[^{;]*?\bTokenConnectorService<")]
@@ -106,12 +107,9 @@ public partial class TokenConnectorSessionRuleTests
 
     private static List<string> Sources()
     {
-        var connectors = Path.Combine(RepositoryTree.Root(), "src", "Connectors");
         var separator = Path.DirectorySeparatorChar;
 
-        return [.. Directory.EnumerateFiles(connectors, "*ConnectorService.cs", SearchOption.AllDirectories)
-            .Where(file => file.Contains($"{separator}Services{separator}")
-                           && !file.Contains($"{separator}obj{separator}")
-                           && !file.Contains($"{separator}bin{separator}"))];
+        return [.. RepositoryTree.ConnectorSources("*ConnectorService.cs")
+            .Where(file => file.Contains($"{separator}Services{separator}"))];
     }
 }

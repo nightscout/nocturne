@@ -1,3 +1,10 @@
+<!--
+  The link that opens a person, around their name. It stretches over its row (the nearest positioned ancestor, which
+  ROW_ITEM makes the row), so the whole row is one target while each cell stays a cell of the table. The stretch is a
+  ::before, so a positioned element in the row, the name included, paints above it: a chart takes pointer-events-none
+  so a click on it opens the person, and an element whose title must show on hover (the name, an icon) is made
+  relative, so it takes the hover.
+-->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { TenantOverviewItem } from "@nocturne/api-client";
@@ -12,9 +19,7 @@
   const { person, class: className = "", children }: Props = $props();
 
   const selection = getPersonSelection();
-  const selected = $derived(
-    person.slug != null && selection.selectedSlug === person.slug
-  );
+  const selected = $derived(person.slug != null && selection.selectedSlug === person.slug);
 
   // A modified click or a middle click opens the same page in a new tab, which opens the person there.
   function onclick(event: MouseEvent) {
@@ -26,13 +31,15 @@
   }
 </script>
 
-<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL with the person set, already resolved -->
-<a href={selection.hrefFor(person)}
+<!-- eslint-disable svelte/no-navigation-without-resolve -- the current page's URL with the person set, already resolved -->
+<a
+  href={selection.hrefFor(person)}
   aria-current={selected ? "true" : undefined}
   data-testid="person-row"
   data-person={person.slug}
-  class="block outline-none transition-colors hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 aria-[current=true]:bg-accent {className}"
+  class="block outline-none before:absolute before:inset-0 focus-visible:before:ring-3 focus-visible:before:ring-inset focus-visible:before:ring-ring/50 {className}"
   {onclick}
 >
   {@render children()}
 </a>
+<!-- eslint-enable svelte/no-navigation-without-resolve -->

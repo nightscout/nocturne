@@ -91,10 +91,10 @@ public sealed class RawMmolProfileNotifier(
                 title: NotificationLabel.RawMmolProfileValues.ToWireString(),
                 subtitle: NotificationLabel.RawMmolProfileValuesSubtitle.ToWireString(),
                 sourceId: sourceId,
-                actions: [new NotificationActionDto { ActionId = "review", Label = NotificationLabel.Review.ToWireString(), Icon = "eye", Variant = "default" }],
+                actions: [new NotificationActionDto { ActionId = NotificationActionId.Review.ToWireString(), Label = NotificationLabel.Review.ToWireString(), Icon = "eye", Variant = "default" }],
                 cancellationToken: cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             logger.LogError(
                 ex, "Could not tell the owner of tenant {TenantId} about profile values still in mmol/L", tenant.Id);

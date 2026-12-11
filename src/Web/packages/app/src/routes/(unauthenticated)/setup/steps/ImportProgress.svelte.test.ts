@@ -1,7 +1,12 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { MigrationJobState, MigrationMode, MigrationPhase, PatientRelationship } from "#lib/api/index.js";
+import {
+  MigrationJobState,
+  MigrationMode,
+  MigrationPhase,
+  PatientRelationship,
+} from "#lib/api/index.js";
 import type { MigrationJobInfo, MigrationJobStatus } from "#lib/api/index.js";
 
 let status: MigrationJobStatus;
@@ -51,9 +56,7 @@ describe("ImportProgress", () => {
 
     render(ImportProgress, { voice, jobId: "job-1", onComplete: () => {} });
 
-    await expect
-      .element(page.getByText(/1 of 7 collections imported/))
-      .toBeVisible();
+    await expect.element(page.getByText(/1 of 7 collections imported/)).toBeVisible();
   });
 
   // A read-only API secret cannot list sign-ins, which is how most Nightscout sites are set up.
@@ -68,7 +71,8 @@ describe("ImportProgress", () => {
         subjects: {
           collectionName: "subjects",
           isComplete: true,
-          skippedReason: "Skipped: listing the people and devices that can sign in needs an admin API secret.",
+          skippedReason:
+            "Skipped: listing the people and devices that can sign in needs an admin API secret.",
         },
       },
     };
@@ -84,22 +88,22 @@ describe("ImportProgress", () => {
     status = {
       state: MigrationJobState.Completed,
       progressPercentage: 100,
-      errorMessage: "1 of 2 collections imported, 1 failed. treatments: Nightscout answered with a server error (500). It may be down or restarting; try again shortly.",
+      errorMessage:
+        "1 of 2 collections imported, 1 failed. treatments: Nightscout answered with a server error (500). It may be down or restarting; try again shortly.",
       hasFailures: true,
       collectionProgress: {
         treatments: {
           collectionName: "treatments",
           isComplete: true,
-          failureReason: "Nightscout answered with a server error (500). It may be down or restarting; try again shortly.",
+          failureReason:
+            "Nightscout answered with a server error (500). It may be down or restarting; try again shortly.",
         },
       },
     };
 
     render(ImportProgress, { voice, jobId: "job-4", onComplete: () => {} });
 
-    await expect
-      .element(page.getByText(/1 of 2 collections imported/))
-      .toHaveClass("text-warning");
+    await expect.element(page.getByText(/1 of 2 collections imported/)).toHaveClass("text-warning");
     await expect.element(page.getByTestId("import-progress")).toHaveClass("bg-warning/20");
   });
 
@@ -164,9 +168,7 @@ describe("ImportProgress", () => {
 
     render(ImportProgress, { voice, jobId: "job-5", onComplete: () => {} });
 
-    await expect
-      .element(page.getByText(/412 records were not added again/))
-      .toBeVisible();
+    await expect.element(page.getByText(/412 records were not added again/)).toBeVisible();
     await expect
       .element(page.getByText(/1 record was not added because Nocturne does not store/))
       .toBeVisible();
@@ -202,7 +204,12 @@ describe("ImportProgress", () => {
       progressPercentage: 100,
       hasFailures: true,
       collectionProgress: {
-        entries: { collectionName: "entries", isComplete: true, totalDocuments: 3, documentsMigrated: 3 },
+        entries: {
+          collectionName: "entries",
+          isComplete: true,
+          totalDocuments: 3,
+          documentsMigrated: 3,
+        },
         treatments: {
           collectionName: "treatments",
           isComplete: true,
@@ -214,7 +221,9 @@ describe("ImportProgress", () => {
     render(ImportProgress, { voice, jobId: "job-7", onComplete: () => {} });
 
     const failed = page.getByTestId("collection-lane-treatments");
-    await expect.element(failed.getByText("Nightscout answered with a server error (500).")).toBeVisible();
+    await expect
+      .element(failed.getByText("Nightscout answered with a server error (500)."))
+      .toBeVisible();
     await expect.element(failed.getByLabelText("Failed")).toBeVisible();
     await expect.element(failed.getByLabelText("Complete")).not.toBeInTheDocument();
     await expect
@@ -230,7 +239,8 @@ describe("ImportProgress", () => {
         subjects: {
           collectionName: "subjects",
           isComplete: true,
-          skippedReason: "Skipped: listing the people and devices that can sign in needs an admin API secret.",
+          skippedReason:
+            "Skipped: listing the people and devices that can sign in needs an admin API secret.",
         },
       },
     };
@@ -249,7 +259,13 @@ describe("ImportProgress", () => {
       state: MigrationJobState.Completed,
       progressPercentage: 100,
       collectionProgress: {
-        entries: { collectionName: "entries", isComplete: true, totalDocuments: 10, documentsMigrated: 8, documentsFailed: 2 },
+        entries: {
+          collectionName: "entries",
+          isComplete: true,
+          totalDocuments: 10,
+          documentsMigrated: 8,
+          documentsFailed: 2,
+        },
       },
     };
 
@@ -266,7 +282,13 @@ describe("ImportProgress", () => {
       phase: MigrationPhase.Importing,
       currentCollection: "entries",
       collectionProgress: {
-        entries: { collectionName: "entries", isComplete: false, totalDocuments: 0, documentsMigrated: 12400, progressPercentage: 0 },
+        entries: {
+          collectionName: "entries",
+          isComplete: false,
+          totalDocuments: 0,
+          documentsMigrated: 12400,
+          progressPercentage: 0,
+        },
       },
     };
 
@@ -279,8 +301,8 @@ describe("ImportProgress", () => {
   });
 
   it.each([
-    ["00:03:00", "About 3 min remaining"],
-    ["1.02:03:04", "About 26 h 3 min remaining"],
+    ["00:03:00", "About 3m remaining"],
+    ["1.02:03:04", "About 26h 3m remaining"],
     ["00:00:20.5000000", "Less than 1 minute remaining"],
   ])("words the time remaining %s", async (estimatedTimeRemaining, expected) => {
     status = {
@@ -291,7 +313,11 @@ describe("ImportProgress", () => {
       collectionProgress: {},
     };
 
-    render(ImportProgress, { voice, jobId: `job-eta-${estimatedTimeRemaining}`, onComplete: () => {} });
+    render(ImportProgress, {
+      voice,
+      jobId: `job-eta-${estimatedTimeRemaining}`,
+      onComplete: () => {},
+    });
 
     await expect.element(page.getByText(expected)).toBeVisible();
   });
@@ -352,7 +378,11 @@ describe("ImportProgress", () => {
 
     render(ImportProgress, { voice, jobId: "job-13", onComplete });
     await expect.poll(() => statusSpy.mock.calls.length).toBeGreaterThan(0);
-    status = { state: MigrationJobState.Completed, progressPercentage: 100, collectionProgress: {} };
+    status = {
+      state: MigrationJobState.Completed,
+      progressPercentage: 100,
+      collectionProgress: {},
+    };
 
     await expect.poll(() => onComplete.mock.calls.length, { timeout: 15000 }).toBe(1);
   }, 20000);
@@ -367,7 +397,13 @@ describe("ImportProgress", () => {
     const onResult = vi.fn();
     const onSettled = vi.fn();
 
-    render(ImportProgress, { voice, jobId: `job-${expected}`, onResult, onSettled, onComplete: () => {} });
+    render(ImportProgress, {
+      voice,
+      jobId: `job-${expected}`,
+      onResult,
+      onSettled,
+      onComplete: () => {},
+    });
 
     await expect.poll(() => onResult.mock.calls).toEqual([[expected]]);
     expect(onSettled).toHaveBeenCalledOnce();
@@ -422,7 +458,13 @@ describe("ImportProgress", () => {
     const onRecentReady = vi.fn();
     const onSettled = vi.fn();
 
-    render(ImportProgress, { voice, jobId: "job-early", onSettled, onRecentReady, onComplete: () => {} });
+    render(ImportProgress, {
+      voice,
+      jobId: "job-early",
+      onSettled,
+      onRecentReady,
+      onComplete: () => {},
+    });
 
     await expect.poll(() => statusSpy.mock.calls.length).toBeGreaterThan(0);
     expect(onRecentReady).not.toHaveBeenCalled();
@@ -441,12 +483,22 @@ describe("ImportProgress", () => {
   });
 
   it("says why no run could be started instead of showing an empty import", async () => {
-    render(ImportProgress, { voice, startError: "Your Nightscout site refused the request.", onComplete: () => {} });
+    render(ImportProgress, {
+      voice,
+      startError: "Your Nightscout site refused the request.",
+      onComplete: () => {},
+    });
 
     await expect
-      .element(page.getByText("We could not start the import from Nightscout. You can continue and run it later from Settings."))
+      .element(
+        page.getByText(
+          "We could not start the import from Nightscout. You can continue and run it later from Settings."
+        )
+      )
       .toBeVisible();
-    await expect.element(page.getByText("Your Nightscout site refused the request.", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("Your Nightscout site refused the request.", { exact: true }))
+      .toBeVisible();
     await expect.element(page.getByText(/records imported/)).not.toBeInTheDocument();
   });
 

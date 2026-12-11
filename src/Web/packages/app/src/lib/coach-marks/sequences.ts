@@ -32,11 +32,7 @@ export const sequences: Record<string, SequenceDefinition & { audience: CoachAud
     audience: "member",
     priority: 200,
     prerequisite: ONBOARDING_CORE_GATE,
-    steps: [
-      "quick-tour.current-bg",
-      "quick-tour.chart",
-      "quick-tour.widgets",
-    ],
+    steps: ["quick-tour.current-bg", "quick-tour.chart", "quick-tour.widgets"],
   },
   // Started by the legacy age conversion dialog once it closes, never organically: shown on its own,
   // it would open over that dialog as the new pill mounts, and show its settings steps to users with
@@ -107,6 +103,15 @@ export const sequences: Record<string, SequenceDefinition & { audience: CoachAud
       "loop-analysis-settings-evidence.blocks",
     ],
   },
+  "loop-analysis-recurring-events": {
+    audience: "member",
+    priority: 60,
+    steps: [
+      "loop-analysis-recurring-events.data",
+      "loop-analysis-recurring-events.event",
+      "loop-analysis-recurring-events.occurrences",
+    ],
+  },
   // A guest link is read-only and ends after 48 hours, and its reader came for the data, not the
   // app: the tour says what the access is and where the long-period summaries are.
   "guest-tour": {
@@ -127,4 +132,7 @@ export const sequences: Record<string, SequenceDefinition & { audience: CoachAud
 export const loopAnalysisTour = (page: LoopAnalysisPage) => `loop-analysis-${page}`;
 
 /** What a replay on a Loop Analysis page shows: the shared header, then the page's own tour. */
-export const loopAnalysisReplay = (page: LoopAnalysisPage) => ["loop-analysis-pages", loopAnalysisTour(page)];
+export const loopAnalysisReplay = (page: LoopAnalysisPage) => [
+  "loop-analysis-pages",
+  loopAnalysisTour(page),
+];

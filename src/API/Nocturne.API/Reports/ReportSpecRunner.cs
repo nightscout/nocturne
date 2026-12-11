@@ -190,6 +190,10 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         {
             return new Read(null, ReportPanelStatus.TimedOut, "Not shown: the report ran out of time before this was read.");
         }
+        catch (Datasets.ReportReadTooLargeException ex)
+        {
+            return new Read(null, ReportPanelStatus.Failed, ex.Message);
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger?.LogError(ex, "Report dataset {Dataset} failed", dataset.Name);
@@ -438,7 +442,8 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
 
     /// <summary>
     /// Gives each layer after the first on a track whose colour an earlier one takes a series hue: the
-    /// colour of its first drawn field, a glucose-scale line counting as one colour.
+    /// colour of its first drawn field, a glucose-scale line counting as one colour. A goal's steps keep their fact's
+    /// colour, so they read as the goal of the measure drawn in it; their dashes tell the two apart.
     /// </summary>
     internal static IReadOnlyList<ReportLayerResult> Hue(IReadOnlyList<ReportLayerResult> layers)
     {
@@ -446,7 +451,7 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         var hued = new List<ReportLayerResult>(layers.Count);
         foreach (var layer in layers)
         {
-            if (layer.Mark is ReportMark.Markers or ReportMark.Spans || layer.Fields.Count == 0)
+            if (layer.Mark is ReportMark.Markers or ReportMark.Spans or ReportMark.Steps || layer.Fields.Count == 0)
             {
                 hued.Add(layer);
                 continue;
@@ -689,7 +694,7 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
 
     /// <summary>Whether a layer drawn as <paramref name="mark"/> along <paramref name="xKind"/> is folded onto a panel's grid of <paramref name="grid"/> minutes.</summary>
     internal static bool Folds(int? grid, ReportXKind xKind, ReportMark mark) =>
-        grid is > 0 && ReportGrid.Applies(xKind) && mark != ReportMark.Spans;
+        grid is > 0 && ReportGrid.Applies(xKind) && mark is not (ReportMark.Spans or ReportMark.Steps);
 
     /// <summary>
     /// How a layer reads its dataset: the value fields it draws, and every row where it is folded and the dataset
@@ -720,7 +725,7 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
 
     /// <summary>The field names a layer's bindings draw, in drawing order.</summary>
     internal static IReadOnlyList<string> BoundNames(ReportLayerBindings bindings) =>
-        [.. new[] { bindings.X, bindings.Start, bindings.End, bindings.Category }.OfType<string>()
+        [.. new[] { bindings.X, bindings.Start, bindings.End, bindings.Category, bindings.Reached }.OfType<string>()
             .Concat(bindings.Y ?? [])
             .Concat(bindings.Edges ?? [])
             .Concat(new[] { bindings.Fit, bindings.Series }.OfType<string>())
@@ -867,7 +872,11 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
         var signals = (layer.Bindings!.Y ?? []).Concat(layer.Mark == ReportMark.Band && layer.Bindings.Y is null ? layer.Bindings.Edges ?? [] : [])
             .Select(n => fields.FirstOrDefault(f => f.Name == n)?.Label).OfType<string>()
             .Select(ReportNames.Signal).Distinct(StringComparer.Ordinal).ToList();
-        return signals.Count == 0 || layer.Mark == ReportMark.Spans ? DatasetWords(layer.Dataset, granted) : string.Join(", ", signals);
+        if (signals.Count == 0 || layer.Mark == ReportMark.Spans)
+            return DatasetWords(layer.Dataset, granted);
+        return layer.Mark == ReportMark.Steps
+            ? $"{DatasetWords(layer.Dataset, granted)}: {string.Join(", ", signals)}"
+            : string.Join(", ", signals);
     }
 
     /// <summary>

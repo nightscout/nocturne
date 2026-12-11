@@ -4,7 +4,15 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("#lib/api/generated/apsSnapshots.generated.remote.js", () => ({
   getAll: vi.fn(async () => ({
-    data: [{ mills: Date.parse("2026-01-01T12:00:00Z"), enacted: true, currentBg: 185, eventualBg: 150, targetBg: 99 }],
+    data: [
+      {
+        mills: Date.parse("2026-01-01T12:00:00Z"),
+        enacted: true,
+        currentBg: 185,
+        eventualBg: 150,
+        targetBg: 99,
+      },
+    ],
   })),
 }));
 vi.mock("#lib/api/generated/bolusCalculations.generated.remote.js", () => ({
@@ -12,6 +20,8 @@ vi.mock("#lib/api/generated/bolusCalculations.generated.remote.js", () => ({
 }));
 
 import { MealPeriod } from "#lib/api/index.js";
+import { MissingTherapySetting } from "@nocturne/charts/core";
+import { getAll as getApsSnapshots } from "#lib/api/generated/apsSnapshots.generated.remote.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import DeliveryInspectionDialog from "./DeliveryInspectionDialog.svelte";
 import GlucoseInspectionDialog from "./GlucoseInspectionDialog.svelte";
@@ -124,5 +134,163 @@ describe("treatment inspection dialog meal period", () => {
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText("40g Porridge")).toBeVisible();
     await expect.element(dialog.getByText("Breakfast")).not.toBeInTheDocument();
+  });
+});
+
+describe("inspection dialogs' reason for an unknown COB", () => {
+  type Extra = { cob?: number; cobMissingSettings?: MissingTherapySetting[] };
+
+  const dialogs = [
+    [
+      "glucose",
+      (extra: Extra) =>
+        render(GlucoseInspectionDialog, {
+          ...shared,
+          glucoseValue: 120,
+          glucoseColor: "green",
+          hasDeliveryContext: false,
+          hasTreatmentContext: false,
+          ...extra,
+        }),
+    ],
+    [
+      "treatment",
+      (extra: Extra) =>
+        render(TreatmentInspectionDialog, {
+          ...shared,
+          bolusInsulin: 2,
+          hasGlucoseContext: false,
+          hasDeliveryContext: false,
+          ...extra,
+        }),
+    ],
+    [
+      "delivery",
+      (extra: Extra) =>
+        render(DeliveryInspectionDialog, {
+          ...shared,
+          basalRate: 0.8,
+          isStaleBasal: false,
+          hasGlucoseContext: false,
+          hasTreatmentContext: false,
+          ...extra,
+        }),
+    ],
+  ] as const;
+
+  const missing = [
+    [[MissingTherapySetting.AbsorptionRate], "No carbs absorbed per hour"],
+    [[MissingTherapySetting.CarbRatio], "No carb ratio"],
+    [
+      [MissingTherapySetting.InsulinActionTime, MissingTherapySetting.CarbRatio],
+      "No insulin action time; No carb ratio",
+    ],
+  ] as const;
+
+  beforeEach(() => {
+    vi.mocked(getApsSnapshots).mockResolvedValueOnce({ data: [] } as never);
+  });
+
+  describe.each(dialogs)("the %s dialog", (_name, show) => {
+    it.each(missing)("names what the COB lacked: %j", async (settings, label) => {
+      show({ cobMissingSettings: [...settings] });
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText("COB", { exact: true })).toBeVisible();
+      await expect.element(dialog.getByText(label)).toBeVisible();
+    });
+
+    it("shows no COB row when it has no reason to give", async () => {
+      show({});
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog).toBeVisible();
+      await expect.element(dialog.getByText("COB", { exact: true })).not.toBeInTheDocument();
+    });
+  });
+
+  it.each(dialogs.filter(([name]) => name !== "delivery"))(
+    "the %s dialog shows the COB it has, not the reason",
+    async (_name, show) => {
+      show({ cob: 24, cobMissingSettings: [MissingTherapySetting.CarbRatio] });
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText("24 g")).toBeVisible();
+      await expect.element(dialog.getByText("No carb ratio")).not.toBeInTheDocument();
+    }
+  );
+});
+
+describe("inspection dialogs' reason for an unknown IOB", () => {
+  type Extra = { iob?: number; noInsulinActionTime?: boolean };
+
+  const dialogs = [
+    [
+      "glucose",
+      (extra: Extra) =>
+        render(GlucoseInspectionDialog, {
+          ...shared,
+          glucoseValue: 120,
+          glucoseColor: "green",
+          hasDeliveryContext: false,
+          hasTreatmentContext: false,
+          ...extra,
+        }),
+    ],
+    [
+      "treatment",
+      (extra: Extra) =>
+        render(TreatmentInspectionDialog, {
+          ...shared,
+          bolusInsulin: 2,
+          hasGlucoseContext: false,
+          hasDeliveryContext: false,
+          ...extra,
+        }),
+    ],
+    [
+      "delivery",
+      (extra: Extra) =>
+        render(DeliveryInspectionDialog, {
+          ...shared,
+          basalRate: 0.8,
+          isStaleBasal: false,
+          hasGlucoseContext: false,
+          hasTreatmentContext: false,
+          ...extra,
+        }),
+    ],
+  ] as const;
+
+  beforeEach(() => {
+    vi.mocked(getApsSnapshots).mockResolvedValueOnce({ data: [] } as never);
+  });
+
+  it.each(dialogs)("the %s dialog says why the IOB is missing", async (_name, show) => {
+    show({ noInsulinActionTime: true });
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("IOB", { exact: true })).toBeVisible();
+    await expect.element(dialog.getByText("No insulin action time")).toBeVisible();
+  });
+
+  it.each(dialogs)(
+    "the %s dialog shows no IOB row when it has no reason to give",
+    async (_name, show) => {
+      show({});
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog).toBeVisible();
+      await expect.element(dialog.getByText("IOB", { exact: true })).not.toBeInTheDocument();
+      await expect.element(dialog.getByText("No insulin action time")).not.toBeInTheDocument();
+    }
+  );
+
+  it.each(dialogs)("the %s dialog shows the IOB it has, not the reason", async (_name, show) => {
+    show({ iob: 1.5, noInsulinActionTime: true });
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText(/1\.5/)).toBeVisible();
+    await expect.element(dialog.getByText("No insulin action time")).not.toBeInTheDocument();
   });
 });

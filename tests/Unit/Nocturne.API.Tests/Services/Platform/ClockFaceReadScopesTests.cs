@@ -112,6 +112,62 @@ public class ClockFaceReadScopesTests
             .Should().Be(Scope.AlertsRead);
     }
 
+    [Fact]
+    public void AFace_NeitherAcknowledgesNorSnoozes_UntilItsOwnerTurnsThatOn()
+    {
+        var settings = new ClockSettings();
+
+        (settings.AllowAcknowledge, settings.AllowSnooze).Should().Be((false, false));
+        System.Text.Json.JsonSerializer.Deserialize<ClockSettings>("""{"showAlerts":true}""")!
+            .Should().Match<ClockSettings>(s => !s.AllowAcknowledge && !s.AllowSnooze);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void TurningOnAcknowledgeOrSnooze_TakesTheScopeThatChangesAlerts(bool acknowledge, bool snooze)
+    {
+        var before = new ClockFaceConfig { Settings = new ClockSettings { ShowAlerts = true, AllowMarkSeen = true } };
+        var after = new ClockFaceConfig
+        {
+            Settings = new ClockSettings
+            {
+                ShowAlerts = true, AllowMarkSeen = true, AllowAcknowledge = acknowledge, AllowSnooze = snooze,
+            },
+        };
+
+        ClockFaceReadScopes.MissingFor(after, before, new HashSet<string> { Scope.GlucoseRead, Scope.AlertsRead })
+            .Should().Be(Scope.AlertsReadWrite);
+        ClockFaceReadScopes.MissingFor(after, before, new HashSet<string> { Scope.GlucoseRead, Scope.AlertsReadWrite })
+            .Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true, false, "settings.allowAcknowledge")]
+    [InlineData(false, true, "settings.allowSnooze")]
+    public void AcknowledgeOrSnooze_NeedsTheFaceToShowAlerts(bool acknowledge, bool snooze, string named)
+    {
+        new ClockSettings { AllowAcknowledge = acknowledge, AllowSnooze = snooze }
+            .Validate().Should().StartWith(named);
+    }
+
+    [Fact]
+    public void TheEditor_IsToldWhichActionsTheCallerMayTurnOn()
+    {
+        var parts = ClockFaceReadScopes.Access(new HashSet<string> { Scope.GlucoseRead, Scope.AlertsRead })
+            .Where(p => p.Type == ClockFaceReadScopes.SettingsPart)
+            .ToDictionary(p => p.Feature!, p => p.MissingScope);
+
+        parts.Should().BeEquivalentTo(new Dictionary<string, string?>
+        {
+            ["allowAcknowledge"] = Scope.AlertsReadWrite,
+            ["allowSnooze"] = Scope.AlertsReadWrite,
+        });
+        ClockFaceReadScopes.Access(new HashSet<string> { Scope.AlertsReadWrite })
+            .Where(p => p.Type == ClockFaceReadScopes.SettingsPart)
+            .Should().OnlyContain(p => p.MissingScope == null);
+    }
+
     private static ClockFaceConfig Face(params ClockElement[] elements) => new()
     {
         Rows = [new ClockRow { Elements = [.. elements] }],

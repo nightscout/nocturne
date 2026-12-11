@@ -58,6 +58,9 @@ public class TeamsController(
 
     public const int MaxLabelLength = 255;
 
+    /// <summary>How many sites, and how many staff members, one <see cref="AddGroupMembers"/> may put in a group.</summary>
+    public const int MaxGroupAdditions = 200;
+
     internal const string CreationRestrictedDetail = "Only a platform administrator can create a team on this site.";
 
     /// <summary>The caller's teams, and whether they may create one.</summary>
@@ -117,6 +120,25 @@ public class TeamsController(
             return Unauthorized();
 
         return await teams.GetAsync(teamId, subjectId, Now, ct) is { } team ? Ok(team) : NotFound();
+    }
+
+    /// <summary>
+    /// Which of the team's staff see a site the team follows, which wait for its approval, and which cannot,
+    /// for a manager of the team. Why one cannot is given only when the team caused it: a site's stop or an
+    /// owner's decline reads the same as any other cause on the site's side.
+    /// </summary>
+    [HttpGet("{teamId:guid}/people/{tenantId:guid}/staff")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(TeamPersonStaffList), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetTeamPersonStaff(Guid teamId, Guid tenantId, CancellationToken ct)
+    {
+        if (HttpContext.GetSubjectId() is not { } subjectId)
+            return Unauthorized();
+
+        return await teams.GetPersonStaffAsync(teamId, subjectId, tenantId, Now, ct) is { } staff
+            ? Ok(staff)
+            : NotFound();
     }
 
     /// <summary>
@@ -457,20 +479,24 @@ public class TeamsController(
     }
 
     /// <summary>
-    /// Puts a site the team follows, with access that has not ended, in the team's group. One already there
-    /// changes nothing.
+    /// Puts sites the team follows with access that has not ended, and staff members of the team whose end has not
+    /// passed, in the team's group in one change, or none of them: 404 when any one does not qualify. Ones already
+    /// there change nothing.
     /// </summary>
-    [HttpPost("{teamId:guid}/groups/{groupId:guid}/people/{tenantId:guid}")]
+    [HttpPost("{teamId:guid}/groups/{groupId:guid}/members")]
     [RemoteCommand(Invalidates = ["GetTeam"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> AddGroupPerson(
-        Guid teamId, Guid groupId, Guid tenantId, [FromServices] TeamAccessService access, CancellationToken ct)
+    public async Task<IActionResult> AddGroupMembers(
+        Guid teamId, Guid groupId, [FromBody] TeamGroupMembersRequest request, [FromServices] TeamAccessService access,
+        CancellationToken ct)
     {
-        if (HttpContext.GetSubjectId() is not { } subjectId)
+        if (HttpContext.GetSubjectId() is not { } callerId)
             return Unauthorized();
 
-        return GroupResult(await access.AddGroupPersonAsync(teamId, subjectId, groupId, tenantId, ct));
+        return GroupResult(await access.AddToGroupAsync(
+            teamId, callerId, groupId, request.TenantIds ?? [], request.StaffSubjectIds ?? [], ct));
     }
 
     /// <summary>Takes a site out of the team's group. One not there changes nothing.</summary>
@@ -485,20 +511,6 @@ public class TeamsController(
             return Unauthorized();
 
         return GroupResult(await access.RemoveGroupPersonAsync(teamId, subjectId, groupId, tenantId, ct));
-    }
-
-    /// <summary>Puts a staff member of the team whose end has not passed in the team's group. One already there changes nothing.</summary>
-    [HttpPost("{teamId:guid}/groups/{groupId:guid}/staff/{subjectId:guid}")]
-    [RemoteCommand(Invalidates = ["GetTeam"])]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> AddGroupStaff(
-        Guid teamId, Guid groupId, Guid subjectId, [FromServices] TeamAccessService access, CancellationToken ct)
-    {
-        if (HttpContext.GetSubjectId() is not { } callerId)
-            return Unauthorized();
-
-        return GroupResult(await access.AddGroupStaffAsync(teamId, callerId, groupId, subjectId, ct));
     }
 
     /// <summary>Takes a staff member of the team out of the team's group. One not there changes nothing.</summary>
@@ -801,6 +813,11 @@ public class TeamsController(
 
 /// <summary>The caller's teams, and whether they may create one.</summary>
 public sealed record MyTeamsResponse(IReadOnlyList<TeamSummary> Items, bool CanCreate);
+
+/// <summary>The sites and staff members to put in a group at once.</summary>
+public sealed record TeamGroupMembersRequest(
+    [property: MaxLength(TeamsController.MaxGroupAdditions)] IReadOnlyList<Guid>? TenantIds,
+    [property: MaxLength(TeamsController.MaxGroupAdditions)] IReadOnlyList<Guid>? StaffSubjectIds);
 
 public sealed record TeamNameRequest([property: MinLength(1), MaxLength(TeamEntity.NameMaxLength)] string Name);
 

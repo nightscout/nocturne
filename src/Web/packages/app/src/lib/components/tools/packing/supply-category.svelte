@@ -1,10 +1,5 @@
 <script lang="ts">
-  import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
@@ -12,6 +7,7 @@
   import SupplyItem from "./supply-item.svelte";
   import type { SupplyCategoryConfig } from "./packing-config";
   import type { Component } from "svelte";
+  import { plural } from "#lib/utils/plural.js";
 
   interface ItemState {
     enabled: boolean;
@@ -27,8 +23,14 @@
     itemStates: ItemState[];
   }
 
-  const { config, icon: Icon, tripDays, avgTdd, eventIntervals, itemStates = $bindable([]) }: Props =
-    $props();
+  const {
+    config,
+    icon: Icon,
+    tripDays,
+    avgTdd,
+    eventIntervals,
+    itemStates = $bindable([]),
+  }: Props = $props();
 
   let expanded = $state(true);
 
@@ -57,7 +59,7 @@
             {config.label}
             {#if categoryTotal > 0}
               <Badge variant="secondary" class="tabular-nums">
-                {categoryTotal} items
+                {plural(categoryTotal, ["# item", "# items"])}
               </Badge>
             {/if}
           </CardTitle>

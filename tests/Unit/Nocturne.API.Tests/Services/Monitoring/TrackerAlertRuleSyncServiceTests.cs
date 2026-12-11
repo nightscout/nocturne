@@ -52,7 +52,7 @@ public class TrackerAlertRuleSyncServiceTests
             classifier.Object,
             _referenceService.Object,
             Rearms.Unannounced(),
-            new AlertRuleRetirement(_excursionTracker.Object, _resolutionHandler.Object, Mock.Of<IUnevaluableRuleNotice>()),
+            new AlertRuleRetirement(_excursionTracker.Object, _resolutionHandler.Object, Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             _clock,
             NullLogger<TrackerAlertRuleSyncService>.Instance, AccountLinkRoutes.Off);
     }

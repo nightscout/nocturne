@@ -6,19 +6,27 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { ConnectorStatusDto } from "@nocturne/api-client";
 import FirstReadingChartArea from "./FirstReadingChartArea.svelte";
 import CoachHarness from "./FirstReadingCoachHarness.test.svelte";
-import { releaseWatercolour, resetWatercolour } from "#lib/test-stubs/watercolour-deferral.svelte.js";
+import { motion } from "#lib/test-stubs/reduced-motion.svelte.js";
+import {
+  releaseWatercolour,
+  resetWatercolour,
+} from "#lib/test-stubs/watercolour-deferral.svelte.js";
 
 const state = vi.hoisted(() => {
   const connectors: ConnectorStatusDto[] = [];
-  return { connectors, reducedMotion: false };
+  return { connectors };
 });
 
-vi.mock("water-ui", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("water-ui")>()),
-  prefersReducedMotion: () => state.reducedMotion,
+vi.mock("svelte/motion", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("svelte/motion")>()),
+  prefersReducedMotion: (await import("#lib/test-stubs/reduced-motion.svelte.js"))
+    .prefersReducedMotion,
 }));
 
-vi.mock("#lib/watercolour-deferral.svelte.js", () => import("#lib/test-stubs/watercolour-deferral.svelte.js"));
+vi.mock(
+  "#lib/watercolour-deferral.svelte.js",
+  () => import("#lib/test-stubs/watercolour-deferral.svelte.js")
+);
 
 vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
   getStatus: () => remoteQuery(() => state.connectors),
@@ -44,9 +52,7 @@ describe("FirstReadingChartArea", () => {
     });
 
     await expect.element(page.getByText("CHART SHOWN")).toBeVisible();
-    await expect
-      .element(page.getByTestId("first-reading-empty-state"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByTestId("first-reading-empty-state")).not.toBeInTheDocument();
   });
 
   it("hides the chart behind the empty state for an instance that never had a reading", async () => {
@@ -66,9 +72,7 @@ describe("FirstReadingChartArea", () => {
       hasRecentHistory: false,
     });
 
-    await expect
-      .element(page.getByTestId("first-reading-empty-state"))
-      .toBeVisible();
+    await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();
     await expect.element(page.getByText("CHART SHOWN")).not.toBeVisible();
   });
 
@@ -83,9 +87,7 @@ describe("FirstReadingChartArea", () => {
     });
 
     await expect.element(page.getByText("CHART SHOWN")).toBeVisible();
-    await expect
-      .element(page.getByTestId("first-reading-empty-state"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByTestId("first-reading-empty-state")).not.toBeInTheDocument();
   });
 
   it("does not mark the chart coach-eligible while the empty state is shown", async () => {
@@ -104,12 +106,8 @@ describe("FirstReadingChartArea", () => {
       hasRecentHistory: false,
     });
 
-    await expect
-      .element(page.getByTestId("first-reading-empty-state"))
-      .toBeVisible();
-    await expect
-      .element(page.getByTestId("coach-eligible"))
-      .toHaveTextContent("no");
+    await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();
+    await expect.element(page.getByTestId("coach-eligible")).toHaveTextContent("no");
   });
 
   it("marks the chart coach-eligible when the chart is shown", async () => {
@@ -121,9 +119,7 @@ describe("FirstReadingChartArea", () => {
       hasRecentHistory: false,
     });
 
-    await expect
-      .element(page.getByTestId("coach-eligible"))
-      .toHaveTextContent("yes");
+    await expect.element(page.getByTestId("coach-eligible")).toHaveTextContent("yes");
   });
 
   describe("first reading arrival", () => {
@@ -166,9 +162,7 @@ describe("FirstReadingChartArea", () => {
         recentHistoryReady: true,
         hasRecentHistory: false,
       });
-      await expect
-        .element(page.getByTestId("first-reading-empty-state"))
-        .toBeVisible();
+      await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();
       // The sunrise module was requested after the painting chunk, so once the painting is drawn
       // one more task lets the sunrise import settle too.
       await expect
@@ -179,19 +173,15 @@ describe("FirstReadingChartArea", () => {
     }
 
     it("shows the chart at once and fades the sunrise off it when the first reading arrives", async () => {
-      state.reducedMotion = false;
+      motion.reduced = false;
       holdAnimations();
       const screen = await renderWaiting();
 
       await screen.rerender({ bypass: true });
 
       await expect.element(page.getByText("CHART SHOWN")).toBeVisible();
-      await expect
-        .element(page.getByTestId("first-reading-arrival"))
-        .toBeInTheDocument();
-      await expect
-        .element(page.getByTestId("first-reading-empty-state"))
-        .not.toBeInTheDocument();
+      await expect.element(page.getByTestId("first-reading-arrival")).toBeInTheDocument();
+      await expect.element(page.getByTestId("first-reading-empty-state")).not.toBeInTheDocument();
 
       expect(heldAnimations).not.toHaveLength(0);
       // The fade is a delay animation and then the fade proper, the second made when the first ends.
@@ -204,7 +194,7 @@ describe("FirstReadingChartArea", () => {
     });
 
     it("plays no sunrise for a reading that lands before deferred watercolour is due", async () => {
-      state.reducedMotion = false;
+      motion.reduced = false;
       resetWatercolour();
       state.connectors = [waiting];
       const screen = render(FirstReadingChartArea, {
@@ -222,19 +212,17 @@ describe("FirstReadingChartArea", () => {
     });
 
     it("swaps straight to the chart under reduced motion", async () => {
-      state.reducedMotion = true;
+      motion.reduced = true;
       const screen = await renderWaiting();
 
       await screen.rerender({ bypass: true });
 
       await expect.element(page.getByText("CHART SHOWN")).toBeVisible();
-      expect(
-        document.querySelector('[data-testid="first-reading-arrival"]')
-      ).toBeNull();
+      expect(document.querySelector('[data-testid="first-reading-arrival"]')).toBeNull();
     });
 
     it("plays nothing when data arrives before the empty state was ever shown", async () => {
-      state.reducedMotion = false;
+      motion.reduced = false;
       state.connectors = [];
       const screen = render(FirstReadingChartArea, {
         chart,
@@ -246,9 +234,7 @@ describe("FirstReadingChartArea", () => {
       await screen.rerender({ bypass: true });
 
       await expect.element(page.getByText("CHART SHOWN")).toBeVisible();
-      expect(
-        document.querySelector('[data-testid="first-reading-arrival"]')
-      ).toBeNull();
+      expect(document.querySelector('[data-testid="first-reading-arrival"]')).toBeNull();
     });
   });
 });

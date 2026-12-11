@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.Core.Models;
 
 
@@ -143,11 +144,8 @@ public class DebugController : ControllerBase
         };
         if (!validStorageTypes.Contains(echo.ToLowerInvariant()))
         {
-            return BadRequest(
-                new
-                {
-                    error = $"Invalid storage type: {echo}. Valid types are: {string.Join(", ", validStorageTypes)}",
-                }
+            return this.BadRequestProblem(
+                $"Invalid storage type: {echo}. Valid types are: {string.Join(", ", validStorageTypes)}"
             );
         }
 
@@ -194,7 +192,7 @@ public class DebugController : ControllerBase
         if (entries == null)
         {
             return Task.FromResult<ActionResult<object>>(
-                Problem(detail: "Entry data is required", statusCode: 400, title: "Bad Request")
+                this.BadRequestProblem("Entry data is required")
             );
         }
 
@@ -215,13 +213,7 @@ public class DebugController : ControllerBase
                 catch (JsonException ex)
                 {
                     return Task.FromResult<ActionResult<object>>(
-                        BadRequest(
-                            new
-                            {
-                                error = "Invalid JSON format for entry array",
-                                details = ex.Message,
-                            }
-                        )
+                        this.BadRequestProblem($"Invalid JSON format for entry array: {ex.Message}")
                     );
                 }
             }
@@ -240,13 +232,7 @@ public class DebugController : ControllerBase
                 catch (JsonException ex)
                 {
                     return Task.FromResult<ActionResult<object>>(
-                        BadRequest(
-                            new
-                            {
-                                error = "Invalid JSON format for entry",
-                                details = ex.Message,
-                            }
-                        )
+                        this.BadRequestProblem($"Invalid JSON format for entry: {ex.Message}")
                     );
                 }
             }
@@ -254,7 +240,7 @@ public class DebugController : ControllerBase
         else
         {
             return Task.FromResult<ActionResult<object>>(
-                Problem(detail: "Invalid entry data format", statusCode: 400, title: "Bad Request")
+                this.BadRequestProblem("Invalid entry data format")
             );
         }
 

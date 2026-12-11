@@ -64,8 +64,7 @@ public static class LegacyWireIdLookups
             var row = ranges[0].Parameters[0];
             var any = ranges.Skip(1).Aggregate(ranges[0].Body, (matches, range) =>
                 Expression.OrElse(matches, ReplacingExpressionVisitor.Replace(range.Parameters[0], row, range.Body)));
-            legacyIds.UnionWith(await rows
-                .Where(Expression.Lambda<Func<TEntity, bool>>(any, row))
+            legacyIds.UnionWith(await LiveAndDeletedWhere(rows, Expression.Lambda<Func<TEntity, bool>>(any, row))
                 .Select(e => e.LegacyId!)
                 .ToListAsync(ct));
         }
@@ -77,6 +76,17 @@ public static class LegacyWireIdLookups
             .Select(r => new WireLegacyId(r.Wire!, r.LegacyId))
             .ToList();
     }
+
+    /// <summary>
+    /// The rows of <paramref name="rows"/>, live or deleted, that <paramref name="match"/> keeps, read as
+    /// a live half and a deleted half. Most record tables' <c>(tenant_id, legacy_id)</c> indexes each
+    /// hold only live or only deleted rows (notes and state spans also carry a non-partial <c>_any</c>),
+    /// so a read with no <c>deleted_at</c> predicate can probe none of them and walks the tenant.
+    /// </summary>
+    private static IQueryable<TEntity> LiveAndDeletedWhere<TEntity>(IQueryable<TEntity> rows, Expression<Func<TEntity, bool>> match)
+        where TEntity : class, ISoftDeletable =>
+        rows.Where(e => e.DeletedAt == null).Where(match)
+            .Concat(rows.Where(e => e.DeletedAt != null).Where(match));
 
     /// <summary>
     /// The hash a treatment's legacy id goes upstream as (<see cref="MongoObjectId.Coerce"/>), or null

@@ -80,6 +80,7 @@ public static class ColumnLengths
         public const int Name = 500;
         public const int Unit = 30;
         public const int ExternalId = 255;
+        public const int ExternalSource = 50;
     }
 
     /// <summary>The string columns of a patient record.</summary>
@@ -124,6 +125,13 @@ public static class ColumnLengths
         public const int Field = 64;
     }
 
+    /// <summary>The string columns of a goal that a client sets.</summary>
+    public static class Goal
+    {
+        public const int Dataset = 64;
+        public const int Field = 64;
+    }
+
     /// <summary>The string columns of a do-not-disturb window.</summary>
     public static class DndWindow
     {
@@ -153,6 +161,7 @@ public static class ColumnLengths
     {
         public const int Name = 128;
         public const int Description = 512;
+        public const int Preset = 32;
     }
 
     /// <summary>The string columns of an in-app notification.</summary>
@@ -170,6 +179,12 @@ public static class ColumnLengths
     public static class TreatmentFood
     {
         public const int Note = 1000;
+    }
+
+    /// <summary>The string columns of a sensor glucose reading that a client sets.</summary>
+    public static class SensorGlucose
+    {
+        public const int SensorStatus = 64;
     }
 
     /// <summary>The string columns of a state span.</summary>
@@ -251,6 +266,7 @@ public static class ColumnLengths
     {
         public const int PlatformMessageId = 256;
         public const int PlatformThreadId = 256;
+        public const int LastError = 1000;
     }
 
     /// <summary>The string columns of a coach mark state.</summary>

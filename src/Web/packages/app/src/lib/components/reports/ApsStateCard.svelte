@@ -20,11 +20,7 @@
   const units = $derived(glucoseUnits.current);
   const unitLabel = $derived(getUnitLabel(units));
 
-  const snapshotTime = $derived(
-    snapshot?.mills
-      ? formatClock(snapshot.mills)
-      : null
-  );
+  const snapshotTime = $derived(snapshot?.mills ? formatClock(snapshot.mills) : null);
 
   const isEnacted = $derived(snapshot?.enacted ?? false);
 
@@ -41,10 +37,7 @@
           <Brain class="h-4 w-4" />
           APS decision at {snapshotTime}
         </Card.Title>
-        <Badge
-          variant={isEnacted ? "success" : "outline"}
-          class="shrink-0"
-        >
+        <Badge variant={isEnacted ? "success" : "outline"} class="shrink-0">
           {#if isEnacted}
             <Check class="h-3 w-3 mr-1" />
             Enacted

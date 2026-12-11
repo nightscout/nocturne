@@ -21,14 +21,8 @@
     create,
     revoke,
   } from "#lib/api/generated/tenantCreationInviteAdmins.generated.remote.js";
-  import {
-    getPolicy,
-    setPolicy,
-  } from "#lib/api/generated/platformPolicies.generated.remote.js";
-  import {
-    TenantCreationInviteStatus,
-    type TenantCreationInviteDto,
-  } from "#lib/api/index.js";
+  import { getPolicy, setPolicy } from "#lib/api/generated/platformPolicies.generated.remote.js";
+  import { TenantCreationInviteStatus, type TenantCreationInviteDto } from "#lib/api/index.js";
   import type { PlatformPolicyUpdate } from "@nocturne/api-client";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
@@ -44,11 +38,16 @@
   const policyQuery = getPolicy();
   const policy = $derived(policyQuery.current);
   let policySaving = $state(false);
-  let policyError = $state<{ field: keyof PlatformPolicyUpdate; message: string } | null>(null);
+  /** The policy switches this page sets. The policy also has members that are not switches. */
+  type PolicySwitch = keyof Pick<
+    PlatformPolicyUpdate,
+    "allowOwnerSlugChange" | "restrictTeamCreationToAdmins"
+  >;
+  let policyError = $state<{ field: PolicySwitch; message: string } | null>(null);
   let ownerSlugChange = $derived(policy?.allowOwnerSlugChange ?? false);
   let restrictTeamCreation = $derived(policy?.restrictTeamCreationToAdmins ?? false);
 
-  async function savePolicy(field: keyof PlatformPolicyUpdate, value: boolean) {
+  async function savePolicy(field: PolicySwitch, value: boolean) {
     policySaving = true;
     policyError = null;
     try {
@@ -80,10 +79,10 @@
   const maxUsesInvalid = $derived(
     usage === "multiple" &&
       parsedMaxUses !== null &&
-      (!Number.isInteger(parsedMaxUses) || parsedMaxUses < 2),
+      (!Number.isInteger(parsedMaxUses) || parsedMaxUses < 2)
   );
   const canCreate = $derived(
-    !!baseDomain && !creating && !maxUsesInvalid && (!notice || confirmed),
+    !!baseDomain && !creating && !maxUsesInvalid && (!notice || confirmed)
   );
 
   async function createLink() {
@@ -187,7 +186,8 @@
             <div class="space-y-1">
               <p class="font-medium">1. You make a link</p>
               <p class="text-sm text-muted-foreground">
-                Send it to the person by email or chat. A link can work for one person or for many people.
+                Send it to the person by email or chat. A link can work for one person or for many
+                people.
               </p>
             </div>
           </li>
@@ -196,7 +196,8 @@
             <div class="space-y-1">
               <p class="font-medium">2. They make an account</p>
               <p class="text-sm text-muted-foreground">
-                They select an address for their site, then sign in with a passkey. They do not need a password.
+                They select an address for their site, then sign in with a passkey. They do not need
+                a password.
               </p>
             </div>
           </li>
@@ -205,13 +206,17 @@
             <div class="space-y-1">
               <p class="font-medium">3. They get their own site</p>
               <p class="text-sm text-muted-foreground">
-                The site has its own address, for example <span class="font-mono">name.{baseDomain ?? "example.com"}</span>. Their data is in their site only.
+                The site has its own address, for example <span class="font-mono"
+                  >name.{baseDomain ?? "example.com"}</span
+                >. Their data is in their site only.
               </p>
             </div>
           </li>
         </ol>
         <p class="mt-4 text-sm text-muted-foreground">
-          They own their site. They decide who can see their data. As a server administrator, you can open their site for support, and you can turn it off or delete it. Nocturne records each time that an administrator opens a site.
+          They own their site. They decide who can see their data. As a server administrator, you
+          can open their site for support, and you can turn it off or delete it. Nocturne records
+          each time that an administrator opens a site.
         </p>
       </Card.Content>
     </Card.Root>
@@ -229,28 +234,32 @@
     {#if notice}
       <Alert.Root variant="destructive">
         <AlertTriangle class="h-4 w-4" />
-        <Alert.Title>WARNING: Move your apps to the site address before you invite people</Alert.Title>
+        <Alert.Title
+          >WARNING: Move your apps to the site address before you invite people</Alert.Title
+        >
         <Alert.Description>
           <div class="flex flex-col gap-3">
-          <p>
-            Now, <span class="font-mono">{notice.bareAddress}</span> opens
-            <strong>{notice.tenantDisplayName}</strong>, because it is the only site on this server.
-          </p>
-          <p>
-            When a second site exists, <span class="font-mono">{notice.bareAddress}</span> does not open a site. Apps that use it stop sending and showing data, and alarms in them do not sound.
-          </p>
-          <div class="flex items-center gap-2">
-            <Input readonly value={notice.tenantAddress} class="font-mono" />
-            {#if notice.tenantAddress}
-              <CopyButton text={notice.tenantAddress} label="Copy the site address" />
-            {/if}
-          </div>
-          <p>Before you make the first link, put this address into each of these:</p>
-          <ul class="list-disc space-y-1 pl-5">
-            <li>Apps that upload data, for example xDrip+, AAPS, Loop, and Trio.</li>
-            <li>Apps and watch faces that show glucose to you or to followers.</li>
-            <li>Bookmarks, and links that you gave to other people.</li>
-          </ul>
+            <p>
+              Now, <span class="font-mono">{notice.bareAddress}</span> opens
+              <strong>{notice.tenantDisplayName}</strong>, because it is the only site on this
+              server.
+            </p>
+            <p>
+              When a second site exists, <span class="font-mono">{notice.bareAddress}</span> does not
+              open a site. Apps that use it stop sending and showing data, and alarms in them do not sound.
+            </p>
+            <div class="flex items-center gap-2">
+              <Input readonly value={notice.tenantAddress} class="font-mono" />
+              {#if notice.tenantAddress}
+                <CopyButton text={notice.tenantAddress} label="Copy the site address" />
+              {/if}
+            </div>
+            <p>Before you make the first link, put this address into each of these:</p>
+            <ul class="list-disc space-y-1 pl-5">
+              <li>Apps that upload data, for example xDrip+, AAPS, Loop, and Trio.</li>
+              <li>Apps and watch faces that show glucose to you or to followers.</li>
+              <li>Bookmarks, and links that you gave to other people.</li>
+            </ul>
           </div>
         </Alert.Description>
       </Alert.Root>
@@ -259,7 +268,9 @@
     <Card.Root>
       <Card.Header>
         <Card.Title>Make a link</Card.Title>
-        <Card.Description>We show the link one time only. Copy it before you leave this page.</Card.Description>
+        <Card.Description
+          >We show the link one time only. Copy it before you leave this page.</Card.Description
+        >
       </Card.Header>
       <Card.Content>
         <form
@@ -271,7 +282,12 @@
         >
           <div class="space-y-2">
             <Label for="invite-label">Label (optional)</Label>
-            <Input id="invite-label" bind:value={label} maxlength={255} placeholder="For example, the name of the person" />
+            <Input
+              id="invite-label"
+              bind:value={label}
+              maxlength={255}
+              placeholder="For example, the name of the person"
+            />
           </div>
 
           <div class="space-y-2">
@@ -288,7 +304,9 @@
             </RadioGroup.Root>
             {#if usage === "multiple"}
               <div class="space-y-1 pl-6">
-                <Label for="invite-max-uses" variant="option">Maximum number of sites (optional)</Label>
+                <Label for="invite-max-uses" variant="option"
+                  >Maximum number of sites (optional)</Label
+                >
                 <Input
                   id="invite-max-uses"
                   type="number"
@@ -301,7 +319,9 @@
                 {#if maxUsesInvalid}
                   <p class="text-sm text-destructive">Enter a whole number of 2 or more.</p>
                 {:else}
-                  <p class="text-sm text-muted-foreground">If you leave this empty, the link has no limit.</p>
+                  <p class="text-sm text-muted-foreground">
+                    If you leave this empty, the link has no limit.
+                  </p>
                 {/if}
               </div>
             {/if}
@@ -323,7 +343,8 @@
             <div class="flex items-start gap-2">
               <Checkbox id="confirm-subdomain" bind:checked={confirmed} />
               <Label for="confirm-subdomain" variant="option">
-                I put <span class="font-mono">{notice.tenantAddress}</span> into each app, watch face, and bookmark.
+                I put <span class="font-mono">{notice.tenantAddress}</span> into each app, watch face,
+                and bookmark.
               </Label>
             </div>
           {/if}
@@ -372,19 +393,27 @@
                 <div class="space-y-1">
                   <div class="flex items-center gap-2">
                     <span class="font-medium">{invite.label ?? "No label"}</span>
-                    <Badge variant={invite.status === TenantCreationInviteStatus.Active ? "default" : "secondary"}>
+                    <Badge
+                      variant={invite.status === TenantCreationInviteStatus.Active
+                        ? "default"
+                        : "secondary"}
+                    >
                       {statusLabel(invite.status)}
                     </Badge>
                   </div>
                   <p class="text-sm text-muted-foreground">
-                    {usesLabel(invite)} · Stops working {invite.expiresAt ? formatNumericDate(new Date(invite.expiresAt)) : "---"}
+                    {usesLabel(invite)} · Stops working {invite.expiresAt
+                      ? formatNumericDate(new Date(invite.expiresAt))
+                      : "---"}
                   </p>
                   {#each invite.uses ?? [] as use (use.redeemedAt)}
                     <p class="flex items-center gap-1 text-sm">
                       <UserRound class="h-3.5 w-3.5 text-muted-foreground" />
                       {#if use.address}
                         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- another site's origin -->
-                        <a class="underline" href={use.address} target="_blank" rel="noreferrer">{use.displayName}</a>
+                        <a class="underline" href={use.address} target="_blank" rel="noreferrer"
+                          >{use.displayName}</a
+                        >
                       {:else}
                         <span class="text-muted-foreground">Deleted site</span>
                       {/if}
@@ -420,7 +449,8 @@
           <div class="space-y-1">
             <Label for="allow-owner-slug-change">Owners can change the address of their site</Label>
             <p class="text-sm text-muted-foreground">
-              When the address changes, apps that use the old address stop working. Server administrators can always change the address of a site that they own.
+              When the address changes, apps that use the old address stop working. Server
+              administrators can always change the address of a site that they own.
             </p>
           </div>
           <Switch
@@ -443,7 +473,9 @@
       <Card.Content class="space-y-2">
         <div class="flex items-start justify-between gap-4">
           <div class="space-y-1">
-            <Label for="restrict-team-creation">Only platform administrators can create a team</Label>
+            <Label for="restrict-team-creation"
+              >Only platform administrators can create a team</Label
+            >
             <p class="text-sm text-muted-foreground">
               When this is on, other people cannot create a team. Their teams stay as they are.
             </p>

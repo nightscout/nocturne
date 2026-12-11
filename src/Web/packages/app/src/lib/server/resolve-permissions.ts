@@ -2,11 +2,11 @@ import type { MyPermissionsResponse } from "#lib/api/index.js";
 import { isApiOutage } from "#lib/server/api-outage.js";
 
 /**
- * The viewer's granted scopes and history window, which the UI uses to offer only what the
- * viewer can load. `authHandle` resolves them for a signed-in member; a public share link and a
- * guest link never reach that branch, so their grant (the share's shareable read categories, or
- * the scopes on the guest grant) is resolved here instead. Failure leaves the viewer with
- * nothing rather than an over-offer.
+ * The viewer's granted scopes and history window, which the UI uses to offer only what the viewer
+ * can load. `authHandle` resolves them for a signed-in member; a public share link and a guest link
+ * never reach that branch, so their grant (the share's shareable read categories, or the scopes on
+ * the guest grant) is resolved here instead. Failure leaves the viewer with nothing rather than an
+ * over-offer.
  */
 export async function resolvePermissions(locals: App.Locals): Promise<MyPermissionsResponse> {
   try {

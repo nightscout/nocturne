@@ -54,6 +54,17 @@ describe("InsulinDonutChart", () => {
     await expect.element(page.getByText("Additional basal 2.4U")).toBeVisible();
   });
 
+  it("does not drill into basal when the backend does not know its split", async () => {
+    const { container } = render(InsulinDonutChart, {
+      props: { ...props, scheduledBasal: null, additionalBasal: null },
+    });
+
+    await expect.element(page.getByText("Basal 6.3U")).toBeVisible();
+    expect(page.getByRole("button", { name: "Basal 6.3U" }).query()).toBeNull();
+    expect(slices(container)).toHaveLength(1);
+    expect(container.textContent).not.toContain("Scheduled basal");
+  });
+
   it("draws one slice per manual bolus and opens the clicked bolus", async () => {
     const onBolusClick = vi.fn();
     const { container } = render(InsulinDonutChart, { props: { ...props, onBolusClick } });
@@ -154,7 +165,9 @@ describe("InsulinDonutChart", () => {
     expect(slices(container)).toHaveLength(1);
     const automatic = container.querySelectorAll("path:not([role='button'])");
     expect(automatic.length).toBeGreaterThan(0);
-    automatic.forEach((arc) => (arc as SVGElement).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    automatic.forEach((arc) =>
+      (arc as SVGElement).dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    );
 
     await expect.element(page.getByText("Bolus:")).toBeVisible();
     await expect.element(page.getByText("Automatic bolus 3.0U")).toBeVisible();

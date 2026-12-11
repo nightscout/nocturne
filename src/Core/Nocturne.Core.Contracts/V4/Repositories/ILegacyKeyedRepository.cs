@@ -182,13 +182,13 @@ public interface ILegacyKeyedRepository<TRecord>
     Task<TRecord?> GetByLegacyIdHashAsync(string objectId, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether a record the user deleted answers to <paramref name="id"/> under any key the lookups
-    /// above resolve: its own id, the 24-hex prefix of that id, its legacy id, or the echo of a
-    /// legacy id (<see cref="GetByLegacyIdUuidPrefixAsync"/>, <see cref="GetByLegacyIdHashAsync"/>),
-    /// or, on a type keyed on a sync identifier, that identifier whatever its data source. A record
-    /// the system swept does not count.
+    /// The deleted records that answer to <paramref name="id"/> under any key the lookups above
+    /// resolve: their own id, the 24-hex prefix of that id, their legacy id, or the echo of a legacy id
+    /// (<see cref="GetByLegacyIdUuidPrefixAsync"/>, <see cref="GetByLegacyIdHashAsync"/>), or, on a type
+    /// keyed on a sync identifier, that identifier whatever its data source. Each says whether the
+    /// user deleted it or the system swept it.
     /// </summary>
-    Task<bool> IsDeletedByUserAsync(string id, CancellationToken ct = default);
+    Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default);
 
     /// <summary>
     /// Records whose server write stamp (<see cref="IV4Record.ModifiedAt"/>, reported as
@@ -209,7 +209,8 @@ public interface ILegacyKeyedRepository<TRecord>
     /// <summary>
     /// The stored, non-empty correlation id of each live row carrying one of
     /// <paramref name="legacyIds"/>, under the same soft-delete visibility as
-    /// <see cref="GetByLegacyIdAsync"/>. A legacy id with no such row is absent.
+    /// <see cref="GetByLegacyIdAsync"/>. A legacy id with no such row is absent. A row the caller's
+    /// history clamp hides is read too, so an id may be written onto its group, never answered.
     /// </summary>
     Task<IEnumerable<LegacyCorrelation>> GetCorrelationIdsByLegacyIdAsync(
         IEnumerable<string> legacyIds, CancellationToken ct = default);

@@ -64,8 +64,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
-        with:
-          submodules: true
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -195,6 +193,9 @@ jobs:
           name: openapi-v4-spec
           path: sdk/
 
+      - name: Authenticate with the bearer scheme only
+        run: node sdk/typescript/bearer-only.js sdk/openapi-v4.json
+
       - name: Generate TypeScript SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
         with:
@@ -207,6 +208,9 @@ jobs:
 
       - name: Fix file permissions
         run: sudo chown -R "$USER:$USER" sdk/typescript/out
+
+      - name: Add the license text
+        run: cp sdk/LICENSE sdk/typescript/out/LICENSE
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -365,7 +369,7 @@ jobs:
             --ignore-file-override sdk/swift/.openapi-generator-ignore \
             --additional-properties=podVersion=${{ needs.generate-spec.outputs.sdk_version }}
 
-      - name: Fix Swift type inference in generated code
+      - name: Patch generated Swift code
         run: |
           python3 sdk/swift/fix-generated.py sdk/swift/out/Sources
 
@@ -393,6 +397,7 @@ jobs:
           cp -r sdk/swift/out/Package.swift /tmp/nocturne-swift/
           cp -r sdk/swift/out/Sources /tmp/nocturne-swift/
           cp -r sdk/swift/out/README.md /tmp/nocturne-swift/
+          cp sdk/LICENSE /tmp/nocturne-swift/LICENSE
 
           # Commit and tag
           cd /tmp/nocturne-swift
@@ -456,6 +461,9 @@ jobs:
 
       - name: Fix package name
         run: sed -i 's/^name = "nocturne_sdk"/name = "nocturne-py"/' sdk/python/out/pyproject.toml
+
+      - name: Add the license text
+        run: cp sdk/LICENSE sdk/python/out/LICENSE
 
       - name: Setup Python
         uses: actions/setup-python@v6
@@ -535,6 +543,15 @@ jobs:
       - name: Verify models tolerate unknown fields and enum values
         run: bash sdk/verify-tolerant-java-models.sh sdk/java/out
 
+      - name: Verify models share one type adapter
+        run: bash sdk/verify-slim-java-models.sh sdk/java/out
+
+      # `./gradlew build` below runs it.
+      - name: Add the shared model adapter test
+        run: |
+          mkdir -p sdk/java/out/src/test/java/org/nightscoutfoundation/nocturne
+          cp sdk/java/tests/*.java sdk/java/out/src/test/java/org/nightscoutfoundation/nocturne/
+
       - name: Setup Java
         uses: actions/setup-java@v5
         with:
@@ -554,6 +571,18 @@ jobs:
         env:
           SIGNING_KEY: ${{ secrets.MAVEN_SIGNING_KEY }}
           SIGNING_PASSWORD: ${{ secrets.MAVEN_SIGNING_PASSWORD }}
+
+      - name: Check the jar ships its R8 rules
+        working-directory: sdk/java/out
+        run: |
+          jar="$(ls build/libs/nocturne-java-*.jar | grep -vE -- '-(sources|javadoc)\.jar$')"
+          unzip -l "$jar" | grep -q 'META-INF/proguard/nocturne-java.pro'
+          {
+            echo "### nocturne-java jar"
+            echo "- size: $(stat -c %s "$jar") bytes"
+            echo "- classes: $(unzip -Z1 "$jar" | grep -c '\.class$')"
+            echo "- model classes: $(unzip -Z1 "$jar" | grep -c '/model/.*\.class$')"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload to Maven Central
         if: startsWith(github.ref, 'refs/tags/v')
@@ -615,9 +644,8 @@ jobs:
 
       - name: Fix crate metadata
         run: |
-          sed -i 's/^license = .*/license = "AGPL-3.0-only"/' sdk/rust/out/Cargo.toml
           sed -i 's/^authors = .*/authors = ["Nightscout Foundation"]/' sdk/rust/out/Cargo.toml
-          sed -i '/^license = /a repository = "https://github.com/nightscout/nocturne"' sdk/rust/out/Cargo.toml
+          cp sdk/LICENSE sdk/rust/out/LICENSE
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable

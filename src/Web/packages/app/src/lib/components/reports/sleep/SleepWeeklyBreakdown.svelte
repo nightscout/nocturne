@@ -1,12 +1,16 @@
 <script lang="ts">
   /**
-   * Per-week rollup rows for the trends page, most recent week first. Each
-   * tracked night is a weekday-keyed link to its single-night report.
+   * Per-week rollup rows for the trends page, most recent week first. Each tracked night is a
+   * weekday-keyed link to its single-night report.
    */
   import { resolve } from "$app/paths";
   import type { SleepNightSummary, SleepWeekSummary } from "#lib/api/index.js";
-  import { formatMinutesDuration } from "#lib/utils/duration.js";
-  import { parseCalendarDate, weekdayIndex, weekdayLabels } from "#lib/components/calendar/calendar-date.js";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
+  import {
+    parseCalendarDate,
+    weekdayIndex,
+    weekdayLabels,
+  } from "#lib/components/calendar/calendar-date.js";
   import { formatLocale } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
 
@@ -17,7 +21,6 @@
   }
 
   let { weeks, nights }: Props = $props();
-
 
   const nightsBySessionId = $derived(
     new Map(nights.filter((n) => n.sessionId).map((n) => [n.sessionId!, n]))
@@ -40,9 +43,12 @@
     weeks
       .map((week) => {
         const firstDay = parseCalendarDate((week.weekStart ?? "").slice(0, 10)).getDay();
-        const cells: WeekdayCell[] = weekdayLabels(formatLocale(), "narrow", undefined, firstDay).map(
-          (initial) => ({ initial })
-        );
+        const cells: WeekdayCell[] = weekdayLabels(
+          formatLocale(),
+          "narrow",
+          undefined,
+          firstDay
+        ).map((initial) => ({ initial }));
         for (const id of week.sessionIds ?? []) {
           const night = nightsBySessionId.get(id);
           if (!night?.displayDate) continue;
@@ -105,7 +111,9 @@
             </a>
           {:else}
             <!-- On paper a night without data prints as a dash: a paler letter is lost in black and white. -->
-            <span class="flex size-6 items-center justify-center rounded-md text-xs text-muted-foreground/40 print:text-foreground">
+            <span
+              class="flex size-6 items-center justify-center rounded-md text-xs text-muted-foreground/40 print:text-foreground"
+            >
               <span class="print:hidden">{cell.initial}</span>
               <span class="hidden print:inline" aria-hidden="true">–</span>
             </span>

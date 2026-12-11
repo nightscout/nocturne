@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.Connectors.Core.Utilities;
-using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
@@ -211,7 +210,7 @@ public class MigrationStartupService : IHostedService
         }
 
         return configured.NightscoutUrl is { } url
-            ? (MigrationJob.ApiSourceIdentifier(url, instanceKey), NightscoutAddress.Shown(url))
+            ? (MigrationJob.ApiSourceIdentifier(url, instanceKey), ConnectorAddress.Shown(url))
             : null;
     }
 }

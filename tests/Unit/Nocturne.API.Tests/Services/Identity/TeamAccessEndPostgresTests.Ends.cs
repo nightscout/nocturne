@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Caching.Memory;
 using System.Globalization;
 using FluentAssertions;
 using Nocturne.API.Services.Auth;
@@ -239,7 +240,7 @@ public partial class TeamAccessEndPostgresTests
                 attempts++;
                 return Task.FromResult<(bool, TeamReasonChanges?)?>(null);
             },
-            new GrantRevocationService(NewSessions()), Now, Ct);
+            new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), Now, Ct);
 
         (await run.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*probe*");
         attempts.Should().Be(TeamReasonWrites.Attempts);

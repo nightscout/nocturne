@@ -5,7 +5,12 @@
   import { IobCobTrack } from "@nocturne/charts";
   import { partialView, setGlucoseChartContext } from "@nocturne/charts";
   import { computeNightscoutTrackLayout, computeTrackLayout } from "@nocturne/charts/core";
-  import type { BolusMarkerData, CarbMarkerData, GlucosePoint, SeriesPoint } from "@nocturne/charts";
+  import type {
+    BolusMarkerData,
+    CarbMarkerData,
+    GlucosePoint,
+    SeriesPoint,
+  } from "@nocturne/charts";
 
   interface Props {
     carbMarkers?: CarbMarkerData[];
@@ -13,8 +18,10 @@
     glucoseData?: GlucosePoint[];
     variant?: "default" | "nightscout";
     iobData?: SeriesPoint[];
+    cobData?: SeriesPoint[];
     minIob?: number;
     maxIob?: number;
+    maxCob?: number;
     onMarkerClick?: (treatmentId: string) => void;
   }
 
@@ -24,8 +31,10 @@
     glucoseData = [],
     variant = "default",
     iobData = [],
+    cobData = [],
     minIob = 0,
     maxIob = 1,
+    maxCob = 0,
     onMarkerClick,
   }: Props = $props();
 
@@ -37,7 +46,9 @@
     get iobData() {
       return iobData;
     },
-    cobData: [],
+    get cobData() {
+      return cobData;
+    },
     get bolusMarkers() {
       return bolusMarkers;
     },
@@ -60,6 +71,8 @@
           { basal: false, iob: true, cob: true },
           { pumpMode: false, override: false, profile: false, activity: false },
           minIob,
+          bolusMarkers.length + carbMarkers.length > 0,
+          maxCob
         )
   );
 

@@ -5,7 +5,7 @@
   import { bgRange, formatDateTimeCompact } from "#lib/utils/formatting.js";
   import { describeCluster } from "./format.svelte";
   import ConfidenceBadge from "./ConfidenceBadge.svelte";
-  import { formatMinutesDuration } from "#lib/utils/duration.js";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
 
   interface Props {
     clusters: GlucoseCluster[];
@@ -37,15 +37,10 @@
     </Table.Header>
     <Table.Body>
       {#each sorted as cluster, i (i)}
-        <Table.Row
-          class={onSelect ? "cursor-pointer" : ""}
-          onclick={() => onSelect?.(cluster)}
-        >
+        <Table.Row class={onSelect ? "cursor-pointer" : ""} onclick={() => onSelect?.(cluster)}>
           <Table.Cell class="font-medium">{formatDateTimeCompact(cluster.start)}</Table.Cell>
           <Table.Cell class="text-right tabular-nums">
-            {cluster.durationMinutes == null
-              ? "—"
-              : formatMinutesDuration(cluster.durationMinutes)}
+            {cluster.durationMinutes == null ? "—" : formatMinutesDuration(cluster.durationMinutes)}
           </Table.Cell>
           <Table.Cell class="text-right tabular-nums">
             {cluster.minMgdl != null && cluster.maxMgdl != null

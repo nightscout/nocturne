@@ -185,7 +185,7 @@ public class LibreConnectorService(
             await PublishRecordTypeAsync(result, activeTypes,
                 sensorStarts, config, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             RecordSyncError(result, ex);
         }
@@ -236,7 +236,8 @@ public class LibreConnectorService(
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
-            _logger.LogError(ex, "Error loading LibreLinkUp connections");
+            if (!TrackIfRefused(ex, "The connections lookup"))
+                _logger.LogError(ex, "Error loading LibreLinkUp connections");
         }
     }
 

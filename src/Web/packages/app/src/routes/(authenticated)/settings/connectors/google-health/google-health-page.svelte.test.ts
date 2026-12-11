@@ -75,6 +75,12 @@ const connected = (
     types
   );
 
+const scanReturns = (result: GoogleHealthStatus) =>
+  googleHealthMocks.preview.mockImplementation(async () => {
+    googleHealthMocks.status.mockResolvedValue(result);
+    return result;
+  });
+
 const refreshInventory = () =>
   page.getByRole("button", { name: "Refresh inventory", exact: true }).click();
 
@@ -133,13 +139,9 @@ describe("Google Health connector page", () => {
   });
 
   it("shows the server's pending disconnect after remounting without starting another scan", async () => {
-    googleHealthMocks.status.mockResolvedValue(
-      status({ configured: true, isDisconnecting: true })
-    );
+    googleHealthMocks.status.mockResolvedValue(status({ configured: true, isDisconnecting: true }));
     render(GoogleHealthPage);
-    await expect
-      .element(page.getByRole("status"))
-      .toHaveTextContent("Disconnecting Google Health");
+    await expect.element(page.getByRole("status")).toHaveTextContent("Disconnecting Google Health");
     await expect
       .element(page.getByRole("button", { name: "Connect Google Health", exact: true }))
       .toBeDisabled();
@@ -196,10 +198,9 @@ describe("Google Health connector page", () => {
     await expect.element(button).toBeEnabled();
     googleHealthMocks.status.mockRejectedValueOnce(new Error("temporary status failure"));
     await button.click();
-    const unavailable = page.getByText(
-      "Import status is temporarily unavailable. Retrying.",
-      { exact: true }
-    );
+    const unavailable = page.getByText("Import status is temporarily unavailable. Retrying.", {
+      exact: true,
+    });
     await expect.element(unavailable).toBeVisible();
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
     googleHealthMocks.status.mockResolvedValue(
@@ -237,9 +238,7 @@ describe("Google Health connector page", () => {
       .element(page.getByRole("progressbar", { name: "Google Health import progress" }))
       .toHaveAttribute("aria-valuenow", "22");
     await expect.element(page.getByText("Reading Steps")).toBeVisible();
-    await expect
-      .element(page.getByText("12 Google pages read for this data type"))
-      .toBeVisible();
+    await expect.element(page.getByText("12 Google pages read for this data type")).toBeVisible();
     googleHealthMocks.status.mockResolvedValue(
       connected({
         importFrom: undefined,
@@ -259,9 +258,7 @@ describe("Google Health connector page", () => {
     await expect
       .element(page.getByText("a new import covers the last 30 days", { exact: false }))
       .toBeVisible();
-    await expect
-      .element(page.getByText("last 7 days", { exact: false }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("last 7 days", { exact: false })).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Save import settings" }).click();
     await expect.poll(() => googleHealthMocks.save.mock.calls.length).toBe(1);
     expect(googleHealthMocks.save).toHaveBeenCalledWith(
@@ -270,9 +267,7 @@ describe("Google Health connector page", () => {
   });
 
   it("preserves an unsaved import date when polling completes a sync", async () => {
-    googleHealthMocks.status.mockResolvedValue(
-      connected({ importFrom: "2026-08-01T00:00:00Z" })
-    );
+    googleHealthMocks.status.mockResolvedValue(connected({ importFrom: "2026-08-01T00:00:00Z" }));
     googleHealthMocks.sync.mockResolvedValue(
       connected({ importFrom: "2026-08-01T00:00:00Z", isSyncing: true })
     );
@@ -374,7 +369,9 @@ describe("Google Health connector page", () => {
     );
     render(GoogleHealthPage);
     await expect
-      .element(page.getByText("imports are paused because your Nocturne operator", { exact: false }))
+      .element(
+        page.getByText("imports are paused because your Nocturne operator", { exact: false })
+      )
       .toBeVisible();
     await expect.element(page.getByText("Unavailable", { exact: true })).toBeVisible();
     for (const name of ["Sync now", "Save selection and import", "Refresh inventory"])
@@ -424,7 +421,7 @@ describe("Google Health connector page", () => {
 
   it("shows the scanned inventory the preview returns", async () => {
     googleHealthMocks.status.mockResolvedValue(connected());
-    googleHealthMocks.preview.mockResolvedValue(
+    scanReturns(
       connected({}, [
         type("steps"),
         type("heart-rate", {
@@ -445,25 +442,22 @@ describe("Google Health connector page", () => {
     "clears stale inventory feedback after retrying %s",
     async (errorCode) => {
       googleHealthMocks.status.mockResolvedValue(connected());
-      googleHealthMocks.preview
-        .mockRejectedValueOnce({
-          status: errorCode === "already_running" ? 400 : 502,
-          body: { message: errorCode },
-        })
-        .mockResolvedValue(
-          connected({}, [
-            type("steps"),
-            type("heart-rate", { found: GoogleHealthFound.Found, count: 42 }),
-          ])
-        );
+      googleHealthMocks.preview.mockRejectedValueOnce({
+        status: errorCode === "already_running" ? 400 : 502,
+        body: { message: errorCode },
+      });
+      scanReturns(
+        connected({}, [
+          type("steps"),
+          type("heart-rate", { found: GoogleHealthFound.Found, count: 42 }),
+        ])
+      );
       render(GoogleHealthPage);
       await refreshInventory();
       const feedback = page.getByRole(errorCode === "already_running" ? "status" : "alert");
       await expect.element(feedback).toBeVisible();
       await refreshInventory();
-      await expect
-        .element(page.getByRole("row", { name: /Heart rate/ }))
-        .toHaveTextContent("42");
+      await expect.element(page.getByRole("row", { name: /Heart rate/ })).toHaveTextContent("42");
       await expect.element(feedback).not.toBeInTheDocument();
     }
   );
@@ -606,7 +600,9 @@ describe("Google Health connector page", () => {
       await expect.poll(() => googleHealthMocks.save.mock.calls.length).toBe(1);
       expect(googleHealthMocks.sync).not.toHaveBeenCalled();
       await expect
-        .element(page.getByText("Imports resume when your Nocturne operator", { exact: false }).first())
+        .element(
+          page.getByText("Imports resume when your Nocturne operator", { exact: false }).first()
+        )
         .toBeVisible();
       await expect
         .element(page.getByText("Automatic sync picks up", { exact: false }))
@@ -712,7 +708,9 @@ describe("Google Health connector page", () => {
     render(GoogleHealthPage);
     await expect.element(page.getByText("Unavailable", { exact: true })).toBeVisible();
     await expect
-      .element(page.getByText("imports are paused because your Nocturne operator", { exact: false }))
+      .element(
+        page.getByText("imports are paused because your Nocturne operator", { exact: false })
+      )
       .toBeVisible();
   });
 

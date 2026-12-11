@@ -1,28 +1,26 @@
 /**
- * The remote-function shapes `$app/server` hands back, for the browser test
- * environment. `./app-server` builds its exports from these, and a test
- * standing in for a generated remote module builds its stand-ins from the same
- * ones, so there is one description of the shape rather than one per test.
+ * The remote-function shapes `$app/server` hands back, for the browser test environment.
+ * `./app-server` builds its exports from these, and a test standing in for a generated remote
+ * module builds its stand-ins from the same ones, so there is one description of the shape rather
+ * than one per test.
  *
- * Mirrored: the surface a component touches. A query is a thenable carrying
- * `current`, `error`, `loading` and `ready` alongside `set`, `refresh` and
- * `withOverride`, and reading any of those getters starts the work, as the
- * framework's does. A command call is a promise carrying `updates()`, behind a
- * wrapper counting `pending` and recording the queries each `updates()` named;
- * an override handed to `updates()` is released once the call settles, so a
- * failed command rolls it back. `fields.issues()` and `fields.allIssues()` answer
- * `undefined`, not `[]`, when there is nothing to report: the framework builds
- * its issue map with `flatten_issues`, which yields `{}` for no issues, so the
- * lookup misses and the `?.map` short-circuits. Callers have to be written
- * against that. A form built with `form()`'s arguments submits; see `remoteForm`.
+ * Mirrored: the surface a component touches. A query is a thenable carrying `current`, `error`,
+ * `loading` and `ready` alongside `set`, `refresh` and `withOverride`, and reading any of those
+ * getters starts the work, as the framework's does. A command call is a promise carrying
+ * `updates()`, behind a wrapper counting `pending` and recording the queries each `updates()`
+ * named; an override handed to `updates()` is released once the call settles, so a failed command
+ * rolls it back. `fields.issues()` and `fields.allIssues()` answer `undefined`, not `[]`, when
+ * there is nothing to report: the framework builds its issue map with `flatten_issues`, which
+ * yields `{}` for no issues, so the lookup misses and the `?.map` short-circuits. Callers have to
+ * be written against that. A form built with `form()`'s arguments submits; see `remoteForm`.
  *
- * Not mirrored: reactivity beyond overrides and form state, and per-argument
- * caching. Adding or releasing an override re-renders
- * whatever read `current`, but the getters otherwise read a snapshot rather than
- * a signal, so nothing re-renders when a pending resource settles; a test that needs a value on
- * screen builds the resource with `remoteQuery`, which is settled before the
- * first read and re-reads its source on every access, keeping whatever
- * reactivity that source has.
+ * Not mirrored: reactivity beyond overrides, form state and `deferredQuery`'s settle, and
+ * per-argument caching. Adding or releasing an override, or settling a `deferredQuery`, re-renders
+ * whatever read `current`; the getters otherwise read a snapshot rather than a signal, so nothing
+ * else re-renders when a pending resource settles. A test that needs a value on screen builds the
+ * resource with `remoteQuery`, which is settled before the first read and re-reads its source on
+ * every access, keeping whatever reactivity that source has, or with `deferredQuery` when the
+ * answer arrives mid-test.
  */
 import { createSubscriber } from "svelte/reactivity";
 import type { StandardSchema } from "#lib/api/kit-form-key.js";
@@ -54,11 +52,23 @@ export function updatedBy(command: unknown): unknown[][] {
   return (command as RemoteCommandStub<unknown>).updated;
 }
 
+/**
+ * What a test reads live off a settled query, in place of the snapshot it holds: `error` and
+ * `loading` are read on every access, and `refresh` runs in place of reading the source again.
+ * `ready` and `then` still follow the read.
+ */
+export interface LiveQueryState {
+  error?: () => unknown;
+  loading?: () => boolean;
+  refresh?: () => void | Promise<void>;
+}
+
 const overrideReleases = new WeakSet<() => void>();
 
 class QueryResource<T> implements RemoteQueryStub<T> {
   #run: () => Promise<T>;
   #source: (() => T) | null;
+  #live: LiveQueryState;
   #read: (() => T) | null = null;
   #promise: Promise<void> | null = null;
   #loading = false;
@@ -72,9 +82,10 @@ class QueryResource<T> implements RemoteQueryStub<T> {
     };
   });
 
-  constructor(run: () => Promise<T>, source: (() => T) | null = null) {
+  constructor(run: () => Promise<T>, source: (() => T) | null = null, live: LiveQueryState = {}) {
     this.#run = run;
     this.#source = source;
+    this.#live = live;
   }
 
   #start(): Promise<void> {
@@ -105,6 +116,10 @@ class QueryResource<T> implements RemoteQueryStub<T> {
     return promise;
   }
 
+  changed() {
+    this.#overridesChanged?.();
+  }
+
   settle(read: () => T) {
     this.#read = read;
     this.#loading = false;
@@ -131,12 +146,12 @@ class QueryResource<T> implements RemoteQueryStub<T> {
 
   get error(): unknown {
     void this.#start();
-    return this.#error;
+    return this.#live.error ? this.#live.error() : this.#error;
   }
 
   get loading(): boolean {
     void this.#start();
-    return this.#loading;
+    return this.#live.loading ? this.#live.loading() : this.#loading;
   }
 
   get ready(): boolean {
@@ -145,23 +160,14 @@ class QueryResource<T> implements RemoteQueryStub<T> {
   }
 
   then<TResult1 = T, TResult2 = never>(
-    onfulfilled?:
-      | ((value: T) => TResult1 | PromiseLike<TResult1>)
-      | null
-      | undefined,
-    onrejected?:
-      | ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
-      | null
-      | undefined
+    onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null | undefined,
+    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null | undefined
   ): Promise<TResult1 | TResult2> {
     return this.#value().then(onfulfilled, onrejected);
   }
 
   catch<TResult = never>(
-    onrejected?:
-      | ((reason: unknown) => TResult | PromiseLike<TResult>)
-      | null
-      | undefined
+    onrejected?: ((reason: unknown) => TResult | PromiseLike<TResult>) | null | undefined
   ): Promise<T | TResult> {
     return this.#value().catch(onrejected);
   }
@@ -182,6 +188,7 @@ class QueryResource<T> implements RemoteQueryStub<T> {
   }
 
   refresh(): Promise<void> {
+    if (this.#live.refresh) return Promise.resolve(this.#live.refresh());
     this.#promise = null;
     return this.#start();
   }
@@ -201,28 +208,34 @@ class QueryResource<T> implements RemoteQueryStub<T> {
   }
 }
 
-export function createQueryResource<T>(
-  run: () => Promise<T>
-): RemoteQueryStub<T> {
+export function createQueryResource<T>(run: () => Promise<T>): RemoteQueryStub<T> {
   return new QueryResource(run);
 }
 
 /**
- * A query resource that is already settled, for tests standing in for a remote
- * module. `read` is called on every access, so a test can move the value the
- * component sees between renders.
+ * A query resource that is already settled, for tests standing in for a remote module. `read` is
+ * called on every access, so a test can move the value the component sees between renders. `live`
+ * does the same for `error` and `loading`, and names what `refresh()` does.
  */
-export function remoteQuery<T>(read: () => T): RemoteQueryStub<T> {
-  const resource = new QueryResource<T>(async () => read(), read);
+export function remoteQuery<T>(read: () => T, live: LiveQueryState = {}): RemoteQueryStub<T> {
+  const resource = new QueryResource<T>(async () => read(), read, live);
   resource.settle(read);
   return resource;
 }
 
 /**
- * A query resource that is already settled into an error, for a test standing
- * in for a remote module whose call rejected (e.g. a 403). `current` stays
- * undefined and `error` holds the reason, synchronously, so a component reads
- * the failed state on its first render rather than hanging on a pending fetch.
+ * A query resource that never answers, for a test standing in for a read the page starts and does
+ * not wait on. Its `refresh()` never settles either.
+ */
+export function pendingQuery<T = never>(): RemoteQueryStub<T> {
+  return createQueryResource<T>(() => new Promise<T>(() => {}));
+}
+
+/**
+ * A query resource that is already settled into an error, for a test standing in for a remote
+ * module whose call rejected (e.g. a 403). `current` stays undefined and `error` holds the reason,
+ * synchronously, so a component reads the failed state on its first render rather than hanging on a
+ * pending fetch.
  */
 export function remoteQueryError<T>(error: unknown): RemoteQueryStub<T> {
   const resource = new QueryResource<T>(async () => {
@@ -232,9 +245,28 @@ export function remoteQueryError<T>(error: unknown): RemoteQueryStub<T> {
   return resource;
 }
 
-export function remoteCommand<T>(
-  fn: (arg?: unknown) => T | Promise<T>
-): RemoteCommandStub<T> {
+/**
+ * A query resource that stays pending until the test calls `settle`, then settles with the value:
+ * awaiting it resolves then, and whatever read `current` re-renders, as a remote query does when
+ * its answer arrives.
+ */
+export function deferredQuery<T>(): {
+  query: RemoteQueryStub<T>;
+  settle(value: T): void;
+} {
+  let answer!: (value: T) => void;
+  const pending = new Promise<T>((resolve) => (answer = resolve));
+  const resource = new QueryResource<T>(() => pending);
+  return {
+    query: resource,
+    settle(value) {
+      answer(value);
+      void resource.then(() => resource.changed());
+    },
+  };
+}
+
+export function remoteCommand<T>(fn: (arg?: unknown) => T | Promise<T>): RemoteCommandStub<T> {
   function invoke(arg?: unknown): RemoteCommandCall<T> {
     stub.pending++;
 
@@ -298,17 +330,14 @@ type FormHandler = (data: never) => unknown;
 
 /**
  * A remote form's `fields`, for a test that builds its own form stand-in: any path, each with
- * `issues`, `allIssues`, `value`, `set` and `as`, the last answering the name kit would give it.
- * An unrecognised property nests, so a path of any depth answers.
+ * `issues`, `allIssues`, `value`, `set` and `as`, the last answering the name kit would give it. An
+ * unrecognised property nests, so a path of any depth answers.
  */
 export function remoteFormFields(): unknown {
   return fieldProxy();
 }
 
-function fieldProxy(
-  path: string[] = [],
-  issuesOf: () => FormIssue[] = () => []
-): unknown {
+function fieldProxy(path: string[] = [], issuesOf: () => FormIssue[] = () => []): unknown {
   // As kit builds it: an index is `[n]`, a key is `.key`.
   const name = path
     .map((key, i) => (/^\d+$/.test(key) ? `[${key}]` : i === 0 ? key : `.${key}`))
@@ -338,41 +367,50 @@ function fieldProxy(
 
 /**
  * The input kit's `convert_formdata` builds from a submitted form: an `n:` or `b:` name prefix
- * types the value, and dots and `[n]` nest it.
+ * types the value, dots and `[n]` nest it, and a file control gives its File.
  */
 function formInput(data: FormData): Record<string, unknown> {
   const input: Record<string, unknown> = {};
 
   for (const name of new Set(data.keys())) {
-    const values = data.getAll(name).filter((v): v is string => typeof v === "string");
+    const all = data.getAll(name);
+    // An empty file control submits a nameless, empty File, which kit drops.
+    const files = all.filter((v): v is File => v instanceof File && (v.name !== "" || v.size > 0));
+    const values = all.filter((v): v is string => typeof v === "string");
     const [, type, field] = /^(?:([nb]):)?(.*)$/.exec(name)!;
     const isArray = field.endsWith("[]");
+    if (files.length === 0 && values.length === 0 && !isArray) continue;
     const keys = (isArray ? field.slice(0, -2) : field).split(/\.|\[|\]/).filter(Boolean);
     const coerce = (value: string) =>
-      type === "n" ? (value === "" ? undefined : parseFloat(value)) : type === "b" ? value === "on" : value;
+      type === "n"
+        ? value === ""
+          ? undefined
+          : parseFloat(value)
+        : type === "b"
+          ? value === "on"
+          : value;
 
     let target = input;
     keys.slice(0, -1).forEach((key, i) => {
       target = (target[key] ??= /^\d+$/.test(keys[i + 1]) ? [] : {}) as Record<string, unknown>;
     });
-    target[keys.at(-1)!] = isArray ? values.map(coerce) : coerce(values[0]);
+    if (files.length > 0 && values.length === 0) target[keys.at(-1)!] = isArray ? files : files[0];
+    else target[keys.at(-1)!] = isArray ? values.map(coerce) : coerce(values[0]);
   }
 
   return input;
 }
 
 /**
- * A remote form, as the framework's client build hands it back. Without a handler it is the
- * server build's instance: nothing a test does submits it, `pending` stays 0 and `result`
- * undefined.
+ * A remote form, as the framework's client build hands it back. Without a handler it is the server
+ * build's instance: nothing a test does submits it, `pending` stays 0 and `result` undefined.
  *
  * Given `form()`'s arguments, an enhanced form submits the way kit's does. The browser builds the
  * input from the form's controls, a `.for(key)` instance adds `id: key` when the form posts no
  * `id`, and the schema validates the result. Its issues reach `fields.issues()` and
- * `fields.allIssues()`, and `submit()` resolves false. Otherwise the handler's return value
- * becomes `result` and `submit()` resolves true, and a handler that throws rejects `submit()`.
- * A rejection the enhance callback lets through is left unhandled, as kit hands it to its error
- * page.
+ * `fields.allIssues()`, and `submit()` resolves false. Otherwise the handler's return value becomes
+ * `result` and `submit()` resolves true, and a handler that throws rejects `submit()`. A rejection
+ * the enhance callback lets through is left unhandled, as kit hands it to its error page.
  */
 export function remoteForm(
   schemaOrHandler?: StandardSchema | "unchecked" | FormHandler,
@@ -396,10 +434,12 @@ export function remoteForm(
         changed = null;
       };
     });
-    const read = <T>(value: () => T) => () => {
-      subscribe();
-      return value();
-    };
+    const read =
+      <T>(value: () => T) =>
+      () => {
+        subscribe();
+        return value();
+      };
 
     async function submit(data: Record<string, unknown>): Promise<boolean> {
       pending++;
@@ -429,7 +469,10 @@ export function remoteForm(
       }
     }
 
-    type EnhanceCallback = (helpers: { submit: () => Promise<boolean>; element: HTMLFormElement }) => unknown;
+    type EnhanceCallback = (helpers: {
+      submit: () => Promise<boolean>;
+      element: HTMLFormElement;
+    }) => unknown;
 
     // `method` and `action` are the framework's only enumerable own properties
     // on the instance, and the two the caller spreads onto a <form>.
@@ -448,7 +491,13 @@ export function remoteForm(
           },
         }),
       },
-      fields: { get: () => fieldProxy([], read(() => issues)) },
+      fields: {
+        get: () =>
+          fieldProxy(
+            [],
+            read(() => issues)
+          ),
+      },
       result: { get: read(() => result) },
       pending: { get: read(() => pending) },
       preflight: { value: () => instance },

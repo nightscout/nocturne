@@ -12,6 +12,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// outside <c>MembershipLiveness</c> is listed with why it may.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class EndOnlyMembershipReadGuardTests
 {
     private const string Repositories = "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories";
@@ -44,6 +45,8 @@ public class EndOnlyMembershipReadGuardTests
     {
         ["src/API/Nocturne.API/Controllers/V4/Identity/RoleController.cs: RoleController.GetRoles"] =
             "the caller's own membership, which the request's membership read has already recomputed",
+        ["src/API/Nocturne.API/Controllers/V4/Analytics/GoalsController.cs: GoalsController.CallerHasOwnerMembershipAsync"] =
+            "the caller's own membership, which the request's membership read has already recomputed",
         ["src/API/Nocturne.API/Services/Identity/MembershipRemoval.cs: MembershipRemoval.ReplaceEndedAsync"] =
             "whether a row has ended and may be replaced; a due row that has not ended is still a member",
         ["src/API/Nocturne.API/Services/Identity/TenantService.cs: TenantService.GetByIdAsync"] =
@@ -66,8 +69,10 @@ public class EndOnlyMembershipReadGuardTests
             "a team's access to a site, not a membership",
         [$"{Repositories}/TeamRepository.Access.cs: TeamRepository.WithStaffWaitingLockedAsync"] =
             "a team's access to a site and a staff member's place in the team, which decide who an owner is told waits, not a membership",
-        [$"{Repositories}/TeamRepository.Groups.cs: TeamRepository.LockGroupPersonAsync"] =
+        [$"{Repositories}/TeamRepository.Groups.cs: TeamRepository.LockGroupAdditionsAsync"] =
             "a team's access to a site, which a site must hold to be put in a group, not a membership",
+        [$"{Repositories}/TeamRepository.Staff.cs: TeamRepository.GetPersonStaffAsync"] =
+            "a team's access to a site and a staff member's place in the team, which decide whether the panel says their access ended, not a membership",
         [$"{Repositories}/TeamRepository.Groups.cs: TeamRepository.GroupsOfAsync"] =
             "a team's access to a site, which the group list shows as ended, not a membership",
         [$"{Repositories}/TeamRepository.Groups.cs: TeamRepository.AccessesOutsideGroupsAsync"] =

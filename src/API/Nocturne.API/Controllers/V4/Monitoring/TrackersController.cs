@@ -59,18 +59,6 @@ public class TrackersController : ControllerBase, IWriteScopedController
     /// <summary>The caller reads no trackers; see <see cref="TrackerReadAccess"/>.</summary>
     private bool ReadsNoTrackers => !TrackerReadAccess.Allows(HttpContext);
 
-    private ObjectResult BadRequestProblem(string detail) =>
-        Problem(detail: detail, statusCode: 400, title: "Bad Request");
-
-    /// <summary>
-    /// A threshold that breaks a rule answers a plain 400 with the message as its body; every other
-    /// rule answers a problem.
-    /// </summary>
-    private ActionResult DefinitionError(TrackerDefinitionError error) =>
-        error.Rule == TrackerDefinitionRule.Thresholds
-            ? BadRequest(error.Message)
-            : BadRequestProblem(error.Message);
-
     private ObjectResult SuccessionConflict(TrackerDefinition definition, TrackerSuccessionOutcome outcome) =>
         Problem(
             detail: outcome == TrackerSuccessionOutcome.CompletedElsewhere
@@ -218,7 +206,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
             HttpContext.GetSubjectIdString()!,
             HttpContext.RequestAborted);
         if (result.Definition is not { } created)
-            return DefinitionError(result.Error!);
+            return this.BadRequestProblem(result.Error!.Message);
 
         return CreatedAtAction(
             nameof(GetDefinition),
@@ -266,7 +254,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
         if (result is null)
             return NotFound();
         if (result.Definition is not { } updated)
-            return DefinitionError(result.Error!);
+            return this.BadRequestProblem(result.Error!.Message);
 
         return Ok(TrackerDefinitionDto.From(updated));
     }
@@ -373,9 +361,9 @@ public class TrackersController : ControllerBase, IWriteScopedController
             HttpContext.RequestAborted
         );
         if (result.Definition is not { } definition)
-            return NotFound("Definition not found");
+            return Problem(detail: "Definition not found", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         if (result.Invalid is { } invalid)
-            return BadRequestProblem(invalid);
+            return this.BadRequestProblem(invalid);
         if (result.Started is not { } instance)
             return SuccessionConflict(definition, result.Succession!.Outcome);
 
@@ -408,7 +396,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
         {
             TrackerCompletionOutcome.NotFound => NotFound(),
             TrackerCompletionOutcome.AlreadyCompleted =>
-                BadRequestProblem("Instance already completed"),
+                this.BadRequestProblem("Instance already completed"),
             _ => Ok(TrackerInstanceDto.From(completion.Completed!, UtcNow)),
         };
     }
@@ -486,7 +474,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
             HttpContext.RequestAborted
         );
         if (created == null)
-            return NotFound("Definition not found");
+            return Problem(detail: "Definition not found", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
 
         return Created(
             $"/api/v4/trackers/presets/{created.Id}",

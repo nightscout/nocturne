@@ -15,7 +15,6 @@ vi.mock("water-ui", async (importOriginal) => ({
   },
   getPresentation: () => "animated",
   WARM_IDLE_TIMEOUT_MS: 0,
-  prefersReducedMotion: () => false,
   getEngineHost: () => ({ ready: true, booting: null }),
 }));
 

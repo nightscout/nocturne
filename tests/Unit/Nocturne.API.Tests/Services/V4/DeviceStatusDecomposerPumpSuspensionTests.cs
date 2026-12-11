@@ -49,8 +49,9 @@ public class DeviceStatusDecomposerPumpSuspensionTests
                 return [.. written];
             });
         _pumpRepoMock
-            .Setup(r => r.GetTimelineAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => [.. _stored]);
+            .Setup(r => r.GetTimelineAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime _, DateTime _, DateTime? storedBy, CancellationToken _) =>
+                [.. _stored.Where(p => storedBy is not { } by || p.CreatedAt <= by)]);
 
         _decomposer = DeviceStatusDecomposerDoubles.Build(
             pump: _pumpRepoMock.Object,
@@ -133,6 +134,20 @@ public class DeviceStatusDecomposerPumpSuspensionTests
         Suspensions.Should().ContainSingle(span => span.Id == open.Id && span.EndTimestamp == Noon);
     }
 
+    [Theory]
+    [InlineData("suspended")]
+    [InlineData("SUSPENDED")]
+    public async Task TrueToFalse_ClosesASuspensionStoredInAnotherCase(string state)
+    {
+        Stored(Noon.AddHours(-1), suspended: true);
+        var open = OpenSuspension("span-1", Noon.AddHours(-1));
+        open.State = state;
+
+        await _decomposer.DecomposeBatchAsync([MakeDeviceStatus("legacy-case", Noon, suspended: false)], null, WriteOrigin.Live);
+
+        _spans.Should().ContainSingle(span => span.Id == open.Id && span.State == state && span.EndTimestamp == Noon);
+    }
+
     [Fact]
     public async Task TrueToTrue_NoOp()
     {
@@ -198,7 +213,7 @@ public class DeviceStatusDecomposerPumpSuspensionTests
 
         Suspensions.Should().ContainSingle(span => span.EndTimestamp == null);
         _pumpRepoMock.Verify(
-            r => r.GetTimelineAsync(Noon.AddHours(-1), Noon.AddHours(-1), It.IsAny<CancellationToken>()), Times.Once);
+            r => r.GetTimelineAsync(Noon.AddHours(-1), Noon.AddHours(-1), null, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>
@@ -217,17 +232,31 @@ public class DeviceStatusDecomposerPumpSuspensionTests
     }
 
     /// <summary>
-    /// Of stored snapshots dated alike before the new one, the prior is the first the timeline read.
+    /// Of stored snapshots dated alike before the new one, the prior is the one with the lowest id, in whatever
+    /// order the timeline read them.
     /// </summary>
-    [Fact]
-    public async Task OfPriorsDatedAlike_TheFirstReadIsThePrior()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OfPriorsDatedAlike_TheOneWithTheLowestIdIsThePrior(bool lowestReadFirst)
     {
-        Stored(Noon.AddHours(-1), suspended: true);
-        Stored(Noon.AddHours(-1), suspended: false);
+        var lowest = new V4Models.PumpSnapshot
+        {
+            Id = Guid.Parse("00000000-0000-0000-0000-000000000001"),
+            Timestamp = Noon.AddHours(-1),
+            Suspended = true,
+        };
+        var highest = new V4Models.PumpSnapshot
+        {
+            Id = Guid.Parse("00000000-0000-0000-0000-000000000002"),
+            Timestamp = Noon.AddHours(-1),
+            Suspended = false,
+        };
+        _stored.AddRange(lowestReadFirst ? [lowest, highest] : [highest, lowest]);
 
         await _decomposer.DecomposeBatchAsync([MakeDeviceStatus("legacy-tie", Noon, suspended: true)], null, WriteOrigin.Live);
 
-        Suspensions.Should().BeEmpty("the first prior read was suspended too, so there is no transition");
+        Suspensions.Should().BeEmpty("the prior with the lowest id was suspended too, so there is no transition");
     }
 
     /// <summary>
@@ -401,5 +430,60 @@ public class DeviceStatusDecomposerPumpSuspensionTests
         await _decomposer.DecomposeBatchAsync([MakeDeviceStatus("legacy-close-all", Noon, suspended: false)], null, WriteOrigin.Live);
 
         Suspensions.Should().HaveCount(2).And.OnlyContain(span => span.EndTimestamp == Noon);
+    }
+
+    /// <summary>
+    /// A resume already folded ends every open suspension that starts before it, as its first fold did: one that
+    /// starts at the instant of the one it ended, and a later one.
+    /// </summary>
+    [Fact]
+    public async Task AResumeThatEndedASuspension_EndsEveryOpenOneStartingBeforeIt()
+    {
+        Stored(Noon, suspended: true);
+        OpenSuspension("first", Noon).EndTimestamp = Noon.AddHours(1);
+        OpenSuspension("same", Noon);
+        OpenSuspension("later", Noon.AddMinutes(30));
+
+        await _decomposer.DecomposeBatchAsync(
+            [MakeDeviceStatus("legacy-resume-b", Noon.AddHours(1), suspended: false)], null, WriteOrigin.Live);
+
+        Suspensions.Should().HaveCount(3).And.OnlyContain(span => span.EndTimestamp == Noon.AddHours(1));
+    }
+
+    /// <summary>
+    /// A resume already folded ends no suspension that starts at the end it gave, which a suspension stored at the
+    /// resume's instant does, nor one that starts after it.
+    /// </summary>
+    [Fact]
+    public async Task AResumeThatEndedASuspension_LeavesOneStartingAtItsEndOrAfterOpen()
+    {
+        Stored(Noon, suspended: true);
+        OpenSuspension("first", Noon).EndTimestamp = Noon.AddHours(1);
+        OpenSuspension("at-end", Noon.AddHours(1));
+        OpenSuspension("after", Noon.AddHours(2));
+
+        await _decomposer.DecomposeBatchAsync(
+            [MakeDeviceStatus("legacy-resume-b", Noon.AddHours(1), suspended: false)], null, WriteOrigin.Live);
+
+        Suspensions.Select(s => (s.OriginalId, s.EndTimestamp)).Should().BeEquivalentTo(
+            [("first", (DateTime?)Noon.AddHours(1)), ("at-end", (DateTime?)null), ("after", (DateTime?)null)]);
+    }
+
+    /// <summary>
+    /// A suspension that ended at its own start, at the resume's instant, ended nothing, so a suspension at that
+    /// instant stored since is ended there too.
+    /// </summary>
+    [Fact]
+    public async Task AResumeThatEndedASuspensionAtItsOwnStart_EndsOneStoredAtThatInstantToo()
+    {
+        var early = Noon.AddHours(-1);
+        Stored(early, suspended: true);
+        OpenSuspension("early", early).EndTimestamp = Noon;
+        OpenSuspension("at-resume", Noon).EndTimestamp = Noon;
+        OpenSuspension("at-resume-mate", Noon);
+
+        await _decomposer.DecomposeBatchAsync([MakeDeviceStatus("legacy-resume-c", Noon, suspended: false)], null, WriteOrigin.Live);
+
+        Suspensions.Should().HaveCount(3).And.OnlyContain(span => span.EndTimestamp == Noon);
     }
 }

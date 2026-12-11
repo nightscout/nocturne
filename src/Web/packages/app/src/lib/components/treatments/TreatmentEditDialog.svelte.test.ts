@@ -68,12 +68,33 @@ describe("TreatmentEditDialog", () => {
     expect(saved.data).toMatchObject({ id: "c1", carbs: 45, absorptionTime: 120 });
   });
 
-  const fiasp = { id: "ins-fiasp", name: "Fiasp (Faster Aspart)", isCurrent: true, role: "Bolus", dia: 4, peak: 55, curve: "RapidActing", concentration: 100 };
-  const humalog = { id: "ins-humalog", name: "Humalog", isCurrent: true, role: "Bolus", dia: 5, peak: 75, curve: "RapidActing", concentration: 100 };
+  const fiasp = {
+    id: "ins-fiasp",
+    name: "Fiasp (Faster Aspart)",
+    isCurrent: true,
+    role: "Bolus",
+    dia: 4,
+    peak: 55,
+    curve: "RapidActing",
+    concentration: 100,
+  };
+  const humalog = {
+    id: "ins-humalog",
+    name: "Humalog",
+    isCurrent: true,
+    role: "Bolus",
+    dia: 5,
+    peak: 75,
+    curve: "RapidActing",
+    concentration: 100,
+  };
 
   it("links an unlinked bolus to the insulin chosen in the picker", async () => {
     insulinsCurrent = [fiasp, humalog];
-    const onSave = renderDialog({ kind: "bolus", data: { id: "b1", mills, insulin: 2, insulinType: "FIASP" } });
+    const onSave = renderDialog({
+      kind: "bolus",
+      data: { id: "b1", mills, insulin: 2, insulinType: "FIASP" },
+    });
 
     await page.getByText("Select insulin...").click();
     await page.getByRole("option", { name: "Fiasp (Faster Aspart)" }).click();
@@ -81,15 +102,28 @@ describe("TreatmentEditDialog", () => {
 
     const saved = onSave.mock.calls[0][0] as EntryRecord;
     if (saved.kind !== "bolus") throw new Error("expected a bolus");
-    expect(saved.data.insulinContext).toMatchObject({ patientInsulinId: "ins-fiasp", insulinName: "Fiasp (Faster Aspart)", dia: 4 });
-    expect(toUpdateEntryInput(saved).data).toMatchObject({ patientInsulinId: "ins-fiasp", insulinType: "Fiasp (Faster Aspart)" });
+    expect(saved.data.insulinContext).toMatchObject({
+      patientInsulinId: "ins-fiasp",
+      insulinName: "Fiasp (Faster Aspart)",
+      dia: 4,
+    });
+    expect(toUpdateEntryInput(saved).data).toMatchObject({
+      patientInsulinId: "ins-fiasp",
+      insulinType: "Fiasp (Faster Aspart)",
+    });
   });
 
   it("relinks a linked bolus to another insulin", async () => {
     insulinsCurrent = [fiasp, humalog];
     const onSave = renderDialog({
       kind: "bolus",
-      data: { id: "b1", mills, insulin: 2, insulinType: "Fiasp (Faster Aspart)", insulinContext: { patientInsulinId: "ins-fiasp", insulinName: "Fiasp (Faster Aspart)" } },
+      data: {
+        id: "b1",
+        mills,
+        insulin: 2,
+        insulinType: "Fiasp (Faster Aspart)",
+        insulinContext: { patientInsulinId: "ins-fiasp", insulinName: "Fiasp (Faster Aspart)" },
+      },
     });
 
     await page.getByText("Fiasp (Faster Aspart)").click();
@@ -104,7 +138,9 @@ describe("TreatmentEditDialog", () => {
     renderDialog(null);
 
     await expect.element(page.getByText("No record selected")).toBeVisible();
-    await expect.element(page.getByText("Select a row in the table to view and edit its details.")).toBeVisible();
+    await expect
+      .element(page.getByText("Select a row in the table to view and edit its details."))
+      .toBeVisible();
   });
 
   it("opens the add-insulin form from a bolus's insulin picker", async () => {
@@ -120,7 +156,10 @@ describe("TreatmentEditDialog", () => {
   });
 
   it("shows why the server refused the new insulin, and keeps the form", async () => {
-    createInsulin.mockRejectedValueOnce({ status: 400, body: { message: "That insulin already exists" } });
+    createInsulin.mockRejectedValueOnce({
+      status: 400,
+      body: { message: "That insulin already exists" },
+    });
     renderDialog({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
 
     await page.getByText("Select insulin...").click();
@@ -133,5 +172,104 @@ describe("TreatmentEditDialog", () => {
     await expect.element(page.getByRole("alert")).toHaveTextContent("That insulin already exists");
     await expect.element(page.getByLabelText("Brand / name")).toHaveValue("Fiasp");
     await expect.element(page.getByRole("button", { name: "Add insulin" })).toBeEnabled();
+  });
+
+  describe("the new insulin's action time", () => {
+    async function openAddInsulin() {
+      renderDialog({ kind: "bolus", data: { id: "b1", mills, insulin: 2 } });
+      await page.getByText("Select insulin...").click();
+      await page.getByRole("option", { name: "Add new insulin..." }).click();
+      await page.getByText("Select category").click();
+      await page.getByRole("option").first().click();
+    }
+
+    it("saves none when the person leaves the field empty", async () => {
+      createInsulin.mockClear();
+      await openAddInsulin();
+
+      await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(null);
+      await page.getByLabelText("Brand / name").fill("Custom insulin");
+      await page.getByRole("button", { name: "Add insulin" }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      const sent = createInsulin.mock.calls[0][0];
+      expect(sent.name).toBe("Custom insulin");
+      expect(sent.dia).toBeUndefined();
+      expect(sent.peak).toBeUndefined();
+      expect(sent.curve).toBeUndefined();
+    });
+
+    it("starts the concentration empty and sends none for an insulin with no formulation", async () => {
+      createInsulin.mockClear();
+      await openAddInsulin();
+
+      await expect.element(page.getByLabelText("Concentration")).toHaveValue(null);
+      await page.getByLabelText("Brand / name").fill("Custom insulin");
+      await page.getByRole("button", { name: "Add insulin" }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0].concentration).toBeUndefined();
+    });
+
+    it("takes the concentration from the formulation", async () => {
+      createInsulin.mockClear();
+      catalogCurrent = [
+        {
+          id: "f3",
+          name: "Humalog U200",
+          category: "RapidActing",
+          defaultDia: 4,
+          concentration: 200,
+        },
+      ];
+      await openAddInsulin();
+
+      await page.getByText("Select formulation").click();
+      await page.getByText("Humalog U200", { exact: true }).click();
+      await expect.element(page.getByLabelText("Concentration")).toHaveValue(200);
+      await page.getByRole("button", { name: "Add insulin" }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0].concentration).toBe(200);
+    });
+
+    it("saves what the person types", async () => {
+      createInsulin.mockClear();
+      await openAddInsulin();
+
+      await page.getByLabelText("Brand / name").fill("Custom insulin");
+      await page.getByLabelText("Duration of insulin action").fill("5");
+      await page.getByRole("button", { name: "Add insulin" }).click();
+
+      await vi.waitFor(() => expect(createInsulin).toHaveBeenCalledOnce());
+      expect(createInsulin.mock.calls[0][0].dia).toBe(5);
+    });
+
+    it("prefills the formulation's own label value, and nothing when it has none", async () => {
+      catalogCurrent = [
+        {
+          id: "f1",
+          name: "Humalog",
+          category: "RapidActing",
+          defaultDia: 3.5,
+          concentration: 100,
+        },
+        {
+          id: "f2",
+          name: "Premix 30",
+          category: "RapidActing",
+          concentration: 100,
+        },
+      ];
+      await openAddInsulin();
+
+      await page.getByText("Select formulation").click();
+      await page.getByText("Humalog", { exact: true }).click();
+      await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(3.5);
+
+      await page.getByLabelText("Formulation").click();
+      await page.getByText("Premix 30", { exact: true }).click();
+      await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(null);
+    });
   });
 });

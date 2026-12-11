@@ -5,10 +5,12 @@ using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Controllers.V2;
 using Nocturne.API.Controllers.V4;
 using Nocturne.API.Controllers.V4.Account;
+using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Controllers.V4.Profiles;
 using Xunit;
+using V4NotificationsController = Nocturne.API.Controllers.V4.Monitoring.NotificationsController;
 
 namespace Nocturne.API.Tests.Authorization;
 
@@ -50,6 +52,7 @@ public class DemoSubjectGatedEndpointsTests
         // Teams. The shared subject would be a manager of every team any visitor made or joined,
         // and every later visitor could run them. What is open is in DemoSubjectTeamSurfaceTests.
         { typeof(TeamsController), nameof(TeamsController.CreateTeam) },
+        { typeof(TeamsController), nameof(TeamsController.GetTeamPersonStaff) },
         { typeof(TeamsController), nameof(TeamsController.RenameTeam) },
         { typeof(TeamsController), nameof(TeamsController.RemoveManager) },
         { typeof(TeamsController), nameof(TeamsController.CreateManagerInvite) },
@@ -101,6 +104,7 @@ public class DemoSubjectGatedEndpointsTests
         // visitor, and the setting would follow every later one.
         { typeof(GlucoseProcessingSettingsController), nameof(GlucoseProcessingSettingsController.SetPreference) },
         { typeof(GlucoseProcessingSettingsController), nameof(GlucoseProcessingSettingsController.SetSourceDefaults) },
+        { typeof(ExerciseAdjustmentsController), nameof(ExerciseAdjustmentsController.SaveExerciseAdjustments) },
         { typeof(PasskeyController), nameof(PasskeyController.CompleteOnboarding) },
 
         // Completing the CareLink flow writes the signed-in Medtronic username and country into
@@ -118,9 +122,10 @@ public class DemoSubjectGatedEndpointsTests
         { typeof(SessionsController), nameof(SessionsController.Revoke) },
         { typeof(SessionsController), nameof(SessionsController.RevokeOthers) },
 
-        // Units, formats and theme persist on the shared subject, so one visitor's choice
+        // Units, formats, theme and the bell's switches persist on the shared subject, so one visitor's choice
         // follows every later one. The read stays open, as with the session list above.
         { typeof(UserPreferencesController), nameof(UserPreferencesController.UpdatePreferences) },
+        { typeof(V4NotificationsController), nameof(V4NotificationsController.SetBellSetting) },
 
         // Sign-in factors on the shared subject. Enrolling binds a visitor's own authenticator to
         // the account every other visitor uses; listing shows them each other's credential labels;

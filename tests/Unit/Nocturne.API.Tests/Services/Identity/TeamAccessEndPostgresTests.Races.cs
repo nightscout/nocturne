@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Caching.Memory;
 using FluentAssertions;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
@@ -33,7 +34,7 @@ public partial class TeamAccessEndPostgresTests
 
     private Task<TenantRoleUpdate> EditNightAsync(Site site, Guid night) =>
         TeamReasonWrites.EditRoleAsync(
-            Contexts(site.Tenant, site.Owner), new GrantRevocationService(NewSessions()), site.Tenant, night, NightWithReports,
+            Contexts(site.Tenant, site.Owner), new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), site.Tenant, night, NightWithReports,
             site.Owner, Now, Ct);
 
     /// <remarks>

@@ -31,6 +31,7 @@ namespace Nocturne.API.Tests.Validators.V4;
 /// at most at its column.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class ValidatorColumnCapTests
 {
     private static readonly IModel Model =
@@ -39,6 +40,7 @@ public class ValidatorColumnCapTests
     private static readonly Dictionary<string, string[]> EntityStemsByRequestStem = new()
     {
         ["Meal"] = ["Bolus", "CarbIntake"],
+        ["GoalNextStep"] = ["Goal"],
         ["PageView"] = ["PageViewCount"],
         ["ReservoirReport"] = ["PumpSnapshot", "DeviceEvent"],
         ["Activity"] = ["StateSpan"],
@@ -61,6 +63,8 @@ public class ValidatorColumnCapTests
         ["MarkFailed"] = ["AlertDelivery"],
         ["DiscrepancyAnalysisDto"] = ["DiscrepancyAnalysis"],
         ["DiscrepancyDetailDto"] = ["DiscrepancyDetail"],
+        ["PlatformPolicyUpdate"] = ["PlatformPolicy"],
+        ["ReinstatePeer"] = ["PeerKey"],
     };
 
     private static readonly Dictionary<string, string> ColumnByRequestProperty = new()
@@ -74,6 +78,7 @@ public class ValidatorColumnCapTests
         ["ConnectorFoodImport.BrandName"] = "Category",
         ["DismissSetupStripRequest.Revision"] = "SetupStripDismissedRevision",
         ["MarkFailedRequest.Error"] = "LastError",
+        ["Food.DataSource"] = "ExternalSource",
     };
 
     private static readonly Dictionary<string, string> NotStoredVerbatim = new()
@@ -108,6 +113,7 @@ public class ValidatorColumnCapTests
         ["AlertReplayController.Replay"] = ComputedResult,
         ["AlertReplayController.ReplayDryRun"] = ComputedResult,
         ["AlertRulesController.TestFireDryRun"] = ComputedResult,
+        ["ClockFaceDataController.PreviewClockFaceChart"] = ComputedResult,
         ["ClockFaceDataController.PreviewClockFaceData"] = ComputedResult,
         ["CompatibilityController.TestApiComparison"] = ComputedResult,
         ["MigrationController.TestConnection"] = ComputedResult,
@@ -144,6 +150,7 @@ public class ValidatorColumnCapTests
         ["TranslationsController.SubmitDrafts"] = NotStored,
         ["WebhookSettingsController.SaveWebhookSettings"] = NotStored,
         ["GlucoseProcessingSettingsController.SetSourceDefaults"] = StoredWhole,
+        ["ExerciseAdjustmentsController.SaveExerciseAdjustments"] = StoredWhole,
         ["UISettingsController.AddOrUpdateAlarmProfile"] = StoredWhole,
         ["UISettingsController.PatchDataQualitySettings"] = StoredWhole,
         ["UISettingsController.PatchFeatureSettings"] = StoredWhole,
@@ -161,6 +168,8 @@ public class ValidatorColumnCapTests
         ["DevAdminController.ImportSnapshot"] = DevelopmentOnly,
         ["DevAdminController.SeedTenant"] = DevelopmentOnly,
         ["DevAuthController.LoginJson"] = DevelopmentOnly,
+        ["LegacySocketController.Write"] =
+            "a classic socket message, stored through the domain services the v1 endpoints use, which store it as they store a v1 write",
     };
 
     private static readonly Dictionary<string, string> NotYetCapped = new()
@@ -231,7 +240,6 @@ public class ValidatorColumnCapTests
         ["CarbRatioSchedule.Entries"] = StoredWhole,
         ["SensitivitySchedule.Entries"] = StoredWhole,
         ["TargetRangeSchedule.Entries"] = StoredWhole,
-        ["MarkFailedRequest.Error"] = "stored as the delivery's last error, an unbounded text column",
         ["UpsertApsSnapshotRequest.SuggestedJson"] = StoredWhole,
         ["UpsertApsSnapshotRequest.EnactedJson"] = StoredWhole,
         ["UpsertApsSnapshotRequest.PredictedDefaultJson"] = StoredWhole,

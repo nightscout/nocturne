@@ -92,17 +92,13 @@ describe("TrustedDevices", () => {
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await page.getByRole("button", { name: "Remove", exact: true }).last().click();
 
-    await expect
-      .element(page.getByText("Could not remove the device. Try again."))
-      .toBeVisible();
+    await expect.element(page.getByText("Could not remove the device. Try again.")).toBeVisible();
     await expect.element(page.getByText("Device removed.")).not.toBeInTheDocument();
   });
 
   it("offers to remove all only when there is more than one device", async () => {
     render(TrustedDevices);
-    await expect
-      .element(page.getByRole("button", { name: "Remove all" }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Remove all" })).not.toBeInTheDocument();
   });
 
   it("removes every device after confirmation", async () => {

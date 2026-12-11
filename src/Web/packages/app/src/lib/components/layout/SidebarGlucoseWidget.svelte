@@ -3,10 +3,7 @@
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { GLUCOSE_WINDOW_HOURS } from "#lib/stores/initial-reads.js";
   import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
-  import {
-    formatGlucoseValue,
-    formatGlucoseDelta,
-  } from "#lib/utils/formatting.js";
+  import { formatGlucoseValue, formatGlucoseDelta } from "#lib/utils/formatting.js";
   import { deltaColorClass, trendAngle } from "@nocturne/ui/glucose";
   import {
     chartLineColor,
@@ -22,6 +19,7 @@
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
+  import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
 
   const realtimeStore = tryGetRealtimeStore();
 
@@ -56,19 +54,16 @@
   const glucose = displayedGlucose(realtimeStore);
   const value = $derived(glucose.value);
   const lastUpdated = $derived(realtimeStore?.lastUpdated ?? 0);
-  const tileVariant = $derived(
-    getGlucoseTileVariant(glucose.status)
-  );
+  const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
   const now = $derived(realtimeStore?.now ?? Date.now());
   const isStale = $derived(now - lastUpdated > STALE_THRESHOLD_MS);
 
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
-  const isLoading = $derived(
-    value === null && !(realtimeStore?.currentReadingLoaded ?? true)
-  );
+  const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
   const units = $derived(glucoseUnits.current);
-  const displayBG = $derived(
-    value === null ? "—" : formatGlucoseValue(value, units)
+  const displayBG = $derived(value === null ? "—" : formatGlucoseValue(value, units));
+  const rangeLabel = $derived(
+    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected).rangeLabel
   );
 
   // Trend metadata
@@ -77,7 +72,6 @@
   const timeSinceReading = $derived(realtimeStore?.timeSinceReading ?? "");
   const displayDelta = $derived(formatGlucoseDelta(bgDelta, units));
   const hasData = $derived(value !== null);
-
 
   // Smoothly animate the trend arrow rotation
   const arrowAngle = Tween.of(() => trendAngle(bgDelta ?? 0), {
@@ -100,6 +94,7 @@
         {isLoading}
         {isStale}
         {isDisconnected}
+        {rangeLabel}
         size="lg"
         class="text-lg"
       />
@@ -120,9 +115,7 @@
         </div>
       {/if}
     </div>
-    <div
-      class="px-2 border border-sidebar-border hover:border-sidebar-ring rounded"
-    >
+    <div class="px-2 border border-sidebar-border hover:border-sidebar-ring rounded">
       <a href={resolve("")}>
         <GlucoseChartShell
           engine={sidebarEngine}
@@ -163,6 +156,9 @@
     size="xs"
     class="text-lg"
   />
+  {#if rangeLabel}
+    <span class="text-2xs font-semibold leading-tight text-center">{rangeLabel}</span>
+  {/if}
   {#if hasData && !isStale && bgDelta !== null}
     <div class="flex items-center gap-0.5 {deltaColorClass(direction)}">
       <ArrowRight

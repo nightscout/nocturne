@@ -14,15 +14,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// </summary>
     /// <remarks>
     /// The served treatment is unchanged, so <c>sys_updated_at</c> is left as it is. Each tenant is
-    /// walked a page at a time, committing each page; FORCE ROW LEVEL SECURITY hides a tenant's rows
-    /// until its tenant is set, and the setting is local to a transaction, so it is set again after
-    /// every <c>COMMIT</c>. A moved row no longer matches, so running it again changes nothing.
+    /// walked a page at a time (<see cref="PagedTenantSql"/>). A moved row no longer matches, so running
+    /// it again changes nothing.
     /// </remarks>
     public partial class MoveTempBasalEnteredByOutOfApp : Migration
     {
         internal const int PageSize = 20_000;
 
-        internal static string UpSql { get; } = PagedSql("""
+        internal static string UpSql { get; } = PagedTenantSql.ForTempBasals("""
             UPDATE temp_basals
             SET additional_properties = COALESCE(additional_properties, '{}'::jsonb)
                     || jsonb_build_object('enteredBy', app),
@@ -31,13 +30,13 @@ namespace Nocturne.Infrastructure.Data.Migrations
               AND (sys_updated_at, id) > (after_at, after_id) AND (sys_updated_at, id) <= (last_at, last_id)
               AND legacy_id IS NOT NULL AND app = device
               AND additional_properties -> 'enteredBy' IS NULL;
-            """);
+            """, PageSize);
 
         /// <summary>
         /// Gives every decomposer row the <c>app</c> the code before this migration wrote: the kept
         /// <c>enteredBy</c>, or none.
         /// </summary>
-        internal static string DownSql { get; } = PagedSql("""
+        internal static string DownSql { get; } = PagedTenantSql.ForTempBasals("""
             UPDATE temp_basals
             SET app = additional_properties ->> 'enteredBy',
                 additional_properties = CASE
@@ -49,45 +48,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
               AND (sys_updated_at, id) > (after_at, after_id) AND (sys_updated_at, id) <= (last_at, last_id)
               AND legacy_id IS NOT NULL
               AND (app IS NOT NULL OR additional_properties -> 'enteredBy' IS NOT NULL);
-            """);
-
-        /// <summary>Pages on <c>ix_temp_basals_tenant_history</c>, whose key the update leaves alone.</summary>
-        private static string PagedSql(string update) => $$"""
-            DO $$
-            DECLARE
-                t RECORD;
-                after_at timestamptz;
-                after_id uuid;
-                last_at timestamptz;
-                last_id uuid;
-            BEGIN
-                FOR t IN SELECT id FROM tenants ORDER BY id LOOP
-                    after_at := '-infinity';
-                    after_id := '00000000-0000-0000-0000-000000000000';
-                    LOOP
-                        PERFORM set_config('app.current_tenant_id', t.id::text, true);
-
-                        last_at := NULL;
-                        last_id := NULL;
-                        SELECT sys_updated_at, id INTO last_at, last_id
-                        FROM (
-                            SELECT sys_updated_at, id FROM temp_basals
-                            WHERE tenant_id = t.id AND (sys_updated_at, id) > (after_at, after_id)
-                            ORDER BY sys_updated_at, id
-                            LIMIT {{PageSize}}) page
-                        ORDER BY sys_updated_at DESC, id DESC
-                        LIMIT 1;
-                        EXIT WHEN last_id IS NULL;
-
-                        {{update}}
-
-                        after_at := last_at;
-                        after_id := last_id;
-                        COMMIT;
-                    END LOOP;
-                END LOOP;
-            END $$;
-            """;
+            """, PageSize);
 
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)

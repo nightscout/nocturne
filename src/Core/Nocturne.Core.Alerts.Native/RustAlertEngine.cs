@@ -42,6 +42,17 @@ public sealed class RustAlertEngineException : Exception
             || error.StartsWith("unknown condition_type", StringComparison.Ordinal));
 
     /// <summary>
+    /// The engine rejected the request's <c>renotify</c> as invalid (docs/alerts/engine-semantics.md
+    /// §6.5.7). The fault is in the stored repeat policy, not the engine. A lifecycle action reads
+    /// the policy while it parses its envelope, so there the refusal comes back inside the
+    /// envelope's parse error.
+    /// </summary>
+    public bool IsRenotifyRejection =>
+        Rejection is { } error
+        && (error.StartsWith("invalid renotify: ", StringComparison.Ordinal)
+            || error.StartsWith("invalid request envelope: invalid renotify: ", StringComparison.Ordinal));
+
+    /// <summary>
     /// The rule a replay stopped at because it changed more often between two ticks than the
     /// engine steps (docs/alerts/engine-semantics.md §8), else <see langword="null"/>.
     /// </summary>
@@ -93,6 +104,14 @@ public static partial class RustAlertEngine
     /// (docs/alerts/engine-semantics.md §6.5).
     /// </summary>
     public static TimeSpan SnoozeTrendHistory() => TrendHistory.Value;
+
+    private static readonly Lazy<RenotifyLimits> Limits = new(AlertsInterop.GetRenotifyLimits);
+
+    /// <summary>
+    /// The limits a rule's repeat is held to (docs/alerts/engine-semantics.md §6.5.7); the engine
+    /// refuses a repeat outside them.
+    /// </summary>
+    public static RenotifyLimits RenotifyLimits() => Limits.Value;
 
     private static readonly Lazy<bool> NextChangeReported = new(() => ReportsNextChange(AlertsInterop.Evaluate));
 
@@ -169,10 +188,12 @@ public static partial class RustAlertEngine
         IReadOnlyDictionary<string, DateTime>? timers = null,
         RustTrackerState? tracker = null,
         bool includeLeaves = false,
-        IReadOnlyDictionary<string, DateTime>? notTrue = null)
+        IReadOnlyDictionary<string, DateTime>? notTrue = null,
+        RustSupersession? supersession = null)
     {
         return Evaluate(new RustEvaluateRequest
         {
+            Supersession = supersession,
             Rule = rule,
             Context = context,
             Now = now,
@@ -211,6 +232,9 @@ public static partial class RustAlertEngine
         Require(!leavesRequested || result.Leaves is not null, "evaluate", "result.leaves");
         Require(result.Transition is not null, "evaluate", "result.transition");
         Require((result.Transition == RustTransition.Closed) == (result.CloseReason is not null), "evaluate", "result.close_reason");
+        Require(
+            result.Renotify is null || result.Renotify is { Type: RustLifecycleOutcome.Renotify, Interval: true },
+            "evaluate", "result.renotify");
         return result;
     }
 

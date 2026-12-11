@@ -30,11 +30,8 @@
   import Timer from "@lucide/svelte/icons/timer";
   import type { AlertRuleResponse } from "@nocturne/api-client";
   import type { ConditionNode } from "./types";
-  import {
-    composeRuleTruth,
-    type LeafTransitionLog,
-  } from "./leafEval";
-  import { FactSnapshotLog, leafFactBinding } from "./factSnapshot";
+  import { composeRuleTruth, type LeafTransitionLog } from "./leafEval";
+  import { FactSnapshotLog, leafFactText } from "./factSnapshot";
   import { rowLeafNode, rowLeafKind } from "./ruleTree";
   import { FACT_GROUP_COLOURS, getFact, type LucideIconName } from "./factCatalog";
   import { summarizeCondition } from "./summarizeCondition.svelte";
@@ -46,9 +43,11 @@
     treeByRule: Map<string, ConditionNode>;
     leafIdsByRule: Map<string, Map<string, number>>;
     leafLog: LeafTransitionLog;
-    /** Per-tick numeric fact snapshots used to annotate comparison leaves with the
-     * underlying value at the playhead (e.g. "Site age &lt; 3d · 1.2d"). Optional —
-     * the sidebar renders without annotations when not provided. */
+    /**
+     * Per-tick numeric fact snapshots used to annotate comparison leaves with the underlying value
+     * at the playhead (e.g. "Site age < 3d · 1.2d"). Optional — the sidebar renders without
+     * annotations when not provided.
+     */
     factLog?: FactSnapshotLog;
     currentTimeMs: number;
     /** Every rule starts expanded, not only the one under edit. */
@@ -73,16 +72,14 @@
     availableRules,
   }: Props = $props();
 
-  /** Looks up the comparison-leaf's current value at the playhead and renders it
-   * via the leaf's formatter. Returns null when no fact key matches the leaf
-   * type, the fact wasn't observed in this replay, or no factLog was provided. */
+  /**
+   * Looks up the comparison-leaf's current value at the playhead and renders it via the leaf's
+   * formatter. Returns null when no fact key matches the leaf type, the fact wasn't observed in
+   * this replay, or no factLog was provided.
+   */
   function leafCurrentValue(node: ConditionNode): string | null {
     if (!factLog) return null;
-    const binding = leafFactBinding(node);
-    if (!binding) return null;
-    const v = factLog.valueAt(binding.factKey, currentTimeMs);
-    if (v === undefined) return null;
-    return binding.format(v);
+    return leafFactText(node, factLog, currentTimeMs);
   }
 
   const STORAGE_KEY = "nocturne.alertSim.disabledRules";
@@ -152,7 +149,7 @@
   });
 
   const ruleById = $derived(
-    new Map(rules.flatMap((r): [string, AlertRuleResponse][] => (r.id ? [[r.id, r]] : []))),
+    new Map(rules.flatMap((r): [string, AlertRuleResponse][] => (r.id ? [[r.id, r]] : [])))
   );
 
   function nameLookup(id: string): string | undefined {
@@ -167,10 +164,7 @@
     wrapper: ConditionNode; // the outer node (== node for plain leaves)
   }
 
-  function collectLeaves(
-    rule: AlertRuleResponse,
-    tree: ConditionNode,
-  ): LeafEntry[] {
+  function collectLeaves(rule: AlertRuleResponse, tree: ConditionNode): LeafEntry[] {
     const out: LeafEntry[] = [];
     const ruleId = rule.id;
     if (!ruleId) return out;
@@ -180,11 +174,7 @@
     return out;
   }
 
-  function walkLeaves(
-    node: ConditionNode,
-    out: LeafEntry[],
-    ids: Map<string, number>,
-  ): void {
+  function walkLeaves(node: ConditionNode, out: LeafEntry[], ids: Map<string, number>): void {
     // Composite groups: descend into each child, treating it as a row whose
     // top-level node (possibly NOT/SUSTAINED) is the wrapper for display.
     if (node.type === "composite") {
@@ -223,11 +213,7 @@
     }
   }
 
-  function leafTruth(
-    rule: AlertRuleResponse,
-    leafId: number,
-    wrapper: ConditionNode,
-  ): boolean {
+  function leafTruth(rule: AlertRuleResponse, leafId: number, wrapper: ConditionNode): boolean {
     if (!rule.id) return false;
     const raw = leafLog.valueAt(rule.id, leafId, currentTimeMs) ?? false;
     return wrapper.type === "not" ? !raw : raw;
@@ -251,9 +237,7 @@
       <Icon class="h-3 w-3" />
     </span>
   {:else}
-    <span
-      class="grid h-5 w-5 shrink-0 place-items-center rounded bg-muted"
-      aria-hidden="true"
+    <span class="grid h-5 w-5 shrink-0 place-items-center rounded bg-muted" aria-hidden="true"
     ></span>
   {/if}
 {/snippet}
@@ -281,93 +265,100 @@
       aria-labelledby={isEditing ? "rule-sidebar-editing" : undefined}
       role={isEditing ? "group" : undefined}
     >
-    <Collapsible.Root open={expanded || isEditing} variant="outline">
-      <div class="flex items-center gap-2 rounded-t-lg px-2 py-1.5 text-sm {isEditing ? 'bg-primary/5' : ''}">
-        <Collapsible.Trigger
-          class="group flex flex-1 min-w-0 items-center gap-2 text-left"
+      <Collapsible.Root open={expanded || isEditing} variant="outline">
+        <div
+          class="flex items-center gap-2 rounded-t-lg px-2 py-1.5 text-sm {isEditing
+            ? 'bg-primary/5'
+            : ''}"
         >
-          <ChevronRight
-            class="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
-          />
-          <span
-            data-testid="rule-status-pip"
-            data-truth={truth ? "true" : "false"}
-            class="inline-block h-2.5 w-2.5 shrink-0 rounded-full border-2 border-(--severity) {truth ? 'bg-(--severity)' : ''}"
-            class:opacity-50={disabled}
-            style:--severity={severityVar(rule.severity)}
-            aria-hidden="true"
-          ></span>
-          <span class="flex-1 min-w-0 {isEditing ? 'font-semibold' : 'truncate'}">
-            {rule.name ?? "(unnamed)"}
-          </span>
-          {#if isEditing}
-            <Badge>This alert</Badge>
-          {/if}
-          {#if toggleable}
+          <Collapsible.Trigger class="group flex flex-1 min-w-0 items-center gap-2 text-left">
+            <ChevronRight
+              class="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
+            />
             <span
-              class="shrink-0 rounded px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wide {severitySlot(rule.severity, 'chip')}"
-            >
-              {disabled ? "Off" : "On"}
+              data-testid="rule-status-pip"
+              data-truth={truth ? "true" : "false"}
+              class="inline-block h-2.5 w-2.5 shrink-0 rounded-full border-2 border-(--severity) {truth
+                ? 'bg-(--severity)'
+                : ''}"
+              class:opacity-50={disabled}
+              style:--severity={severityVar(rule.severity)}
+              aria-hidden="true"
+            ></span>
+            <span class="flex-1 min-w-0 {isEditing ? 'font-semibold' : 'truncate'}">
+              {rule.name ?? "(unnamed)"}
             </span>
-          {/if}
-        </Collapsible.Trigger>
-        {#if toggleable}
-          <Switch
-            checked={!disabled}
-            onCheckedChange={(c: boolean) => id && toggleDisabled(id, c)}
-            aria-label={disabled ? `Enable ${rule.name}` : `Disable ${rule.name}`}
-          />
-        {/if}
-      </div>
-      <Collapsible.Content class="border-t px-2 py-1.5">
-        {#if leaves.length === 0}
-          <p class="text-xs text-muted-foreground">No conditions.</p>
-        {:else}
-          <ul class="space-y-1">
-            {#each leaves as entry (entry.leafId)}
-              {@const lt = leafTruth(rule, entry.leafId, entry.wrapper)}
-              {@const isNot = entry.wrapper.type === "not"}
-              {@const isSustained =
-                entry.wrapper.type === "sustained" ||
-                (isNot && entry.wrapper.not?.child.type === "sustained")}
-              {@const currentValue = leafCurrentValue(entry.node)}
-              <li
-                data-testid="rule-leaf"
-                data-leaf-id={entry.leafId}
-                data-truth={lt ? "true" : "false"}
-                class="flex items-center gap-2 text-xs"
-                class:opacity-30={disabled}
+            {#if isEditing}
+              <Badge>This alert</Badge>
+            {/if}
+            {#if toggleable}
+              <span
+                class="shrink-0 rounded px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wide {severitySlot(
+                  rule.severity,
+                  'chip'
+                )}"
               >
-                <span
-                  class="inline-block h-2 w-2 shrink-0 rounded-full"
-                  class:bg-status-normal={lt}
-                  class:bg-muted-foreground={!lt}
-                  class:opacity-30={!lt}
-                  aria-hidden="true"
-                ></span>
-                <span class="sr-only">{lt ? "True:" : "Not true:"}</span>
-                {@render leafIconFor(entry.wrapper)}
-                {#if isNot}
-                  <Ban class="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-                {/if}
-                {#if isSustained}
-                  <Timer class="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-                {/if}
-                <span class="flex-1 min-w-0 truncate">
-                  {summarizeCondition(entry.wrapper, { resolveAlertName: nameLookup })}
-                  {#if currentValue}
-                    <span
-                      class="ml-1 text-muted-foreground tabular-nums"
-                      data-testid="rule-leaf-current-value"
-                    >· {currentValue}</span>
+                {disabled ? "Off" : "On"}
+              </span>
+            {/if}
+          </Collapsible.Trigger>
+          {#if toggleable}
+            <Switch
+              checked={!disabled}
+              onCheckedChange={(c: boolean) => id && toggleDisabled(id, c)}
+              aria-label={disabled ? `Enable ${rule.name}` : `Disable ${rule.name}`}
+            />
+          {/if}
+        </div>
+        <Collapsible.Content class="border-t px-2 py-1.5">
+          {#if leaves.length === 0}
+            <p class="text-xs text-muted-foreground">No conditions.</p>
+          {:else}
+            <ul class="space-y-1">
+              {#each leaves as entry (entry.leafId)}
+                {@const lt = leafTruth(rule, entry.leafId, entry.wrapper)}
+                {@const isNot = entry.wrapper.type === "not"}
+                {@const isSustained =
+                  entry.wrapper.type === "sustained" ||
+                  (isNot && entry.wrapper.not?.child.type === "sustained")}
+                {@const currentValue = leafCurrentValue(entry.node)}
+                <li
+                  data-testid="rule-leaf"
+                  data-leaf-id={entry.leafId}
+                  data-truth={lt ? "true" : "false"}
+                  class="flex items-center gap-2 text-xs"
+                  class:opacity-30={disabled}
+                >
+                  <span
+                    class="inline-block h-2 w-2 shrink-0 rounded-full"
+                    class:bg-status-normal={lt}
+                    class:bg-muted-foreground={!lt}
+                    class:opacity-30={!lt}
+                    aria-hidden="true"
+                  ></span>
+                  <span class="sr-only">{lt ? "True:" : "Not true:"}</span>
+                  {@render leafIconFor(entry.wrapper)}
+                  {#if isNot}
+                    <Ban class="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
                   {/if}
-                </span>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </Collapsible.Content>
-    </Collapsible.Root>
+                  {#if isSustained}
+                    <Timer class="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  {/if}
+                  <span class="flex-1 min-w-0 truncate">
+                    {summarizeCondition(entry.wrapper, { resolveAlertName: nameLookup })}
+                    {#if currentValue}
+                      <span
+                        class="ml-1 text-muted-foreground tabular-nums"
+                        data-testid="rule-leaf-current-value">· {currentValue}</span
+                      >
+                    {/if}
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </Collapsible.Content>
+      </Collapsible.Root>
     </div>
   {/each}
 </div>

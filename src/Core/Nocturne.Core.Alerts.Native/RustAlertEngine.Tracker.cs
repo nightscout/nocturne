@@ -68,18 +68,27 @@ public static partial class RustAlertEngine
 
     /// <summary>
     /// A successful act envelope carries <c>transition</c> and <c>tracker</c>; the transition carries
-    /// <c>lapse</c>, <c>quiet</c> and <c>refusal</c> exactly on the outcomes that have them.
+    /// <c>lapse</c>, <c>released</c>, <c>interval</c>, <c>quiet</c> and <c>refusal</c> exactly on the
+    /// outcomes that have them. A re-notification has exactly one cause: a lapse, a release or an
+    /// interval.
     /// </summary>
     internal static RustTrackerActResponse ParseTrackerActResponse(string responseJson, string operation)
     {
         var response = ParseResponse<RustTrackerActResponse>(responseJson, operation);
         Require(response.Transition is not null, operation, "transition");
-        var type = response.Transition!.Type;
+        var transition = response.Transition!;
+        var type = transition.Type;
         Require(
-            (type is RustLifecycleOutcome.SnoozeExtended or RustLifecycleOutcome.SnoozeEnded or RustLifecycleOutcome.Renotify)
-                == (response.Transition.Lapse is not null),
+            (type is RustLifecycleOutcome.SnoozeExtended or RustLifecycleOutcome.SnoozeEnded
+                 || (type == RustLifecycleOutcome.Renotify && !transition.Released && !transition.Interval))
+                == (transition.Lapse is not null),
             operation, "transition.lapse");
-        Require((type == RustLifecycleOutcome.SnoozeEnded) == (response.Transition.Quiet is not null), operation, "transition.quiet");
+        Require(!transition.Released || type == RustLifecycleOutcome.Renotify, operation, "transition.released");
+        Require(!transition.Interval || type == RustLifecycleOutcome.Renotify, operation, "transition.interval");
+        Require(!(transition.Released && transition.Interval), operation, "transition.interval");
+        Require(
+            (type is RustLifecycleOutcome.SnoozeEnded or RustLifecycleOutcome.SilenceEnded) == (transition.Quiet is not null),
+            operation, "transition.quiet");
         Require((type == RustLifecycleOutcome.Refused) == (response.Transition.Refusal is not null), operation, "transition.refusal");
         Require(response.Tracker is not null, operation, "tracker");
         Require(response.Tracker!.State is null || response.Tracker.UpdatedAt is not null, operation, "tracker.updated_at");

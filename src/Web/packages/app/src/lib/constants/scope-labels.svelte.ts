@@ -3,7 +3,13 @@ import type { OAuthScope, PermissionAtom } from "@nocturne/api-client";
 
 export type Scope = `${OAuthScope}` | `${PermissionAtom}`;
 
-export type ScopeCategoryGroup = "record" | "therapy" | "account" | "administration" | "audit" | "oauth";
+export type ScopeCategoryGroup =
+  | "record"
+  | "therapy"
+  | "account"
+  | "administration"
+  | "audit"
+  | "oauth";
 
 /**
  * A category groups the scopes one row of a permission picker or summary grants. `read` and
@@ -32,10 +38,12 @@ export function scopeLabels(): Record<Scope, string> {
     "devices.readwrite": "View, update and remove device status",
     "therapy.read": "View treatment profile",
     "therapy.readwrite": "View, update and remove treatment profile",
+    "settings.admin": "View the list of all Nightscout settings, including app pairing keys",
     "alerts.read": "View alerts",
     "alerts.readwrite": "Manage alerts",
     "alerts.acknowledge": "Silence an alarm for all members for a time",
     "reports.read": "View reports and analytics",
+    "goals.write": "Propose goals. Only an owner can set, accept, decline or retire a goal",
     "identity.read": "View basic account info",
     "sharing.readwrite": "Manage sharing settings",
     "heartrate.read": "View heart rate data",
@@ -121,10 +129,23 @@ export function scopeCategories(): ScopeCategory[] {
       readwrite: "food.readwrite",
     },
     {
+      label: "Data sources",
+      description: "Apps and services that send data to your record",
+      group: "record",
+      read: "connectors.read",
+      readwrite: "connectors.readwrite",
+    },
+    {
       label: "Reports",
       description: `Generated reports and data exports, and statistics: time in range, ${a1cLabel(true)} estimates, and averages`,
       group: "record",
       read: "reports.read",
+    },
+    {
+      label: "Propose goals",
+      description: labels["goals.write"],
+      group: "record",
+      full: "goals.write",
     },
     {
       label: "Treatment profile",
@@ -132,6 +153,12 @@ export function scopeCategories(): ScopeCategory[] {
       group: "therapy",
       read: "therapy.read",
       readwrite: "therapy.readwrite",
+    },
+    {
+      label: "Nightscout settings",
+      description: labels["settings.admin"],
+      group: "therapy",
+      full: "settings.admin",
     },
     {
       label: "Alerts",

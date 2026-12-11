@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import { getFoods } from "#lib/api/generated/foods.generated.remote.js";
-  import { isHttpError } from "@sveltejs/kit";
+  import { errorStatus } from "#lib/forms/submit-error.js";
   import { Input } from "#lib/components/ui/input/index.js";
 
   interface Props {
@@ -19,7 +19,9 @@
 
   const catalogue = getFoods({});
   const categories = $derived(
-    [...new Set((catalogue.current ?? []).map((f) => f.category).filter((c): c is string => !!c))].sort(),
+    [
+      ...new Set((catalogue.current ?? []).map((f) => f.category).filter((c): c is string => !!c)),
+    ].sort()
   );
 </script>
 
@@ -28,7 +30,8 @@
   class="w-full max-w-sm"
   list="{id}-categories"
   value={value ?? ""}
-  oninput={(event) => onchange(event.currentTarget.value.trim() === "" ? undefined : event.currentTarget.value)}
+  oninput={(event) =>
+    onchange(event.currentTarget.value.trim() === "" ? undefined : event.currentTarget.value)}
   {disabled}
   autocomplete="off"
   aria-invalid={invalid}
@@ -38,8 +41,12 @@
     <option value={category}></option>
   {/each}
 </datalist>
-{#if isHttpError(catalogue.error) && catalogue.error.status === 403}
-  <p class="text-xs text-muted-foreground" role="status">Your access does not include food data, so no categories are offered.</p>
+{#if errorStatus(catalogue.error) === 403}
+  <p class="text-xs text-muted-foreground" role="status">
+    Your access does not include food data, so no categories are offered.
+  </p>
 {:else if catalogue.error}
-  <p class="text-xs text-muted-foreground" role="status">Nocturne could not load the food categories. You can type a category.</p>
+  <p class="text-xs text-muted-foreground" role="status">
+    Nocturne could not load the food categories. You can type a category.
+  </p>
 {/if}

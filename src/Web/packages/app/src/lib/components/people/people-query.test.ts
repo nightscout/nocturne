@@ -17,6 +17,7 @@ import {
 } from "@nocturne/api-client/schemas";
 import { FLAG_FACTS } from "./flag-rule-fixtures.js";
 import { draftOfFact, requestOf } from "./flag-rule-form.js";
+import { DEFAULT_COLUMNS } from "./people-columns.js";
 import { EVERYONE, tabOf, type PeopleTab } from "./people-tab.js";
 import {
   EMPTY_QUERY,
@@ -28,15 +29,18 @@ import {
   encodeFilters,
   encodeSort,
   factFilterOf,
+  hasFilter,
   isReviewSort,
   isWorthKeeping,
   nextSort,
+  hasDefaultOrder,
   overviewRequest,
   pageUrl,
   readUnsaved,
   reviewRequest,
   shownOf,
   shownOfView,
+  toggleFilter,
   unsavedOf,
   viewRequest,
   withLens,
@@ -72,7 +76,10 @@ const FILTERS: PeopleFilter[] = [
   },
   { kind: PeopleFilterKind.AgeAtLeast, years: 18 },
   { kind: PeopleFilterKind.AgeAtMost, years: 0 },
-  { kind: PeopleFilterKind.Therapy, therapyTypes: [TherapyType.AutomatedDelivery, TherapyType.NoInsulin] },
+  {
+    kind: PeopleFilterKind.Therapy,
+    therapyTypes: [TherapyType.AutomatedDelivery, TherapyType.NoInsulin],
+  },
   { kind: PeopleFilterKind.Flagged },
   { kind: PeopleFilterKind.SourceDirect },
   { kind: PeopleFilterKind.SourceTeam, teamId: TEAM },
@@ -119,7 +126,10 @@ describe("the address encoding", () => {
           search: "ann",
           filters: [
             { kind: PeopleFilterKind.AgeAtLeast, years: 18 },
-            { kind: PeopleFilterKind.Therapy, therapyTypes: [TherapyType.Pump, TherapyType.Injections] },
+            {
+              kind: PeopleFilterKind.Therapy,
+              therapyTypes: [TherapyType.Pump, TherapyType.Injections],
+            },
           ],
           sort: { column: PeopleSortColumn.ReadingAge, direction: PeopleSortDirection.Descending },
         },
@@ -134,7 +144,11 @@ describe("the address encoding", () => {
   it("round-trips the unsaved changes, with an empty search, no filters and no sort that clear a view's own", () => {
     const cases: Unsaved[] = [
       {},
-      { search: "ann", filters: FILTERS, sort: { column: PeopleSortColumn.Gmi, direction: PeopleSortDirection.Ascending } },
+      {
+        search: "ann",
+        filters: FILTERS,
+        sort: { column: PeopleSortColumn.Gmi, direction: PeopleSortDirection.Ascending },
+      },
       { search: "", filters: [], sort: null },
       { lens: "now" },
       { lens: "review", days: 90 },
@@ -168,15 +182,31 @@ describe("the address encoding", () => {
       "",
     ];
     const text = ["flagged", ...malformed, "direct"].join(",");
-    expect(decodeFilters(text)).toEqual([{ kind: PeopleFilterKind.Flagged }, { kind: PeopleFilterKind.SourceDirect }]);
+    expect(decodeFilters(text)).toEqual([
+      { kind: PeopleFilterKind.Flagged },
+      { kind: PeopleFilterKind.SourceDirect },
+    ]);
   });
 
   it("keeps no more filters than the API takes", () => {
-    expect(decodeFilters(Array(MAX_FILTERS + 3).fill("flagged").join(","))).toHaveLength(MAX_FILTERS);
+    expect(
+      decodeFilters(
+        Array(MAX_FILTERS + 3)
+          .fill("flagged")
+          .join(",")
+      )
+    ).toHaveLength(MAX_FILTERS);
   });
 
   it("drops a malformed sort, lens or search, so the tab's own stands", () => {
-    for (const search of ["sort=glucose.sideways", "sort=bogus.asc", "sort=glucose", "sort=glucose.asc.desc", "lens=sideways", `q=${"a".repeat(101)}`]) {
+    for (const search of [
+      "sort=glucose.sideways",
+      "sort=bogus.asc",
+      "sort=glucose",
+      "sort=glucose.asc.desc",
+      "lens=sideways",
+      `q=${"a".repeat(101)}`,
+    ]) {
       expect(readUnsaved(new URLSearchParams(search))).toEqual({});
     }
   });
@@ -198,13 +228,19 @@ describe("a view's own values and the changes over them", () => {
       },
       lens: "review",
       days: 30,
+      columns: DEFAULT_COLUMNS.review,
     });
-    expect(shownOfView(savedView({ query: undefined, lens: PeopleLens.Now, reviewDays: undefined }))).toEqual(PLAIN);
+    expect(
+      shownOfView(savedView({ query: undefined, lens: PeopleLens.Now, reviewDays: undefined }))
+    ).toEqual(PLAIN);
   });
 
   it("holds nothing in the address when nothing differs from the view", () => {
     expect(unsavedOf(own, shownOf(own, {}))).toEqual({});
-    const url = pageUrl({ href: "http://localhost/people" }, { tab: view, unsaved: unsavedOf(own, own), person: null });
+    const url = pageUrl(
+      { href: "http://localhost/people" },
+      { tab: view, unsaved: unsavedOf(own, own), person: null }
+    );
     expect(url.search).toBe(`?view=${VIEW}`);
   });
 
@@ -232,12 +268,19 @@ describe("a view's own values and the changes over them", () => {
 
   it("writes the lens and period for Everyone in the Review lens, as the page always did", () => {
     const shown = withLens(PLAIN, "review", 14);
-    const url = pageUrl({ href: "http://localhost/people" }, { tab: EVERYONE, unsaved: unsavedOf(PLAIN, shown), person: null });
+    const url = pageUrl(
+      { href: "http://localhost/people" },
+      { tab: EVERYONE, unsaved: unsavedOf(PLAIN, shown), person: null }
+    );
     expect(url.search).toBe("?lens=review&days=14");
   });
 
   it("gives the wall the tab and the unsaved query, without a lens", () => {
-    const url = withTabQuery(new URL("http://localhost/people/wall"), view, { search: "bo", lens: "review", days: 30 });
+    const url = withTabQuery(new URL("http://localhost/people/wall"), view, {
+      search: "bo",
+      lens: "review",
+      days: 30,
+    });
     expect(url.search).toBe(`?view=${VIEW}&q=bo`);
   });
 });
@@ -245,9 +288,15 @@ describe("a view's own values and the changes over them", () => {
 describe("the sort", () => {
   it("sorts a column ascending, then descending, then not at all", () => {
     const first = nextSort(null, PeopleSortColumn.Glucose);
-    expect(first).toEqual({ column: PeopleSortColumn.Glucose, direction: PeopleSortDirection.Ascending });
+    expect(first).toEqual({
+      column: PeopleSortColumn.Glucose,
+      direction: PeopleSortDirection.Ascending,
+    });
     const second = nextSort(first, PeopleSortColumn.Glucose);
-    expect(second).toEqual({ column: PeopleSortColumn.Glucose, direction: PeopleSortDirection.Descending });
+    expect(second).toEqual({
+      column: PeopleSortColumn.Glucose,
+      direction: PeopleSortDirection.Descending,
+    });
     expect(nextSort(second, PeopleSortColumn.Glucose)).toBeNull();
     expect(nextSort(second, PeopleSortColumn.Alerts)).toEqual({
       column: PeopleSortColumn.Alerts,
@@ -256,15 +305,30 @@ describe("the sort", () => {
   });
 
   it("drops a sort the other lens does not show, and keeps a sort by name", () => {
-    const glucose = { ...PLAIN, query: { ...EMPTY_QUERY, sort: { column: PeopleSortColumn.Glucose, direction: PeopleSortDirection.Ascending } } };
+    const glucose = {
+      ...PLAIN,
+      query: {
+        ...EMPTY_QUERY,
+        sort: { column: PeopleSortColumn.Glucose, direction: PeopleSortDirection.Ascending },
+      },
+    };
     expect(withLens(glucose, "review", 30).query.sort).toBeNull();
-    const name = { ...PLAIN, query: { ...EMPTY_QUERY, sort: { column: PeopleSortColumn.Name, direction: PeopleSortDirection.Ascending } } };
+    const name = {
+      ...PLAIN,
+      query: {
+        ...EMPTY_QUERY,
+        sort: { column: PeopleSortColumn.Name, direction: PeopleSortDirection.Ascending },
+      },
+    };
     expect(withLens(name, "review", 30).query.sort).toEqual(name.query.sort);
   });
 
   it("shows no sort the lens does not show, whatever the address or the view holds", () => {
     const glucose = { column: PeopleSortColumn.Glucose, direction: PeopleSortDirection.Ascending };
-    const fromAddress = shownOf(PLAIN, readUnsaved(new URLSearchParams("lens=review&sort=glucose.asc")));
+    const fromAddress = shownOf(
+      PLAIN,
+      readUnsaved(new URLSearchParams("lens=review&sort=glucose.asc"))
+    );
     expect(fromAddress.lens).toBe("review");
     expect(fromAddress.query.sort).toBeNull();
 
@@ -276,16 +340,93 @@ describe("the sort", () => {
     expect(shownOf(nowView, {}).query.sort).toEqual(glucose);
   });
 
+  it("lets each lens sort by the name and every sort its columns own", () => {
+    expect([...SORT_COLUMNS.now].sort()).toEqual(
+      [
+        PeopleSortColumn.Name,
+        PeopleSortColumn.Glucose,
+        PeopleSortColumn.ReadingAge,
+        PeopleSortColumn.Alerts,
+        PeopleSortColumn.Reservoir,
+        PeopleSortColumn.PumpBattery,
+        PeopleSortColumn.Iob,
+        PeopleSortColumn.Cob,
+      ].sort()
+    );
+    expect(SORT_COLUMNS.review).toContain(PeopleSortColumn.Name);
+    expect(SORT_COLUMNS.review).not.toContain(PeopleSortColumn.Glucose);
+  });
+
   it("orders the Review lens by the review only under a sort by a review figure", () => {
-    expect(SORT_COLUMNS.review.filter((column) => isReviewSort({ column, direction: PeopleSortDirection.Ascending }))).toEqual([
-      PeopleSortColumn.TimeInRange,
-      PeopleSortColumn.TimeInRangeChange,
-      PeopleSortColumn.Gmi,
-      PeopleSortColumn.Cv,
-      PeopleSortColumn.Wear,
-    ]);
-    expect(isReviewSort({ column: PeopleSortColumn.Name, direction: PeopleSortDirection.Ascending })).toBe(false);
+    const reviewSorts = SORT_COLUMNS.review.filter((column) =>
+      isReviewSort({ column, direction: PeopleSortDirection.Ascending })
+    );
+    expect([...reviewSorts].sort()).toEqual(
+      [
+        PeopleSortColumn.TimeInRange,
+        PeopleSortColumn.TimeInRangeChange,
+        PeopleSortColumn.Gmi,
+        PeopleSortColumn.Cv,
+        PeopleSortColumn.Wear,
+        PeopleSortColumn.TimeBelow,
+        PeopleSortColumn.TimeVeryLow,
+        PeopleSortColumn.TimeAbove,
+        PeopleSortColumn.TimeVeryHigh,
+        PeopleSortColumn.Gri,
+      ].sort()
+    );
+    expect(
+      isReviewSort({ column: PeopleSortColumn.Name, direction: PeopleSortDirection.Ascending })
+    ).toBe(false);
     expect(isReviewSort(null)).toBe(false);
+  });
+
+  it("starts a heading's sort in the direction it asks for, then the other, then none", () => {
+    const first = nextSort(null, PeopleSortColumn.TimeBelow, PeopleSortDirection.Descending);
+    expect(first).toEqual({
+      column: PeopleSortColumn.TimeBelow,
+      direction: PeopleSortDirection.Descending,
+    });
+    const second = nextSort(first, PeopleSortColumn.TimeBelow, PeopleSortDirection.Descending);
+    expect(second).toEqual({
+      column: PeopleSortColumn.TimeBelow,
+      direction: PeopleSortDirection.Ascending,
+    });
+    expect(nextSort(second, PeopleSortColumn.TimeBelow, PeopleSortDirection.Descending)).toBeNull();
+  });
+
+  it("keeps the API's own order only with no sort, no data filter and no flagged filter", () => {
+    expect(hasDefaultOrder(EMPTY_QUERY)).toBe(true);
+    expect(
+      hasDefaultOrder({
+        ...EMPTY_QUERY,
+        search: "amy",
+        filters: [{ kind: PeopleFilterKind.SourceDirect }],
+      })
+    ).toBe(true);
+    expect(
+      hasDefaultOrder({
+        ...EMPTY_QUERY,
+        sort: { column: PeopleSortColumn.Gri, direction: PeopleSortDirection.Descending },
+      })
+    ).toBe(false);
+    expect(hasDefaultOrder({ ...EMPTY_QUERY, filters: [{ kind: PeopleFilterKind.Flagged }] })).toBe(
+      false
+    );
+    expect(
+      hasDefaultOrder({
+        ...EMPTY_QUERY,
+        filters: [
+          factFilterOf({
+            dataset: "glucose_statistics",
+            field: "timeBelow",
+            days: 14,
+            comparison: FlagRuleComparison.Above,
+            value: 4,
+          }),
+        ],
+      })
+    ).toBe(false);
   });
 
   it("lists the review's people in its order, then anyone it lacks in the list's order", () => {
@@ -305,8 +446,13 @@ describe("the request bodies", () => {
   };
 
   it("reads a group only on its tab, never for a view, and sends the query and rules", () => {
-    expect(overviewRequest(EVERYONE, EMPTY_QUERY, OverviewRuleSet.All)).toEqual({ rules: OverviewRuleSet.All });
-    expect(overviewRequest(group, EMPTY_QUERY, OverviewRuleSet.All)).toEqual({ group: GROUP, rules: OverviewRuleSet.All });
+    expect(overviewRequest(EVERYONE, EMPTY_QUERY, OverviewRuleSet.All)).toEqual({
+      rules: OverviewRuleSet.All,
+    });
+    expect(overviewRequest(group, EMPTY_QUERY, OverviewRuleSet.All)).toEqual({
+      group: GROUP,
+      rules: OverviewRuleSet.All,
+    });
     expect(overviewRequest(view, query, OverviewRuleSet.Team)).toEqual({
       rules: OverviewRuleSet.Team,
       query: { search: "ann", filters: FILTERS, sort: query.sort },
@@ -322,13 +468,40 @@ describe("the request bodies", () => {
     });
   });
 
+  it("asks for goals only when told to, and never on the review read", () => {
+    expect(overviewRequest(group, EMPTY_QUERY, OverviewRuleSet.All, true)).toEqual({
+      group: GROUP,
+      rules: OverviewRuleSet.All,
+      goals: true,
+    });
+    expect(overviewRequest(EVERYONE, EMPTY_QUERY, OverviewRuleSet.All, false)).toEqual({
+      rules: OverviewRuleSet.All,
+    });
+    expect(reviewRequest(EVERYONE, EMPTY_QUERY, OverviewRuleSet.All, 14)).toEqual({
+      rules: OverviewRuleSet.All,
+      days: 14,
+    });
+    expect(
+      PeopleOverviewRequestSchema.safeParse(
+        overviewRequest(EVERYONE, EMPTY_QUERY, OverviewRuleSet.All, true)
+      ).success
+    ).toBe(true);
+  });
+
   it("sends a sort only when the viewer chose one", () => {
-    expect(overviewRequest(EVERYONE, { ...EMPTY_QUERY, search: "ann" }, OverviewRuleSet.All).query).toEqual({ search: "ann" });
+    expect(
+      overviewRequest(EVERYONE, { ...EMPTY_QUERY, search: "ann" }, OverviewRuleSet.All).query
+    ).toEqual({ search: "ann" });
   });
 
   it("builds a view's body with its lens and, for Review only, its period", () => {
-    expect(viewRequest("  Lows ", withLens(PLAIN, "now", 14))).toEqual({ name: "Lows", lens: PeopleLens.Now });
-    expect(viewRequest("Lows", { query, lens: "review", days: 90 })).toEqual({
+    expect(viewRequest("  Lows ", withLens(PLAIN, "now", 14))).toEqual({
+      name: "Lows",
+      lens: PeopleLens.Now,
+    });
+    expect(
+      viewRequest("Lows", { query, lens: "review", days: 90, columns: DEFAULT_COLUMNS.review })
+    ).toEqual({
       name: "Lows",
       query: { search: "ann", filters: FILTERS, sort: query.sort },
       lens: PeopleLens.Review,
@@ -338,14 +511,30 @@ describe("the request bodies", () => {
 
   it("parses every body through the generated schemas", () => {
     for (const tab of [EVERYONE, group, view]) {
-      expect(PeopleOverviewRequestSchema.safeParse(overviewRequest(tab, query, OverviewRuleSet.All)).success).toBe(true);
-      expect(PeopleOverviewRequestSchema.safeParse(overviewRequest(tab, EMPTY_QUERY, OverviewRuleSet.All)).success).toBe(true);
-      expect(PeopleReviewRequestSchema.safeParse(reviewRequest(tab, query, OverviewRuleSet.All, 14)).success).toBe(true);
+      expect(
+        PeopleOverviewRequestSchema.safeParse(overviewRequest(tab, query, OverviewRuleSet.All))
+          .success
+      ).toBe(true);
+      expect(
+        PeopleOverviewRequestSchema.safeParse(
+          overviewRequest(tab, EMPTY_QUERY, OverviewRuleSet.All)
+        ).success
+      ).toBe(true);
+      expect(
+        PeopleReviewRequestSchema.safeParse(reviewRequest(tab, query, OverviewRuleSet.All, 14))
+          .success
+      ).toBe(true);
     }
-    expect(PeopleViewRequestSchema.safeParse(viewRequest("Lows", { query, lens: "review", days: 30 })).success).toBe(true);
+    expect(
+      PeopleViewRequestSchema.safeParse(
+        viewRequest("Lows", { query, lens: "review", days: 30, columns: DEFAULT_COLUMNS.review })
+      ).success
+    ).toBe(true);
     expect(PeopleViewRequestSchema.safeParse(viewRequest("Lows", PLAIN)).success).toBe(true);
     const decoded = decodeFilters(encodeFilters(FILTERS));
-    expect(PeopleOverviewRequestSchema.safeParse({ query: { filters: decoded } }).success).toBe(true);
+    expect(PeopleOverviewRequestSchema.safeParse({ query: { filters: decoded } }).success).toBe(
+      true
+    );
   });
 
   it("makes a data filter of a rule's body with no level, a glucose value in mg/dL", () => {
@@ -363,16 +552,62 @@ describe("the request bodies", () => {
     expect(filter).not.toHaveProperty("level");
 
     const live = FLAG_FACTS[3];
-    expect(factFilterOf(requestOf({ ...draftOfFact(live), value: 2 }, live, "mmol"))).not.toHaveProperty("days");
+    expect(
+      factFilterOf(requestOf({ ...draftOfFact(live), value: 2 }, live, "mmol"))
+    ).not.toHaveProperty("days");
   });
 });
 
 describe("what a new view can keep", () => {
-  it("is a search, a filter, a sort or the Review lens", () => {
+  it("is a search, a filter, a sort or the Review lens (people-columns.test.ts has the columns)", () => {
     expect(isWorthKeeping(PLAIN)).toBe(false);
     expect(isWorthKeeping({ ...PLAIN, query: { ...EMPTY_QUERY, search: "   " } })).toBe(false);
     expect(isWorthKeeping({ ...PLAIN, query: { ...EMPTY_QUERY, search: "ann" } })).toBe(true);
-    expect(isWorthKeeping({ ...PLAIN, query: { ...EMPTY_QUERY, filters: [{ kind: PeopleFilterKind.Flagged }] } })).toBe(true);
+    expect(
+      isWorthKeeping({
+        ...PLAIN,
+        query: { ...EMPTY_QUERY, filters: [{ kind: PeopleFilterKind.Flagged }] },
+      })
+    ).toBe(true);
     expect(isWorthKeeping(withLens(PLAIN, "review", 14))).toBe(true);
+  });
+});
+
+describe("a filter a chip turns on and off", () => {
+  const flagged: PeopleFilter = { kind: PeopleFilterKind.Flagged };
+  const rule = {
+    dataset: "glucose_statistics",
+    field: "timeBelow",
+    days: 14,
+    comparison: FlagRuleComparison.Above,
+    value: 4,
+  };
+  const below = factFilterOf(rule);
+
+  it("makes of a rule the data filter the address writes, with no level and no id", () => {
+    const filter = factFilterOf({
+      ...rule,
+      id: "r",
+      level: "Warn",
+      createdAt: "2026-11-27T00:00:00Z",
+    } as typeof rule);
+    expect(filter).toEqual({ kind: PeopleFilterKind.Fact, ...rule });
+    expect(encodeFilters([filter])).toBe("fact.glucose_statistics.timeBelow.14.above.4");
+    expect(decodeFilters(encodeFilters([filter]))).toEqual([filter]);
+  });
+
+  it("finds an equal filter whatever object holds it, and none that differs in any part", () => {
+    expect(hasFilter([flagged, { ...below }], below)).toBe(true);
+    expect(hasFilter([flagged], below)).toBe(false);
+    expect(hasFilter([{ ...below, value: 5 }], below)).toBe(false);
+    expect(hasFilter([{ ...below, days: 30 }], below)).toBe(false);
+    expect(hasFilter([{ ...below, comparison: FlagRuleComparison.Below }], below)).toBe(false);
+    expect(hasFilter([factFilterOf({ ...rule, days: undefined })], below)).toBe(false);
+  });
+
+  it("adds the filter after the others, and takes every equal one away", () => {
+    expect(toggleFilter([flagged], below)).toEqual([flagged, below]);
+    expect(toggleFilter([{ ...below }, flagged, { ...below }], below)).toEqual([flagged]);
+    expect(toggleFilter([], flagged)).toEqual([flagged]);
   });
 });

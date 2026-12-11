@@ -1,14 +1,14 @@
 <script lang="ts">
   import { AreaChart, Spline, Tooltip } from "layerchart";
   import { curveStep } from "d3";
-  import type { HourlyInsulinDeliveryPoint, HourlyInsulinDeliveryResponse } from "#lib/api/index.js";
+  import type {
+    HourlyInsulinDeliveryPoint,
+    HourlyInsulinDeliveryResponse,
+  } from "#lib/api/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import {
-    dashOf,
-    patternClass,
-    type TextureKey,
-  } from "@nocturne/charts/core";
+  import { dashOf, patternClass, type TextureKey } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
   interface Props {
     /** Backend-computed hourly delivery averages (24 entries, hour 0-23) and period totals */
@@ -45,16 +45,12 @@
     return Math.max(2, Math.ceil(maxValue * 1.2));
   });
 
-  const hasScheduledBasalData = $derived(
-    chartData.some((d) => (d.scheduledBasal ?? 0) > 0)
-  );
+  const hasScheduledBasalData = $derived(chartData.some((d) => (d.scheduledBasal ?? 0) > 0));
   const hasProfileBasalRate = $derived(
     showStacked && chartData.some((d) => (d.profileBasalRate ?? 0) > 0)
   );
   const hasTempBasalData = $derived(chartData.some((d) => (d.tempBasal ?? 0) > 0));
-  const hasAutomaticBolusData = $derived(
-    chartData.some((d) => (d.automaticBolus ?? 0) > 0)
-  );
+  const hasAutomaticBolusData = $derived(chartData.some((d) => (d.automaticBolus ?? 0) > 0));
 
   type Series = {
     key: string;
@@ -125,10 +121,18 @@
           },
         ]
   );
+
+  const seriesNames = $derived(series.map((s) => s.label).join(", "));
+  const summary = $derived(
+    showStacked
+      ? `Stacked area chart of the average insulin delivered in each hour of the day, in units. Series: ${seriesNames}.`
+      : "Area chart of the average basal insulin delivered in each hour of the day, in units."
+  );
 </script>
 
 <div class="w-full">
   {#if chartData.length > 0 && chartData.some((d) => displayValue(d) > 0)}
+    <ChartSummary text={summary} />
     <div class="h-[350px] w-full">
       <AreaChart
         data={chartData}
@@ -164,7 +168,11 @@
                   />
                 {/each}
                 {#if showStacked}
-                  <Tooltip.Item label="Total" value={`${(point.total ?? 0).toFixed(2)} U`} valueAlign="right" />
+                  <Tooltip.Item
+                    label="Total"
+                    value={`${(point.total ?? 0).toFixed(2)} U`}
+                    valueAlign="right"
+                  />
                   {#if hasProfileBasalRate}
                     <Tooltip.Item
                       label="Scheduled basal rate"
@@ -198,7 +206,13 @@
         items={[
           ...stackedSeries.map((s) => ({ texture: s.texture, label: s.label, color: s.color })),
           ...(hasProfileBasalRate
-            ? [{ texture: "scheduled-basal-rate" as const, label: "Scheduled basal rate", shape: "line" as const }]
+            ? [
+                {
+                  texture: "scheduled-basal-rate" as const,
+                  label: "Scheduled basal rate",
+                  shape: "line" as const,
+                },
+              ]
             : []),
         ]}
       />
@@ -215,7 +229,8 @@
           <div class="px-3 pt-3 first:pl-0 last:pr-0">
             <dt class="text-xs text-muted-foreground">{block.label}</dt>
             <dd class="m-0 mt-1 flex flex-wrap items-baseline gap-x-1">
-              <span class="text-lg font-semibold tabular-nums">{(block.units ?? 0).toFixed(2)}</span>
+              <span class="text-lg font-semibold tabular-nums">{(block.units ?? 0).toFixed(2)}</span
+              >
               <span class="text-xs text-muted-foreground">U</span>
               <span class="ml-1 text-xs text-muted-foreground tabular-nums">
                 {(block.percent ?? 0).toFixed(0)}%

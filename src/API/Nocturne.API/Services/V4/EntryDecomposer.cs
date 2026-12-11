@@ -72,6 +72,45 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         IReadOnlyList<Entry> entries, WriteOrigin origin, CancellationToken ct = default)
         => DecomposeBatchAsync(entries, origin, edit: false, ct);
 
+    /// <inheritdoc />
+    public async Task ImportSeededAsync(IReadOnlyList<Entry> entries, CancellationToken ct = default)
+    {
+        List<SensorGlucose> sensorGlucose = [];
+        List<MeterGlucose> meterGlucose = [];
+        List<Calibration> calibrations = [];
+        var unsupported = 0;
+        foreach (var entry in entries)
+        {
+            switch (entry.Type.ToLowerInvariant())
+            {
+                case "sgv":
+                    sensorGlucose.Add(await BuildSensorGlucoseAsync(entry, Guid.CreateVersion7(), ct));
+                    break;
+                case "mbg":
+                    meterGlucose.Add(MapToMeterGlucose(entry, Guid.CreateVersion7()));
+                    break;
+                case "cal":
+                    calibrations.Add(MapToCalibration(entry, Guid.CreateVersion7()));
+                    break;
+                default:
+                    unsupported++;
+                    break;
+            }
+        }
+
+        await AttributeAsync(sensorGlucose, DeviceAttributionCategories.SensorGlucose, ct);
+        await AttributeAsync(meterGlucose, DeviceAttributionCategories.MeterGlucose, ct);
+        if (unsupported > 0)
+        {
+            throw new ArgumentException(
+                $"{unsupported} entries are of a type Nocturne does not store.", nameof(entries));
+        }
+
+        await _sensorGlucoseRepository.BulkCreateAsync(sensorGlucose, WriteOrigin.Backfill, ct);
+        await _meterGlucoseRepository.BulkCreateAsync(meterGlucose, WriteOrigin.Backfill, ct);
+        await _calibrationRepository.BulkCreateAsync(calibrations, WriteOrigin.Backfill, ct);
+    }
+
     /// <summary>
     /// Four phases with a fixed set of queries whatever the batch's size: the correlation ids its
     /// legacy ids are stored under and the rows its served-shaped ids name are read, one query per
@@ -104,7 +143,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         var echoes = new HashSet<Entry>(ReferenceEqualityComparer.Instance);
         if (!edit)
         {
-            echoes.UnionWith(entries.Where(e => !PulledFromNightscout(e) && (e.Type?.ToLowerInvariant() switch
+            echoes.UnionWith(entries.Where(e => !PulledFromNightscout(e) && (e.Type.ToLowerInvariant() switch
             {
                 "sgv" => sensor.Echoes(e.Id),
                 "mbg" => meter.Echoes(e.Id),
@@ -128,7 +167,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         var unsupportedTypes = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in entries.Where(e => !echoes.Contains(e) && !invalid.Contains(e)))
         {
-            switch (entry.Type?.ToLowerInvariant())
+            switch (entry.Type.ToLowerInvariant())
             {
                 case "sgv":
                     await sensor.AddAsync(entry, edit, correlationIds, result);
@@ -196,7 +235,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     private async Task<HashSet<Entry>> PointEntriesAtStoredRecordsAsync(IEnumerable<Entry> entries, CancellationToken ct)
     {
         var echoes = new HashSet<Entry>(ReferenceEqualityComparer.Instance);
-        foreach (var byType in entries.GroupBy(e => e.Type?.ToLowerInvariant()))
+        foreach (var byType in entries.GroupBy(e => e.Type.ToLowerInvariant()))
         {
             var table = byType.Key switch
             {
@@ -478,7 +517,6 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     public async Task<long> BulkDeleteAsync(string? find, WriteOrigin origin, CancellationToken ct = default)
     {
         var findQuery = Core.Models.Queries.FindQuery.Parse(find);
-        var (fromMills, toMills) = (findQuery.FromMills, findQuery.ToMills);
 
         if (findQuery.IsEmpty)
         {
@@ -502,21 +540,17 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             return 0;
         }
 
+        if (!findQuery.TryGetTimeWindow(out var from, out var to))
+            return 0;
+
         // NIGHTSCOUT-COMPAT: Legacy Nightscout allowed arbitrary MongoDB find queries for
         // bulk delete. If the caller passed a find but we couldn't extract any time bounds or
         // a type filter, refuse to delete, otherwise we'd wipe all records.
-        if (!fromMills.HasValue && !toMills.HasValue && typeFilter is null)
+        if (from is null && to is null && typeFilter is null)
         {
             Logger.LogWarning("BulkDelete refused: the find has no parseable time range or type");
             return 0;
         }
-
-        DateTime? from = fromMills.HasValue
-            ? fromMills.Value.ToUtcDateTime()
-            : null;
-        DateTime? to = toMills.HasValue
-            ? toMills.Value.ToUtcDateTime()
-            : null;
 
         var sgDeleted = typeFilter is null or "sgv"
             ? await _sensorGlucoseRepository.DeleteByTimeRangeAsync(from, to, origin, ct) : 0;
@@ -537,7 +571,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// <c>sgv</c> and <c>mbg</c> are the fields a legacy client edits; a PATCH or GET-edit-PUT carries a
     /// stale <c>mgdl</c> beside them.
     /// </remarks>
-    internal static double WrittenMgdl(Entry entry) => entry.Type?.ToLowerInvariant() switch
+    internal static double WrittenMgdl(Entry entry) => entry.Type.ToLowerInvariant() switch
     {
         "mbg" => entry.Mbg ?? entry.Mgdl,
         "cal" => 0,
@@ -562,9 +596,11 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             Unfiltered = entry.Unfiltered,
             Delta = entry.Delta,
             Rssi = entry.Rssi,
+            Quality = SensorGlucoseWireFields.ParseQuality(entry.Quality),
+            SensorStatus = SensorGlucoseWireFields.FitSensorStatus(entry.SensorStatus),
             Device = entry.Device,
             App = entry.App,
-            AdditionalProperties = EntryUploadedFields.Keep(entry),
+            AdditionalProperties = SensorGlucoseWireFields.Keep(entry, EntryUploadedFields.Keep(entry)),
             DataSource = entry.DataSource,
             UtcOffset = entry.UtcOffset,
             CorrelationId = correlationId

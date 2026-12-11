@@ -14,6 +14,7 @@
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { dashClass, type TextureKey } from "@nocturne/charts/core";
+  import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
   type Weekday = keyof typeof DayOfWeek;
 
@@ -56,10 +57,9 @@
   const reportsParams = requireDateParamsContext(7);
 
   // Create resource with automatic layout registration
-  const weekdayResource = contextResource(
-    () => getWeekdayAverages(reportsParams.dateRangeInput),
-    { errorTitle: "Error loading week comparison" }
-  );
+  const weekdayResource = contextResource(() => getWeekdayAverages(reportsParams.dateRangeInput), {
+    errorTitle: "Error loading week comparison",
+  });
 
   const dateRangeDisplay = $derived.by(() => {
     return `${formatShortDate(reportsParams.startDate, true)} – ${formatShortDate(reportsParams.endDate, true)}`;
@@ -105,63 +105,60 @@
 </script>
 
 {#if weekdayResource.current}
-<div class="@container space-y-6">
-  <!-- The compared date range stays visible in the layout's print header. -->
-  <div class="flex flex-wrap items-center justify-center gap-2 @md:justify-start print:hidden">
-    <Button variant="outline" size="icon" onclick={previousWeek}>
-      <ChevronLeft class="h-4 w-4" />
-    </Button>
-    <div class="flex items-center gap-2 min-w-[200px] justify-center">
-      <Calendar class="h-4 w-4 text-muted-foreground" />
-      <span class="text-sm font-medium">{dateRangeDisplay}</span>
-    </div>
-    <Button variant="outline" size="icon" onclick={nextWeek}>
-      <ChevronRight class="h-4 w-4" />
-    </Button>
-    {#if !reportsParams.isDefault}
-      <Button variant="ghost" size="sm" onclick={goToCurrentWeek}>
-        Reset
+  <div class="@container space-y-6">
+    <!-- The compared date range stays visible in the layout's print header. -->
+    <div class="flex flex-wrap items-center justify-center gap-2 @md:justify-start print:hidden">
+      <Button variant="outline" size="icon" onclick={previousWeek}>
+        <ChevronLeft class="h-4 w-4" />
       </Button>
-    {/if}
-  </div>
+      <div class="flex items-center gap-2 min-w-[200px] justify-center">
+        <Calendar class="h-4 w-4 text-muted-foreground" />
+        <span class="text-sm font-medium">{dateRangeDisplay}</span>
+      </div>
+      <Button variant="outline" size="icon" onclick={nextWeek}>
+        <ChevronRight class="h-4 w-4" />
+      </Button>
+      {#if !reportsParams.isDefault}
+        <Button variant="ghost" size="sm" onclick={goToCurrentWeek}>Reset</Button>
+      {/if}
+    </div>
 
-  <div class="w-full space-y-2 rounded-sm border p-4 print:[--weekday-ink:45%]">
-    {#if chartData.length > 0}
-      <div class="h-[280px] @md:h-[360px] print:h-[520px]">
-        <LineChart
-          data={chartData}
-          x="time"
-          series={DAY_SERIES}
-          padding={{ top: 8, right: 8, bottom: 24, left: 48 }}
-          props={{
-            xAxis: { format: hourLabel },
-            yAxis: { label: bgLabel() },
-          }}
+    <div class="w-full space-y-2 rounded-sm border p-4 print:[--weekday-ink:45%]">
+      {#if chartData.length > 0}
+        <ChartSummary
+          text={`Line chart of glucose across the day, one line for each of ${DAY_SERIES.length} weekdays: ${DAY_SERIES.map((s) => s.label).join(", ")}.`}
         />
-      </div>
-      <ChartKey
-        items={DAY_SERIES.map((s) => ({
-          texture: s.texture,
-          label: s.label,
-          color: s.color,
-          shape: "line",
-        }))}
-      />
-    {:else if weekdayResource.current?.timeZoneUnavailableReason}
-      <p class="text-sm text-muted-foreground">
-        <TimeZoneNote reason={weekdayResource.current.timeZoneUnavailableReason}>
-          This report cannot average glucose by weekday and time of day.
-        </TimeZoneNote>
-      </p>
-    {:else}
-      <div class="flex h-[280px] items-center justify-center @md:h-[360px]">
-        <EmptyState
-          art="report-pages"
-          size="compact"
-          title="No data available for this week"
+        <div class="h-[280px] @md:h-[360px] print:h-[520px]">
+          <LineChart
+            data={chartData}
+            x="time"
+            series={DAY_SERIES}
+            padding={{ top: 8, right: 8, bottom: 24, left: 48 }}
+            props={{
+              xAxis: { format: hourLabel },
+              yAxis: { label: bgLabel() },
+            }}
+          />
+        </div>
+        <ChartKey
+          items={DAY_SERIES.map((s) => ({
+            texture: s.texture,
+            label: s.label,
+            color: s.color,
+            shape: "line",
+          }))}
         />
-      </div>
-    {/if}
+      {:else if weekdayResource.current?.timeZoneUnavailableReason}
+        <p class="text-sm text-muted-foreground">
+          <TimeZoneNote reason={weekdayResource.current.timeZoneUnavailableReason}>
+            This report cannot average glucose by weekday and time of day.
+          </TimeZoneNote>
+        </p>
+      {:else}
+        <div class="flex h-[280px] items-center justify-center @md:h-[360px]">
+          <EmptyState art="report-pages" size="compact" title="No data available for this week" />
+        </div>
+      {/if}
+    </div>
   </div>
-</div>
 {/if}

@@ -13,10 +13,15 @@ namespace Nocturne.Tests.Shared.Connectors;
 ///     id and external entry id a record type carries (device events match on the sync identifier,
 ///     state spans on the original id and connector food entries on the external entry id, for
 ///     example). A record of such a type with no key has nothing to
-///     skip on and is listed in <see cref="Unkeyed"/>. A record type with none of the three (entries
+///     skip on and is listed in <see cref="Unkeyed"/>. A record type with none of the four (entries
 ///     and profiles, for example) is only counted in <see cref="NotDeduplicated"/>, because its real
-///     key is not modelled. A patient device is keyed on its <see cref="PatientDevice.Id"/>, the way
-///     the store upserts it, and one without an id is unkeyed. <see cref="Offered"/> counts every
+///     key is not modelled. A device status is keyed on its <see cref="DeviceStatus.Id"/>. A repeat of
+///     that id through <see cref="PublishDeviceStatusAsync"/> replaces the stored one, the way the store
+///     updates it, and through <see cref="PublishRecentDeviceStatusAsync"/> is skipped, as the store
+///     publishes only the statuses it does not hold; one without an id is only
+///     counted in <see cref="NotDeduplicated"/>, because the store gives it a new id. A patient device
+///     is keyed on its <see cref="PatientDevice.Id"/>, the way the store upserts it, and one without an id is unkeyed. A heart rate with no sync identifier is
+///     keyed on its <see cref="HeartRate.Id"/>, the way the store matches it. <see cref="Offered"/> counts every
 ///     record handed over, kept or skipped, so a sync that fetched nothing is not mistaken for one
 ///     that skipped everything. The connector's state between runs is <see cref="State"/>, an
 ///     <see cref="InMemoryConnectorStateStore"/> unless the test hands it another.
@@ -97,6 +102,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 string? key;
                 if (record is PatientDevice device)
                     key = device.Id == Guid.Empty ? null : device.Id.ToString();
+                else if (record is HeartRate { SyncIdentifier: null or "" } heartRate)
+                    key = heartRate.Id;
                 else if (keyProperties.Count == 0)
                 {
                     _notDeduplicated[typeof(T).Name] = _notDeduplicated.GetValueOrDefault(typeof(T).Name) + 1;
@@ -119,23 +126,53 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     private Task<int?> KeepCounting<T>(IEnumerable<T> records) => Task.FromResult<int?>(Add(records));
 
+    /// <returns>The number of statuses newly stored.</returns>
+    private int AddStatuses(IEnumerable<DeviceStatus> statuses, bool replaceHeld)
+    {
+        var added = 0;
+
+        lock (_gate)
+        {
+            foreach (var status in statuses)
+            {
+                _offered[nameof(DeviceStatus)] = _offered.GetValueOrDefault(nameof(DeviceStatus)) + 1;
+
+                if (string.IsNullOrEmpty(status.Id))
+                {
+                    _notDeduplicated[nameof(DeviceStatus)] = _notDeduplicated.GetValueOrDefault(nameof(DeviceStatus)) + 1;
+                    continue;
+                }
+
+                var held = _stored.ContainsKey((nameof(DeviceStatus), status.Id));
+                if (!held)
+                    added++;
+                if (!held || replaceHeld)
+                    _stored[(nameof(DeviceStatus), status.Id)] = status;
+            }
+        }
+
+        return added;
+    }
+
     public Task<bool> PublishEntriesAsync(IEnumerable<Entry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(entries);
     public Task<int?> PublishRecentEntriesAsync(IEnumerable<Entry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(entries);
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredEntryIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
     public Task<int> DeleteEntriesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Task.FromResult(0);
     public Task<bool> PublishSensorGlucoseAsync(IEnumerable<SensorGlucose> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<DateTime?> GetLatestEntryTimestampAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
-    public Task<DateTime?> GetLatestSensorGlucoseTimestampAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
+    public Task<DateTime?> GetLatestEntryTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
+    public Task<DateTime?> GetLatestSensorGlucoseTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
 
     public Task<bool> PublishTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(treatments);
     public Task<bool> PublishBolusesAsync(IEnumerable<Bolus> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishBGChecksAsync(IEnumerable<BGCheck> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<bool> PublishTempBasalsAsync(IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default, IReadOnlySet<string>? kept = null) => Keep(records);
     public Task<bool> PublishBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<DateTime?> GetLatestTreatmentTimestampAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
-    public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
+    public Task<bool> RedateTempBasalsAsync(IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default) => Task.FromResult(true);
+    public Task<bool> RedateBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, CancellationToken cancellationToken = default) => Task.FromResult(true);
+    public Task<DateTime?> GetLatestTreatmentTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
+    public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
     public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
     public Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
@@ -150,11 +187,11 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<int?> PublishRecentTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(treatments);
     public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Task.FromResult(0);
 
-    public Task<bool> PublishDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(deviceStatuses);
-    public Task<int?> PublishRecentDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(deviceStatuses);
+    public Task<bool> PublishDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult(AddStatuses(deviceStatuses, replaceHeld: true) >= 0);
+    public Task<int?> PublishRecentDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult<int?>(AddStatuses(deviceStatuses, replaceHeld: false));
     public Task<bool> PublishDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishPatientDevicesAsync(IEnumerable<PatientDevice> devices, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(devices);
-    public Task<DateTime?> GetLatestDeviceStatusTimestampAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
+    public Task<DateTime?> GetLatestDeviceStatusTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
 
     public Task<bool> PublishProfilesAsync(IEnumerable<Profile> profiles, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(profiles);
     public Task<bool> PublishFoodAsync(IEnumerable<Food> foods, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(foods);
@@ -166,13 +203,16 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<int?> ReconcileConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult<int?>(0);
     public Task<bool> PublishActivityAsync(IEnumerable<Activity> activities, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(activities);
     public Task<int?> PublishRecentActivityAsync(IEnumerable<Activity> activities, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(activities);
+    public Task<IReadOnlyDictionary<string, DateTime>> GetStoredActivityIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
+    public Task<int> DeleteActivityAsync(string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) => Task.FromResult(0);
     public Task<bool> PublishStateSpansAsync(IEnumerable<StateSpan> stateSpans, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(stateSpans);
     public Task<bool> PublishProfileActivationsAsync(IEnumerable<ProfileActivation> activations, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(activations);
     public Task<bool> PublishSystemEventsAsync(IEnumerable<SystemEvent> systemEvents, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(systemEvents);
     public Task<bool> PublishNotesAsync(IEnumerable<Note> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<bool> PublishBodyWeightsAsync(IEnumerable<BodyWeight> records, string source, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<bool> PublishStepCountsAsync(IEnumerable<StepCount> records, string source, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<bool> PublishHeartRatesAsync(IEnumerable<HeartRate> records, string source, CancellationToken cancellationToken = default) => Keep(records);
-    public Task<DateTime?> GetLatestActivityTimestampAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
-    public Task<DateTime?> GetLatestStateSpanTimestampAsync(string source, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
+    public Task<bool> PublishBodyWeightsAsync(IEnumerable<BodyWeight> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<bool> PublishStepCountsAsync(IEnumerable<StepCount> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<bool> PublishHeartRatesAsync(IEnumerable<HeartRate> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<bool> PublishSleepSessionsAsync(IEnumerable<SleepSession> records, string source, CancellationToken cancellationToken = default) => Keep(records);
+    public Task<DateTime?> GetLatestActivityTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
+    public Task<DateTime?> GetLatestStateSpanTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
 }

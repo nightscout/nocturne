@@ -1,12 +1,13 @@
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Services.Platform;
 
 /// <summary>
-/// What each part of a clock face reads, and the scope that read takes. Both sides of a face use it:
+/// What each part of a clock face reads or does, and the scope it takes. Both sides of a face use it:
 /// saving a face that shows a part takes that part's scope, and a face serves a part only while its
-/// owner holds the scope. Anyone holding the face's link sees what it serves.
+/// owner holds the scope. Anyone holding the face's link sees and does what it serves.
 /// </summary>
 /// <remarks>
 /// The latest reading, its delta, arrow and age are the face's <see cref="Base"/>, which every face
@@ -64,8 +65,24 @@ public static class ClockFaceReadScopes
             required.Add(new("showAlerts", Scope.AlertsRead));
         if (config.Settings?.AllowMarkSeen == true)
             required.Add(new("allowMarkSeen", Scope.AlertsRead));
+        if (config.Settings?.AllowAcknowledge == true)
+            required.Add(AllowAcknowledge);
+        if (config.Settings?.AllowSnooze == true)
+            required.Add(AllowSnooze);
         return required;
     }
+
+    /// <summary>
+    /// Acknowledging an alarm from the face, which stops its escalation for everyone, so it takes the
+    /// scope that changes alerts and not only the one that reads them.
+    /// </summary>
+    public static readonly Requirement AllowAcknowledge = new("allowAcknowledge", Scope.AlertsReadWrite);
+
+    /// <summary>Snoozing an alarm from the face, which silences it for everyone; see <see cref="AllowAcknowledge"/>.</summary>
+    public static readonly Requirement AllowSnooze = new("allowSnooze", Scope.AlertsReadWrite);
+
+    /// <summary>The <see cref="ClockPartAccessDto.Type"/> of a face setting that takes a scope.</summary>
+    public const string SettingsPart = "settings";
 
     /// <summary>The element types whose values take a scope; the face's base takes none.</summary>
     private static readonly string[] DataTypes = ["summary", "iob", "cob", "basal", "forecast", "tracker", "trackers"];
@@ -105,6 +122,18 @@ public static class ClockFaceReadScopes
         yield return new ClockPartAccessDto { Type = "chart", MissingScope = Missing(OfChart(ChartWith(_ => { }))) };
         foreach (var (feature, chart) in ChartFeatures)
             yield return new ClockPartAccessDto { Type = "chart", Feature = feature, MissingScope = Missing(OfChart(chart)) };
+
+        yield return new ClockPartAccessDto
+        {
+            Type = SettingsPart, Feature = AllowAcknowledge.Part, MissingScope = Missing([AllowAcknowledge]),
+        };
+        yield return new ClockPartAccessDto
+        {
+            Type = SettingsPart,
+            Feature = AllowSnooze.Part,
+            MissingScope = Missing([AllowSnooze]),
+            SnoozeMinutes = ClockAlertActions.MaxSnoozeMinutes,
+        };
     }
 
     /// <summary>Whether a reader holding <paramref name="held"/> may be served the element.</summary>

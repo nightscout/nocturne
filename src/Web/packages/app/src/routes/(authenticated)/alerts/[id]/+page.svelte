@@ -14,7 +14,10 @@
   } from "#lib/api/generated/alertRules.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { toast } from "svelte-sonner";
-  import { conditionIssuesMessage } from "#lib/components/alerts/conditionIssues.svelte.js";
+  import {
+    conditionIssuesMessage,
+    renotifyIntervalRefusal,
+  } from "#lib/components/alerts/conditionIssues.svelte.js";
   import { holdFactLines, holdSinceText } from "#lib/components/alerts/holdText.svelte.js";
   import Hourglass from "@lucide/svelte/icons/hourglass";
   import { getAlertHistory } from "#lib/api/generated/alerts.generated.remote.js";
@@ -57,11 +60,14 @@
   import ChannelsNotSent from "#lib/components/alerts/ChannelsNotSent.svelte";
   import { channelNotSentMessage } from "#lib/components/alerts/channelState.svelte.js";
   import AdvancedSection from "#lib/components/alerts/AdvancedSection.svelte";
+  import SupersedesSection from "#lib/components/alerts/SupersedesSection.svelte";
+  import RepeatSection from "#lib/components/alerts/RepeatSection.svelte";
   import ReplayPanel from "#lib/components/alerts/ReplayPanel.svelte";
   import HistoryCheck from "#lib/components/alerts/HistoryCheck.svelte";
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
+  import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
   import { severity } from "#lib/components/alerts/severity.js";
-  import { endsLowCover, lastLowCoverMessage } from "#lib/components/alerts/lastLowCover.js";
+  import { endsLowCover, lastLowCoverMessage } from "#lib/components/alerts/lastLowCover.svelte.js";
   import {
     severityDescription,
     severityLabel,
@@ -71,6 +77,8 @@
     buildBody,
     freshnessIssue,
     markFreshnessSaved,
+    markRenotifySaved,
+    renotifyIssue,
     toReplayRule,
     validateChannels,
     type RuleEditorState,
@@ -101,9 +109,22 @@
   const settingOptionsQuery = getSettingOptions();
   const ruleQuery = $derived(getRule(ruleId));
 
+  let refusedInterval = $state<{
+    minutes: number | undefined;
+    sentence: string;
+  } | null>(null);
+  const intervalRefusal = $derived(
+    refusedInterval !== null && refusedInterval.minutes === editor.renotify?.intervalMinutes
+      ? refusedInterval.sentence
+      : undefined
+  );
+
   const historyQuery = $derived(getAlertHistory({ page: 1, pageSize: 25, alertRuleId: ruleId }));
 
-  const availableRules = $derived<{ id: string; name: string }[]>((rulesQuery.current ?? []).filter((r) => r.id !== ruleId).map((r) => ({ id: r.id ?? "", name: r.name ?? "(unnamed)" })));
+  const otherRules = $derived((rulesQuery.current ?? []).filter((r) => r.id !== ruleId));
+  const availableRules = $derived<{ id: string; name: string }[]>(
+    otherRules.map((r) => ({ id: r.id ?? "", name: r.name ?? "(unnamed)" }))
+  );
   const history = $derived<HistoryExcursionResponse[]>(historyQuery.current?.items ?? []);
   const historyLoading = $derived(historyQuery.current === undefined);
 
@@ -119,9 +140,7 @@
 
   // Smart-snooze controls — driven by the snooze sub-tree on clientConfig.
   let smartSnoozeOn = $derived(editor.clientConfig.snooze.smartSnooze);
-  let smartSnoozeMinutes = $derived(
-    editor.clientConfig.snooze.smartSnoozeExtendMinutes
-  );
+  let smartSnoozeMinutes = $derived(editor.clientConfig.snooze.smartSnoozeExtendMinutes);
 
   // Seed the editor state from the loaded rule once per ruleId. Rebuilds when
   // the route param changes (e.g. navigating from /alerts/foo to /alerts/bar).
@@ -134,6 +153,8 @@
       savedBody = buildBody(editor);
       savedEnabled = editor.isEnabled;
       seededId = ruleId;
+      refusedInterval = null;
+      error = null;
     });
   });
 
@@ -151,22 +172,29 @@
 
   async function save(): Promise<void> {
     const issue =
-      validateChannels(editor.channels) ?? freshnessIssue(editor, settingOptionsQuery.current);
+      validateChannels(editor.channels) ??
+      freshnessIssue(editor, settingOptionsQuery.current) ??
+      renotifyIssue(editor, settingOptionsQuery.current);
     if (issue) {
       error = issue;
       return;
     }
     saving = true;
     error = null;
+    refusedInterval = null;
     try {
       await updateRule({ id: ruleId, request: buildBody(editor) });
       markFreshnessSaved(editor);
+      markRenotifySaved(editor);
       savedBody = buildBody(editor);
       savedEnabled = editor.isEnabled;
       toast.success("Alert saved");
     } catch (e) {
       const described = describeSubmitError(e, "Failed to save the alert rule. Try again.");
-      error = conditionIssuesMessage(e) ?? described;
+      error = conditionIssuesMessage(e, settingOptionsQuery.current) ?? described;
+      const sentence = renotifyIntervalRefusal(e, settingOptionsQuery.current);
+      refusedInterval =
+        sentence === null ? null : { minutes: editor.renotify?.intervalMinutes, sentence };
     } finally {
       saving = false;
     }
@@ -177,8 +205,8 @@
     error = null;
     try {
       await deleteRule(ruleId);
-      await goto(resolve('alerts'));
-    } catch(e) {
+      await goto(resolve("alerts"));
+    } catch (e) {
       error = describeSubmitError(e, "Failed to delete the alert rule. Try again.");
     } finally {
       deleting = false;
@@ -246,9 +274,8 @@
   // ---- Smart snooze -----------------------------------------------------
 
   /**
-   * Snapshot the editor state into the dry-run rule shape, from the same body a
-   * save sends. Re-evaluated each time Run is pressed so unsaved edits between
-   * presses are picked up.
+   * Snapshot the editor state into the dry-run rule shape, from the same body a save sends.
+   * Re-evaluated each time Run is pressed so unsaved edits between presses are picked up.
    */
   const severitySchema = z.enum(AlertRuleSeverity);
 
@@ -256,7 +283,7 @@
     return toReplayRule(
       editor,
       ruleId,
-      settingOptionsQuery.current?.defaultGlucoseFreshnessMinutes,
+      settingOptionsQuery.current?.defaultGlucoseFreshnessMinutes
     );
   }
 
@@ -269,7 +296,11 @@
 
   function addSnoozeConditions(): void {
     editor.clientConfig.snooze.conditions = [
-      { type: "composite", _uid: crypto.randomUUID(), composite: { operator: "and", conditions: [] } },
+      {
+        type: "composite",
+        _uid: crypto.randomUUID(),
+        composite: { operator: "and", conditions: [] },
+      },
     ];
   }
 
@@ -308,7 +339,7 @@
         type="button"
         variant="ghost"
         size="icon"
-        onclick={() => goto(resolve('alerts'))}
+        onclick={() => goto(resolve("alerts"))}
         aria-label="Back to alerts"
       >
         <ArrowLeft class="h-4 w-4" />
@@ -363,7 +394,10 @@
     >
       <Hourglass class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div>
-        <p>{holdSinceText(hold)} This rule cannot open an alert until usable data comes back. After 24 hours with no usable data, Nocturne closes an open alert.</p>
+        <p>
+          {holdSinceText(hold)} This rule cannot open an alert until usable data comes back. After 24
+          hours with no usable data, Nocturne closes an open alert.
+        </p>
         {#each holdFactLines(hold) as line (line)}
           <p>{line}</p>
         {/each}
@@ -390,14 +424,10 @@
           <CardHeader class="flex flex-row items-start justify-between gap-4">
             <div class="space-y-1.5">
               <CardTitle>Name and severity</CardTitle>
-              <CardDescription>
-                The notification shows the name.
-              </CardDescription>
+              <CardDescription>The notification shows the name.</CardDescription>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              <Label class="cursor-pointer" for="rule-enabled">
-                Enabled
-              </Label>
+              <Label class="cursor-pointer" for="rule-enabled">Enabled</Label>
               <Switch
                 id="rule-enabled"
                 data-testid="alert-enabled"
@@ -443,7 +473,9 @@
                   if (parsed.success) editor.severity = parsed.data;
                 }}
               >
-                <Select.Trigger id="rule-severity" data-testid="alert-severity">{severityLabel(editor.severity)}</Select.Trigger>
+                <Select.Trigger id="rule-severity" data-testid="alert-severity"
+                  >{severityLabel(editor.severity)}</Select.Trigger
+                >
                 <Select.Content>
                   {#each severityOptions as o (o.value)}
                     <Select.Item value={o.value} label={o.label} />
@@ -473,16 +505,11 @@
         <Card data-testid="alert-condition-card">
           <CardHeader>
             <CardTitle>Condition</CardTitle>
-            <CardDescription>
-              The alert starts when these conditions are true.
-            </CardDescription>
+            <CardDescription>The alert starts when these conditions are true.</CardDescription>
           </CardHeader>
           <CardContent>
             {#if editor.condition}
-              <RuleBuilder
-                bind:node={editor.condition}
-                availableRules={availableRules}
-              />
+              <RuleBuilder bind:node={editor.condition} {availableRules} />
             {/if}
           </CardContent>
         </Card>
@@ -496,12 +523,44 @@
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-3">
-            <ChannelsSection
-              bind:channels={editor.channels}
-              severity={editor.severity}
-              {ruleId}
-            />
+            <ChannelsSection bind:channels={editor.channels} severity={editor.severity} {ruleId} />
             <OpenOnlyWarning channels={editor.channels} />
+          </CardContent>
+        </Card>
+
+        <Card data-testid="alert-repeat-card">
+          <CardHeader>
+            <CardTitle>Repeat</CardTitle>
+            <CardDescription>
+              Send the alert again while it is active and no one acknowledges it, and make it
+              stronger as it continues.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <RepeatSection
+              bind:renotify={editor.renotify}
+              bind:channels={editor.channels}
+              options={settingOptionsQuery.current}
+              {intervalRefusal}
+            />
+          </CardContent>
+        </Card>
+
+        <Card data-testid="alert-supersedes-card">
+          <CardHeader>
+            <CardTitle>Alerts this alert replaces</CardTitle>
+            <CardDescription>
+              While this alert is active, the alerts you select stay in the list but send nothing.
+              When this alert stops, an alert that is still active sends again.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <SupersedesSection
+              bind:supersedes={editor.supersedes}
+              rules={otherRules}
+              channels={editor.channels}
+              blocked={ruleQuery.current?.cannotSupersede ?? []}
+            />
           </CardContent>
         </Card>
 
@@ -515,7 +574,7 @@
               bind:enabled={editor.autoResolveEnabled}
               bind:condition={editor.autoResolveCondition}
               firingCondition={editor.condition}
-              availableRules={availableRules}
+              {availableRules}
             />
           </CardContent>
         </Card>
@@ -532,16 +591,14 @@
           <CardHeader>
             <CardTitle>Smart snooze</CardTitle>
             <CardDescription>
-              When you snooze this alert, Nocturne can extend the snooze for you. Each
-              extension counts toward the snooze limit of the alert. If there is no recent
-              glucose reading, the alert starts again.
+              When you snooze this alert, Nocturne can extend the snooze for you. Each extension
+              counts toward the snooze limit of the alert. If there is no recent glucose reading,
+              the alert starts again.
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
             <div class="flex items-center justify-between gap-2">
-              <Label class="cursor-pointer" for="smart-snooze">
-                Enable smart snooze
-              </Label>
+              <Label class="cursor-pointer" for="smart-snooze">Enable smart snooze</Label>
               <Switch
                 id="smart-snooze"
                 checked={smartSnoozeOn}
@@ -559,8 +616,7 @@
                   value={smartSnoozeMinutes}
                   oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
                     const n = Number(e.currentTarget.value);
-                    if (Number.isFinite(n))
-                      editor.clientConfig.snooze.smartSnoozeExtendMinutes = n;
+                    if (Number.isFinite(n)) editor.clientConfig.snooze.smartSnoozeExtendMinutes = n;
                   }}
                 />
               </div>
@@ -569,7 +625,7 @@
                   {#each editor.clientConfig.snooze.conditions as _c, i (i)}
                     <RuleBuilder
                       bind:node={editor.clientConfig.snooze.conditions[i]}
-                      availableRules={availableRules}
+                      {availableRules}
                       purpose="snooze"
                     />
                   {/each}
@@ -594,7 +650,9 @@
     </div>
 
     <!-- Right rail: test alert + historic firings -->
-    <aside class="min-w-0 @3xl:sticky @3xl:top-[calc(var(--app-sticky-top,0px)_+_var(--editor-bar-height,0px)_+_1.5rem)] self-start space-y-4">
+    <aside
+      class="min-w-0 @3xl:sticky @3xl:top-[calc(var(--app-sticky-top,0px)_+_var(--editor-bar-height,0px)_+_1.5rem)] self-start space-y-4"
+    >
       <Card>
         <CardHeader>
           <CardTitle class="text-base">Check the alert</CardTitle>
@@ -660,9 +718,7 @@
         </CardHeader>
         <CardContent class="space-y-1.5">
           {#if historyLoading}
-            <div
-              class="flex items-center justify-center py-4 text-muted-foreground"
-            >
+            <div class="flex items-center justify-center py-4 text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
             </div>
           {:else if history.length === 0}
@@ -675,43 +731,46 @@
           {:else}
             <div class="max-h-72 overflow-y-auto space-y-1">
               {#each history as h (h.id)}
-                <div
-                  class="flex items-center gap-1 rounded-md border bg-background pr-1 hover:bg-muted"
-                >
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    class="flex min-w-0 flex-1 items-center text-left"
-                    onclick={() => openReplay(h.startedAt)}
-                    title="Replay this day"
-                  >
-                    <span
-                      class="h-1.5 w-1.5 shrink-0 rounded-full {severity(
-                        h.severity,
-                        'dot'
-                      )}"
-                      aria-hidden="true"
-                    ></span>
-                    <span class="min-w-0 flex-1 truncate tabular-nums">
-                      {formatHistoryRow(h.startedAt)}
-                    </span>
-                    {#if h.acknowledgedAt}
-                      <Check class="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-                      <span class="sr-only">Acknowledged</span>
-                    {/if}
-                  </Button>
-                  {#if dayInReviewHref(h.startedAt)}
+                <div class="rounded-md border bg-background">
+                  <div class="flex items-center gap-1 rounded-md pr-1 hover:bg-muted">
                     <Button
-                      variant="ghost-muted"
-                      size="icon-xs"
-                      class="shrink-0"
-                      href={dayInReviewHref(h.startedAt)}
-                      title="Open day in review"
-                      aria-label="Open day in review"
+                      variant="ghost"
+                      size="xs"
+                      class="flex min-w-0 flex-1 items-center text-left"
+                      onclick={() => openReplay(h.startedAt)}
+                      title="Replay this day"
                     >
-                      <CalendarDays class="h-3.5 w-3.5" />
+                      <span
+                        class="h-1.5 w-1.5 shrink-0 rounded-full {severity(h.severity, 'dot')}"
+                        aria-hidden="true"
+                      ></span>
+                      <span class="min-w-0 flex-1 truncate tabular-nums">
+                        {formatHistoryRow(h.startedAt)}
+                      </span>
+                      {#if h.acknowledgedAt}
+                        <Check class="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span class="sr-only">Acknowledged</span>
+                      {/if}
                     </Button>
-                  {/if}
+                    {#if dayInReviewHref(h.startedAt)}
+                      <Button
+                        variant="ghost-muted"
+                        size="icon-xs"
+                        class="shrink-0"
+                        href={dayInReviewHref(h.startedAt)}
+                        title="Open day in review"
+                        aria-label="Open day in review"
+                      >
+                        <CalendarDays class="h-3.5 w-3.5" />
+                      </Button>
+                    {/if}
+                  </div>
+                  <AlertTimeline
+                    timeline={h.timeline}
+                    startedAt={h.startedAt}
+                    endedAt={h.endedAt}
+                    class="px-2 pb-1.5"
+                  />
                 </div>
               {/each}
             </div>
@@ -731,7 +790,7 @@
   onConfirm={save}
 >
   {#snippet description()}
-    {lastLowCoverMessage}
+    {lastLowCoverMessage()}
   {/snippet}
 </ConfirmDialog>
 
@@ -744,23 +803,24 @@
 >
   {#snippet description()}
     {#if lastLowCover}
-      {lastLowCoverMessage}
+      {lastLowCoverMessage()}
     {/if}
-    This rule will stop firing immediately. Existing alert history is preserved. This action
-    cannot be undone.
+    This rule will stop firing immediately. Existing alert history is preserved. This action cannot be
+    undone.
   {/snippet}
 </ConfirmDialog>
 
 <Dialog.Root bind:open={replayOpen}>
-  <!-- eslint-disable-next-line shadcn/no-restyle -- the replay workbench fills the viewport; its bordered header and scrolling body pad themselves, so the dialog cannot -->
-  <Dialog.Content class="flex h-[90vh] max-h-[90vh] w-[calc(100vw-1rem)] max-w-6xl flex-col gap-0 overflow-hidden p-0 sm:w-[95vw] sm:max-w-7xl">
+  <!-- eslint-disable shadcn/no-restyle -- the replay workbench fills the viewport; its bordered header and scrolling body pad themselves, so the dialog cannot -->
+  <Dialog.Content
+    class="flex h-[90vh] max-h-[90vh] w-[calc(100vw-1rem)] max-w-6xl flex-col gap-0 overflow-hidden p-0 sm:w-[95vw] sm:max-w-7xl"
+  >
     <Dialog.Header class="border-b px-4 py-3">
       <Dialog.Title class="flex items-center gap-2">
         <PlayCircle class="h-4 w-4" /> Replay
       </Dialog.Title>
       <Dialog.Description>
-        This alert and your other alerts, played against the glucose of that day. Nothing is
-        sent.
+        This alert and your other alerts, played against the glucose of that day. Nothing is sent.
       </Dialog.Description>
     </Dialog.Header>
 
@@ -774,4 +834,5 @@
       />
     </div>
   </Dialog.Content>
+  <!-- eslint-enable shadcn/no-restyle -->
 </Dialog.Root>

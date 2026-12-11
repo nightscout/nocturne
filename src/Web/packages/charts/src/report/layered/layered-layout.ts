@@ -6,7 +6,7 @@
 import { area, curveMonotoneX, curveStepAfter, line } from "d3";
 import { scaleLinear } from "d3-scale";
 import { resolveChartColor } from "../../colors.js";
-import { isChartColor } from "../../enums.js";
+import { isChartColor, type ChartColor } from "../../enums.js";
 import type { ChartFormat } from "../../format.js";
 import { textureKey, type TextureKey } from "../../print/patterns.js";
 import { cohortBands, type BandColors } from "../percentile-bands.js";
@@ -44,9 +44,9 @@ export function num(row: ReportRow | undefined, name: string | null | undefined)
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-/** The x field a layer's rows lie along: its x, or a span's start. */
+/** The x field a layer's rows lie along: its x, or a span's or a step's start. */
 export function xFieldOf(layer: Pick<ReportLayer, "mark" | "bindings">): string {
-  return (layer.mark === "spans" ? layer.bindings.start : layer.bindings.x) ?? "";
+  return (layer.mark === "spans" || layer.mark === "steps" ? layer.bindings.start : layer.bindings.x) ?? "";
 }
 
 /** The axis a track's layers are drawn along: its own, else the panel's. */
@@ -128,7 +128,7 @@ export function rawAcross(groups: readonly AxisGroup[], raw: number): number[] {
 }
 
 /** The order marks are painted in on a track: fills under strokes, so a later bar or area never hides a line or a point. */
-const PAINT_ORDER: Record<ReportLayer["mark"], number> = { spans: 0, area: 1, band: 1, bars: 2, line: 3, points: 4, markers: 5 };
+const PAINT_ORDER: Record<ReportLayer["mark"], number> = { spans: 0, area: 1, band: 1, bars: 2, line: 3, steps: 3, points: 4, markers: 5 };
 
 /** A track's drawn layers in paint order: fills first, then lines, points and markers; the spec's order within each. */
 export function paintOrder(track: ReportTrack): ReportLayer[] {
@@ -171,6 +171,71 @@ export function xExtent(panel: Pick<ReportPanel, "tracks" | "window" | "xKind">)
     return [min - pad, max + pad];
   }
   return [min, max];
+}
+
+/**
+ * Time after the panel's own range that a host shows on a time axis: nothing is measured there, so the axis runs on
+ * to `until`, `now` is marked with the host's word and the time after it is shaded.
+ */
+export interface ChartHorizon {
+  /** The instant the panel's data ends at, in Unix milliseconds. */
+  now: number;
+  /** Where the axis ends, in Unix milliseconds; a horizon that ends at or before the panel's range changes nothing. */
+  until: number;
+  /** The word at the mark of `now`. */
+  nowLabel: string;
+  /**
+   * A time the host names, such as a due date: a dashed rule there, with the host's words over it. A time after the
+   * end of the axis has no rule: its words are at the axis's end.
+   */
+  mark?: { at: number; label: string };
+}
+
+/**
+ * The colour a host draws a layer in, by the layer's id, in place of the API's: a chart colour, or null for the chart's
+ * own ink. For a host whose page gives a layer a meaning that the colour must carry, such as a goal drawn as the same
+ * mark across a page. A layer not named keeps the API's colours.
+ */
+export type LayerColors = Record<string, ChartColor | null>;
+
+/** The panel with each layer `colors` names drawn in the colour it gives: every field of the layer takes it. */
+export function withLayerColors(panel: ReportPanel, colors: LayerColors | undefined): ReportPanel {
+  if (!colors) return panel;
+  return {
+    ...panel,
+    tracks: panel.tracks.map((track) => ({
+      ...track,
+      layers: track.layers.map((layer) => {
+        if (!(layer.id in colors)) return layer;
+        return {
+          ...layer,
+          color: colors[layer.id] ?? undefined,
+          fields: layer.fields.map((field) => ({ ...field, color: undefined })),
+        };
+      }),
+    })),
+  };
+}
+
+/**
+ * The panel with its time axis run on to the horizon's end. A step that ends where the panel's range ends is still
+ * in force, so it runs on too.
+ */
+export function withHorizon(panel: ReportPanel, horizon: ChartHorizon | undefined): ReportPanel {
+  if (!horizon || (panel.xKind ?? "time") !== "time" || horizon.until <= panel.window.to) return panel;
+  const end = panel.window.to;
+  return {
+    ...panel,
+    window: { ...panel.window, to: horizon.until },
+    tracks: panel.tracks.map((track) => ({
+      ...track,
+      layers: track.layers.map((layer) => {
+        const field = layer.bindings.end;
+        if (layer.mark !== "steps" || !field) return layer;
+        return { ...layer, rows: layer.rows.map((row) => (row[field] === end ? { ...row, [field]: horizon.until } : row)) };
+      }),
+    })),
+  };
 }
 
 /** The least distance between two distinct values: the width of a slot that starts at each. */
@@ -384,6 +449,23 @@ export function areaPath(
       .y1((r) => y(num(r, high)!))
       .curve(step ? curveStepAfter : curveMonotoneX)(sortedBy(rows, xName)) ?? ""
   );
+}
+
+/** Minutes in a day: the end of a time-of-day axis. */
+const DAY_MINUTES = 1440;
+
+/**
+ * A line, area or band across the hours of a day, closed at midnight: its rows at 00:00 again at 24:00, so the
+ * drawing runs to the axis's end and meets its start, as a day's profile does. Any other layer is as it is, as is one
+ * that has a row at 24:00 already.
+ */
+export function closedDay(layer: ReportLayer): ReportLayer {
+  if (layer.xKind !== "time_of_day" || (layer.mark !== "line" && layer.mark !== "area" && layer.mark !== "band")) return layer;
+  const xName = layer.bindings.x ?? "";
+  if (layer.rows.some((r) => (num(r, xName) ?? 0) >= DAY_MINUTES)) return layer;
+  const midnight = layer.rows.filter((r) => num(r, xName) === 0);
+  if (midnight.length === 0) return layer;
+  return { ...layer, rows: [...layer.rows, ...midnight.map((r) => ({ ...r, [xName]: DAY_MINUTES }))] };
 }
 
 function sortedBy(rows: readonly ReportRow[], name: string): ReportRow[] {
@@ -632,6 +714,63 @@ export function hasValues(panel: Pick<ReportPanel, "tracks">): boolean {
   );
 }
 
+/** A step of a steps layer in pixels: its value held from its start to its end. */
+export interface StepSegment {
+  key: string;
+  x1: number;
+  x2: number;
+  y: number;
+  color: string;
+}
+
+/** Where one step of a field meets the next that starts where it ends: the vertical between their values. */
+export interface StepRiser {
+  key: string;
+  x: number;
+  y1: number;
+  y2: number;
+  color: string;
+}
+
+/** A reached step's filled mark at its value, and the time it was reached, which it is labelled with. */
+export interface ReachedMark {
+  key: string;
+  cx: number;
+  cy: number;
+  color: string;
+  at: number;
+}
+
+/**
+ * A steps layer's geometry: each row's value of each drawn field from its start to its end, a riser where a step
+ * of a field starts where another of it ends, and a filled mark where a step was reached, held to its step's value.
+ */
+export function stepMarks(layer: ReportLayer, x: XPixel, y: YPixel): { steps: StepSegment[]; risers: StepRiser[]; reached: ReachedMark[] } {
+  const { start, end, reached: reachedField } = layer.bindings;
+  const steps: StepSegment[] = [];
+  const risers: StepRiser[] = [];
+  const reached: ReachedMark[] = [];
+  for (const field of boundFields(layer, layer.bindings.y)) {
+    const color = fieldColor(layer, field);
+    const placed = sortedBy(
+      layer.rows.filter((r) => num(r, start) !== null && num(r, end) !== null && num(r, field.name) !== null),
+      start ?? "",
+    );
+    placed.forEach((row, i) => {
+      const from = num(row, start)!;
+      const to = num(row, end)!;
+      const value = num(row, field.name)!;
+      steps.push({ key: `${i}-${field.name}`, x1: x(from), x2: x(to), y: y(value), color });
+      const next = placed[i + 1];
+      if (next && num(next, start) === to && num(next, field.name) !== value)
+        risers.push({ key: `${i}-${field.name}`, x: x(to), y1: y(value), y2: y(num(next, field.name)!), color });
+      const at = num(row, reachedField);
+      if (at !== null) reached.push({ key: `${i}-${field.name}`, cx: x(at), cy: y(value), color, at });
+    });
+  }
+  return { steps, risers, reached };
+}
+
 /** One span of a spans layer, in pixels, in its lane. */
 export interface SpanRect {
   key: string;
@@ -716,7 +855,7 @@ export function rowMatch(panel: Pick<ReportPanel, "tracks" | "window" | "xKind" 
  * slot; else every series' row at the nearest x, within the match's tolerance.
  */
 export function rowsAt(layer: ReportLayer, raw: number, match: RowMatch): ReportRow[] {
-  if (layer.mark === "spans") {
+  if (layer.mark === "spans" || layer.mark === "steps") {
     const { start, end } = layer.bindings;
     return layer.rows.filter((r) => {
       const from = num(r, start) ?? Infinity;
@@ -748,7 +887,7 @@ export interface TipEntry {
   key: string;
   label: string;
   value: string;
-  /** A band's middle half (or its one shaded span) at the pointer, "118–185"; null for every other mark. */
+  /** A two-edge band's shaded span at the pointer, "118–185"; null for every other mark. */
   range: string | null;
   color: string | null;
   /** The API's sentences about the layer's rows here, under its last entry. */
@@ -759,8 +898,9 @@ export interface TipEntry {
 export type TipValue = (value: ReportRow[string], field: ReportField, unit: boolean) => string;
 
 /**
- * What the tooltip lists for a layer at its `rows` under the pointer. A band of one set is one entry: the
- * layer's name, its middle line's value and its shaded span's ends, since its edges are parts of one band; a band of
+ * What the tooltip lists for a layer at its `rows` under the pointer. A band of one set with two edges is one entry: the
+ * layer's name, its middle line's value and its shaded span's ends, since its edges are parts of one band; one with
+ * four edges (a percentile profile) is its name and middle value, then each edge's value from the top down; a band of
  * edges only is its name and its outer ends.
  * Spans name their state; every other mark lists each drawn field. The rows' sentences sit under the
  * layer's last entry, so each says which layer it is about.
@@ -780,8 +920,21 @@ export function tipEntries(layer: ReportLayer, rows: readonly ReportRow[], text:
   const severalSeries = !!series && new Set(layer.rows.map((r) => r[series])).size > 1;
   const edges = layer.bindings.edges ?? [];
   const middle = boundFields(layer, layer.bindings.y)[0];
-  if (layer.mark === "band" && !severalSeries && middle && (edges.length === 2 || edges.length === 4)) {
-    const [low, high] = boundFields(layer, edges.length === 4 ? [edges[1], edges[2]] : edges);
+  if (layer.mark === "band" && !severalSeries && middle && edges.length === 4) {
+    const bounds = boundFields(layer, [...edges].reverse());
+    return withNotes(
+      rows
+        .filter((row) => row[middle.name] !== null && row[middle.name] !== undefined)
+        .flatMap((row, i) => [
+          { key: `${layer.id}-${i}`, label: title, value: text(row[middle.name], middle, true), range: null, color: fieldColor(layer, middle), notes: [] },
+          ...bounds
+            .filter((edge) => row[edge.name] != null)
+            .map((edge) => ({ key: `${layer.id}-${i}-${edge.name}`, label: edge.label, value: text(row[edge.name], edge, true), range: null, color: null, notes: [] })),
+        ]),
+    );
+  }
+  if (layer.mark === "band" && !severalSeries && middle && edges.length === 2) {
+    const [low, high] = boundFields(layer, edges);
     return withNotes(
       rows
         .filter((row) => row[middle.name] !== null && row[middle.name] !== undefined)

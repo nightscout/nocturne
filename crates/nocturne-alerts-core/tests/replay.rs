@@ -50,6 +50,8 @@ fn rule(n: u128, kind: ConditionKind, params: Value) -> Rule {
         on_unknown: OnUnknown::Hold,
         glucose_freshness: DEFAULT_GLUCOSE_FRESHNESS,
         enabled_at: None,
+        supersedes: Vec::new(),
+        renotify: None,
     }
 }
 

@@ -3,6 +3,7 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -30,7 +31,11 @@ public class AlertRuleRepository : IAlertRuleRepository
     /// staged on the unit and not saved: the owner saves it, through <c>AlertRuleRearm</c> when the
     /// change invalidates a re-arm hold, so the save and the hold's clear land in one transaction.
     /// A read tracks its rows, so a write on the same unit edits the rows it read in place: no row
-    /// is loaded twice, and only the columns the write changed are saved.
+    /// is loaded twice, and only the columns the write changed are saved. A write to a rule another
+    /// writer deleted since the read finds it gone, as on a repository that opens its own context:
+    /// it returns <c>false</c> or null, changes nothing, and the unit forgets the rule. A rule
+    /// deleted after the write, before the owner's save, fails that save with a
+    /// <see cref="DbUpdateConcurrencyException"/>.
     /// </summary>
     public AlertRuleRepository(DbUnitOfWork unit, TimeProvider time)
     {
@@ -50,6 +55,21 @@ public class AlertRuleRepository : IAlertRuleRepository
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
+    private const int RelationLockClass = 0x4E41_5252;
+
+    /// <summary>
+    /// Holds the tenant's lock on the relations between its rules (<c>alert_state</c> references and
+    /// <c>supersedes</c>) to the unit's commit. A writer takes it before it reads the relations it checks
+    /// a write against, so two saves cannot each pass a check the other's write breaks, such as each
+    /// adding one half of a cycle.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The repository has no unit, or no transaction is open on it.</exception>
+    public Task LockRelationsAsync(CancellationToken ct)
+    {
+        var unit = _unit ?? throw new InvalidOperationException("The relation lock is held by a unit's transaction.");
+        return unit.Context.LockForTransactionAsync(RelationLockClass, unit.Context.TenantId, ct);
+    }
+
     /// <inheritdoc/>
     public virtual async Task<Guid> CreateAsync(NewAlertRule rule, CancellationToken ct)
     {
@@ -57,9 +77,45 @@ public class AlertRuleRepository : IAlertRuleRepository
         var db = lease.Context;
 
         var entity = NewEntity(db.TenantId, rule, Now);
+        await LinkPresetAsync(db, entity, ct);
         db.AlertRules.Add(entity);
         await SaveAsync(db, ct);
         return entity.Id;
+    }
+
+    /// <summary>
+    /// Links <paramref name="created"/> with the tenant's rules of the presets its preset supersedes
+    /// or is superseded by (<see cref="AlertPreset.Supersedes"/>), whichever was created first. A link
+    /// that would close a cycle with a relation the caller gave is left out.
+    /// </summary>
+    private static async Task LinkPresetAsync(NocturneDbContext db, AlertRuleEntity created, CancellationToken ct)
+    {
+        if (created.Preset is not { } preset)
+            return;
+
+        var stored = await db.AlertRules.Where(r => r.Id != created.Id).ToListAsync(ct);
+        var staged = db.ChangeTracker.Entries<AlertRuleEntity>()
+            .Where(e => e.State == EntityState.Added && e.Entity.Id != created.Id)
+            .Select(e => e.Entity);
+        var others = stored.Concat(staged).ToList();
+        var relation = others.Append(created).ToDictionary(r => r.Id, r => r.Supersedes ?? []);
+        void Link(AlertRuleEntity higher, AlertRuleEntity lower)
+        {
+            if (relation[higher.Id].Contains(lower.Id)
+                || RuleGraph.Reaches([lower.Id], higher.Id, id => relation.GetValueOrDefault(id) ?? []))
+                return;
+            List<Guid> linked = [.. relation[higher.Id], lower.Id];
+            higher.Supersedes = linked;
+            relation[higher.Id] = linked;
+        }
+
+        foreach (var other in others.Where(r => r.Preset is not null))
+        {
+            if (AlertPresets.Supersedes(preset, other.Preset!))
+                Link(created, other);
+            if (AlertPresets.Supersedes(other.Preset!, preset))
+                Link(other, created);
+        }
     }
 
     /// <inheritdoc/>
@@ -75,6 +131,46 @@ public class AlertRuleRepository : IAlertRuleRepository
         var wasEnabled = entity.IsEnabled;
         Apply(entity, rule);
         StampEnabled(entity, wasEnabled, Now);
+        entity.UpdatedAt = Now;
+        await SaveAsync(db, ct);
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> SetManagedFieldsAsync(Guid ruleId, AlertRuleManagedFields fields, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+
+        var entity = await LoadAsync(db, ruleId, withChannels: false, ct);
+        if (entity is null)
+            return false;
+
+        if (fields.Name is { } name)
+            entity.Name = name;
+        if (fields.Description is { } description)
+            entity.Description = description.Text;
+        if (fields.ConditionType is { } conditionType)
+            entity.ConditionType = conditionType;
+        if (fields.ConditionParams is { } conditionParams)
+            entity.ConditionParams = conditionParams;
+        if (fields.ScopeClass is { } scopeClass)
+            entity.ScopeClass = scopeClass;
+        if (fields.Severity is { } severity)
+            entity.Severity = severity;
+        if (fields.ReviewReason is { } reviewReason)
+            entity.ReviewReason = reviewReason.Text;
+        if (fields.AllowThroughDnd is { } allowThroughDnd)
+            entity.AllowThroughDnd = allowThroughDnd;
+        if (fields.AutoResolveParams is { } autoResolveParams)
+            entity.AutoResolveParams = autoResolveParams;
+        if (fields.IsEnabled is { } isEnabled)
+        {
+            var wasEnabled = entity.IsEnabled;
+            entity.IsEnabled = isEnabled;
+            StampEnabled(entity, wasEnabled, Now);
+        }
+
         entity.UpdatedAt = Now;
         await SaveAsync(db, ct);
         return true;
@@ -307,6 +403,32 @@ public class AlertRuleRepository : IAlertRuleRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<bool> SetRenotifyIfNoneAsync(Guid ruleId, AlertRenotify renotify, CancellationToken ct)
+    {
+        if (_unit is not null)
+            throw new InvalidOperationException("A unit stages the save, so the row lock would end before the write.");
+
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+
+        return await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                var locked = await db.AlertRules
+                    .FromSql($"SELECT * FROM alert_rules WHERE id = {ruleId} FOR UPDATE")
+                    .ToListAsync(token);
+                if (locked.SingleOrDefault() is not { Renotify: null } entity)
+                    return false;
+
+                entity.Renotify = AlertRenotify.ToStored(renotify);
+                entity.UpdatedAt = Now;
+                await SaveAsync(db, token);
+                return true;
+            },
+            ct: ct);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<SeededAlertRules> CreateMissingByNameAsync(
         IReadOnlyList<NewAlertRule> rules, CancellationToken ct)
     {
@@ -340,13 +462,22 @@ public class AlertRuleRepository : IAlertRuleRepository
 
     /// <summary>
     /// The rule as tracked, from the context first so a rule this unit has staged is found, with its
-    /// channels loaded when asked for.
+    /// channels loaded when asked for. A rule the context tracked from a read is looked up again in
+    /// the database, so one deleted since is not found, and the context forgets it and its channels.
     /// </summary>
     private static async Task<AlertRuleEntity?> LoadAsync(
         NocturneDbContext db, Guid ruleId, bool withChannels, CancellationToken ct)
     {
-        var rule = db.AlertRules.Local.FirstOrDefault(r => r.Id == ruleId)
-            ?? await db.AlertRules.FirstOrDefaultAsync(r => r.Id == ruleId, ct);
+        var tracked = db.AlertRules.Local.FirstOrDefault(r => r.Id == ruleId);
+        if (tracked is not null
+            && db.Entry(tracked).State != EntityState.Added
+            && !await db.AlertRules.AsNoTracking().AnyAsync(r => r.Id == ruleId, ct))
+        {
+            Forget(db, tracked);
+            return null;
+        }
+
+        var rule = tracked ?? await db.AlertRules.FirstOrDefaultAsync(r => r.Id == ruleId, ct);
         if (rule is null || !withChannels)
             return rule;
 
@@ -354,6 +485,13 @@ public class AlertRuleRepository : IAlertRuleRepository
         if (!channels.IsLoaded && db.Entry(rule).State != EntityState.Added)
             await channels.LoadAsync(ct);
         return rule;
+    }
+
+    private static void Forget(NocturneDbContext db, AlertRuleEntity rule)
+    {
+        foreach (var channel in db.ChangeTracker.Entries<AlertRuleChannelEntity>().Where(e => e.Entity.AlertRuleId == rule.Id).ToList())
+            channel.State = EntityState.Detached;
+        db.Entry(rule).State = EntityState.Detached;
     }
 
     private static AlertRuleEntity NewEntity(Guid tenantId, NewAlertRule rule, DateTime now)
@@ -364,6 +502,7 @@ public class AlertRuleRepository : IAlertRuleRepository
             TenantId = tenantId,
             ManagedBy = rule.ManagedBy,
             StarterKind = rule.StarterKind,
+            Preset = rule.Preset,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -403,6 +542,9 @@ public class AlertRuleRepository : IAlertRuleRepository
         entity.ReviewReason = rule.ReviewReasonToStore;
         entity.OnUnknown = rule.OnUnknown;
         entity.GlucoseFreshnessMinutes = rule.GlucoseFreshnessMinutes;
+        if (rule.Supersedes is { } supersedes)
+            entity.Supersedes = [.. supersedes.Distinct()];
+        entity.Renotify = AlertRenotify.ToStored(rule.Renotify);
     }
 
     private static AlertRuleChannelEntity NewChannel(
@@ -430,6 +572,7 @@ public class AlertRuleRepository : IAlertRuleRepository
                 ? null
                 : channel.RecipientSubjectId ?? stamps?.RecipientSubjectId,
             SortOrder = sortOrder,
+            FromLevel = channel.FromLevel,
             CreatedAt = now,
         };
     }

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Events;
 
@@ -68,7 +69,7 @@ public class CompositeDataEventSink<T>(
         {
             await action(sink);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             logger?.LogError(ex, "Data event sink {SinkType} failed", sink.GetType().Name);
         }

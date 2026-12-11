@@ -17,7 +17,7 @@ namespace Nocturne.API.Tests.Integration.Auth;
 /// The relying party's registered configuration, the options each ceremony builds its own from, is
 /// the same after any number of passkey sign-ins from different hosts.
 /// </summary>
-[Collection(ApiIntegrationShards.Four)]
+[Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class PasskeyCeremonyOriginIntegrationTests : ApiIntegrationTestBase
 {

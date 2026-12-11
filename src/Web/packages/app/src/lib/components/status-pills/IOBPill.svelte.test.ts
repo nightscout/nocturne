@@ -6,12 +6,11 @@ import type { IOBPillData } from "#lib/types/status-pills.js";
 import IOBPill from "./IOBPill.svelte";
 
 /**
- * A device status carries an explicit `null` for a number the uploader had no
- * value for, and the pill data types declare those fields `number | undefined`
- * without anything enforcing it. The popover rows are built eagerly — StatusPill
- * reads `info.length` on every render — so a `null` reaching a `.toFixed` throws
- * during the dashboard's own render, and the authenticated layout's boundary
- * replaces the whole page with "Something went wrong".
+ * A device status carries an explicit `null` for a number the uploader had no value for, and the
+ * pill data types declare those fields `number | undefined` without anything enforcing it. The
+ * popover rows are built eagerly — StatusPill reads `info.length` on every render — so a `null`
+ * reaching a `.toFixed` throws during the dashboard's own render, and the authenticated layout's
+ * boundary replaces the whole page with "Something went wrong".
  */
 /** What a device status can actually produce, which the declared type forbids. */
 type DeviceReported = Omit<IOBPillData, "basalIob" | "activity"> & {
@@ -70,8 +69,7 @@ describe("IOBPill absent device-status numbers", () => {
 
 describe("IOBPill last bolus time", () => {
   const at = new Date(2026, 0, 15, 14, 30).getTime();
-  const withBolus = (): IOBPillData =>
-    withNulls({ lastBolus: { mills: at, insulin: 1.5 } });
+  const withBolus = (): IOBPillData => withNulls({ lastBolus: { mills: at, insulin: 1.5 } });
 
   afterEach(() => timeFormat.hydrate("12"));
 
@@ -89,5 +87,36 @@ describe("IOBPill last bolus time", () => {
 
     await page.getByRole("button", { name: /IOB/ }).click();
     await expect.element(page.getByText(/@ 2:30\s?PM/i)).toBeVisible();
+  });
+});
+
+describe("IOBPill with no insulin action time", () => {
+  it("shows no number and gives the reason", async () => {
+    const { container } = render(IOBPill, {
+      data: null,
+      noInsulinActionTime: true,
+    });
+
+    await expect.element(page.getByText("--", { exact: true })).toBeVisible();
+    expect(container.textContent).not.toMatch(/\d/);
+    await page.getByRole("button", { name: /IOB/ }).click();
+    await expect.element(page.getByText("No insulin action time")).toBeVisible();
+    await expect
+      .element(page.getByText(/Set a rapid-acting insulin and its action time in Devices/))
+      .toBeVisible();
+  });
+
+  it("gives no reason when there is simply no data", async () => {
+    render(IOBPill, { data: null });
+
+    await expect.element(page.getByText("---U")).toBeVisible();
+    expect(page.getByRole("button", { name: /IOB/ }).elements()).toHaveLength(0);
+    expect(page.getByText("No insulin action time").elements()).toHaveLength(0);
+  });
+
+  it("shows a device's own IOB, which does not need an insulin action time", async () => {
+    render(IOBPill, { data: withNulls({}), noInsulinActionTime: true });
+
+    await expect.element(page.getByText("1.25U")).toBeVisible();
   });
 });

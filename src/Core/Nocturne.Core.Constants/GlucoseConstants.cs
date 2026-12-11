@@ -47,6 +47,24 @@ public static class GlucoseConstants
     public const double VeryHighMgdl = 250;
 
     /// <summary>
+    /// The rate of change in mg/dL per minute, either way, beyond which CGM clients show a double arrow: glucose rising or
+    /// falling fast. Each arrow edge is strict, as Dexcom and Trio draw them: a rate of exactly 3 is a single arrow.
+    /// </summary>
+    public const decimal DoubleArrowMgdlPerMinute = 3.0m;
+
+    /// <summary>
+    /// The rate of change in mg/dL per minute, either way, beyond which CGM clients show a single arrow rather than an
+    /// angled one. See <see cref="DoubleArrowMgdlPerMinute"/>.
+    /// </summary>
+    public const decimal SingleArrowMgdlPerMinute = 2.0m;
+
+    /// <summary>
+    /// The rate of change in mg/dL per minute, either way, beyond which CGM clients show an angled arrow rather than a flat
+    /// one. See <see cref="DoubleArrowMgdlPerMinute"/>.
+    /// </summary>
+    public const decimal AngledArrowMgdlPerMinute = 1.0m;
+
+    /// <summary>
     /// Exclusive ceiling in mg/dL for a value to count as a glucose reading in the statistics:
     /// above anything a CGM reports as a number, so a larger value is a sentinel or a unit error.
     /// </summary>
@@ -57,6 +75,18 @@ public static class GlucoseConstants
     /// sets an individual target; this is the general one.
     /// </summary>
     public const double A1cTargetPercent = 7;
+
+    /// <summary>
+    /// Mean glucose in mg/dL below which the AGP report counts the goal as met: the mean whose GMI is
+    /// <see cref="A1cTargetPercent"/>.
+    /// </summary>
+    public const double MeanGlucoseTargetMgdl = 154;
+
+    /// <summary>
+    /// <see cref="MeanGlucoseTargetMgdl"/> in mmol/L as AGP Report v5.0 prints it. Converting the
+    /// mg/dL figure gives 8.5, so the printed one is kept as its own constant.
+    /// </summary>
+    public const double MeanGlucoseTargetMmol = 8.6;
 
     /// <summary>
     /// Coefficient of variation in percent at or below which glucose counts as stable.

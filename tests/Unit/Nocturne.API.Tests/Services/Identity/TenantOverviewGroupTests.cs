@@ -157,6 +157,19 @@ public class TenantOverviewGroupTests
         group!.Tenants.Single().Attention.Any(a => a.Kind == TenantOverviewAttentionKind.FlagRule).Should().Be(judged);
     }
 
+    [Fact]
+    public async Task A_group_read_that_asks_for_goals_begins_its_judging_for_goals()
+    {
+        var amy = SeedMembership(_options, _subject, "amy", [Scope.GlucoseRead, Scope.ReportsRead]);
+        InGroup(amy);
+
+        await Service().GetGroupOverviewAsync(
+            _subject, _group, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.Fixed, PeopleQuery.Empty, false,
+            CancellationToken.None, goals: true);
+
+        _rules.GoalsBegunFor.Should().Equal(true);
+    }
+
     private void InGroup(params Guid[] tenants) =>
         _teams.Setup(t => t.GetPeopleOfStaffGroupAsync(_group, _subject, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(tenants.ToHashSet());
@@ -180,7 +193,7 @@ public class TenantOverviewGroupTests
         {
             var accessor = sp.GetRequiredService<ITenantAccessor>();
             var canonical = new Mock<ICanonicalGlucoseService>();
-            canonical.Setup(s => s.GetLatestAsync(It.IsAny<CancellationToken>()))
+            canonical.Setup(s => s.GetLatestTrustedAsync(It.IsAny<CancellationToken>()))
                 .Returns(() => Task.FromResult(_latest.GetValueOrDefault(accessor.TenantId)));
             canonical.Setup(s => s.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([]);

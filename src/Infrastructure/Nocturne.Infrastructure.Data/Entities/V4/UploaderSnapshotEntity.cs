@@ -64,6 +64,12 @@ public class UploaderSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IW
     public string? Type { get; set; }
 
     /// <summary>
+    /// Whether the legacy status carried an <c>uploader</c> object.
+    /// </summary>
+    [Column("has_uploader_block")]
+    public bool HasUploaderBlock { get; set; } = true;
+
+    /// <summary>
     /// Foreign key to the Device table
     /// </summary>
     [Column("device_id")]

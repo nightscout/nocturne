@@ -21,6 +21,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -89,7 +90,7 @@ public class EntryServiceDeletePostgresTests(EntryServiceDeletePostgresTests.Dat
         var decomposer = EntryDecomposerDoubles.Build(
             sensorGlucose, meterGlucose, calibration, new GlucoseProcessingResolver(config.Object), audit: audit);
         var store = new EntryReadService(
-            sensorGlucose, meterGlucose, calibration, Mock.Of<IDemoModeService>(), NullLogger<EntryReadService>.Instance);
+            sensorGlucose, meterGlucose, calibration, new DemoReadScope(Mock.Of<IDemoModeService>(), new SettableTenantAccessor()), NullLogger<EntryReadService>.Instance);
         var service = new EntryService(
             store, decomposer, Mock.Of<IEntryCache>(), NullLogger<EntryService>.Instance);
 
@@ -262,7 +263,7 @@ public class EntryServiceDeletePostgresTests(EntryServiceDeletePostgresTests.Dat
         else
         {
             (await setup.V3Controller.GetEntry(legacyId)).Result.Should().BeOfType<OkObjectResult>();
-            (await setup.V3Controller.DeleteEntry(legacyId)).Should().BeOfType<OkObjectResult>();
+            (await setup.V3Controller.DeleteEntry(legacyId, null, new TombstoneStore(new SuppliedContextFactory(setup.Db)))).Should().BeOfType<OkObjectResult>();
         }
 
         (await setup.Service.GetEntryByIdAsync(legacyId)).Should().BeNull();
@@ -400,7 +401,7 @@ public class EntryServiceDeletePostgresTests(EntryServiceDeletePostgresTests.Dat
         else
         {
             (await setup.V3Controller.GetEntry(assigned)).Result.Should().BeOfType<OkObjectResult>();
-            (await setup.V3Controller.DeleteEntry(assigned)).Should().BeOfType<OkObjectResult>();
+            (await setup.V3Controller.DeleteEntry(assigned, null, new TombstoneStore(new SuppliedContextFactory(setup.Db)))).Should().BeOfType<OkObjectResult>();
         }
 
         (await setup.Service.GetEntryByIdAsync(assigned)).Should().BeNull();

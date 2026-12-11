@@ -216,7 +216,8 @@ public static class ObservationWindow
         Expression<Func<TEntity, bool>>? left, Expression<Func<TEntity, bool>>? right) =>
         left is null ? right : right is null ? left : Combine(Expression.AndAlso, left, right);
 
-    private static Expression<Func<TEntity, bool>>? Combine<TEntity>(
+    /// <summary><paramref name="left"/> and <paramref name="right"/> joined by <paramref name="combine"/> over one parameter, or the one that is not null.</summary>
+    internal static Expression<Func<TEntity, bool>>? Combine<TEntity>(
         Func<Expression, Expression, BinaryExpression> combine,
         Expression<Func<TEntity, bool>>? left,
         Expression<Func<TEntity, bool>>? right) =>

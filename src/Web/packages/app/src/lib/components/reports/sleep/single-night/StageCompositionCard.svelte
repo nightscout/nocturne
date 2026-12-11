@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import ChartPie from "@lucide/svelte/icons/chart-pie";
-  import { formatMinutesDuration } from "#lib/utils/duration.js";
+  import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
   import type { SleepStageBreakdown } from "#lib/api/index.js";
 
   interface Props {
@@ -101,7 +101,10 @@
             <div
               class="absolute left-(--band-left) h-full w-(--band-w) rounded-full bg-muted-foreground/25"
               style:--band-left="{Math.min(row.band.min, 100)}%"
-              style:--band-w="{Math.max(Math.min(row.band.max, 100) - Math.min(row.band.min, 100), 0)}%"
+              style:--band-w="{Math.max(
+                Math.min(row.band.max, 100) - Math.min(row.band.min, 100),
+                0
+              )}%"
             ></div>
             <div
               class="absolute top-1/2 left-(--pct-left) h-2.5 w-0.5 -translate-y-1/2 rounded-full bg-lane"

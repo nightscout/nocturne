@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -15,6 +15,7 @@ using Nocturne.Connectors.MyFitnessPal.Models;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.MyFitnessPal.Services;
 
@@ -38,7 +39,7 @@ public class MyFitnessPalConnectorService
         ILogger<MyFitnessPalConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         MyFitnessPalAuthTokenProvider tokenProvider,
-        IConnectorConfigurationService configService,
+        [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
         IConnectorPublisher? publisher = null,
         TimeProvider? timeProvider = null
     )
@@ -163,23 +164,38 @@ public class MyFitnessPalConnectorService
         _userId = metadata?.GetValueOrDefault(MyFitnessPalAuthTokenProvider.UserIdMetadataKey)
                   ?? config.UserId;
 
-        if (string.IsNullOrEmpty(_userId))
-        {
-            TrackFailedAuthentication(
-                "MyFitnessPal accepted the sign-in but did not say which account it belongs to. "
-                + "The next sync will try again.");
-            return false;
-        }
-
-        config.UserId = _userId;
         var refreshToken = metadata?.GetValueOrDefault(MyFitnessPalAuthTokenProvider.RefreshTokenMetadataKey);
         if (!string.IsNullOrEmpty(refreshToken))
             config.RefreshToken = refreshToken;
 
-        // Persist here rather than at the end of the sync. MyFitnessPal invalidates the old
-        // refresh token as soon as it issues a new one, so letting a later failure skip the write
-        // would leave an account configured without a password unable to authenticate again.
+        // The token answer names no account on a refresh, and the provider then gives the stored ID.
+        var refusal = string.IsNullOrEmpty(_userId)
+            ? "MyFitnessPal accepted the sign-in but did not say which account it belongs to. "
+              + "The next sync will try again."
+            : ConnectorHeaderValue.Carries(_userId)
+                ? null
+                : _userId == config.UserId
+                    ? "MyFitnessPal accepted the sign-in, but the saved account ID has a character that "
+                      + "Nocturne cannot send. Delete the configuration of this connector and set it up again."
+                    : "MyFitnessPal accepted the sign-in but gave an account ID that Nocturne cannot send. "
+                      + "The next sync will try again.";
+
+        if (refusal is null)
+            config.UserId = _userId;
+
+        // Persist here rather than at the end of the sync, and before a refused account ends it.
+        // MyFitnessPal invalidates the old refresh token as soon as it issues a new one, so skipping
+        // the write would leave an account configured without a password unable to authenticate
+        // again. A refused ID is left out: config.UserId still holds the stored one.
         await PersistSecretsIfChangedAsync(config, cancellationToken);
+
+        if (refusal is not null)
+        {
+            // The cached session holds the refused ID, so the next sync signs in again.
+            TokenProvider.InvalidateToken();
+            TrackFailedAuthentication(refusal);
+            return false;
+        }
 
         TrackSuccessfulRequest();
         return true;
@@ -436,10 +452,15 @@ public class MyFitnessPalConnectorService
                 .ToList();
         }
         // Losing one day costs that day its meal names; it must never fail the whole sync.
-        catch (OperationCanceledException ex) when (ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, cancellationToken))
         {
             // An HttpClient timeout surfaces as TaskCanceledException without the token being set.
             _logger.LogWarning(ex, "MyFitnessPal diary request for {Date} timed out", date);
+            return null;
+        }
+        catch (OutboundRefusedException ex) when (ex.IsFinal)
+        {
+            TrackRefusedRequest(ex, $"The diary request for {date}");
             return null;
         }
         catch (HttpRequestException ex)
@@ -572,24 +593,17 @@ public class MyFitnessPalConnectorService
         MyFitnessPalConnectorConfiguration config,
         CancellationToken cancellationToken)
     {
-        try
+        // The derived user id is kept in the secrets document: MergeSecretsAsync merges, whereas
+        // writing configuration back from a background sync would replace the document the user
+        // edits.
+        var updates = new Dictionary<string, string?>
         {
-            // The derived user id is kept in the secrets document: MergeSecretsAsync merges, whereas
-            // writing configuration back from a background sync would replace the document the user
-            // edits.
-            var updates = new Dictionary<string, string?>
-            {
-                ["refreshToken"] = config.RefreshToken,
-                ["userId"] = config.UserId,
-            };
+            ["refreshToken"] = config.RefreshToken,
+            ["userId"] = config.UserId,
+        };
 
-            if (await _configService.MergeSecretsAsync("MyFitnessPal", updates, _logger, cancellationToken))
-                _logger.LogInformation("[{ConnectorSource}] Persisted updated connector state", ConnectorSource);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException || ConnectorFaults.IsTimeout(ex, cancellationToken))
-        {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Failed to persist connector state", ConnectorSource);
-        }
+        if (await _configService.TryPersistSecretsAsync("MyFitnessPal", updates, _logger, cancellationToken))
+            _logger.LogInformation("[{ConnectorSource}] Persisted updated connector state", ConnectorSource);
     }
 
 }

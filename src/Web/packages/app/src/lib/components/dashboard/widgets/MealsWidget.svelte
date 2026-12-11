@@ -3,6 +3,7 @@
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { time } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import { EmptyState } from "#lib/components/shared/index.js";
 
   const realtimeStore = getRealtimeStore();
@@ -17,9 +18,7 @@
   });
 
   // Total carbs in the period
-  const totalCarbs = $derived(
-    recentMeals.reduce((sum, c) => sum + (c.carbs ?? 0), 0)
-  );
+  const totalCarbs = $derived(recentMeals.reduce((sum, c) => sum + (c.carbs ?? 0), 0));
 
   // Last meal time
   const lastMealTime = $derived(recentMeals[0]?.mills);
@@ -31,7 +30,7 @@
       <div class="flex items-center justify-between">
         <span class="text-2xl font-bold">{totalCarbs}g</span>
         <Badge variant="secondary">
-          {recentMeals.length} meal{recentMeals.length !== 1 ? "s" : ""}
+          {plural(recentMeals.length, ["# meal", "# meals"])}
         </Badge>
       </div>
       <div class="text-xs text-muted-foreground">

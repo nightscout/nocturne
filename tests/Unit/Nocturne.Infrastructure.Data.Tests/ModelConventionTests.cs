@@ -37,6 +37,25 @@ public class ModelConventionTests
                 "a key EF generates has to get a time-ordered v7 value rather than whichever Guid shape the provider happens to default to");
     }
 
+    /// <summary>
+    /// <see cref="Interceptors.MutationAuditInterceptor"/> records each audited change against the row's
+    /// <c>Id</c>, so a save of an audited entity without one throws.
+    /// </summary>
+    [Fact]
+    public void EveryAuditedEntity_HasAGuidId()
+    {
+        var audited = Model().GetEntityTypes()
+            .Where(e => typeof(IAuditable).IsAssignableFrom(e.ClrType))
+            .ToList();
+
+        audited.Select(e => e.ClrType).Should().Contain(
+            [typeof(UISettingsEntity), typeof(MyFitnessPalMatchingSettingsEntity), typeof(ExerciseAdjustmentSettingsEntity)]);
+
+        audited.Where(e => e.FindProperty("Id")?.ClrType != typeof(Guid))
+            .Select(e => e.ShortName())
+            .Should().BeEmpty();
+    }
+
     [Fact]
     public void TheDerivedLists_HoldEveryMappedEntityThatCarriesTheirMarker()
     {
@@ -316,8 +335,24 @@ public class ModelConventionTests
             "an empty set would let the assertion below pass vacuously");
 
         declared.Except(NocturneDbContext.V4CorrelationIndexedEntities)
+            .Except(NocturneDbContext.V4CorrelationUnindexedEntities)
             .Select(t => t.Name)
-            .Should().BeEmpty("every table carrying the decomposition correlation needs its lookup index");
+            .Should().BeEmpty("every table carrying the decomposition correlation needs its lookup index, or a stated reason to go without");
+    }
+
+    [Fact]
+    public void TheUnindexedCorrelatedTables_HaveNoCorrelationIdIndex()
+    {
+        NocturneDbContext.V4CorrelationUnindexedEntities.Should().NotBeEmpty();
+        NocturneDbContext.V4CorrelationUnindexedEntities.Should().NotIntersectWith(
+            NocturneDbContext.V4CorrelationIndexedEntities);
+
+        Model().GetEntityTypes()
+            .Where(e => NocturneDbContext.V4CorrelationUnindexedEntities.Contains(e.ClrType))
+            .SelectMany(e => e.GetIndexes())
+            .Where(i => Columns(i).SequenceEqual([nameof(IV4Entity.CorrelationId)]))
+            .Select(i => i.GetDatabaseName())
+            .Should().BeEmpty("these tables dropped the index for disk no read pays back");
     }
 
     /// <summary>

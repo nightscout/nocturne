@@ -1,4 +1,3 @@
-using System.Globalization;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models.Projections;
@@ -30,6 +29,7 @@ public static class EntryProjection
         entry.Unfiltered = sg.Unfiltered;
         entry.Delta = sg.Delta;
         entry.Rssi = sg.Rssi;
+        SensorGlucoseWireFields.Restore(entry, sg);
         return entry;
     }
 
@@ -82,7 +82,7 @@ public static class EntryProjection
         {
             Id = ServedId(id, legacyId),
             Mills = mills,
-            DateString = timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            DateString = IsoTimestamp.Format(timestamp),
             Device = device,
             App = app,
             DataSource = dataSource,

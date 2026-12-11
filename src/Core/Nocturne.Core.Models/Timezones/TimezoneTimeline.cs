@@ -7,9 +7,11 @@ namespace Nocturne.Core.Models.Timezones;
 /// the zone's historical rules for that date and travel/relocation is honoured by successive entries.
 /// </summary>
 /// <remarks>
-/// Matching is done in <b>local wall-clock</b> space (the same space the fake-UTC value and the
+/// A fake-UTC value is matched in <b>local wall-clock</b> space (the same space the value and the
 /// entries' <see cref="TimezoneTimelineEntry.EffectiveFrom"/> live in), so there is no chicken-and-egg
-/// between "need the zone to get UTC" and "need the instant to pick the zone".
+/// between "need the zone to get UTC" and "need the instant to pick the zone". A true UTC instant is
+/// matched against each entry's start as an instant: its wall clock read in the zone in effect before
+/// it, so the entry starts when the clocks of the place left first show that time.
 ///
 /// When the timeline is empty, or a timestamp predates the earliest entry, the resolver falls back to
 /// an optional legacy fixed offset (the connector's historical behaviour); with no offset it treats
@@ -22,6 +24,7 @@ public sealed class TimezoneTimeline
     // Entries sorted by EffectiveFrom descending, so the first whose EffectiveFrom <= the
     // queried wall-clock is the one in effect.
     private readonly IReadOnlyList<TimezoneTimelineEntry> _entriesDesc;
+    private readonly IReadOnlyList<DateTime> _startsUtcDesc;
     private readonly double? _fallbackOffsetHours;
     private readonly IReadOnlyList<DeviceClockSegment> _deviceClockSegments;
 
@@ -51,6 +54,8 @@ public sealed class TimezoneTimeline
             .OrderByDescending(e => e.EffectiveFrom)
             .ToList();
         _fallbackOffsetHours = fallbackOffsetHours;
+        _startsUtcDesc = [.. _entriesDesc.Select((entry, i) => StartUtc(
+            entry, i + 1 < _entriesDesc.Count ? TimeZoneHelper.GetTimeZoneInfoFromId(_entriesDesc[i + 1].Timezone) : null))];
         _deviceClockSegments = deviceClockSegments?.OrderBy(s => s.FromUtc).ToList() ?? [];
     }
 
@@ -79,14 +84,9 @@ public sealed class TimezoneTimeline
     /// When no entry covers the instant, falls back to the fixed offset; with no offset the UTC
     /// value is returned unchanged.
     /// </summary>
-    /// <remarks>
-    /// Entry lookup happens in wall-clock space, so resolving from a UTC instant is off by the
-    /// zone offset within hours of a relocation entry's boundary — acceptable for day-granularity
-    /// consumers such as device usage-window matching.
-    /// </remarks>
     public DateTime ToLocal(DateTime utc)
     {
-        var entry = ResolveEntry(DateTime.SpecifyKind(utc, DateTimeKind.Unspecified));
+        var entry = ResolveEntryAtUtc(utc);
         if (DerivedMayOverride(entry))
         {
             foreach (var segment in _deviceClockSegments)
@@ -110,16 +110,19 @@ public sealed class TimezoneTimeline
     /// own output.
     /// </summary>
     /// <remarks>
-    /// Entry lookup happens in wall-clock space (same approximation as <see cref="ToLocal"/>): the
-    /// result can be off within hours of a relocation entry's boundary, which is acceptable for
-    /// deviation gating at half-hour granularity. A record's own offset comes from
-    /// <see cref="Resolve"/>, never from here.
+    /// A record's own offset comes from <see cref="Resolve"/>, never from here.
     /// </remarks>
-    public int OffsetMinutesAtUtc(DateTime utc)
+    public int OffsetMinutesAtUtc(DateTime utc) => OffsetMinutesAtUtc(utc, null) ?? FallbackOffsetMinutes;
+
+    /// <summary>
+    /// The offset (minutes east of UTC) of the entry in effect at a real-UTC instant, or null when no
+    /// entry is. The earliest entry's start is read in <paramref name="before"/>, the zone in effect
+    /// before it, in place of the fallback offset.
+    /// </summary>
+    public int? OffsetMinutesAtUtc(DateTime utc, TimeZoneInfo? before)
     {
-        var entry = ResolveEntry(DateTime.SpecifyKind(utc, DateTimeKind.Unspecified));
-        if (entry is null)
-            return FallbackOffsetMinutes;
+        if (ResolveEntryAtUtc(utc, before) is not { } entry)
+            return null;
 
         var tz = TimeZoneHelper.GetTimeZoneInfoFromId(entry.Timezone);
         return (int)tz.GetUtcOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).TotalMinutes;
@@ -192,4 +195,40 @@ public sealed class TimezoneTimeline
 
         return null;
     }
+
+    private TimezoneTimelineEntry? ResolveEntryAtUtc(DateTime utc, TimeZoneInfo? before = null)
+    {
+        for (var i = 0; i < _entriesDesc.Count; i++)
+        {
+            var start = before is not null && i == _entriesDesc.Count - 1 ? StartUtc(_entriesDesc[i], before) : _startsUtcDesc[i];
+            if (start <= utc)
+                return _entriesDesc[i];
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The instant <paramref name="entry"/> starts: its wall clock read in <paramref name="before"/>, the
+    /// zone in effect before it, or with the fallback offset when there is none. A wall clock that zone
+    /// shows twice starts at its first showing, and one it skips at the end of the gap, as
+    /// <see cref="TimeZoneHelper.LocalToUtc"/> reads them: the first instant that zone's clocks reach it.
+    /// A start <see cref="DateTime"/> cannot hold is the end of its range it passes.
+    /// </summary>
+    private DateTime StartUtc(TimezoneTimelineEntry entry, TimeZoneInfo? before)
+    {
+        var wall = DateTime.SpecifyKind(entry.EffectiveFrom, DateTimeKind.Unspecified);
+        if (wall == DateTime.MinValue)
+            return DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
+
+        if (before is null)
+            return Saturated(wall, TimeSpan.FromMinutes(FallbackOffsetMinutes));
+
+        return wall - DateTime.MinValue < TimeSpan.FromDays(1) || DateTime.MaxValue - wall < TimeSpan.FromDays(1)
+            ? Saturated(wall, before.GetUtcOffset(wall))
+            : TimeZoneHelper.LocalToUtc(wall, before);
+    }
+
+    private static DateTime Saturated(DateTime wall, TimeSpan offset) =>
+        new(Math.Clamp(wall.Ticks - offset.Ticks, DateTime.MinValue.Ticks, DateTime.MaxValue.Ticks), DateTimeKind.Utc);
 }

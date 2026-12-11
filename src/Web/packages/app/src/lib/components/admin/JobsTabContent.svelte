@@ -15,6 +15,7 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import type { JobLedgerEntry } from "#lib/api/index.js";
   import { formatMediumDateTime } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     jobs: JobLedgerEntry[];
@@ -60,9 +61,9 @@
       {:else}
         <p class="mb-2 text-sm text-muted-foreground">
           {#if capped}
-            This list shows the first {jobs.length} rows only.
+            This list shows the first {plural(jobs.length, ["# row", "# rows"])} only.
           {:else}
-            This list shows all {jobs.length} rows.
+            This list shows all {plural(jobs.length, ["# row", "# rows"])}.
           {/if}
         </p>
         <Table.Root>
@@ -83,7 +84,10 @@
                 <Table.Cell class="font-medium">
                   <span class="flex items-center gap-2">
                     {#if failing}
-                      <TriangleAlert class="h-4 w-4 shrink-0 text-destructive" aria-label="Failed" />
+                      <TriangleAlert
+                        class="h-4 w-4 shrink-0 text-destructive"
+                        aria-label="Failed"
+                      />
                     {/if}
                     {job.job}
                   </span>

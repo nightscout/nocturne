@@ -50,7 +50,7 @@ public class ConnectionServiceTests
     private Task<ConnectionsOverview> ListAsync(IConnectorHealthService? health = null)
     {
         _sourceData
-            .Setup(s => s.WriterBucketsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.WriterBucketsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(_buckets);
         _dataSources
             .Setup(d => d.ConnectorHoldsDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -104,7 +104,7 @@ public class ConnectionServiceTests
         _members.Setup(m => m.ListPeopleAsync(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(
         [
             new TenantMemberRecord(
-                Guid.NewGuid(), TenantId, subjectId, name, null, true, false, false, false, true, [], null,
+                Guid.NewGuid(), TenantId, subjectId, name, null, true, false, false, Nocturne.Core.Models.Authorization.SubjectKind.Local, null, false, true, [], null,
                 null, null, false, Now.UtcDateTime.AddDays(5), null, null, Now.UtcDateTime.AddDays(-30), []),
         ]);
 
@@ -173,6 +173,22 @@ public class ConnectionServiceTests
         overview.Connections.Should().HaveCount(2);
         overview.Connections.Single(c => c.Kind == ConnectionKind.Token).TotalRecords.Should().Be(300);
         overview.Connections.Single(c => c.Kind == ConnectionKind.App).TotalRecords.Should().Be(200);
+    }
+
+    [Fact]
+    public async Task ARockitStreamWithNoDeviceIsNamedByItsDataSource()
+    {
+        var app = Grant(OAuthGrantTypes.App, client: new OAuthGrantClient("c1", "Rockit", null, null, "app.rockit.aid"));
+        _grantRecords.Add(app);
+        _buckets.Add(Bucket(SourceDataTypes.TempBasals, app.Id, DataSources.Rockit, null, 40));
+
+        var overview = await ListAsync();
+
+        var stream = overview.Connections.Should().ContainSingle().Subject.Streams.Should().ContainSingle().Subject;
+        stream.Key.Should().Be(DataSources.Rockit);
+        stream.Name.Should().Be("Rockit");
+        stream.SourceType.Should().Be("rockit");
+        stream.Icon.Should().Be("device");
     }
 
     [Fact]
@@ -315,7 +331,7 @@ public class ConnectionServiceTests
                 dataSource, 0, 0, null, null, 0, 0, null, null, 0, 0, null, null, [], []));
         var health = new ConnectorHealthService(
             new ConfigurationBuilder().Build(), _dataSources.Object, configurations.Object,
-            NullLogger<ConnectorHealthService>.Instance);
+            NullLogger<ConnectorHealthService>.Instance, new FakeTimeProvider(Now));
 
         (await health.GetConnectorStatusesAsync()).Should().NotContain(s => s.Id == "oura");
 
@@ -638,6 +654,21 @@ public class ConnectionServiceTests
         var connector = overview.Connections.Single();
         connector.Status.Should().Be(ConnectionStatus.Error);
         connector.ErrorMessage.Should().Be("Sign-in was rejected");
+    }
+
+    [Fact]
+    public async Task AStalledConnectorIsStopped_NotActive()
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "dexcom", Name = "dexcom", Status = "Stalled", State = "Stalled", IsEnabled = true,
+            HasDatabaseConfig = true, StateMessage = "The sync works, but Dexcom has sent no new readings",
+        });
+
+        var connector = (await ListAsync()).Connections.Single();
+
+        connector.Status.Should().Be(ConnectionStatus.Stopped);
+        connector.ErrorMessage.Should().BeNull();
     }
 
     private ConnectionService Service() =>

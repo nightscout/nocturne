@@ -81,6 +81,7 @@ public sealed class AlertOrchestratorSupersededPassTests
 
         return new AlertOrchestrator(
             engine.Object,
+            Mock.Of<IAlertRepository>(r => r.GetSupersessionAsync(It.IsAny<CancellationToken>()) == Task.FromResult(AlertSupersession.None)),
             new AlertRuleEvaluationGate(),
             _decisions,
             SettableTenantAccessor.Resolved(Tenant),
@@ -89,6 +90,7 @@ public sealed class AlertOrchestratorSupersededPassTests
             Mock.Of<IExcursionResolutionHandler>(),
             Mock.Of<IUnevaluableRuleNotice>(),
             Mock.Of<IClockAnomalyNotice>(),
+            Mock.Of<IAlertSupersessionCheck>(),
             new ListLogger<AlertOrchestrator>());
     }
 

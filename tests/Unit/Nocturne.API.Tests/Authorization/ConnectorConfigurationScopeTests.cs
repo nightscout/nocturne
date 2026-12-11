@@ -370,9 +370,9 @@ public class ConnectorConfigurationScopeTests
         foreach (var controller in new[] { admin, desktop })
         {
             (await controller.Start(new CareLinkConnectStartRequest { Server = "XX" }, default))
-                .Result.Should().BeOfType<BadRequestObjectResult>();
+                .Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
             (await controller.Complete(new CareLinkConnectCompleteRequest { Code = "c", State = "s" }, default))
-                .Result.Should().BeOfType<BadRequestObjectResult>();
+                .Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
         }
     }
 

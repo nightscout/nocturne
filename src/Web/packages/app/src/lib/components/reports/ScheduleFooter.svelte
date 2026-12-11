@@ -1,13 +1,12 @@
 <script lang="ts">
-  import type {
-    ActiveProfileSchedules,
-    ScheduleChangeInfo,
-  } from "@nocturne/api-client";
+  import type { ActiveProfileSchedules, ScheduleChangeInfo } from "@nocturne/api-client";
   import History from "@lucide/svelte/icons/history";
+  import { plural } from "#lib/utils/plural.js";
   import ActiveProfileHeading from "./ActiveProfileHeading.svelte";
   import { hourStart } from "./hourly-patterns/hour-labels";
   import {
     bg,
+    bgEdges,
     bgLabel,
     formatNumericDate,
     time,
@@ -22,16 +21,14 @@
 
   // Correction-range bounds and ISF values are mg/dL per the V4 profile contract;
   // render them in the user's preferred units (keeping the "?" fallback for gaps).
-  const bgOr = (mgdl: number | undefined | null) =>
-    mgdl != null ? bg(mgdl) : "?";
+  const bgOr = (mgdl: number | undefined | null) => (mgdl != null ? bg(mgdl) : "?");
+  const edgesOr = (low: number | undefined | null, high: number | undefined | null) =>
+    low != null && high != null ? bgEdges(low, high) : "?";
 
   const SECONDS_IN_DAY = 86400;
   const AXIS_HOURS = [0, 6, 12, 18, 24];
 
-  const segmentColors = [
-    "bg-blue-100 dark:bg-blue-900/40",
-    "bg-blue-200 dark:bg-blue-800/40",
-  ];
+  const segmentColors = ["bg-blue-100 dark:bg-blue-900/40", "bg-blue-200 dark:bg-blue-800/40"];
 
   function secondsOf(entry: { time?: string; timeAsSeconds?: number }): number {
     return entry.timeAsSeconds ?? timeStringToSeconds(entry.time);
@@ -42,7 +39,7 @@
   }
 
   function computeSegmentWidths<T extends { time?: string; timeAsSeconds?: number }>(
-    entries: T[] | undefined,
+    entries: T[] | undefined
   ): { entry: T; widthPercent: number; startSeconds: number }[] {
     if (!entries || entries.length === 0) return [];
 
@@ -50,8 +47,7 @@
 
     return sorted.map((entry, i) => {
       const startSeconds = secondsOf(entry);
-      const nextSeconds =
-        i < sorted.length - 1 ? secondsOf(sorted[i + 1]!) : SECONDS_IN_DAY;
+      const nextSeconds = i < sorted.length - 1 ? secondsOf(sorted[i + 1]!) : SECONDS_IN_DAY;
       const widthPercent = ((nextSeconds - startSeconds) / SECONDS_IN_DAY) * 100;
       return { entry, widthPercent, startSeconds };
     });
@@ -69,16 +65,16 @@
         (s) =>
           s.targetSegments.length > 0 ||
           s.carbSegments.length > 0 ||
-          s.sensitivitySegments.length > 0,
-      ),
+          s.sensitivitySegments.length > 0
+      )
   );
 
   const anyChanged = $derived(
     profiles.some((p) =>
       [p.targetRangeChanges, p.carbRatioChanges, p.sensitivityChanges].some(
-        (info) => info?.changedDuringPeriod,
-      ),
-    ),
+        (info) => info?.changedDuringPeriod
+      )
+    )
   );
 </script>
 
@@ -86,7 +82,12 @@
   {#if info?.changedDuringPeriod}
     <span
       class="inline-flex items-center text-muted-foreground ml-1"
-      title="Changed {info.lastChangedAt ? formatNumericDate(new Date(info.lastChangedAt)) : 'during period'} ({info.changeCount} change{info.changeCount === 1 ? '' : 's'} during this period)"
+      title="Changed {info.lastChangedAt
+        ? formatNumericDate(new Date(info.lastChangedAt))
+        : 'during period'} ({plural(info.changeCount ?? 0, [
+        '# change during this period',
+        '# changes during this period',
+      ])})"
     >
       <History class="w-3 h-3" />
     </span>
@@ -103,20 +104,26 @@
           <span class="shrink-0 text-muted-foreground font-medium @md:w-28">
             Correction range
           </span>
-          <div class="order-last flex h-8 w-full basis-full rounded overflow-hidden border border-border @md:order-none @md:w-auto @md:flex-1 @md:basis-auto">
+          <div
+            class="order-last flex h-8 w-full basis-full rounded overflow-hidden border border-border @md:order-none @md:w-auto @md:flex-1 @md:basis-auto"
+          >
             {#each targetSegments as seg, i (i)}
               <div
-                class="flex items-center justify-center {segmentColors[i % segmentColors.length]} border-r border-border last:border-r-0 px-1 overflow-hidden w-(--seg-w)"
+                class="flex items-center justify-center {segmentColors[
+                  i % segmentColors.length
+                ]} border-r border-border last:border-r-0 px-1 overflow-hidden w-(--seg-w)"
                 style:--seg-w="{seg.widthPercent}%"
-                title="{timeOfDay(seg.startSeconds)}: {bgOr(seg.entry.low)}-{bgOr(seg.entry.high)}"
+                title="{timeOfDay(seg.startSeconds)}: {edgesOr(seg.entry.low, seg.entry.high)}"
               >
                 <span class="truncate text-foreground">
-                  {bgOr(seg.entry.low)}-{bgOr(seg.entry.high)}
+                  {edgesOr(seg.entry.low, seg.entry.high)}
                 </span>
               </div>
             {/each}
           </div>
-          <span class="ml-auto shrink-0 text-right text-muted-foreground flex items-center justify-end gap-0.5 @md:ml-0 @md:w-20">
+          <span
+            class="ml-auto shrink-0 text-right text-muted-foreground flex items-center justify-end gap-0.5 @md:ml-0 @md:w-20"
+          >
             {bgLabel()}
             {@render changeIndicator(profile.targetRangeChanges)}
           </span>
@@ -125,13 +132,15 @@
 
       {#if carbSegments.length > 0}
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1 @md:flex-nowrap">
-          <span class="shrink-0 text-muted-foreground font-medium @md:w-28">
-            Carb ratio
-          </span>
-          <div class="order-last flex h-8 w-full basis-full rounded overflow-hidden border border-border @md:order-none @md:w-auto @md:flex-1 @md:basis-auto">
+          <span class="shrink-0 text-muted-foreground font-medium @md:w-28"> Carb ratio </span>
+          <div
+            class="order-last flex h-8 w-full basis-full rounded overflow-hidden border border-border @md:order-none @md:w-auto @md:flex-1 @md:basis-auto"
+          >
             {#each carbSegments as seg, i (i)}
               <div
-                class="flex items-center justify-center {segmentColors[i % segmentColors.length]} border-r border-border last:border-r-0 px-1 overflow-hidden w-(--seg-w)"
+                class="flex items-center justify-center {segmentColors[
+                  i % segmentColors.length
+                ]} border-r border-border last:border-r-0 px-1 overflow-hidden w-(--seg-w)"
                 style:--seg-w="{seg.widthPercent}%"
                 title="{timeOfDay(seg.startSeconds)}: {seg.entry.value ?? '?'} g/U"
               >
@@ -141,7 +150,9 @@
               </div>
             {/each}
           </div>
-          <span class="ml-auto shrink-0 text-right text-muted-foreground flex items-center justify-end gap-0.5 @md:ml-0 @md:w-20">
+          <span
+            class="ml-auto shrink-0 text-right text-muted-foreground flex items-center justify-end gap-0.5 @md:ml-0 @md:w-20"
+          >
             g/U
             {@render changeIndicator(profile.carbRatioChanges)}
           </span>
@@ -153,10 +164,14 @@
           <span class="shrink-0 text-muted-foreground font-medium @md:w-28">
             Correction factor
           </span>
-          <div class="order-last flex h-8 w-full basis-full rounded overflow-hidden border border-border @md:order-none @md:w-auto @md:flex-1 @md:basis-auto">
+          <div
+            class="order-last flex h-8 w-full basis-full rounded overflow-hidden border border-border @md:order-none @md:w-auto @md:flex-1 @md:basis-auto"
+          >
             {#each sensitivitySegments as seg, i (i)}
               <div
-                class="flex items-center justify-center {segmentColors[i % segmentColors.length]} border-r border-border last:border-r-0 px-1 overflow-hidden w-(--seg-w)"
+                class="flex items-center justify-center {segmentColors[
+                  i % segmentColors.length
+                ]} border-r border-border last:border-r-0 px-1 overflow-hidden w-(--seg-w)"
                 style:--seg-w="{seg.widthPercent}%"
                 title="{timeOfDay(seg.startSeconds)}: {bgOr(seg.entry.value)} {bgLabel()}/U"
               >
@@ -166,7 +181,9 @@
               </div>
             {/each}
           </div>
-          <span class="ml-auto shrink-0 text-right text-muted-foreground flex items-center justify-end gap-0.5 @md:ml-0 @md:w-20">
+          <span
+            class="ml-auto shrink-0 text-right text-muted-foreground flex items-center justify-end gap-0.5 @md:ml-0 @md:w-20"
+          >
             {bgLabel()}/U
             {@render changeIndicator(profile.sensitivityChanges)}
           </span>

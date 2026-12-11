@@ -61,8 +61,8 @@
         <div class="space-y-2">
           <p class="text-sm font-medium">Manual setup</p>
           <p class="text-muted-foreground text-sm">
-            In Prelude, open Settings &gt; Account &gt; Connect with QR (or use Manual setup),
-            and enter this URL:
+            In Prelude, open Settings &gt; Account &gt; Connect with QR (or use Manual setup), and
+            enter this URL:
           </p>
           <div class="flex items-center gap-2">
             <code class="bg-muted flex-1 rounded px-3 py-2 text-sm break-all">

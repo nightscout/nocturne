@@ -19,7 +19,7 @@ Settings evidence compares your profile with your data, for three settings:
 
 The [Loop Analysis overview](/docs/reports/loop-analysis) tells you about the
 filters, net loop correction and how to read the charts. They are the same on
-all five pages.
+all the pages.
 
 <Screenshot id="loop-analysis-settings-evidence" />
 

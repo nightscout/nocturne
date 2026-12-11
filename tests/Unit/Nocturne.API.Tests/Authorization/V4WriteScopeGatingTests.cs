@@ -181,6 +181,7 @@ public class V4WriteScopeGatingTests
             ["SubjectAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantCreationInviteAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PlatformPolicyController"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["PeerAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantNotificationsController"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["DeduplicationController"] = NotDataCategory.SuperuserAttribute,
@@ -211,7 +212,15 @@ public class V4WriteScopeGatingTests
             ["SessionsController"] = NotDataCategory.IdentityAndDelegation,
             ["ShareLinkController"] = NotDataCategory.IdentityAndDelegation,
 
+            // Public year-in-review links, share state under sharing.manage like the share link, and
+            // only from the person's own sign-in. Making one also needs reports.read and glucose read,
+            // checked in the action.
+            ["WrappedLinksController"] = NotDataCategory.IdentityAndDelegation,
+
             ["MyFitnessPalSettingsController"] = NotDataCategory.TenantSettingsScope,
+            // Which temporary targets and overrides Loop Analysis counts as exercise: one definition
+            // for the whole tenant, applied to every member's analysis.
+            ["ExerciseAdjustmentsController"] = NotDataCategory.TenantSettingsScope,
             ["WebhookSettingsController"] = NotDataCategory.TenantSettingsScope,
 
             ["CareLinkConnectController"] = NotDataCategory.ConnectorHandlerGuard,
@@ -266,12 +275,15 @@ public class V4WriteScopeGatingTests
             // DismissNotification sets the archive flags. Each is confined to a row whose UserId is
             // the caller's subject (InAppNotificationService checks it, and the mark-all repository
             // query is keyed by user), and none changes alert state — archiving an alert.firing
-            // notification neither acknowledges nor silences the excursion behind it. Same category
-            // as CoachMarkController and UserPreferencesController above; the rest of
-            // NotificationsController is gated on alerts.readwrite.
+            // notification neither acknowledges nor silences the excursion behind it. SetBellSetting
+            // writes which types the caller's own bell shows, keyed by their subject, needs the
+            // member's own sign-in ([RequireInteractiveSession]), and changes no notification or
+            // alert. Same category as CoachMarkController and UserPreferencesController above; the
+            // rest of NotificationsController is gated on alerts.readwrite.
             ["NotificationsController.MarkAsRead"] = NotDataCategory.PresentationState,
             ["NotificationsController.MarkAllAsRead"] = NotDataCategory.PresentationState,
             ["NotificationsController.DismissNotification"] = NotDataCategory.PresentationState,
+            ["NotificationsController.SetBellSetting"] = NotDataCategory.PresentationState,
 
             // Both open a pull request on the upstream repository through the GitHub API and
             // persist no tenant row, the same shape as SupportController above. The relay route is
@@ -296,6 +308,11 @@ public class V4WriteScopeGatingTests
 
             // The clock face is the capability, and the face's owner turned acknowledging on.
             ["ClockFaceAlertsController.MarkClockAlertSeen"] = NotDataCategory.AnonymousByDeclaration,
+
+            // The clock face is the capability; each action is behind its own opt-in, which takes the
+            // owner's direct alerts.readwrite and is served only while the owner may still give it.
+            ["ClockFaceAlertsController.AcknowledgeClockAlert"] = NotDataCategory.AnonymousByDeclaration,
+            ["ClockFaceAlertsController.SnoozeClockAlert"] = NotDataCategory.AnonymousByDeclaration,
 
             // The page-view beacon adds one to an instance-wide count of a route id and stores
             // nothing about the caller or the tenant, and pages a viewer opens before signing in
@@ -370,9 +387,8 @@ public class V4WriteScopeGatingTests
             ["TeamsController.CreateGroup"] = NotDataCategory.OwnTeams,
             ["TeamsController.RenameGroup"] = NotDataCategory.OwnTeams,
             ["TeamsController.DeleteGroup"] = NotDataCategory.OwnTeams,
-            ["TeamsController.AddGroupPerson"] = NotDataCategory.OwnTeams,
             ["TeamsController.RemoveGroupPerson"] = NotDataCategory.OwnTeams,
-            ["TeamsController.AddGroupStaff"] = NotDataCategory.OwnTeams,
+            ["TeamsController.AddGroupMembers"] = NotDataCategory.OwnTeams,
             ["TeamsController.RemoveGroupStaff"] = NotDataCategory.OwnTeams,
             ["TeamsController.SetStaffReach"] = NotDataCategory.OwnTeams,
             // The invite token is what admits the caller to the team.
@@ -412,6 +428,10 @@ public class V4WriteScopeGatingTests
             // the category StateSpanWriteScopeGuard maps to glucose.readwrite. Dismiss, delete and
             // detection write the compression_low_suggestions rows that propose one.
             ["CompressionLowController"] = Scope.GlucoseReadWrite,
+
+            // glucose: a person's mark is a DataExclusion state span, the same category as an
+            // accepted compression low above. The controller's reads take the analytics scopes.
+            ["ErroneousReadingsController"] = Scope.GlucoseReadWrite,
 
             // treatments: boluses / basal_injections / bolus_calculations sit under treatments.read;
             // notes are the V4 form of a legacy text treatment. v1 treatments create requires
@@ -455,6 +475,10 @@ public class V4WriteScopeGatingTests
             // therapy: body_weights has no category scope of its own. The record is patient clinical
             // configuration written from the Patient Record settings form alongside therapy settings.
             ["BodyWeightController"] = Scope.TherapyReadWrite,
+
+            // goals: goals and goal_events have a write scope of their own, which every write needs
+            // alone. The reads need reports.read, since a goal is judged with the reports engine.
+            ["GoalsController"] = Scope.GoalsWrite,
             ["GoogleHealthController"] = Scope.TenantSettings,
 
             // connectors: a connector's configuration and secrets. ConnectorConfigurationScopeTests
@@ -523,8 +547,8 @@ public class V4WriteScopeGatingTests
             // See the ClockFacesController remarks.
             ["ClockFacesController"] = Scope.SharingManage,
 
-            // Its one POST writes nothing: it previews the values of a layout the editor has not
-            // saved, under the same scope as saving one.
+            // Its POSTs write nothing: they preview the values and the chart of a layout the editor
+            // has not saved, under the same scope as saving one.
             ["ClockFaceDataController"] = Scope.SharingManage,
         };
 
@@ -540,6 +564,8 @@ public class V4WriteScopeGatingTests
             // profile and bolus maths read; patient_insulins carries DIA / peak / curve, the inputs
             // to the IOB calculation. Both are therapy settings.
             ["PatientRecordController.UpdatePatientRecord"] = Scope.TherapyReadWrite,
+            ["PatientRecordController.SetCarbAbsorptionRate"] = Scope.TherapyReadWrite,
+            ["PatientRecordController.SetTargetGroup"] = Scope.TherapyReadWrite,
             ["PatientRecordController.CreateInsulin"] = Scope.TherapyReadWrite,
             ["PatientRecordController.UpdateInsulin"] = Scope.TherapyReadWrite,
             ["PatientRecordController.DeleteInsulin"] = Scope.TherapyReadWrite,

@@ -12,6 +12,7 @@ using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Models.Wrapped;
 
 namespace Nocturne.API.Controllers;
 
@@ -55,6 +56,25 @@ public class MetadataController : ControllerBase
             }
         );
     }
+
+    /// <summary>
+    /// The values a chart or clock element setting may take, which the clock editor, the dashboard and
+    /// the appearance settings offer and the checks of a saved preference or clock face accept.
+    /// </summary>
+    [HttpGet("chart-options")]
+    [RemoteQuery]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(ChartOptionsDto), 200)]
+    public ActionResult<ChartOptionsDto> GetChartOptions() => Ok(new ChartOptionsDto());
+
+    /// <summary>
+    /// Exists solely so NSwag generates the TypeScript enums of the chart's prediction display and
+    /// color modes, which the web reads instead of a served list.
+    /// </summary>
+    [HttpGet("chart-modes")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(ChartModesMetadata), 200)]
+    public ActionResult<ChartModesMetadata> GetChartModes() => Ok(new ChartModesMetadata());
 
     /// <summary>
     /// Get the alert condition tree shape. Exists solely so NSwag generates TypeScript
@@ -230,9 +250,10 @@ public class MetadataController : ControllerBase
     }
 
     /// <summary>
-    /// Get the notification label keys and in-app notification types metadata
-    /// This endpoint ensures NSwag generates TypeScript enums for NotificationLabel and
-    /// InAppNotificationType, which the web app's label map and notification components are checked against
+    /// Get the notification label keys, in-app notification types and built-in action ids
+    /// This endpoint ensures NSwag generates TypeScript enums for NotificationLabel,
+    /// InAppNotificationType and NotificationActionId, which the web app's label map and notification
+    /// components are checked against
     /// </summary>
     /// <returns>Notification labels metadata</returns>
     [HttpGet("notification-labels")]
@@ -246,10 +267,27 @@ public class MetadataController : ControllerBase
             {
                 AvailableLabels = Enum.GetValues<NotificationLabel>(),
                 Types = Enum.GetValues<InAppNotificationType>(),
-                Description = "Keys the backend files as a notification's title, subtitle or action label, and the type of every in-app notification",
+                ActionIds = Enum.GetValues<NotificationActionId>(),
+                Description = "Keys the backend files as a notification's title, subtitle or action label, the type of every in-app notification, and the id of every built-in action",
             }
         );
     }
+
+    /// <summary>
+    /// The problem codes the public year-in-review link endpoints answer with, so the web app translates them from
+    /// the generated <see cref="WrappedLinkProblem"/> rather than a copy.
+    /// </summary>
+    [HttpGet("wrapped-link-problems")]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(WrappedLinkProblemsMetadata), 200)]
+    public ActionResult<WrappedLinkProblemsMetadata> GetWrappedLinkProblems() =>
+        Ok(new WrappedLinkProblemsMetadata { AvailableProblems = Enum.GetValues<WrappedLinkProblem>() });
+}
+
+/// <summary>The problem codes of the public year-in-review link endpoints.</summary>
+public class WrappedLinkProblemsMetadata
+{
+    public WrappedLinkProblem[] AvailableProblems { get; set; } = [];
 }
 
 /// <summary>
@@ -387,6 +425,11 @@ public class NotificationLabelsMetadata
     /// Every in-app notification type
     /// </summary>
     public InAppNotificationType[] Types { get; set; } = [];
+
+    /// <summary>
+    /// Every built-in notification action id
+    /// </summary>
+    public NotificationActionId[] ActionIds { get; set; } = [];
 
     /// <summary>
     /// Description of the notification labels

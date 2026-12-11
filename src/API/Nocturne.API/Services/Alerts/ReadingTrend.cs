@@ -1,3 +1,4 @@
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -58,7 +59,7 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
     public static async Task<ReadingTrend> ForAsync(
         SensorGlucose reading, ICanonicalGlucoseService canonical, CancellationToken ct)
     {
-        if (reading.TrendRate is not null || reading.Mgdl <= 0)
+        if (reading.TrendRate is not null || !AlertReadings.HasValue(reading))
             return Of(reading, []);
 
         var previous = await canonical.GetStreamPredecessorAsync(reading, reading.Timestamp - MaxGap, ct);
@@ -80,7 +81,7 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
             .Where(c => c.DuplicateOf != reading.Id)
             .Select(c => c.Reading)
             .Where(c => c.Id != reading.Id
-                        && c.Mgdl > 0
+                        && AlertReadings.HasValue(c)
                         && c.Timestamp <= reading.Timestamp
                         && reading.Timestamp - c.Timestamp <= MaxGap
                         && (c.DataSource ?? "") == source
@@ -90,7 +91,7 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
 
     private static decimal? Derive(SensorGlucose reading, SensorGlucose? previous)
     {
-        if (previous is null || reading.Mgdl <= 0) return null;
+        if (previous is null || !AlertReadings.HasValue(reading)) return null;
 
         var gap = reading.Timestamp - previous.Timestamp;
         if (gap < MinGap) return null;
@@ -101,15 +102,16 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
     }
 
     /// <summary>
-    /// Boundary rates fall into the more aggressive bucket, matching the "rising" CGM clients show
-    /// at +1 mg/dL/min.
+    /// The bucket of the arrow a CGM client draws for <paramref name="rate"/>: fast beyond
+    /// <see cref="GlucoseConstants.DoubleArrowMgdlPerMinute"/> either way, flat within
+    /// <see cref="GlucoseConstants.AngledArrowMgdlPerMinute"/> either way, each edge strict.
     /// </summary>
     internal static TrendBucket BucketOf(decimal rate) => rate switch
     {
-        >= 3.0m => TrendBucket.RisingFast,
-        >= 1.0m => TrendBucket.Rising,
-        >= -1.0m => TrendBucket.Flat,
-        >= -3.0m => TrendBucket.Falling,
+        > GlucoseConstants.DoubleArrowMgdlPerMinute => TrendBucket.RisingFast,
+        > GlucoseConstants.AngledArrowMgdlPerMinute => TrendBucket.Rising,
+        >= -GlucoseConstants.AngledArrowMgdlPerMinute => TrendBucket.Flat,
+        >= -GlucoseConstants.DoubleArrowMgdlPerMinute => TrendBucket.Falling,
         _ => TrendBucket.FallingFast,
     };
 

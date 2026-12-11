@@ -11,7 +11,10 @@ public enum InAppNotificationType
     [EnumMember(Value = "alert.firing"), JsonStringEnumMemberName("alert.firing")]
     AlertFiring,
 
-    /// <summary>The notice that a rule cannot be evaluated. It has no actions: there is no excursion to acknowledge.</summary>
+    /// <summary>
+    /// The notice that a rule cannot be evaluated, or that none of its level-0 channels sends. It has no
+    /// actions: there is no excursion to acknowledge.
+    /// </summary>
     [EnumMember(Value = "alert.unevaluable"), JsonStringEnumMemberName("alert.unevaluable")]
     AlertUnevaluable,
 
@@ -69,25 +72,6 @@ public enum InAppNotificationType
     /// <summary>An app's notices.</summary>
     [EnumMember(Value = "external.app"), JsonStringEnumMemberName("external.app")]
     ExternalApp,
-
-    [EnumMember(Value = "tracker.unconfigured"), JsonStringEnumMemberName("tracker.unconfigured")]
-    TrackerUnconfigured,
-
-    [EnumMember(Value = "tracker.alert"), JsonStringEnumMemberName("tracker.alert")]
-    TrackerAlert,
-
-    [EnumMember(Value = "system.statistics_summary"), JsonStringEnumMemberName("system.statistics_summary")]
-    SystemStatisticsSummary,
-
-    [EnumMember(Value = "system.help_response"), JsonStringEnumMemberName("system.help_response")]
-    SystemHelpResponse,
-
-    /// <summary>Tells an owner that a person asked to sign in. The notice is about the person.</summary>
-    [EnumMember(Value = "passkey.anonymous_login_request"), JsonStringEnumMemberName("passkey.anonymous_login_request")]
-    PasskeyAnonymousLoginRequest,
-
-    [EnumMember(Value = "glucose.predicted_low"), JsonStringEnumMemberName("glucose.predicted_low")]
-    GlucosePredictedLow,
 
     /// <summary>Tells a member who can decide it that a request was filed. The title names the requester and the subtitle is the requester's message.</summary>
     [EnumMember(Value = "membership.requested"), JsonStringEnumMemberName("membership.requested")]

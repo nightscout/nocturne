@@ -9,6 +9,7 @@ using Nocturne.Core.Models.Projections;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities.V4;
 namespace Nocturne.API.Services.Entries;
 
 /// <summary>
@@ -22,7 +23,7 @@ internal class EntryReadService : IEntryStore
     private readonly ISensorGlucoseRepository _sgRepo;
     private readonly IMeterGlucoseRepository _mgRepo;
     private readonly ICalibrationRepository _calRepo;
-    private readonly IDemoModeService _demoMode;
+    private readonly DemoReadScope _demoData;
     private readonly ILogger<EntryReadService> _logger;
 
     /// <summary>
@@ -32,13 +33,13 @@ internal class EntryReadService : IEntryStore
         ISensorGlucoseRepository sgRepo,
         IMeterGlucoseRepository mgRepo,
         ICalibrationRepository calRepo,
-        IDemoModeService demoMode,
+        DemoReadScope demoData,
         ILogger<EntryReadService> logger)
     {
         _sgRepo = sgRepo;
         _mgRepo = mgRepo;
         _calRepo = calRepo;
-        _demoMode = demoMode;
+        _demoData = demoData;
         _logger = logger;
     }
 
@@ -83,7 +84,8 @@ internal class EntryReadService : IEntryStore
         if (ModifiedSearch.CursorFor(find, sort, descending) is { } after)
             return await QueryModifiedAfterAsync(query, after, descending, ct);
 
-        var (from, to) = ResolveTimeRange(query, find);
+        if (ResolveTimeRange(query, find) is not var (from, to))
+            return [];
 
         // A find[type]=x equality routes like an explicit type so the fetch stays single-repo
         var type = !string.IsNullOrEmpty(query.Type) ? query.Type : find.GetEqualityValue("type");
@@ -182,10 +184,15 @@ internal class EntryReadService : IEntryStore
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: an untrusted sgv (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) is not
+    /// served, as the list reads leave it out; <see cref="GetTombstonesAsync"/> names it, so v3 answers
+    /// 410 as for a deleted entry.
+    /// </remarks>
     public async Task<Entry?> GetByIdAsync(string id, CancellationToken ct = default)
         => await GetStoredByIdAsync(id, ct) switch
         {
-            SensorGlucose sg => EntryProjection.FromSensorGlucose(sg),
+            SensorGlucose sg when sg.IsTrusted() => EntryProjection.FromSensorGlucose(sg),
             MeterGlucose mg => EntryProjection.FromMeterGlucose(mg),
             Calibration cal => EntryProjection.FromCalibration(cal),
             _ => null,
@@ -211,6 +218,31 @@ internal class EntryReadService : IEntryStore
             return await GetByGuidRangeAsync(low, high, ct);
 
         return null;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A uuid-shaped id is also looked up in the ObjectId form an older v1 POST served it as, as
+    /// <see cref="GetStoredByIdAsync"/> looks it up. A live untrusted sgv is named as one the system
+    /// deleted, since the legacy reads serve it as deleted (<see cref="GetByIdAsync"/>). A delete never
+    /// reaches that name: it deletes the live reading first, and the tombstone writes act only on rows
+    /// already deleted.
+    /// </remarks>
+    public async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default)
+    {
+        string[] ids = Guid.TryParse(id, out _) ? [id, MongoObjectId.Coerce(id)!] : [id];
+        var found = new List<StoredTombstone>();
+        foreach (var key in ids)
+        {
+            found.AddRange(await _sgRepo.GetTombstonesAsync(key, ct));
+            found.AddRange(await _mgRepo.GetTombstonesAsync(key, ct));
+            found.AddRange(await _calRepo.GetTombstonesAsync(key, ct));
+        }
+
+        if (await GetStoredByIdAsync(id, ct) is SensorGlucose withheld && !withheld.IsTrusted())
+            found.Add(new StoredTombstone(SensorGlucoseEntity.TableName, withheld.Id, withheld.CorrelationId, DeletedByUser: false));
+
+        return [.. found.DistinctBy(t => (t.Table, t.Id))];
     }
 
     /// <inheritdoc />
@@ -316,7 +348,8 @@ internal class EntryReadService : IEntryStore
     public async Task<long> CountAsync(string? find = null, string? type = null, CancellationToken ct = default)
     {
         var findQuery = FindQuery.Parse(find);
-        var (from, to) = ResolveTimeRange(new EntryQuery { Find = find }, findQuery);
+        if (ResolveTimeRange(new EntryQuery { Find = find }, findQuery) is not var (from, to))
+            return 0;
         var effectiveType = !string.IsNullOrEmpty(type) ? type : findQuery.GetEqualityValue("type");
 
         if (findQuery.HasFieldFiltersExcept("type"))
@@ -332,7 +365,7 @@ internal class EntryReadService : IEntryStore
 
         return effectiveType switch
         {
-            "sgv" => await _sgRepo.CountAsync(from, to, null, null, ct),
+            "sgv" => await _sgRepo.CountForEntriesAsync(from, to, ct),
             "mbg" => await _mgRepo.CountAsync(from, to, null, null, ct),
             "cal" => await _calRepo.CountAsync(from, to, null, null, ct),
             null or "" => await CountAllTypesAsync(from, to, ct),
@@ -342,7 +375,7 @@ internal class EntryReadService : IEntryStore
 
     private async Task<long> CountAllTypesAsync(DateTime? from, DateTime? to, CancellationToken ct)
     {
-        var sgCount = await _sgRepo.CountAsync(from, to, null, null, ct);
+        var sgCount = await _sgRepo.CountForEntriesAsync(from, to, ct);
         var mgCount = await _mgRepo.CountAsync(from, to, null, null, ct);
         var calCount = await _calRepo.CountAsync(from, to, null, null, ct);
         return sgCount + mgCount + calCount;
@@ -431,7 +464,7 @@ internal class EntryReadService : IEntryStore
     /// Projects the page rows a regular entries read would return, in page order: demo filtering as
     /// <see cref="ResolveDemoFilter"/> sets it. The sgv page holds only the canonical stream's live
     /// readings (<see cref="ISensorGlucoseRepository.GetCanonicalModifiedSinceAsync"/>), and every
-    /// deleted one, delivered with <c>isValid: false</c>: the reading it was may have been delivered
+    /// deleted or untrusted one, delivered with <c>isValid: false</c>: the reading it was may have been delivered
     /// while it won, and a client that never saw it ignores the delete. Each bucket a deleted reading
     /// leaves also sends its canonical reading again (<see cref="CanonicalSuccessorsAsync"/>).
     /// </summary>
@@ -790,8 +823,8 @@ internal class EntryReadService : IEntryStore
     #region Private — Filter resolution
 
     /// <summary>
-    /// Resolves the demo mode source filter. When demo mode is enabled, returns the demo source
-    /// to positively filter for demo data. When disabled, returns <c>null</c> (no source filter)
+    /// Resolves the demo source filter (<see cref="DemoReadScope"/>). Where demo data shows, returns the demo source
+    /// to positively filter for demo data. Elsewhere, returns <c>null</c> (no source filter)
     /// and sets <c>excludeDemo</c> to <c>true</c> so callers post-filter demo records out.
     /// </summary>
     /// <remarks>
@@ -800,10 +833,10 @@ internal class EntryReadService : IEntryStore
     /// </remarks>
     private (string? Source, bool ExcludeDemo) ResolveDemoFilter()
     {
-        if (_demoMode.IsEnabled)
+        if (_demoData.ShowsDemoData)
             return (DataSources.DemoService, false);
 
-        // Demo mode off: no source filter, but exclude demo rows after fetch
+        // No source filter, but exclude demo rows after fetch
         return (null, true);
     }
 
@@ -827,17 +860,11 @@ internal class EntryReadService : IEntryStore
             : results;
     }
 
-    private static (DateTime? From, DateTime? To) ResolveTimeRange(EntryQuery query, FindQuery find)
+    /// <summary>The window the query reads, or null when no instant falls in the find's bounds.</summary>
+    private static (DateTime? From, DateTime? To)? ResolveTimeRange(EntryQuery query, FindQuery find)
     {
-        DateTime? from = null;
-        DateTime? to = null;
-
-        // Time range from the parsed find query
-        var (fromMills, toMills) = (find.FromMills, find.ToMills);
-        if (fromMills.HasValue)
-            from = fromMills.Value.ToUtcDateTime();
-        if (toMills.HasValue)
-            to = toMills.Value.ToUtcDateTime();
+        if (!find.TryGetTimeWindow(out var from, out var to))
+            return null;
 
         // DateString takes priority over Find-based time range. Both cannot be combined because
         // the V4 repos accept a single from/to window; DateString wins when both are present.

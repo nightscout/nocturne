@@ -89,6 +89,7 @@ public class ConnectorHealthEnabledStateTests
             configuration,
             dataSources.Object,
             connectorConfig.Object,
-            NullLogger<ConnectorHealthService>.Instance);
+            NullLogger<ConnectorHealthService>.Instance,
+            TimeProvider.System);
     }
 }

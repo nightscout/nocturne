@@ -4,9 +4,15 @@
   page number in the `@page` footer, so a loose sheet can still be placed.
 -->
 <script lang="ts">
+  import { daysText } from "#lib/utils/count-phrases.svelte.js";
   import { onMount } from "svelte";
   import { getReportSubject } from "#lib/api/reports.remote.js";
-  import { formatLocale, formatMediumDateRange, formatMediumDateTime } from "#lib/utils/formatting.js";
+  import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
+  import {
+    formatLocale,
+    formatMediumDateRange,
+    formatMediumDateTime,
+  } from "#lib/utils/formatting.js";
   import { dayCount, endOfDay, startOfDay } from "#lib/utils/date-range.js";
   import { cssString } from "./css-string";
   import type { ReportPrintMeta } from "./report-print.svelte";
@@ -23,13 +29,10 @@
   const dateOfBirth = $derived.by(() => {
     const dob = subject.current?.dateOfBirth;
     if (!dob) return null;
-    // A calendar date sent as UTC midnight; formatting it in local time would
-    // move it a day for anyone west of Greenwich.
-    return new Date(dob).toLocaleDateString(formatLocale(), {
+    return formatCalendarDate(dob.slice(0, 10), formatLocale(), {
       year: "numeric",
       month: "short",
       day: "numeric",
-      timeZone: "UTC",
     });
   });
 
@@ -38,13 +41,15 @@
     if ("label" in period) return period.label;
     const days = dayCount(period.from, period.to);
     const range = formatMediumDateRange(startOfDay(period.from), endOfDay(period.to));
-    return days === 1 ? range : `${range} (${days} days)`;
+    // eslint-disable-next-line count/no-count-guard -- a one-day range names no length
+    return days === 1 ? range : `${range} (${daysText(days)})`;
   });
 
   let printedAt = $state(new Date());
   /**
-   * The footer names the subject, which the server renders before its query resolves, so the rules are
-   * written only in the browser, where they are printed: written on the server they differ on hydration.
+   * The footer names the subject, which the server renders before its query resolves, so the rules
+   * are written only in the browser, where they are printed: written on the server they differ on
+   * hydration.
    */
   let hydrated = $state(false);
   onMount(() => {
@@ -83,9 +88,13 @@
   </div>
   <dl class="mt-2 grid grid-cols-[auto_1fr_auto_1fr] items-baseline gap-x-3 gap-y-1 text-xs">
     <dt class="text-muted-foreground">Patient</dt>
-    <dd class="font-semibold text-foreground">{#if name}{name}{:else}{@render writeIn()}{/if}</dd>
+    <dd class="font-semibold text-foreground">
+      {#if name}{name}{:else}{@render writeIn()}{/if}
+    </dd>
     <dt class="text-muted-foreground">Date of birth</dt>
-    <dd class="text-foreground">{#if dateOfBirth}{dateOfBirth}{:else}{@render writeIn()}{/if}</dd>
+    <dd class="text-foreground">
+      {#if dateOfBirth}{dateOfBirth}{:else}{@render writeIn()}{/if}
+    </dd>
     {#if periodText}
       <dt class="text-muted-foreground">Period</dt>
       <dd class="text-foreground">{periodText}</dd>

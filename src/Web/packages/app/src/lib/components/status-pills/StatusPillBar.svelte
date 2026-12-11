@@ -51,10 +51,7 @@
 
   // Compute whether we have any data to show
   const hasAnyData = $derived(
-    (showIob && iob) ||
-      (showCob && cob) ||
-      (showBasal && basal) ||
-      (showLoop && loop)
+    (showIob && iob) || (showCob && cob) || (showBasal && basal) || (showLoop && loop)
   );
 </script>
 

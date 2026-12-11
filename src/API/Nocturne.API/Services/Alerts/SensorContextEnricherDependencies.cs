@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Treatments;
@@ -36,8 +37,7 @@ internal sealed record SensorContextEnricherDependencies(
     IUploaderSnapshotRepository UploaderSnapshots,
     IStateSpanService StateSpans,
     IAlertRepository Alerts,
-    ITenantAlertSettingsRepository AlertSettings,
-    IDndWindowRepository DndWindowRepository,
+    IDoNotDisturbNow DoNotDisturb,
     ITargetRangeScheduleRepository TargetRangeSchedules,
     IActiveProfileResolver ActiveProfileResolver,
     IProfileActivationResolver ProfileActivations,
@@ -47,4 +47,5 @@ internal sealed record SensorContextEnricherDependencies(
     IReservoirEstimationService Reservoir,
     ISensorStateReportRepository SensorStates,
     ICanonicalGlucoseService CanonicalGlucose,
+    InsulinDeliveryReader InsulinDelivery,
     IOptions<AlertEvaluationOptions> Options);

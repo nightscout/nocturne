@@ -38,15 +38,9 @@ public sealed class RoleControllerNameCollisionTests
         };
     }
 
-    private static void ShouldBeProblem(IActionResult result, SaveRoleResult expected)
-    {
-        var problem = result.Should().BeOfType<ObjectResult>().Subject;
-        problem.StatusCode.Should().Be(StatusCodes.Status409Conflict);
-        var details = problem.Value.Should().BeAssignableTo<ProblemDetails>().Subject;
-        details.Detail.Should().Be(expected.ErrorDescription);
-        details.Title.Should().Be(expected.ErrorCode);
-        details.Extensions.Should().Contain("code", expected.ErrorCode);
-    }
+    private static void ShouldBeConflictProblem(IActionResult result, SaveRoleResult expected) =>
+        result.ShouldBeProblem(StatusCodes.Status409Conflict, expected.ErrorCode, expected.ErrorDescription)
+            .Title.Should().Be(expected.ErrorCode);
 
     [Theory]
     [InlineData(SaveRoleResult.NameTaken)]
@@ -63,7 +57,7 @@ public sealed class RoleControllerNameCollisionTests
         var result = await BuildController()
             .CreateRole(new CreateRoleRequest("Owner", null, ["glucose.read"]), CancellationToken.None);
 
-        ShouldBeProblem(result, refusal);
+        ShouldBeConflictProblem(result, refusal);
     }
 
     [Theory]
@@ -82,7 +76,7 @@ public sealed class RoleControllerNameCollisionTests
         var result = await BuildController()
             .UpdateRole(roleId, new UpdateRoleRequest("Day Shift", null, ["glucose.read"]), TestPublicAccessCache.Create(), CancellationToken.None);
 
-        ShouldBeProblem(result, refusal);
+        ShouldBeConflictProblem(result, refusal);
     }
 
     [Theory]
@@ -107,7 +101,7 @@ public sealed class RoleControllerNameCollisionTests
         var result = await controller
             .UpdateRole(roleId, new UpdateRoleRequest("Nights", null, ["glucose.read"]), TestPublicAccessCache.Create(), CancellationToken.None);
 
-        ShouldBeProblem(result, refusal);
+        ShouldBeConflictProblem(result, refusal);
     }
 
     [Fact]

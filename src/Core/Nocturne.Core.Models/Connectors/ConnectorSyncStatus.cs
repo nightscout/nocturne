@@ -2,7 +2,8 @@ namespace Nocturne.Core.Models.Connectors;
 
 /// <summary>
 /// Where a connector's syncing stands, from its stored health. Failing is the state the connector
-/// pages show as Error, and never synced the one they show as Configured.
+/// pages show as Error, or as Stalled for a CGM connector whose syncs succeed but bring no readings,
+/// and never synced the one they show as Configured.
 /// </summary>
 public static class ConnectorSyncStatus
 {

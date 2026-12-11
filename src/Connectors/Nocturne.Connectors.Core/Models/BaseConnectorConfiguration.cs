@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
+using System.Text.Json.Serialization;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
 
@@ -101,6 +103,49 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     [ConnectorProperty(ConnectorPropertyKey.StaleThresholdMinutes)]
     public int StaleThresholdMinutes { get; set; } = 0;
 
+    /// <summary>Why a connector with <see cref="UnreadableAddresses"/> does not sync.</summary>
+    public const string UnreadableAddressMessage =
+        "Not syncing: Nocturne cannot read the stored address. Enter it again or clear it.";
+
+    /// <summary>Why a connector the person turned off does not sync.</summary>
+    public const string TurnedOffMessage = "Not syncing: the connector is turned off. Turn it on to sync.";
+
+    /// <summary>Why a connector with no stored configuration does not sync.</summary>
+    public const string NotConfiguredMessage = "Not syncing: the connector is not set up. Enter its settings.";
+
+    /// <summary>Why a connector whose stored configuration failed to load does not sync.</summary>
+    public const string UnreadableConfigurationMessage =
+        "Not syncing: Nocturne cannot read the stored settings. Enter them again.";
+
+    private string? _notSyncingReason;
+    private IReadOnlyList<string> _unreadableAddresses = [];
+
+    /// <summary>
+    ///     Why the loader set <see cref="Enabled"/> to false, or null when the person turned the connector
+    ///     off (<see cref="TurnedOffMessage"/>). Set when the tenant's configuration is loaded, never
+    ///     bound or stored.
+    /// </summary>
+    [JsonIgnore]
+    public string? NotSyncingReason => _notSyncingReason;
+
+    /// <summary>Stops the connector syncing, for <paramref name="reason"/> (<see cref="NotSyncingReason"/>).</summary>
+    public void StopSyncing(string reason)
+    {
+        Enabled = false;
+        _notSyncingReason = reason;
+    }
+
+    /// <summary>
+    ///     The keys of the stored addresses that do not decrypt under the current instance key and
+    ///     that the connector cannot read as blank
+    ///     (<see cref="ConnectorPropertyAttribute.BlankFallsBackToTenantAddress"/>). Set when the
+    ///     tenant's configuration is read, never bound or stored. A connector holding one does not run.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> UnreadableAddresses => _unreadableAddresses;
+
+    internal void HoldUnreadableAddresses(IReadOnlyList<string> keys) => _unreadableAddresses = keys;
+
     /// <summary>
     ///     Whether this configuration has <paramref name="type"/> switched on. A data type with no
     ///     sync toggle property — Calibrations and BGChecks — has nothing to switch it off, so it
@@ -167,6 +212,21 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
 
         return missing;
     }
+
+    /// <summary>
+    ///     The key names (<see cref="ConnectorPropertyAttribute.GetKeyName"/>) of the
+    ///     <see cref="ConnectorPropertyAttribute.SentInHeader"/> properties whose value is outside
+    ///     <see cref="ConnectorHeaderValue"/>.
+    /// </summary>
+    public IReadOnlyList<string> PropertiesNoHeaderCarries() =>
+    [
+        .. GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(property => (Property: property, Attribute: property.GetCustomAttribute<ConnectorPropertyAttribute>()))
+            .Where(p => p.Attribute is { SentInHeader: true }
+                && p.Property.GetValue(this) is string value
+                && !ConnectorHeaderValue.Carries(value))
+            .Select(p => p.Attribute!.GetKeyName()),
+    ];
 
     /// <summary>
     ///     Enumerates the properties required via [Required] or [ConnectorProperty(Required = true)],

@@ -31,6 +31,7 @@ internal static class AuthContextKeys
     internal const string PermissionTrie = "PermissionTrie";
     internal const string TenantContext = "TenantContext";
     internal const string ShareAccess = "ShareAccess";
+    internal const string WrappedPublicAccess = "WrappedPublicAccess";
     internal const string GrantCeiling = "GrantCeiling";
 }
 
@@ -270,6 +271,16 @@ public static class HttpContextExtensions
     }
 
     /// <summary>
+    /// The 503 a read answers when the tenant's settings could not be read. The condition is transient, so
+    /// the caller is worth retrying.
+    /// </summary>
+    public static ObjectResult SettingsUnavailableProblem(this ControllerBase controller, string detail) =>
+        controller.Problem(
+            detail: detail,
+            statusCode: StatusCodes.Status503ServiceUnavailable,
+            title: "Settings Unavailable");
+
+    /// <summary>
     /// The 409 for a caller who holds no direct reason (<see cref="CallerGrantCeiling"/>), returned
     /// before anything is written.
     /// </summary>
@@ -398,15 +409,11 @@ public static class HttpContextExtensions
                 .GetStateAsync(tenantId, grantId, ct) is not { } presented)
             return new CredentialMaker(subjectId, accessEndsAt);
 
-        var endsAt = Earlier(accessEndsAt, presented.ExpiresAt);
+        var endsAt = TimeBounds.Earlier(accessEndsAt, presented.ExpiresAt);
         return presented.CreatedBySubjectId is { } maker && maker != subjectId
             ? new CredentialMaker(maker, endsAt)
             : new CredentialMaker(subjectId, endsAt);
     }
-
-    /// <summary>The earlier of two ends, where null is no end.</summary>
-    internal static DateTime? Earlier(DateTime? first, DateTime? second) =>
-        first is { } a && second is { } b ? (a < b ? a : b) : first ?? second;
 
     /// <summary>
     /// Whether the caller may remove the expiry of a device credential, so it outlasts the member who
@@ -542,4 +549,15 @@ public static class HttpContextExtensions
     {
         context.Items[AuthContextKeys.ShareAccess] = true;
     }
+
+    /// <summary>
+    /// Whether the request arrived on the public year-in-review host (<c>wrapped.{domain}</c>), which carries no
+    /// tenant, no share and no caller. Only its public endpoints answer it.
+    /// </summary>
+    public static bool IsWrappedPublicAccess(this HttpContext context) =>
+        context.Items[AuthContextKeys.WrappedPublicAccess] is true;
+
+    /// <summary>Marks the request as arriving on the public year-in-review host.</summary>
+    public static void SetWrappedPublicAccess(this HttpContext context) =>
+        context.Items[AuthContextKeys.WrappedPublicAccess] = true;
 }

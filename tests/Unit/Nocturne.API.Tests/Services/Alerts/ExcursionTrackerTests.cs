@@ -80,7 +80,7 @@ public class ExcursionTrackerTests
         SetupTrackerState(null);
 
         var excursionId = Guid.NewGuid();
-        _mockRepo.Setup(x => x.CreateExcursionAsync(_ruleId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _mockRepo.Setup(x => x.CreateExcursionAsync(_ruleId, It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AlertExcursion { Id = excursionId, AlertRuleId = _ruleId });
 
         AlertTrackerState? savedState = null;
@@ -132,7 +132,7 @@ public class ExcursionTrackerTests
         });
 
         var excursionId = Guid.NewGuid();
-        _mockRepo.Setup(x => x.CreateExcursionAsync(_ruleId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _mockRepo.Setup(x => x.CreateExcursionAsync(_ruleId, It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AlertExcursion { Id = excursionId, AlertRuleId = _ruleId });
 
         AlertTrackerState? savedState = null;
@@ -234,7 +234,7 @@ public class ExcursionTrackerTests
         savedState!.State.Should().Be("active");
 
         _mockRepo.Verify(
-            x => x.ClearHysteresisAsync(excursionId, It.IsAny<CancellationToken>()),
+            x => x.ClearHysteresisAsync(excursionId, It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -323,7 +323,7 @@ public class ExcursionTrackerTests
         SetupTrackerState(null);
 
         var newExcursionId = Guid.NewGuid();
-        _mockRepo.Setup(x => x.CreateExcursionAsync(_ruleId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _mockRepo.Setup(x => x.CreateExcursionAsync(_ruleId, It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AlertExcursion { Id = newExcursionId, AlertRuleId = _ruleId });
         _mockRepo.Setup(x => x.UpsertTrackerStateAsync(It.IsAny<AlertTrackerState>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
@@ -385,7 +385,7 @@ public class ExcursionTrackerTests
             .Returns(Task.CompletedTask);
 
         var excursionId = Guid.NewGuid();
-        _mockRepo.Setup(x => x.CreateExcursionAsync(_ruleId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _mockRepo.Setup(x => x.CreateExcursionAsync(_ruleId, It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AlertExcursion { Id = excursionId, AlertRuleId = _ruleId });
 
         // 1. idle -> active (first true)
@@ -435,7 +435,7 @@ public class ExcursionTrackerTests
         _mockRepo.Setup(x => x.UpsertTrackerStateAsync(It.IsAny<AlertTrackerState>(), It.IsAny<CancellationToken>()))
             .Callback<AlertTrackerState, CancellationToken>((s, _) => SetupTrackerState(s))
             .Returns(Task.CompletedTask);
-        _mockRepo.Setup(x => x.CreateExcursionAsync(_ruleId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        _mockRepo.Setup(x => x.CreateExcursionAsync(_ruleId, It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AlertExcursion { Id = Guid.NewGuid(), AlertRuleId = _ruleId });
     }
 
@@ -602,7 +602,7 @@ public class ExcursionTrackerTests
         (await _mockRepo.Object.GetTrackerStateAsync(_ruleId))!.AwaitingRearm.Should().BeFalse();
         (await EvaluateAt(5, true, autoResolveMet: true)).Type.Should().Be(ExcursionTransitionType.ExcursionOpened);
         _mockRepo.Verify(
-            x => x.CreateExcursionAsync(_ruleId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            x => x.CreateExcursionAsync(_ruleId, It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
             Times.Exactly(2));
     }
 
@@ -926,7 +926,7 @@ public class ExcursionTrackerTests
         var result = await _tracker.ProcessEvaluationAsync(snapshot, true, null, CancellationToken.None);
 
         result.Type.Should().Be(ExcursionTransitionType.None);
-        _mockRepo.Verify(x => x.CreateExcursionAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockRepo.Verify(x => x.CreateExcursionAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     #endregion

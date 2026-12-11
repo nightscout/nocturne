@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -46,7 +47,35 @@ public partial class FlagFactEvaluatorTests
         shown.From.Should().Be(Start.AddDays(-14).UtcDateTime);
         shown.To.Should().Be(Start.UtcDateTime);
         shown.Bound.Should().BeNull();
+        shown.Band.Should().Be(new TenantOverviewRuleBand(null, 70));
         shown.Coverage.Should().BeNull("coverage is stated only when there was too little data");
+    }
+
+    [Fact]
+    public async Task A_consensus_rule_states_the_band_edges_of_each_persons_target_group()
+    {
+        var harness = new Harness();
+        var adult = harness.Follow(new Person(_ => 66, TimeSpan.FromDays(15)));
+        var pregnant = harness.Follow(new Person(_ => 150, TimeSpan.FromDays(15), Group: DiabetesPopulation.PregnancyType1));
+
+        var reasons = await RulesJudgedAsync(harness,
+            [
+                Rule("glucose_statistics", "timeBelow", 14, FlagRuleComparison.Above, 4),
+                Rule("glucose_statistics", "timeAbove", 14, FlagRuleComparison.Above, 4),
+                Rule("glucose_statistics", "timeVeryHigh", 14, FlagRuleComparison.Below, 50),
+            ],
+            [adult, pregnant]);
+
+        reasons[0].Select(r => (r.Rule!.Field, r.Rule.Band)).Should().BeEquivalentTo(new[]
+        {
+            ("timeBelow", new TenantOverviewRuleBand(null, 70)),
+            ("timeVeryHigh", new TenantOverviewRuleBand(250, null)),
+        });
+        reasons[1].Select(r => (r.Rule!.Field, r.Rule.Band)).Should().BeEquivalentTo(new[]
+        {
+            ("timeAbove", new TenantOverviewRuleBand(140, null)),
+            ("timeVeryHigh", new TenantOverviewRuleBand(250, null)),
+        });
     }
 
     [Fact]
@@ -188,10 +217,10 @@ public partial class FlagFactEvaluatorTests
         await Task.WhenAll(
                 Harness.JudgeOnceAsync(harness.Evaluator, first, [TimeBelow(harness)], false, CancellationToken.None),
                 Harness.JudgeOnceAsync(harness.For(Guid.NewGuid()), second, [TimeBelow(harness)], false, CancellationToken.None))
-            .WaitAsync(TimeSpan.FromSeconds(10));
-        await WaitUntilAsync(() => harness.GlucoseReadsAtOnce == 2);
+            .WaitAsync(Eventually.DefaultPatience);
+        await harness.GlucoseReadsAtOnceReach(2).WaitAsync(Eventually.DefaultPatience);
         var overview = RulesPassAsync(harness, rules, [devices]);
-        var finished = await Task.WhenAny(overview, Task.Delay(TimeSpan.FromSeconds(10)));
+        var finished = await Task.WhenAny(overview, Task.Delay(Eventually.DefaultPatience));
 
         finished.Should().BeSameAs(overview, "an overview read with live rules completes while the background reads hold every slot");
         (await overview).Pending.Should().Be(1, "the sensor age waits for its background read");
@@ -351,7 +380,7 @@ public partial class FlagFactEvaluatorTests
             await using var scope = TenantOverviewService.OpenTenantScope(harness.Request, person.Tenant, clamped, "test");
             var latest = clamped
                 ? null
-                : await scope.ServiceProvider.GetRequiredService<ICanonicalGlucoseService>().GetLatestAsync(CancellationToken.None);
+                : await scope.ServiceProvider.GetRequiredService<ICanonicalGlucoseService>().GetLatestTrustedAsync(CancellationToken.None);
             var pump = await Harness.NewestPumpAsync(person, scope.ServiceProvider, CancellationToken.None);
             reasons.Add((await run!.JudgeAsync(person, scope.ServiceProvider, latest, [], pump, null, CancellationToken.None)).Reasons);
         }
@@ -369,6 +398,7 @@ public partial class FlagFactEvaluatorTests
             new RulesOf(personal, teams.ToDictionary(t => t.Team.Id, t => t.Rules)),
             TeamsOf(harness, [.. teams.Select(t => t.Team)]),
             evaluator,
+            JudgeOf(harness),
             harness.Time);
 
     /// <summary>The teams of the viewer, as the store gives them at the harness's time.</summary>
@@ -389,16 +419,6 @@ public partial class FlagFactEvaluatorTests
         var (reasons, pending) = await RulesPassAsync(harness, rules, people);
         pending.Should().Be(0);
         return reasons;
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        var until = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            DateTime.UtcNow.Should().BeBefore(until, "the condition should hold within ten seconds");
-            await Task.Delay(10);
-        }
     }
 
     /// <summary>The viewer's own rules, and the rules of the teams they are a member of, as the store gives them.</summary>

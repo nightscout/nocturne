@@ -25,14 +25,15 @@
   import AuditReadsTable from "#lib/components/audit/AuditReadsTable.svelte";
   import { localDayStart, localDayEnd } from "#lib/utils/timezone.js";
   import { toIsoString } from "#lib/utils/api-date.js";
+  import { plural } from "#lib/utils/plural.js";
 
   // Permissions
   const canManageAudit = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "audit.manage"),
+    satisfiesScope(page.data.effectivePermissions ?? [], "audit.manage")
   );
 
   const canViewMemberHistory = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "members.manage"),
+    satisfiesScope(page.data.effectivePermissions ?? [], "members.manage")
   );
 
   // --- Config ---
@@ -87,9 +88,8 @@
   let activeTab = $state("mutations");
 
   /**
-   * The log is fetched a page at a time while the tab badge shows the server's
-   * total, so without this the table quietly ends at the page limit and looks
-   * like the whole range.
+   * The log is fetched a page at a time while the tab badge shows the server's total, so without
+   * this the table quietly ends at the page limit and looks like the whole range.
    */
   const ROW_LIMIT = 500;
 
@@ -110,7 +110,7 @@
       limit: ROW_LIMIT,
       offset: 0,
       sort: "created_at_desc",
-    }),
+    })
   );
   const mutationsResult = $derived(mutationsQuery.current);
   const mutations = $derived(mutationsResult?.data ?? []);
@@ -128,20 +128,16 @@
       limit: ROW_LIMIT,
       offset: 0,
       sort: "created_at_desc",
-    }),
+    })
   );
   const readsResult = $derived(readsQuery.current);
   const reads = $derived(readsResult?.data ?? []);
   const readsTotal = $derived(readsResult?.pagination?.total ?? 0);
 
   // --- Filter state helpers ---
-  const mHasDateFilter = $derived(
-    mFrom !== defaultFrom || mTo !== defaultTo
-  );
+  const mHasDateFilter = $derived(mFrom !== defaultFrom || mTo !== defaultTo);
 
-  const rHasDateFilter = $derived(
-    rFrom !== defaultFrom || rTo !== defaultTo
-  );
+  const rHasDateFilter = $derived(rFrom !== defaultFrom || rTo !== defaultTo);
 
   function resetMutationDateFilter() {
     mFrom = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
@@ -165,9 +161,7 @@
     </div>
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Audit log</h1>
-      <p class="text-muted-foreground">
-        View data changes and access history for compliance
-      </p>
+      <p class="text-muted-foreground">View data changes and access history for compliance</p>
     </div>
   </div>
 
@@ -295,15 +289,14 @@
       <!-- Mutations Smart Table -->
       <Card.Root>
         <Card.Content class="p-0">
-          <AuditMutationsTable
-            rows={mutations}
-            bind:globalFilter={mGlobalFilter}
-          />
+          <AuditMutationsTable rows={mutations} bind:globalFilter={mGlobalFilter} />
         </Card.Content>
         {#if mutationsTotal > mutations.length}
           <Card.Footer variant="muted" class="border-t pt-4">
-            Showing the {mutations.length} most recent of {mutationsTotal} entries in
-            this range. Narrow the dates to see the rest.
+            Showing the {mutations.length} most recent of {plural(mutationsTotal, [
+              "# entry",
+              "# entries",
+            ])} in this range. Narrow the dates to see the rest.
           </Card.Footer>
         {/if}
       </Card.Root>
@@ -375,15 +368,14 @@
         <!-- Reads Smart Table -->
         <Card.Root>
           <Card.Content class="p-0">
-            <AuditReadsTable
-              rows={reads}
-              bind:globalFilter={rGlobalFilter}
-            />
+            <AuditReadsTable rows={reads} bind:globalFilter={rGlobalFilter} />
           </Card.Content>
           {#if readsTotal > reads.length}
             <Card.Footer variant="muted" class="border-t pt-4">
-              Showing the {reads.length} most recent of {readsTotal} entries in this
-              range. Narrow the dates to see the rest.
+              Showing the {reads.length} most recent of {plural(readsTotal, [
+                "# entry",
+                "# entries",
+              ])} in this range. Narrow the dates to see the rest.
             </Card.Footer>
           {/if}
         </Card.Root>

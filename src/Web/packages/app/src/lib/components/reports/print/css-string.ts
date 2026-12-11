@@ -1,9 +1,9 @@
 const DELIMITERS = new Set(["\\", '"', "<", ">"]);
 
 /**
- * A CSS string literal carrying `text`, safe inside a `<style>` element.
- * Every control character is escaped. CSS reads a form feed as a line break,
- * which ends the string and lets the rest of `text` parse as rules.
+ * A CSS string literal carrying `text`, safe inside a `<style>` element. Every control character is
+ * escaped. CSS reads a form feed as a line break, which ends the string and lets the rest of `text`
+ * parse as rules.
  */
 export function cssString(text: string): string {
   let body = "";

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Nocturne.Connectors.Core.Extensions;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Extensions;
@@ -15,6 +16,7 @@ namespace Nocturne.Connectors.Core.Tests.Extensions;
 /// does not. This reads both sides and fails on the difference; without it a new property key
 /// renders with no description under the wrong heading.
 /// </summary>
+[Trait("Category", "Guard")]
 public class ConnectorPropertyMetaMirrorTests
 {
     private static readonly Regex MetaEntry = new(@"^  (\w+): \{$", RegexOptions.Compiled);
@@ -29,7 +31,7 @@ public class ConnectorPropertyMetaMirrorTests
 
     private static IReadOnlyList<string> PropertyKeysDescribedInTypeScript()
     {
-        var path = Path.Combine(RepositoryTree.Root(), "src", "Web", "packages", "app", "src", "lib",
+        var path = Path.Combine(RepoTree.Root, "src", "Web", "packages", "app", "src", "lib",
             "config", "connectorPropertyMeta.ts");
         var lines = File.ReadAllLines(path);
 

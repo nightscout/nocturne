@@ -1,4 +1,3 @@
-using System.Globalization;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 
@@ -30,6 +29,9 @@ public static class DemoDeviceStatusGenerator
     /// <summary>Prediction curve length: 42 five-minute points = 3.5 hours, matching oref.</summary>
     private const int PredictionPoints = 42;
 
+    /// <summary>Whether the loop cycled in <paramref name="step"/>, the steps <see cref="ForStep"/> builds a status for.</summary>
+    public static bool Cycles(DemoTimeStep step) => step.Loop is DemoLoopState.Closed or DemoLoopState.Manual;
+
     /// <summary>
     /// The loop cycle of one simulation step; null when the loop could not cycle (a site change, a
     /// sensor warm-up, the phone out of range).
@@ -37,7 +39,7 @@ public static class DemoDeviceStatusGenerator
     public static DeviceStatus? ForStep(
         DemoTimeStep step, DemoClock clock, double targetGlucose, double baseBasalRate, DemoArchetype? archetype = null)
     {
-        if (step.Loop is not (DemoLoopState.Closed or DemoLoopState.Manual))
+        if (!Cycles(step))
             return null;
 
         return Create(
@@ -85,7 +87,7 @@ public static class DemoDeviceStatusGenerator
         var utc = clock.ToUtc(time);
         var localTime = clock.ToLocal(utc);
         var mills = utc.ToMills();
-        var isoTime = utc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+        var isoTime = IsoTimestamp.Format(utc);
         var rng = DayScenarios.RngFor(localTime.Date, $"devicestatus:{localTime.Hour}:{localTime.Minute}");
 
         var eventualBg = EstimateEventualBg(glucose, iob, cob, effectiveIsf, effectiveCarbRatio, targetGlucose);

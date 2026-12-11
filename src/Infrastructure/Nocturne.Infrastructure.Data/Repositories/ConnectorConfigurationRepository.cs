@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
@@ -69,15 +70,46 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
 
     /// <inheritdoc/>
     public virtual async Task<ConnectorConfigurationRecord> SaveConfigurationAsync(
-        string connectorName, string configurationJson, string? modifiedBy, CancellationToken ct)
+        string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
         if (db.Database.IsNpgsql()
-            && await SaveConfigurationInPlaceAsync(db, connectorName, configurationJson, modifiedBy, ct) is { } record)
+            && await SaveConfigurationInPlaceAsync(db, connectorName, configurationJson, encryptedAddressesJson, modifiedBy, ct) is { } record)
             return record;
 
         return await UpsertAsync(db, connectorName, modifiedBy, entity =>
-            entity.ConfigurationJson = ConnectorEnabledKey.CarryOver(configurationJson, entity.ConfigurationJson), ct);
+        {
+            entity.ConfigurationJson = ConnectorEnabledKey.CarryOver(configurationJson, entity.ConfigurationJson);
+            entity.EncryptedAddressesJson = encryptedAddressesJson;
+        }, ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> SealAddressesAsync(
+        string connectorName, string readConfigurationJson, string configurationJson, string encryptedAddressesJson, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var name = ConnectorNames.Canonical(connectorName);
+        if (db.Database.IsNpgsql())
+        {
+            return await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE connector_configurations
+                SET configuration = {configurationJson}::jsonb,
+                    encrypted_addresses = {encryptedAddressesJson}::jsonb,
+                    sys_updated_at = {_time.GetUtcNow().UtcDateTime}
+                WHERE tenant_id = {db.TenantId} AND connector_name = {name}
+                    AND configuration = {readConfigurationJson}::jsonb
+                """, ct) > 0;
+        }
+
+        var entity = await FindTrackedAsync(db, name, ct);
+        if (entity is null || entity.ConfigurationJson != readConfigurationJson)
+            return false;
+
+        entity.ConfigurationJson = configurationJson;
+        entity.EncryptedAddressesJson = encryptedAddressesJson;
+        await db.SaveChangesAsync(ct);
+        return true;
     }
 
     /// <inheritdoc/>
@@ -306,7 +338,8 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
     /// after the update matched it throws, as in <see cref="SetEnabledInPlaceAsync"/>.
     /// </summary>
     private async Task<ConnectorConfigurationRecord?> SaveConfigurationInPlaceAsync(
-        NocturneDbContext db, string connectorName, string configurationJson, string? modifiedBy, CancellationToken ct)
+        NocturneDbContext db, string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy,
+        CancellationToken ct)
     {
         var name = ConnectorNames.Canonical(connectorName);
         var now = _time.GetUtcNow();
@@ -325,6 +358,7 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
                               WHERE lower(d.key) = {ConnectorEnabledKey.Name}
                               LIMIT 1),
                              jsonb_build_object()),
+                encrypted_addresses = {encryptedAddressesJson}::jsonb,
                 last_modified = {now},
                 modified_by = {modifiedBy},
                 sys_updated_at = {now.UtcDateTime}
@@ -440,11 +474,7 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
         if (message.Length <= max)
             return message;
 
-        var cut = max - marker.Length;
-        if (char.IsHighSurrogate(message[cut - 1]))
-            cut--;
-
-        return string.Concat(message.AsSpan(0, cut), marker);
+        return ColumnText.Fit(message, max - marker.Length) + marker;
     }
 
     private static ConnectorConfigurationRecord ToRecord(ConnectorConfigurationEntity entity) => new(
@@ -452,6 +482,7 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
         entity.ConnectorName,
         entity.ConfigurationJson,
         entity.SecretsJson,
+        entity.EncryptedAddressesJson,
         entity.SchemaVersion,
         entity.LastModified,
         entity.ModifiedBy,

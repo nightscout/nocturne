@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Collections.Frozen;
 using System.Text.Json;
 using Nocturne.API.Configuration;
@@ -112,7 +111,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         if (ModifiedSearch.CursorFor(find, sort, descending) is { } after)
             return await GetModifiedAfterAsync(find, count, skip, after, sort, descending, ct);
 
-        if (!TryGetStoreWindow(find, out var from, out var to))
+        if (!find.TryGetTimeWindow(out var from, out var to, UpperBoundPadding))
             return [];
 
         if (find.GetEqualityValues("_id") is { Count: <= MaxIdLookups } ids)
@@ -154,7 +153,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
     /// <inheritdoc />
     public async Task<long> CountMatchingAsync(FindQuery find, CancellationToken ct)
     {
-        if (!TryGetStoreWindow(find, out var from, out var to))
+        if (!find.TryGetTimeWindow(out var from, out var to, UpperBoundPadding))
             return 0;
 
         var device = StoreDevice(find);
@@ -197,26 +196,20 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         find.HasFieldFiltersExcept(storeDevice is null ? null : "device", StringComparison.Ordinal);
 
     /// <summary>
-    /// The store's inclusive window for the find's bounds, or false when no instant falls in it. A
-    /// bound is a whole millisecond and a stored time can carry more, so the upper end runs to the
+    /// A bound is a whole millisecond and a stored time can carry more, so the upper end runs to the
     /// last microsecond, the store's precision, of its millisecond.
     /// </summary>
-    private static bool TryGetStoreWindow(FindQuery find, out DateTime? from, out DateTime? to)
-    {
-        from = null;
-        to = null;
-        var earliest = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
-        var latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
-        if (find.FromMills > latest || find.ToMills < earliest || find.FromMills > find.ToMills)
-            return false;
+    private static readonly TimeSpan UpperBoundPadding =
+        TimeSpan.FromTicks(TimeSpan.TicksPerMillisecond - TimeSpan.TicksPerMicrosecond);
 
-        if (find.FromMills > earliest)
-            from = find.FromMills.Value.ToUtcDateTime();
-        if (find.ToMills < latest)
-            to = find.ToMills.Value.ToUtcDateTime()
-                .AddTicks(TimeSpan.TicksPerMillisecond - TimeSpan.TicksPerMicrosecond);
-        return true;
-    }
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct) =>
+    [
+        .. await _apsRepo.GetTombstonesAsync(id, ct),
+        .. await _pumpRepo.GetTombstonesAsync(id, ct),
+        .. await _uploaderRepo.GetTombstonesAsync(id, ct),
+        .. await _extrasRepo.GetTombstonesAsync(id, ct),
+    ];
 
     /// <inheritdoc />
     public async Task<DeviceStatus?> GetByIdAsync(string id, CancellationToken ct)
@@ -425,7 +418,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             SrvCreated = createdAt.ToMills(),
             // Nightscout clients place a status on the timeline by created_at, so it is the event
             // time; the server clock is srvCreated.
-            CreatedAt = timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            CreatedAt = IsoTimestamp.Format(timestamp),
             UtcOffset = utcOffset,
             Device = device ?? string.Empty,
         };
@@ -516,10 +509,8 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             Name = uploaderSnapshot.Name,
             Type = uploaderSnapshot.Type,
             IsCharging = uploaderSnapshot.IsCharging,
-            ExtensionData = uploaderSnapshot.AdditionalProperties?.ToDictionary(
-                kvp => kvp.Key,
-                kvp => JsonSerializer.SerializeToElement(kvp.Value)),
         };
+        UploadedExtras.RestoreUploader(ds.Uploader, uploaderSnapshot.AdditionalProperties);
 
         ds.IsCharging = uploaderSnapshot.IsCharging;
     }
@@ -530,7 +521,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         {
             // The span contains the status time. IsActive would say whether it has ended since.
             Active = true,
-            Timestamp = overrideSpan.StartTimestamp.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
+            Timestamp = IsoTimestamp.Format(overrideSpan.StartTimestamp),
         };
 
         if (overrideSpan.Metadata != null)

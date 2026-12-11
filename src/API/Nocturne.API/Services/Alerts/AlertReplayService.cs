@@ -103,7 +103,8 @@ internal sealed class AlertReplayService(
             firings.AddRange(run.Events
                 .Where(e => e.RuleId == candidate.Id
                             && e.At >= dayStart
-                            && e.Kind is AlertReplayTransition.Fired or AlertReplayTransition.SuppressedByDnd)
+                            && e.Kind is AlertReplayTransition.Fired or AlertReplayTransition.SuppressedByDnd
+                                or AlertReplayTransition.Superseded)
                 .OrderByDescending(e => e.At)
                 .Select(e => new AlertFiring(DateTime.SpecifyKind(e.At, DateTimeKind.Utc), EventKind(e.Kind))));
             hasReadings |= series.HasReadings;
@@ -169,6 +170,7 @@ internal sealed class AlertReplayService(
         var events = run.Events
             .Where(e => e.Kind is AlertReplayTransition.Fired
                 or AlertReplayTransition.SuppressedByDnd
+                or AlertReplayTransition.Superseded
                 or AlertReplayTransition.AutoResolved)
             .Select(e =>
             {
@@ -424,6 +426,7 @@ internal sealed class AlertReplayService(
     {
         AlertReplayTransition.Fired => AlertReplayEventKind.Fired,
         AlertReplayTransition.SuppressedByDnd => AlertReplayEventKind.SuppressedByDnd,
+        AlertReplayTransition.Superseded => AlertReplayEventKind.Superseded,
         AlertReplayTransition.AutoResolved => AlertReplayEventKind.AutoResolved,
         _ => throw new ArgumentOutOfRangeException(nameof(transition), transition, null),
     };
@@ -790,7 +793,8 @@ internal sealed class AlertReplayService(
 
     /// <summary>
     /// Layers <paramref name="candidate"/> onto <paramref name="stored"/>: when its Id matches an
-    /// existing rule it replaces it; otherwise it is appended.
+    /// existing rule it replaces it, keeping the stored <c>supersedes</c> when the candidate names
+    /// none; otherwise it is appended.
     /// </summary>
     private static IReadOnlyList<AlertRuleSnapshot> Layer(
         IReadOnlyList<AlertRuleSnapshot> stored, AlertRuleSnapshot candidate)
@@ -798,7 +802,7 @@ internal sealed class AlertReplayService(
         if (stored.Any(r => r.Id == candidate.Id))
         {
             return stored
-                .Select(r => r.Id == candidate.Id ? candidate : r)
+                .Select(r => r.Id == candidate.Id ? candidate with { Supersedes = candidate.Supersedes ?? r.Supersedes } : r)
                 .ToList();
         }
 

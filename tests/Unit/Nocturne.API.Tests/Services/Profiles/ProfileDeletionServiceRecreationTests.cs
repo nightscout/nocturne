@@ -7,14 +7,18 @@ using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Profiles;
@@ -190,9 +194,27 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
     {
         await Decomposer(new UserAuditContext()).DecomposeBatchAsync([UpstreamProfile()], WriteOrigin.Live);
 
-        var result = await Deletion(new UserAuditContext()).DeleteByProfileNameAsync("Nonexistent");
+        var changes = new RecordingRecordChanges();
+
+        var result = await Deletion(new UserAuditContext(), changes).DeleteByProfileNameAsync("Nonexistent");
 
         result.Refusal.Should().Be(ProfileDeletionRefusal.NotFound);
+        changes.Batches.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Delete_AnnouncesEveryProfileModelOnceCommitted()
+    {
+        await Decomposer(new UserAuditContext()).DecomposeBatchAsync([UpstreamProfile()], WriteOrigin.Live);
+        var changes = new ReadAtPublishRecordChanges<List<string>>(LiveProfileNames);
+
+        (await Deletion(new UserAuditContext(), changes).DeleteByProfileNameAsync("Default")).Deleted.Should().BeTrue();
+
+        var published = changes.Published.Should().ContainSingle().Subject;
+        published.Types.Should().BeEquivalentTo([
+            typeof(TherapySettings), typeof(BasalSchedule), typeof(CarbRatioSchedule),
+            typeof(SensitivitySchedule), typeof(TargetRangeSchedule)]);
+        published.Read.Should().BeEquivalentTo(["Weekend"], "the delete is committed before it is announced");
     }
 
     [Fact]
@@ -213,7 +235,7 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
             audit,
             _closedLoop.Object,
             NullLogger<ProfileDeletionService>.Instance,
-            new LegacyReadCacheInvalidation(tenantCache, NullLogger<LegacyReadCacheInvalidation>.Instance));
+            new LegacyReadCacheInvalidation(tenantCache, NullLogger<LegacyReadCacheInvalidation>.Instance).AsRecordChanges());
         await deletion.DeleteByProfileNameAsync("Default");
 
         (await versions.GetVersionsAsync(basal, "Default", default)).Should().BeEmpty(
@@ -232,12 +254,13 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
         audit,
         NullLogger<ProfileDecomposer>.Instance);
 
-    private ProfileDeletionService Deletion(IAuditContext audit) => new(
+    private ProfileDeletionService Deletion(IAuditContext audit, IRecordChangePublisher? changes = null) => new(
         _factory,
         new TherapySettingsRepository(_factory, audit, NullLogger<TherapySettingsRepository>.Instance),
         audit,
         _closedLoop.Object,
-        NullLogger<ProfileDeletionService>.Instance);
+        NullLogger<ProfileDeletionService>.Instance,
+        changes);
 
     private async Task<List<string>> LiveProfileNames()
     {

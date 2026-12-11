@@ -1,10 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { page } from "$app/state";
-  import {
-    Card,
-    CardContent,
-  } from "#lib/components/ui/card/index.js";
+  import { Card, CardContent } from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import * as Tabs from "#lib/components/ui/tabs/index.js";
@@ -92,12 +89,9 @@
     try {
       const id = editingProvider?.id;
       if (id) {
-        // The generated update takes no force flag, so an override switches the provider off
-        // through disable first; the update that follows then no longer turns it off.
-        const saved = await withLockoutOverride(editingProvider?.name, async (force) => {
-          if (force) await oidcRemote.disable({ id, force });
-          await oidcRemote.update({ id, request: providerData });
-        });
+        const saved = await withLockoutOverride(editingProvider?.name, (force) =>
+          oidcRemote.update({ id, request: providerData, force })
+        );
         if (!saved) return;
       } else {
         await oidcRemote.create(providerData);
@@ -133,10 +127,7 @@
       }
       await loadOidcData();
     } catch (err: unknown) {
-      oidcError = describeSubmitError(
-        err,
-        "Failed to change whether this provider is enabled."
-      );
+      oidcError = describeSubmitError(err, "Failed to change whether this provider is enabled.");
     }
   }
 
@@ -183,16 +174,21 @@
 
   // The ledger is read only once its tab is opened.
   $effect(() => {
-    if (activeTab === "jobs") untrack(() => {
-      if (jobs === null && !jobsLoading) void loadJobs();
-    });
+    if (activeTab === "jobs")
+      untrack(() => {
+        if (jobs === null && !jobsLoading) void loadJobs();
+      });
   });
 
   // ============================================================================
   // Platform settings handlers
   // ============================================================================
 
-  async function handlePlatformSettingsSave(category: string, enabled: boolean, fields: Record<string, string>) {
+  async function handlePlatformSettingsSave(
+    category: string,
+    enabled: boolean,
+    fields: Record<string, string>
+  ) {
     await platformSettingsRemote.upsert({ category, request: { enabled, fields } });
     const updated = await fresh(platformSettingsRemote.getAll());
     if (updated) platformSettings = updated;

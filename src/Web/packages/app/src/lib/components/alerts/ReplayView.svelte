@@ -18,7 +18,13 @@
   import { time } from "#lib/utils/formatting.js";
   import type { ChartDataView } from "@nocturne/charts";
   import GlucoseChartShell from "#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte";
-  import { GlucoseTrack, BasalTrack, IobCobTrack, ThresholdRules, ChartTooltip } from "@nocturne/charts";
+  import {
+    GlucoseTrack,
+    BasalTrack,
+    IobCobTrack,
+    ThresholdRules,
+    ChartTooltip,
+  } from "@nocturne/charts";
   import { severityVar } from "./severity";
   import { severityLabel } from "./severityLabel.svelte";
   import ReplayOverlay from "./ReplayOverlay.svelte";
@@ -74,9 +80,19 @@
       return r.id && parsed ? [{ id: r.id, tree: ensureCompositeRoot(parsed) }] : [];
     })
   );
-  const treeByRule = $derived(indexBy(parsedTrees, (t) => t.id, (t) => t.tree));
+  const treeByRule = $derived(
+    indexBy(
+      parsedTrees,
+      (t) => t.id,
+      (t) => t.tree
+    )
+  );
   const leafIdsByRule = $derived(
-    indexBy(parsedTrees, (t) => t.id, (t) => assignLeafIds(t.tree))
+    indexBy(
+      parsedTrees,
+      (t) => t.id,
+      (t) => assignLeafIds(t.tree)
+    )
   );
   const leafLog = $derived(new LeafTransitionLog(result.leafTransitionsByRule ?? {}));
   const factLog = $derived(new FactSnapshotLog(result.factTimelines ?? {}));
@@ -89,9 +105,7 @@
     if (!result.windowStart || !result.windowEnd) return undefined;
     return [new Date(result.windowStart), new Date(result.windowEnd)];
   });
-  const windowKey = $derived(
-    xDomain ? `${xDomain[0].getTime()}-${xDomain[1].getTime()}` : ""
-  );
+  const windowKey = $derived(xDomain ? `${xDomain[0].getTime()}-${xDomain[1].getTime()}` : "");
 
   type Marker = { ev: AlertReplayEvent; tMs: number };
 
@@ -102,6 +116,8 @@
         return "Resolved";
       case AlertReplayEventKind.SuppressedByDnd:
         return "DND";
+      case AlertReplayEventKind.Superseded:
+        return "Silent";
       case AlertReplayEventKind.Fired:
       default:
         return severityLabel(ev.severity);
@@ -269,12 +285,7 @@
             range: { from: xDomain[0], to: xDomain[1] },
             onDataReady: () => (readyWindow = key),
           })}
-          <GlucoseChartShell
-            {engine}
-            {legend}
-            heightClass="h-[280px]"
-            {onSelectionChange}
-          >
+          <GlucoseChartShell {engine} {legend} heightClass="h-[280px]" {onSelectionChange}>
             {#snippet tracks()}
               <BasalTrack />
               <ThresholdRules />
@@ -330,7 +341,9 @@
           {#each firedMarkers as m, i (`${m.ev.ruleId ?? "x"}:${m.tMs}:${m.ev.kind ?? ""}:${i}`)}
             {@const dimmed = currentTimeMs != null && m.tMs > currentTimeMs}
             {@const isResolved = m.ev.kind === AlertReplayEventKind.AutoResolved}
-            {@const isSuppressed = m.ev.kind === AlertReplayEventKind.SuppressedByDnd}
+            {@const isSuppressed =
+              m.ev.kind === AlertReplayEventKind.SuppressedByDnd ||
+              m.ev.kind === AlertReplayEventKind.Superseded}
             {@const isEditing = !!editingRuleId && m.ev.ruleId === editingRuleId}
             <div
               class="flex items-center gap-3 px-3 py-2 text-sm transition-opacity duration-150 {isEditing

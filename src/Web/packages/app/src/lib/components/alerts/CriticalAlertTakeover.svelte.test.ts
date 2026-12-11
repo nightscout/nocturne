@@ -3,180 +3,245 @@ import { page, userEvent } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { flushSync } from "svelte";
 import { page as pageState } from "$app/state";
-import { AlertRuleSeverity, type ActiveExcursionResponse } from "@nocturne/api-client";
+import {
+  AlarmUrgency,
+  AlertRuleSeverity,
+  type ActiveExcursionResponse,
+} from "@nocturne/api-client";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 let activeAlerts = $state<ActiveExcursionResponse[]>([]);
 const calls = vi.hoisted(() => ({
-	snoozes: [] as unknown[],
-	seen: [] as unknown[],
-	acks: [] as unknown[],
-	sounds: [] as string[],
-	stops: 0,
+  snoozes: [] as unknown[],
+  seen: [] as unknown[],
+  acks: [] as unknown[],
+  sounds: [] as string[],
+  urgencies: [] as unknown[],
+  stops: 0,
+  dropped: false,
 }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
-	getActiveAlerts: () => remoteQuery(() => activeAlerts),
-	acknowledgeExcursion: (arg: unknown) => {
-		calls.acks.push(arg);
-		return { updates: () => Promise.resolve() };
-	},
-	snoozeInstance: (arg: unknown) => {
-		calls.snoozes.push(arg);
-		return { updates: () => Promise.resolve() };
-	},
-	markSeen: (id: unknown) => {
-		calls.seen.push(id);
-		return Promise.resolve();
-	},
+  getActiveAlerts: () => remoteQuery(() => activeAlerts),
+  acknowledgeExcursion: (arg: unknown) => {
+    calls.acks.push(arg);
+    return { updates: () => Promise.resolve() };
+  },
+  snoozeInstance: (arg: unknown) => {
+    calls.snoozes.push(arg);
+    return { updates: () => Promise.resolve() };
+  },
+  markSeen: (id: unknown) => {
+    calls.seen.push(id);
+    return Promise.resolve();
+  },
 }));
 
 vi.mock("#lib/audio/alarm-sounds.js", () => ({
-	playAlarmSound: (id: string) => {
-		calls.sounds.push(id);
-		return Promise.resolve();
-	},
-	stopAlarmSound: () => {
-		calls.stops++;
-	},
+  startAlarmSound: (id: string, options: { urgency: unknown }) => {
+    calls.sounds.push(id);
+    calls.urgencies.push(options.urgency);
+    if (calls.dropped) return null;
+    return {
+      done: Promise.resolve(),
+      stop: () => {
+        calls.stops++;
+      },
+    };
+  },
 }));
 
 import CriticalAlertTakeover from "./CriticalAlertTakeover.svelte";
 
 function excursion(
-	id: string,
-	overrides: Partial<ActiveExcursionResponse> = {}
+  id: string,
+  overrides: Partial<ActiveExcursionResponse> = {}
 ): ActiveExcursionResponse {
-	return {
-		id,
-		ruleName: `Rule ${id}`,
-		severity: AlertRuleSeverity.Critical,
-		startedAt: new Date().toISOString(),
-		activeInstances: [{ id: `inst-${id}` }],
-		...overrides,
-	};
+  return {
+    id,
+    ruleName: `Rule ${id}`,
+    severity: AlertRuleSeverity.Critical,
+    startedAt: new Date().toISOString(),
+    activeInstances: [{ id: `inst-${id}` }],
+    ...overrides,
+  };
 }
 
 describe("CriticalAlertTakeover", () => {
-	beforeEach(() => {
-		activeAlerts = [];
-		pageState.data = {
-			hasAccount: true,
-			effectivePermissions: ["alerts.readwrite", "alerts.acknowledge"],
-		};
-		calls.snoozes = [];
-		calls.seen = [];
-		calls.acks = [];
-		calls.sounds = [];
-		calls.stops = 0;
-	});
+  beforeEach(() => {
+    activeAlerts = [];
+    pageState.data = {
+      hasAccount: true,
+      effectivePermissions: ["alerts.readwrite", "alerts.acknowledge"],
+    };
+    calls.snoozes = [];
+    calls.seen = [];
+    calls.acks = [];
+    calls.sounds = [];
+    calls.urgencies = [];
+    calls.stops = 0;
+    calls.dropped = false;
+  });
 
-	it("covers the app for a critical alert and plays the urgent sound", async () => {
-		activeAlerts = [excursion("a")];
+  it("covers the app for a critical alert and plays the urgent sound", async () => {
+    activeAlerts = [excursion("a")];
 
-		render(CriticalAlertTakeover);
+    render(CriticalAlertTakeover);
 
-		await expect.element(page.getByRole("alertdialog")).toBeVisible();
-		await expect.element(page.getByRole("heading", { name: "Rule a" })).toBeVisible();
-		expect(calls.sounds).toEqual(["alarm-urgent"]);
-	});
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Rule a" })).toBeVisible();
+    expect(calls.sounds).toEqual(["alarm-urgent"]);
+    expect(calls.urgencies).toEqual([AlarmUrgency.Urgent]);
+  });
 
-	it("leaves warning and info alerts to the banner", async () => {
-		activeAlerts = [
-			excursion("w", { severity: AlertRuleSeverity.Warning }),
-			excursion("i", { severity: AlertRuleSeverity.Info }),
-		];
+  it("leaves warning and info alerts to the banner", async () => {
+    activeAlerts = [
+      excursion("w", { severity: AlertRuleSeverity.Warning }),
+      excursion("i", { severity: AlertRuleSeverity.Info }),
+    ];
 
-		render(CriticalAlertTakeover);
+    render(CriticalAlertTakeover);
 
-		await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
-		expect(calls.sounds).toEqual([]);
-	});
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(calls.sounds).toEqual([]);
+  });
 
-	it("stays down for an alert that is acknowledged, muted or snoozed", async () => {
-		activeAlerts = [
-			excursion("ack", { acknowledgedAt: new Date().toISOString() }),
-			excursion("mute", { mutedByCaller: true }),
-			excursion("snz", { snoozedUntil: new Date(Date.now() + 600_000).toISOString() }),
-		];
+  it("stays down for an alert that is acknowledged, muted, snoozed or silent", async () => {
+    activeAlerts = [
+      excursion("ack", { acknowledgedAt: new Date().toISOString() }),
+      excursion("mute", { mutedByCaller: true }),
+      excursion("snz", { snoozedUntil: new Date(Date.now() + 600_000).toISOString() }),
+      excursion("silent", { silencedAt: new Date().toISOString() }),
+    ];
 
-		render(CriticalAlertTakeover);
+    render(CriticalAlertTakeover);
 
-		await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
-	});
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+  });
 
-	it("acknowledges the alert shown", async () => {
-		activeAlerts = [excursion("a")];
+  it("acknowledges the alert shown", async () => {
+    activeAlerts = [excursion("a")];
 
-		render(CriticalAlertTakeover);
-		await page.getByRole("button", { name: "Acknowledge" }).click();
+    render(CriticalAlertTakeover);
+    await page.getByRole("button", { name: "Acknowledge" }).click();
 
-		expect(calls.acks).toEqual([{ excursionId: "a", request: {} }]);
-	});
+    expect(calls.acks).toEqual([{ excursionId: "a", request: {} }]);
+  });
 
-	it("snoozes the excursion's instance", async () => {
-		activeAlerts = [excursion("a")];
+  it("snoozes the excursion's instance", async () => {
+    activeAlerts = [excursion("a")];
 
-		render(CriticalAlertTakeover);
-		await page.getByRole("button", { name: "Snooze for 30 minutes" }).click();
+    render(CriticalAlertTakeover);
+    await page.getByRole("button", { name: "Snooze for 30 minutes" }).click();
 
-		expect(calls.snoozes).toEqual([{ instanceId: "inst-a", request: { minutes: 30 } }]);
-	});
+    expect(calls.snoozes).toEqual([{ instanceId: "inst-a", request: { minutes: 30 } }]);
+  });
 
-	it("offers a share or guest link only Seen", async () => {
-		pageState.data = { hasAccount: false, effectivePermissions: ["alerts.read"] };
-		activeAlerts = [excursion("g")];
+  it("offers a share or guest link only Seen", async () => {
+    pageState.data = { hasAccount: false, effectivePermissions: ["alerts.read"] };
+    activeAlerts = [excursion("g")];
 
-		render(CriticalAlertTakeover);
-		await page.getByRole("button", { name: "Seen" }).click();
+    render(CriticalAlertTakeover);
+    await page.getByRole("button", { name: "Seen" }).click();
 
-		expect(calls.seen).toEqual(["g"]);
-		expect(page.getByRole("button", { name: /Snooze for/ }).elements()).toHaveLength(0);
-		await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
-	});
+    expect(calls.seen).toEqual(["g"]);
+    expect(page.getByRole("button", { name: /Snooze for/ }).elements()).toHaveLength(0);
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+  });
 
-	it("goes, and stops the sound, when the server closes the alert", async () => {
-		activeAlerts = [excursion("a")];
+  it("goes, and stops the sound, when the server closes the alert", async () => {
+    activeAlerts = [excursion("a")];
 
-		render(CriticalAlertTakeover);
-		await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    render(CriticalAlertTakeover);
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
 
-		activeAlerts = [];
-		flushSync();
+    activeAlerts = [];
+    flushSync();
 
-		await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
-		expect(calls.stops).toBe(1);
-	});
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(calls.stops).toBe(1);
+  });
 
-	it("plays the sound once for each alert, not on each poll", async () => {
-		activeAlerts = [excursion("a")];
+  it("still covers the app and goes cleanly when its sound is dropped", async () => {
+    calls.dropped = true;
+    activeAlerts = [excursion("a")];
 
-		render(CriticalAlertTakeover);
-		await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    render(CriticalAlertTakeover);
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
 
-		activeAlerts = [excursion("a")];
-		flushSync();
+    activeAlerts = [];
+    flushSync();
 
-		expect(calls.sounds).toEqual(["alarm-urgent"]);
-	});
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(calls.stops).toBe(0);
+  });
 
-	it("names how many other critical alerts wait behind the one shown", async () => {
-		activeAlerts = [excursion("a"), excursion("b"), excursion("c")];
+  it("plays the sound once for each alert, not on each poll", async () => {
+    activeAlerts = [excursion("a")];
 
-		render(CriticalAlertTakeover);
+    render(CriticalAlertTakeover);
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
 
-		await expect.element(page.getByText("2 more critical alerts")).toBeVisible();
-	});
+    activeAlerts = [excursion("a")];
+    flushSync();
 
-	it("stays up when Escape is pressed", async () => {
-		activeAlerts = [excursion("a")];
+    expect(calls.sounds).toEqual(["alarm-urgent"]);
+  });
 
-		render(CriticalAlertTakeover);
-		await expect.element(page.getByRole("alertdialog")).toBeVisible();
+  it("names how many other critical alerts wait behind the one shown", async () => {
+    activeAlerts = [excursion("a"), excursion("b"), excursion("c")];
 
-		await userEvent.keyboard("{Escape}");
-		await userEvent.keyboard("{Escape}");
+    render(CriticalAlertTakeover);
 
-		await expect.element(page.getByRole("alertdialog")).toBeVisible();
-	});
+    await expect.element(page.getByText("2 more critical alerts")).toBeVisible();
+  });
+
+  it("starts focus on the heading, so a keystroke in flight presses nothing, and keeps Tab in the dialog", async () => {
+    const behind = document.createElement("button");
+    behind.textContent = "Page behind";
+    document.body.append(behind);
+    activeAlerts = [excursion("a")];
+
+    render(CriticalAlertTakeover);
+
+    await expect.element(page.getByRole("heading", { name: "Rule a" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard(" ");
+    expect(calls.acks).toEqual([]);
+    expect(calls.snoozes).toEqual([]);
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+
+    await userEvent.tab();
+    await expect.element(page.getByRole("button", { name: "Acknowledge" })).toHaveFocus();
+    for (let i = 0; i < 8; i++) {
+      await userEvent.tab();
+      expect(document.activeElement).not.toBe(behind);
+    }
+    behind.remove();
+  });
+
+  it("moves focus back to the heading when a new alert replaces the one shown", async () => {
+    activeAlerts = [excursion("a")];
+
+    render(CriticalAlertTakeover);
+    await userEvent.tab();
+    await expect.element(page.getByRole("button", { name: "Acknowledge" })).toHaveFocus();
+
+    activeAlerts = [excursion("b")];
+    flushSync();
+
+    await expect.element(page.getByRole("heading", { name: "Rule b" })).toHaveFocus();
+  });
+
+  it("stays up when Escape is pressed", async () => {
+    activeAlerts = [excursion("a")];
+
+    render(CriticalAlertTakeover);
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+
+    await userEvent.keyboard("{Escape}");
+    await userEvent.keyboard("{Escape}");
+
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+  });
 });

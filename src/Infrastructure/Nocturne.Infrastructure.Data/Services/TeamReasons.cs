@@ -1,8 +1,10 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.Infrastructure.Data.Services;
 
@@ -127,7 +129,7 @@ internal static class TeamReasons
                 row.Roles.Select(r => new AccessRole(r.TenantRoleId, r.Permissions)).ToList(),
                 row.RoleCeilingSlug,
                 row.AccessLimit || row.StaffLimit,
-                Earlier(row.AccessEndsAt, row.StaffEndsAt));
+                TimeBounds.Earlier(row.AccessEndsAt, row.StaffEndsAt));
             if (grant is not null)
                 desired[row.AccessId] = grant;
         }
@@ -141,8 +143,12 @@ internal static class TeamReasons
     /// change: a member who holds no team reason has their row for a direct reason, since a row with no
     /// reason is adopted and a lone direct reason that differs from the row is re-synced from it.
     /// </summary>
+    /// <remarks>
+    /// The row holds every role its reasons give, so a membership whose direct reason holds the owner
+    /// role owns the tenant by the one rule (<see cref="TenantOwnerFilter.Owning"/>).
+    /// </remarks>
     private static Task<bool> OwnsAsync(NocturneDbContext db, Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct) =>
-        db.TenantMembers.AsNoTracking().AnyAsync(m =>
+        db.TenantMembers.AsNoTracking().Owning().AnyAsync(m =>
             m.TenantId == tenantId
             && m.SubjectId == subjectId
             && (m.Reasons.Any(r => r.Kind == MembershipReasonKind.Team)
@@ -150,8 +156,7 @@ internal static class TeamReasons
                     r.Kind == MembershipReasonKind.Direct
                     && (r.AccessEndsAt == null || r.AccessEndsAt > now)
                     && r.ReasonRoles.Any(rr => rr.TenantRole.Slug == RoleSeeds.Owner))
-                : (m.AccessEndsAt == null || m.AccessEndsAt > now)
-                    && m.MemberRoles.Any(mr => mr.TenantRole.Slug == RoleSeeds.Owner)),
+                : m.AccessEndsAt == null || m.AccessEndsAt > now),
             ct);
 
     /// <summary>
@@ -193,7 +198,4 @@ internal static class TeamReasons
             : second.DirectPermissions is not null && first.DirectPermissions.SequenceEqual(second.DirectPermissions, StringComparer.Ordinal))
         && first.LimitTo24Hours == second.LimitTo24Hours
         && first.AccessEndsAt == second.AccessEndsAt;
-
-    private static DateTime? Earlier(DateTime? first, DateTime? second) =>
-        first is { } a && second is { } b ? (a < b ? a : b) : first ?? second;
 }

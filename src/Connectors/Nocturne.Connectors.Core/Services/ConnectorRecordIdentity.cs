@@ -13,7 +13,8 @@ namespace Nocturne.Connectors.Core.Services;
 ///     matching a food entry to its carb intake) reads the id the record was published with, which is the
 ///     stored id only when the record was inserted. The data source is always the
 ///     connector's own: every record type stamped here is one each connector stores under its
-///     registered source. A type not listed (a device status, an activity) keeps what its connector
+///     registered source. A food keeps it in its external source, and a profile only until the events that follow
+///     its write. A type not listed (a device status, an activity) keeps what its connector
 ///     set; see the connector and the API publisher for why.
 /// </remarks>
 internal static class ConnectorRecordIdentity
@@ -43,6 +44,12 @@ internal static class ConnectorRecordIdentity
                 break;
             case StepCount stepCount:
                 stepCount.DataSource = source;
+                break;
+            case Food food:
+                food.DataSource = source;
+                break;
+            case Profile profile:
+                profile.DataSource = source;
                 break;
         }
     }

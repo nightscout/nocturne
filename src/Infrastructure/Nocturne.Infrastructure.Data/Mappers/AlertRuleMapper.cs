@@ -31,12 +31,12 @@ public static class AlertRuleMapper
         r.Id, r.TenantId, r.Name, Readable(r.ConditionType),
         r.ConditionParams, Readable(r.Severity), r.ClientConfiguration, r.SortOrder,
         r.AutoResolveEnabled, r.AutoResolveParams, r.AllowThroughDnd, Readable(r.ScopeClass), r.OnUnknown,
-        r.GlucoseFreshnessMinutes, r.EnabledAt);
+        r.GlucoseFreshnessMinutes, r.EnabledAt, r.Supersedes, AlertRenotify.FromStored(r.Renotify));
 
     public static AlertRuleChannelSnapshot ToSnapshot(AlertRuleChannelEntity c) => new(
         c.Id, c.AlertRuleId, c.ChannelType,
         c.Destination, c.DestinationLabel, c.SortOrder, c.Metadata, c.Secret,
-        c.AddedBySubjectId, c.StopsAt, c.RecipientSubjectId);
+        c.AddedBySubjectId, c.StopsAt, c.RecipientSubjectId, c.FromLevel);
 
     /// <summary>
     /// False when the rule holds a condition type, severity or scope class no member has. Such a

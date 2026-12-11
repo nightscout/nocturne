@@ -167,8 +167,9 @@ public class TempBasalOriginProvenanceTests
     [InlineData(LegacyId, "xdrip", "Trio", TempBasalOriginEvidence.Reported)]
     [InlineData(null, "xdrip", "Trio", TempBasalOriginEvidence.Uploader)]
     [InlineData(null, "Trio", "xdrip", TempBasalOriginEvidence.Reported)]
+    [InlineData(null, null, "Rockit", TempBasalOriginEvidence.Uploader)]
     public void A_stored_row_names_its_uploader_by_its_device_from_the_decomposer_and_by_its_app_from_a_V4_client(
-        string? legacyId, string device, string app, TempBasalOriginEvidence expected)
+        string? legacyId, string? device, string app, TempBasalOriginEvidence expected)
     {
         var tempBasal = new TempBasal { Origin = TempBasalOrigin.Algorithm, LegacyId = legacyId, Device = device, App = app };
 

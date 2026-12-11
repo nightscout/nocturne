@@ -9,6 +9,7 @@
 
   interface Props {
     glucoseData?: GlucosePoint[];
+    invalidGlucoseData?: GlucosePoint[];
     showAxis?: boolean;
     showPoints?: boolean;
     areaMode?: "off" | "full" | "baseline" | "deviation";
@@ -38,6 +39,7 @@
 
   let {
     glucoseData = defaultData,
+    invalidGlucoseData = [],
     // Default to false so test assertions over the rendered DOM don't have to
     // account for the axis tick `<text>`/`<line>` elements. Component default
     // is true; tests opt back in by passing showAxis explicitly.
@@ -63,12 +65,15 @@
     targetHigh: null,
   };
 
-  // Minimal stub of ChartDataView — GlucoseTrack only reads `glucoseData`
+  // Minimal stub of ChartDataView — GlucoseTrack only reads the glucose series
   // and `thresholds` from the engine (other fields like `width`/`height` come
   // from layerchart's own context, not the engine).
   const engineStub = partialView({
     get glucoseData() {
       return glucoseData;
+    },
+    get invalidGlucoseData() {
+      return invalidGlucoseData;
     },
     thresholds,
   });
@@ -81,7 +86,8 @@
       1,
       { basal: false, iob: false, cob: false },
       { pumpMode: false, override: false, profile: false, activity: false },
-    ),
+      0
+    )
   );
 
   const ctx = appChartContext({
@@ -100,7 +106,12 @@
   ]);
 </script>
 
-<div class="h-(--harness-h) w-(--harness-w)" style:--harness-w="{width}px" style:--harness-h="{height}px" data-testid="harness-root">
+<div
+  class="h-(--harness-h) w-(--harness-w)"
+  style:--harness-w="{width}px"
+  style:--harness-h="{height}px"
+  data-testid="harness-root"
+>
   <Chart
     data={glucoseData}
     x={(d) => d.time}

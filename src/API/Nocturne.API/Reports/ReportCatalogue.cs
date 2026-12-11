@@ -9,6 +9,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using MvcJsonOptions = Microsoft.AspNetCore.Mvc.JsonOptions;
 using Nocturne.API.Services.Identity;
+using Nocturne.Core.Models.Identity;
 
 namespace Nocturne.API.Reports;
 
@@ -50,13 +51,35 @@ public sealed record CustomReportCatalogue(
 /// </param>
 /// <param name="Scopes">Every scope a caller needs to judge it for a person: the dataset's, the field's own, and reports.read for a period fact.</param>
 /// <param name="MaxDays">The longest range a condition on it takes, in days; null for a live fact.</param>
+/// <param name="Glucose">
+/// What the fact measures in glucose. A level is held in mg/dL and a rate in mg/dL per minute, as the field's unit says,
+/// and a reader sees both in their own unit.
+/// </param>
+/// <param name="Band">For a time-in-band figure, the band whose share of the time it is, with its edges; null for any other fact.</param>
 public sealed record CustomReportFlagFact(
     [property: Required] string Dataset,
     [property: Required] CustomReportField Field,
     [property: Required] string Kind,
     string? Range,
     [property: Required] IReadOnlyList<string> Scopes,
-    int? MaxDays);
+    int? MaxDays,
+    [property: Required] FlagFactGlucose Glucose,
+    CustomReportFlagFactBand? Band = null);
+
+/// <summary>
+/// The glucose band a time figure is the share of the time of, as a short form of the fact: its kind, and the edges the
+/// figure is measured against.
+/// </summary>
+/// <param name="Kind">Which band.</param>
+/// <param name="FromMgdl">
+/// The band's low edge in mg/dL. Null when the band has none, and for a band of a person's consensus target range
+/// (which follows their target group) or own range, whose edges differ per person.
+/// </param>
+/// <param name="ToMgdl">The band's high edge in mg/dL, null as <paramref name="FromMgdl"/> is.</param>
+public sealed record CustomReportFlagFactBand(
+    [property: Required] FlagFactBandKind Kind,
+    double? FromMgdl,
+    double? ToMgdl);
 
 /// <summary>A kind of panel, with its words.</summary>
 public sealed record CustomReportPanelKind([property: Required] string Name, [property: Required] string Label);
@@ -117,7 +140,9 @@ public sealed record CustomReportOpMark([property: Required] string Name, [prope
 /// <param name="Parameters">Its parameters as JSON Schema (<see cref="ReportParametersSchema"/>).</param>
 /// <param name="Fields">Every field of its rows, in the tenant's glucose unit.</param>
 /// <param name="XKinds">The horizontal axes its layers may lie along.</param>
-/// <param name="PanelKinds">The kinds of panel other than a chart that may show it, each with the fields it may show.</param>
+/// <param name="PanelKinds">
+/// The kinds of panel other than a chart that may show it, each with the fields a panel of it shows when it names none.
+/// </param>
 /// <param name="Marks">The marks a chart layer of it may be drawn as, the default first, with their bindings.</param>
 /// <param name="DefaultRangeHours">The range a panel gets when neither it nor the report gives one.</param>
 /// <param name="MaxRangeHours">The longest range one read of it covers, in hours.</param>
@@ -167,8 +192,12 @@ public sealed record CustomReportField(
     string? Marker,
     [property: Required] bool Setting);
 
-/// <summary>A kind of panel that may show a dataset, and the fields it may show.</summary>
-public sealed record CustomReportDatasetPanelKind([property: Required] string Name, [property: Required] IReadOnlyList<string> Columns);
+/// <summary>A kind of panel that may show a dataset, and the fields it shows when it names none.</summary>
+/// <param name="OnRequest">The fields it shows only when it names them (<c>ReportField.OnRequest</c>), apart from <paramref name="Columns"/>.</param>
+public sealed record CustomReportDatasetPanelKind(
+    [property: Required] string Name,
+    [property: Required] IReadOnlyList<string> Columns,
+    [property: Required] IReadOnlyList<string> OnRequest);
 
 /// <summary>A mark that may draw a dataset.</summary>
 /// <param name="DefaultBindings">The bindings a new layer starts with, as the validator normalises them.</param>
@@ -189,10 +218,11 @@ public sealed record CustomReportLayerBindings(
     string? Orientation,
     string? Start,
     string? End,
-    string? Category);
+    string? Category,
+    string? Reached = null);
 
 /// <summary>One binding a mark takes over a dataset.</summary>
-/// <param name="Key">The bindings key: x, y, edges, series, fit, stacked, orientation, start, end or category.</param>
+/// <param name="Key">The bindings key: x, y, edges, series, fit, stacked, orientation, start, end, category or reached.</param>
 /// <param name="Input">field (one field), fields (an ordered list), boolean or choice.</param>
 /// <param name="Fields">The fields it may name, for field and fields.</param>
 /// <param name="Counts">The numbers of fields it takes, for fields: [2, 4] for a band's edges; empty for any number from one.</param>
@@ -284,7 +314,9 @@ internal sealed class ReportCatalogue(
             EnumWireNames<ReportFlagFactKind>.Of(field.FlagFact!.Kind),
             field.FlagFact.Range == ReportRangeFamily.None ? null : EnumWireNames<ReportRangeFamily>.Of(field.FlagFact.Range),
             FlagFacts.Scopes(dataset, field),
-            field.FlagFact.Kind == ReportFlagFactKind.Period ? FlagFacts.MaxDays : null)))];
+            field.FlagFact.Kind == ReportFlagFactKind.Period ? FlagFacts.MaxDays : null,
+            field.Glucose,
+            field.FlagFact.Band)))];
 
     internal static string PanelKindLabel(ReportPanelKind kind) => kind switch
     {
@@ -331,7 +363,9 @@ internal sealed class ReportCatalogue(
             [.. dataset.Marks.SelectMany(ReportMarks.XKinds).Distinct()
                 .Where(k => chartFields.Any(f => f.AxisKind == k)).Select(EnumWireNames<ReportXKind>.Of)],
             [.. dataset.PanelKinds.Select(k => new CustomReportDatasetPanelKind(
-                EnumWireNames<ReportPanelKind>.Of(k), [.. dataset.FieldsFor(k).Where(f => !f.Companion).Select(f => f.Name)]))],
+                EnumWireNames<ReportPanelKind>.Of(k),
+                [.. dataset.FieldsFor(k).Where(f => !f.Companion && !f.OnRequest).Select(f => f.Name)],
+                [.. dataset.FieldsFor(k).Where(f => !f.Companion && f.OnRequest).Select(f => f.Name)]))],
             [.. dataset.Marks.Select(m => new CustomReportDatasetMark(EnumWireNames<ReportMark>.Of(m), DefaultBindings(dataset, m, useMmol), Slots(dataset, m)))],
             dataset.DefaultRange.TotalHours,
             dataset.MaxRange.TotalHours,
@@ -349,7 +383,11 @@ internal sealed class ReportCatalogue(
         f.Marker is { } marker ? EnumWireNames<ReportMarkerKind>.Of(marker) : null,
         f.Setting != ReportSetting.None);
 
-    /// <summary>The bindings a new layer of <paramref name="dataset"/> drawn as <paramref name="mark"/> starts with, normalised by the validator.</summary>
+    /// <summary>
+    /// The bindings a new layer of <paramref name="dataset"/> drawn as <paramref name="mark"/> starts with, normalised by the
+    /// validator. A dataset whose own <see cref="IReportDataset.ValidateLayer"/> refuses a layer with no parameter starts it with
+    /// the dataset's own defaults; any other refusal throws.
+    /// </summary>
     internal CustomReportLayerBindings DefaultBindings(IReportDataset dataset, ReportMark mark, bool useMmol)
     {
         var hours = (int)Math.Max(1, Math.Min(dataset.DefaultRange.TotalHours, dataset.MaxRange.TotalHours));
@@ -370,6 +408,8 @@ internal sealed class ReportCatalogue(
             },
         };
         var validation = validator.Validate(JsonSerializer.SerializeToElement(spec), useMmol);
+        if (validation.Spec is null && dataset.RefusesLayerWithoutParameters(mark) && dataset.DefaultBindings(mark) is { } own)
+            return Wire(own);
         var normalised = validation.Spec?.Panels[0].Tracks?[0].Layers[0].Bindings
             ?? throw new InvalidOperationException(
                 $"{dataset.Name} as {EnumWireNames<ReportMark>.Of(mark)} has no default bindings: " + string.Join("; ", validation.Errors));
@@ -379,7 +419,7 @@ internal sealed class ReportCatalogue(
     internal static CustomReportLayerBindings Wire(ReportLayerBindings b) => new(
         b.X, b.Y, b.Edges, b.Series, b.Fit, b.Stacked,
         b.Orientation is { } o ? EnumWireNames<ReportBarOrientation>.Of(o) : null,
-        b.Start, b.End, b.Category);
+        b.Start, b.End, b.Category, b.Reached);
 
     /// <summary>The bindings <paramref name="mark"/> takes over <paramref name="dataset"/>, as the validator checks them.</summary>
     internal static IReadOnlyList<CustomReportBindingSlot> Slots(IReportDataset dataset, ReportMark mark)

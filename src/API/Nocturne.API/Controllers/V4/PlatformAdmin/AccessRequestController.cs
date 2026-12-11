@@ -1,10 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Controllers.V4.Base;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -32,12 +32,10 @@ namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 [Authorize(Roles = "platform_admin")]
 [AllowDuringSetup]
 public class AccessRequestController(
-    ITenantMembershipRepository members,
     ISubjectRepository subjects,
     ISubjectDeletion subjectDeletion,
     IAccessRequestService accessRequests,
     ITenantAccessor tenantAccessor,
-    IInAppNotificationService notificationService,
     ILogger<AccessRequestController> logger) : ControllerBase
 {
     [HttpGet]
@@ -85,7 +83,7 @@ public class AccessRequestController(
             case ApproveAccessRequestOutcome.Approved:
                 return Ok();
             case ApproveAccessRequestOutcome.NothingGranted:
-                return Problem(detail: "At least one role or direct permission is required", statusCode: 400, title: "Bad Request");
+                return this.BadRequestProblem("At least one role or direct permission is required");
             case ApproveAccessRequestOutcome.RoleGrantRefused:
                 var foreignRole = result.RoleGrant!.ErrorCode == RoleGrantValidation.ForeignRole;
                 return Problem(
@@ -123,26 +121,11 @@ public class AccessRequestController(
                 $"The subject is the only owner, or the last owner who can sign in, of: {string.Join(", ", lastOwnerOf.OwnedTenants.Select(t => t.Slug))}.",
             SubjectChange.LastManagerOf lastManagerOf =>
                 $"The subject is the only manager, or the last manager who can sign in, of the team: {string.Join(", ", lastManagerOf.ManagedTeams.Select(t => t.Name))}.",
+            SubjectChange.LastActivePlatformAdmin => "The subject is the last active platform admin.",
             _ => null,
         };
         if (refusal is not null)
             return Problem(detail: refusal, statusCode: StatusCodes.Status409Conflict, title: "Conflict");
-
-        var denyTenantContext = tenantAccessor.Context;
-        if (denyTenantContext != null)
-        {
-            var ownerIds = await members.GetOwnerSubjectIdsAsync(denyTenantContext.TenantId, ct);
-
-            foreach (var ownerId in ownerIds)
-            {
-                await notificationService.ArchiveBySourceAsync(
-                    ownerId.ToString(),
-                    InAppNotificationType.PasskeyAnonymousLoginRequest.ToWireString(),
-                    subjectId.ToString(),
-                    NotificationArchiveReason.Dismissed,
-                    ct);
-            }
-        }
 
         logger.LogInformation(
             "Access request denied: subject {SubjectId} ({Name}) deleted",

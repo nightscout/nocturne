@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { Tween, prefersReducedMotion } from "svelte/motion";
   import { cubicOut } from "svelte/easing";
+  import { artworkMotionReduced } from "#lib/stores/illustrations.svelte.js";
   import {
     Artwork,
     DEFAULT_TAIL,
@@ -15,11 +16,10 @@
   } from "water-ui";
 
   /**
-   * The suitcase painted one band per packed item. The page reports each pack
-   * and unpack as it happens through `pack` and `unpack`, and every removal
-   * through `countChanged`, after an `unpack` when the item was packed.
-   * `packed` is the list as the suitcase mounts and is not read again;
-   * `total` is the list as it stands.
+   * The suitcase painted one band per packed item. The page reports each pack and unpack as it
+   * happens through `pack` and `unpack`, and every removal through `countChanged`, after an
+   * `unpack` when the item was packed. `packed` is the list as the suitcase mounts and is not read
+   * again; `total` is the list as it stands.
    */
   interface Props {
     /** Categories of the packed items when the suitcase mounts, in list order. Read once. */
@@ -131,7 +131,12 @@
 </script>
 
 {#if live}
-  <div bind:this={frame} aria-hidden="true" class="relative overflow-hidden {className}" data-testid="suitcase">
+  <div
+    bind:this={frame}
+    aria-hidden="true"
+    class="relative overflow-hidden {className}"
+    data-testid="suitcase"
+  >
     <canvas bind:this={canvas} class="absolute inset-0 block"></canvas>
   </div>
 {:else}
@@ -140,7 +145,7 @@
     artwork="suitcase"
     palette="dusk"
     autoplay="never"
-    mode={prefersReducedMotion.current ? "baked" : "auto"}
+    mode={artworkMotionReduced() ? "baked" : "auto"}
     onready={(catalogue) => {
       fallback = catalogue;
       return () => (fallback = undefined);

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatNumber, formatNumericDate } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import {
     Card,
     CardContent,
@@ -95,26 +96,20 @@
           </p>
         </div>
         <div class="flex items-center gap-2">
-          <Button
-            href="/reports/insulin-delivery"
-            variant="outline"
-            size="sm"
-          >
+          <Button href="/reports/insulin-delivery" variant="outline" size="sm">
             Insulin delivery
             <ArrowRight class="h-4 w-4" />
           </Button>
         </div>
       </div>
 
-      <div
-        class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground print:hidden"
-      >
+      <div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground print:hidden">
         <Calendar class="h-4 w-4" />
         <span>
           {formatNumericDate(dateInfo.from)} – {formatNumericDate(dateInfo.to)}
         </span>
         <span class="text-muted-foreground/50">•</span>
-        <span>{dateInfo.dayCount} days</span>
+        <span>{plural(dateInfo.dayCount, ["# day", "# days"])}</span>
         <span class="text-muted-foreground/50">•</span>
         <span>{basalStats.count} basal events</span>
       </div>
@@ -129,9 +124,7 @@
       </CardHeader>
       <CardContent size="sm" class="space-y-2">
         <p>
-          This report shows how your <strong>
-            basal (background) insulin delivery
-          </strong>
+          This report shows how your <strong> basal (background) insulin delivery </strong>
           varies throughout the day. The percentile chart shows your typical patterns:
         </p>
         <ul class="list-inside list-disc space-y-1 pl-2 text-muted-foreground">
@@ -151,9 +144,17 @@
     <FigureStrip
       figures={[
         { label: "Avg rate", value: basalStats.avgRate.toFixed(2), unit: "U/hr" },
-        { label: "Total basal", value: basalStats.totalDelivered.toFixed(1), unit: "units delivered" },
+        {
+          label: "Total basal",
+          value: basalStats.totalDelivered.toFixed(1),
+          unit: "units delivered",
+        },
         { label: "Temp basals", value: tempBasalInfo.perDay.toFixed(1), unit: "per day avg" },
-        { label: "High / low", value: `${tempBasalInfo.highTemps} / ${tempBasalInfo.lowTemps}`, unit: "temp basals" },
+        {
+          label: "High / low",
+          value: `${tempBasalInfo.highTemps} / ${tempBasalInfo.lowTemps}`,
+          unit: "temp basals",
+        },
       ]}
     />
 
@@ -172,15 +173,11 @@
           Basal rate percentile chart
         </CardTitle>
         <CardDescription>
-          Your typical basal delivery pattern across 24 hours (like an AGP for
-          basal rates)
+          Your typical basal delivery pattern across 24 hours (like an AGP for basal rates)
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <BasalRatePercentileChart
-          data={hourlyPercentiles}
-          loading={analysisQuery.loading}
-        />
+        <BasalRatePercentileChart data={hourlyPercentiles} loading={analysisQuery.loading} />
       </CardContent>
     </Card>
 
@@ -190,9 +187,7 @@
           <Clock class="h-5 w-5 text-muted-foreground" />
           Average hourly basal delivery
         </CardTitle>
-        <CardDescription>
-          Average basal insulin delivered per hour of the day
-        </CardDescription>
+        <CardDescription>Average basal insulin delivered per hour of the day</CardDescription>
       </CardHeader>
       <CardContent>
         <InsulinDeliveryChart delivery={hourlyDelivery} showStacked={false} />
@@ -246,8 +241,8 @@
                 Average of <strong>
                   {basalStats.totalDeliveredPerDay.toFixed(1)} units
                 </strong>
-                of basal insulin delivered per day over this {analysisQuery.current?.windowDays ?? dateInfo.dayCount}-day
-                period.
+                of basal insulin delivered per day over this {analysisQuery.current?.windowDays ??
+                  dateInfo.dayCount}-day period.
               </p>
             </div>
           </div>
@@ -265,9 +260,7 @@
         Insulin delivery report
         <ArrowRight class="h-4 w-4" />
       </Button>
-      <Button href="/reports/treatments" variant="outline" size="sm">
-        Treatment log
-      </Button>
+      <Button href="/reports/treatments" variant="outline" size="sm">Treatment log</Button>
     </div>
 
     <div class="space-y-1 text-center text-xs text-muted-foreground">
@@ -276,8 +269,8 @@
         {formatNumericDate(dateInfo.from)} and {formatNumericDate(dateInfo.to)}
       </p>
       <p class="text-muted-foreground/60">
-        This report is for informational purposes only. Always consult your
-        healthcare provider for medical advice.
+        This report is for informational purposes only. Always consult your healthcare provider for
+        medical advice.
       </p>
     </div>
   </div>

@@ -22,17 +22,17 @@ vi.mock("water-ui", async (importOriginal) => ({
   ConfirmationBackground: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
   hostSurface: () => "light",
   watchSurface: () => () => {},
-  prefersReducedMotion: () => false,
   getEngineHost: () => ({ ready: true, booting: null }),
 }));
 
 vi.mock("@simplewebauthn/browser", () => ({ startRegistration: mocks.startRegistration }));
 
 vi.mock("#lib/api/generated/tenantCreationInvites.generated.remote.js", () => ({
-  getInfo: () => (mocks.infoError ? remoteQueryError(mocks.infoError) : remoteQuery(() => mocks.info)),
+  getInfo: () =>
+    mocks.infoError ? remoteQueryError(mocks.infoError) : remoteQuery(() => mocks.info),
   validateSlug: () =>
     remoteQuery(() =>
-      mocks.slugValid ? { isValid: true } : { isValid: false, message: "This name is reserved" },
+      mocks.slugValid ? { isValid: true } : { isValid: false, message: "This name is reserved" }
     ),
   redeem: (arg: unknown) => remoteCommand(mocks.redeem)(arg),
 }));
@@ -40,6 +40,7 @@ vi.mock("#lib/api/generated/tenantCreationInvites.generated.remote.js", () => ({
 vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
   tenantInviteOptions: (arg: unknown) => remoteCommand(mocks.tenantInviteOptions)(arg),
   tenantInviteComplete: (arg: unknown) => remoteCommand(mocks.tenantInviteComplete)(arg),
+  loginComplete: vi.fn(),
 }));
 
 vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", () => ({
@@ -51,7 +52,11 @@ import StartPage from "./+page@.svelte";
 
 function invite(signedIn = false) {
   return {
-    invite: { baseDomain: "example.org", invitedByName: "Rhys", expiresAt: new Date("2026-12-01T00:00:00Z") },
+    invite: {
+      baseDomain: "example.org",
+      invitedByName: "Rhys",
+      expiresAt: new Date("2026-12-01T00:00:00Z"),
+    },
     signedIn,
     viewerName: signedIn ? "Sam Taylor" : undefined,
   };
@@ -70,9 +75,16 @@ describe("invite start page", () => {
     mocks.info = invite();
     mocks.infoError = undefined;
     mocks.slugValid = true;
-    for (const fn of [mocks.redeem, mocks.tenantInviteOptions, mocks.tenantInviteComplete, mocks.setAuthCookies, mocks.startRegistration]) {
+    for (const fn of [
+      mocks.redeem,
+      mocks.tenantInviteOptions,
+      mocks.tenantInviteComplete,
+      mocks.setAuthCookies,
+      mocks.startRegistration,
+    ]) {
       fn.mockReset();
     }
+    mocks.setAuthCookies.mockResolvedValue({ success: true });
   });
 
   it("says the link is unusable when it carries no code", async () => {
@@ -100,9 +112,15 @@ describe("invite start page", () => {
     render(StartPage);
 
     await expect.element(browserPage.getByText("Rhys invited you")).toBeVisible();
-    await expect.element(browserPage.getByRole("heading", { level: 1 })).toHaveTextContent("Make your own Nocturne site.");
     await expect
-      .element(browserPage.getByText("The administrators of this server can open your site for support.", { exact: false }))
+      .element(browserPage.getByRole("heading", { level: 1 }))
+      .toHaveTextContent("Make your own Nocturne site.");
+    await expect
+      .element(
+        browserPage.getByText("The administrators of this server can open your site for support.", {
+          exact: false,
+        })
+      )
       .toBeVisible();
   });
 
@@ -124,25 +142,42 @@ describe("invite start page", () => {
     await chooseAddress();
 
     await expect.element(browserPage.getByText("Where you use this address")).toBeVisible();
-    await expect.element(browserPage.getByText("sam-taylor", { exact: true }).first()).toBeVisible();
+    await expect
+      .element(browserPage.getByText("sam-taylor", { exact: true }).first())
+      .toBeVisible();
   });
 
   it("makes the site for a signed-in visitor and ends on its address", async () => {
     mocks.info = invite(true);
-    mocks.redeem.mockResolvedValue({ slug: "sam-taylor", displayName: "Sam's glucose", address: "https://sam-taylor.example.org" });
+    mocks.redeem.mockResolvedValue({
+      slug: "sam-taylor",
+      displayName: "Sam's glucose",
+      address: "https://sam-taylor.example.org",
+    });
     render(StartPage);
 
     await chooseAddress();
     await browserPage.getByRole("button", { name: "Next" }).click();
-    await expect.element(browserPage.getByText("You are signed in as", { exact: false })).toBeVisible();
+    await expect
+      .element(browserPage.getByText("You are signed in as", { exact: false }))
+      .toBeVisible();
     await browserPage.getByRole("button", { name: "Make my site" }).click();
 
     await vi.waitFor(() =>
-      expect(mocks.redeem).toHaveBeenCalledWith({ token: "abc", request: { slug: "sam-taylor", siteName: "Sam's glucose" } }),
+      expect(mocks.redeem).toHaveBeenCalledWith({
+        token: "abc",
+        request: { slug: "sam-taylor", siteName: "Sam's glucose" },
+      })
     );
-    await expect.element(browserPage.getByText("Your site is ready.", { exact: false })).toBeVisible();
-    await expect.element(browserPage.getByText("https://sam-taylor.example.org", { exact: true })).toBeVisible();
-    await expect.element(browserPage.getByRole("img", { name: "QR code of your site address" })).toBeVisible();
+    await expect
+      .element(browserPage.getByText("Your site is ready.", { exact: false }))
+      .toBeVisible();
+    await expect
+      .element(browserPage.getByText("https://sam-taylor.example.org", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(browserPage.getByRole("img", { name: "QR code of your site address" }))
+      .toBeVisible();
   });
 
   it("makes the account with a passkey, then shows the recovery codes, then the address", async () => {
@@ -152,7 +187,11 @@ describe("invite start page", () => {
       success: true,
       recoveryCodes: ["AAAA-BBBB", "CCCC-DDDD"],
       accessToken: "access",
-      tenant: { slug: "sam-taylor", displayName: "Sam's glucose", address: "https://sam-taylor.example.org" },
+      tenant: {
+        slug: "sam-taylor",
+        displayName: "Sam's glucose",
+        address: "https://sam-taylor.example.org",
+      },
     });
     render(StartPage);
 
@@ -164,16 +203,27 @@ describe("invite start page", () => {
 
     await expect.element(browserPage.getByText("AAAA-BBBB")).toBeVisible();
     expect(mocks.tenantInviteOptions).toHaveBeenCalledWith(
-      expect.objectContaining({ token: "abc", slug: "sam-taylor", siteName: "Sam's glucose", username: "sam", displayName: "Sam Taylor" }),
+      expect.objectContaining({
+        token: "abc",
+        slug: "sam-taylor",
+        siteName: "Sam's glucose",
+        username: "sam",
+        displayName: "Sam Taylor",
+      })
     );
     expect(mocks.tenantInviteComplete).toHaveBeenCalledWith(
-      expect.objectContaining({ challengeToken: "challenge", attestationResponseJson: JSON.stringify({ id: "credential" }) }),
+      expect.objectContaining({
+        challengeToken: "challenge",
+        attestationResponseJson: JSON.stringify({ id: "credential" }),
+      })
     );
     expect(mocks.setAuthCookies).toHaveBeenCalled();
 
     await browserPage.getByText("I wrote down my recovery codes").click();
     await browserPage.getByRole("button", { name: "Next" }).click();
-    await expect.element(browserPage.getByText("https://sam-taylor.example.org", { exact: true })).toBeVisible();
+    await expect
+      .element(browserPage.getByText("https://sam-taylor.example.org", { exact: true }))
+      .toBeVisible();
   });
 
   it("keeps the new account signed in and returns to the address when the site could not be made", async () => {
@@ -193,15 +243,73 @@ describe("invite start page", () => {
     await browserPage.getByLabelText("Username").fill("sam");
     await browserPage.getByRole("button", { name: "Create account with passkey" }).click();
 
-    await expect.element(browserPage.getByText("We made your account, but not your site.", { exact: false })).toBeVisible();
+    await expect
+      .element(browserPage.getByText("We made your account, but not your site.", { exact: false }))
+      .toBeVisible();
     await browserPage.getByText("I wrote down my recovery codes").click();
     await browserPage.getByRole("button", { name: "Next" }).click();
 
-    await expect.element(browserPage.getByText("Select your address.", { exact: false })).toBeVisible();
+    await expect
+      .element(browserPage.getByText("Select your address.", { exact: false }))
+      .toBeVisible();
+  });
+
+  async function createAccountWithPasskey(complete: Record<string, unknown>) {
+    mocks.tenantInviteOptions.mockResolvedValue({ options: "{}", challengeToken: "challenge" });
+    mocks.startRegistration.mockResolvedValue({ id: "credential" });
+    mocks.tenantInviteComplete.mockResolvedValue({
+      success: true,
+      accessToken: "access",
+      ...complete,
+    });
+    render(StartPage);
+
+    await chooseAddress();
+    await browserPage.getByRole("button", { name: "Next" }).click();
+    await browserPage.getByLabelText("Display name").fill("Sam Taylor");
+    await browserPage.getByLabelText("Username").fill("sam");
+    await browserPage.getByRole("button", { name: "Create account with passkey" }).click();
+  }
+
+  it("does not move on when the new account's session does not validate and no recovery codes were issued", async () => {
+    mocks.setAuthCookies.mockResolvedValue({ success: false });
+
+    await createAccountWithPasskey({
+      tenant: { slug: "sam-taylor", address: "https://sam-taylor.example.org" },
+    });
+
+    await expect.element(browserPage.getByText("Could not sign you in. Try again.")).toBeVisible();
+    await expect
+      .element(browserPage.getByText("I wrote down my recovery codes"))
+      .not.toBeInTheDocument();
+  });
+
+  it("still shows the recovery codes when the new account's session does not validate", async () => {
+    mocks.setAuthCookies.mockResolvedValue({ success: false });
+
+    await createAccountWithPasskey({
+      recoveryCodes: ["AAAA-BBBB"],
+      tenant: { slug: "sam-taylor", address: "https://sam-taylor.example.org" },
+    });
+
+    await expect.element(browserPage.getByText("AAAA-BBBB")).toBeVisible();
+  });
+
+  it("still shows the recovery codes when validating the new account's session fails", async () => {
+    mocks.setAuthCookies.mockRejectedValue(new Error("network"));
+
+    await createAccountWithPasskey({
+      recoveryCodes: ["AAAA-BBBB"],
+      tenant: { slug: "sam-taylor", address: "https://sam-taylor.example.org" },
+    });
+
+    await expect.element(browserPage.getByText("AAAA-BBBB")).toBeVisible();
   });
 
   it("reports a passkey ceremony that failed", async () => {
-    mocks.tenantInviteOptions.mockImplementation(async () => error(400, "This username is reserved"));
+    mocks.tenantInviteOptions.mockImplementation(async () =>
+      error(400, "This username is reserved")
+    );
     render(StartPage);
 
     await chooseAddress();

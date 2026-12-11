@@ -54,9 +54,10 @@ public class DemoModeConfiguration
     public string Device { get; set; } = "demo-cgm";
 
     /// <summary>
-    /// Number of days of historical data to generate on startup.
+    /// Number of days of historical data the demo host is seeded with. The clinic's people hold
+    /// <see cref="Nocturne.Core.Models.Demo.DemoClinic.PersonBackfillDays"/>.
     /// </summary>
-    public int BackfillDays { get; set; } = 90;
+    public int BackfillDays { get; set; } = 365;
 
     /// <summary>
     /// Seeds the generator's randomness so a timeline is reproducible. Unset in
@@ -77,7 +78,8 @@ public class DemoModeConfiguration
     public double BasalRate { get; set; } = 1.0;
 
     /// <summary>
-    /// Target glucose level in mg/dL for the AID system to aim for.
+    /// Target glucose level in mg/dL for the AID system to aim for. The demo's alarm thresholds do not
+    /// follow it: they are the consensus ones of <see cref="Nocturne.Core.Models.Configuration.AlarmProfileConfiguration.DefaultFor"/>.
     /// </summary>
     public double TargetGlucose { get; set; } = 110.0;
 

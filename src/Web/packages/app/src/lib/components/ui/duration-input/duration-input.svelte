@@ -6,6 +6,7 @@
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
   import HelpCircle from "@lucide/svelte/icons/circle-question-mark";
   import { cn } from "#lib/utils/index.js";
+  import { daysText, hoursText } from "#lib/utils/count-phrases.svelte.js";
 
   interface Props {
     /** The computed hours value (bindable) */
@@ -95,9 +96,7 @@
     }
     // Multiplication expression: 7x24, 7*24, 7 x 24, 7 * 24
     else {
-      const multiplyMatch = absExpr.match(
-        /^(\d+(?:\.\d+)?)\s*[x*×]\s*(\d+(?:\.\d+)?)$/
-      );
+      const multiplyMatch = absExpr.match(/^(\d+(?:\.\d+)?)\s*[x*×]\s*(\d+(?:\.\d+)?)$/);
       if (multiplyMatch) {
         result = parseFloat(multiplyMatch[1]) * parseFloat(multiplyMatch[2]);
       }
@@ -149,16 +148,17 @@
   }
 
   /**
-   * Format hours with smart day/hour display
-   * <= 48 hours: show hours only
-   * < 360 hours (15 days): show days + hours
-   * >= 360 hours: show days only
+   * Format hours with smart day/hour display:
+   *
+   * - Up to 48 hours: show hours only.
+   * - Under 360 hours (15 days): show days and hours.
+   * - 360 hours or more: show days only.
    */
   function formatHours(hours: number): string {
     const absHours = Math.abs(hours);
 
     if (absHours <= 48) {
-      return `${absHours} hours`;
+      return hoursText(absHours);
     }
 
     const days = Math.floor(absHours / 24);
@@ -166,14 +166,14 @@
 
     if (absHours >= 360) {
       // 15+ days: show days only
-      return `${days} days`;
+      return daysText(days);
     }
 
     // Show days + hours (omit hours if 0)
     if (remainingHours === 0) {
-      return `${days} days`;
+      return daysText(days);
     }
-    return `${days} days ${remainingHours} hours`;
+    return `${daysText(days)} ${hoursText(remainingHours)}`;
   }
 
   // Computed display value
@@ -235,32 +235,27 @@
         <p class="font-medium mb-1">Supported formats:</p>
         <ul class="text-sm space-y-0.5">
           <li>
-            <code class="bg-muted px-1 rounded">168</code>:
-            plain hours
+            <code class="bg-muted px-1 rounded">168</code>: plain hours
           </li>
           <li>
             <code class="bg-muted px-1 rounded">7x24</code>
             or
-            <code class="bg-muted px-1 rounded">7*24</code>:
-            multiplication
+            <code class="bg-muted px-1 rounded">7*24</code>: multiplication
           </li>
           <li>
             <code class="bg-muted px-1 rounded">7d</code>
             or
-            <code class="bg-muted px-1 rounded">7 days</code>:
-            days to hours
+            <code class="bg-muted px-1 rounded">7 days</code>: days to hours
           </li>
           <li>
             <code class="bg-muted px-1 rounded">1w</code>
             or
-            <code class="bg-muted px-1 rounded">1 week</code>:
-            weeks to hours
+            <code class="bg-muted px-1 rounded">1 week</code>: weeks to hours
           </li>
           <li>
             <code class="bg-muted px-1 rounded">-24</code>
             or
-            <code class="bg-muted px-1 rounded">-2d</code>:
-            before expiration/event
+            <code class="bg-muted px-1 rounded">-2d</code>: before expiration/event
           </li>
         </ul>
       </Tooltip.Content>
@@ -285,9 +280,7 @@
     </p>
   {/if}
   {#if exceedsLifespan}
-    <p class="text-sm text-destructive px-1">
-      Exceeds tracker lifespan
-    </p>
+    <p class="text-sm text-destructive px-1">Exceeds tracker lifespan</p>
   {:else if parseErrorMessage}
     <p class="text-sm text-destructive px-1">
       {parseErrorMessage}

@@ -8,7 +8,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// Maps to Nocturne.Core.Models.Settings
 /// </summary>
 [Table("settings")]
-public class SettingsEntity : ITenantScoped, IAuditable, ISystemTimestamped, IOriginalIdentified
+public class SettingsEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISoftDeletable, IOriginalIdentified
 {
     /// <summary>
     /// Identifier of the tenant this setting belongs to
@@ -67,12 +67,6 @@ public class SettingsEntity : ITenantScoped, IAuditable, ISystemTimestamped, IOr
     public DateTimeOffset? SrvCreated { get; set; }
 
     /// <summary>
-    /// Server timestamp when the setting was last modified (Unix timestamp in milliseconds)
-    /// </summary>
-    [Column("srv_modified")]
-    public DateTimeOffset? SrvModified { get; set; }
-
-    /// <summary>
     /// Optional app field indicating which application created/modified this setting
     /// </summary>
     [Column("app")]
@@ -125,6 +119,14 @@ public class SettingsEntity : ITenantScoped, IAuditable, ISystemTimestamped, IOr
     [AuditIgnored]
     [Column("sys_updated_at")]
     public DateTime SysUpdatedAt { get; set; }
+
+    /// <summary>
+    /// When the setting was deleted. The row is kept, as Nightscout keeps a deleted v3 document, so the
+    /// v3 settings history can tell a syncing client of the delete.
+    /// </summary>
+    [AuditIgnored]
+    [Column("deleted_at")]
+    public DateTime? DeletedAt { get; set; }
 
     /// <summary>
     /// Additional properties from import (stored as JSON)

@@ -1,10 +1,9 @@
 <script lang="ts">
   import type { GlucoseTileVariant } from "@nocturne/ui/glucose";
   import { unwashed, washSeeds, type PriorFill } from "./glucose-tile-wash-state.svelte";
-  import { washInterior } from '#lib/watercolour-wash.js';
-  import { prefersReducedMotion } from "svelte/motion";
+  import { washInterior } from "#lib/watercolour-wash.js";
   import { Artwork } from "water-ui";
-  import { illustrations } from "#lib/stores/illustrations.svelte.js";
+  import { artworkMotionReduced } from "#lib/stores/illustrations.svelte.js";
   import GlucoseTileBloom from "./GlucoseTileBloom.svelte";
   import type { PlayerState } from "water-ui";
   import { untrack } from "svelte";
@@ -20,7 +19,7 @@
   const washSeed = $derived((mills ?? 0) % 2_147_483_647);
   // Reduced motion and the Still preference keep one settled wash per range: a stroke per reading
   // that fades is animation they opted out of.
-  const washPerReading = $derived(illustrations.current === "animated" && !prefersReducedMotion.current);
+  const washPerReading = $derived(!artworkMotionReduced());
   // A bloom is a scene with no still, so it boots the engine as it mounts; inside the
   // first-interaction window a reading that changes range takes the grey wash instead.
   const engineWindow = deferredWatercolour();
@@ -100,7 +99,9 @@
   // tiles carry light digits in most themes, so their wash only darkens, faintly, and never lifts
   // the fill toward the digits.
   const washBlend = $derived(
-    variant === "very-low" || variant === "very-high" ? "mix-blend-multiply opacity-60" : "mix-blend-soft-light"
+    variant === "very-low" || variant === "very-high"
+      ? "mix-blend-multiply opacity-60"
+      : "mix-blend-soft-light"
   );
 </script>
 
@@ -120,7 +121,13 @@
           ontransitioncancel={markFaded}
           use:fadedOnUnmount
         >
-          <GlucoseTileBloom seed={reading.seed} {delta} token="--glucose-{variant}" onstatechange={onBloomState} onprogress={onBloomProgress} />
+          <GlucoseTileBloom
+            seed={reading.seed}
+            {delta}
+            token="--glucose-{variant}"
+            onstatechange={onBloomState}
+            onprogress={onBloomProgress}
+          />
         </span>
       {:else}
         <span

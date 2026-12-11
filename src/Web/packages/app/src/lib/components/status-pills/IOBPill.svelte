@@ -1,22 +1,30 @@
 <script lang="ts">
   import { formatInsulinDisplay, time } from "#lib/utils/formatting.js";
   import StatusPill from "./StatusPill.svelte";
-  import type {
-    IOBPillData,
-    PillInfoItem,
-    AlertLevel,
-  } from "#lib/types/status-pills.js";
+  import type { IOBPillData, PillInfoItem, AlertLevel } from "#lib/types/status-pills.js";
 
   interface IOBPillProps {
     data: IOBPillData | null;
     units?: string;
+    /** The server has no IOB because no insulin action time is set, so the pill gives that reason. */
+    noInsulinActionTime?: boolean;
   }
 
-  let { data, units = "mmol/L" }: IOBPillProps = $props();
+  let { data, units = "mmol/L", noInsulinActionTime = false }: IOBPillProps = $props();
 
   /** Build info items for the popover */
   const info = $derived.by((): PillInfoItem[] => {
-    if (!data) return [];
+    if (!data) {
+      return noInsulinActionTime
+        ? [
+            {
+              label: "No insulin action time",
+              value:
+                "Set a rapid-acting insulin and its action time in Devices to see insulin on board.",
+            },
+          ]
+        : [];
+    }
 
     const items: PillInfoItem[] = [];
 
@@ -58,7 +66,7 @@
   });
 
   const level = $derived<AlertLevel>(data?.level ?? "none");
-  const display = $derived(data?.display ?? "---U");
+  const display = $derived(data?.display ?? (noInsulinActionTime ? "--" : "---U"));
   const isStale = $derived(data?.isStale ?? false);
 </script>
 

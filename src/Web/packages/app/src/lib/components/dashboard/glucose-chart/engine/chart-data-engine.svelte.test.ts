@@ -34,9 +34,10 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
         forecast.fetches++;
       },
       then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
-        Promise.resolve(
-          forecast.fetches > 0 ? { eventualBg: forecast.fetches } : null
-        ).then(resolve, reject),
+        Promise.resolve(forecast.fetches > 0 ? { eventualBg: forecast.fetches } : null).then(
+          resolve,
+          reject
+        ),
     };
     return query;
   }),
@@ -57,7 +58,12 @@ import type { ChartDataEngineOptions } from "./chart-data-engine.svelte";
 // The server half of the merge is deliberately empty, so every point the engine
 // produces came from the realtime store and the window under test is the only
 // thing deciding which ones survive.
-const served = transformChartData({});
+const served = transformChartData({
+  maxBasalRate: 0,
+  maxIob: 0,
+  minIob: 0,
+  maxCob: 0,
+});
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -72,15 +78,10 @@ function reading(minutesAgo: number, sgv: number): Entry {
 }
 
 /**
- * The realtime store holds the last 1000 readings — several days' worth — so
- * what bounds the merge decides how much of that a chart is handed.
+ * The realtime store holds the last 1000 readings — several days' worth — so what bounds the merge
+ * decides how much of that a chart is handed.
  */
-const entries = [
-  reading(10, 110),
-  reading(120, 120),
-  reading(6 * 60, 130),
-  reading(30 * 60, 140),
-];
+const entries = [reading(10, 110), reading(120, 120), reading(6 * 60, 130), reading(30 * 60, 140)];
 
 async function glucoseOf(options: ChartDataEngineOptions) {
   let engine!: ChartDataView;
@@ -143,9 +144,7 @@ describe("chart data engine — realtime merge window", () => {
     });
     await vi.waitFor(() => expect(engine.serverChartData).not.toBeNull());
 
-    expect(engine.glucoseData.map((p) => p.sgv).sort((a, b) => a - b)).toEqual([
-      70, 80,
-    ]);
+    expect(engine.glucoseData.map((p) => p.sgv).sort((a, b) => a - b)).toEqual([70, 80]);
   });
 });
 
@@ -242,10 +241,21 @@ describe("chart data engine — realtime glucose source", () => {
     vi.useFakeTimers();
     try {
       let store!: RealtimeStore;
-      mountSidebar({ ...sidebar, initialChartData: transformChartData({}) }, (s) => {
-        store = s;
-        s.isReady = true;
-      });
+      mountSidebar(
+        {
+          ...sidebar,
+          initialChartData: transformChartData({
+            maxBasalRate: 0,
+            maxIob: 0,
+            minIob: 0,
+            maxCob: 0,
+          }),
+        },
+        (s) => {
+          store = s;
+          s.isReady = true;
+        }
+      );
       await vi.advanceTimersByTimeAsync(0);
       store.boluses = [{ id: "new" }];
       await vi.advanceTimersByTimeAsync(6 * MINUTE);
@@ -265,7 +275,9 @@ describe("chart data engine — realtime glucose source", () => {
 
 describe("chart data engine — predictions", () => {
   afterEach(() => {
-    vi.mocked(getPredictionStatus).mockImplementation((async () => ({ available: false })) as never);
+    vi.mocked(getPredictionStatus).mockImplementation((async () => ({
+      available: false,
+    })) as never);
   });
 
   it("asks for predictions while the service status is still unknown", async () => {
@@ -277,7 +289,9 @@ describe("chart data engine — predictions", () => {
         entries: [],
         options: {
           focusHours: 3,
-          initialChartData: transformChartData({ glucoseData: [{ time: Date.now() - MINUTE, sgv: 120 }] } as never),
+          initialChartData: transformChartData({
+            glucoseData: [{ time: Date.now() - MINUTE, sgv: 120 }],
+          } as never),
         },
         onengine: () => {},
       },
@@ -292,7 +306,9 @@ describe("chart data engine — predictions", () => {
       vi.mocked(getPredictionStatus).mockImplementation((() => new Promise(() => {})) as never);
       forecast.fetches = 0;
       const withReading = (minutesAgo: number) =>
-        transformChartData({ glucoseData: [{ time: Date.now() - minutesAgo * MINUTE, sgv: 120 }] } as never);
+        transformChartData({
+          glucoseData: [{ time: Date.now() - minutesAgo * MINUTE, sgv: 120 }],
+        } as never);
       vi.mocked(getChartData).mockImplementation((() => {
         const result = Promise.resolve(withReading(1)) as Promise<typeof served> & {
           refresh: () => Promise<void>;
@@ -403,15 +419,23 @@ describe("chart data engine — SSR data refresh", () => {
   }
 
   function boluslike(minutesAgo: number): Served {
-    const data = transformChartData({});
-    data.bolusMarkers = [
-      { time: new Date(Date.now() - minutesAgo * MINUTE), insulin: 2 },
-    ] as never;
+    const data = transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+    });
+    data.bolusMarkers = [{ time: new Date(Date.now() - minutesAgo * MINUTE), insulin: 2 }] as never;
     return data;
   }
 
   async function mount(
-    initial: Served = transformChartData({}),
+    initial: Served = transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+    }),
     initialLoad?: (s: Store) => void,
     options: ChartDataEngineOptions = {
       focusHours: 3,
@@ -466,10 +490,13 @@ describe("chart data engine — SSR data refresh", () => {
   });
 
   it("refetches once the debounce passes after the store's treatment data changes, replacing the window", async () => {
-    const initial = transformChartData({});
-    initial.bolusMarkers = [
-      { time: new Date(Date.now() - 2 * MINUTE), insulin: 5 },
-    ] as never;
+    const initial = transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+    });
+    initial.bolusMarkers = [{ time: new Date(Date.now() - 2 * MINUTE), insulin: 5 }] as never;
     const { engine, store } = await mount(initial);
 
     store.boluses = [{ id: "new" }];
@@ -530,14 +557,19 @@ describe("chart data engine — SSR data refresh", () => {
     await vi.advanceTimersByTimeAsync(3 * SECOND);
     expect(engine.serverChartData?.bolusMarkers.map((m) => m.insulin)).toEqual([2]);
 
-    releaseSlow(transformChartData({}));
+    releaseSlow(transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 }));
     await vi.advanceTimersByTimeAsync(0);
 
     expect(engine.serverChartData?.bolusMarkers).toHaveLength(1);
   });
 
   const pageData = (insulin: number) => {
-    const data = transformChartData({});
+    const data = transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+    });
     data.bolusMarkers = [{ time: new Date(Date.now() - MINUTE), insulin }] as never;
     return data;
   };
@@ -551,7 +583,9 @@ describe("chart data engine — SSR data refresh", () => {
   };
 
   it("adopts replaced page data as a fresh window", async () => {
-    const options = reactiveOptions(transformChartData({}));
+    const options = reactiveOptions(
+      transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 })
+    );
     const { engine } = await mount(undefined, undefined, options);
 
     // Every successful form submit runs invalidateAll(), which hands the page new data.
@@ -567,18 +601,25 @@ describe("chart data engine — SSR data refresh", () => {
     const insulinAt = (start: number, offsetMs: number, insulin: number) =>
       ({ time: new Date(start + offsetMs), insulin }) as never;
     const loadStart = Date.now() - 6 * HOUR;
-    const initial = transformChartData({});
-    initial.bolusMarkers = [
-      insulinAt(loadStart, -HOUR, 1),
-      insulinAt(loadStart, 2 * MINUTE, 2),
-    ];
+    const initial = transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+    });
+    initial.bolusMarkers = [insulinAt(loadStart, -HOUR, 1), insulinAt(loadStart, 2 * MINUTE, 2)];
     const options = reactiveOptions(initial);
     options.initialWindowStart = loadStart;
     const { engine } = await mount(undefined, undefined, options);
 
     // The reload was computed against a window starting 5 minutes earlier than
     // the one the first load covered, so it holds the same marker again.
-    const next = transformChartData({});
+    const next = transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+    });
     next.bolusMarkers = [insulinAt(loadStart, -3 * MINUTE, 9), insulinAt(loadStart, 2 * MINUTE, 2)];
     options.initialWindowStart = loadStart - 5 * MINUTE;
     options.initialChartData = next;
@@ -589,7 +630,9 @@ describe("chart data engine — SSR data refresh", () => {
   });
 
   it("still refreshes when page data is replaced inside the debounce of a write", async () => {
-    const options = reactiveOptions(transformChartData({}));
+    const options = reactiveOptions(
+      transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 })
+    );
     const { engine, store } = await mount(undefined, undefined, options);
 
     store.noteTreatmentWrite();
@@ -604,7 +647,9 @@ describe("chart data engine — SSR data refresh", () => {
   });
 
   it("does not let an older in-flight refresh overwrite newer page data", async () => {
-    const options = reactiveOptions(transformChartData({}));
+    const options = reactiveOptions(
+      transformChartData({ maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 })
+    );
     const { engine, store } = await mount(undefined, undefined, options);
     let releaseSlow!: (v: Served) => void;
     const slow = new Promise<Served>((r) => (releaseSlow = r)) as Promise<Served> & {

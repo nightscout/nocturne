@@ -6,6 +6,7 @@
   import { type DayBucket } from "./buckets";
   import NoiseDayChart from "./NoiseDayChart.svelte";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
+  import { plural } from "#lib/utils/plural.js";
 
   interface Props {
     buckets: DayBucket[];
@@ -36,7 +37,10 @@
 
 <div class="space-y-1">
   <!-- Printed rows cannot be expanded to the detailed chart, so the page carries the hour axis. -->
-  <div class="hidden items-center gap-3 px-2 text-2xs text-muted-foreground print:flex" aria-hidden="true">
+  <div
+    class="hidden items-center gap-3 px-2 text-2xs text-muted-foreground print:flex"
+    aria-hidden="true"
+  >
     <div class="w-20 shrink-0"></div>
     <div class="flex min-w-0 flex-1 justify-between">
       {#each ["00:00", "06:00", "12:00", "18:00", "24:00"] as tick (tick)}
@@ -61,9 +65,8 @@
       </div>
       <div class="w-16 shrink-0 text-right">
         {#if bucket.clusterCount > 0}
-          <span class="text-xs font-medium text-foreground">{bucket.clusterCount}</span>
           <span class="text-2xs text-muted-foreground">
-            {bucket.clusterCount === 1 ? "window" : "windows"}
+            {plural(bucket.clusterCount, ["# window", "# windows"])}
           </span>
         {:else}
           <span class="text-2xs text-muted-foreground">—</span>

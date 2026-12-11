@@ -1,16 +1,12 @@
-using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
-using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
-using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
 
@@ -28,10 +24,10 @@ public class CurrentStatusOnBoardTests
     private static IobCobReading Reported(double units = 1.2349, double grams = 12.5) => new(
         new IobResult { Iob = units, ReportedByDevice = true },
         new CobResult { Cob = grams, ReportedByDevice = true },
-        new IobCobInputs([], [], []));
+        new IobCobInputs([], [], [], PumpSuspensions.None));
 
     /// <summary>Totals with nothing behind them: no device, and no treatment in the window.</summary>
-    private static IobCobReading Unknown() => new(new IobResult(), new CobResult(), new IobCobInputs([], [], []));
+    private static IobCobReading Unknown() => new(new IobResult { Iob = 0 }, new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None));
 
     [Fact]
     public async Task The_row_gives_the_insulin_and_carbs_on_board_rounded_to_hundredths_and_whole_grams()
@@ -65,6 +61,23 @@ public class CurrentStatusOnBoardTests
         row.Should().ContainKey(CurrentStatusDataset.CarbsOnBoard).WhoseValue.Should().BeNull();
         output.Facts.Should().NotContain(f => f.Label.EndsWith("on board", StringComparison.Ordinal));
         output.Summary.Should().Contain("Insulin on board: not known.").And.Contain("Carbs on board: not known.");
+    }
+
+    /// <summary>A bolus in the window and no insulin set, so the calculation gives no IOB.</summary>
+    private static IobCobReading NoInsulinSet() =>
+        new(new IobResult(), new CobResult(), new IobCobInputs([new Bolus { Insulin = 1 }], [], [], PumpSuspensions.None))
+        {
+            InsulinInWindow = true,
+        };
+
+    [Fact]
+    public async Task With_no_insulin_set_the_insulin_on_board_is_no_data_and_never_zero()
+    {
+        var (output, _) = await RunAsync(NoInsulinSet(), Treatments);
+
+        output.Rows.Single().Should().ContainKey(CurrentStatusDataset.InsulinOnBoard).WhoseValue.Should().BeNull();
+        output.Facts.Should().NotContain(f => f.Label == "Insulin on board");
+        output.Summary.Should().Contain("Insulin on board: not known.");
     }
 
     [Fact]
@@ -108,7 +121,7 @@ public class CurrentStatusOnBoardTests
         reader.Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(reading);
         var canonical = new Mock<ICanonicalGlucoseService>();
-        canonical.Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync((SensorGlucose?)null);
+        canonical.Setup(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>())).ReturnsAsync((SensorGlucose?)null);
         var services = new ServiceCollection()
             .AddSingleton(reader.Object)
             .AddSingleton(canonical.Object)

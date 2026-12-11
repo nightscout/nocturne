@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * Month grid with per-day glucose data, shared by the single-day and range
-   * pickers. Owns month paging, the weekday header and the punch card query;
-   * the wrapper renders each day and owns what selecting one means.
+   * Month grid with per-day glucose data, shared by the single-day and range pickers. Owns month
+   * paging, the weekday header and the punch card query; the wrapper renders each day and owns what
+   * selecting one means.
    */
   import type { Snippet } from "svelte";
   import {
@@ -46,14 +46,7 @@
     onGridLeave?: () => void;
   }
 
-  let {
-    initialMonth,
-    maxValue,
-    locale: localeProp,
-    day,
-    status,
-    onGridLeave,
-  }: Props = $props();
+  let { initialMonth, maxValue, locale: localeProp, day, status, onGridLeave }: Props = $props();
 
   const locale = $derived(localeProp ?? formatLocale());
 
@@ -111,9 +104,7 @@
     return out;
   });
 
-  const canGoNext = $derived(
-    !maxValue || endOfMonth(viewMonth).compare(maxValue) < 0
-  );
+  const canGoNext = $derived(!maxValue || endOfMonth(viewMonth).compare(maxValue) < 0);
 
   function gotoPrevMonth(): void {
     viewMonth = startOfMonth(viewMonth).subtract({ months: 1 });
@@ -126,21 +117,14 @@
 
 <div class="p-3 w-120 max-w-[calc(100vw-2rem)]">
   <div class="flex items-center justify-between mb-2">
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      onclick={gotoPrevMonth}
-      aria-label="Previous month"
-    >
+    <Button variant="ghost" size="icon-xs" onclick={gotoPrevMonth} aria-label="Previous month">
       <ChevronLeft class="h-4 w-4" />
     </Button>
     <div class="text-sm font-medium">
       {monthLabel}
       {@render status?.()}
       {#if punchCardQuery.loading}
-        <span class="ml-2 text-xs text-muted-foreground font-normal">
-          loading…
-        </span>
+        <span class="ml-2 text-xs text-muted-foreground font-normal"> loading… </span>
       {/if}
     </div>
     <Button
@@ -156,9 +140,7 @@
 
   <div class="grid grid-cols-7 gap-1 mb-1">
     {#each weekdays as label, i (i)}
-      <div
-        class="text-2xs text-center text-muted-foreground uppercase tracking-wide font-medium"
-      >
+      <div class="text-2xs text-center text-muted-foreground uppercase tracking-wide font-medium">
         {label}
       </div>
     {/each}

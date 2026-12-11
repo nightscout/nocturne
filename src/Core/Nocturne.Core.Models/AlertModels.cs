@@ -73,6 +73,21 @@ public record SensorContext
     public bool ReservoirIsLowerBound { get; init; }
 
     /// <summary>
+    /// True when <see cref="ReservoirUnits"/> is an upper bound: time with no basal schedule
+    /// depleted nothing, so the reservoir holds at most this much.
+    /// Replay emits this fact as 0/1.
+    /// </summary>
+    [ReplayFact("reservoir_is_upper_bound", Scope.DevicesRead, decimals: 0)]
+    public bool ReservoirIsUpperBound { get; init; }
+
+    /// <summary>
+    /// With <see cref="ReservoirIsUpperBound"/>, the least the reservoir can hold: the estimate less the most basal the
+    /// uncounted time could have run. Null when no basal rate is known, and the reservoir may hold any amount down to zero.
+    /// </summary>
+    [ReplayFact("reservoir_floor", Scope.DevicesRead, decimals: 1)]
+    public decimal? ReservoirFloor { get; init; }
+
+    /// <summary>
     /// Timestamp of the most recent infusion site change. Used by the site-age condition.
     /// </summary>
     [ReplayFact("site_age_hours", Scope.DevicesRead, decimals: 1, conversion: ReplayFactConversion.HoursSinceNow)]
@@ -895,6 +910,12 @@ public class AlertTrackerState
     /// only with <see cref="HeldSince"/>.
     /// </summary>
     public string? HeldFacts { get; set; }
+
+    /// <summary>
+    /// The active excursion's repeat clock (docs/alerts/engine-semantics.md §6.5.7), read from the
+    /// excursion so the engine can move it on a resume from hysteresis; null without one.
+    /// </summary>
+    public DateTime? RenotifyFrom { get; set; }
 }
 
 /// <summary>
@@ -950,6 +971,9 @@ public class AlertRule
     /// unknown; null is the engine's default (docs/alerts/engine-semantics.md §3).
     /// </summary>
     public int? GlucoseFreshnessMinutes { get; set; }
+
+    /// <summary>The rule's repeat policy (docs/alerts/engine-semantics.md §6.5.7), or null for none.</summary>
+    public Alerts.AlertRenotify? Renotify { get; set; }
 
     public DateTime CreatedAt { get; set; }
 
@@ -1058,4 +1082,18 @@ public record AlertPayload
     /// rules bypass quiet hours and render with urgent visual treatment in InApp/push channels.
     /// </summary>
     public required Alerts.AlertRuleSeverity Severity { get; init; }
+
+    /// <summary>
+    /// The escalation level of the send (docs/alerts/engine-semantics.md §6.5.7): 0 for the opening
+    /// and for an alert whose rule has no escalation steps, and up to 9. It reaches the channels whose
+    /// <see cref="AlertRuleChannelSnapshot.FromLevel"/> is at or below it, unless none of those
+    /// delivers: then it reaches the channels at or below the lowest level above it with one that
+    /// does, and keeps this level. A receiver must not drop a send whose level is below its channel's
+    /// <see cref="AlertRuleChannelSnapshot.FromLevel"/>.
+    /// </summary>
+    public int Level { get; init; }
+
+    /// <summary>Why the alert was sent again; absent on the opening's send.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Alerts.AlertRenotifyCause? Cause { get; init; }
 }

@@ -16,9 +16,7 @@ const state = vi.hoisted(() => {
 
 vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
   getStatus: () =>
-    state.mode === "error"
-      ? remoteQueryError(state.error)
-      : remoteQuery(() => state.connectors),
+    state.mode === "error" ? remoteQueryError(state.error) : remoteQuery(() => state.connectors),
 }));
 
 describe("FirstReadingEmptyStateLoader", () => {
@@ -38,9 +36,7 @@ describe("FirstReadingEmptyStateLoader", () => {
       hasRecentHistory: false,
     });
 
-    await expect
-      .element(page.getByTestId("first-reading-empty-state"))
-      .toBeVisible();
+    await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();
   });
 
   it("does not show the empty state when a connector has imported readings before", async () => {
@@ -59,9 +55,7 @@ describe("FirstReadingEmptyStateLoader", () => {
       hasRecentHistory: false,
     });
 
-    await expect
-      .element(page.getByTestId("first-reading-empty-state"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByTestId("first-reading-empty-state")).not.toBeInTheDocument();
   });
 
   it("does not show the empty state for a dormant uploader-only instance with recent history", async () => {
@@ -73,9 +67,7 @@ describe("FirstReadingEmptyStateLoader", () => {
       hasRecentHistory: true,
     });
 
-    await expect
-      .element(page.getByTestId("first-reading-empty-state"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByTestId("first-reading-empty-state")).not.toBeInTheDocument();
   });
 
   it("does not show the empty state while the recent-history load is in flight", async () => {
@@ -87,9 +79,7 @@ describe("FirstReadingEmptyStateLoader", () => {
       hasRecentHistory: false,
     });
 
-    await expect
-      .element(page.getByTestId("first-reading-empty-state"))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByTestId("first-reading-empty-state")).not.toBeInTheDocument();
   });
 
   it("resolves and shows the empty state when the connector-status query fails", async () => {
@@ -101,8 +91,6 @@ describe("FirstReadingEmptyStateLoader", () => {
       hasRecentHistory: false,
     });
 
-    await expect
-      .element(page.getByTestId("first-reading-empty-state"))
-      .toBeVisible();
+    await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();
   });
 });

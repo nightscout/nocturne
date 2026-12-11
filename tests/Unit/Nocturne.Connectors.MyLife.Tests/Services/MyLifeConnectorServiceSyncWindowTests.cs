@@ -391,7 +391,7 @@ public class MyLifeConnectorServiceSyncWindowTests
             var treatments = new Mock<ITreatmentPublisher>();
             treatments
                 .Setup(p => p.GetLatestTreatmentTimestampAsync(
-                    It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                    It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => Boluses.Count > 0 ? Boluses.Max(b => b.Timestamp) : treatmentWatermark);
             treatments
                 .Setup(p => p.PublishBolusesAsync(
@@ -403,15 +403,15 @@ public class MyLifeConnectorServiceSyncWindowTests
             treatments
                 .Setup(p => p.PublishTempBasalsAsync(
                     It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
-                    It.IsAny<CancellationToken>()))
-                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken>(
-                    (records, _, _, _) => TempBasals.AddRange(records))
+                    It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>()))
+                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?>(
+                    (records, _, _, _, _) => TempBasals.AddRange(records))
                 .ReturnsAsync(true);
 
             var glucose = new Mock<IGlucosePublisher>();
             glucose
                 .Setup(p => p.GetLatestEntryTimestampAsync(
-                    It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                    It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(glucoseWatermark);
 
             var publisher = new Mock<IConnectorPublisher>();

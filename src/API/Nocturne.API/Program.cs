@@ -13,10 +13,14 @@ using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Connectors.Tandem;
+using Nocturne.API.Services.Database;
+using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.DevOnly;
 using Nocturne.API.Services.Docs;
 using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.API.Services.Health.Oura;
+using Nocturne.API.Services.Peers;
 using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Models.Authorization;
@@ -45,7 +49,11 @@ using FluentValidation;
 using FluentValidation.AspNetCore;
 using JwtOptions = Nocturne.Core.Models.Configuration.JwtOptions;
 
-var builder = WebApplication.CreateBuilder(args);
+var planOutput = MigrationPlanCommand.IsInvoked(args) ? MigrationPlanCommand.TakeStandardOutput() : null;
+var operatorCommand = TandemCommands.IsInvoked(args) || planOutput is not null;
+var builder = WebApplication.CreateBuilder(operatorCommand ? [] : args);
+if (operatorCommand)
+    TandemCommands.QuietLogging(builder.Services);
 
 // Try to find appsettings.json in solution root first, fallback to current directory
 var configPath = Directory.GetCurrentDirectory();
@@ -175,14 +183,14 @@ builder.Services.AddScoped<IConnectorPurgeGuard, OuraImportPurgeGuard>();
 builder.Services.AddDevOnlyGoogleHealthMock(builder.Environment, builder.Configuration);
 builder.Services.AddDevOnlyEversenseMock(builder.Environment, builder.Configuration);
 
-// Consumed by the dev-only admin controllers (Development) and the demo admin
-// controller's seed-extras endpoint (demo container, all environments).
+// Consumed by the dev-only admin controllers (Development) and the demo seed job the demo
+// admin controller requests (demo container, all environments).
 builder.Services.AddScoped<SampleDataSeeder>();
+builder.Services.AddScoped<ISampleDataHistoryWriter, SampleDataHistoryWriter>();
+builder.Services.AddScheduledJob<DemoSampleSeedJob>();
 builder.Services.AddScoped<SampleDataLiveFeed>();
-var sampleDataFeedScope = SampleDataFeedScope.From(builder.Configuration);
-builder.Services.AddSingleton(sampleDataFeedScope);
-if (sampleDataFeedScope.Any)
-    builder.Services.AddHostedService<SampleDataLiveFeedService>();
+builder.Services.AddSingleton(SampleDataFeedScope.From(builder.Configuration));
+builder.Services.AddHostedService<SampleDataLiveFeedService>();
 
 builder.Services.AddSingleton<ReadAccessLogWriter>();
 builder.Services.AddHostedService<ReadAccessLogDrain>();
@@ -192,6 +200,7 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<NightscoutJsonFilter>();
     options.Filters.Add<TenantCacheVaryFilter>();
     options.Filters.Add<RecreationBlockedFilter>();
+    options.Filters.Add<RemoteAccountAccessFilter>();
     options.Filters.AddService<ReadAccessAuditFilter>();
     options.AddNocturneBindingConventions();
 })
@@ -215,27 +224,13 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddOpenApi("nocturne", options =>
 {
     options.ShouldInclude = ApiDocumentMembership.InNocturneDocument;
-    options.AddOperationTransformer<SummaryToDescriptionOperationTransformer>();
-    options.AddOperationTransformer<ControllerTagOperationTransformer>();
-    options.AddOperationTransformer<SecurityRequirementOperationTransformer>();
-    options.AddSchemaTransformer<NumericSchemaTransformer>();
-    options.AddDocumentTransformer<TagDescriptionDocumentTransformer>();
-    options.AddDocumentTransformer<SecuritySchemeDocumentTransformer>();
-    options.AddDocumentTransformer<IntroductionDocumentTransformer>();
-    options.AddDocumentTransformer<ScalarExtensionsDocumentTransformer>();
+    options.AddSharedTransformers();
 });
 
 builder.Services.AddOpenApi("nightscout", options =>
 {
     options.ShouldInclude = ApiDocumentMembership.InNightscoutDocument;
-    options.AddOperationTransformer<SummaryToDescriptionOperationTransformer>();
-    options.AddOperationTransformer<ControllerTagOperationTransformer>();
-    options.AddOperationTransformer<SecurityRequirementOperationTransformer>();
-    options.AddSchemaTransformer<NumericSchemaTransformer>();
-    options.AddDocumentTransformer<TagDescriptionDocumentTransformer>();
-    options.AddDocumentTransformer<SecuritySchemeDocumentTransformer>();
-    options.AddDocumentTransformer<IntroductionDocumentTransformer>();
-    options.AddDocumentTransformer<ScalarExtensionsDocumentTransformer>();
+    options.AddSharedTransformers();
 });
 
 // ── Service registration (grouped by concern) ──────────────────────────
@@ -248,6 +243,7 @@ builder.Services.AddAlertingAndMonitoring(builder.Configuration);
 builder.Services.AddConnectorInfrastructure(builder.Configuration);
 builder.Services.AddMigrationServices();
 builder.Services.AddCustomReports();
+builder.Services.AddPeers(builder.Configuration);
 
 
 // Configure JWT authentication - derive signing key from instance key
@@ -257,6 +253,7 @@ var secretKey = isTesting
         : "test-instance-key-for-unit-tests-minimum-length"
     : InstanceKeyDigest.RequireKey(builder.Configuration);
 var key = Encoding.UTF8.GetBytes(secretKey);
+builder.Services.AddSingleton<IAuditEntityIdKey>(new AuditEntityIdKey(key));
 
 builder
     .Services.AddAuthentication(options =>
@@ -329,6 +326,28 @@ builder.Services.AddOptions<CorsOptions>().Configure<IConfiguration>((options, c
         DocsSiteCorsPolicy.Configure(policy, DocsSiteCorsPolicy.Origins(configuration))));
 
 var app = builder.Build();
+
+if (planOutput is not null)
+{
+    Environment.ExitCode = await MigrationPlanCommand.RunAsync(
+        app.Services, migratorConnectionString, args, planOutput, CancellationToken.None);
+    return;
+}
+
+if (operatorCommand)
+{
+    Environment.ExitCode = await TandemCommands.RunAsync(
+        app.Services, args, Console.Out, CancellationToken.None);
+    return;
+}
+
+if (MigrateCommand.IsInvoked(args))
+{
+    Environment.ExitCode = await MigrateCommand.RunAsync(
+        app.Services, aspirePostgreSqlConnection, migratorConnectionString, args, CancellationToken.None);
+    return;
+}
+
 var docsSiteOrigins = DocsSiteCorsPolicy.Origins(app.Configuration);
 
 var loopApnsKeyId = app.Services.GetRequiredService<IOptions<LoopConfiguration>>().Value.ApnsKeyId;
@@ -403,18 +422,29 @@ app.UseWhen(
 app.UseWhen(
     context => !FromDocsSite(context) && !PublicDocsMiddleware.IsPublicDocsPath(context) && !UsesLegacyApiCors(context),
     branch => branch.UseCors());
-app.UseStaticFiles();
 app.UseNocturneForwardedHeaders(builder.Configuration);
 app.UseMiddleware<ClientAddressMiddleware>();
+// After the forwarded headers, so the host tested is the caller's rather than the gateway's. The
+// public year-in-review host serves no file: its requests reach tenant resolution's 404.
+var baseDomainOptions = app.Services.GetRequiredService<IOptions<BaseDomainOptions>>().Value;
+app.UseWhen(
+    context => !baseDomainOptions.IsWrappedHost(context.Request.Host),
+    branch => branch.UseStaticFiles());
 
 // Response caching must run after UseForwardedHeaders so its cache key uses the per-tenant
 // Host (rewritten from X-Forwarded-Host) rather than the constant gateway destination host
 // (the gateway suppresses the original Host). Paired with TenantCacheVaryFilter (Vary: Cookie),
 // this keeps tenant-scoped responses isolated per tenant and per credential in the shared cache.
-app.UseResponseCaching();
+// The public year-in-review images are cached at the edge only: a delete must stop them here at once, and they would
+// fill the cache that tenant reads share (WrappedPublicController).
+app.UseWhen(
+    context => !context.Request.Path.StartsWithSegments(
+        TenantResolutionMiddleware.WrappedPublicPrefix.TrimEnd('/'), StringComparison.OrdinalIgnoreCase),
+    branch => branch.UseResponseCaching());
 
 app.UseMiddleware<JsonExtensionMiddleware>();
 app.UseMiddleware<V2FallbackMiddleware>();
+app.UseMiddleware<LegacyCountMiddleware>();
 
 // Here rather than where minimal hosting would insert it, so the middleware below see the
 // matched endpoint.
@@ -632,46 +662,8 @@ if (!isNSwagGeneration && !app.Environment.IsEnvironment("Testing"))
 
     DatabaseInitializationExtensions.ValidateRoleSeparation(aspirePostgreSqlConnection, migratorConnectionString);
 
-    // Run migrations under the dedicated migrator role using a throwaway data source.
-    {
-        using var scope = app.Services.CreateScope();
-        var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
-        var interceptor = scope.ServiceProvider.GetRequiredService<TenantConnectionInterceptor>();
-        await DatabaseInitializationExtensions.RunMigrationsAsync(migratorConnectionString, logger, interceptor);
-
-        // Apply the per-category public-share RLS policies, derived from the C# category map,
-        // so they cannot drift from the code. Runs under the migrator role like migrations.
-        await DatabaseInitializationExtensions.ReconcileShareRlsPoliciesAsync(migratorConnectionString, logger);
-
-        // Apply the tenant-table storage parameters; see TenantTableStorageParameters for why.
-        await DatabaseInitializationExtensions.ReconcileTenantTableStorageParametersAsync(migratorConnectionString, logger);
-
-        var startedAt = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
-        var grantRevocation = scope.ServiceProvider.GetRequiredService<GrantRevocationService>();
-        await DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(
-            migratorConnectionString,
-            startedAt,
-            (unit, changes, token) => TeamReasonWrites.ApplyAsync(unit, changes, grantRevocation, startedAt, token),
-            logger);
-
-        // Background job records left Pending/Running by a previous process are orphans —
-        // the detached tasks died with it. Mark them Interrupted so polls report the truth.
-        await DatabaseInitializationExtensions.MarkInterruptedJobsAsync(
-            migratorConnectionString, Nocturne.API.Services.BackgroundJobLiveStates.ByTable, logger);
-    }
-
-    // Validate RLS, ownership, default privileges, and the context pool's isolation under the app role.
-    await app.Services.ValidateDatabaseConfigurationAsync();
-
-    // Sync config-managed OIDC providers to the database (satisfies FK constraints)
-    await OidcProviderService.SyncConfigProvidersAsync(app.Services);
-
-    // Bring pre-existing credential columns onto their at-rest storage format. Runs after
-    // migrations (it depends on the widened share_token column) and before the server accepts
-    // requests, so no request can read a column in the old format.
-    await CredentialAtRestStartupTask.RunAsync(app.Services);
-
-    await Nocturne.API.Services.Alerts.ConditionSchemaMigration.RunAsync(app.Services);
+    await DatabaseStartup.StartAsync(
+        app.Services, migratorConnectionString, postgreSqlOptions.StartupMigrations, CancellationToken.None);
 
     app.Lifetime.ApplicationStarted.Register(() => _ = app.Services
         .GetRequiredService<Nocturne.API.Services.V4.RawMmolProfileNotifier>()

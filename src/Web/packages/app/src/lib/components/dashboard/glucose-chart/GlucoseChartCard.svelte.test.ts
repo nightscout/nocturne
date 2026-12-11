@@ -3,7 +3,15 @@ import { page, userEvent } from "vitest/browser";
 import { describe, it, expect, vi, afterEach } from "vitest";
 
 vi.mock("#lib/api/chart-data.remote.js", () => ({
-  getChartData: vi.fn(async () => (await import("@nocturne/charts/core")).transformChartData({})),
+  getChartData: vi.fn(async () =>
+    (await import("@nocturne/charts/core")).transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      thresholds: { glucoseYMax: 300 },
+    })
+  ),
 }));
 vi.mock("#lib/api/predictions.remote.js", () => ({
   getPredictions: vi.fn(async () => null),
@@ -39,7 +47,9 @@ describe("GlucoseChartCard inspection dialogs", () => {
   });
 
   it("drops its chrome below @2xl without redrawing the plot", async () => {
-    const { rerender } = render(Harness, { props: { initiallyDeferred: false, onready: () => {} } });
+    const { rerender } = render(Harness, {
+      props: { initiallyDeferred: false, onready: () => {} },
+    });
 
     const plot = page.getByTestId("glucose-plot");
     await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
@@ -110,6 +120,222 @@ describe("GlucoseChartCard inspection dialogs", () => {
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText("6.7").first()).toBeVisible();
     expect(dialog.element().textContent).not.toMatch(/(?<!\d)120(?!\d)/);
+  });
+});
+
+describe("GlucoseChartCard tooltip BG check row", () => {
+  // Within the proximity of either reading, so the hovered one does not matter.
+  const NEAR_MINUTES_AGO = 8;
+
+  function renderWithCheck(units: "mg/dl" | "mmol", minutesAgo: number, glucose: number) {
+    render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        glucoseUnits: units,
+        bgCheckMarkers: [{ time: Date.now() - minutesAgo * 60 * 1000, glucose }],
+        onready: () => {},
+      },
+    });
+  }
+
+  async function hoverLatestTooltip() {
+    const plot = page.getByTestId("glucose-plot");
+    await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
+    const box = plot.element().getBoundingClientRect();
+    await userEvent.hover(plot, {
+      position: { x: box.width - 60, y: box.height / 2 },
+    });
+    return vi.waitFor(() => {
+      const tooltip = document.querySelector<HTMLElement>(".lc-tooltip-root");
+      expect(tooltip).not.toBeNull();
+      return tooltip!;
+    });
+  }
+
+  it("shows a nearby BG check in mg/dL", async () => {
+    renderWithCheck("mg/dl", NEAR_MINUTES_AGO, 126);
+    const tooltip = await hoverLatestTooltip();
+
+    expect(tooltip.textContent).toContain("Fingerstick BG");
+    expect(tooltip.textContent).toContain("126 mg/dL");
+  });
+
+  it("shows a nearby BG check in mmol/L", async () => {
+    renderWithCheck("mmol", NEAR_MINUTES_AGO, 140);
+    const tooltip = await hoverLatestTooltip();
+
+    expect(tooltip.textContent).toContain("Fingerstick BG");
+    expect(tooltip.textContent).toContain("7.8 mmol/L");
+  });
+
+  it("shows no row for a BG check far from the reading", async () => {
+    renderWithCheck("mg/dl", 40, 126);
+    const tooltip = await hoverLatestTooltip();
+
+    expect(tooltip.textContent).toContain("Glucose");
+    expect(tooltip.textContent).not.toContain("Fingerstick BG");
+  });
+});
+
+describe("GlucoseChartCard fingerstick reading", () => {
+  const MINUTE = 60 * 1000;
+
+  async function plotReady() {
+    const plot = page.getByTestId("glucose-plot");
+    await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
+    return plot;
+  }
+
+  async function clickLatestReading(plot: ReturnType<typeof page.getByTestId>) {
+    const box = plot.element().getBoundingClientRect();
+    await userEvent.hover(plot, {
+      position: { x: box.width - 60, y: box.height / 2 },
+    });
+    const point = await vi.waitFor(() => {
+      const circle = plot.element().querySelector<SVGCircleElement>(".lc-highlight-point");
+      expect(circle).not.toBeNull();
+      return circle!;
+    });
+    await userEvent.click(point);
+  }
+
+  it.each([
+    ["mg/dl" as const, "250 mg/dL"],
+    ["mmol" as const, "13.9 mmol/L"],
+  ])("shows the check beside a clicked reading in %s", async (units, written) => {
+    render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        glucoseUnits: units,
+        // Far above the readings, so its marker is not over the point the click lands on.
+        bgCheckMarkers: [{ time: Date.now() - 9 * MINUTE, glucose: 250 }],
+        onready: () => {},
+      },
+    });
+    await clickLatestReading(await plotReady());
+
+    const reading = page.getByRole("dialog").getByTestId("point-bg-check");
+    await expect.element(reading).toBeVisible();
+    await expect.element(reading).toHaveTextContent(written);
+  });
+
+  it("opens the glucose view directly where no check is near the clicked reading", async () => {
+    render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        bgCheckMarkers: [{ time: Date.now() - 40 * MINUTE, glucose: 126 }],
+        onready: () => {},
+      },
+    });
+    await clickLatestReading(await plotReady());
+
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    await expect.element(page.getByTestId("point-bg-check")).not.toBeInTheDocument();
+  });
+
+  describe("hovered where a reading is near", () => {
+    it("keeps the reading's row and crosshair point on a BG check over it", async () => {
+      render(Harness, {
+        props: {
+          initiallyDeferred: false,
+          bgCheckMarkers: [{ time: Date.now() - 10 * MINUTE, glucose: 110 }],
+          onready: () => {},
+        },
+      });
+      const plot = await plotReady();
+      const diamond = await vi.waitFor(() => {
+        const found = plot
+          .element()
+          .querySelector<SVGElement>('polygon[points="0,-7 7,0 0,7 -7,0"]');
+        expect(found).not.toBeNull();
+        return found!;
+      });
+      // The reading's crosshair point sits over the diamond once it shows, so the pointer goes to the plot.
+      const at = diamond.getBoundingClientRect();
+      const box = plot.element().getBoundingClientRect();
+      await userEvent.hover(plot, {
+        position: {
+          x: at.left + at.width / 2 - box.left,
+          y: at.top + at.height / 2 - box.top,
+        },
+      });
+
+      await vi.waitFor(() => {
+        const tooltip = document.querySelector(".lc-tooltip-root");
+        expect(tooltip?.textContent).toContain("Glucose");
+        expect(tooltip?.textContent).toContain("Fingerstick BG");
+      });
+      await vi.waitFor(() => expect(document.querySelector(".lc-highlight-point")).not.toBeNull());
+    });
+  });
+
+  describe("hovered where no reading is near", () => {
+    const NO_READINGS = { glucoseData: [] };
+
+    async function hoverMarker(selector: string) {
+      const plot = await plotReady();
+      const marker = await vi.waitFor(() => {
+        const found = plot.element().querySelector<SVGElement>(selector);
+        expect(found).not.toBeNull();
+        return found!;
+      });
+      await userEvent.hover(marker);
+      await vi.waitFor(() => expect(document.querySelector(".lc-tooltip-root")).not.toBeNull());
+      // The plot's own pointer handling hides the tooltip a tick after a move it does not own.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const tooltip = document.querySelector<HTMLElement>(".lc-tooltip-root");
+      expect(tooltip).not.toBeNull();
+      return tooltip!;
+    }
+
+    it("shows a BG check's value, with no glucose row", async () => {
+      render(Harness, {
+        props: {
+          initiallyDeferred: false,
+          ...NO_READINGS,
+          bgCheckMarkers: [{ time: Date.now() - 20 * MINUTE, glucose: 126 }],
+          onready: () => {},
+        },
+      });
+      const tooltip = await hoverMarker('polygon[points="0,-7 7,0 0,7 -7,0"]');
+
+      expect(tooltip.textContent).toContain("Fingerstick BG");
+      expect(tooltip.textContent).toContain("126 mg/dL");
+      expect(tooltip.textContent).not.toContain("Glucose");
+      expect(document.querySelector(".lc-highlight-point")).toBeNull();
+    });
+
+    it("shows a bolus's dose", async () => {
+      render(Harness, {
+        props: {
+          initiallyDeferred: false,
+          ...NO_READINGS,
+          bolusMarkers: [{ time: Date.now() - 20 * MINUTE, insulin: 3.5 }],
+          onready: () => {},
+        },
+      });
+      const tooltip = await hoverMarker("polygon.fill-insulin-bolus");
+
+      expect(tooltip.textContent).toContain("Bolus");
+      expect(tooltip.textContent).toContain("3.5");
+      expect(tooltip.textContent).not.toContain("Glucose");
+    });
+
+    it("shows a carb entry's grams", async () => {
+      render(Harness, {
+        props: {
+          initiallyDeferred: false,
+          ...NO_READINGS,
+          carbMarkers: [{ time: Date.now() - 20 * MINUTE, carbs: 45 }],
+          onready: () => {},
+        },
+      });
+      const tooltip = await hoverMarker('polygon[fill="var(--carbs)"]');
+
+      expect(tooltip.textContent).toContain("Carbs");
+      expect(tooltip.textContent).toContain("45");
+      expect(tooltip.textContent).not.toContain("Glucose");
+    });
   });
 });
 

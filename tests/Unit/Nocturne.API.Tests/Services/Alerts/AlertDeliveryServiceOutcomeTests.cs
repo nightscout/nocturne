@@ -8,6 +8,7 @@ using Moq;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Realtime;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -242,6 +243,21 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_defect_with_a_long_message_is_recorded_cut_to_the_column()
+    {
+        var failure = new InvalidOperationException(new string('x', ColumnLengths.AlertDelivery.LastError + 500));
+        ACompanionSendHitsADefect(failure);
+        var channels = await ADefectiveChannelThenAMemberAsync();
+        var instanceId = await SeedInstanceAsync();
+
+        await CreateService().DispatchAsync(instanceId, channels, Payload(instanceId), CancellationToken.None);
+
+        await using var db = await _factory.CreateDbContextAsync();
+        var row = await db.AlertDeliveries.IgnoreQueryFilters().SingleAsync(d => d.ChannelType == ChannelType.DeviceAction);
+        row.LastError.Should().Be(failure.Message[..ColumnLengths.AlertDelivery.LastError]);
+    }
+
+    [Fact]
     public async Task A_defect_sending_one_channel_of_a_test_fire_is_logged_at_error_and_the_next_channel_still_goes()
     {
         var failure = new NullReferenceException();
@@ -377,6 +393,9 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
     [InlineData(AlertPayloadKind.Unevaluable, "No channel of the rule carries a notice that it cannot be evaluated")]
     [InlineData(AlertPayloadKind.Held, "No channel of the rule carries a notice that it has waited for usable data")]
     [InlineData(AlertPayloadKind.HeldClosed, "No channel of the rule carries a notice that it has waited for usable data")]
+    [InlineData(AlertPayloadKind.PartlyUnevaluable, "No channel of the rule carries a notice that its auto-resolve or smart-snooze conditions cannot be evaluated")]
+    [InlineData(AlertPayloadKind.RepeatUnevaluable, "No channel of the rule carries a notice that its repeat settings cannot be evaluated")]
+    [InlineData(AlertPayloadKind.NoLevelZeroChannel, "No channel of the rule carries a notice that no level 0 channel sends")]
     public async Task A_notice_with_only_device_action_channels_names_its_own_kind(AlertPayloadKind kind, string error)
     {
         var instanceId = await SeedInstanceAsync();
@@ -520,6 +539,64 @@ public class AlertDeliveryServiceOutcomeTests : IDisposable
         row.LastError.Should().Be("the window is closed");
         row.PlatformMessageId.Should().Be("wamid.1");
         row.RetryCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_failure_of_a_sent_message_with_a_long_error_records_it_cut_to_the_column()
+    {
+        var deliveryId = await SeedWhatsAppDeliveryAsync("delivered", "wamid.1");
+        var error = new string('e', ColumnLengths.AlertDelivery.LastError + 1);
+
+        await CreateService().MarkSentMessageFailedAsync(deliveryId, "wamid.1", error, CancellationToken.None);
+
+        await using var read = await _factory.CreateDbContextAsync();
+        (await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId)).LastError
+            .Should().Be(error[..ColumnLengths.AlertDelivery.LastError]);
+    }
+
+    [Fact]
+    public async Task A_long_error_is_not_cut_inside_a_surrogate_pair()
+    {
+        var deliveryId = await SeedWhatsAppDeliveryAsync("delivered", "wamid.1");
+        var cap = ColumnLengths.AlertDelivery.LastError;
+        var error = new string('e', cap - 1) + char.ConvertFromUtf32(0x1F600) + "tail";
+
+        await CreateService().MarkSentMessageFailedAsync(deliveryId, "wamid.1", error, CancellationToken.None);
+
+        await using var read = await _factory.CreateDbContextAsync();
+        (await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId)).LastError
+            .Should().Be(new string('e', cap - 1));
+    }
+
+    [Fact]
+    public async Task A_late_delivered_report_replaces_an_earlier_failure_and_stores_the_message_ids()
+    {
+        var deliveryId = await SeedWhatsAppDeliveryAsync("failed", null);
+
+        await CreateService().MarkDeliveredAsync(deliveryId, "wamid.9", "thread-9", CancellationToken.None);
+
+        await using var read = await _factory.CreateDbContextAsync();
+        var row = await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId);
+        (row.Status, row.PlatformMessageId, row.PlatformThreadId, row.LastError)
+            .Should().Be(("delivered", "wamid.9", "thread-9", null));
+        row.DeliveredAt.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("delivered", "delivered")]
+    [InlineData("failed", "failed")]
+    [InlineData("pending", "failed")]
+    public async Task A_failure_report_changes_only_a_pending_delivery(string before, string after)
+    {
+        var deliveryId = await SeedWhatsAppDeliveryAsync(before, null);
+
+        await CreateService().MarkFailedAsync(deliveryId, "the web app stopped", CancellationToken.None);
+
+        await using var read = await _factory.CreateDbContextAsync();
+        var row = await read.AlertDeliveries.SingleAsync(d => d.Id == deliveryId);
+        row.Status.Should().Be(after);
+        row.LastError.Should().Be(before == "pending" ? "the web app stopped" : before == "failed" ? "a failure" : null);
+        row.RetryCount.Should().Be(before == "pending" ? 1 : 0);
     }
 
     private async Task<Guid> SeedWhatsAppDeliveryAsync(string status, string? platformMessageId)

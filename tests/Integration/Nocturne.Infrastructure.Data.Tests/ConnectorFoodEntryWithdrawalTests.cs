@@ -1,16 +1,10 @@
-using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Nocturne.Core.Models;
-using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
-using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Tests.Rls;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
-using Xunit;
 using static Nocturne.Infrastructure.Data.Tests.ConnectorFoodEntryRaceData;
 
 namespace Nocturne.Infrastructure.Data.Tests;
@@ -71,54 +65,92 @@ public class ConnectorFoodEntryWithdrawalTests
         (await StoredAsync(provider, tenant, kept)).Status.Should().Be(ConnectorFoodEntryStatus.Pending);
     }
 
+    [Theory]
+    [InlineData(TransactionFault.AfterCommit)]
+    [InlineData(TransactionFault.BeforeCommit)]
+    public async Task A_commit_that_reported_failure_still_withdraws_and_reports_every_entry(TransactionFault at)
+    {
+        var (tenant, connection, plain) = await OpenPinnedAsync();
+        await using var _ = connection;
+        var gone = await SeedPendingAsync(plain, tenant);
+        var fault = new FirstTransactionFault(at);
+
+        var withdrawn = await WithdrawAllAsync(connection, tenant, fault);
+
+        fault.Fired.Should().BeTrue();
+        withdrawn.Should().BeEquivalentTo(gone);
+        await using var check = new NocturneDbContext(plain) { TenantId = tenant };
+        var stored = await check.ConnectorFoodEntries.AsNoTracking().Where(e => gone.Contains(e.Id)).ToListAsync();
+        stored.Should().OnlyContain(e => e.Status == ConnectorFoodEntryStatus.Deleted);
+    }
+
     [Fact]
-    public async Task A_commit_that_landed_but_reported_failure_still_reports_every_entry_it_withdrew()
+    public async Task A_withdrawal_whose_commit_landed_but_reported_failure_reports_every_entry_even_when_one_was_restored_after()
+    {
+        var (tenant, connection, plain) = await OpenPinnedAsync();
+        await using var _ = connection;
+        var gone = await SeedPendingAsync(plain, tenant);
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit, async () =>
+        {
+            await using var writer = new NocturneDbContext(plain) { TenantId = tenant };
+            await writer.ConnectorFoodEntries.Where(e => e.Id == gone[0])
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.Status, ConnectorFoodEntryStatus.Pending));
+        });
+
+        var withdrawn = await WithdrawAllAsync(connection, tenant, fault);
+
+        fault.Fired.Should().BeTrue();
+        withdrawn.Should().BeEquivalentTo(gone);
+        await using var check = new NocturneDbContext(plain) { TenantId = tenant };
+        (await check.ConnectorFoodEntries.AsNoTracking().SingleAsync(e => e.Id == gone[0]))
+            .Status.Should().Be(ConnectorFoodEntryStatus.Pending, "the replay did not withdraw the restored entry again");
+    }
+
+    private async Task<(Guid Tenant, NpgsqlConnection Connection, DbContextOptions<NocturneDbContext> Plain)> OpenPinnedAsync()
     {
         var tenant = await SeedTenantAsync(_fx, "withdrawal");
-        await using var connection = new NpgsqlConnection(_fx.MigratorConnectionString);
+        var connection = new NpgsqlConnection(_fx.MigratorConnectionString);
         await connection.OpenAsync();
         await connection.PinTenantAsync(tenant);
+        var plain = new DbContextOptionsBuilder<NocturneDbContext>()
+            .UseNpgsql(connection)
+            .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning))
+            .Options;
+        return (tenant, connection, plain);
+    }
 
-        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+    private static async Task<Guid[]> SeedPendingAsync(DbContextOptions<NocturneDbContext> plain, Guid tenant)
+    {
+        var gone = new[] { Guid.CreateVersion7(), Guid.CreateVersion7() };
+        await using var seed = new NocturneDbContext(plain) { TenantId = tenant };
+        seed.ConnectorFoodEntries.AddRange(gone.Select((id, i) => new ConnectorFoodEntryEntity
+        {
+            Id = id,
+            ConnectorSource = Connector,
+            ExternalEntryId = $"gone-{i}",
+            ExternalFoodId = "food-1",
+            ConsumedAt = Now,
+            Carbs = 12,
+            Servings = 1,
+        }));
+        await seed.SaveChangesAsync();
+        return gone;
+    }
+
+    private static async Task<IReadOnlyList<Guid>> WithdrawAllAsync(
+        NpgsqlConnection connection, Guid tenant, FirstTransactionFault fault)
+    {
         var options = new DbContextOptionsBuilder<NocturneDbContext>()
             .UseNpgsql(connection, o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)))
             .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning))
             .AddInterceptors(fault)
             .Options;
-        var gone = new[] { Guid.CreateVersion7(), Guid.CreateVersion7() };
-        var plain = new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(connection)
-            .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning))
-            .Options;
-        await using (var seed = new NocturneDbContext(plain) { TenantId = tenant })
-        {
-            seed.ConnectorFoodEntries.AddRange(gone.Select((id, i) => new ConnectorFoodEntryEntity
-            {
-                Id = id,
-                ConnectorSource = Connector,
-                ExternalEntryId = $"gone-{i}",
-                ExternalFoodId = "food-1",
-                ConsumedAt = Now,
-                Carbs = 12,
-                Servings = 1,
-            }));
-            await seed.SaveChangesAsync();
-        }
-
         await using var retrying = new NocturneDbContext(options) { TenantId = tenant };
         var repository = new ConnectorFoodEntryRepository(
             new TestNocturneDbContextFactory(retrying),
             NullLogger<ConnectorFoodEntryRepository>.Instance);
-        var resolvedAt = Now.AddTicks(7);
-
-        var withdrawn = await repository.MarkMissingAsDeletedAsync(
-            Connector, Now.AddDays(-1), Now.AddDays(1), new HashSet<string>(), resolvedAt);
-
-        fault.Fired.Should().BeTrue();
-        withdrawn.Should().BeEquivalentTo(gone);
-        await using var check = new NocturneDbContext(options) { TenantId = tenant };
-        var stored = await check.ConnectorFoodEntries.AsNoTracking().Where(e => gone.Contains(e.Id)).ToListAsync();
-        stored.Should().OnlyContain(e => e.Status == ConnectorFoodEntryStatus.Deleted);
+        return await repository.MarkMissingAsDeletedAsync(
+            Connector, Now.AddDays(-1), Now.AddDays(1), new HashSet<string>(), Now.AddTicks(7));
     }
 
     private static async Task<Guid> SeedAsync(

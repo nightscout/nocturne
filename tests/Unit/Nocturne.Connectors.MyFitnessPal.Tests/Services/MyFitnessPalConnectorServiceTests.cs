@@ -12,6 +12,7 @@ using Nocturne.Connectors.MyFitnessPal.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Outbound;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 
@@ -38,6 +39,26 @@ public class MyFitnessPalConnectorServiceTests
     }
 
     /// <summary>
+    /// A diary request Nocturne did not send fails the run with its reason. The day's entries still
+    /// import, without their meal names.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheDiaryRequestIsRefused_SendsItOnceAndReportsTheRefusal()
+    {
+        const string refusal = "Nocturne did not send a request. The 'mfp-user-id' header of the request has a character that Nocturne cannot send.";
+        var handler = new MyFitnessPalFakeHandler { DiaryRefusal = refusal };
+        var fixture = new ServiceFixture(handler, publishSucceeds: true);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
+
+        handler.DiaryRequests.Should().Be(1);
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Contain(refusal);
+        fixture.Published.Should().ContainSingle().Which.Should().ContainSingle();
+    }
+
+    /// <summary>
     /// An empty diary window records an explicit zero: the tenant's sync card renders a badge per
     /// key, so a missing key reads as "never checked" rather than "checked, found nothing".
     /// </summary>
@@ -51,6 +72,10 @@ public class MyFitnessPalConnectorServiceTests
             new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
 
         result.Success.Should().BeTrue();
+        fixture.ConfigService.Verify(s => s.SaveRuntimeSecretsAsync(
+            "MyFitnessPal",
+            It.Is<Dictionary<string, string>>(saved => saved.ContainsKey("refreshToken") && saved.ContainsKey("userId")),
+            It.IsAny<CancellationToken>()), Times.Once);
         result.ItemsSynced.Should().Equal(new Dictionary<SyncDataType, int>
         {
             [SyncDataType.Food] = 0,
@@ -89,6 +114,35 @@ public class MyFitnessPalConnectorServiceTests
     }
 
     [Fact]
+    public async Task SyncDataAsync_WhenTheSecretsStoreIsDownWhilePersistingTheConnectorState_StillSucceeds()
+    {
+        var fixture = new ServiceFixture(
+            new MyFitnessPalFakeHandler(),
+            publishSucceeds: true,
+            onSaveSecrets: _ => throw new ConnectorStoreUnavailableException(
+                "The database is down.", new InvalidOperationException("save failed")));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue("a refresh token that could not be saved is minted again next run and costs no data");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenPersistingTheConnectorStateFailsWithADefect_Propagates()
+    {
+        var fixture = new ServiceFixture(
+            new MyFitnessPalFakeHandler(),
+            publishSucceeds: true,
+            onSaveSecrets: _ => throw new InvalidOperationException("Secret encryption is not configured."));
+
+        var run = () => fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
+
+        await run.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
     public async Task SyncDataAsync_WhenTheCallerCancelsWhilePersistingTheConnectorState_Propagates()
     {
         using var cancellation = new CancellationTokenSource();
@@ -113,6 +167,7 @@ public class MyFitnessPalConnectorServiceTests
         internal MyFitnessPalConnectorService Service { get; }
         internal MyFitnessPalConnectorConfiguration Config { get; }
         internal List<List<ConnectorFoodEntryImport>> Published { get; }
+        internal Mock<IConnectorConfigurationService> ConfigService { get; }
 
         internal ServiceFixture(
             MyFitnessPalFakeHandler handler,
@@ -139,7 +194,7 @@ public class MyFitnessPalConnectorServiceTests
                 NullLogger<MyFitnessPalAuthTokenProvider>.Instance,
                 Mock.Of<IRetryDelayStrategy>());
 
-            var configService = new Mock<IConnectorConfigurationService>();
+            var configService = ConfigService = new Mock<IConnectorConfigurationService>();
             configService
                 .Setup(s => s.GetSecretsAsync("MyFitnessPal", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new Dictionary<string, string>());
@@ -192,10 +247,22 @@ public class MyFitnessPalConnectorServiceTests
         /// <summary>How many days before today a second entry is dated, or none.</summary>
         internal int? OlderEntryDaysAgo { get; init; }
 
+        /// <summary>The message a diary request is refused with, or none.</summary>
+        internal string? DiaryRefusal { get; init; }
+
+        internal int DiaryRequests { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
+
+            if (path == MyFitnessPalConstants.Endpoints.Diary)
+            {
+                DiaryRequests++;
+                if (DiaryRefusal is { } refusal)
+                    throw new OutboundRefusedException(refusal, isFinal: true);
+            }
 
             if (path == MyFitnessPalConstants.Endpoints.Token)
                 return Task.FromResult(Json(

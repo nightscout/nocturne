@@ -1,6 +1,5 @@
 #pragma warning disable ASPIREPIPELINES003 // Experimental container image APIs
 
-using Aspire.Hosting;
 using Aspire.Hosting.Publishing;
 using Aspire.Hosting.Yarp;
 using Aspire.Hosting.Yarp.Transforms;
@@ -471,6 +470,21 @@ class Program
             postgresServer.WithDeleteTenantCommand(api);
         }
 
+        // Local base domain. An explicitly configured LocalDev:Domain (user-secret)
+        // keeps its dedicated behavior: mkcert required, gateway on port 443, bare
+        // domain in URLs. When unset, run mode falls back to nocturne.localhost on
+        // the normal gateway port: browsers resolve *.localhost subdomains to
+        // loopback without DNS or hosts-file setup, and the resulting WebAuthn
+        // rp.id "nocturne.localhost" is valid on tenant subdomains — unlike
+        // "localhost" itself, which browsers reject as a public suffix. That makes
+        // tenant subdomains and passkey login work on a clean checkout.
+        var customDomain = builder.Configuration["LocalDev:Domain"];
+        var hasExplicitDomain = !string.IsNullOrEmpty(customDomain);
+        if (!hasExplicitDomain && builder.ExecutionContext.IsRunMode)
+        {
+            customDomain = "nocturne.localhost";
+        }
+
         // ------------------------------------------------------------------
         // Demo data service (optional)
         // ------------------------------------------------------------------
@@ -485,7 +499,11 @@ class Program
                 api,
                 managedDatabase,
                 instanceKey,
-                options => { }
+                options =>
+                {
+                    if (!string.IsNullOrEmpty(customDomain))
+                        options.DemoHost = $"demo.{customDomain}";
+                }
             );
         }
 
@@ -659,21 +677,6 @@ class Program
             gateway.WithExternalHttpEndpoints();
         }
 
-        // Local base domain. An explicitly configured LocalDev:Domain (user-secret)
-        // keeps its dedicated behavior: mkcert required, gateway on port 443, bare
-        // domain in URLs. When unset, run mode falls back to nocturne.localhost on
-        // the normal gateway port: browsers resolve *.localhost subdomains to
-        // loopback without DNS or hosts-file setup, and the resulting WebAuthn
-        // rp.id "nocturne.localhost" is valid on tenant subdomains — unlike
-        // "localhost" itself, which browsers reject as a public suffix. That makes
-        // tenant subdomains and passkey login work on a clean checkout.
-        var customDomain = builder.Configuration["LocalDev:Domain"];
-        var hasExplicitDomain = !string.IsNullOrEmpty(customDomain);
-        if (!hasExplicitDomain && builder.ExecutionContext.IsRunMode)
-        {
-            customDomain = "nocturne.localhost";
-        }
-
         if (builder.ExecutionContext.IsRunMode)
         {
             if (hasExplicitDomain)
@@ -811,6 +814,11 @@ class Program
                 // outside /api, so without this route the web fallback answers with the SPA
                 // 404 page instead. Authorization is the API's default-deny fallback policy.
                 ApplyEdgeTransforms(yarp.AddRoute("/pebble", api.GetEndpoint("http")));
+
+                // SignalR hubs → API. The web dashboard reaches them through the web server's
+                // bridge, but the browser extension, desktop widgets, the tray app and remote
+                // followers negotiate against the public site URL, which the fallback sends to web.
+                ApplyEdgeTransforms(yarp.AddRoute("/hubs/{**catch-all}", api.GetEndpoint("http")));
 
                 // Fallback → web (includes Socket.IO websockets, HMR, all frontend routes)
                 ApplyEdgeTransforms(yarp.AddRoute(webEndpoints.GetEndpoint("http")));

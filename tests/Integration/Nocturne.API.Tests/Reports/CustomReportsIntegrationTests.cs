@@ -17,7 +17,7 @@ namespace Nocturne.API.Tests.Integration.Reports;
 /// credentials cannot reach or change them, a run reads as the caller, and a spec that no longer
 /// validates says why.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
 public class CustomReportsIntegrationTests : ApiIntegrationTestBase
 {
@@ -60,7 +60,7 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         _sessionB = await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subjectB);
     }
 
-    private static object Spec(string title = "Glucose") => new
+    private static object Spec(string title = "Glucose", object? range = null) => new
     {
         version = 1,
         title,
@@ -69,10 +69,10 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
             new
             {
                 kind = "chart",
-                range = new { hours = 6 },
+                range = range ?? new { hours = 6 },
                 tracks = new[] { new { layers = new[] { new { dataset = new { name = "glucose_series" }, mark = "line", bindings = new { y = new[] { "glucose" } } } } } },
             },
-            new { id = "stats", kind = "stat_tiles", dataset = new { name = "glucose_statistics" }, range = new { hours = 336 } },
+            new { id = "stats", kind = "stat_tiles", dataset = new { name = "glucose_statistics" }, range = range ?? new { hours = 336 } },
         },
     };
 
@@ -163,6 +163,32 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         noSpec.GetProperty("errors").GetProperty("spec")[0].GetString().Should().Be("Send a spec.");
         (await ReadAsync(await a.GetAsync(Route), HttpStatusCode.OK)).EnumerateArray()
             .Select(r => r.GetProperty("name").GetString()).Should().NotContain("Broken");
+    }
+
+    [Fact]
+    public async Task A_goal_steps_layer_drawing_a_field_the_goals_do_not_have_is_refused_by_run_validate_and_save()
+    {
+        using var owner = Session(_slugA, _sessionA);
+        var spec = JsonSerializer.Deserialize<JsonElement>("""
+            { "version": 1, "range": { "hours": 720 }, "panels": [ { "kind": "chart", "tracks": [ { "layers": [
+              { "dataset": { "name": "goals" }, "mark": "steps", "bindings": { "y": ["nope"] } } ] } ] } ] }
+            """);
+        const string Path = "panels[0].tracks[0].layers[0].bindings.y";
+        const string Message = "'nope' is not a field here.";
+
+        foreach (var route in new[] { $"{Route}/run", $"{Route}/validate" })
+        {
+            var response = await owner.PostAsJsonAsync(route, new { spec });
+            var body = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            var errors = JsonSerializer.Deserialize<JsonElement>(body).GetProperty("errors");
+            errors.EnumerateArray().Should().Contain(e => e.ToString().Contains(Path) && e.ToString().Contains(Message), body);
+        }
+
+        var saved = await owner.PostAsJsonAsync(Route, new { name = "Goal steps typo", spec });
+        var savedBody = await saved.Content.ReadAsStringAsync();
+        saved.StatusCode.Should().Be(HttpStatusCode.BadRequest, savedBody);
+        JsonSerializer.Deserialize<JsonElement>(savedBody).GetProperty("errors").GetProperty(Path)[0].GetString().Should().Contain(Message);
     }
 
     [Fact]
@@ -281,13 +307,14 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         var state = System.Text.Json.Nodes.JsonNode.Parse(
             "{\"zeta\":[3,1],\"alpha\":{\"b\":2,\"a\":1},\"pad\":\"" + new string('x', 20 * 1024) + "\"}")!;
         var builder = new { kind = "workspace", version = 1, state };
-        var spec = new { version = 1, title = "Restored", panels = ((dynamic)Spec()).panels, builder };
+        var fixedPeriod = new { from = "2026-01-05T00:00:00Z", to = "2026-01-12T00:00:00Z" };
+        var spec = new { version = 1, title = "Restored", panels = ((dynamic)Spec(range: fixedPeriod)).panels, builder };
 
         var saved = await ReadAsync(await a.PostAsJsonAsync(Route, new { name = "Builder state", spec }), HttpStatusCode.OK);
         var id = saved.GetProperty("id").GetString();
         var loaded = await ReadAsync(await a.GetAsync($"{Route}/{id}"), HttpStatusCode.OK);
         var run = await ReadAsync(await a.PostAsJsonAsync($"{Route}/run", new { spec = loaded.GetProperty("spec") }), HttpStatusCode.OK);
-        var plain = await ReadAsync(await a.PostAsJsonAsync($"{Route}/run", new { spec = Spec("Restored") }), HttpStatusCode.OK);
+        var plain = await ReadAsync(await a.PostAsJsonAsync($"{Route}/run", new { spec = Spec("Restored", fixedPeriod) }), HttpStatusCode.OK);
 
         bool Same(JsonElement element) =>
             System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(element.GetRawText()), state);
@@ -465,12 +492,54 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
                 ["POST /api/v4/reports/custom/run", "POST /api/v4/reports/custom/run (preview)"],
                 "one row for viewing and one for the builder's preview, told apart");
             rows.Should().OnlyContain(r => r.Status == 200);
-            rows.Should().OnlyContain(r => r.Entities == "glucose,treatments", "the series reads treatments for IOB and COB, and the statistics read glucose");
+            rows.Should().OnlyContain(r => r.Entities == "glucose,treatments,target_group", "the series reads treatments for IOB and COB, the statistics read glucose, and they measure against the person's target group");
         }
         finally
         {
             (await a.PutAsJsonAsync("/api/v4/audit/config", new { readAuditEnabled = false })).StatusCode.Should().Be(HttpStatusCode.OK);
         }
+    }
+
+    [Fact]
+    public async Task A_run_draws_time_in_range_each_week_and_its_last_point_is_the_figure_over_the_last_two_weeks()
+    {
+        foreach (var (sgv, age) in new[] { (140, 5), (250, 60 * 24 * 3), (65, 60 * 24 * 9), (120, 60 * 24 * 16), (180, 60 * 24 * 25) })
+            await PostGlucoseAsync(_slugA, _sessionA, sgv, TimeSpan.FromMinutes(age));
+        using var a = Session(_slugA, _sessionA);
+
+        var run = await ReadAsync(await a.PostAsJsonAsync($"{Route}/run", new
+        {
+            spec = new
+            {
+                version = 1,
+                range = new { hours = 720 },
+                panels = new object[]
+                {
+                    new
+                    {
+                        kind = "chart",
+                        tracks = new[] { new { layers = new[] { new
+                        {
+                            dataset = new { name = "rolling_figures", source = "glucose_statistics", windowDays = 14, every = "week" },
+                            mark = "line",
+                            bindings = new { x = "time", y = new[] { "timeInRangePercent" } },
+                        } } } },
+                    },
+                    new { kind = "stat_tiles", dataset = new { name = "glucose_statistics" }, range = new { hours = 336 } },
+                },
+            },
+        }), HttpStatusCode.OK);
+
+        run.GetProperty("errors").GetArrayLength().Should().Be(0);
+        var panels = run.GetProperty("result").GetProperty("panels");
+        var layer = panels[0].GetProperty("tracks")[0].GetProperty("layers")[0];
+        layer.GetProperty("status").GetString().Should().Be("ok");
+        var rows = layer.GetProperty("rows").EnumerateArray().ToList();
+        rows.Should().HaveCountGreaterThanOrEqualTo(4, "a step each week over 30 days");
+        rows.Select(r => r.GetProperty("time").GetInt64()).Should().BeInAscendingOrder();
+        rows[^1].GetProperty("timeInRangePercent").GetDouble().Should().Be(
+            panels[1].GetProperty("rows")[0].GetProperty("timeInRangePercent").GetDouble(),
+            "the last step's window is the last 14 days to the run's now, the range of the figures panel");
     }
 
     private async Task<List<(string Endpoint, int Status, string? Entities)>> ReadRunAuditRowsAsync(DateTime since)
@@ -537,9 +606,13 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         records.GetProperty("status").GetString().Should().Be("not_permitted", "the treatment records need treatments.read");
     }
 
-    /// <summary>Glucose every five minutes over the last <paramref name="hours"/> hours, rising and falling, and a bolus every two hours.</summary>
+    /// <summary>
+    /// Glucose every five minutes over the last <paramref name="hours"/> hours, rising and falling, a
+    /// bolus every two hours, and an insulin, without which their insulin on board is unknown.
+    /// </summary>
     private async Task SeedGlucoseAndBolusesAsync(int hours)
     {
+        await SetPrimaryBolusInsulinAsync();
         using var client = Session(_slugA, _sessionA);
         var now = DateTimeOffset.UtcNow;
         var entries = Enumerable.Range(1, hours * 12).Select(i =>
@@ -669,6 +742,93 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         share.DefaultRequestHeaders.Host = $"{shareHost.Split('.')[0]}.share.{_baseDomain}";
         (await share.GetAsync($"{Route}/catalogue")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await share.GetAsync($"{Route}/templates")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task A_share_host_and_a_guest_run_the_servers_agp_template_but_no_spec_of_their_own()
+    {
+        await PostGlucoseAsync(_slugA, _sessionA, 140, TimeSpan.FromMinutes(5));
+        string shareHost;
+        using (var scope = Fixture.Services.CreateScope())
+        {
+            var link = await scope.ServiceProvider.GetRequiredService<IShareLinkService>().RotateAsync(_tenantAId);
+            shareHost = new Uri(link.Url!).Host;
+        }
+
+        using var share = Fixture.CreateHttpClient("nocturne-api", "http");
+        share.DefaultRequestHeaders.Host = $"{shareHost.Split('.')[0]}.share.{_baseDomain}";
+        var shared = await ReadAsync(await share.GetAsync($"{Route}/templates/agp/run?hours=336"), HttpStatusCode.OK);
+        shared.GetProperty("errors").GetArrayLength().Should().Be(0);
+        shared.GetProperty("result").GetProperty("panels")[1].GetProperty("status").GetString().Should().Be("ok", "the profile reads glucose, which the share grants");
+        (await share.PostAsJsonAsync($"{Route}/run", new { spec = Spec() })).StatusCode.Should().Be(HttpStatusCode.Forbidden, "a spec of its own is still refused");
+
+        using var owner = Session(_slugA, _sessionA);
+        var created = await ReadAsync(await owner.PostAsJsonAsync("/api/v4/guest-links", new { label = "AGP", scopes = new[] { "glucose.read" } }), HttpStatusCode.OK);
+        using var anonymous = AuthTestHelpers.CreateTenantClient(Fixture, _slugA, _baseDomain);
+        var activated = await anonymous.PostAsJsonAsync("/api/v4/guest-links/activate", new { code = created.GetProperty("code").GetString() });
+        activated.StatusCode.Should().Be(HttpStatusCode.OK, await activated.Content.ReadAsStringAsync());
+        var cookie = activated.Headers.GetValues("Set-Cookie").First(c => c.StartsWith("nocturne-guest-session", StringComparison.Ordinal)).Split(';')[0];
+        using var guest = AuthTestHelpers.CreateTenantClient(Fixture, _slugA, _baseDomain);
+        guest.DefaultRequestHeaders.Add("Cookie", cookie);
+        var guestRun = await ReadAsync(await guest.GetAsync($"{Route}/templates/agp/run"), HttpStatusCode.OK);
+        guestRun.GetProperty("errors").GetArrayLength().Should().Be(0);
+        (await guest.PostAsJsonAsync($"{Route}/run", new { spec = Spec() })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task A_template_runs_over_the_range_and_in_the_unit_it_is_asked_for()
+    {
+        await PostGlucoseAsync(_slugA, _sessionA, 140, TimeSpan.FromMinutes(5));
+        using var owner = Session(_slugA, _sessionA);
+        static double TargetLow(JsonElement run) => run.GetProperty("result").GetProperty("panels")[1].GetProperty("tracks")[0]
+            .GetProperty("layers")[0].GetProperty("rows")[0].GetProperty("targetLow").GetDouble();
+
+        var mmol = await ReadAsync(await owner.GetAsync($"{Route}/templates/agp/run?hours=48&units=mmol"), HttpStatusCode.OK);
+        var mgdl = await ReadAsync(await owner.GetAsync($"{Route}/templates/agp/run?hours=48&units=mg/dl"), HttpStatusCode.OK);
+        TargetLow(mmol).Should().Be(3.9);
+        TargetLow(mgdl).Should().Be(70);
+        mmol.GetProperty("result").GetProperty("units").GetString().Should().Be("mmol");
+        mmol.GetProperty("spec").GetProperty("panels").EnumerateArray().Should()
+            .OnlyContain(p => p.GetProperty("range").GetProperty("hours").GetInt32() == 48, "the asked range replaces the template's 14 days");
+
+        var to = DateTimeOffset.UtcNow.Date;
+        var dated = await ReadAsync(await owner.GetAsync(
+            $"{Route}/templates/agp/run?from={Uri.EscapeDataString(to.AddDays(-7).ToString("o"))}&to={Uri.EscapeDataString(to.ToString("o"))}"), HttpStatusCode.OK);
+        dated.GetProperty("errors").GetArrayLength().Should().Be(0);
+
+        var badUnits = await ReadAsync(await owner.GetAsync($"{Route}/templates/agp/run?units=furlongs"), HttpStatusCode.OK);
+        badUnits.GetProperty("errors")[0].GetProperty("path").GetString().Should().Be("units");
+        badUnits.GetProperty("result").ValueKind.Should().Be(JsonValueKind.Null);
+
+        (await owner.GetAsync($"{Route}/templates/nope/run")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task The_comparison_template_compares_the_periods_and_names_a_run_asks_for()
+    {
+        await PostGlucoseAsync(_slugA, _sessionA, 140, TimeSpan.FromMinutes(5));
+        using var owner = Session(_slugA, _sessionA);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        string Day(DateOnly day) => day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        static string Label(JsonElement run, string field) => run.GetProperty("result").GetProperty("panels")[0].GetProperty("fields")
+            .EnumerateArray().Single(f => f.GetProperty("name").GetString() == field).GetProperty("label").GetString()!;
+
+        var named = await ReadAsync(await owner.GetAsync(
+            $"{Route}/templates/comparison/run?aFrom={Day(today.AddDays(-13))}&aTo={Day(today.AddDays(-7))}&aLabel=Before"
+            + $"&bFrom={Day(today.AddDays(-6))}&bTo={Day(today)}&bLabel=After"), HttpStatusCode.OK);
+        named.GetProperty("errors").GetArrayLength().Should().Be(0);
+        (Label(named, "a"), Label(named, "b")).Should().Be(("Before", "After"));
+        var dataset = named.GetProperty("spec").GetProperty("panels")[0].GetProperty("dataset");
+        (dataset.TryGetProperty("preset", out var none) ? none.ValueKind : JsonValueKind.Undefined)
+            .Should().BeOneOf([JsonValueKind.Undefined, JsonValueKind.Null], "the periods take the template's preset's place");
+        dataset.GetProperty("a").GetProperty("from").GetString().Should().Be(Day(today.AddDays(-13)));
+
+        var preset = await ReadAsync(await owner.GetAsync($"{Route}/templates/comparison/run?preset=last7-prior7"), HttpStatusCode.OK);
+        (Label(preset, "a"), Label(preset, "b")).Should().Be(("Prior 7 days", "Last 7 days"));
+
+        var both = await ReadAsync(await owner.GetAsync($"{Route}/templates/comparison/run?preset=last7-prior7&aFrom={Day(today)}&aTo={Day(today)}"),
+            HttpStatusCode.OK);
+        both.GetProperty("errors").GetArrayLength().Should().BeGreaterThan(0, "a preset and a period together are refused as a spec's are");
     }
 
     [Fact]

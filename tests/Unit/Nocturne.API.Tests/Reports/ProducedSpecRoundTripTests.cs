@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Reports;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Reports;
@@ -12,6 +13,7 @@ namespace Nocturne.API.Tests.Reports;
 /// Advanced drawers make), from <c>produced-specs.fixture.json</c>, which the web's <c>produced-specs.test.ts</c>
 /// keeps in step with the workspace. Each is taken, and the form the API stores it in normalises to itself.
 /// </summary>
+[Trait("Category", "Guard")]
 public class ProducedSpecRoundTripTests
 {
     private const string FixturePath = "src/Web/packages/app/src/lib/components/reports/custom/workspace/produced-specs.fixture.json";
@@ -21,7 +23,7 @@ public class ProducedSpecRoundTripTests
     private static readonly ReportSpecValidator Validator = new(ReportSpecValidatorTests.Registry, TimeProvider.System);
 
     private static readonly Lazy<JsonObject> Fixture = new(() =>
-        JsonNode.Parse(File.ReadAllText(Path.Combine(RepositoryRoot(), FixturePath)))!.AsObject());
+        JsonNode.Parse(File.ReadAllText(Path.Combine(RepoTree.Root, FixturePath)))!.AsObject());
 
     public static TheoryData<string> Names() => [.. Fixture.Value.Select(p => p.Key)];
 
@@ -99,17 +101,4 @@ public class ProducedSpecRoundTripTests
             v.GetValue<JsonElement>().GetDecimal().ToString("G29", CultureInfo.InvariantCulture),
         _ => node.ToJsonString(),
     };
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "tests", "Unit")))
-                return directory.FullName;
-            directory = directory.Parent;
-        }
-
-        throw new InvalidOperationException("Repository root not found above " + AppContext.BaseDirectory);
-    }
 }

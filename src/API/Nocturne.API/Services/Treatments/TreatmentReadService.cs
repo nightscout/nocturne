@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts;
@@ -37,6 +36,7 @@ internal class TreatmentReadService : ITreatmentStore
         IBolusCalculationRepository bolusCalcRepo,
         IProfileActivationRepository activationRepo,
         IStateSpanService stateSpans,
+        IWriteBackSentRecords sentRecords,
         ILogger<TreatmentReadService> logger)
     {
         _projection = projection;
@@ -47,7 +47,9 @@ internal class TreatmentReadService : ITreatmentStore
                 activationRepo),
             projection,
             decomposer,
-            stateSpans);
+            stateSpans,
+            sentRecords,
+            logger);
         _logger = logger;
     }
 
@@ -118,10 +120,10 @@ internal class TreatmentReadService : ITreatmentStore
 
     private Task<IEnumerable<Treatment>> FetchWindowAsync(
         FindQuery find, int limit, bool descending, CancellationToken ct) =>
-        _projection.GetProjectedTreatmentsAsync(
-            LegacyTreatmentRange.FromMills(
-                find.FromMills, find.ToMills, limit, descending, includeDeleted: find.ReadsDeleted),
-            ct);
+        find.TryGetTimeWindow(out var from, out var to)
+            ? _projection.GetProjectedTreatmentsAsync(
+                new LegacyTreatmentRange(from, to, limit, descending, find.ReadsDeleted), ct)
+            : Task.FromResult<IEnumerable<Treatment>>([]);
 
     private static IEnumerable<Treatment> OrderByTime(IEnumerable<Treatment> treatments, bool descending) =>
         descending ? treatments.OrderByDescending(t => t.Mills) : treatments.OrderBy(t => t.Mills);
@@ -162,8 +164,8 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadAsync(ct) : null;
 
     /// <inheritdoc />
-    public Task<bool> IsDeletedByUserAsync(string id, CancellationToken ct = default) =>
-        _store.IsDeletedByUserAsync(id, ct);
+    public Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default) =>
+        _store.GetTombstonesAsync(id, ct);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<Treatment>> GetByRangeAsync(
@@ -192,7 +194,9 @@ internal class TreatmentReadService : ITreatmentStore
     /// <inheritdoc />
     /// <remarks>
     /// The batch is decomposed in one call (<see cref="ITreatmentDecomposer.DecomposeBatchAsync"/>); a
-    /// treatment refused for its data is answered as refused and the rest are written.
+    /// treatment refused for its data is answered as refused and the rest are written. A re-sent
+    /// treatment that stores nothing, refused or stopped by a failure, takes back the key
+    /// <see cref="LegacyTreatmentStore.KeyToServedAsync{T}"/> gave its row.
     /// </remarks>
     public async Task<BulkWrite<Treatment>> CreateAsync(
         IReadOnlyList<Treatment> treatments,
@@ -204,10 +208,18 @@ internal class TreatmentReadService : ITreatmentStore
         IReadOnlyDictionary<int, Treatment> servedBefore = new Dictionary<int, Treatment>();
         try
         {
-            decomposition.KeyedToServed(await _store.KeyToServedAsync(treatments, ct));
-            if (stored is not null)
-                servedBefore = await ServedBeforeInvalidAsync(treatments, ct);
-            await _decomposer.DecomposeBatchAsync(treatments, origin, ct, decomposition);
+            IReadOnlySet<int>? storedAt = null;
+            await _store.KeyToServedAsync(
+                treatments,
+                async keyed =>
+                {
+                    decomposition.KeyedToServed(keyed);
+                    if (stored is not null)
+                        servedBefore = await ServedBeforeInvalidAsync(treatments, ct);
+                    return await _decomposer.DecomposeBatchAsync(treatments, origin, ct, decomposition);
+                },
+                i => (storedAt ??= decomposition.Stored()).Contains(i) || decomposition.Invalidated.Contains(i),
+                ct);
         }
         catch (Exception ex) when (Stops(ex, ct))
         {
@@ -251,10 +263,11 @@ internal class TreatmentReadService : ITreatmentStore
             List<Treatment> unread = [treatments[failedAt]];
             if (Wrote(decomposition.Of(failedAt)))
                 stored?.Add(Marked(new StoredTreatment.Unnamed(treatments[failedAt]), decomposition, failedAt));
+            var storedLater = decomposition.Stored();
             for (var j = failedAt + 1; j < treatments.Count; j++)
             {
                 var later = decomposition.Of(j);
-                if (later.StoredRecords.Any())
+                if (storedLater.Contains(j))
                     unread.Add(treatments[j]);
                 if (Wrote(later))
                     stored?.Add(Marked(new StoredTreatment.Unnamed(treatments[j]), decomposition, j));
@@ -298,11 +311,12 @@ internal class TreatmentReadService : ITreatmentStore
             RecordInvalidated();
             var written = new List<Treatment>();
             int? failedIndex = null;
+            var storedAt = committed.Stored();
             for (var i = 0; i < treatments.Count; i++)
             {
-                var of = committed.Of(i);
-                if (of.StoredRecords.Any())
+                if (storedAt.Contains(i))
                 {
+                    var of = committed.Of(i);
                     written.Add(treatments[i]);
                     if (Wrote(of))
                         stored?.Add(Marked(new StoredTreatment.Unnamed(treatments[i]), committed, i));
@@ -402,32 +416,20 @@ internal class TreatmentReadService : ITreatmentStore
 
     private List<BulkWriteRejection<Treatment>> Rejections(
         IReadOnlyList<Treatment> treatments, TreatmentDecomposition decomposition) =>
-        [.. decomposition.Rejected.OrderBy(r => r.Key).Select(r => Reject(r.Key, treatments[r.Key], r.Value))];
-
-    /// <summary>
-    /// A treatment whose write fails the same way on every attempt is answered as refused and the
-    /// batch goes on, so neither a client resending the batch nor a connector re-reading the page
-    /// is held on it forever. The records written for it before the refusal stay written.
-    /// </summary>
-    private BulkWriteRejection<Treatment> Reject(int index, Treatment treatment, Exception refusal)
-    {
-        var reason = refusal is DbUpdateException db && StoreRefusal.ReasonFor(db) is { } stored ? stored : refusal.Message;
-        _logger.LogRefused(nameof(Treatment), reason, treatment.DataSource ?? "api", refusal);
-        return new BulkWriteRejection<Treatment>(
-            index, treatment, $"{reason}; parts of the treatment may be stored");
-    }
+        [.. decomposition.Rejected.OrderBy(r => r.Key).Select(r => TreatmentRefusal.Reject(_logger, r.Key, treatments[r.Key], r.Value))];
 
     /// <inheritdoc />
     public async Task<Treatment?> UpdateAsync(string id, Treatment treatment, CancellationToken ct = default) =>
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.UpdateAsync(treatment, ct) : null;
 
     /// <inheritdoc />
-    public async Task<TreatmentDeletion?> DeleteAsync(string id, CancellationToken ct = default) =>
-        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.DeleteAsync(ct) : null;
+    public async Task<TreatmentDeletion?> DeleteAsync(string id, bool findUpstreamCopies, CancellationToken ct = default) =>
+        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.DeleteAsync(findUpstreamCopies, ct) : null;
 
     /// <inheritdoc />
-    public async Task<Treatment?> GetForUpdateAsync(string id, CancellationToken ct = default) =>
-        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ForUpdateAsync(ct) : null;
+    public async Task<Treatment?> EditAsync(
+        string id, Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, CancellationToken ct = default) =>
+        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.EditAsync(write, ct) : null;
 
     /// <inheritdoc />
     public async Task<long> CountAsync(string? find = null, CancellationToken ct = default)
@@ -446,6 +448,8 @@ internal class TreatmentReadService : ITreatmentStore
             return projected.Count(findQuery.Matches);
         }
 
-        return await _projection.CountProjectedTreatmentsAsync(findQuery.FromMills, findQuery.ToMills, ct);
+        return findQuery.TryGetTimeWindow(out var from, out var to)
+            ? await _projection.CountProjectedTreatmentsAsync(from, to, ct)
+            : 0;
     }
 }

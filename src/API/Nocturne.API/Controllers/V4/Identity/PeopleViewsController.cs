@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Reports;
 using Nocturne.Core.Contracts.Identity;
@@ -17,11 +18,16 @@ namespace Nocturne.API.Controllers.V4.Identity;
 /// <param name="Query">The slice the view keeps; everyone when left out.</param>
 /// <param name="Lens">Required. Nullable so a body without it is refused, not read as the first lens.</param>
 /// <param name="ReviewDays">For the Review lens, the period it opens on: 14, 30 or 90 days. Left out for the Now lens.</param>
+/// <param name="Columns">
+/// The columns of the view's lens (<see cref="PeopleColumns.Of"/>) the view shows, each once and at least one. Left
+/// out for a view that names none.
+/// </param>
 public sealed record PeopleViewRequest(
     [property: Required] string Name,
     PeopleQuery? Query,
     [property: Required] PeopleLens? Lens,
-    int? ReviewDays);
+    int? ReviewDays,
+    IReadOnlyList<PeopleColumn>? Columns = null);
 
 /// <summary>The caller's views, each named once, in the order they are to take.</summary>
 public sealed record PeopleViewOrderRequest([property: Required] IReadOnlyList<Guid> ViewIds);
@@ -43,8 +49,8 @@ public sealed record PeopleViewsResponse(
     [property: Required] int Limit);
 
 /// <summary>
-/// The signed-in person's saved views of the People page: each a named query, a lens and, for the Review lens, a
-/// period. A view is its owner's alone.
+/// The signed-in person's saved views of the People page: each a named query, a lens, for the Review lens a period,
+/// and the columns of its table. A view is its owner's alone.
 /// </summary>
 /// <remarks>
 /// Run by a person in a browser session (<see cref="RequireInteractiveSessionAttribute"/>), with the gates of the
@@ -205,7 +211,7 @@ public class PeopleViewsController(
     /// <summary>What is wrong with the facts the draft's fact filters name (<see cref="IFlagRuleCatalogue.CheckFacts"/>); null when they check.</summary>
     private IActionResult? Refusal(PeopleViewDraft draft) =>
         catalogue.CheckFacts(draft.Query) is { Count: > 0 } errors
-            ? ValidationProblem(new ValidationProblemDetails(errors.ToDictionary(e => e.Key, e => e.Value)))
+            ? this.BadRequestValidationProblem(errors)
             : null;
 
     /// <summary>A request <see cref="Validators.V4.PeopleViewRequestValidator"/> has passed, so its lens is set and its name is not blank.</summary>
@@ -213,5 +219,6 @@ public class PeopleViewsController(
         request.Name.Trim(),
         request.Query ?? PeopleQuery.Empty,
         request.Lens!.Value,
-        request.ReviewDays);
+        request.ReviewDays,
+        request.Columns);
 }

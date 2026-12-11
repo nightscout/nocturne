@@ -1,6 +1,4 @@
-/**
- * Stub for $app/state in browser test environment.
- */
+/** Stub for $app/state in browser test environment. */
 /** Route data. Declared wide so a test can stand in whatever its component reads. */
 const data: Record<string, unknown> = {};
 
@@ -19,7 +17,7 @@ export const page = {
   state: {} as App.PageState,
 };
 
-export const navigating = null;
+export { navigating } from "./navigating.svelte.js";
 
 export const updated = {
   current: false,

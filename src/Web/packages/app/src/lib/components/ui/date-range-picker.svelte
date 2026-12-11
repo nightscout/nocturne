@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { daysText } from "#lib/utils/count-phrases.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { getLocalTimeZone, parseDate, today } from "@internationalized/date";
   import type { DateRange } from "bits-ui";
@@ -15,18 +16,10 @@
   interface Props {
     showDaysPresets?: boolean;
     defaultDays?: number;
-    onDateChange?: (params: {
-      from?: string;
-      to?: string;
-      days?: number;
-    }) => void;
+    onDateChange?: (params: { from?: string; to?: string; days?: number }) => void;
   }
 
-  let {
-    showDaysPresets = true,
-    defaultDays = 7,
-    onDateChange,
-  }: Props = $props();
+  let { showDaysPresets = true, defaultDays = 7, onDateChange }: Props = $props();
 
   // URL search params using sveltekit-search-params
   const params = queryParameters({
@@ -101,11 +94,7 @@
         const endDate = parseDate(params.to);
 
         // Only update if the dates are actually different
-        if (
-          !value ||
-          value.start?.compare(startDate) !== 0 ||
-          value.end?.compare(endDate) !== 0
-        ) {
+        if (!value || value.start?.compare(startDate) !== 0 || value.end?.compare(endDate) !== 0) {
           value = { start: startDate, end: endDate };
 
           // Call the callback for explicit date ranges
@@ -174,15 +163,11 @@
   <Popover.Root bind:open>
     <Popover.Trigger>
       {#snippet child({ props }: { props: Record<string, unknown> })}
-        <Button
-          {...props}
-          variant="outline"
-          class="w-56 justify-between font-normal"
-        >
+        <Button {...props} variant="outline" class="w-56 justify-between font-normal">
           {value?.start && value?.end
             ? formatMediumDateRange(
                 value.start.toDate(getLocalTimeZone()),
-                value.end.toDate(getLocalTimeZone()),
+                value.end.toDate(getLocalTimeZone())
               )
             : "Select date"}
           <ChevronDownIcon />
@@ -215,7 +200,11 @@
     >
       {#each [1, 3, 7, 14, 30, 90] as daysOption (daysOption)}
         <ToggleGroup.Item value={daysOption.toString()}>
-          {daysOption}d<span class="sr-only">, {daysOption === 1 ? "today" : `last ${daysOption} days`}</span>
+          {daysOption}d
+          <span class="sr-only">
+            <!-- eslint-disable-next-line count/no-count-guard -- one day is worded "today", not counted -->
+            , {daysOption === 1 ? "today" : `last ${daysText(daysOption)}`}
+          </span>
         </ToggleGroup.Item>
       {/each}
     </ToggleGroup.Root>

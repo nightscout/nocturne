@@ -37,16 +37,22 @@ public class DemoSubjectTeamSurfaceTests
             ["FlagRulesController.GetFlagRules"] = DemoSubjectOpening.Read,
             ["FlagRulesController.GetFlagRuleFacts"] = DemoSubjectOpening.Read,
             ["FlagRulesController.GetTeamFlagRules"] = DemoSubjectOpening.Read,
+            ["FlagRulesController.PreviewFlagRule"] = DemoSubjectOpening.Read,
 
             ["PeopleViewsController.CreatePeopleView"] = DemoSubjectOpening.StaffWrite,
             ["PeopleViewsController.UpdatePeopleView"] = DemoSubjectOpening.StaffWrite,
             ["PeopleViewsController.DeletePeopleView"] = DemoSubjectOpening.StaffWrite,
             ["PeopleViewsController.ReorderPeopleViews"] = DemoSubjectOpening.StaffWrite,
-            ["FlagRulesController.CreateFlagRule"] = DemoSubjectOpening.StaffWrite,
-            ["FlagRulesController.UpdateFlagRule"] = DemoSubjectOpening.StaffWrite,
-            ["FlagRulesController.DeleteFlagRule"] = DemoSubjectOpening.StaffWrite,
+
+            // The persona is one account every visitor shares, and a rule decides who every later visitor sees flagged.
+            ["FlagRulesController.CreateFlagRule"] = null,
+            ["FlagRulesController.UpdateFlagRule"] = null,
+            ["FlagRulesController.DeleteFlagRule"] = null,
 
             ["TeamsController.CreateTeam"] = null,
+
+            // A manager's read; the persona is staff, so it would only ever answer 404.
+            ["TeamsController.GetTeamPersonStaff"] = null,
 
             ["TeamsController.CreateManagerInvite"] = null,
             ["TeamsController.RevokeManagerInvite"] = null,
@@ -72,9 +78,8 @@ public class DemoSubjectTeamSurfaceTests
             ["TeamsController.CreateGroup"] = null,
             ["TeamsController.RenameGroup"] = null,
             ["TeamsController.DeleteGroup"] = null,
-            ["TeamsController.AddGroupPerson"] = null,
             ["TeamsController.RemoveGroupPerson"] = null,
-            ["TeamsController.AddGroupStaff"] = null,
+            ["TeamsController.AddGroupMembers"] = null,
             ["TeamsController.RemoveGroupStaff"] = null,
             ["TeamsController.SetStaffReach"] = null,
             ["TeamsController.DeleteTeam"] = null,

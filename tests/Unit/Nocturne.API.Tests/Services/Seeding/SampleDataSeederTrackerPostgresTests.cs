@@ -7,11 +7,9 @@ using Moq;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Contracts.Audit;
-using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Repositories;
@@ -34,7 +32,8 @@ namespace Nocturne.API.Tests.Services.Seeding;
 /// <summary>
 /// Seeding trackers twice leaves the tenant's four sample definitions and the instances its device
 /// schedule calls for, and the purge that rebuilds instances reaches only the seeded tenant's rows,
-/// on PostgreSQL under the runtime role and Row Level Security.
+/// on PostgreSQL under the runtime role and Row Level Security. What the dashboard reads as current is
+/// written before the older history.
 /// </summary>
 [Trait("Category", "Integration")]
 public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgresTests.Database database)
@@ -58,7 +57,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         return tenant;
     }
 
-    private SampleDataSeeder CreateSeeder(Guid tenantId)
+    private SampleDataSeeder CreateSeeder(Guid tenantId, RecordingHistoryWriter? history = null, Action? onDeviceChanges = null)
     {
         var contexts = Contexts(tenantId);
         var tenant = SettableTenantAccessor.Resolved(tenantId);
@@ -67,11 +66,6 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         entries
             .Setup(e => e.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Entry> batch, WriteOrigin _, CancellationToken _) => new BulkWrite<Entry>(batch.ToList(), 0));
-
-        var statuses = new Mock<IDeviceStatusService>();
-        statuses
-            .Setup(d => d.ImportDeviceStatusesAsync(It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DecompositionResult());
 
         var sleep = new Mock<ISleepService>();
         sleep
@@ -84,6 +78,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
             .ReturnsAsync(new DecompositionResult());
         treatments
             .Setup(t => t.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), WriteOrigin.Backfill, It.IsAny<CancellationToken>()))
+            .Callback(() => onDeviceChanges?.Invoke())
             .ReturnsAsync((IEnumerable<Treatment> batch, WriteOrigin _, CancellationToken _) => new BulkWrite<Treatment>(batch.ToList(), 0));
 
         var time = new FakeTimeProvider(Instant);
@@ -96,13 +91,11 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
             entries.Object,
             treatments.Object,
             sleep.Object,
-            Mock.Of<IHeartRateService>(),
-            Mock.Of<IStepCountService>(),
             new TrackerRepository(contexts, time),
             new AlertRuleRepository(contexts, time),
             Mock.Of<IRuleScopeClassifier>(),
             Mock.Of<IProfileWriteService>(),
-            statuses.Object,
+            history ?? new RecordingHistoryWriter(treatments.Object),
             Mock.Of<ICompressionLowDetectionService>(),
             Mock.Of<ICompressionLowService>(),
             Mock.Of<ICompressionLowRepository>(),
@@ -161,5 +154,38 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         first.Instances.Should().BeGreaterThan(0);
         second.Should().Be(first);
         (await CountsAsync(other)).Should().Be((1, 2));
+    }
+
+    [Fact]
+    public async Task What_the_dashboard_reads_as_current_is_written_before_the_older_history()
+    {
+        var tenant = await InsertTenantAsync();
+        var deviceChanges = 0;
+        (int DeviceChanges, int TrackerInstances, int PumpModeSpans, int AlertRules)? beforeOlderHistory = null;
+        var history = new RecordingHistoryWriter
+        {
+            BeforeChunk = async (index, ct) =>
+            {
+                if (index != 1)
+                    return;
+                await using var db = Context(tenant);
+                beforeOlderHistory = (
+                    deviceChanges,
+                    await db.TrackerInstances.CountAsync(ct),
+                    await db.StateSpans.CountAsync(s => s.Category == nameof(StateSpanCategory.PumpMode), ct),
+                    await db.AlertRules.CountAsync(ct));
+            },
+        };
+
+        await CreateSeeder(tenant, history, () => deviceChanges++).SeedAsync(
+            new TenantContext(tenant, "seed-order", "Seed order", true, false), days: 3, ownerSubjectId: Guid.NewGuid());
+
+        history.Chunks.Should().HaveCountGreaterThan(1, "the older days are written after the newest");
+        beforeOlderHistory.Should().NotBeNull();
+        var written = beforeOlderHistory!.Value;
+        written.DeviceChanges.Should().BePositive("the device ages are current before the older history");
+        written.TrackerInstances.Should().BePositive("the trackers are current before the older history");
+        written.PumpModeSpans.Should().BePositive("the pump mode is current before the older history");
+        written.AlertRules.Should().BePositive("the alert rules are in before the older history");
     }
 }

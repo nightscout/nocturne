@@ -1,16 +1,17 @@
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.Core.Alerts.Native;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.API.Services.Alerts;
 
 /// <summary>
-/// The open excursion's acknowledgement and snooze as the engine decides them
+/// The open excursion's acknowledgement, snooze, silence and repeats as the engine decides them
 /// (docs/alerts/engine-semantics.md §6.5). The host stores them on its rows
-/// (<c>alert_excursions.acknowledged_at</c>, <c>alert_instances.snoozed_until</c> and
-/// <c>snooze_count</c>), sends their rows' values in as the wire tracker, and writes back only the
-/// post-state an action returned, through <see cref="Store(RustTrackerActResponse, AlertExcursionEntity, string)"/>,
-/// <see cref="Store(RustTrackerActResponse, AlertInstanceEntity)"/> or the lapse writes of
+/// (<c>alert_excursions.acknowledged_at</c>, <c>silenced_at</c> and <c>renotify_from</c>,
+/// <c>alert_instances.snoozed_until</c>, <c>snooze_count</c>, <c>renotified_at</c> and
+/// <c>renotify_count</c>), sends their rows' values in as the wire tracker, and writes back only the
+/// post-state an action returned, through <see cref="Store"/> or the snooze, lapse and silence writes of
 /// <c>IAlertRepository</c>.
 /// </summary>
 /// <param name="errors">Where its failures are counted.</param>
@@ -28,7 +29,10 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
         DateTime? acknowledgedAt,
         DateTime? snoozedUntil,
         int snoozeCount,
-        DateTime now) =>
+        DateTime now,
+        DateTime? silencedAt = null,
+        int renotifyCount = 0,
+        DateTime? renotifyFrom = null) =>
         open
             ? new RustTrackerState
             {
@@ -39,16 +43,59 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
                 AcknowledgedAt = Utc(acknowledgedAt),
                 SnoozedUntil = Utc(snoozedUntil),
                 SnoozeCount = snoozeCount,
+                SilencedSince = Utc(silencedAt),
+                RenotifyCount = renotifyCount,
+                RenotifyFrom = Utc(renotifyFrom),
             }
             : null;
 
-    public RustTrackerActResponse Act(RustTrackerState? tracker, RustLifecycleAction action, DateTime now) =>
+    /// <summary>
+    /// <see cref="Act"/> as a question whose answer is stored nowhere, such as what a clock face may
+    /// offer on an alarm each time it is polled. It is not counted in <see cref="AlertEngineErrors"/>,
+    /// whose figures are of the calls that decide an alarm, and a rejection reaches the caller
+    /// unrecorded.
+    /// </summary>
+    public RustTrackerActResponse Ask(RustTrackerState? tracker, RustLifecycleAction action, DateTime now) =>
+        RustAlertEngine.TrackerAct(new RustTrackerActRequest { Tracker = tracker, Now = Utc(now), Action = action });
+
+    /// <param name="ruleId">The excursion's rule; required by an action that carries a supersession.</param>
+    /// <param name="renotify">The rule's repeat policy, which a repeat and every re-notification's level read.</param>
+    public RustTrackerActResponse Act(
+        RustTrackerState? tracker, RustLifecycleAction action, DateTime now, Guid? ruleId = null,
+        RustRenotify? renotify = null) =>
         errors.Track("tracker_act", () => RustAlertEngine.TrackerAct(new RustTrackerActRequest
         {
             Tracker = tracker,
             Now = Utc(now),
             Action = action,
+            RuleId = ruleId,
+            Renotify = renotify,
         }));
+
+    /// <summary>
+    /// <see cref="Act"/> under <paramref name="storedRenotify"/>, a rule's stored repeat policy. A
+    /// policy the engine refuses, which no save writes, is dropped and the action runs with none: no
+    /// repeat, and a re-notification at level 0 that moves no clock. <paramref name="refused"/> is then
+    /// true, so a broken policy never holds back a release or a lapse.
+    /// </summary>
+    public RustTrackerActResponse ActUnderStoredPolicy(
+        RustTrackerState? tracker, RustLifecycleAction action, DateTime now, Guid ruleId, string? storedRenotify,
+        out bool refused)
+    {
+        refused = false;
+        var renotify = RustEnvelopeMapper.BuildRenotify(AlertRenotify.FromStored(storedRenotify));
+        if (renotify is null)
+            return Act(tracker, action, now, ruleId);
+        try
+        {
+            return Act(tracker, action, now, ruleId, renotify);
+        }
+        catch (RustAlertEngineException ex) when (ex.IsRenotifyRejection)
+        {
+            refused = true;
+            return Act(tracker, action, now, ruleId);
+        }
+    }
 
     /// <summary>
     /// Writes an acknowledgement the engine recorded. The engine keeps the first instant, so an
@@ -61,14 +108,6 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
             return;
         excursion.AcknowledgedAt = post.AcknowledgedAt;
         excursion.AcknowledgedBy = acknowledgedBy;
-    }
-
-    /// <summary>Writes a snooze the engine recorded.</summary>
-    public static void Store(RustTrackerActResponse response, AlertInstanceEntity instance)
-    {
-        var post = response.Tracker!;
-        instance.SnoozedUntil = post.SnoozedUntil;
-        instance.SnoozeCount = post.SnoozeCount;
     }
 
     private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);

@@ -1,9 +1,11 @@
 <script lang="ts">
   import { DeviceEventType, PumpModeState, type SystemEventType } from "./enums.js";
   import TextureSwatch from "./print/TextureSwatch.svelte";
+  import BgCheckSwatch from "./legend/BgCheckSwatch.svelte";
+  import SensorErrorSwatch from "./legend/SensorErrorSwatch.svelte";
   import type { Snippet } from "svelte";
   import { cn } from "@nocturne/ui/utils";
-  import { glucoseValue, type GlucoseUnits } from "./format.js";
+  import { glucoseEdges, glucoseValue, type GlucoseUnits } from "./format.js";
   import type { ChartLabels } from "./labels.js";
   import type { LegendToggle } from "./options.js";
   import SystemEventIcon from "./icons/SystemEventIcon.svelte";
@@ -43,6 +45,8 @@
 
   interface Props {
     glucoseUnits: GlucoseUnits;
+    /** The regional format the glucose edges are written in. */
+    locale: string;
     labels: ChartLabels;
     /** Laid out for paper: event icons print in ink and the paper-only keys show. */
     printing?: boolean;
@@ -93,6 +97,10 @@
 
     // Marks keyed only on paper, where there is no tooltip to name them
     hasBgChecks?: boolean;
+    /** A reading in view was marked invalid by the sensor, so the glucose track outlines it. */
+    hasInvalidReadings?: boolean;
+    /** A period in view is left out of statistics, so the glucose lane shades it. */
+    hasExcludedTime?: boolean;
     /** Hatched basal: inferred from the schedule, or past the pump's last sync. */
     hasUnreportedBasal?: boolean;
     hasScheduledBasal?: boolean;
@@ -140,11 +148,14 @@
     expandedPumpModes,
     onToggleExpandedPumpModes,
     hasBgChecks = false,
+    hasInvalidReadings = false,
+    hasExcludedTime = false,
     hasUnreportedBasal = false,
     hasScheduledBasal = false,
     targetLow = null,
     targetHigh = null,
     glucoseUnits,
+    locale,
     labels,
     printing = false,
   }: Props = $props();
@@ -160,7 +171,7 @@
       ? null
       : targetHigh == null || targetHigh === targetLow
         ? String(bg(targetLow))
-        : `${bg(targetLow)}–${bg(targetHigh)}`
+        : glucoseEdges(targetLow, targetHigh, glucoseUnits, locale)
   );
 </script>
 
@@ -240,9 +251,9 @@
 {#snippet rangeLimitSwatch()}<TextureSwatch texture="target-range-limit" color="currentColor" shape="line" />{/snippet}
 {#snippet targetSwatch()}<TextureSwatch texture="glucose-target" color="currentColor" shape="line" />{/snippet}
 {#snippet scheduledBasalSwatch()}<TextureSwatch texture="insulin-scheduled-basal" color="currentColor" shape="line" />{/snippet}
-{#snippet bgCheckSwatch()}<svg class="h-3 w-3" viewBox="-8 -8 16 16" aria-hidden="true">
-    <polygon points="0,-7 7,0 0,7 -7,0" fill="currentColor" />
-  </svg>{/snippet}
+{#snippet bgCheckSwatch()}<BgCheckSwatch />{/snippet}
+{#snippet sensorErrorSwatch()}<SensorErrorSwatch />{/snippet}
+{#snippet excludedTimeSwatch()}<div class="h-3 w-3 rounded-sm bg-muted-foreground/15"></div>{/snippet}
 {#snippet hatchSwatch()}<TextureSwatch texture="basal-unreported" color="transparent" />{/snippet}
 {#snippet overrideIcon()}<div
     class="w-3 h-2 rounded border border-pump-mode-boost bg-pump-mode-boost opacity-30"
@@ -265,7 +276,7 @@
   class="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs @md:gap-4 @md:text-sm text-muted-foreground pt-2"
 >
   <!-- Glucose range indicators -->
-  {@render glucoseRangeIndicator("bg-glucose-in-range", labels.inRange, `${bg(lowThreshold)}–${bg(highThreshold)}`)}
+  {@render glucoseRangeIndicator("bg-glucose-in-range", labels.inRange, glucoseEdges(lowThreshold, highThreshold, glucoseUnits, locale))}
   {#if glucoseData.some((d) => d.sgv > veryHighThreshold)}
     {@render glucoseRangeIndicator("bg-glucose-very-high", labels.veryHigh, `>${bg(veryHighThreshold)}`)}
   {/if}
@@ -284,6 +295,12 @@
   {/if}
   {#if hasBgChecks}
     {@render printKey(bgCheckSwatch, labels.fingerstickBg)}
+  {/if}
+  {#if hasInvalidReadings}
+    {@render legendIndicator(sensorErrorSwatch, labels.sensorError)}
+  {/if}
+  {#if hasExcludedTime}
+    {@render legendIndicator(excludedTimeSwatch, labels.excludedFromStatistics)}
   {/if}
 
   <!-- Data toggles -->

@@ -78,7 +78,7 @@
   });
 
   const firings = $derived(
-    (search?.firings ?? []).flatMap((f) => (f.at ? [{ at: new Date(f.at), kind: f.kind }] : [])),
+    (search?.firings ?? []).flatMap((f) => (f.at ? [{ at: new Date(f.at), kind: f.kind }] : []))
   );
   const total = $derived(search?.total ?? firings.length);
   const selected = $derived(firings[selectedIndex]);
@@ -113,14 +113,23 @@
       </p>
       <p class="text-sm text-muted-foreground">
         {#if selectedIndex === 0}
-          The most recent time: <span class="font-medium text-foreground tabular-nums">{formatDayTime(selected.at)}</span>
+          The most recent time: <span class="font-medium text-foreground tabular-nums"
+            >{formatDayTime(selected.at)}</span
+          >
         {:else}
-          Shown: <span class="font-medium text-foreground tabular-nums">{formatDayTime(selected.at)}</span>
+          Shown: <span class="font-medium text-foreground tabular-nums"
+            >{formatDayTime(selected.at)}</span
+          >
         {/if}
         {#if selected.kind === AlertReplayEventKind.SuppressedByDnd}
           <span class="inline-flex items-center gap-1">
             <BellOff class="size-3.5" aria-hidden="true" />
             Do Not Disturb was on, so it would have stayed silent.
+          </span>
+        {:else if selected.kind === AlertReplayEventKind.Superseded}
+          <span class="inline-flex items-center gap-1">
+            <BellOff class="size-3.5" aria-hidden="true" />
+            A higher alert was active, so it would have stayed silent.
           </span>
         {/if}
       </p>
@@ -139,7 +148,9 @@
 
       {#if firings.length > 1}
         <div class="space-y-2">
-          <p id="alert-history-times" class="text-sm text-muted-foreground">Look at a different time</p>
+          <p id="alert-history-times" class="text-sm text-muted-foreground">
+            Look at a different time
+          </p>
           <ul class="flex flex-wrap gap-2" aria-labelledby="alert-history-times">
             {#each firings.slice(0, OTHER_TIMES_SHOWN) as firing, index (firing.at.getTime())}
               <li>

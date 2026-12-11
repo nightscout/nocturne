@@ -92,15 +92,15 @@ public sealed class TeamReasonChanges
     /// Each add is saved before the next: an add reads the membership from the database, so a second add for a
     /// subject who had none would otherwise make the membership twice.
     /// </remarks>
-    /// <returns>The grants the caps lowered, for the caller to evict their sessions once the unit commits.</returns>
-    public async Task<IReadOnlyList<OAuthGrantRecord>> StageReasonsAtAsync(Guid tenantId, DateTime now, CancellationToken ct)
+    /// <returns>What the caps lowered, for the caller to evict once the unit commits.</returns>
+    public async Task<MemberCreationsCap> StageReasonsAtAsync(Guid tenantId, DateTime now, CancellationToken ct)
     {
-        var capped = new List<OAuthGrantRecord>();
+        var capped = MemberCreationsCap.None;
         foreach (var given in _given.Where(g => g.TenantId == tenantId))
         {
             if (given.Held)
             {
-                capped.AddRange(await TenantMembershipRepository.StageSetTeamReasonAsync(
+                capped = capped.Plus(await TenantMembershipRepository.StageSetTeamReasonAsync(
                     _unit, given.TenantId, given.SubjectId, given.AccessId, given.Grant, MemberAccessSource.System, now, ct));
             }
             else
@@ -113,8 +113,9 @@ public sealed class TeamReasonChanges
 
         foreach (var removal in _removals.Where(r => r.TenantId == tenantId))
         {
-            capped.AddRange(await TenantMembershipRepository.StageRemoveTeamReasonAsync(
-                _unit, removal.TenantId, removal.SubjectId, removal.AccessId, MemberAccessSource.System, now, ct) ?? []);
+            capped = capped.Plus(await TenantMembershipRepository.StageRemoveTeamReasonAsync(
+                _unit, removal.TenantId, removal.SubjectId, removal.AccessId, MemberAccessSource.System, now, ct)
+                ?? MemberCreationsCap.None);
         }
 
         return capped;

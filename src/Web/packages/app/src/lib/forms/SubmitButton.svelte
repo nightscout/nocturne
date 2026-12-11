@@ -2,19 +2,14 @@
   import type { Snippet } from "svelte";
   import { untrack } from "svelte";
   import type { HTMLButtonAttributes } from "svelte/elements";
-  import {
-    DropSurface,
-    hostSurface,
-    prefersReducedMotion,
-    watchSurface,
-    type Surface,
-  } from "water-ui";
+  import { DropSurface, hostSurface, watchSurface, type Surface } from "water-ui";
   import { buttonVariants, type ButtonVariant } from "#lib/components/ui/button/index.js";
+  import { artworkMotionReduced } from "#lib/stores/illustrations.svelte.js";
   import { cn } from "#lib/utils/index.js";
 
   /**
-   * The sizes whose padding moves onto the content. A glaze is fitted to the
-   * content box, so the padding has to live there for it to cover the control.
+   * The sizes whose padding moves onto the content. A glaze is fitted to the content box, so the
+   * padding has to live there for it to cover the control.
    */
   const CONTENT_PADDING = {
     default: "gap-2 px-4 py-2 has-[>svg]:px-3",
@@ -27,9 +22,9 @@
   const HOLD_MS = 1600;
 
   /**
-   * Lifts the glaze on a dark fill. DropSurface dims dark-ground paint so a
-   * wide mark does not dry to a pale slab; on a label-sized fill that dimming
-   * left the glaze barely readable. Judged by eye on the primary button.
+   * Lifts the glaze on a dark fill. DropSurface dims dark-ground paint so a wide mark does not dry
+   * to a pale slab; on a label-sized fill that dimming left the glaze barely readable. Judged by
+   * eye on the primary button.
    */
   const DARK_FILL_PEAK = 1.6;
 
@@ -37,8 +32,8 @@
   const GLAZE_SEED = "saved";
 
   /**
-   * What DropSurface owns on its host: `name` is its seed, and it sets these
-   * handlers and `class` after spreading the rest, so a caller's would be lost.
+   * What DropSurface owns on its host: `name` is its seed, and it sets these handlers and `class`
+   * after spreading the rest, so a caller's would be lost.
    */
   type Owned =
     | "class"
@@ -51,9 +46,8 @@
 
   interface Props extends Omit<HTMLButtonAttributes, Owned> {
     /**
-     * A count that moves on each success of the button's own action, e.g.
-     * `Submission.saved` or a copy. The button plays its glaze once per move,
-     * never on mount.
+     * A count that moves on each success of the button's own action, e.g. `Submission.saved` or a
+     * copy. The button plays its glaze once per move, never on mount.
      */
     saved?: number;
     variant?: ButtonVariant;
@@ -81,7 +75,7 @@
     if (next === played) return;
     played = next;
     // A glaze that cannot move would only flash on and off.
-    if (prefersReducedMotion()) return;
+    if (untrack(artworkMotionReduced)) return;
     generation = next;
     playing = true;
     const timer = setTimeout(() => (playing = false), HOLD_MS);
@@ -97,7 +91,7 @@
   // A primary fill is the inverse of the page it sits on, and the paint
   // composites against the ground it lands on.
   const surface = $derived<Surface | undefined>(
-    variant === "default" ? (page === "dark" ? "light" : "dark") : undefined,
+    variant === "default" ? (page === "dark" ? "light" : "dark") : undefined
   );
 </script>
 
@@ -122,7 +116,7 @@
     // A saved form is clean, so its submit disables at the moment the glaze
     // lands; it dims to rest as the paint leaves instead.
     playing && "disabled:opacity-100",
-    className,
+    className
   )}
   contentClass={cn("flex size-full items-center justify-center", CONTENT_PADDING[size])}
 >

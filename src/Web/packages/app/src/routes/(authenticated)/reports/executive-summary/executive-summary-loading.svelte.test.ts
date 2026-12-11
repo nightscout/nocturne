@@ -76,8 +76,7 @@ const failed = (message: string): QueryState => ({
   refresh: vi.fn(),
 });
 
-const skeletons = (container: HTMLElement) =>
-  container.querySelectorAll('[data-slot="skeleton"]');
+const skeletons = (container: HTMLElement) => container.querySelectorAll('[data-slot="skeleton"]');
 
 describe("executive summary loading", () => {
   beforeEach(() => {
@@ -134,9 +133,7 @@ describe("executive summary loading", () => {
     queries.analysis = failed("The analytics service is down");
     render(Harness);
 
-    await expect
-      .element(page.getByText("The analytics service is down"))
-      .toBeVisible();
+    await expect.element(page.getByText("The analytics service is down")).toBeVisible();
 
     await page.getByRole("button", { name: "Try again" }).click();
     expect(queries.analysis.refresh).toHaveBeenCalledOnce();
@@ -148,9 +145,7 @@ describe("executive summary loading", () => {
     queries.count = failed("The reading count is unavailable");
     render(Harness);
 
-    await expect
-      .element(page.getByText("The reading count is unavailable"))
-      .toBeVisible();
+    await expect.element(page.getByText("The reading count is unavailable")).toBeVisible();
 
     await page.getByRole("button", { name: "Try again" }).click();
     expect(queries.analysis.refresh).toHaveBeenCalledOnce();
@@ -176,9 +171,7 @@ describe("executive summary loading", () => {
     epoch += 1;
     flushSync();
 
-    await expect
-      .element(page.getByText("Loading the selected range"))
-      .toBeVisible();
+    await expect.element(page.getByText("Loading the selected range")).toBeVisible();
     await expect
       .element(
         page.getByText("Percentage of time in the consensus target range", {

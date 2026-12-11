@@ -58,6 +58,15 @@ public class ConnectorConfigurationEntity : ITenantScoped, ISystemTimestamped
     public string SecretsJson { get; set; } = "{}";
 
     /// <summary>
+    /// The full addresses of the configuration (each property its schema marks <c>x-address</c>) as a
+    /// JSON object of encrypted values by configuration key, encrypted as <see cref="SecretsJson"/> is.
+    /// <see cref="ConfigurationJson"/> holds each in its shown form. Kept apart from
+    /// <see cref="SecretsJson"/>, which says whether the connector holds a secret. Null when none is held.
+    /// </summary>
+    [Column("encrypted_addresses", TypeName = "jsonb")]
+    public string? EncryptedAddressesJson { get; set; }
+
+    /// <summary>
     /// Schema version for migration support when configuration structure changes
     /// </summary>
     [Column("schema_version")]

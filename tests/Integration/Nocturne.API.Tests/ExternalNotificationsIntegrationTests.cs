@@ -19,7 +19,7 @@ namespace Nocturne.API.Tests.Integration;
 /// The two routes that put notices from outside Nocturne in members' trays: the operator's, with
 /// the instance key, and a connected app's, with <c>notifications.send</c>.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class ExternalNotificationsIntegrationTests : ApiIntegrationTestBase
 {

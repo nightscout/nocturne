@@ -10,20 +10,16 @@ import { ChannelType } from "@nocturne/api-client";
  */
 export type ChannelKind = Exclude<
   ChannelType,
-  | ChannelType.WebPush
-  | ChannelType.Telegram
-  | ChannelType.WhatsApp
-  | ChannelType.HomeAssistant
+  ChannelType.WebPush | ChannelType.Telegram | ChannelType.WhatsApp | ChannelType.HomeAssistant
 >;
 
 /**
- * Display data for a single notification channel kind. The union of every
- * field used by the two callers (rule row and channels section) so those callers
- * can stop maintaining their own parallel tables. Its text lives in
- * `channelText.svelte.ts`.
+ * Display data for a single notification channel kind. The union of every field used by the two
+ * callers (rule row and channels section) so those callers can stop maintaining their own parallel
+ * tables. Its text lives in `channelText.svelte.ts`.
  *
- * Which kinds may be added, and which of them need a destination typed in, come
- * from the channel-status endpoint rather than from here.
+ * Which kinds may be added, and which of them need a destination typed in, come from the
+ * channel-status endpoint rather than from here.
  */
 export interface ChannelMetaEntry {
   type: ChannelKind;
@@ -34,13 +30,15 @@ export interface ChannelMetaEntry {
   /** Linked-platform key for getLinkedPlatforms. */
   platform?: string;
   destinationPlaceholder?: string;
-  /** Shape the destination must match. Mirrors the server-side check. The message lives in `channelDestinationPatternMessage`. */
+  /**
+   * Shape the destination must match. Mirrors the server-side check. The message lives in
+   * `channelDestinationPatternMessage`.
+   */
   destinationPattern?: RegExp;
   /**
-   * When true, this channel is authored by the dedicated device-action editor
-   * (kind selector + capability checkboxes) rather than the generic
-   * destination/label inputs. Its destination is a device kind and its metadata
-   * carries the selected capabilities.
+   * When true, this channel is authored by the dedicated device-action editor (kind selector +
+   * capability checkboxes) rather than the generic destination/label inputs. Its destination is a
+   * device kind and its metadata carries the selected capabilities.
    */
   isDeviceAction?: boolean;
 }
@@ -108,13 +106,11 @@ export const CHANNEL_META: ChannelMetaEntry[] = [
 ];
 
 const CHANNEL_META_BY_TYPE: Map<string, ChannelMetaEntry> = new Map(
-  CHANNEL_META.map((m) => [m.type, m]),
+  CHANNEL_META.map((m) => [m.type, m])
 );
 
 /** Fast lookup by ChannelType. Returns undefined for unknown values. */
-export function findChannelMeta(
-  t: ChannelType | string | undefined,
-): ChannelMetaEntry | undefined {
+export function findChannelMeta(t: ChannelType | string | undefined): ChannelMetaEntry | undefined {
   if (t === undefined || t === null) return undefined;
   return CHANNEL_META_BY_TYPE.get(t);
 }

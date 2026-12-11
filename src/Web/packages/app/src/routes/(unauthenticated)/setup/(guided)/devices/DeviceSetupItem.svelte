@@ -14,6 +14,7 @@
   import { Toggle } from "#lib/components/ui/toggle/index.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import { FormError } from "#lib/forms/index.js";
+  import { daysText, hoursText } from "#lib/utils/count-phrases.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import {
     InsulinActionTimeNote,
@@ -105,7 +106,9 @@
   // The suggested app only stands while the pump is the one it was seen with.
   const algorithmValue = $derived(
     algorithmPick ??
-      (pumpSlot?.guess && selectedId(pumpSlot) === pumpSlot.guess.id ? (setup?.algorithm?.algorithm ?? "") : "")
+      (pumpSlot?.guess && selectedId(pumpSlot) === pumpSlot.guess.id
+        ? (setup?.algorithm?.algorithm ?? "")
+        : "")
   );
 
   const algorithmOptions = Object.values(AidAlgorithm).filter((a) => a !== AidAlgorithm.Unknown);
@@ -177,7 +180,9 @@
 
   function toggleTracker(offer: TrackerOffer, on: boolean) {
     return run(() =>
-      on ? addSetupTracker({ kind: offer.kind!, name: trackerName(offer) }) : removeSetupTracker(offer.kind!)
+      on
+        ? addSetupTracker({ kind: offer.kind!, name: trackerName(offer) })
+        : removeSetupTracker(offer.kind!)
     );
   }
 </script>
@@ -186,15 +191,16 @@
   {@const days = offer.wearDays ?? 0}
   {@const hours = offer.wearHours ?? 0}
   {#if offer.wearTimeIsTypical}
-    {offer.deviceName}: no rated wear time. The tracker uses a typical wear time of {days} days.
-  {:else if hours === 0 && days === 1}
-    {offer.deviceName}: typically worn for 1 day
+    {offer.deviceName}: no rated wear time. The tracker uses a typical wear time of {daysText(
+      days
+    )}.
   {:else if hours === 0}
-    {offer.deviceName}: typically worn for {days} days
+    {offer.deviceName}: typically worn for {daysText(days)}
   {:else if days === 0}
-    {offer.deviceName}: typically worn for {hours} hours
+    {offer.deviceName}: typically worn for {hoursText(hours)}
   {:else}
-    {offer.deviceName}: typically worn for {days} days and {hours} hours
+    {offer.deviceName}: typically worn for {daysText(days)} and
+    {hoursText(hours)}
   {/if}
 {/snippet}
 
@@ -266,8 +272,14 @@
 
           <div class="flex flex-wrap items-end gap-2">
             <div class="flex min-w-48 flex-1 flex-col gap-1.5">
-              <Label for="model-{slot.category}">{slot.guess ? "Or pick another model" : "Model"}</Label>
-              <Select.Root type="single" value={selectedId(slot)} onValueChange={(v) => pickModel(slot, v)}>
+              <Label for="model-{slot.category}"
+                >{slot.guess ? "Or pick another model" : "Model"}</Label
+              >
+              <Select.Root
+                type="single"
+                value={selectedId(slot)}
+                onValueChange={(v) => pickModel(slot, v)}
+              >
                 <Select.Trigger id="model-{slot.category}">
                   {slot.choices?.find((c) => c.id === selectedId(slot))?.name ?? "Choose a model"}
                 </Select.Trigger>
@@ -282,7 +294,11 @@
             {#if isPump}
               <div class="flex min-w-48 flex-1 flex-col gap-1.5">
                 <Label for="aid-app">Automated insulin delivery (AID) app</Label>
-                <Select.Root type="single" value={algorithmValue} onValueChange={(v) => (algorithmPick = v)}>
+                <Select.Root
+                  type="single"
+                  value={algorithmValue}
+                  onValueChange={(v) => (algorithmPick = v)}
+                >
                   <Select.Trigger id="aid-app">
                     {labelFor(aidAlgorithmLabels, algorithmValue) ?? "Not set"}
                   </Select.Trigger>
@@ -290,7 +306,9 @@
                     {#each algorithmOptions as algorithm (algorithm)}
                       <Select.Item
                         value={algorithm}
-                        label={algorithm === AidAlgorithm.None ? "None (manual mode)" : aidAlgorithmLabels[algorithm]}
+                        label={algorithm === AidAlgorithm.None
+                          ? "None (manual mode)"
+                          : aidAlgorithmLabels[algorithm]}
                       />
                     {/each}
                   </Select.Content>
@@ -352,7 +370,9 @@
                 size="sm"
                 pressed={!!choice.recordedId}
                 disabled={busy || onRecordBefore}
-                title={onRecordBefore ? "Already on record. Change it in patient settings." : undefined}
+                title={onRecordBefore
+                  ? "Already on record. Change it in patient settings."
+                  : undefined}
                 onPressedChange={() => toggleInsulin(choice)}
               >
                 {choice.formulation?.name}
@@ -410,9 +430,12 @@
             Trackers
           </h2>
           <p class="text-sm text-muted-foreground">
-            A tracker counts how long a sensor, pod, infusion set, reservoir or pump part is in use. It shows
-            when the next change is due. It restarts when a change is logged. These are
-            optional, and the wear time can be changed in <a class="underline" href={trackerSettingsHref}>tracker settings</a>.
+            A tracker counts how long a sensor, pod, infusion set, reservoir or pump part is in use.
+            It shows when the next change is due. It restarts when a change is logged. These are
+            optional, and the wear time can be changed in <a
+              class="underline"
+              href={trackerSettingsHref}>tracker settings</a
+            >.
           </p>
           <p class="text-sm text-muted-foreground">
             Trackers do not send alerts on their own yet. Alerts for changes can be set up in
@@ -420,13 +443,17 @@
           </p>
         </div>
         {#each setup.trackers ?? [] as offer (offer.kind)}
-          <div class="flex items-center justify-between gap-4 rounded-lg border p-3" data-testid="tracker-{offer.kind}">
+          <div
+            class="flex items-center justify-between gap-4 rounded-lg border p-3"
+            data-testid="tracker-{offer.kind}"
+          >
             <div class="flex flex-col gap-0.5">
               <Label for="tracker-{offer.kind}">{trackerTitles[offer.kind!]}</Label>
               <span class="text-xs text-muted-foreground">{@render wearTime(offer)}</span>
               {#if offer.startsByHand}
                 <span class="text-xs text-muted-foreground">
-                  Your devices do not report this change. Start the tracker in tracker settings when you replace the part.
+                  Your devices do not report this change. Start the tracker in tracker settings when
+                  you replace the part.
                 </span>
               {/if}
             </div>

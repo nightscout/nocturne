@@ -79,6 +79,7 @@ public class SetupHubConversionPostgresTests(SetupHubConversionPostgresTests.Dat
                 new ConnectorConfigurationRepository(factory),
                 patientDevices,
                 new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance),
+                new PatientRecordRepository(factory, NullLogger<PatientRecordRepository>.Instance),
                 Mock.Of<IDeviceReattributionService>(),
                 new TrackerRepository(Context(tenant).AsFactory()),
                 new TrackerRepository(Context(tenant).AsFactory()),

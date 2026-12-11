@@ -4,12 +4,18 @@
   import Target from "@lucide/svelte/icons/target";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { Input } from "#lib/components/ui/input/index.js";
+  import { Label } from "#lib/components/ui/label/index.js";
   import { FormError } from "#lib/forms/index.js";
   import { resolve } from "$app/paths";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import ScheduleView from "#lib/components/schedule/ScheduleView.svelte";
   import { enterTherapySettings } from "#lib/api/generated/setupTherapies.generated.remote.js";
-  import { TherapyGlucoseField, type InsulinActionTime, type WrongUnitRule } from "#lib/api/index.js";
+  import {
+    TherapyGlucoseField,
+    type InsulinActionTime,
+    type WrongUnitRule,
+  } from "#lib/api/index.js";
   import { InsulinActionTimeNote } from "#lib/components/patient/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getUnitLabel } from "#lib/utils/formatting.js";
@@ -34,9 +40,9 @@
   let basal = $state<{ time?: string; value?: number }[]>([{ time: "00:00" }]);
   let carbRatio = $state<{ time?: string; value?: number }[]>([{ time: "00:00" }]);
   let sensitivity = $state<{ time?: string; value?: number }[]>([{ time: "00:00" }]);
-  let targetRange = $state<{ time?: string; low?: number; high?: number }[]>([
-    { time: "00:00" },
-  ]);
+  let targetRange = $state<{ time?: string; low?: number; high?: number }[]>([{ time: "00:00" }]);
+
+  let carbsHr = $state<number | undefined>(undefined);
 
   let saving = $state(false);
   let error = $state<string | undefined>(undefined);
@@ -68,6 +74,7 @@
         carbRatio: carbRatio.map((e) => ({ time: e.time ?? "", value: e.value })),
         sensitivity: sensitivity.map((e) => ({ time: e.time ?? "", value: e.value })),
         targetRange: targetRange.map((e) => ({ time: e.time ?? "", low: e.low, high: e.high })),
+        carbsHr,
       });
       await onsaved();
     } catch (err) {
@@ -92,18 +99,18 @@
       </p>
     {:else if voice.kind === "named"}
       <p>
-        Nocturne uses {voice.name}'s basal rates, carb ratios, insulin sensitivity and target
-        range to estimate insulin on board, carbs on board and where {voice.name}'s glucose may
-        be heading. Apps connected to Nocturne may show those estimates.
+        Nocturne uses {voice.name}'s basal rates, carb ratios, insulin sensitivity and target range
+        to estimate insulin on board, carbs on board and where {voice.name}'s glucose may be
+        heading. Apps connected to Nocturne may show those estimates.
       </p>
       <p class="font-medium">
         Enter the values {voice.name}'s care team set. Nocturne never suggests or adjusts doses.
       </p>
     {:else}
       <p>
-        Nocturne uses the basal rates, carb ratios, insulin sensitivity and target range to
-        estimate insulin on board, carbs on board and where glucose may be heading. Apps
-        connected to Nocturne may show those estimates.
+        Nocturne uses the basal rates, carb ratios, insulin sensitivity and target range to estimate
+        insulin on board, carbs on board and where glucose may be heading. Apps connected to
+        Nocturne may show those estimates.
       </p>
       <p class="font-medium">
         Enter the values the care team set. Nocturne never suggests or adjusts doses.
@@ -113,16 +120,9 @@
       This is optional. Glucose values here are in {unitLabel}, the unit chosen during setup.
     </p>
     <p class="text-muted-foreground" data-testid="therapy-defaults">
-      {#if voice.kind === "self"}
-        Any schedule left out uses Nocturne's built-in default instead. If you use any of these
-        settings, enter your insulin sensitivity and target range as well.
-      {:else if voice.kind === "named"}
-        Any schedule left out uses Nocturne's built-in default instead. If {voice.name} uses any
-        of these settings, enter {voice.name}'s insulin sensitivity and target range as well.
-      {:else}
-        Any schedule left out uses Nocturne's built-in default instead. If any of these settings
-        are in use, enter the insulin sensitivity and target range as well.
-      {/if}
+      Anything left out stays unset. Insulin on board and carbs on board show as not known until the
+      settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne
+      does not look for compression lows at times with insulin on board.
     </p>
     {#if actionTime}
       <InsulinActionTimeNote {actionTime} {voice} />
@@ -156,6 +156,25 @@
     onchange={(entries) => (carbRatio = entries)}
     step={0.5}
   />
+
+  <div class="flex flex-col gap-2">
+    <Label for="carbs-hr">Carbs absorbed per hour</Label>
+    <div class="flex items-center gap-1.5">
+      <Input
+        id="carbs-hr"
+        type="number"
+        step={1}
+        min={1}
+        class="w-24 text-right"
+        value={carbsHr ?? ""}
+        onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
+          const typed = e.currentTarget.valueAsNumber;
+          carbsHr = Number.isNaN(typed) ? undefined : typed;
+        }}
+      />
+      <span class="text-xs text-muted-foreground">g/hr</span>
+    </div>
+  </div>
 
   <ScheduleView
     title="Insulin sensitivity"

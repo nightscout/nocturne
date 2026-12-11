@@ -4,6 +4,7 @@ import {
   type TenantReviewPerson,
   type TenantReviewResponse,
   type TenantReviewStatistics,
+  type TenantReviewThresholds,
 } from "@nocturne/api-client";
 
 export type Lens = "now" | "review";
@@ -42,7 +43,13 @@ export type ReviewCell =
   | { kind: "unavailable"; reason: TenantReviewUnavailable }
   | { kind: "missing" }
   | { kind: "empty" }
-  | { kind: "figures"; statistics: TenantReviewStatistics; days: ReviewDays };
+  | {
+      kind: "figures";
+      statistics: TenantReviewStatistics;
+      days: ReviewDays;
+      /** The band edges of the person's target group and the wear mark the review measured against. */
+      thresholds: TenantReviewThresholds;
+    };
 
 function hasNoFigures(statistics: TenantReviewStatistics): boolean {
   return (
@@ -50,14 +57,14 @@ function hasNoFigures(statistics: TenantReviewStatistics): boolean {
     statistics.gmi == null &&
     statistics.coefficientOfVariation == null &&
     statistics.cgmActivePercent == null &&
-    statistics.timeInRangeChange == null
+    statistics.timeInRangeChange == null &&
+    statistics.timeBelowRange == null &&
+    statistics.gri == null &&
+    statistics.hourlyProfile == null
   );
 }
 
-export function reviewCell(
-  review: ReviewState,
-  entry: TenantReviewPerson | undefined
-): ReviewCell {
+export function reviewCell(review: ReviewState, entry: TenantReviewPerson | undefined): ReviewCell {
   if (review.status === "loading") return { kind: "loading" };
   if (review.status === "failed") return { kind: "read-failed" };
   if (!entry) return review.refreshing ? { kind: "loading" } : { kind: "missing" };
@@ -66,7 +73,12 @@ export function reviewCell(
   }
   if (!entry.statistics) return { kind: "missing" };
   if (hasNoFigures(entry.statistics)) return { kind: "empty" };
-  return { kind: "figures", statistics: entry.statistics, days: review.days };
+  return {
+    kind: "figures",
+    statistics: entry.statistics,
+    days: review.days,
+    thresholds: entry.statistics.thresholds ?? {},
+  };
 }
 
 /** The verdict's own flag: the period does not meet the reliability criteria. */
@@ -75,11 +87,16 @@ export function isNotReliable(statistics: TenantReviewStatistics): boolean {
 }
 
 /**
- * The people in the review's own order, which a sort by a review figure decides: each person the review
- * holds, then any person it lacks, in the list's order.
+ * The people in the review's own order, which a sort by a review figure decides: each person the
+ * review holds, then any person it lacks, in the list's order.
  */
-export function inReviewOrder(people: TenantOverviewItem[], response: TenantReviewResponse): TenantOverviewItem[] {
-  const byTenant = new Map(people.flatMap((person) => (person.tenantId ? [[person.tenantId, person] as const] : [])));
+export function inReviewOrder(
+  people: TenantOverviewItem[],
+  response: TenantReviewResponse
+): TenantOverviewItem[] {
+  const byTenant = new Map(
+    people.flatMap((person) => (person.tenantId ? [[person.tenantId, person] as const] : []))
+  );
   const reviewed = (response.people ?? []).flatMap((entry) => {
     const person = entry.tenantId ? byTenant.get(entry.tenantId) : undefined;
     return person ? [person] : [];

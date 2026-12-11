@@ -1,26 +1,29 @@
 import { describe, it, expect, vi } from "vitest";
+import { flushSync } from "svelte";
 import { command, form, getRequestEvent, query } from "$app/server";
 import { z } from "zod";
-import { remoteQuery } from "./remote-resource";
+import { deferredQuery, pendingQuery, remoteQuery } from "./remote-resource";
 
 /**
- * Only `*.svelte.test.ts` runs under vitest.browser.config.ts, which is where
- * the `$app/server` alias to this directory's stub applies — under any other
- * config the imports above resolve to the real framework and prove nothing
- * about the stub.
+ * Only `*.svelte.test.ts` runs under vitest.browser.config.ts, which is where the `$app/server`
+ * alias to this directory's stub applies — under any other config the imports above resolve to the
+ * real framework and prove nothing about the stub.
  *
- * What is pinned here is shape: that a query call is a resource and not the
- * implementation, that the `(schema, fn)` overloads reach `fn`, that a command
- * call is a promise carrying `updates()`, and that a form's fields answer
- * `undefined` rather than `[]` when they have no issues. Of a form's
- * submission, what is pinned is what kit does with the input: how it reads the
- * controls, the `id` a keyed instance adds, and the schema's issues. Reactivity
- * beyond that and per-argument caching are deliberately absent from the stub, so
- * nothing below asserts them.
+ * What is pinned here is shape: that a query call is a resource and not the implementation, that
+ * the `(schema, fn)` overloads reach `fn`, that a command call is a promise carrying `updates()`,
+ * and that a form's fields answer `undefined` rather than `[]` when they have no issues. Of a
+ * form's submission, what is pinned is what kit does with the input: how it reads the controls, the
+ * `id` a keyed instance adds, and the schema's issues. Reactivity beyond that and per-argument
+ * caching are deliberately absent from the stub, so nothing below asserts them.
  */
-/** Submits a form built from `controls`, named as `as()` would name them, and answers what `submit()` resolved. */
+/**
+ * Submits a form built from `controls`, named as `as()` would name them, and answers what
+ * `submit()` resolved.
+ */
 function submitted(
-  instance: { enhance: (callback: (helpers: { submit: () => Promise<boolean> }) => Promise<void>) => object },
+  instance: {
+    enhance: (callback: (helpers: { submit: () => Promise<boolean> }) => Promise<void>) => object;
+  },
   controls: Record<string, string>
 ): Promise<boolean> {
   return new Promise((resolve, reject) => {
@@ -261,5 +264,113 @@ describe("remoteQuery", () => {
     const resource = remoteQuery(() => "ready");
 
     expect(await resource).toBe("ready");
+  });
+
+  it("reads error and loading live, in place of the snapshot", () => {
+    let error: unknown = undefined;
+    let loading = false;
+    const resource = remoteQuery(() => "answer", {
+      error: () => error,
+      loading: () => loading,
+    });
+
+    expect(resource.error).toBeUndefined();
+    expect(resource.loading).toBe(false);
+
+    error = new Error("down");
+    loading = true;
+    expect(resource.error).toBe(error);
+    expect(resource.loading).toBe(true);
+    expect(resource.current).toBe("answer");
+    expect(resource.ready).toBe(true);
+  });
+
+  it("runs the live refresh in place of reading its source again", async () => {
+    let value = 1;
+    const read = vi.fn(() => value);
+    const refresh = vi.fn(async () => {
+      value = 2;
+    });
+    const resource = remoteQuery(read, { refresh });
+    expect(resource.current).toBe(1);
+    read.mockClear();
+
+    await resource.refresh();
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(read).not.toHaveBeenCalled();
+    expect(resource.current).toBe(2);
+    expect(resource.loading).toBe(false);
+  });
+
+  it("answers a refresh that returns nothing", async () => {
+    const refresh = vi.fn();
+    const resource = remoteQuery(() => 1, { refresh });
+
+    await expect(resource.refresh()).resolves.toBeUndefined();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("pendingQuery", () => {
+  it("is not ready and has no value, and is loading", () => {
+    const resource = pendingQuery<string>();
+
+    expect(resource.ready).toBe(false);
+    expect(resource.current).toBeUndefined();
+    expect(resource.loading).toBe(true);
+    expect(resource.error).toBeUndefined();
+  });
+
+  it("never settles, whether awaited or refreshed", async () => {
+    const resource = pendingQuery<string>();
+    const outcome = vi.fn();
+
+    void resource.then(outcome, outcome);
+    void resource.refresh().then(outcome, outcome);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(outcome).not.toHaveBeenCalled();
+    expect(resource.ready).toBe(false);
+    expect(resource.loading).toBe(true);
+  });
+});
+
+describe("deferredQuery", () => {
+  it("is pending until settled, then ready with the value", async () => {
+    const { query, settle } = deferredQuery<string>();
+    const outcome = vi.fn();
+    void query.then(outcome);
+
+    expect(query.ready).toBe(false);
+    expect(query.current).toBeUndefined();
+    expect(query.loading).toBe(true);
+
+    settle("answer");
+    await vi.waitFor(() => expect(outcome).toHaveBeenCalledWith("answer"));
+
+    expect(query.ready).toBe(true);
+    expect(query.current).toBe("answer");
+    expect(query.loading).toBe(false);
+  });
+
+  it("re-runs what read its value when it settles", async () => {
+    const { query, settle } = deferredQuery<string>();
+    const seen: (string | undefined)[] = [];
+    const stop = $effect.root(() => {
+      $effect(() => {
+        seen.push(query.current);
+      });
+    });
+    flushSync();
+    expect(seen).toEqual([undefined]);
+
+    settle("answer");
+    await vi.waitFor(() => {
+      flushSync();
+      expect(seen).toEqual([undefined, "answer"]);
+    });
+
+    stop();
   });
 });

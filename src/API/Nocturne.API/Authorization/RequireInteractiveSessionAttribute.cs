@@ -27,6 +27,12 @@ namespace Nocturne.API.Authorization;
 /// An unauthenticated request is left to the action: it answers with its own 401, or admits the
 /// recovery session a spent recovery code mints, which no auth handler recognises.
 /// </para>
+/// <para>
+/// A remote person's session (<see cref="AuthType.RemoteSession"/>) is a session and is still not
+/// in the list: its account is another server's, so there is no account holder here to decide
+/// anything. It passes only an action that names why with <see cref="OpenToRemoteSessionAttribute"/>;
+/// a check in an action's body (<see cref="Refuses"/>) has no such opening.
+/// </para>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
 public sealed class RequireInteractiveSessionAttribute : Attribute, IAuthorizationFilter
@@ -42,7 +48,7 @@ public sealed class RequireInteractiveSessionAttribute : Attribute, IAuthorizati
 
     public void OnAuthorization(AuthorizationFilterContext context)
     {
-        if (!Refuses(context.HttpContext))
+        if (!Refuses(context.HttpContext) || IsOpenToRemoteSession(context))
             return;
 
         context.Result = IsHandedOff(context.HttpContext)
@@ -58,9 +64,17 @@ public sealed class RequireInteractiveSessionAttribute : Attribute, IAuthorizati
         httpContext.GetAuthContext() is { IsAuthenticated: true } auth
         && (!SignInCredentialTypes.Contains(auth.AuthType) || auth.IsHandedOff);
 
-    /// <summary>Whether the caller is a session redeemed from a login code.</summary>
+    /// <summary>
+    /// Whether the caller is an account holder's session redeemed from a login code: the one refused
+    /// caller who gets past this filter by signing in.
+    /// </summary>
     public static bool IsHandedOff(HttpContext httpContext) =>
-        httpContext.GetAuthContext() is { IsAuthenticated: true, IsHandedOff: true };
+        httpContext.GetAuthContext() is { IsAuthenticated: true, IsHandedOff: true } auth
+        && SignInCredentialTypes.Contains(auth.AuthType);
+
+    private static bool IsOpenToRemoteSession(AuthorizationFilterContext context) =>
+        context.HttpContext.GetAuthContext() is { IsAuthenticated: true, AuthType: AuthType.RemoteSession, IsHandedOff: false }
+        && context.ActionDescriptor.EndpointMetadata.OfType<OpenToRemoteSessionAttribute>().Any();
 
     /// <summary>
     /// The refusal a handed-off session reads, here and from an action that checks
