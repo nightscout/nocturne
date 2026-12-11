@@ -2,7 +2,12 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-let current: { available: boolean; email?: string | null; confirmed?: boolean; accountPortalUrl?: string | null };
+let current: {
+  available: boolean;
+  email?: string | null;
+  confirmed?: boolean;
+  accountPortalUrl?: string | null;
+};
 const setRecoveryEmail = vi.fn();
 const deleteRecoveryEmail = vi.fn();
 const send = vi.fn();
@@ -75,23 +80,40 @@ describe("RecoveryEmailSection", () => {
   });
 
   it("tells an owner the address is also the subscription's and links to it", async () => {
-    current = { available: true, email: "a@example.test", confirmed: true, accountPortalUrl: "https://example.test/account" };
+    current = {
+      available: true,
+      email: "a@example.test",
+      confirmed: true,
+      accountPortalUrl: "https://example.test/account",
+    };
     render(RecoveryEmailSection);
 
-    await expect.element(page.getByText(/use each address that you confirm here for your subscription/)).toBeVisible();
+    await expect
+      .element(page.getByText(/use each address that you confirm here for your\s+subscription/))
+      .toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "Manage your subscription" }))
       .toHaveAttribute("href", "https://example.test/account");
   });
 
   it("says nothing about a subscription while there is no address or the form is open", async () => {
-    current = { available: true, email: null, confirmed: false, accountPortalUrl: "https://example.test/account" };
+    current = {
+      available: true,
+      email: null,
+      confirmed: false,
+      accountPortalUrl: "https://example.test/account",
+    };
     const empty = render(RecoveryEmailSection);
     await expect.element(page.getByLabelText("Recovery email")).toBeVisible();
     expect(page.getByText(/subscription/).elements()).toHaveLength(0);
     empty.unmount();
 
-    current = { available: true, email: "a@example.test", confirmed: true, accountPortalUrl: "https://example.test/account" };
+    current = {
+      available: true,
+      email: "a@example.test",
+      confirmed: true,
+      accountPortalUrl: "https://example.test/account",
+    };
     render(RecoveryEmailSection);
     await page.getByRole("button", { name: "Change" }).click();
     await expect.element(page.getByLabelText("Recovery email")).toBeVisible();
