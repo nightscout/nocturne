@@ -31,6 +31,14 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// At an instant already past, a later snapshot is later data.
 /// </para>
 /// <para>
+/// A live reading has no recency limit: the device's latest IOB and COB hold however old they are, as
+/// the latest glucose reading does, rather than giving way to the calculation once the loop goes quiet
+/// (a phone left behind). The calculation cannot reproduce the loop's model, and reporting it as the
+/// current IOB or COB presents an estimate, which can run far from what the loop last said, as the loop's.
+/// The reading's time says how old it is. A site with no device IOB or COB still gets the calculation,
+/// and a past instant (the chart, replay, reports) keeps the windows above.
+/// </para>
+/// <para>
 /// An IOB or COB the device gave no time for is dated by its status: an IOB by <see cref="DeviceReading.IobTime"/>
 /// and a COB by <see cref="ApsStoredColumns.DeviceCob(double?, long, ApsCobFacts)"/>. A value with no time is no
 /// newer than the status that carried it. Nightscout 15.0.9 dates an undated COB the same way
@@ -53,9 +61,9 @@ public static class DeviceReportedValues
     /// </summary>
     public const long CobRecencyThresholdMs = 10 * 60 * 1000;
 
-    /// <summary>The snapshots that count at <paramref name="at"/>, inclusive at both ends.</summary>
+    /// <summary>The snapshots that count at <paramref name="at"/>, inclusive at both ends; a live reading's reaches back without limit.</summary>
     public static (long From, long To) Window(long at, bool live) =>
-        (at - RecencyThresholdMs, live ? at + DeviceClockSkew.ToleranceMs : at);
+        (live ? long.MinValue : at - RecencyThresholdMs, live ? at + DeviceClockSkew.ToleranceMs : at);
 }
 
 /// <summary>Which device a reported value came from.</summary>
@@ -149,7 +157,7 @@ public sealed class DeviceReadings
         IApsSnapshotRepository aps, IPumpSnapshotRepository? pump, long at, bool live, CancellationToken ct)
     {
         var (from, to) = DeviceReportedValues.Window(at, live);
-        var fromTime = from.ToUtcDateTime();
+        DateTime? fromTime = from == long.MinValue ? null : from.ToUtcDateTime();
         var toTime = to.ToUtcDateTime();
 
         var apsSnapshots = await aps.GetAsync(
@@ -171,7 +179,7 @@ public sealed class DeviceReadings
     public DeviceIobCob At(long at, bool live)
     {
         var (from, to) = DeviceReportedValues.Window(at, live);
-        return new DeviceIobCob(NewestIob(from, to), NewestCob(_aps, from, to, at));
+        return new DeviceIobCob(NewestIob(from, to), NewestCob(_aps, from, to, at, live));
     }
 
     private DeviceReading? NewestIob(long from, long to)
@@ -215,7 +223,7 @@ public sealed class DeviceReadings
             ? current
             : reading;
 
-    private static DeviceReading? NewestCob(DeviceReading[] readings, long from, long to, long at)
+    private static DeviceReading? NewestCob(DeviceReading[] readings, long from, long to, long at, bool live)
     {
         DeviceReading? best = null;
         var end = FirstAfter(readings, to);
@@ -224,7 +232,7 @@ public sealed class DeviceReadings
             if (readings[i].Cob is not null && (best is null || readings[i].CobTime >= best.Value.CobTime))
                 best = readings[i];
         }
-        return best is { } found && at - found.CobTime <= DeviceReportedValues.CobRecencyThresholdMs ? found : null;
+        return best is { } found && (live || at - found.CobTime <= DeviceReportedValues.CobRecencyThresholdMs) ? found : null;
     }
 
     private static int FirstAfter(DeviceReading[] readings, long mills)

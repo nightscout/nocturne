@@ -726,10 +726,27 @@ public class CobCalculatorTests
         ApsSnapshot[] snapshots = [LoopCobAt(Now - 1 * Minute, cobMills: Now - 12 * Minute, cob: 11)];
 
         var point = await DeviceCobFromAsync(snapshots);
-        var series = DeviceReadings.Of(snapshots.Select(ApsStoredColumns.IobCobPoint), null).At(Now, live: true).Cob;
+        var series = DeviceReadings.Of(snapshots.Select(ApsStoredColumns.IobCobPoint), null).At(Now, live: false).Cob;
 
         Assert.False(point!.ReportedByDevice);
         Assert.Null(series);
+    }
+
+    [Fact]
+    public async Task ALiveRead_ReportsTheLatestDeviceCob_HoweverOld()
+    {
+        ApsSnapshot[] snapshots = [LoopCobAt(Now - 3 * 60 * Minute, cobMills: Now - 3 * 60 * Minute, cob: 11)];
+        _apsSnapshotRepo
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(snapshots);
+        var carbs = new List<CarbIntake> { new() { Carbs = 80, Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 60 * Minute).UtcDateTime } };
+
+        var live = await _calculator.CalculateTotalAsync(carbs, null, null, PumpSuspensions.None, Now, live: true);
+
+        Assert.True(live!.ReportedByDevice);
+        Assert.Equal((11, Now - 3 * 60 * Minute), (live.Cob, live.Mills));
+        _apsSnapshotRepo.Verify(r => r.GetAsync(
+            null, It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), true, It.IsAny<CancellationToken>()));
     }
 
     [Fact]

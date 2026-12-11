@@ -43,6 +43,28 @@ public class DeviceReadingsTests
     }
 
     [Fact]
+    public void ALiveInstant_TakesTheLatestIobAndCob_HoweverOld()
+    {
+        var readings = Of(aps: [SeriesPoints.Aps(At(-240), 1.5, 10), SeriesPoints.Aps(At(-180), 0.8, 4)]);
+
+        var live = readings.At(Now, live: true);
+
+        Assert.Equal(0.8, live.Iob?.Iob);
+        Assert.Equal(4, live.Cob?.Cob);
+        Assert.Null(readings.At(Now, live: false).Iob);
+        Assert.Null(readings.At(Now, live: false).Cob);
+    }
+
+    [Fact]
+    public void ALiveInstant_WithNoDeviceValues_LeavesTheCalculationToHold()
+    {
+        var live = Of().At(Now, live: true);
+
+        Assert.Null(live.Iob);
+        Assert.Null(live.Cob);
+    }
+
+    [Fact]
     public void EachComponent_TakesTheFirstSourceThatReportsIt()
     {
         var device = Of(aps: [SeriesPoints.Aps(At(-2), null, 12)], pump: [SeriesPoints.Pump(At(-3), 0.7)])

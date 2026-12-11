@@ -76,7 +76,7 @@ public class IobCobReaderTests
         aps.Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, CancellationToken _) =>
                 _snapshots
-                    .Where(s => s.Timestamp >= from && s.Timestamp <= to)
+                    .Where(s => (from is null || s.Timestamp >= from) && s.Timestamp <= to)
                     .OrderByDescending(s => s.Timestamp)
                     .Take(limit)
                     .ToList()
@@ -208,16 +208,30 @@ public class IobCobReaderTests
     }
 
     [Fact]
-    public async Task SnapshotOlderThanThirtyMinutes_FallsBackToTreatments()
+    public async Task SnapshotOlderThanThirtyMinutes_IsStillTheLiveReading()
     {
-        Snapshot(AidAlgorithm.AndroidAps, 45, iob: 9.99, cob: 99);
+        Snapshot(AidAlgorithm.AndroidAps, 45, iob: 1.25, cob: 7);
         _storedBoluses.Add(new Bolus { Timestamp = DateTime.UtcNow.AddMinutes(-30), Insulin = 2 });
 
         var current = await Live(NewReader());
 
-        current.Iob.Source.Should().NotBe("OpenAPS");
-        current.Iob.Iob.Should().BeInRange(0.01, 2);
-        current.Cob!.Cob.Should().Be(0);
+        current.Iob.Source.Should().Be("OpenAPS");
+        current.Iob.Iob.Should().Be(1.25);
+        current.Cob!.Cob.Should().Be(7);
+        current.Cob.ReportedByDevice.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SnapshotOlderThanThirtyMinutes_FallsBackToTreatments_AtAPastInstant()
+    {
+        Snapshot(AidAlgorithm.AndroidAps, 45, iob: 9.99, cob: 99);
+        _storedBoluses.Add(new Bolus { Timestamp = DateTime.UtcNow.AddMinutes(-30), Insulin = 2 });
+
+        var past = await NewReader().ReadTotalAsync(NowMills, live: false);
+
+        past.Iob.Source.Should().NotBe("OpenAPS");
+        past.Iob.Iob.Should().BeInRange(0.01, 2);
+        past.Cob!.Cob.Should().Be(0);
     }
 
     [Fact]
