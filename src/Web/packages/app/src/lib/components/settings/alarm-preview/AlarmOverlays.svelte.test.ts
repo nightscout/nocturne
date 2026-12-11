@@ -10,10 +10,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("#lib/audio/alarm-sounds.js", () => ({
-  playAlarmSound: mocks.play,
-  vibrateAlarm: vi.fn(),
+  startAlarmSound: mocks.play,
+  vibrateAlarm: vi.fn(() => null),
   stopAlarmSound: mocks.stop,
-  stopAlarmSoundUpTo: vi.fn(),
 }));
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", () => ({
   getEffectiveAlarm: () => {
@@ -53,7 +52,11 @@ let behind: HTMLButtonElement;
 describe("AlarmOverlays", () => {
   beforeEach(() => {
     mocks.read.mockReset();
-    mocks.play.mockReset().mockResolvedValue(undefined);
+    mocks.play.mockReset().mockReturnValue({
+      done: Promise.resolve(),
+      stop: vi.fn(),
+      stopUpTo: vi.fn(),
+    });
     mocks.stop.mockReset();
     behind = document.createElement("button");
     behind.textContent = "Page behind";

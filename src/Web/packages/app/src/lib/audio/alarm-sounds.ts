@@ -172,23 +172,11 @@ const ALARM_DEFINITIONS: Record<string, AlarmDefinition> = {
   },
 };
 
-// Vibration patterns for different alarm types
-const VIBRATION_PATTERNS: Record<string, number[]> = {
-  'alarm-urgent': [200, 100, 200, 100, 400, 200, 200, 100, 200, 100, 400],
-  'alarm-high': [300, 150, 300, 150, 300],
-  'alarm-low': [400, 200, 400, 200, 600],
-  'alarm-default': [200, 100, 200, 100, 200],
-  'alert': [150, 75, 150, 75, 150],
-  'chime': [100, 50, 100],
-  'bell': [500, 200, 500],
-  'siren': [100, 50, 100, 50, 100, 50, 100, 50, 100],
-  'beep': [200],
-  'soft': [100, 100, 150],
-};
-
-function vibrationPatternFor(soundId: string, override?: number[]): number[] {
-  return override ?? VIBRATION_PATTERNS[soundId] ?? [200, 100, 200];
-}
+/**
+ * What a playback vibrates when no answer from the server gave it a pattern: an
+ * alarm whose profile read failed, the critical alert takeover and a preview.
+ */
+const UNSERVED_VIBRATION_PATTERN = [200, 100, 200];
 
 // Audio context singleton
 let audioContext: AudioContext | null = null;
@@ -214,14 +202,65 @@ function claimChannel(urgency: AlarmUrgency): number | null {
 }
 
 function isOutranked(urgency: AlarmUrgency): boolean {
-  return (
-    playbackUrgency !== null &&
-    URGENCY_RANK[urgency] < URGENCY_RANK[playbackUrgency]
-  );
+  return playbackUrgency !== null && outranks(playbackUrgency, urgency);
+}
+
+function outranks(urgency: AlarmUrgency, other: AlarmUrgency): boolean {
+  return URGENCY_RANK[urgency] > URGENCY_RANK[other];
+}
+
+function playbackEnded(playback: number): boolean {
+  return stopRequested || playback !== playbackGeneration;
 }
 
 function releaseChannel(playback: number): void {
-  if (playback === playbackGeneration) playbackUrgency = null;
+  if (playback === playbackGeneration && !vibrationRepeats(playback))
+    playbackUrgency = null;
+}
+
+/** A playback {@link startAlarmSound} or {@link vibrateAlarm} started. */
+export interface AlarmPlayback {
+  /**
+   * Settles when the sound has played every loop or was stopped, or, for a
+   * vibration without a sound, once the vibration has started. A vibration that
+   * repeats goes on after it.
+   */
+  readonly done: Promise<void>;
+  /**
+   * Stops this playback as {@link stopAlarmSound} does while it owns the
+   * channel. Once another playback has replaced it, it does nothing.
+   */
+  stop(): void;
+  /**
+   * Stops this playback as {@link stop} does, unless it is more urgent than
+   * `urgency`: a less urgent alarm must not end a more urgent one.
+   */
+  stopUpTo(urgency: AlarmUrgency): void;
+}
+
+function startPlayback(
+  urgency: AlarmUrgency,
+  play: (playback: number) => Promise<void>
+): AlarmPlayback | null {
+  const playback = claimChannel(urgency);
+  if (playback === null) return null;
+  const done = (async () => {
+    try {
+      await play(playback);
+    } finally {
+      releaseChannel(playback);
+    }
+  })();
+  const stop = () => {
+    if (playback === playbackGeneration) stopAlarmSound();
+  };
+  return {
+    done,
+    stop,
+    stopUpTo: (other) => {
+      if (!outranks(urgency, other)) stop();
+    },
+  };
 }
 let wakeLock: WakeLockSentinel | null = null;
 let activeNotification: Notification | null = null;
@@ -303,21 +342,56 @@ function canVibrate(): boolean {
   return 'vibrate' in navigator;
 }
 
+/** The pause between two passes of a vibration that repeats. */
+const VIBRATION_REPEAT_PAUSE_MS = 1000;
+
+let repeatingVibration: {
+  playback: number;
+  timer: ReturnType<typeof setTimeout>;
+} | null = null;
+
 /**
- * Trigger device vibration with a pattern
- * @param pattern Array of [vibrate, pause, vibrate, ...] durations in ms
+ * Vibrates the pattern once, or with `repeat` again after each pass until
+ * {@link stopVibration}. {@link playAlarmSound} says which playbacks repeat. It
+ * starts nothing for a pattern with no positive duration, or on a device that
+ * cannot vibrate.
  */
-function triggerVibration(pattern: number[] = [200, 100, 200]): boolean {
-  if (!canVibrate()) {
-    return false;
-  }
-  return navigator.vibrate(pattern);
+function startVibration(
+  playback: number,
+  pattern: number[],
+  repeat: boolean
+): void {
+  if (!vibrates(pattern)) return;
+  navigator.vibrate(pattern);
+  if (!repeat) return;
+  const passMs = pattern.reduce((sum, ms) => sum + ms, 0);
+  repeatingVibration = {
+    playback,
+    timer: setTimeout(
+      () => startVibration(playback, pattern, repeat),
+      passMs + VIBRATION_REPEAT_PAUSE_MS
+    ),
+  };
+}
+
+function vibrates(pattern: number[]): boolean {
+  return canVibrate() && pattern.some((ms) => ms > 0);
+}
+
+function vibrationRepeats(playback: number): boolean {
+  return repeatingVibration?.playback === playback;
+}
+
+function repeatsVibration(urgency: AlarmUrgency): boolean {
+  return urgency === AlarmUrgency.Urgent;
 }
 
 /**
  * Stop any ongoing vibration
  */
 function stopVibration(): void {
+  if (repeatingVibration) clearTimeout(repeatingVibration.timer);
+  repeatingVibration = null;
   if (canVibrate()) {
     navigator.vibrate(0);
   }
@@ -463,70 +537,75 @@ async function playTone(
  * plays nothing and leaves the running one, its wake lock, notification and
  * vibration alone. It is not queued. A playback of the same or higher urgency
  * replaces the running one. {@link vibrateAlarm}, a vibration without a sound,
- * follows the same rule and holds the channel for the pattern's length.
- * {@link stopAlarmSound} stops every playback; {@link stopAlarmSoundUpTo} stops
- * it only when it is no more urgent than the caller.
+ * follows the same rule.
+ *
+ * An urgent playback that vibrates repeats its pattern until it is stopped,
+ * after its sound has ended too: until then it is an alarm the person has not
+ * acknowledged, so it keeps the channel and its wake lock. Any other playback,
+ * and a preview, vibrates its pattern once. {@link stopAlarmSound} stops every
+ * playback; {@link AlarmPlayback.stop} stops only its own.
  */
 export async function playAlarmSound(
   soundId: string,
   options: AlarmSoundOptions
 ): Promise<void> {
-  // Check if this is a custom sound
+  await startAlarmSound(soundId, options)?.done;
+}
+
+/**
+ * Starts a playback as {@link playAlarmSound} does and gives back its handle at
+ * once, for a caller that must stop only its own playback. Null when the
+ * playback was dropped.
+ */
+export function startAlarmSound(
+  soundId: string,
+  options: AlarmSoundOptions
+): AlarmPlayback | null {
+  return startSound(soundId, options, repeatsVibration(options.urgency));
+}
+
+function startSound(
+  soundId: string,
+  options: AlarmSoundOptions,
+  repeatVibration: boolean
+): AlarmPlayback | null {
   if (isCustomSound(soundId)) {
-    return playCustomSound(soundId, options);
+    return startCustom(soundId, options, repeatVibration);
   }
 
   const definition = ALARM_DEFINITIONS[soundId];
   if (!definition) {
     console.warn(`Unknown alarm sound: ${soundId}`);
-    return;
+    return null;
   }
 
-  const playback = claimChannel(options.urgency);
-  if (playback === null) return;
-  try {
-    await playBuiltIn(soundId, definition, options, playback);
-  } finally {
-    releaseChannel(playback);
-  }
+  return startPlayback(options.urgency, (playback) =>
+    playBuiltIn(soundId, definition, options, playback, repeatVibration)
+  );
 }
 
 async function playBuiltIn(
   soundId: string,
   definition: AlarmDefinition,
   options: AlarmSoundOptions,
-  playback: number
+  playback: number,
+  repeatVibration: boolean
 ): Promise<void> {
-  const ended = () => stopRequested || playback !== playbackGeneration;
+  const ended = () => playbackEnded(playback);
 
   let gainNode: GainNode | undefined;
   try {
-    // Request wake lock to prevent screen sleep during alarm
-    let lock: WakeLockSentinel | null = null;
-    if (options.preventSleep !== false) {
-      lock = await requestWakeLock();
-      if (ended()) return dropWakeLock(lock);
-      holdWakeLock(lock);
-    }
-
-    // Show system notification if requested
-    if (options.showNotification) {
-      showNotification(
-        options.notificationTitle ?? definition.name,
-        options.notificationBody ?? definition.description,
-        `alarm-${soundId}`
-      );
-    }
-
-    // Trigger vibration if requested and supported
-    if (options.vibrate !== false && canVibrate()) {
-      triggerVibration(vibrationPatternFor(soundId, options.vibrationPattern));
-    }
+    const begun = await beginPlayback(playback, options, repeatVibration, {
+      title: definition.name,
+      body: definition.description,
+      tag: `alarm-${soundId}`,
+    });
+    if (!begun) return;
 
     const ctx = getAudioContext();
 
     await resumeAudio(ctx);
-    if (ended()) return dropWakeLock(lock);
+    if (ended()) return;
 
     gainNode = ctx.createGain();
     currentGainNode = gainNode;
@@ -580,40 +659,86 @@ async function playBuiltIn(
     if (playback === playbackGeneration) {
       currentGainNode = null;
       stopRequested = false;
-
-      await releaseWakeLock();
-      stopVibration();
+      await endSound(playback);
     }
     // Note: We don't close notification here - let user dismiss it
   }
 }
 
+interface PlaybackNotice {
+  title: string;
+  body: string;
+  tag: string;
+}
+
 /**
- * Vibrates for an alarm without a sound, as the pattern of `soundId` says.
- * {@link playAlarmSound} states the channel rule it follows. On a device that
- * cannot vibrate it takes no channel and only stops what it would replace.
+ * Takes the wake lock, shows the notification and starts the vibration the
+ * options ask for. False when the playback ended while its wake lock was
+ * requested; it then holds none and starts nothing.
  */
-export async function vibrateAlarm(
-  soundId: string,
-  options: Pick<AlarmSoundOptions, "urgency" | "vibrationPattern">
-): Promise<void> {
-  if (!canVibrate()) {
-    stopAlarmSoundUpTo(options.urgency);
-    return;
-  }
-  const playback = claimChannel(options.urgency);
-  if (playback === null) return;
-  const ended = () => stopRequested || playback !== playbackGeneration;
-  try {
-    const pattern = vibrationPatternFor(soundId, options.vibrationPattern);
-    triggerVibration(pattern);
-    for (const ms of pattern) {
-      if (ended()) break;
-      await new Promise((resolve) => setTimeout(resolve, ms));
+async function beginPlayback(
+  playback: number,
+  options: Omit<AlarmSoundOptions, "urgency">,
+  repeatVibration: boolean,
+  notice?: PlaybackNotice
+): Promise<boolean> {
+  if (options.preventSleep !== false) {
+    const lock = await requestWakeLock();
+    if (playbackEnded(playback)) {
+      await dropWakeLock(lock);
+      return false;
     }
-  } finally {
-    releaseChannel(playback);
+    holdWakeLock(lock);
   }
+
+  if (options.showNotification && notice) {
+    showNotification(
+      options.notificationTitle ?? notice.title,
+      options.notificationBody ?? notice.body,
+      notice.tag
+    );
+  }
+
+  if (options.vibrate !== false) {
+    startVibration(
+      playback,
+      options.vibrationPattern ?? UNSERVED_VIBRATION_PATTERN,
+      repeatVibration
+    );
+  }
+  return true;
+}
+
+/**
+ * Releases the wake lock and the vibration, unless the vibration repeats. Both
+ * stops act on whatever holds them now, so they run before any await: a newer
+ * playback can claim the channel during one.
+ */
+async function endSound(playback: number): Promise<void> {
+  if (vibrationRepeats(playback)) return;
+  stopVibration();
+  await releaseWakeLock();
+}
+
+/**
+ * Vibrates for an alarm without a sound. {@link playAlarmSound} states the
+ * channel rule it follows. On a device that cannot vibrate, or for a pattern
+ * that vibrates not at all, it takes no channel. Only a vibration that repeats
+ * holds the wake lock.
+ */
+export function vibrateAlarm(
+  options: Pick<AlarmSoundOptions, "urgency" | "vibrationPattern">
+): AlarmPlayback | null {
+  const pattern = options.vibrationPattern ?? UNSERVED_VIBRATION_PATTERN;
+  if (!vibrates(pattern)) return null;
+  const repeat = repeatsVibration(options.urgency);
+  return startPlayback(options.urgency, async (playback) => {
+    await beginPlayback(
+      playback,
+      { vibrationPattern: pattern, preventSleep: repeat },
+      repeat
+    );
+  });
 }
 
 /**
@@ -661,16 +786,6 @@ export function stopAlarmSound(): void {
 }
 
 /**
- * Stops the playback as {@link stopAlarmSound} does, unless an urgent playback
- * owns the channel and `urgency` is lower. It is the stop for a less urgent
- * alarm, which must not end a more urgent one, as {@link playAlarmSound} says.
- */
-export function stopAlarmSoundUpTo(urgency: AlarmUrgency): void {
-  if (isOutranked(urgency)) return;
-  stopAlarmSound();
-}
-
-/**
  * Lets this page play alarm sounds without a further gesture. Call it in the handler of a click:
  * browsers start audio only from a gesture. False when the browser cannot play the sounds now.
  */
@@ -702,12 +817,16 @@ export async function previewAlarmSound(
   options: Omit<AlarmSoundOptions, "urgency"> = {}
 ): Promise<void> {
   // For preview, disable notifications and wake lock by default
-  await playAlarmSound(soundId, {
-    ...options,
-    urgency: AlarmUrgency.Urgent,
-    showNotification: options.showNotification ?? false,
-    preventSleep: options.preventSleep ?? false,
-  });
+  await startSound(
+    soundId,
+    {
+      ...options,
+      urgency: AlarmUrgency.Urgent,
+      showNotification: options.showNotification ?? false,
+      preventSleep: options.preventSleep ?? false,
+    },
+    false
+  )?.done;
 }
 
 export function stopPreview(): void {
@@ -1027,71 +1146,42 @@ async function validateAudioFile(dataUrl: string): Promise<void> {
 
 let currentAudioElement: HTMLAudioElement | null = null;
 
-/**
- * Play a custom sound by its ID or data URL. It shares the channel with
- * {@link playAlarmSound}, which states how an urgent playback treats a less
- * urgent one.
- */
-export async function playCustomSound(
-  soundIdOrUrl: string,
-  options: AlarmSoundOptions
-): Promise<void> {
-  const playback = claimChannel(options.urgency);
-  if (playback === null) return;
-  try {
-    await playCustom(soundIdOrUrl, options, playback);
-  } finally {
-    releaseChannel(playback);
-  }
+function startCustom(
+  soundId: string,
+  options: AlarmSoundOptions,
+  repeatVibration: boolean
+): AlarmPlayback | null {
+  return startPlayback(options.urgency, (playback) =>
+    playCustom(soundId, options, playback, repeatVibration)
+  );
 }
 
 async function playCustom(
-  soundIdOrUrl: string,
+  soundId: string,
   options: AlarmSoundOptions,
-  playback: number
+  playback: number,
+  repeatVibration: boolean
 ): Promise<void> {
-  const ended = () => stopRequested || playback !== playbackGeneration;
+  const ended = () => playbackEnded(playback);
 
-  // Get the data URL
-  let dataUrl: string;
-  if (soundIdOrUrl.startsWith('data:')) {
-    dataUrl = soundIdOrUrl;
-  } else {
-    const sound = await getCustomSound(soundIdOrUrl);
-    if (ended()) return;
-    if (!sound) {
-      throw new Error(`Custom sound not found: ${soundIdOrUrl}`);
-    }
-    dataUrl = sound.dataUrl;
+  const sound = await getCustomSound(soundId);
+  if (ended()) return;
+  if (!sound) {
+    throw new Error(`Custom sound not found: ${soundId}`);
   }
 
   let audio: HTMLAudioElement | undefined;
   let checkStop: ReturnType<typeof setInterval> | undefined;
   try {
-    // Request wake lock
-    if (options.preventSleep !== false) {
-      const lock = await requestWakeLock();
-      if (ended()) return dropWakeLock(lock);
-      holdWakeLock(lock);
-    }
-
-    // Show notification if requested
-    if (options.showNotification) {
-      showNotification(
-        options.notificationTitle ?? "Alarm",
-        options.notificationBody ?? "Custom alarm sound",
-        "alarm-custom"
-      );
-    }
-
-    // Trigger vibration
-    if (options.vibrate !== false && canVibrate()) {
-      const vibrationPattern = options.vibrationPattern ?? [200, 100, 200];
-      triggerVibration(vibrationPattern);
-    }
+    const begun = await beginPlayback(playback, options, repeatVibration, {
+      title: "Alarm",
+      body: "Custom alarm sound",
+      tag: "alarm-custom",
+    });
+    if (!begun) return;
 
     // Create and configure audio element
-    const element = new Audio(dataUrl);
+    const element = new Audio(sound.dataUrl);
     audio = element;
     currentAudioElement = element;
 
@@ -1152,9 +1242,7 @@ async function playCustom(
 
     if (playback === playbackGeneration) {
       stopRequested = false;
-
-      await releaseWakeLock();
-      stopVibration();
+      await endSound(playback);
     }
   }
 }

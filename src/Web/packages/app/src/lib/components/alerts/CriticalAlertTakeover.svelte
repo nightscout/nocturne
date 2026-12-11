@@ -3,7 +3,7 @@
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import BellOff from "@lucide/svelte/icons/bell-off";
   import Check from "@lucide/svelte/icons/check";
-  import { playAlarmSound, stopAlarmSound } from "#lib/audio/alarm-sounds.js";
+  import { startAlarmSound } from "#lib/audio/alarm-sounds.js";
   import { AlarmUrgency } from "#lib/api/index.js";
   import { minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { Now } from "#lib/hooks/now.svelte.js";
@@ -33,16 +33,18 @@
 
   // Keyed on the id, so the sound starts once for each new critical alert and not
   // on every poll. The browser can block audio until the page has had a click;
-  // the screen still shows.
+  // the screen still shows. It stops only its own playback, so an in-app alarm
+  // that took over the sound plays on.
   $effect(() => {
     if (!currentId) return;
-    void playAlarmSound("alarm-urgent", {
+    const playback = startAlarmSound("alarm-urgent", {
       urgency: AlarmUrgency.Urgent,
       minDurationSeconds: 60,
-    }).catch((err: unknown) => {
+    });
+    playback?.done.catch((err: unknown) => {
       console.warn("Critical alert sound did not play", err);
     });
-    return () => stopAlarmSound();
+    return () => playback?.stop();
   });
 
   // A new alert can replace the one shown without the dialog closing.

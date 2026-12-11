@@ -4,10 +4,10 @@ import {
   type ClockAlertDto,
 } from "#lib/api/index.js";
 import {
-  playAlarmSound,
-  stopAlarmSound,
+  startAlarmSound,
   unlockAlarmAudio,
   watchAlarmAudio,
+  type AlarmPlayback,
 } from "#lib/audio/alarm-sounds.js";
 
 /** The quiet between two plays of the sound while an alarm sounds. */
@@ -50,16 +50,18 @@ function storage(): Storage | null {
 }
 
 /**
- * The sound a public clock plays while it shows an alarm that sounds. It is off until a person
- * turns it on at the screen, because a browser plays audio only after a gesture on the page. Only
- * one play runs at a time: the next starts after the last one has stopped, so a stop always stops
- * the tone that plays.
+ * The sound a public clock plays while it shows an alarm that sounds. It is off
+ * until a person turns it on at the screen, because a browser plays audio only
+ * after a gesture on the page. Only one play runs at a time: the next starts
+ * after the last one has stopped, so a stop always stops the tone that plays. A
+ * stop ends only the clock's own play, never another caller's.
  */
 export class ClockAlarmSound {
   status = $state<ClockSoundStatus>("off");
   private sound: ClockSound | null = null;
   private generation = 0;
   private playing = false;
+  private playback: AlarmPlayback | null = null;
   private queue: Promise<void> = Promise.resolve();
   private endPause: (() => void) | null = null;
   private unwatch: (() => void) | null = null;
@@ -147,7 +149,7 @@ export class ClockAlarmSound {
       this.playing = false;
       this.generation++;
       this.endPause?.();
-      stopAlarmSound();
+      this.playback?.stop();
     }
   }
 
@@ -165,7 +167,8 @@ export class ClockAlarmSound {
 
   private async play({ soundId, urgency }: ClockSound): Promise<void> {
     try {
-      await playAlarmSound(soundId, { ...PLAY_OPTIONS, urgency });
+      this.playback = startAlarmSound(soundId, { ...PLAY_OPTIONS, urgency });
+      await this.playback?.done;
     } catch (err) {
       console.warn("The clock alarm sound did not play:", err);
     }

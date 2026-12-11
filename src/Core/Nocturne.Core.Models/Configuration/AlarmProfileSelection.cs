@@ -22,7 +22,8 @@ public static class AlarmProfileSelection
 {
     /// <summary>
     /// The alarm of an urgency the configuration gives at <paramref name="now"/>: the
-    /// <see cref="Effective"/> profile, whether it fires, plays its sound and vibrates, and the volumes it plays at.
+    /// <see cref="Effective"/> profile, whether it fires, plays its sound and vibrates, the pattern it vibrates and
+    /// the volumes it plays at.
     /// </summary>
     /// <param name="config">The tenant's alarm configuration.</param>
     /// <param name="urgency">Whether the alarm is a warning or an urgent alarm.</param>
@@ -55,6 +56,7 @@ public static class AlarmProfileSelection
                 config.VibrationEnabled
                 && profile.Vibration is not { Enabled: false }
                 && !MutedByDoNotDisturb(profile, quietHours),
+            VibrationPattern = AlarmVibrationPatterns.For(profile),
             MaxVolume = ScaledVolume((profile.Audio ?? new()).MaxVolume, config.GlobalVolume),
             StartVolume = ScaledVolume((profile.Audio ?? new()).StartVolume, config.GlobalVolume),
             EmergencyContacts = profile.Visual is { ShowEmergencyContacts: true }
