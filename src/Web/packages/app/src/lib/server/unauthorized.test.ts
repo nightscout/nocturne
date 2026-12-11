@@ -9,7 +9,12 @@ const ENDPOINT = "https://nocturne.test/_app/remote/abc123/getThing";
  * The locals of a query the browser calls, as the hooks leave them. `referer` is the page the
  * browser says made the call.
  */
-function browserQuery(isShareHost: boolean, referer?: string, guestLinkExpired = false) {
+function browserQuery(
+  isShareHost: boolean,
+  referer?: string,
+  guestLinkExpired = false,
+  isGuestSession = false
+) {
   const request = new Request(ENDPOINT, {
     headers: {
       "x-forwarded-host": "nocturne.test",
@@ -19,6 +24,7 @@ function browserQuery(isShareHost: boolean, referer?: string, guestLinkExpired =
   const hookEvent = { isRemoteRequest: true, request, url: new URL(ENDPOINT) };
   return {
     isShareHost,
+    isGuestSession,
     guestLinkExpired,
     signInAddress: () => signInAddressForRequest(hookEvent),
   };
@@ -47,6 +53,14 @@ describe("answerUnauthorizedQuery", () => {
 
     expect(isHttpError(thrown) && thrown.status).toBe(401);
     expect(thrown).not.toHaveProperty("location");
+  });
+
+  it("fails a live guest with a plain 401 rather than sending it to sign in", () => {
+    const thrown = answerFor(browserQuery(false, "https://nocturne.test/reports", false, true));
+
+    expect(isRedirect(thrown)).toBe(false);
+    expect(thrown).toMatchObject({ status: 401, body: { message: "Unauthorized" } });
+    expect(thrown).not.toMatchObject({ body: { code: expect.anything() } });
   });
 
   it("sends an expired session to sign in, returning to the page it was on", () => {
