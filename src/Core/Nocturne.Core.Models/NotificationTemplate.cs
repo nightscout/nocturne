@@ -11,7 +11,7 @@ namespace Nocturne.Core.Models;
 public class NotificationTemplate
 {
     /// <summary>
-    /// Dot-delimited type string (e.g., "tracker.unconfigured", "glucose.predicted_low")
+    /// Dot-delimited type string (e.g., "meal_matching.suggested_match", "alert.firing")
     /// </summary>
     public required string Type { get; init; }
 

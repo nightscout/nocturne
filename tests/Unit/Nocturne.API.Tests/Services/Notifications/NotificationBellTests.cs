@@ -22,7 +22,6 @@ public class NotificationBellTests
         [InAppNotificationType.AlertHeld] = (AlwaysInBellReason.Safety, true),
         [InAppNotificationType.AlertChannelNotSending] = (AlwaysInBellReason.Safety, false),
         [InAppNotificationType.AlertsDeviceClockAhead] = (AlwaysInBellReason.Safety, false),
-        [InAppNotificationType.GlucosePredictedLow] = (AlwaysInBellReason.Safety, false),
         [InAppNotificationType.TeamStaffWaiting] = (AlwaysInBellReason.Safety, false),
 
         [InAppNotificationType.TeamStaffJoined] = (null, false),
@@ -37,10 +36,6 @@ public class NotificationBellTests
         [InAppNotificationType.GlucoseCompressionLowReview] = (null, false),
         [InAppNotificationType.ExternalOperator] = (null, false),
         [InAppNotificationType.ExternalApp] = (null, false),
-        [InAppNotificationType.TrackerUnconfigured] = (null, false),
-        [InAppNotificationType.TrackerAlert] = (null, false),
-        [InAppNotificationType.SystemStatisticsSummary] = (null, false),
-        [InAppNotificationType.SystemHelpResponse] = (null, false),
         [InAppNotificationType.MembershipRequested] = (null, false),
         [InAppNotificationType.MembershipApproved] = (null, false),
         [InAppNotificationType.MembershipDenied] = (null, false),
@@ -88,8 +83,8 @@ public class NotificationBellTests
         var service = new InAppNotificationService(
             repository.Object, _broadcast.Object, Templates, _bell, [], NullLogger<InAppNotificationService>.Instance);
         var user = Member.ToString();
-        await _bell.SetShownInBellAsync(Member, InAppNotificationType.TrackerAlert, false);
-        await _mutes.SetMutedAsync(Member, InAppNotificationType.GlucosePredictedLow.ToWireString(), true);
+        await _bell.SetShownInBellAsync(Member, InAppNotificationType.MealMatchingSuggestedMatch, false);
+        await _mutes.SetMutedAsync(Member, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), true);
         repository.Setup(r => r.MarkAllAsReadAsync(user, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
@@ -97,31 +92,31 @@ public class NotificationBellTests
 
         repository.Verify(r => r.MarkAllAsReadAsync(
             user,
-            It.Is<IReadOnlyCollection<string>>(types => types.Single() == InAppNotificationType.TrackerAlert.ToWireString()),
+            It.Is<IReadOnlyCollection<string>>(types => types.Single() == InAppNotificationType.MealMatchingSuggestedMatch.ToWireString()),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task TheHiddenTypesAreTheOnesTurnedOffBarThoseThatAlwaysShow()
     {
-        await _bell.SetShownInBellAsync(Member, InAppNotificationType.TrackerAlert, false);
-        await _mutes.SetMutedAsync(Member, InAppNotificationType.GlucosePredictedLow.ToWireString(), true);
+        await _bell.SetShownInBellAsync(Member, InAppNotificationType.MealMatchingSuggestedMatch, false);
+        await _mutes.SetMutedAsync(Member, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), true);
 
-        (await _bell.HiddenTypesAsync(Member.ToString())).Should().Equal(InAppNotificationType.TrackerAlert.ToWireString());
+        (await _bell.HiddenTypesAsync(Member.ToString())).Should().Equal(InAppNotificationType.MealMatchingSuggestedMatch.ToWireString());
         (await _bell.HiddenTypesAsync("not-a-subject")).Should().BeEmpty();
     }
 
     [Fact]
     public async Task TheSettingsListEveryTypeShownUntilTheMemberTurnsItOff()
     {
-        await _bell.SetShownInBellAsync(Member, InAppNotificationType.TrackerAlert, false);
+        await _bell.SetShownInBellAsync(Member, InAppNotificationType.MealMatchingSuggestedMatch, false);
 
         var settings = await _bell.GetSettingsAsync(Member);
 
         settings.Select(s => s.Type).Should().BeEquivalentTo(Enum.GetValues<InAppNotificationType>());
-        settings.Where(s => !s.ShownInBell).Select(s => s.Type).Should().Equal(InAppNotificationType.TrackerAlert);
-        settings.Single(s => s.Type == InAppNotificationType.TrackerAlert).Should().BeEquivalentTo(
-            new NotificationBellSetting(InAppNotificationType.TrackerAlert, NotificationCategory.Alert, null, false));
+        settings.Where(s => !s.ShownInBell).Select(s => s.Type).Should().Equal(InAppNotificationType.MealMatchingSuggestedMatch);
+        settings.Single(s => s.Type == InAppNotificationType.MealMatchingSuggestedMatch).Should().BeEquivalentTo(
+            new NotificationBellSetting(InAppNotificationType.MealMatchingSuggestedMatch, NotificationCategory.ActionRequired, null, false));
         settings.Single(s => s.Type == InAppNotificationType.AlertHeld).Should().BeEquivalentTo(
             new NotificationBellSetting(InAppNotificationType.AlertHeld, NotificationCategory.Alert, AlwaysInBellReason.Safety, true));
     }
@@ -141,8 +136,8 @@ public class NotificationBellTests
     [Fact]
     public async Task TurningATypeBackOnShowsItAgain()
     {
-        await _bell.SetShownInBellAsync(Member, InAppNotificationType.TrackerAlert, false);
-        await _bell.SetShownInBellAsync(Member, InAppNotificationType.TrackerAlert, true);
+        await _bell.SetShownInBellAsync(Member, InAppNotificationType.MealMatchingSuggestedMatch, false);
+        await _bell.SetShownInBellAsync(Member, InAppNotificationType.MealMatchingSuggestedMatch, true);
 
         (await _bell.GetSettingsAsync(Member)).Should().OnlyContain(s => s.ShownInBell);
         _mutes.Of(Member).Should().BeEmpty();
@@ -166,9 +161,9 @@ public class NotificationBellTests
         _notifications.Setup(r => r.GetActiveAsync(Member.ToString(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NpgsqlException("database unavailable"));
 
-        (await _bell.SetShownInBellAsync(Member, InAppNotificationType.TrackerAlert, false)).Should().BeTrue();
+        (await _bell.SetShownInBellAsync(Member, InAppNotificationType.MealMatchingSuggestedMatch, false)).Should().BeTrue();
 
-        _mutes.Of(Member).Should().BeEquivalentTo([InAppNotificationType.TrackerAlert.ToWireString()]);
+        _mutes.Of(Member).Should().BeEquivalentTo([InAppNotificationType.MealMatchingSuggestedMatch.ToWireString()]);
         _broadcast.VerifyNoOtherCalls();
     }
 
@@ -176,11 +171,11 @@ public class NotificationBellTests
     public async Task ASavedSwitchIsSentAgainToTheMembersOwnTabsForEachActiveNoticeOfTheType()
     {
         var user = Member.ToString();
-        var due = Stored(user, InAppNotificationType.TrackerAlert);
+        var due = Stored(user, InAppNotificationType.MealMatchingSuggestedMatch);
         var approved = Stored(user, InAppNotificationType.MembershipApproved);
         _notifications.Setup(r => r.GetActiveAsync(user, It.IsAny<CancellationToken>())).ReturnsAsync([due, approved]);
 
-        await _bell.SetShownInBellAsync(Member, InAppNotificationType.TrackerAlert, false);
+        await _bell.SetShownInBellAsync(Member, InAppNotificationType.MealMatchingSuggestedMatch, false);
 
         _broadcast.Verify(b => b.BroadcastNotificationUpdatedAsync(user, It.Is<InAppNotificationDto>(
             d => d.Id == due.Id && !d.ShownInBell)), Times.Once);
@@ -211,17 +206,17 @@ public class NotificationBellTests
     {
         var shownInBell = await _bell.ForRecipientAsync("not-a-subject");
 
-        shownInBell(InAppNotificationType.TrackerAlert.ToWireString()).Should().BeTrue();
+        shownInBell(InAppNotificationType.MealMatchingSuggestedMatch.ToWireString()).Should().BeTrue();
     }
 
     [Fact]
     public async Task ATypeThatAlwaysShowsShowsEvenWithAStoredRow()
     {
-        await _mutes.SetMutedAsync(Member, InAppNotificationType.GlucosePredictedLow.ToWireString(), true);
+        await _mutes.SetMutedAsync(Member, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), true);
 
-        (await _bell.ForRecipientAsync(Member.ToString()))(InAppNotificationType.GlucosePredictedLow.ToWireString())
+        (await _bell.ForRecipientAsync(Member.ToString()))(InAppNotificationType.AlertsDeviceClockAhead.ToWireString())
             .Should().BeTrue();
-        (await _bell.GetSettingsAsync(Member)).Single(s => s.Type == InAppNotificationType.GlucosePredictedLow)
+        (await _bell.GetSettingsAsync(Member)).Single(s => s.Type == InAppNotificationType.AlertsDeviceClockAhead)
             .ShownInBell.Should().BeTrue();
     }
 
@@ -231,11 +226,11 @@ public class NotificationBellTests
         var service = new InAppNotificationService(
             _notifications.Object, _broadcast.Object, Templates, _bell, [], NullLogger<InAppNotificationService>.Instance);
         var user = Member.ToString();
-        var muted = Stored(user, InAppNotificationType.TrackerAlert);
+        var muted = Stored(user, InAppNotificationType.MealMatchingSuggestedMatch);
         var shown = Stored(user, InAppNotificationType.MembershipApproved);
-        var safety = Stored(user, InAppNotificationType.GlucosePredictedLow);
-        await _bell.SetShownInBellAsync(Member, InAppNotificationType.TrackerAlert, false);
-        await _mutes.SetMutedAsync(Member, InAppNotificationType.GlucosePredictedLow.ToWireString(), true);
+        var safety = Stored(user, InAppNotificationType.AlertsDeviceClockAhead);
+        await _bell.SetShownInBellAsync(Member, InAppNotificationType.MealMatchingSuggestedMatch, false);
+        await _mutes.SetMutedAsync(Member, InAppNotificationType.AlertsDeviceClockAhead.ToWireString(), true);
         _notifications.Setup(r => r.GetActiveAsync(user, It.IsAny<CancellationToken>())).ReturnsAsync([muted, shown, safety]);
         _notifications.Setup(r => r.GetActiveBySourceAsync(user, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _notifications.Setup(r => r.CreateAsync(It.IsAny<InAppNotification>(), It.IsAny<CancellationToken>()))
@@ -245,19 +240,19 @@ public class NotificationBellTests
         _notifications.Setup(r => r.MarkAllAsReadAsync(user, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([shown]);
 
         var listed = await service.GetActiveNotificationsAsync(user);
-        await service.CreateNotificationAsync(user, InAppNotificationType.TrackerAlert.ToWireString(), "due");
+        await service.CreateNotificationAsync(user, InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(), "due");
         await service.CreateNotificationAsync(user, InAppNotificationType.MembershipApproved.ToWireString(), "approved");
         await service.MarkAsReadAsync(muted.Id, user);
         await service.MarkAllAsReadAsync(user);
 
         listed.ToDictionary(d => d.Type, d => d.ShownInBell).Should().BeEquivalentTo(new Dictionary<string, bool>
         {
-            [InAppNotificationType.TrackerAlert.ToWireString()] = false,
+            [InAppNotificationType.MealMatchingSuggestedMatch.ToWireString()] = false,
             [InAppNotificationType.MembershipApproved.ToWireString()] = true,
-            [InAppNotificationType.GlucosePredictedLow.ToWireString()] = true,
+            [InAppNotificationType.AlertsDeviceClockAhead.ToWireString()] = true,
         });
         _broadcast.Verify(b => b.BroadcastNotificationCreatedAsync(user, It.Is<InAppNotificationDto>(
-            d => d.Type == InAppNotificationType.TrackerAlert.ToWireString() && !d.ShownInBell)), Times.Once);
+            d => d.Type == InAppNotificationType.MealMatchingSuggestedMatch.ToWireString() && !d.ShownInBell)), Times.Once);
         _broadcast.Verify(b => b.BroadcastNotificationCreatedAsync(user, It.Is<InAppNotificationDto>(
             d => d.Type == InAppNotificationType.MembershipApproved.ToWireString() && d.ShownInBell)), Times.Once);
         _broadcast.Verify(b => b.BroadcastNotificationUpdatedAsync(user, It.Is<InAppNotificationDto>(
