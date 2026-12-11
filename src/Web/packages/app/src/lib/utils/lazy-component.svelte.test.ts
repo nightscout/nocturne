@@ -114,9 +114,7 @@ describe("lazyComponent", () => {
     });
 
     it("drops open to false after the last retry fails, and a later open starts a fresh round", async () => {
-      const loader = vi
-        .fn<() => Promise<{ default: never }>>()
-        .mockRejectedValue(failure);
+      const loader = vi.fn<() => Promise<{ default: never }>>().mockRejectedValue(failure);
       const { lazy, cleanup, setOpen } = setup(loader);
       setOpen(true);
       await advance(1000 + 2000 + 4000 - 1);
@@ -190,9 +188,7 @@ describe("lazyComponent", () => {
 
     it("does not retry an import that fails after the owner closed it", async () => {
       let reject!: (e: unknown) => void;
-      const loader = vi.fn(
-        () => new Promise<{ default: never }>((_, r) => (reject = r))
-      );
+      const loader = vi.fn(() => new Promise<{ default: never }>((_, r) => (reject = r)));
       const { cleanup, setOpen } = setup(loader);
       setOpen(true);
       setOpen(false);
@@ -203,9 +199,7 @@ describe("lazyComponent", () => {
     });
 
     it("cancels the pending retry when the owner is destroyed", async () => {
-      const loader = vi
-        .fn<() => Promise<{ default: never }>>()
-        .mockRejectedValue(failure);
+      const loader = vi.fn<() => Promise<{ default: never }>>().mockRejectedValue(failure);
       const { cleanup, setOpen } = setup(loader);
       setOpen(true);
       await advance(0);

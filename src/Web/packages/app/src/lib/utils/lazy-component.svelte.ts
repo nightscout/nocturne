@@ -16,11 +16,10 @@ const RETRY_DELAYS_MS = [1000, 2000, 4000];
  * Imports a component the first time `open` turns true and keeps it loaded, so a dialog rendered
  * from it keeps its close transition. Nothing renders while the chunk loads.
  *
- * A rejected import is logged and, while `open` is still wanted, retried after
- * each delay in {@link RETRY_DELAYS_MS}. Only when the last retry fails does
- * `open` drop back to false. Closing or the owner's destruction cancels a
- * pending retry, and the next open starts a fresh round. A close counts when it
- * is written, so a close and an open before the next flush still restart it.
+ * A rejected import is logged and, while `open` is still wanted, retried after each delay in
+ * {@link RETRY_DELAYS_MS}. Only when the last retry fails does `open` drop back to false. Closing or
+ * the owner's destruction cancels a pending retry, and the next open starts a fresh round. A close
+ * counts when it is written, so a close and an open before the next flush still restart it.
  *
  * Call during component initialization: the import runs from an `$effect`.
  */
