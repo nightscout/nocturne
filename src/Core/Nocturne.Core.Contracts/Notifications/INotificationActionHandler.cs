@@ -15,17 +15,11 @@ namespace Nocturne.Core.Contracts.Notifications;
 /// handler declines either by returning <see cref="NotHandled"/>.
 /// </param>
 /// <param name="Archive">If non-null, the orchestrator archives the notification with this reason.</param>
-/// <param name="RefusedScope">
-/// The scope the caller lacks, when the handler refused the action for it. A refusal is never
-/// handled and never archives, not even <c>dismiss</c> or <c>navigate</c>, so the notification stays.
-/// </param>
 public readonly record struct NotificationActionResult(
     bool Handled,
-    NotificationArchiveReason? Archive = null,
-    string? RefusedScope = null)
+    NotificationArchiveReason? Archive = null)
 {
     public static NotificationActionResult NotHandled => new(false);
-    public static NotificationActionResult RefusedFor(string scope) => new(false, RefusedScope: scope);
     public static NotificationActionResult HandledNoArchive => new(true);
     public static NotificationActionResult Completed => new(true, NotificationArchiveReason.Completed);
     public static NotificationActionResult Dismissed => new(true, NotificationArchiveReason.Dismissed);
@@ -40,6 +34,14 @@ public interface INotificationActionHandler
     /// The notification type string this handler is responsible for (e.g., "SuggestedMealMatch")
     /// </summary>
     string NotificationType { get; }
+
+    /// <summary>
+    /// The scope a caller needs, beyond the gate on the action endpoint, for this handler to run
+    /// <paramref name="actionId"/>, or null when it needs none. A caller without it never reaches
+    /// <see cref="HandleAsync"/>: <c>dismiss</c> and <c>navigate</c> are then only archived, and any
+    /// other action is refused for the scope.
+    /// </summary>
+    string? RequiredScope(string actionId);
 
     /// <param name="notificationId">The notification ID being acted on.</param>
     /// <param name="actionId">The specific action to execute (e.g., "accept", "dismiss").</param>

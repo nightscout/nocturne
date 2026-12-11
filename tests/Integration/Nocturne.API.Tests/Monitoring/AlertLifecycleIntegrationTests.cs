@@ -7,6 +7,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -96,6 +97,30 @@ public class AlertLifecycleIntegrationTests : ApiIntegrationTestBase
         var excursion = body.EnumerateArray()
             .First(e => e.GetProperty("id").GetString() == excursionId.ToString());
         excursion.GetProperty("alertRuleId").GetString().Should().Be(ruleId.ToString());
+    }
+
+    [Fact]
+    public async Task GetActiveAlerts_ServesWhetherTheCallersAcknowledgementReachesEveryone()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var ruleId = await AuthTestHelpers.SeedAlertRuleAsync(Fixture, _tenantId);
+        var (excursionId, _) = await AuthTestHelpers.SeedAlertExcursionAsync(Fixture, _tenantId, ruleId);
+        var (_, readerToken) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(
+            conn, _tenantId, "AlertLifecycle Reader", [Scope.AlertsRead]);
+
+        async Task<bool> AcknowledgesForEveryone(string token)
+        {
+            using var client = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, token);
+            var active = JsonSerializer.Deserialize<JsonElement>(
+                await client.GetStringAsync("/api/v4/alerts/active"));
+            return active.EnumerateArray()
+                .Single(e => e.GetProperty("id").GetGuid() == excursionId)
+                .GetProperty("acknowledgesForEveryone").GetBoolean();
+        }
+
+        (await AcknowledgesForEveryone(_accessToken)).Should().BeTrue();
+        (await AcknowledgesForEveryone(readerToken)).Should().BeFalse(
+            "a member without alerts.readwrite only mutes the alert for themselves");
     }
 
     [Fact]

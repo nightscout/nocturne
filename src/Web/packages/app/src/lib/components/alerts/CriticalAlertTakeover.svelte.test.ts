@@ -63,6 +63,7 @@ function excursion(
     severity: AlertRuleSeverity.Critical,
     startedAt: new Date().toISOString(),
     activeInstances: [{ id: `inst-${id}` }],
+    acknowledgesForEveryone: true,
     ...overrides,
   };
 }
@@ -126,6 +127,24 @@ describe("CriticalAlertTakeover", () => {
     await page.getByRole("button", { name: "Acknowledge" }).click();
 
     expect(calls.acks).toEqual([{ excursionId: "a", request: {} }]);
+  });
+
+  it("labels the press Mute for me when the server says it mutes for the caller only", async () => {
+    activeAlerts = [excursion("a", { acknowledgesForEveryone: false })];
+
+    render(CriticalAlertTakeover);
+
+    await expect.element(page.getByRole("button", { name: "Mute for me" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Acknowledge" }).elements()).toHaveLength(0);
+  });
+
+  it("labels the press Acknowledge when the server says so, whatever the page's permissions", async () => {
+    pageState.data = { hasAccount: true, effectivePermissions: ["alerts.read"] };
+    activeAlerts = [excursion("a", { acknowledgesForEveryone: true })];
+
+    render(CriticalAlertTakeover);
+
+    await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
   });
 
   it("snoozes the excursion's instance", async () => {

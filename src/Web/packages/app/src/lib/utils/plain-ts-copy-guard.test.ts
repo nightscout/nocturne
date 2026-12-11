@@ -60,7 +60,7 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/utils/connector-json-schema.ts": [LABEL_MODULES, 1],
   "lib/utils/data-source-display.ts": [LABEL_MODULES, 7],
   "lib/utils/missing-therapy-setting.ts": [LABEL_MODULES, 20],
-  "lib/utils/notification-labels.ts": [LABEL_MODULES, 37],
+  "lib/utils/notification-labels.ts": [LABEL_MODULES, 38],
   "lib/utils/platform-categories.ts": [LABEL_MODULES, 2],
   "lib/utils/uploader-labels.ts": [LABEL_MODULES, 13],
   "hooks.client.ts": [SERVER_SENTENCES, 1],

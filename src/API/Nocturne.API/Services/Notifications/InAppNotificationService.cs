@@ -397,12 +397,7 @@ public class InAppNotificationService : IInAppNotificationService
             notificationId
         );
 
-        var builtInArchive = actionId.ParseNotificationActionId() switch
-        {
-            NotificationActionId.Dismiss => NotificationArchiveReason.Dismissed,
-            NotificationActionId.Navigate => NotificationArchiveReason.Completed,
-            _ => (NotificationArchiveReason?)null,
-        };
+        var builtInArchive = actionId.ParseNotificationActionId().BuiltInArchive();
 
         if (_actionHandlers.TryGetValue(notification.Type, out var handler))
         {
@@ -415,9 +410,9 @@ public class InAppNotificationService : IInAppNotificationService
                 cancellationToken
             );
 
-            if (result.Handled || result.RefusedScope is not null || builtInArchive is null)
+            if (result.Handled || builtInArchive is null)
             {
-                if (result.RefusedScope is null && result.Archive is { } reason)
+                if (result.Archive is { } reason)
                 {
                     await ArchiveNotificationAsync(notificationId, reason, userId, cancellationToken);
                 }

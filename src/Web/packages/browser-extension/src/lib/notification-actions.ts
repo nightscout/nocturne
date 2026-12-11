@@ -1,5 +1,4 @@
 import {
-  InAppNotificationType,
   NotificationActionId,
   type InAppNotificationDto,
   type NotificationsClient,
@@ -10,7 +9,8 @@ import { resolve } from "./sveltekit/app-paths";
 /**
  * Runs an in-app notification's action the way the app does (`notificationDestination`) and
  * answers with the page of the linked server to open, if any. The app's dialogs live on its
- * notifications page, so an action that opens one there opens that page here.
+ * notifications page, so an action that opens one there opens that page here. The server serves
+ * only the actions this credential can run, so any other action runs on the server.
  *
  * `rendersLinks` is true where `NotificationItem` draws the action, whose link button has
  * already opened the page of a `link` action.
@@ -26,16 +26,12 @@ export async function runNotificationAction(
 
   const destination = notificationDestination(notification, actionId);
   if (!destination) {
-    // The extension's credential holds device.notify, not alerts.readwrite, so the server runs an
-    // action only on an alert.firing notification for it (NotificationsController.ExecuteAction).
-    // On the server the dismiss and navigate actions only archive, which the archive endpoint does
-    // without a scope (the item's link has opened the navigate action's page). Any other action
-    // opens the site's notifications page, where the person's own session runs it.
-    if (actionId === NotificationActionId.Dismiss || actionId === NotificationActionId.Navigate) {
+    // An external notice's link button, which the item draws whatever the server serves, has opened
+    // its page; what is left is the archive, which needs no scope.
+    if (actionId === NotificationActionId.Navigate) {
       await api.notifications.dismissNotification(id);
       return null;
     }
-    if (notification.type !== InAppNotificationType.AlertFiring) return resolve("notifications");
     await api.notifications.executeAction(id, actionId);
     return null;
   }

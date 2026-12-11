@@ -272,9 +272,9 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
     }
 
     private Task<InAppNotificationDto> CreateMealMatchAsync(
-        Guid foodEntryId, Guid? carbIntakeId = null, decimal snapshotCarbs = 12) =>
+        Guid foodEntryId, Guid? carbIntakeId = null, decimal snapshotCarbs = 12, string? userId = null) =>
         WithServiceAsync(s => s.CreateNotificationAsync(
-            OwnerUserId,
+            userId ?? OwnerUserId,
             MealMatchType,
             "Suggested meal match",
             NotificationCategory.ActionRequired,
@@ -330,16 +330,28 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task ExecuteAction_AcceptingAMealMatchWithoutTheTreatmentsWriteScope_FailsAndLeavesBoth()
+    public async Task AMemberWithoutTheTreatmentsWriteScope_IsNotServedAcceptAndIsRefusedIt()
     {
+        HttpClient member;
+        Guid memberId;
+        await using (var conn = await OpenPostgresAsync())
+        {
+            (memberId, var token) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(
+                conn, Fixture.TenantId, "Meal member", [Scope.AlertsReadWrite, Scope.FoodReadWrite]);
+            member = AuthTestHelpers.CreateBearerClient(Fixture, token);
+        }
+
         var carbIntakeId = await SeedCarbIntakeAsync();
         var foodEntryId = await SeedFoodEntryAsync();
-        var created = await CreateMealMatchAsync(foodEntryId, carbIntakeId);
+        var created = await CreateMealMatchAsync(foodEntryId, carbIntakeId, userId: memberId.ToString());
 
-        // The service scope has no request, so the handler reads no granted scope.
-        var result = await WithServiceAsync(s => s.ExecuteActionAsync(created.Id, "accept", OwnerUserId));
+        var listed = await member.GetFromJsonAsync<List<InAppNotificationDto>>("/api/v4/notifications");
+        listed!.Single(n => n.Id == created.Id).Actions.Select(a => a.ActionId)
+            .Should().Equal(NotificationActionId.Dismiss.ToWireString());
 
-        result.Should().Be(NotificationActionResult.RefusedFor(Scope.TreatmentsReadWrite));
+        var response = await member.PostAsync($"/api/v4/notifications/{created.Id}/actions/accept", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await StoredFoodEntryAsync(foodEntryId)).Should().Be((ConnectorFoodEntryStatus.Pending, (Guid?)null));
         (await LinkedFoodRowsAsync(carbIntakeId)).Should().Be(0);
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);

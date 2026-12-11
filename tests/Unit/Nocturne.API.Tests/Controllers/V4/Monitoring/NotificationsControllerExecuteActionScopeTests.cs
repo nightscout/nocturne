@@ -2,13 +2,18 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Monitoring;
-using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Services.NotificationActionHandlers;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
@@ -16,10 +21,10 @@ using Xunit;
 namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
 
 /// <summary>
-/// Pins the narrowing on <see cref="NotificationsController.ExecuteAction"/> for a caller admitted
-/// only by <c>device.notify</c>: it reaches the dispatcher for an <c>alert.firing</c> notification,
-/// and on any other type of its own it may only <c>dismiss</c>, which is the plain archive and runs
-/// no handler.
+/// Pins what <see cref="NotificationsController.ExecuteAction"/> answers through
+/// <see cref="NotificationActionAccess"/>, with the real handlers' scope declarations. A caller admitted
+/// only by <c>device.notify</c> reaches the dispatcher for an <c>alert.firing</c> notification, and on any
+/// other type of its own it may only <c>dismiss</c>, which is the plain archive and runs no handler.
 /// </summary>
 [Trait("Category", "Unit")]
 public class NotificationsControllerExecuteActionScopeTests
@@ -41,6 +46,22 @@ public class NotificationsControllerExecuteActionScopeTests
 
     private static readonly HashSet<string> AlertsWriter = [Scope.AlertsReadWrite];
 
+    internal static NotificationActionAccess RealAccess(IAlertAcknowledgementService acknowledgements) =>
+        new(
+            [
+                new MealMatchActionHandler(
+                    Mock.Of<IConnectorFoodEntryRepository>(),
+                    Mock.Of<IMealMatchLinker>(),
+                    NullLogger<MealMatchActionHandler>.Instance),
+                new AlertActionHandler(
+                    acknowledgements,
+                    Mock.Of<ITenantAccessor>(),
+                    Mock.Of<IHttpContextAccessor>(),
+                    NullLogger<AlertActionHandler>.Instance),
+            ],
+            acknowledgements,
+            Mock.Of<ITenantAccessor>());
+
     private NotificationsController CreateController(IReadOnlySet<string> grantedScopes)
     {
         var httpContext = new DefaultHttpContext();
@@ -53,6 +74,7 @@ public class NotificationsControllerExecuteActionScopeTests
 
         return new NotificationsController(
             _notifications.Object,
+            RealAccess(Mock.Of<IAlertAcknowledgementService>()),
             Mock.Of<INotificationBell>(),
             Mock.Of<ILogger<NotificationsController>>())
         {
@@ -95,25 +117,78 @@ public class NotificationsControllerExecuteActionScopeTests
             .ReturnsAsync(result);
 
     [Fact]
-    public async Task AHandlerRefusalForAScope_IsForbiddenNamingThatScope()
+    public async Task AcceptingAMealMatchWithoutTheTreatmentsWriteScope_IsForbiddenNamingThatScopeWithoutDispatching()
     {
         var id = Guid.CreateVersion7();
-        ActionReturns(id, "accept", NotificationActionResult.RefusedFor(Scope.TreatmentsReadWrite));
+        NotificationIsOfType(id, MealMatchType);
+        ActionSucceeds(id, "accept");
+        ArchiveSucceeds(id);
 
         var result = await CreateController(AlertsWriter).ExecuteAction(id, "accept");
 
         result.ShouldBeScopeRefusal(Scope.TreatmentsReadWrite);
+        NothingRan();
+    }
+
+    [Fact]
+    public async Task AcceptingAMealMatchWithTheTreatmentsWriteScope_Dispatches()
+    {
+        var id = Guid.CreateVersion7();
+        NotificationIsOfType(id, MealMatchType);
+        ActionSucceeds(id, "accept");
+
+        var result = await CreateController(new HashSet<string> { Scope.AlertsReadWrite, Scope.TreatmentsReadWrite })
+            .ExecuteAction(id, "accept");
+
+        result.Should().BeOfType<NoContentResult>();
+        _notifications.Verify(
+            s => s.ExecuteActionAsync(id, "accept", Subject.ToString(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task DismissingAMealMatchWithoutTheFoodWriteScope_ArchivesWithoutRunningTheHandlersFoodWrite()
+    {
+        var id = Guid.CreateVersion7();
+        NotificationIsOfType(id, MealMatchType);
+        ActionSucceeds(id, "dismiss");
+        ArchiveSucceeds(id);
+
+        var result = await CreateController(AlertsWriter).ExecuteAction(id, "dismiss");
+
+        result.Should().BeOfType<NoContentResult>();
+        _notifications.Verify(
+            s => s.ArchiveNotificationAsync(
+                id, NotificationArchiveReason.Dismissed, Subject.ToString(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _notifications.Verify(
+            s => s.ExecuteActionAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]
     public async Task ANotificationOrActionNoOneHandles_IsNotFound()
     {
         var id = Guid.CreateVersion7();
-        ActionReturns(id, "accept", NotificationActionResult.NotHandled);
+        NotificationIsOfType(id, MealMatchType);
+        ActionReturns(id, "review", NotificationActionResult.NotHandled);
 
-        var result = await CreateController(AlertsWriter).ExecuteAction(id, "accept");
+        var result = await CreateController(AlertsWriter).ExecuteAction(id, "review");
 
         result.Should().BeOfType<NotFoundResult>();
+    }
+
+    [Fact]
+    public async Task ANotificationTheCallerDoesNotOwn_IsNotFoundWithoutDispatching()
+    {
+        var id = Guid.CreateVersion7();
+        ActionSucceeds(id, "accept");
+
+        var result = await CreateController(new HashSet<string> { Scope.FullAccess }).ExecuteAction(id, "accept");
+
+        result.Should().BeOfType<NotFoundResult>();
+        NothingRan();
     }
 
     [Theory]
@@ -185,9 +260,10 @@ public class NotificationsControllerExecuteActionScopeTests
     }
 
     [Fact]
-    public async Task DeviceNotifyOnly_DismissingANotificationTheCallerDoesNotOwn_IsNotFound()
+    public async Task DeviceNotifyOnly_DismissingANotificationTheArchiveCannotFind_IsNotFound()
     {
         var id = Guid.CreateVersion7();
+        NotificationIsOfType(id, "external.app");
         _notifications
             .Setup(s => s.ArchiveNotificationAsync(
                 id, NotificationArchiveReason.Dismissed, It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -197,7 +273,7 @@ public class NotificationsControllerExecuteActionScopeTests
         var result = await CreateController(DeviceNotifyOnly).ExecuteAction(id, NotificationActionId.Dismiss.ToWireString());
 
         result.Should().BeOfType<NotFoundResult>(
-            "the archive is confined to the caller's own subject, which owns no such notification");
+            "the archive is confined to the caller's own subject, and found nothing to archive there");
     }
 
     [Fact]
@@ -239,16 +315,12 @@ public class NotificationsControllerExecuteActionScopeTests
         NotificationIsOfType(id, type);
         ActionSucceeds(id, actionId);
 
-        var result = await CreateController(AlertsWriter).ExecuteAction(id, actionId);
+        var result = await CreateController(new HashSet<string> { Scope.AlertsReadWrite, Scope.FoodReadWrite })
+            .ExecuteAction(id, actionId);
 
         result.Should().BeOfType<NoContentResult>();
         _notifications.Verify(
             s => s.ExecuteActionAsync(id, actionId, Subject.ToString(), It.IsAny<CancellationToken>()),
             Times.Once);
-        _notifications.Verify(
-            s => s.GetNotificationTypeAsync(
-                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never,
-            "the narrowing is only for a caller the capability scope admitted");
     }
 }
