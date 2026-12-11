@@ -1,11 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { ClockElement } from "#lib/api/index.js";
 import { GlucoseStatus } from "@nocturne/api-client";
-import {
-  buildStyleString,
-  clockBackgroundStyle,
-  getElementColor,
-} from "./utils";
+import { buildStyleString, clockBackgroundStyle, getElementColor } from "./utils";
 
 const dynamic = (): ClockElement => ({
   type: "sg",
@@ -14,15 +10,9 @@ const dynamic = (): ClockElement => ({
 
 describe("getElementColor", () => {
   it("paints a dynamic element in the neutral colour when the server gave no range", () => {
-    expect(getElementColor(dynamic(), undefined)).toBe(
-      "var(--muted-foreground)"
-    );
-    expect(getElementColor(dynamic(), GlucoseStatus.Stale)).toBe(
-      "var(--muted-foreground)"
-    );
-    expect(getElementColor(dynamic(), GlucoseStatus.Unknown)).toBe(
-      "var(--muted-foreground)"
-    );
+    expect(getElementColor(dynamic(), undefined)).toBe("var(--muted-foreground)");
+    expect(getElementColor(dynamic(), GlucoseStatus.Stale)).toBe("var(--muted-foreground)");
+    expect(getElementColor(dynamic(), GlucoseStatus.Unknown)).toBe("var(--muted-foreground)");
   });
 
   it("keeps a fixed colour whatever the reading", () => {
@@ -34,9 +24,7 @@ describe("getElementColor", () => {
   it("resolves the muted token to the theme's muted foreground", () => {
     const muted: ClockElement = { type: "delta", style: { color: "muted" } };
     expect(getElementColor(muted, undefined)).toBe("var(--muted-foreground)");
-    expect(getElementColor(muted, GlucoseStatus.Low)).toBe(
-      "var(--muted-foreground)"
-    );
+    expect(getElementColor(muted, GlucoseStatus.Low)).toBe("var(--muted-foreground)");
   });
 
   it.each([
@@ -52,9 +40,7 @@ describe("getElementColor", () => {
   it("takes the default rather than emitting an unknown token as CSS", () => {
     const unknown: ClockElement = { type: "sg", style: { color: "subtle" } };
     expect(getElementColor(unknown, undefined)).toBe("#ffffff");
-    expect(getElementColor({ type: "sg", style: {} }, undefined)).toBe(
-      "#ffffff"
-    );
+    expect(getElementColor({ type: "sg", style: {} }, undefined)).toBe("#ffffff");
   });
 
   it("does not resolve a token off the token map's prototype", () => {
@@ -75,27 +61,17 @@ describe("getElementColor", () => {
 describe("buildStyleString", () => {
   it("scales the font size the caller renders at", () => {
     const element: ClockElement = { type: "sg", size: 20 };
-    expect(buildStyleString(element, undefined, 2)).toContain(
-      "font-size: 40px"
-    );
-    expect(buildStyleString(element, undefined, 0.8)).toContain(
-      "font-size: 16px"
-    );
+    expect(buildStyleString(element, undefined, 2)).toContain("font-size: 40px");
+    expect(buildStyleString(element, undefined, 0.8)).toContain("font-size: 16px");
   });
 
   it("sizes an element that carries no size off its type's default", () => {
-    expect(buildStyleString({ type: "sg" }, undefined, 1)).toContain(
-      "font-size: 40px"
-    );
-    expect(buildStyleString({ type: "age" }, undefined, 1)).toContain(
-      "font-size: 10px"
-    );
+    expect(buildStyleString({ type: "sg" }, undefined, 1)).toContain("font-size: 40px");
+    expect(buildStyleString({ type: "age" }, undefined, 1)).toContain("font-size: 10px");
   });
 
   it("sizes an element of an unknown type off the global default", () => {
-    expect(buildStyleString({ type: "wormhole" }, undefined, 1)).toContain(
-      "font-size: 20px"
-    );
+    expect(buildStyleString({ type: "wormhole" }, undefined, 1)).toContain("font-size: 20px");
   });
 
   it("colours a dynamic element by the server's range", () => {
@@ -109,14 +85,8 @@ describe("clockBackgroundStyle", () => {
   const settings = { bgColor: true };
 
   it("takes the fallback, not a glucose colour, when the server gave no range", () => {
-    for (const status of [
-      undefined,
-      GlucoseStatus.Stale,
-      GlucoseStatus.Unknown,
-    ]) {
-      expect(clockBackgroundStyle(settings, status, "#0a0a0a")).toBe(
-        "background-color: #0a0a0a;"
-      );
+    for (const status of [undefined, GlucoseStatus.Stale, GlucoseStatus.Unknown]) {
+      expect(clockBackgroundStyle(settings, status, "#0a0a0a")).toBe("background-color: #0a0a0a;");
     }
   });
 

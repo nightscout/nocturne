@@ -21,9 +21,7 @@ describe("useSubmission", () => {
     const onSuccess = vi.fn();
     const submission = useSubmission();
 
-    await expect(submission.run(async () => false, onSuccess)).resolves.toBe(
-      false
-    );
+    await expect(submission.run(async () => false, onSuccess)).resolves.toBe(false);
     expect(onSuccess).not.toHaveBeenCalled();
     // Field issues are rendered by the form itself, so there's no form-level error.
     expect(submission.error).toBeNull();
@@ -93,7 +91,10 @@ describe("useSubmission", () => {
         throw new Error("follow-up failed");
       }
     );
-    await submission.run(async () => true, async () => false);
+    await submission.run(
+      async () => true,
+      async () => false
+    );
     expect(submission.saved).toBe(0);
 
     await submission.run(async () => true);

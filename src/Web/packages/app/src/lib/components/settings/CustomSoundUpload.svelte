@@ -98,10 +98,7 @@
     uploadError = null;
 
     try {
-      const sound = await uploadCustomSound(
-        selectedFile,
-        customName || undefined
-      );
+      const sound = await uploadCustomSound(selectedFile, customName || undefined);
       customSounds = [...customSounds, sound];
 
       selectedFile = null;
@@ -183,9 +180,7 @@
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Upload custom sound</DialogTitle>
-          <DialogDescription>
-            Choose an audio file to add to your sounds.
-          </DialogDescription>
+          <DialogDescription>Choose an audio file to add to your sounds.</DialogDescription>
         </DialogHeader>
 
         <div class="space-y-4 py-4">
@@ -233,13 +228,8 @@
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onclick={() => (uploadDialogOpen = false)}>
-            Cancel
-          </Button>
-          <Button
-            onclick={handleUpload}
-            disabled={!selectedFile || isUploading}
-          >
+          <Button variant="outline" onclick={() => (uploadDialogOpen = false)}>Cancel</Button>
+          <Button onclick={handleUpload} disabled={!selectedFile || isUploading}>
             {#if isUploading}
               <Loader2 class="h-4 w-4 mr-2 animate-spin" />
               Uploading...
@@ -281,9 +271,7 @@
       {#each customSounds as sound (sound.id)}
         <div class="flex items-center gap-3 p-3 rounded-lg border bg-muted/30">
           <div class="flex flex-1 items-center gap-3 min-w-0">
-            <div
-              class="flex items-center justify-center w-10 h-10 rounded-lg bg-primary/10"
-            >
+            <div class="flex items-center justify-center w-10 h-10 rounded-lg bg-primary/10">
               <FileAudio class="h-5 w-5 text-primary" />
             </div>
             <div class="flex-1 min-w-0">
@@ -299,9 +287,7 @@
               variant={previewingId === sound.id ? "default" : "ghost"}
               size="icon"
               onclick={() => handlePreview(sound)}
-              aria-label={previewingId === sound.id
-                ? "Stop"
-                : `Play ${sound.name}`}
+              aria-label={previewingId === sound.id ? "Stop" : `Play ${sound.name}`}
             >
               {#if previewingId === sound.id}
                 <Square class="h-4 w-4 fill-current" />

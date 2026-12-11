@@ -8,21 +8,16 @@ type ShellProps = {
 
 const shell = vi.hoisted(() => ({
   props: undefined as undefined | ShellProps,
-  glucoseTrack: undefined as
-    | undefined
-    | { lineColorMode: string; lineColor: string },
+  glucoseTrack: undefined as undefined | { lineColorMode: string; lineColor: string },
   predictionTrack: undefined as undefined | { displayMode: string },
 }));
 
-vi.mock(
-  "#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte",
-  () => ({
-    default: (anchor: unknown, props: ShellProps) => {
-      shell.props = props;
-      props.tracks?.(anchor);
-    },
-  })
-);
+vi.mock("#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte", () => ({
+  default: (anchor: unknown, props: ShellProps) => {
+    shell.props = props;
+    props.tracks?.(anchor);
+  },
+}));
 vi.mock("@nocturne/charts", async (original) => ({
   ...(await original<object>()),
   BasalTrack: () => {},
@@ -30,10 +25,7 @@ vi.mock("@nocturne/charts", async (original) => ({
   IobCobTrack: () => {},
   DeviceEventMarkers: () => {},
   TrackerMarkers: () => {},
-  GlucoseTrack: (
-    _anchor: unknown,
-    props: { lineColorMode: string; lineColor: string }
-  ) => {
+  GlucoseTrack: (_anchor: unknown, props: { lineColorMode: string; lineColor: string }) => {
     shell.glucoseTrack = {
       get lineColorMode() {
         return props.lineColorMode;
@@ -85,10 +77,7 @@ describe("ClockChart", () => {
     });
   }
 
-  function renderWith(
-    chartConfig: ClockChartConfig | undefined,
-    predictions: object | null = {}
-  ) {
+  function renderWith(chartConfig: ClockChartConfig | undefined, predictions: object | null = {}) {
     const source = { data: null, chart: null, predictions };
     return render(ClockChart, {
       props: { chartConfig, hours: undefined, glucoseUnits: "mg/dl" },

@@ -55,9 +55,7 @@
             {#if alert.snoozedUntil}
               <!-- Still listed: a snooze pauses notifications, it does not
                    acknowledge the alert. -->
-              <span
-                class="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground"
-              >
+              <span class="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground">
                 <BellOff class="h-3 w-3" />
                 Snoozed until {time(alert.snoozedUntil)}
               </span>
@@ -77,7 +75,10 @@
               </span>
             {/if}
             {#if alert.hold}
-              <div class="mt-1 flex items-start gap-1 text-xs text-muted-foreground" data-testid="alert-hold">
+              <div
+                class="mt-1 flex items-start gap-1 text-xs text-muted-foreground"
+                data-testid="alert-hold"
+              >
                 <Hourglass class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                 <div>
                   <p>{holdSinceText(alert.hold)} {heldOpenText()}</p>

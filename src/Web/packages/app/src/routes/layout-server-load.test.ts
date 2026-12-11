@@ -12,10 +12,10 @@ import { load } from "./+layout.server";
 
 /**
  * The root layout's load, exercised for the two decisions it makes on its own: which viewers get
- * their granted scopes resolved, and which saved preferences the page is drawn with. The UI
- * offers surfaces from those scopes, so a viewer resolved to nothing silently loses navigation
- * while every unit test around the filters stays green; and a share or guest viewer left without
- * the owner's preferences reads their glucose in units the owner never chose.
+ * their granted scopes resolved, and which saved preferences the page is drawn with. The UI offers
+ * surfaces from those scopes, so a viewer resolved to nothing silently loses navigation while every
+ * unit test around the filters stays green; and a share or guest viewer left without the owner's
+ * preferences reads their glucose in units the owner never chose.
  */
 
 type LoadEvent = Parameters<typeof load>[0];
@@ -65,7 +65,10 @@ function runLoad(situation: Situation) {
 
   const locals = {
     user: situation.memberPreferences
-      ? { preferences: situation.memberPreferences, defaultGlucoseUnits: situation.tenantDefaultUnits }
+      ? {
+          preferences: situation.memberPreferences,
+          defaultGlucoseUnits: situation.tenantDefaultUnits,
+        }
       : situation.isGuestSession
         ? { subjectId: "guest", name: "Guest" }
         : null,
@@ -121,7 +124,11 @@ describe("root layout load", () => {
   });
 
   it("registers the shell key, so a revalidation re-reads the grant and the viewer", async () => {
-    const { data, depends } = runLoad({ host: TENANT_HOST, resolved: ["*"], memberPreferences: {} });
+    const { data, depends } = runLoad({
+      host: TENANT_HOST,
+      resolved: ["*"],
+      memberPreferences: {},
+    });
     await data;
     expect(depends).toHaveBeenCalledExactlyOnceWith(SHELL_DATA_KEY);
   });
@@ -189,7 +196,11 @@ describe("root layout load", () => {
   });
 
   it("carries the 24-hour limit the auth handler resolved for a member", async () => {
-    const { data } = runLoad({ host: TENANT_HOST, resolved: ["glucose.read"], resolvedLimit: true });
+    const { data } = runLoad({
+      host: TENANT_HOST,
+      resolved: ["glucose.read"],
+      resolvedLimit: true,
+    });
 
     await expect(data).resolves.toMatchObject({ limitTo24Hours: true });
   });
@@ -365,11 +376,18 @@ describe("root layout load", () => {
   });
 
   it.each([
-    ["a signed-in member", { host: TENANT_HOST, memberPreferences: { glucoseUnits: "mg/dl" } }, true],
+    [
+      "a signed-in member",
+      { host: TENANT_HOST, memberPreferences: { glucoseUnits: "mg/dl" } },
+      true,
+    ],
     ["a guest", { host: TENANT_HOST, isGuestSession: true }, false],
     ["an anonymous visitor", { host: TENANT_HOST }, false],
     ["a share viewer", { host: SHARE_HOST, isShareHost: true }, false],
-  ] as [string, Situation, boolean][])("reports %s as having an account: %s", async (_, situation, hasAccount) => {
-    await expect(runLoad(situation).data).resolves.toMatchObject({ hasAccount });
-  });
+  ] as [string, Situation, boolean][])(
+    "reports %s as having an account: %s",
+    async (_, situation, hasAccount) => {
+      await expect(runLoad(situation).data).resolves.toMatchObject({ hasAccount });
+    }
+  );
 });

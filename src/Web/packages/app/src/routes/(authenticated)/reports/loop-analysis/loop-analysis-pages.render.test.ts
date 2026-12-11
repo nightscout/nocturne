@@ -80,16 +80,21 @@ describe("Loop Analysis pages on the server", () => {
     calls.fetched.length = 0;
   });
 
-  it.each(Object.keys(PAGES))("%s fetches the envelope and its own data while rendering, and no other", async (name) => {
-    pageState.url = new URL(`http://localhost/reports/loop-analysis/${name}?days=14`) as typeof pageState.url;
-    Object.assign(pageState.data, { effectivePermissions: ALL_SCOPES, user: { id: "member" } });
-    const { default: report } = await PAGES[name]();
+  it.each(Object.keys(PAGES))(
+    "%s fetches the envelope and its own data while rendering, and no other",
+    async (name) => {
+      pageState.url = new URL(
+        `http://localhost/reports/loop-analysis/${name}?days=14`
+      ) as typeof pageState.url;
+      Object.assign(pageState.data, { effectivePermissions: ALL_SCOPES, user: { id: "member" } });
+      const { default: report } = await PAGES[name]();
 
-    // Reading the body runs the render.
-    const { body } = render(Harness, { props: { report } });
+      // Reading the body runs the render.
+      const { body } = render(Harness, { props: { report } });
 
-    expect(body).toContain(`aria-current="page"`);
-    expect(body).toContain(`data-testid="report-pages"`);
-    expect(calls.fetched).toEqual(["envelope", name]);
-  });
+      expect(body).toContain(`aria-current="page"`);
+      expect(body).toContain(`data-testid="report-pages"`);
+      expect(calls.fetched).toEqual(["envelope", name]);
+    }
+  );
 });

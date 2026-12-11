@@ -73,4 +73,42 @@ public class PostgreSqlConfigurationResolveTests
         config.EnableSensitiveDataLogging.Should().BeFalse();
         config.EnableDetailedErrors.Should().BeFalse();
     }
+
+    /// <summary>
+    /// Migrating at startup stays the default, so an instance that sets nothing behaves as before.
+    /// </summary>
+    [Fact]
+    public void StartupMigrations_DefaultsToApply()
+    {
+        var config = PostgreSqlConfiguration.ResolveForEnvironment(
+            PostgreSqlSection.AppConnectionString, PostgreSqlSection.With(), isDevelopment: false);
+
+        config.StartupMigrations.Should().Be(StartupMigrations.Apply);
+    }
+
+    [Theory]
+    [InlineData("Verify", StartupMigrations.Verify)]
+    [InlineData("verify", StartupMigrations.Verify)]
+    [InlineData("Apply", StartupMigrations.Apply)]
+    public void StartupMigrations_BindsFromTheSection(string configured, StartupMigrations expected)
+    {
+        var config = PostgreSqlConfiguration.ResolveForEnvironment(
+            PostgreSqlSection.AppConnectionString,
+            PostgreSqlSection.With(("StartupMigrations", configured)),
+            isDevelopment: false);
+
+        config.StartupMigrations.Should().Be(expected);
+    }
+
+    /// <summary>A misspelt mode stops the start rather than falling back to applying migrations.</summary>
+    [Fact]
+    public void StartupMigrations_RefusesAValueItDoesNotName()
+    {
+        var resolve = () => PostgreSqlConfiguration.ResolveForEnvironment(
+            PostgreSqlSection.AppConnectionString,
+            PostgreSqlSection.With(("StartupMigrations", "Skip")),
+            isDevelopment: false);
+
+        resolve.Should().Throw<InvalidOperationException>();
+    }
 }

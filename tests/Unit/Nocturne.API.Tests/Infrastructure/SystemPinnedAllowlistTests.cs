@@ -14,6 +14,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// is added here deliberately or not at all.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class SystemPinnedAllowlistTests
 {
     private const string Method = nameof(INocturneDbContextFactory.CreateSystemPinnedAsync);

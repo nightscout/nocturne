@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * One numeric lane of the therapy timeline: a label, a plot on the shared time
-   * axis, and the lane's value range. Every lane uses the same column widths, so
-   * plots line up without a shared chart.
+   * One numeric lane of the therapy timeline: a label, a plot on the shared time axis, and the
+   * lane's value range. Every lane uses the same column widths, so plots line up without a shared
+   * chart.
    */
   import { Chart, Svg, Area, Spline } from "layerchart";
   import { scaleLinear } from "d3-scale";

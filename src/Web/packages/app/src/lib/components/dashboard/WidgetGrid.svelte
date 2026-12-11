@@ -1,6 +1,11 @@
 <script lang="ts">
   import type { WidgetId } from "@nocturne/api-client";
-  import { MAX_TOP_WIDGETS, knownTopWidgets, loadTopWidget, topWidgetPlaceholder } from "./widget-registry";
+  import {
+    MAX_TOP_WIDGETS,
+    knownTopWidgets,
+    loadTopWidget,
+    topWidgetPlaceholder,
+  } from "./widget-registry";
   import WidgetCard from "./widgets/WidgetCard.svelte";
   import WidgetPlaceholder from "./widgets/WidgetPlaceholder.svelte";
   import { Card } from "#lib/components/ui/card/index.js";
@@ -18,7 +23,9 @@
 </script>
 
 <Card size="flush" class="@container">
-  <div class="grid grid-cols-1 divide-y divide-border @2xl:grid-cols-3 @2xl:divide-x @2xl:divide-y-0">
+  <div
+    class="grid grid-cols-1 divide-y divide-border @2xl:grid-cols-3 @2xl:divide-x @2xl:divide-y-0"
+  >
     {#each displayWidgets as widgetId (widgetId)}
       {#await loadTopWidget(widgetId)}
         <WidgetPlaceholder shape={topWidgetPlaceholder(widgetId)} />

@@ -181,4 +181,16 @@ public static class ShareRlsPolicy
             CREATE POLICY {PolicyName} ON {table} AS RESTRICTIVE FOR SELECT USING ({usingExpr});
             """;
     }
+
+    /// <summary>
+    /// The comment the reconciler leaves on a policy it made: a hash of the DDL that made it and a
+    /// hash of the expression PostgreSQL stored for it (<c>pg_policy.polqual</c> as text). The reconciler leaves a table alone while
+    /// both still match, so a policy changed by hand (its stored expression no longer matches) or
+    /// a build that would write a different one (its DDL no longer matches) is made again.
+    /// </summary>
+    public static string Stamp(string sql, string storedExpression) =>
+        $"nocturne {Hash(sql)} {Hash(storedExpression)}";
+
+    private static string Hash(string text) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..32];
 }

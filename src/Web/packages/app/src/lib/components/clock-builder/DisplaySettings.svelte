@@ -44,11 +44,7 @@
     savedSettings,
   }: Props = $props();
 
-  type AlertSetting =
-    | "showAlerts"
-    | "allowMarkSeen"
-    | "allowAcknowledge"
-    | "allowSnooze";
+  type AlertSetting = "showAlerts" | "allowMarkSeen" | "allowAcknowledge" | "allowSnooze";
 
   // Each alert setting takes a scope the owner holds directly, which only the API can judge
   // (access through a team does not count).
@@ -71,10 +67,7 @@
       : `A person at this clock can hold a button to snooze an alert for ${minutesText(snoozeMinutes)}. This stops the alert for all people, on all channels. Nocturne can make the snooze longer while glucose goes back to range. Urgent alerts cannot be snoozed. The alert history shows the name of this clock.`
   );
 
-  function updateSetting<K extends keyof ClockSettings>(
-    key: K,
-    value: ClockSettings[K]
-  ) {
+  function updateSetting<K extends keyof ClockSettings>(key: K, value: ClockSettings[K]) {
     onSettingsChange({ ...settings, [key]: value });
   }
 </script>
@@ -111,33 +104,27 @@
 {/snippet}
 
 {#snippet showAlertsHelp()}
-  <p
-    class="text-xs text-muted-foreground"
-    data-testid="clock-showAlerts-limits"
-  >
+  <p class="text-xs text-muted-foreground" data-testid="clock-showAlerts-limits">
     The clock shows the alerts that fire.
     {#if !settings.allowAcknowledge && !settings.allowSnooze}
       It cannot stop an alert.
     {/if}
-    It makes a sound only after a person selects Sound on this screen on the device.
-    Sound plays only while the clock page is open and the screen is on.
+    It makes a sound only after a person selects Sound on this screen on the device. Sound plays only
+    while the clock page is open and the screen is on.
   </p>
 {/snippet}
 
 {#snippet markSeenHelp()}
-  <p
-    class="text-xs text-muted-foreground"
-    data-testid="clock-allowMarkSeen-limits"
-  >
-    A person at this clock can select Seen. This records that the clock saw the
-    alert. It does not stop the alert.
+  <p class="text-xs text-muted-foreground" data-testid="clock-allowMarkSeen-limits">
+    A person at this clock can select Seen. This records that the clock saw the alert. It does not
+    stop the alert.
   </p>
 {/snippet}
 
 {#snippet acknowledgeHelp()}
   <p class="text-xs text-muted-foreground">
-    A person at this clock can hold a button to acknowledge an alert. This stops
-    the alert for all people. The alert history shows the name of this clock.
+    A person at this clock can hold a button to acknowledge an alert. This stops the alert for all
+    people. The alert history shows the name of this clock.
   </p>
 {/snippet}
 
@@ -206,10 +193,7 @@
           placeholder="https://..."
           value={settings.backgroundImage ?? ""}
           oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-            updateSetting(
-              "backgroundImage",
-              e.currentTarget.value || undefined
-            )}
+            updateSetting("backgroundImage", e.currentTarget.value || undefined)}
         />
         {#if hasBackgroundImage}
           <div class="space-y-2">
@@ -248,18 +232,14 @@
           onCheckedChange={(v: boolean) => updateSetting("alwaysShowTime", !!v)}
         />
       </div>
-      {@render alertSetting(
-        "showAlerts",
-        "Show firing alerts",
-        showAlertsHelp,
-        (on) =>
-          onSettingsChange({
-            ...settings,
-            showAlerts: on,
-            allowMarkSeen: on ? settings.allowMarkSeen : false,
-            allowAcknowledge: on ? settings.allowAcknowledge : false,
-            allowSnooze: on ? settings.allowSnooze : false,
-          })
+      {@render alertSetting("showAlerts", "Show firing alerts", showAlertsHelp, (on) =>
+        onSettingsChange({
+          ...settings,
+          showAlerts: on,
+          allowMarkSeen: on ? settings.allowMarkSeen : false,
+          allowAcknowledge: on ? settings.allowAcknowledge : false,
+          allowSnooze: on ? settings.allowSnooze : false,
+        })
       )}
       {@render alertSetting(
         "allowMarkSeen",
@@ -273,11 +253,8 @@
         acknowledgeHelp,
         (on) => updateSetting("allowAcknowledge", on)
       )}
-      {@render alertSetting(
-        "allowSnooze",
-        "Let viewers snooze alerts",
-        snoozeHelpText,
-        (on) => updateSetting("allowSnooze", on)
+      {@render alertSetting("allowSnooze", "Let viewers snooze alerts", snoozeHelpText, (on) =>
+        updateSetting("allowSnooze", on)
       )}
       <div class="flex items-center justify-between">
         <Label>Screensaver mode (bouncing)</Label>
@@ -287,12 +264,7 @@
         />
       </div>
       <Separator />
-      <Button
-        variant="outline"
-        size="sm"
-        onclick={onReset}
-        class="w-full"
-      >
+      <Button variant="outline" size="sm" onclick={onReset} class="w-full">
         <RotateCcw class="size-3" />
         Reset to default
       </Button>

@@ -157,21 +157,38 @@ public class WidgetSummaryService : IWidgetSummaryService
         CancellationToken cancellationToken
     )
     {
+        response.StaleAfterMills = (long)_statusClassifier.StaleAfter.TotalMilliseconds;
+
         if (response.Current is not { } current)
         {
             return;
         }
 
         // Every member classifies against the tenant's rules, as the People page and the status settings do.
-        current.Status = await _statusClassifier.ClassifyForReaderAsync(
-            _alertRepository,
-            _categoryReadContext,
-            mayReadAlertRules: true,
-            current.Sgv,
-            current.Mills.ToUtcDateTime(),
-            currentTime.ToUtcDateTime(),
-            _logger,
-            cancellationToken);
+        try
+        {
+            var thresholds = _categoryReadContext.IsShare
+                ? _statusClassifier.Defaults
+                : _statusClassifier.ResolveThresholds(
+                    await _alertRepository.GetEnabledRulesAsync(cancellationToken));
+            current.Status = _statusClassifier.Classify(
+                current.Sgv,
+                current.Mills.ToUtcDateTime(),
+                lastReadingAt: null,
+                thresholds,
+                currentTime.ToUtcDateTime());
+            response.Thresholds = new V4GlucoseThresholds
+            {
+                UrgentLow = thresholds.UrgentLow,
+                Low = thresholds.Low,
+                High = thresholds.High,
+                UrgentHigh = thresholds.UrgentHigh,
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Error classifying current glucose for widget summary");
+        }
     }
 
     /// <summary>

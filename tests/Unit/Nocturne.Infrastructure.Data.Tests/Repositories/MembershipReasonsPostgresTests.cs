@@ -436,7 +436,7 @@ public class MembershipReasonsPostgresTests(MembershipReasonsPostgresTests.Datab
         var logger = new ListLogger();
         var check = () => DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(migrator, Now, TeamWrites.Apply(Now), logger, Ct);
 
-        await check.Should().NotThrowAsync();
+        (await check.Should().NotThrowAsync()).Which.Should().BeFalse("a membership it could not check leaves the step unfinished");
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error);
     }
 
@@ -457,7 +457,7 @@ public class MembershipReasonsPostgresTests(MembershipReasonsPostgresTests.Datab
         var check = () => DatabaseInitializationExtensions.ReconcileMembershipReasonsAsync(
             migrator, Now, (_, _, _) => throw new NullReferenceException(), logger, Ct);
 
-        await check.Should().NotThrowAsync();
+        (await check.Should().NotThrowAsync()).Which.Should().BeFalse("a membership it could not check leaves the step unfinished");
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error)
             .Which.Message.Should().StartWith("Could not check memberships against their reasons");
     }

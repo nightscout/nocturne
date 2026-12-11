@@ -87,7 +87,11 @@
       else await revokeAccessLink({ teamId, linkId: row.id });
       announcement = "Link revoked.";
     } catch (err) {
-      error = describeSubmitError(err, "Could not revoke the link. Try again.", teamProblemMessages());
+      error = describeSubmitError(
+        err,
+        "Could not revoke the link. Try again.",
+        teamProblemMessages()
+      );
     } finally {
       revokingId = null;
     }
@@ -110,7 +114,9 @@
     <Card.Root size="flush">
       <ul class="divide-y" bind:this={list}>
         {#each rows as row (row.id)}
-          <li class="flex flex-col gap-2 px-4 py-3 @md:flex-row @md:items-center @md:justify-between @md:px-6">
+          <li
+            class="flex flex-col gap-2 px-4 py-3 @md:flex-row @md:items-center @md:justify-between @md:px-6"
+          >
             <div class="min-w-0 space-y-0.5">
               <p class="flex flex-wrap items-center gap-2">
                 <span class="truncate font-medium">{row.link.label ?? "No label"}</span>
@@ -131,7 +137,9 @@
                     · Only the last 24 hours
                   {/if}
                   {#if row.link.suggestion?.accessEndsAt}
-                    · Access ends by {formatMediumDate(accessEndDate(row.link.suggestion.accessEndsAt))}
+                    · Access ends by {formatMediumDate(
+                      accessEndDate(row.link.suggestion.accessEndsAt)
+                    )}
                   {/if}
                 </p>
               {/if}
@@ -142,7 +150,11 @@
                   Used {row.link.useCount ?? 0}, no limit
                 {/if}
                 · Made by {row.link.createdByName}
-                · <time datetime={row.link.expiresAt} title={formatMediumDateTime(row.link.expiresAt)}>
+                ·
+                <time
+                  datetime={row.link.expiresAt}
+                  title={formatMediumDateTime(row.link.expiresAt)}
+                >
                   Stops working {relativeTime(row.link.expiresAt, { now: now.current })}
                 </time>
               </p>
@@ -185,7 +197,8 @@
   {#snippet description()}
     {@const left = confirming ? usesLeft(confirming) : null}
     {#if left === null}
-      Revoke the link {confirming?.link.label ?? "with no label"}? No one else can use it. People who already used it keep their place.
+      Revoke the link {confirming?.link.label ?? "with no label"}? No one else can use it. People
+      who already used it keep their place.
     {:else}
       Revoke the link {confirming?.link.label ?? "with no label"}? {plural(left, [
         "# more person can use it.",

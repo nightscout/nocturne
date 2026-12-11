@@ -29,7 +29,11 @@ vi.mock("./data.remote", () => ({ deleteFood: vi.fn() }));
 import FoodPage from "./+page.svelte";
 
 const headerTop = () =>
-  page.getByRole("button", { name: "Name" }).element().closest(".header-row")!.getBoundingClientRect().top;
+  page
+    .getByRole("button", { name: "Name" })
+    .element()
+    .closest(".header-row")!
+    .getBoundingClientRect().top;
 
 describe("food page list header", () => {
   afterEach(() => {

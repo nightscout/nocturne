@@ -168,14 +168,15 @@ public class ReadingTrendTests
     }
 
     [Theory]
-    [InlineData(3.5, TrendBucket.RisingFast)]
-    [InlineData(3.0, TrendBucket.RisingFast)]
-    [InlineData(1.0, TrendBucket.Rising)]
+    [InlineData(3.01, TrendBucket.RisingFast)]
+    [InlineData(3.0, TrendBucket.Rising)]
+    [InlineData(1.01, TrendBucket.Rising)]
+    [InlineData(1.0, TrendBucket.Flat)]
     [InlineData(0.0, TrendBucket.Flat)]
     [InlineData(-1.0, TrendBucket.Flat)]
-    [InlineData(-1.5, TrendBucket.Falling)]
+    [InlineData(-1.01, TrendBucket.Falling)]
     [InlineData(-3.0, TrendBucket.Falling)]
-    [InlineData(-3.5, TrendBucket.FallingFast)]
+    [InlineData(-3.01, TrendBucket.FallingFast)]
     public void Rate_bucket_boundaries(double rate, TrendBucket expected) =>
         ReadingTrend.BucketOf(rate.ToDecimal()).Should().Be(expected);
 

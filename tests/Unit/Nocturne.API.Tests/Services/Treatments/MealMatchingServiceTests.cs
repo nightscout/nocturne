@@ -393,6 +393,85 @@ public class MealMatchingServiceTests
             .Which.CarbIntakeId.Should().Be(carbIntakeId);
     }
 
+    [Theory]
+    [InlineData(0, 60, 100, 10, false)]
+    [InlineData(0, 60, 100, 0, false)]
+    [InlineData(0, 5, 100, 10, true)]
+    [InlineData(0, 0, 0, 0, true)]
+    [InlineData(50, 60, 20, 0, true)]
+    [InlineData(50, 60, 19, 0, false)]
+    [InlineData(50, 100, 100, 0, true)]
+    [InlineData(50, 101, 100, 0, false)]
+    public async Task GetSuggestionsAsync_MatchesOnTheGramsOrThePercentOfTheTreatmentsCarbs(
+        double treatmentCarbs, decimal mealCarbs, int tolerancePercent, int toleranceGrams, bool matches)
+    {
+        _carbIntakeRepository
+            .Setup(s => s.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new CarbIntake
+            {
+                Id = Guid.CreateVersion7(),
+                Carbs = treatmentCarbs,
+                Timestamp = ConsumedAt.UtcDateTime,
+            }]);
+        var meal = Entry(Guid.NewGuid());
+        meal.Carbs = mealCarbs;
+        _foodEntryRepository
+            .Setup(r => r.GetPendingInTimeRangeAsync(
+                It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([meal]);
+
+        var suggestions = await NewService().GetSuggestionsAsync(
+            new MyFitnessPalMatchingSettings
+            {
+                MatchCarbTolerancePercent = tolerancePercent,
+                MatchCarbToleranceGrams = toleranceGrams,
+            },
+            ConsumedAt.AddHours(-1),
+            ConsumedAt.AddHours(1));
+
+        suggestions.Count.Should().Be(matches ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(30, 30, 0, 1.0)]
+    [InlineData(0, 0, 0, 1.0)]
+    [InlineData(0, 5, 0, 0.6)]
+    [InlineData(30, 36, 0, 0.92)]
+    [InlineData(10, 25, 0, 0.6)]
+    [InlineData(30, 30, 10, 0.8)]
+    [InlineData(30, 30, 30, 0.4)]
+    public async Task GetSuggestionsAsync_ScoresEqualCarbsPerfectAndOtherwiseByTheShareOfTheTreatmentsCarbsMissed(
+        double treatmentCarbs, decimal mealCarbs, int minutesApart, double score)
+    {
+        _carbIntakeRepository
+            .Setup(s => s.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new CarbIntake
+            {
+                Id = Guid.CreateVersion7(),
+                Carbs = treatmentCarbs,
+                Timestamp = ConsumedAt.UtcDateTime.AddMinutes(minutesApart),
+            }]);
+        var meal = Entry(Guid.NewGuid());
+        meal.Carbs = mealCarbs;
+        _foodEntryRepository
+            .Setup(r => r.GetPendingInTimeRangeAsync(
+                It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([meal]);
+
+        var suggestions = await NewService().GetSuggestionsAsync(
+            new MyFitnessPalMatchingSettings { MatchCarbToleranceGrams = 20, MatchTimeWindowMinutes = 30 },
+            ConsumedAt.AddHours(-1),
+            ConsumedAt.AddHours(1));
+
+        suggestions.Should().ContainSingle().Which.MatchScore.Should().BeApproximately(score, 1e-9);
+    }
+
     /// <summary>
     /// A window holding more candidates than the fetch limit is truncated by the database, so
     /// the fetch has to be newest-first — the pending entries being matched are the recent

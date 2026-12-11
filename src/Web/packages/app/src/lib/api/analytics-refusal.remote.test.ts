@@ -29,8 +29,8 @@ const { getChartData } = await import("./chart-data.remote");
 const { getCgmComparison } = await import("./reports.remote");
 
 /**
- * What NSwag throws for a `Problem(detail: …, statusCode: 400)` refusal on an
- * operation that declares a 400: the parsed RFC-7807 body itself.
+ * What NSwag throws for a `Problem(detail: …, statusCode: 400)` refusal on an operation that
+ * declares a 400: the parsed RFC-7807 body itself.
  */
 const refusal = (detail: string) => ({
   type: "https://tools.ietf.org/html/rfc9110#section-15.5.1",

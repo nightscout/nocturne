@@ -35,11 +35,15 @@ function report(
 ): string[] {
   const logged: string[] = [];
   const res = new FakeResponse(statusCode);
-  warnOnOriginMismatch(fakeRequest(origin, forwarded) as unknown as IncomingMessage, res as unknown as ServerResponse, {
-    budget,
-    warn: (m: string) => logged.push(m),
-    now: () => at,
-  });
+  warnOnOriginMismatch(
+    fakeRequest(origin, forwarded) as unknown as IncomingMessage,
+    res as unknown as ServerResponse,
+    {
+      budget,
+      warn: (m: string) => logged.push(m),
+      now: () => at,
+    }
+  );
   res.emit("finish");
   return logged;
 }
@@ -75,7 +79,11 @@ describe("warnOnOriginMismatch", () => {
     // SvelteKit compares URL.origin, which drops :443 on https. Comparing raw
     // strings here would blame the proxy for a deployment that is correct.
     expect(
-      report("https://nocturne.example.com", { proto: "https", host: "nocturne.example.com:443" }, 403)
+      report(
+        "https://nocturne.example.com",
+        { proto: "https", host: "nocturne.example.com:443" },
+        403
+      )
     ).toEqual([]);
   });
 

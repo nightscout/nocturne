@@ -49,7 +49,10 @@ export function latestAccessEndDay(
 }
 
 /** Whether a picked day is one the API will accept: not before today, not past the ceiling. */
-export function isAccessEndDayOffered(day: string, { now, ceiling, timeZone }: AccessEndBounds): boolean {
+export function isAccessEndDayOffered(
+  day: string,
+  { now, ceiling, timeZone }: AccessEndBounds
+): boolean {
   const latest = latestAccessEndDay(ceiling, timeZone);
   return day >= earliestAccessEndDay(now, timeZone) && (latest === undefined || day <= latest);
 }
@@ -64,6 +67,10 @@ export function hasOfferedAccessEndDay({ now, ceiling, timeZone }: AccessEndBoun
  * Whether the field's value can be sent. An empty value is valid unless `mustKeep`: the member has
  * an end and the caller's own end means it cannot be removed.
  */
-export function isAccessEndChoiceValid(day: string, bounds: AccessEndBounds, mustKeep = false): boolean {
+export function isAccessEndChoiceValid(
+  day: string,
+  bounds: AccessEndBounds,
+  mustKeep = false
+): boolean {
   return day === "" ? !(bounds.ceiling && mustKeep) : isAccessEndDayOffered(day, bounds);
 }

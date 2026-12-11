@@ -252,25 +252,22 @@ describe("ClockFaceRenderer", () => {
         chartConfig: { asBackground: true, lineColorMode: "threshold" },
       },
     ],
-  ] as const)(
-    "draws %s's glucose line in the face's line colour mode",
-    async (_, element) => {
-      chartLineColorMode.current = "continuous";
-      const { container } = render(Harness, {
-        config: { rows: [{ elements: [element, { type: "sg", size: 40 }] }] },
-        glucose: reading,
-        faceData: withChart,
-        showCharts: true,
-      });
+  ] as const)("draws %s's glucose line in the face's line colour mode", async (_, element) => {
+    chartLineColorMode.current = "continuous";
+    const { container } = render(Harness, {
+      config: { rows: [{ elements: [element, { type: "sg", size: 40 }] }] },
+      glucose: reading,
+      faceData: withChart,
+      showCharts: true,
+    });
 
-      await vi.waitFor(() => {
-        const stopColors = [
-          ...container.querySelectorAll("linearGradient stop"),
-        ].map((stop) => stop.getAttribute("stop-color"));
-        expect(stopColors).toContain("var(--glucose-in-range)");
-      });
-    }
-  );
+    await vi.waitFor(() => {
+      const stopColors = [...container.querySelectorAll("linearGradient stop")].map((stop) =>
+        stop.getAttribute("stop-color")
+      );
+      expect(stopColors).toContain("var(--glucose-in-range)");
+    });
+  });
 
   it("paints a muted element in the theme's muted foreground", () => {
     const muted: ClockFaceConfig = {
@@ -278,9 +275,7 @@ describe("ClockFaceRenderer", () => {
       settings: config.settings,
     };
 
-    expect(face(reading, muted).glucoseColor(sevenMinutesAgo)).toBe(
-      cssColor("--muted-foreground")
-    );
+    expect(face(reading, muted).glucoseColor(sevenMinutesAgo)).toBe(cssColor("--muted-foreground"));
   });
 
   it("does not paint the whole face with a colour nothing reported", () => {
@@ -311,7 +306,12 @@ describe("ClockFaceRenderer", () => {
       rows: [
         {
           elements: [
-            { type: "trackers", size: 14, show: ["name", "remaining"], visibilityThreshold: "warn" },
+            {
+              type: "trackers",
+              size: 14,
+              show: ["name", "remaining"],
+              visibilityThreshold: "warn",
+            },
           ],
         },
       ],
@@ -342,7 +342,15 @@ describe("ClockFaceRenderer", () => {
 
   it("draws the face the screen shows in the editor, with the editor's controls around it", () => {
     const iobFace: ClockFaceConfig = {
-      rows: [{ elements: [{ type: "iob", size: 20 }, { type: "sg", size: 40 }] }, { elements: [{ type: "time" }] }],
+      rows: [
+        {
+          elements: [
+            { type: "iob", size: 20 },
+            { type: "sg", size: 40 },
+          ],
+        },
+        { elements: [{ type: "time" }] },
+      ],
     };
     const { container } = render(Harness, {
       config: iobFace,
@@ -360,7 +368,9 @@ describe("ClockFaceRenderer", () => {
 
   it("names an element that shows nothing in the editor, so it can be selected", () => {
     const emptyFace: ClockFaceConfig = {
-      rows: [{ elements: [{ type: "iob" }, { type: "trackers" }, { type: "delta" }, { type: "sg" }] }],
+      rows: [
+        { elements: [{ type: "iob" }, { type: "trackers" }, { type: "delta" }, { type: "sg" }] },
+      ],
     };
     const { container } = render(Harness, { config: emptyFace, glucose: noReading, editing: true });
 
@@ -372,7 +382,11 @@ describe("ClockFaceRenderer", () => {
 
   it("puts the editor's control over a background chart", () => {
     const { container } = render(Harness, {
-      config: { rows: [{ elements: [{ type: "chart", chartConfig: { asBackground: true } }, { type: "sg" }] }] },
+      config: {
+        rows: [
+          { elements: [{ type: "chart", chartConfig: { asBackground: true } }, { type: "sg" }] },
+        ],
+      },
       glucose: reading,
       editing: true,
     });

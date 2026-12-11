@@ -231,9 +231,10 @@ public class MetadataController : ControllerBase
     }
 
     /// <summary>
-    /// Get the notification label keys and in-app notification types metadata
-    /// This endpoint ensures NSwag generates TypeScript enums for NotificationLabel and
-    /// InAppNotificationType, which the web app's label map and notification components are checked against
+    /// Get the notification label keys, in-app notification types and built-in action ids
+    /// This endpoint ensures NSwag generates TypeScript enums for NotificationLabel,
+    /// InAppNotificationType and NotificationActionId, which the web app's label map and notification
+    /// components are checked against
     /// </summary>
     /// <returns>Notification labels metadata</returns>
     [HttpGet("notification-labels")]
@@ -247,7 +248,8 @@ public class MetadataController : ControllerBase
             {
                 AvailableLabels = Enum.GetValues<NotificationLabel>(),
                 Types = Enum.GetValues<InAppNotificationType>(),
-                Description = "Keys the backend files as a notification's title, subtitle or action label, and the type of every in-app notification",
+                ActionIds = Enum.GetValues<NotificationActionId>(),
+                Description = "Keys the backend files as a notification's title, subtitle or action label, the type of every in-app notification, and the id of every built-in action",
             }
         );
     }
@@ -404,6 +406,11 @@ public class NotificationLabelsMetadata
     /// Every in-app notification type
     /// </summary>
     public InAppNotificationType[] Types { get; set; } = [];
+
+    /// <summary>
+    /// Every built-in notification action id
+    /// </summary>
+    public NotificationActionId[] ActionIds { get; set; } = [];
 
     /// <summary>
     /// Description of the notification labels

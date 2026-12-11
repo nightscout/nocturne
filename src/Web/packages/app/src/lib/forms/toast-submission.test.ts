@@ -7,8 +7,8 @@ vi.mock("svelte-sonner", () => ({ toast: { error: (m: string) => error(m) } }));
 const { useToastSubmission } = await import("./toast-submission.svelte");
 
 /**
- * A rejected remote function throws SvelteKit's `HttpError` — a plain object
- * carrying the handler's `error(status, message)`, with no `Error` prototype.
+ * A rejected remote function throws SvelteKit's `HttpError` — a plain object carrying the handler's
+ * `error(status, message)`, with no `Error` prototype.
  */
 function httpError(status: number, message?: string) {
   return { status, body: message === undefined ? {} : { message } };

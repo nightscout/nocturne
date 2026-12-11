@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { page } from "$app/state";
+  import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { resolve } from "$app/paths";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -13,7 +13,7 @@
   import { getRoles } from "#lib/api/generated/roles.generated.remote.js";
   import { familyRoleChoices } from "../(guided)/sharing/audiences.svelte";
 
-  const handedOff = $derived(page.data.isHandedOffSession === true);
+  const handedOff = $derived(isHandedOffSession());
   const rolesQuery = getRoles();
   const caretaker = $derived(
     familyRoleChoices(rolesQuery.current ?? []).find(

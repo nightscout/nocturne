@@ -1,21 +1,15 @@
 import type { AlertRuleSettingOptionsResponse } from "@nocturne/api-client";
 import { plural } from "#lib/utils/plural.js";
 
-/**
- * The limits the engine holds a repeat to; absent until the setting options
- * load.
- */
+/** The limits the engine holds a repeat to; absent until the setting options load. */
 type Options = AlertRuleSettingOptionsResponse | undefined;
 type Reason = "out_of_range" | "not_whole";
 
 /**
- * The sentence for a refused repeat interval. With the limits it names them;
- * without, it says only what is true of the reason.
+ * The sentence for a refused repeat interval. With the limits it names them; without, it says only
+ * what is true of the reason.
  */
-export function renotifyIntervalSentence(
-  options: Options,
-  reason: Reason
-): string {
+export function renotifyIntervalSentence(options: Options, reason: Reason): string {
   const min = options?.minRenotifyIntervalMinutes;
   const max = options?.maxRenotifyIntervalMinutes;
   if (min !== undefined && max !== undefined)
@@ -26,23 +20,16 @@ export function renotifyIntervalSentence(
 }
 
 /** The sentence for a repeat step whose number of repeats is refused. */
-export function renotifyAfterSentence(
-  options: Options,
-  reason: Reason
-): string {
+export function renotifyAfterSentence(options: Options, reason: Reason): string {
   const min = options?.minRenotifyStepAfter;
-  if (min !== undefined)
-    return `Each repeat step needs a whole number of repeats, ${min} or more.`;
+  if (min !== undefined) return `Each repeat step needs a whole number of repeats, ${min} or more.`;
   return reason === "out_of_range"
     ? "A repeat step has a number of repeats that is out of range."
     : "Each repeat step needs a whole number of repeats.";
 }
 
 /** The sentence for a repeat step whose level is refused. */
-export function renotifyLevelSentence(
-  options: Options,
-  reason: Reason
-): string {
+export function renotifyLevelSentence(options: Options, reason: Reason): string {
   const min = options?.minRenotifyLevel;
   const max = options?.maxRenotifyLevel;
   if (min !== undefined && max !== undefined)
@@ -60,18 +47,12 @@ export function renotifyStepsSentence(options: Options): string {
     : `An alert can have ${plural(max, ["# repeat step", "# repeat steps"])} at most.`;
 }
 
-/**
- * The sentence for a step that does not start after more repeats than the step
- * before it.
- */
+/** The sentence for a step that does not start after more repeats than the step before it. */
 export function renotifyAfterOrderSentence(): string {
   return "Each repeat step must start after more repeats than the step before it.";
 }
 
-/**
- * The sentence for a step that does not use a higher level than the step before
- * it.
- */
+/** The sentence for a step that does not use a higher level than the step before it. */
 export function renotifyLevelOrderSentence(): string {
   return "Each repeat step must use a higher level than the step before it.";
 }

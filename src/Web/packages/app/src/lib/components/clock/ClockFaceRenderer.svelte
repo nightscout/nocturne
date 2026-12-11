@@ -33,7 +33,10 @@
   import TrendArrow from "#lib/components/clock/TrendArrow.svelte";
   import ClockChart from "#lib/components/clock/ClockChart.svelte";
   import ClockTrackers from "#lib/components/clock/ClockTrackers.svelte";
-  import { getClockFaceDataSource, visibleTrackers } from "#lib/components/clock/clock-face-data.svelte.js";
+  import {
+    getClockFaceDataSource,
+    visibleTrackers,
+  } from "#lib/components/clock/clock-face-data.svelte.js";
   import type { ClockElement, ClockFaceConfig } from "#lib/api/index.js";
   import {
     advance,
@@ -57,10 +60,7 @@
     class?: string;
     /** Enable bouncing screensaver mode. Only honour from fullscreen views. */
     screensaver?: boolean;
-    /**
-     * Speak the reading politely when it changes. Only the screen a person
-     * watches does.
-     */
+    /** Speak the reading politely when it changes. Only the screen a person watches does. */
     announce?: boolean;
     /** Set in the editor, where an element that shows nothing is named so it can be selected. */
     editor?: ClockFaceEditor;
@@ -90,11 +90,7 @@
   const currentTime = $derived(new Date(clock.current));
 
   const isStale = $derived(
-    isClockReadingStale(
-      config?.settings?.staleMinutes,
-      lastUpdated,
-      currentTime.getTime()
-    )
+    isClockReadingStale(config?.settings?.staleMinutes, lastUpdated, currentTime.getTime())
   );
 
   // A stale reading has no range, so neither its colours nor its text claim one.
@@ -122,14 +118,10 @@
     return null;
   });
 
-  const bgStyle = $derived(
-    clockBackgroundStyle(config?.settings, faceStatus, "var(--background)")
-  );
+  const bgStyle = $derived(clockBackgroundStyle(config?.settings, faceStatus, "var(--background)"));
 
   const overlayOpacity = $derived(
-    config?.settings?.backgroundImage
-      ? (100 - (config.settings.backgroundOpacity ?? 100)) / 100
-      : 0
+    config?.settings?.backgroundImage ? (100 - (config.settings.backgroundOpacity ?? 100)) / 100 : 0
   );
 
   // Screensaver bouncing state
@@ -277,10 +269,7 @@
 </script>
 
 {#snippet placeholder(element: ClockElement)}
-  <span
-    class="leading-none italic opacity-60"
-    style={buildStyleString(element, faceStatus, scale)}
-  >
+  <span class="leading-none italic opacity-60" style={buildStyleString(element, faceStatus, scale)}>
     {elementInfo(element.type)?.name ?? element.type}
   </span>
 {/snippet}
@@ -289,7 +278,8 @@
   {#if element.type === "chart"}
     <div
       class="overflow-hidden rounded {showCharts ? '' : 'border border-current/10'}"
-      style="width: {(element.width || 400) * scale}px; height: {(element.height || 200) * scale}px;"
+      style="width: {(element.width || 400) * scale}px; height: {(element.height || 200) *
+        scale}px;"
     >
       {#if showCharts}
         <ClockChart
@@ -304,8 +294,8 @@
     {@const customCss = buildCustomCssString(element)}
     <div
       class="flex items-center"
-      style="color: {getElementColor(element, faceStatus)}; opacity: {element
-        .style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
+      style="color: {getElementColor(element, faceStatus)}; opacity: {element.style?.opacity ??
+        1.0};{customCss ? ` ${customCss}` : ''}"
     >
       <TrendArrow {direction} {size} />
     </div>
@@ -319,20 +309,26 @@
         {trackers}
         show={element.show}
         size={elementSize(element) * scale}
-        class="{getFontClass(element.style?.font)} {getFontWeightClass(
-          element.style?.fontWeight
-        )}"
-        style="color: {getElementColor(element, faceStatus)}; opacity: {element
-          .style?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
+        class="{getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)}"
+        style="color: {getElementColor(element, faceStatus)}; opacity: {element.style?.opacity ??
+          1.0};{customCss ? ` ${customCss}` : ''}"
       />
     {/if}
   {:else}
-    {@const value = renderClockElementValue(element, config.settings, glucose, currentTime, faceData.data)}
+    {@const value = renderClockElementValue(
+      element,
+      config.settings,
+      glucose,
+      currentTime,
+      faceData.data
+    )}
     {#if editor && !value}
       {@render placeholder(element)}
     {:else}
       <span
-        class="leading-none tabular-nums {getFontClass(element.style?.font)} {getFontWeightClass(element.style?.fontWeight)} {isStale && element.type === 'sg' ? 'line-through opacity-60' : ''}"
+        class="leading-none tabular-nums {getFontClass(element.style?.font)} {getFontWeightClass(
+          element.style?.fontWeight
+        )} {isStale && element.type === 'sg' ? 'line-through opacity-60' : ''}"
         style={buildStyleString(element, faceStatus, scale)}
       >
         {value}
@@ -341,9 +337,10 @@
         <span
           data-testid="clock-range-label"
           class="font-semibold leading-none"
-          style="font-size: {elementSize(element) *
-            scale *
-            0.3}px; color: {getElementColor(element, faceStatus)};"
+          style="font-size: {elementSize(element) * scale * 0.3}px; color: {getElementColor(
+            element,
+            faceStatus
+          )};"
         >
           {readingText.rangeLabel}
         </span>
@@ -360,10 +357,7 @@
   {/if}
   <!-- Background overlay for image opacity -->
   {#if config?.settings?.backgroundImage}
-    <div
-      class="absolute inset-0 bg-black"
-      style="opacity: {overlayOpacity}"
-    ></div>
+    <div class="absolute inset-0 bg-black" style="opacity: {overlayOpacity}"></div>
   {/if}
 
   {#if backgroundChart}

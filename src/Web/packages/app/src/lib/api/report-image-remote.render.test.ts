@@ -1,7 +1,10 @@
 import { isHttpError } from "@sveltejs/kit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
-import { stackedBarPanel, glucoseChartPanel } from "#lib/server/report-image/report-image.fixtures.js";
+import {
+  stackedBarPanel,
+  glucoseChartPanel,
+} from "#lib/server/report-image/report-image.fixtures.js";
 
 const state = vi.hoisted(() => ({
   event: null as unknown,
@@ -13,12 +16,17 @@ const state = vi.hoisted(() => ({
 // The framework's command validates the argument with the schema, then calls the function.
 vi.mock("$app/server", () => ({
   getRequestEvent: () => state.event,
-  command: (schema: { parse: (v: unknown) => unknown }, fn: (arg: unknown) => unknown) => async (arg: unknown) => fn(schema.parse(arg)),
+  command:
+    (schema: { parse: (v: unknown) => unknown }, fn: (arg: unknown) => unknown) =>
+    async (arg: unknown) =>
+      fn(schema.parse(arg)),
 }));
 
 vi.mock("#lib/server/report-image/render.js", async (original) => ({
   ...(await original<typeof import("#lib/server/report-image/render.js")>()),
-  renderReportImage: async (request: { panel: { id: string; rows: unknown[]; tracks: unknown[] } }) => {
+  renderReportImage: async (request: {
+    panel: { id: string; rows: unknown[]; tracks: unknown[] };
+  }) => {
     state.drawn.push(request);
     return Buffer.from("png");
   },
@@ -27,11 +35,19 @@ vi.mock("#lib/server/report-image/render.js", async (original) => ({
 const { drawReportPanelImage } = await import("./report-image.remote.js");
 
 const report = (panels: unknown[]) => ({
-  spec: { version: 1, title: null }, units: "mg/dl", summary: "", warnings: [], timeZone: "UTC", panels,
+  spec: { version: 1, title: null },
+  units: "mg/dl",
+  summary: "",
+  warnings: [],
+  timeZone: "UTC",
+  panels,
 });
 
 let counter = 0;
-function member(overrides: Record<string, unknown> = {}, cookies: Record<string, string> = { [AUTH_COOKIE_NAMES.accessToken]: "token" }) {
+function member(
+  overrides: Record<string, unknown> = {},
+  cookies: Record<string, string> = { [AUTH_COOKIE_NAMES.accessToken]: "token" }
+) {
   counter++;
   return {
     url: new URL("https://dev.nocturne.localhost/reports/custom/a1"),
@@ -63,7 +79,10 @@ async function refusal(call: () => Promise<unknown>): Promise<{ status: number; 
   throw new Error("The command did not refuse.");
 }
 
-const spec = { version: 1, panels: [{ id: "glucose", dataset: { name: "glucose_series" }, kind: "table" }] };
+const spec = {
+  version: 1,
+  panels: [{ id: "glucose", dataset: { name: "glucose_series" }, kind: "table" }],
+};
 
 describe("drawReportPanelImage", () => {
   beforeEach(() => {
@@ -87,8 +106,12 @@ describe("drawReportPanelImage", () => {
     state.event = member();
     const forged = report([{ ...glucoseChartPanel, tracks: [] }]);
 
-    await expect(drawReportPanelImage({ result: forged, panelId: "glucose" } as never)).rejects.toThrow();
-    await expect(drawReportPanelImage({ spec, result: forged, panelId: "glucose" } as never)).rejects.toThrow();
+    await expect(
+      drawReportPanelImage({ result: forged, panelId: "glucose" } as never)
+    ).rejects.toThrow();
+    await expect(
+      drawReportPanelImage({ spec, result: forged, panelId: "glucose" } as never)
+    ).rejects.toThrow();
     expect(state.runs).toEqual([]);
     expect(state.drawn).toEqual([]);
   });
@@ -97,19 +120,28 @@ describe("drawReportPanelImage", () => {
     state.event = member();
     state.result = report([{ ...stackedBarPanel, id: "glucose" }]);
 
-    await drawReportPanelImage({ spec: report([{ ...glucoseChartPanel, tracks: [] }]), panelId: "glucose" });
+    await drawReportPanelImage({
+      spec: report([{ ...glucoseChartPanel, tracks: [] }]),
+      panelId: "glucose",
+    });
 
     expect(state.drawn[0].panel.tracks).toEqual(stackedBarPanel.tracks);
   });
 
   it.each([
-    ["a guest link's session (no member token)", () => member({}, { [AUTH_COOKIE_NAMES.guestSession]: "grant" })],
+    [
+      "a guest link's session (no member token)",
+      () => member({}, { [AUTH_COOKIE_NAMES.guestSession]: "grant" }),
+    ],
     ["a share host", () => member({ isShareHost: true })],
     ["no sign-in", () => member({ isAuthenticated: false, user: null })],
   ])("refuses %s before anything is run", async (_, event) => {
     state.event = event();
 
-    expect(await refusal(() => drawReportPanelImage({ spec, panelId: "glucose" }))).toEqual({ status: 403, message: "not_member" });
+    expect(await refusal(() => drawReportPanelImage({ spec, panelId: "glucose" }))).toEqual({
+      status: 403,
+      message: "not_member",
+    });
     expect(state.runs).toEqual([]);
   });
 
@@ -117,12 +149,18 @@ describe("drawReportPanelImage", () => {
     state.event = member();
     for (let i = 0; i < 6; i++) await drawReportPanelImage({ spec, panelId: "glucose" });
 
-    expect(await refusal(() => drawReportPanelImage({ spec, panelId: "glucose" }))).toEqual({ status: 429, message: "rate_limited" });
+    expect(await refusal(() => drawReportPanelImage({ spec, panelId: "glucose" }))).toEqual({
+      status: 429,
+      message: "rate_limited",
+    });
     expect(state.runs).toHaveLength(6);
   });
 
   it("refuses a panel the run does not hold", async () => {
     state.event = member();
-    expect(await refusal(() => drawReportPanelImage({ spec, panelId: "other" }))).toEqual({ status: 400, message: "not_drawable" });
+    expect(await refusal(() => drawReportPanelImage({ spec, panelId: "other" }))).toEqual({
+      status: 400,
+      message: "not_drawable",
+    });
   });
 });

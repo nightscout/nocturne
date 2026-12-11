@@ -89,9 +89,7 @@ describe("ElementInspector: chart settings", () => {
         .elements()
         .map((option) => option.textContent?.trim());
       await userEvent.keyboard("{Escape}");
-      await vi.waitFor(() =>
-        expect(page.getByRole("option").elements()).toHaveLength(0)
-      );
+      await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
       return names;
     };
 

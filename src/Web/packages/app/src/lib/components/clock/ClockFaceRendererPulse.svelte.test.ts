@@ -8,9 +8,7 @@ const mathStub = vi.hoisted(() => ({ hits: 1 }));
 
 vi.mock("#lib/components/clock/screensaver-math.js", async (importOriginal) => {
   const original =
-    await importOriginal<
-      typeof import("#lib/components/clock/screensaver-math.js")
-    >();
+    await importOriginal<typeof import("#lib/components/clock/screensaver-math.js")>();
   return {
     ...original,
     advance: (...args: Parameters<typeof original.advance>) => {
@@ -43,17 +41,13 @@ describe("ClockFaceRenderer corner pulse", () => {
       screensaver: true,
     });
 
-    await vi.waitFor(() =>
-      expect(container.querySelector("circle")).not.toBeNull()
-    );
+    await vi.waitFor(() => expect(container.querySelector("circle")).not.toBeNull());
     const animations = container.querySelector("circle")!.getAnimations();
     expect(animations).toHaveLength(1);
 
     animations[0].finish();
 
-    await vi.waitFor(() =>
-      expect(container.querySelector("circle")).toBeNull()
-    );
+    await vi.waitFor(() => expect(container.querySelector("circle")).toBeNull());
   });
 
   it("drops a pulse still running when the screensaver is switched off, so it does not replay", async () => {
@@ -63,9 +57,7 @@ describe("ClockFaceRenderer corner pulse", () => {
       glucose,
       screensaver: true,
     });
-    await vi.waitFor(() =>
-      expect(container.querySelector("circle")).not.toBeNull()
-    );
+    await vi.waitFor(() => expect(container.querySelector("circle")).not.toBeNull());
 
     await rerender({ config, glucose, screensaver: false });
     await rerender({ config, glucose, screensaver: true });

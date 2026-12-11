@@ -1,13 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  SettingsEvidenceConfidenceReason,
-  SettingsEvidenceRule,
-} from "#lib/api/index.js";
-import {
-  reasonText,
-  ruleText,
-  spanHoursText,
-} from "./settings-evidence-labels.svelte";
+import { SettingsEvidenceConfidenceReason, SettingsEvidenceRule } from "#lib/api/index.js";
+import { reasonText, ruleText, spanHoursText } from "./settings-evidence-labels.svelte";
 
 vi.mock("mode-watcher", () => ({
   setMode: vi.fn(),
@@ -15,16 +8,18 @@ vi.mock("mode-watcher", () => ({
   userPrefersMode: { current: "system" },
 }));
 
-const { applyPreferences } =
-  await import("#lib/stores/appearance-store.svelte.js");
+const { applyPreferences } = await import("#lib/stores/appearance-store.svelte.js");
 
 describe("reasonText", () => {
-  it.each(Object.values(SettingsEvidenceConfidenceReason))("says why %s lowers the confidence and what raises it", (reason) => {
-    const text = reasonText(reason);
-    expect(text.why).not.toBe("");
-    expect(text.why).not.toBe(reason);
-    expect(text.raise).not.toBe("");
-  });
+  it.each(Object.values(SettingsEvidenceConfidenceReason))(
+    "says why %s lowers the confidence and what raises it",
+    (reason) => {
+      const text = reasonText(reason);
+      expect(text.why).not.toBe("");
+      expect(text.why).not.toBe(reason);
+      expect(text.raise).not.toBe("");
+    }
+  );
 });
 
 describe("spanHoursText", () => {

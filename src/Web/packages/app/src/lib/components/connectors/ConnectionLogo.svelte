@@ -1,21 +1,14 @@
 <script lang="ts">
-  import {
-    ConnectionKind,
-    type Connection,
-  } from "@nocturne/api-client";
+  import { ConnectionKind, type Connection } from "@nocturne/api-client";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
   import AppWindow from "@lucide/svelte/icons/app-window";
   import KeyRound from "@lucide/svelte/icons/key-round";
 
-  let {
-    connection,
-  }: { connection: Pick<Connection, "kind" | "icon" | "logoUri"> } = $props();
+  let { connection }: { connection: Pick<Connection, "kind" | "icon" | "logoUri"> } = $props();
 
   let failedLogoUri = $state<string | null>(null);
   const logoUri = $derived(
-    connection.logoUri && connection.logoUri !== failedLogoUri
-      ? connection.logoUri
-      : null
+    connection.logoUri && connection.logoUri !== failedLogoUri ? connection.logoUri : null
   );
 </script>
 

@@ -4,10 +4,7 @@
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
   import { Button } from "#lib/components/ui/button/index.js";
   import { heldModal } from "#lib/utils/held-modal.js";
-  import type {
-    AlarmProfileConfiguration,
-    EmergencyContactConfig,
-  } from "#lib/api/index.js";
+  import type { AlarmProfileConfiguration, EmergencyContactConfig } from "#lib/api/index.js";
 
   interface Props {
     profile: AlarmProfileConfiguration;
@@ -26,9 +23,7 @@
 >
   <div class="max-w-2xl w-full space-y-8 text-center">
     <div class="space-y-4">
-      <div
-        class="flex items-center justify-center gap-3 text-destructive animate-pulse"
-      >
+      <div class="flex items-center justify-center gap-3 text-destructive animate-pulse">
         <AlertCircle class="h-12 w-12" />
         <h1
           id="emergency-contacts-title"
@@ -52,9 +47,7 @@
           class="bg-muted p-6 rounded-xl flex flex-col gap-4 text-left shadow-lg border-2 border-border/50"
         >
           <div class="space-y-1">
-            <span
-              class="text-xs font-bold uppercase tracking-wider text-muted-foreground"
-            >
+            <span class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
               Contact name
             </span>
             <p class="text-2xl font-bold">{contact.name}</p>
@@ -88,8 +81,6 @@
       {/each}
     </div>
 
-    <Button variant="ghost" size="lg" class="mt-8" onclick={onClose}>
-      Close emergency view
-    </Button>
+    <Button variant="ghost" size="lg" class="mt-8" onclick={onClose}>Close emergency view</Button>
   </div>
 </dialog>

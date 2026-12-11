@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import type { ComponentProps } from "svelte";
-import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as appState from "$app/state";
 
 const beacon = vi.hoisted(() => ({ arrived: vi.fn((_routeId: string | null | undefined) => {}) }));
@@ -13,11 +13,14 @@ vi.mock("#lib/telemetry/page-view-beacon.js", () => ({ createPageViewBeacon: () 
 
 vi.mock("$app/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$app/navigation")>()),
-  afterNavigate: (callback: (typeof navigation.callbacks)[number]) => navigation.callbacks.push(callback),
+  afterNavigate: (callback: (typeof navigation.callbacks)[number]) =>
+    navigation.callbacks.push(callback),
+  invalidate: async () => {},
 }));
 
 import RootLayoutHarness from "./RootLayoutHarness.test.svelte";
 import Layout from "./+layout.svelte";
+import { lateSignIn } from "#lib/components/auth/late-sign-in.svelte.js";
 
 type LayoutData = ComponentProps<typeof Layout>["data"];
 
@@ -56,5 +59,71 @@ describe("the root layout's page views", () => {
     navigateTo(APP_ROUTE);
 
     expect(beacon.arrived).toHaveBeenCalledWith(APP_ROUTE);
+  });
+});
+
+describe("the root layout's late sign-in dialog", () => {
+  afterEach(() => {
+    while (lateSignIn.recoveryCodes.length > 0) lateSignIn.dismiss();
+    lateSignIn.dismissRecoveryEnrolment();
+  });
+
+  it("shows first recovery codes that landed after the sign-in form closed", async () => {
+    appState.page.route.id = APP_ROUTE;
+    render(RootLayoutHarness, { data: layoutData(false) });
+    await expect.element(page.getByText("page content")).toBeVisible();
+
+    await lateSignIn.land(["AAAAA-BBBBB"]);
+
+    await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+  });
+
+  it("offers the enrolment link of a recovery session that landed after the form closed", async () => {
+    appState.page.route.id = APP_ROUTE;
+    render(RootLayoutHarness, { data: layoutData(false) });
+    await expect.element(page.getByText("page content")).toBeVisible();
+
+    lateSignIn.holdRecoveryEnrolment("/auth/recovery/passkey?username=alex");
+
+    await expect
+      .element(page.getByRole("link", { name: "Create a passkey" }))
+      .toHaveAttribute("href", "/auth/recovery/passkey?username=alex");
+  });
+
+  /** Clicks the dialog's overlay in a corner the dialog does not cover. */
+  async function clickOutside() {
+    await userEvent.click(document.querySelector('[data-slot="dialog-overlay"]')!, {
+      position: { x: 5, y: 5 },
+    });
+  }
+
+  it.each([
+    ["Escape", () => userEvent.keyboard("{Escape}")],
+    ["a click outside", clickOutside],
+  ])(
+    "lets %s dismiss the enrolment link, since the person may choose not to follow it",
+    async (_way, close) => {
+      render(RootLayoutHarness, { data: layoutData(false) });
+      lateSignIn.holdRecoveryEnrolment("/auth/recovery/passkey?username=alex");
+      await expect.element(page.getByRole("link", { name: "Create a passkey" })).toBeVisible();
+
+      await close();
+
+      await expect
+        .element(page.getByRole("link", { name: "Create a passkey" }))
+        .not.toBeInTheDocument();
+      expect(lateSignIn.recoveryEnrolment).toBeNull();
+    }
+  );
+
+  it("keeps the codes on screen through a click outside", async () => {
+    render(RootLayoutHarness, { data: layoutData(false) });
+    await lateSignIn.land(["AAAAA-BBBBB"]);
+    await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+
+    await clickOutside();
+
+    await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+    expect(lateSignIn.recoveryCodes).toEqual(["AAAAA-BBBBB"]);
   });
 });

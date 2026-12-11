@@ -39,13 +39,11 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   }),
 }));
 vi.mock("#lib/components/reports/TIRStackedChart.svelte", async () => ({
-  default: (await import("#lib/components/reports/LineChartStub.test.svelte"))
-    .default,
+  default: (await import("#lib/components/reports/LineChartStub.test.svelte")).default,
 }));
 vi.mock("#lib/components/ambulatory-glucose-profile/index.js", async () => ({
-  AmbulatoryGlucoseProfile: (
-    await import("#lib/components/reports/LineChartStub.test.svelte")
-  ).default,
+  AmbulatoryGlucoseProfile: (await import("#lib/components/reports/LineChartStub.test.svelte"))
+    .default,
 }));
 
 import ReportsOverviewPage from "./+page.svelte";
@@ -117,9 +115,7 @@ describe("reports overview cards", () => {
     queries.analysis = analysed();
     render(ReportsOverviewPage);
 
-    await expect
-      .element(page.getByRole("heading", { name: "Time in range" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Time in range" })).toBeVisible();
     await expect
       .element(page.getByRole("status", { name: "Loading the reading count" }))
       .toBeVisible();
@@ -133,20 +129,14 @@ describe("reports overview cards", () => {
     queries.analysis = failed("The analytics service is down");
     render(ReportsOverviewPage);
 
-    await expect
-      .element(page.getByText("The analytics service is down"))
-      .toBeVisible();
+    await expect.element(page.getByText("The analytics service is down")).toBeVisible();
     await expect.element(page.getByText(/4,321\s+readings/)).toBeVisible();
     await expect
-      .element(
-        page.getByRole("heading", { level: 1, name: "Reports", exact: true })
-      )
+      .element(page.getByRole("heading", { level: 1, name: "Reports", exact: true }))
       .toBeVisible();
     expect(page.getByRole("heading", { level: 1 }).elements()).toHaveLength(1);
 
-    await page
-      .getByRole("button", { name: "Try again to load the analysis" })
-      .click();
+    await page.getByRole("button", { name: "Try again to load the analysis" }).click();
     expect(queries.analysis.refresh).toHaveBeenCalledOnce();
     expect(queries.count.refresh).not.toHaveBeenCalled();
   });
@@ -156,17 +146,11 @@ describe("reports overview cards", () => {
     queries.analysis = analysed();
     render(ReportsOverviewPage);
 
-    await expect
-      .element(page.getByText("Could not load the reading count."))
-      .toBeVisible();
-    await expect
-      .element(page.getByRole("heading", { name: "Time in range" }))
-      .toBeVisible();
+    await expect.element(page.getByText("Could not load the reading count.")).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Time in range" })).toBeVisible();
     expect(page.getByRole("heading", { level: 1 }).elements()).toHaveLength(1);
 
-    await page
-      .getByRole("button", { name: "Try again to load the reading count" })
-      .click();
+    await page.getByRole("button", { name: "Try again to load the reading count" }).click();
     expect(queries.count.refresh).toHaveBeenCalledOnce();
     expect(queries.analysis.refresh).not.toHaveBeenCalled();
   });
@@ -176,9 +160,7 @@ describe("reports overview cards", () => {
     queries.analysis = failed("The analytics service is down");
     render(ReportsOverviewPage);
 
-    await expect
-      .element(page.getByText("The analytics service is down"))
-      .toBeVisible();
+    await expect.element(page.getByText("The analytics service is down")).toBeVisible();
 
     await expect
       .element(
@@ -196,9 +178,7 @@ describe("reports overview cards", () => {
         })
       )
       .toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Try again" }).elements()
-    ).toHaveLength(2);
+    expect(page.getByRole("button", { name: "Try again" }).elements()).toHaveLength(2);
   });
 
   it("keeps the analysis on screen with a status line while a new range loads", async () => {
@@ -206,12 +186,8 @@ describe("reports overview cards", () => {
     queries.analysis = { ...analysed(), loading: true };
     render(ReportsOverviewPage);
 
-    await expect
-      .element(page.getByRole("heading", { name: "Time in range" }))
-      .toBeVisible();
-    await expect
-      .element(page.getByText("Loading the selected range"))
-      .toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Time in range" })).toBeVisible();
+    await expect.element(page.getByText("Loading the selected range")).toBeVisible();
     await expect
       .element(page.getByRole("status", { name: "Loading the range analysis" }))
       .not.toBeInTheDocument();
@@ -223,20 +199,14 @@ describe("reports overview cards", () => {
     queries.count = counted();
     queries.analysis = analysed();
     render(ReportsOverviewPage);
-    await expect
-      .element(page.getByRole("heading", { name: "Time in range" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Time in range" })).toBeVisible();
 
     queries.analysis = pending();
     epoch += 1;
     flushSync();
 
-    await expect
-      .element(page.getByRole("heading", { name: "Time in range" }))
-      .toBeVisible();
-    await expect
-      .element(page.getByText("Loading the selected range"))
-      .toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Time in range" })).toBeVisible();
+    await expect.element(page.getByText("Loading the selected range")).toBeVisible();
     await expect
       .element(page.getByRole("status", { name: "Loading the range analysis" }))
       .not.toBeInTheDocument();

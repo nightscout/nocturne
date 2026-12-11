@@ -109,9 +109,7 @@ describe("administration page: editing an identity provider", () => {
 
     await vi.waitFor(() => expect(window.confirm).toHaveBeenCalledTimes(1));
     expect(mocks.update).toHaveBeenCalledTimes(1);
-    expect(mocks.update).toHaveBeenCalledWith(
-      expect.objectContaining({ force: false })
-    );
+    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ force: false }));
     expect(mocks.disable).not.toHaveBeenCalled();
   });
 });

@@ -33,7 +33,7 @@ describe("returning after sign-in", () => {
 
     expect(nav.goto).not.toHaveBeenCalled();
     expect(location.assign).toHaveBeenCalledWith(
-      "https://sleepy.nocturne.test/api/oauth/authorize?client_id=x&state=y",
+      "https://sleepy.nocturne.test/api/oauth/authorize?client_id=x&state=y"
     );
   });
 
@@ -42,13 +42,19 @@ describe("returning after sign-in", () => {
 
     await goToReturnUrl("/api/oauth/authorize?client_id=x", { replace: true });
 
-    expect(location.replace).toHaveBeenCalledWith("https://sleepy.nocturne.test/api/oauth/authorize?client_id=x");
+    expect(location.replace).toHaveBeenCalledWith(
+      "https://sleepy.nocturne.test/api/oauth/authorize?client_id=x"
+    );
   });
 
   it("goes home instead of to an address that is not a same-origin path", async () => {
     nav.match.mockResolvedValue({ id: "/(authenticated)", params: {} });
 
-    for (const returnUrl of ["https://evil.test/steal", "//evil.test/steal", "javascript:alert(1)"]) {
+    for (const returnUrl of [
+      "https://evil.test/steal",
+      "//evil.test/steal",
+      "javascript:alert(1)",
+    ]) {
       nav.goto.mockReset();
       await goToReturnUrl(returnUrl, { replace: true });
       expect(nav.goto).toHaveBeenCalledWith("/", { replace: true });

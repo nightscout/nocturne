@@ -1,6 +1,6 @@
 /**
- * Shared server-side helper to page through all sensor glucose readings for a date
- * range. Used by report remote functions that render raw readings.
+ * Shared server-side helper to page through all sensor glucose readings for a date range. Used by
+ * report remote functions that render raw readings.
  */
 import { getRequestEvent } from "$app/server";
 
@@ -10,11 +10,7 @@ const PAGE_SIZE = 10000;
 const SAFETY_LIMIT = 200000;
 
 /** Paginate through all sensor glucose readings for a date range. */
-export async function fetchAllGlucose(
-  apiClient: ApiClient,
-  startDate: string,
-  endDate: string
-) {
+export async function fetchAllGlucose(apiClient: ApiClient, startDate: string, endDate: string) {
   type GlucoseItem = NonNullable<
     Awaited<ReturnType<typeof apiClient.sensorGlucose.getAll>>["data"]
   >[number];
@@ -23,12 +19,7 @@ export async function fetchAllGlucose(
   let hasMore = true;
 
   while (hasMore) {
-    const batch = await apiClient.sensorGlucose.getAll(
-      startDate,
-      endDate,
-      PAGE_SIZE,
-      offset
-    );
+    const batch = await apiClient.sensorGlucose.getAll(startDate, endDate, PAGE_SIZE, offset);
     all = all.concat(batch.data ?? []);
 
     if ((batch.data?.length ?? 0) < PAGE_SIZE) {

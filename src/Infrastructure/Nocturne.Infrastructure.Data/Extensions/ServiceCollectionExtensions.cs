@@ -358,6 +358,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddScoped<IFirstPartyTokenRepository, EfFirstPartyTokenRepository>();
         services.AddScoped<IInAppNotificationRepository, InAppNotificationRepository>();
+        services.AddScoped<INotificationBellMuteRepository, NotificationBellMuteRepository>();
         services.AddScoped<ICompressionLowRepository, CompressionLowRepository>();
         services.AddScoped<ISystemEventRepository, SystemEventRepository>();
         return services;

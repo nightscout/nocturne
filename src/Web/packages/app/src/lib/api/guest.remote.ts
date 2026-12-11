@@ -4,24 +4,19 @@ import { z } from "zod";
 import { rateLimitedError } from "#lib/forms/submit-messages.svelte.js";
 import { safeReturnUrl } from "#lib/navigation/safe-return-url.js";
 import { withWelcome } from "#lib/components/members/welcome.js";
-import {
-  classifyActivationError,
-  type ActivationFailure,
-} from "./guest-activation-error";
+import { classifyActivationError, type ActivationFailure } from "./guest-activation-error";
 
 const FAILURE_MESSAGES: Record<ActivationFailure, () => string> = {
   rejected: () =>
     "That code didn't work. It may have expired, already been used, or been entered slightly differently. Ask whoever shared it to send a new one.",
   "rate-limited": rateLimitedError,
-  unavailable: () =>
-    "We couldn't check that code just now. Please try again in a moment.",
+  unavailable: () => "We couldn't check that code just now. Please try again in a moment.",
 };
 
 /**
  * Redeem a guest code and start the 48-hour read-only session.
  *
- * The session cookie is set by the API and forwarded to the browser by
- * propagateAuthCookies.
+ * The session cookie is set by the API and forwarded to the browser by propagateAuthCookies.
  */
 export const activateGuestCode = form(
   z.object({

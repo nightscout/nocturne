@@ -80,8 +80,7 @@ const arrived = {
   } satisfies LoopPillData,
 };
 
-const pillsHeight = () =>
-  page.getByTestId("status-pills").element().getBoundingClientRect().height;
+const pillsHeight = () => page.getByTestId("status-pills").element().getBoundingClientRect().height;
 
 const arrive = async () => {
   store.isReady = true;

@@ -121,9 +121,7 @@
 
   // Tracker definitions
   const definitionsQuery = getDefinitions({});
-  const trackerDefinitions = $derived<TrackerDefinitionDto[]>(
-    definitionsQuery.current ?? [],
-  );
+  const trackerDefinitions = $derived<TrackerDefinitionDto[]>(definitionsQuery.current ?? []);
 
   // What the face's IOB, COB, basal, forecast, summary and tracker elements would show, read as
   // the editor may read it; refreshed while the face is being edited.
@@ -165,8 +163,7 @@
   });
 
   const dirty = $derived(
-    savedState !== null &&
-      JSON.stringify({ name: clockName, config: previewConfig }) !== savedState
+    savedState !== null && JSON.stringify({ name: clockName, config: previewConfig }) !== savedState
   );
 
   // Whether a screen is showing this face, refreshed as it changes without any action here.
@@ -193,7 +190,10 @@
     if (modifierHeld && e.key === Key.Z && !e.shiftKey) {
       e.preventDefault();
       if (history.canUndo) history.undo();
-    } else if (modifierHeld && e.key === Key.Z && e.shiftKey || modifierHeld && e.key === Key.Y) {
+    } else if (
+      (modifierHeld && e.key === Key.Z && e.shiftKey) ||
+      (modifierHeld && e.key === Key.Y)
+    ) {
       e.preventDefault();
       if (history.canRedo) history.redo();
     }
@@ -205,9 +205,7 @@
   const selectedElement = $derived.by(() => {
     if (!selectedElementId) return null;
     for (let rowIndex = 0; rowIndex < config.rows.length; rowIndex++) {
-      const element = config.rows[rowIndex].elements.find(
-        (e) => e._id === selectedElementId
-      );
+      const element = config.rows[rowIndex].elements.find((e) => e._id === selectedElementId);
       if (element) return { element, rowIndex };
     }
     return null;
@@ -246,21 +244,13 @@
     if (selectedElementId === elementId) selectedElementId = null;
   }
 
-  function updateElement(
-    rowIndex: number,
-    elementId: string,
-    updates: Partial<ClockElement>
-  ) {
+  function updateElement(rowIndex: number, elementId: string, updates: Partial<ClockElement>) {
     config.rows[rowIndex].elements = config.rows[rowIndex].elements.map((el) =>
       el._id === elementId ? { ...el, ...updates } : el
     );
   }
 
-  function updateStyle(
-    rowIndex: number,
-    elementId: string,
-    styleUpdates: Record<string, unknown>
-  ) {
+  function updateStyle(rowIndex: number, elementId: string, styleUpdates: Record<string, unknown>) {
     const row = config.rows[rowIndex];
     const element = row.elements.find((e) => e._id === elementId);
     if (!element) return;
@@ -270,17 +260,12 @@
     });
   }
 
-  function updateCustomStyle(
-    rowIndex: number,
-    elementId: string,
-    key: string,
-    value: string
-  ) {
+  function updateCustomStyle(rowIndex: number, elementId: string, key: string, value: string) {
     const row = config.rows[rowIndex];
     const element = row.elements.find((e) => e._id === elementId);
     if (!element) return;
 
-    const custom = { ...element.style?.custom || {}, [key]: value };
+    const custom = { ...(element.style?.custom || {}), [key]: value };
     updateStyle(rowIndex, elementId, { custom });
   }
 
@@ -289,7 +274,7 @@
     const element = row.elements.find((e) => e._id === elementId);
     if (!element) return;
 
-    const custom = { ...element.style?.custom || {} };
+    const custom = { ...(element.style?.custom || {}) };
     delete custom[key];
     updateStyle(rowIndex, elementId, {
       custom: Object.keys(custom).length > 0 ? custom : undefined,
@@ -323,21 +308,14 @@
   function handleDropNewRowTop(e: DragEvent) {
     e.preventDefault();
     if (!draggedElement) return;
-    const {
-      rowIndex: sourceRowIndex,
-      elementIndex: sourceElementIndex,
-      element,
-    } = draggedElement;
-    config.rows[sourceRowIndex].elements = config.rows[
-      sourceRowIndex
-    ].elements.filter((_, i) => i !== sourceElementIndex);
+    const { rowIndex: sourceRowIndex, elementIndex: sourceElementIndex, element } = draggedElement;
+    config.rows[sourceRowIndex].elements = config.rows[sourceRowIndex].elements.filter(
+      (_, i) => i !== sourceElementIndex
+    );
     const newRow = createInternalRow([element]);
     config.rows = [newRow, ...config.rows];
     const adjustedSourceIndex = sourceRowIndex + 1;
-    if (
-      config.rows[adjustedSourceIndex].elements.length === 0 &&
-      config.rows.length > 1
-    ) {
+    if (config.rows[adjustedSourceIndex].elements.length === 0 && config.rows.length > 1) {
       config.rows = config.rows.filter((_, i) => i !== adjustedSourceIndex);
     }
     draggedElement = null;
@@ -347,20 +325,13 @@
   function handleDropNewRowBottom(e: DragEvent) {
     e.preventDefault();
     if (!draggedElement) return;
-    const {
-      rowIndex: sourceRowIndex,
-      elementIndex: sourceElementIndex,
-      element,
-    } = draggedElement;
-    config.rows[sourceRowIndex].elements = config.rows[
-      sourceRowIndex
-    ].elements.filter((_, i) => i !== sourceElementIndex);
+    const { rowIndex: sourceRowIndex, elementIndex: sourceElementIndex, element } = draggedElement;
+    config.rows[sourceRowIndex].elements = config.rows[sourceRowIndex].elements.filter(
+      (_, i) => i !== sourceElementIndex
+    );
     const newRow = createInternalRow([element]);
     config.rows = [...config.rows, newRow];
-    if (
-      config.rows[sourceRowIndex].elements.length === 0 &&
-      config.rows.length > 1
-    ) {
+    if (config.rows[sourceRowIndex].elements.length === 0 && config.rows.length > 1) {
       config.rows = config.rows.filter((_, i) => i !== sourceRowIndex);
     }
     draggedElement = null;
@@ -370,22 +341,12 @@
   function handleDrop(e: DragEvent, targetRowIndex: number) {
     e.preventDefault();
     if (!draggedElement) return;
-    const {
-      rowIndex: sourceRowIndex,
-      elementIndex: sourceElementIndex,
-      element,
-    } = draggedElement;
-    config.rows[sourceRowIndex].elements = config.rows[
-      sourceRowIndex
-    ].elements.filter((_, i) => i !== sourceElementIndex);
-    config.rows[targetRowIndex].elements = [
-      ...config.rows[targetRowIndex].elements,
-      element,
-    ];
-    if (
-      config.rows[sourceRowIndex].elements.length === 0 &&
-      config.rows.length > 1
-    ) {
+    const { rowIndex: sourceRowIndex, elementIndex: sourceElementIndex, element } = draggedElement;
+    config.rows[sourceRowIndex].elements = config.rows[sourceRowIndex].elements.filter(
+      (_, i) => i !== sourceElementIndex
+    );
+    config.rows[targetRowIndex].elements = [...config.rows[targetRowIndex].elements, element];
+    if (config.rows[sourceRowIndex].elements.length === 0 && config.rows.length > 1) {
       config.rows = config.rows.filter((_, i) => i !== sourceRowIndex);
     }
     draggedElement = null;
@@ -429,7 +390,7 @@
     } catch (err) {
       console.error("Failed to load clock face:", err);
       toast.error(remoteErrorMessage(err, "Failed to load clock face"));
-      goto(resolve('clock'));
+      goto(resolve("clock"));
     } finally {
       loading = false;
     }
@@ -497,7 +458,7 @@
   }
 </script>
 
-<svelte:window onkeydown={handleKeydown}></svelte:window>
+<svelte:window onkeydown={handleKeydown} />
 <svelte:head><title>Clock builder - Nocturne</title></svelte:head>
 
 {#snippet removeButton(rowIndex: number, elementId: string)}
@@ -533,7 +494,7 @@
         : hiddenNow
           ? 'border border-dashed border-transparent hover:border-white/40'
           : 'hover:ring-1 hover:ring-white/30'}"
-      onclick={() => selectedElementId = element._id}
+      onclick={() => (selectedElementId = element._id)}
     >
       {@render content()}
     </button>
@@ -566,9 +527,12 @@
   <!-- eslint-disable-next-line no-restricted-syntax -- element selector on the clock canvas -->
   <button
     type="button"
-    class="rounded bg-black/50 px-2 py-1 text-xs text-white/70 transition-all hover:bg-black/70 hover:text-white {selectedElementId === element._id ? 'ring-2 ring-primary' : ''}"
-    onclick={() => selectedElementId = element._id}
-  >Background chart</button>
+    class="rounded bg-black/50 px-2 py-1 text-xs text-white/70 transition-all hover:bg-black/70 hover:text-white {selectedElementId ===
+    element._id
+      ? 'ring-2 ring-primary'
+      : ''}"
+    onclick={() => (selectedElementId = element._id)}>Background chart</button
+  >
 
   {#if selectedElementId === element._id}
     {@render removeButton(rowIndex, element._id)}
@@ -591,7 +555,7 @@
     <AddElementMenu
       position="top"
       open={addMenuOpen === "top"}
-      onOpenChange={(open) => addMenuOpen = open ? "top" : null}
+      onOpenChange={(open) => (addMenuOpen = open ? "top" : null)}
       {parts}
       onAddElement={addElement}
     />
@@ -614,7 +578,7 @@
     <AddElementMenu
       position="bottom"
       open={addMenuOpen === "bottom"}
-      onOpenChange={(open) => addMenuOpen = open ? "bottom" : null}
+      onOpenChange={(open) => (addMenuOpen = open ? "bottom" : null)}
       {parts}
       onAddElement={addElement}
     />
@@ -625,14 +589,14 @@
 
 <ClockPreviewDialog
   open={previewOpen}
-  onOpenChange={(open) => previewOpen = open}
+  onOpenChange={(open) => (previewOpen = open)}
   config={previewConfig}
 />
 
 {#if clockFaceId}
   <ClockScreenSetupDialog
     open={setupOpen}
-    onOpenChange={(open) => setupOpen = open}
+    onOpenChange={(open) => (setupOpen = open)}
     faceId={clockFaceId}
     faceName={clockName}
     settings={config.settings}
@@ -648,29 +612,29 @@
 {:else}
   <div class="@container flex min-h-dvh flex-col bg-background text-foreground">
     <ClockBuilderHeader
-      clockName={clockName}
+      {clockName}
       {screen}
       {dirty}
       saving={save.busy || linkSaving}
       saved={save.saved}
       canUndo={history.canUndo}
       canRedo={history.canRedo}
-      onNameChange={(name) => clockName = name}
+      onNameChange={(name) => (clockName = name)}
       onUndo={() => history.undo()}
       onRedo={() => history.redo()}
       onCopyLink={copyLink}
       onSetUpScreen={openScreenSetup}
       {manualLink}
-      onDismissManualLink={() => manualLink = null}
+      onDismissManualLink={() => (manualLink = null)}
       onSave={saveConfiguration}
-      onPreview={() => previewOpen = true}
+      onPreview={() => (previewOpen = true)}
     >
       <DisplaySettings
         settings={config.settings}
-        hasBackgroundImage={hasBackgroundImage}
+        {hasBackgroundImage}
         open={settingsOpen}
-        onOpenChange={(open) => settingsOpen = open}
-        onSettingsChange={(settings) => config.settings = settings}
+        onOpenChange={(open) => (settingsOpen = open)}
+        onSettingsChange={(settings) => (config.settings = settings)}
         onReset={resetToDefault}
         {parts}
         {savedSettings}
@@ -699,19 +663,15 @@
       {#if selectedElement}
         {@const { element, rowIndex } = selectedElement}
         <ElementInspector
-          element={element}
-          trackerDefinitions={trackerDefinitions}
+          {element}
+          {trackerDefinitions}
           {parts}
-          onClose={() => selectedElementId = null}
+          onClose={() => (selectedElementId = null)}
           onRemove={() => removeElement(rowIndex, element._id)}
-          onUpdateElement={(updates) =>
-            updateElement(rowIndex, element._id, updates)}
-          onUpdateStyle={(styleUpdates) =>
-            updateStyle(rowIndex, element._id, styleUpdates)}
-          onUpdateCustomStyle={(key, value) =>
-            updateCustomStyle(rowIndex, element._id, key, value)}
-          onRemoveCustomStyle={(key) =>
-            removeCustomStyle(rowIndex, element._id, key)}
+          onUpdateElement={(updates) => updateElement(rowIndex, element._id, updates)}
+          onUpdateStyle={(styleUpdates) => updateStyle(rowIndex, element._id, styleUpdates)}
+          onUpdateCustomStyle={(key, value) => updateCustomStyle(rowIndex, element._id, key, value)}
+          onRemoveCustomStyle={(key) => removeCustomStyle(rowIndex, element._id, key)}
         />
       {/if}
     </div>

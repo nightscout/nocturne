@@ -47,6 +47,24 @@ public static class GlucoseConstants
     public const double VeryHighMgdl = 250;
 
     /// <summary>
+    /// The rate of change in mg/dL per minute, either way, beyond which CGM clients show a double arrow: glucose rising or
+    /// falling fast. Each arrow edge is strict, as Dexcom and Trio draw them: a rate of exactly 3 is a single arrow.
+    /// </summary>
+    public const decimal DoubleArrowMgdlPerMinute = 3.0m;
+
+    /// <summary>
+    /// The rate of change in mg/dL per minute, either way, beyond which CGM clients show a single arrow rather than an
+    /// angled one. See <see cref="DoubleArrowMgdlPerMinute"/>.
+    /// </summary>
+    public const decimal SingleArrowMgdlPerMinute = 2.0m;
+
+    /// <summary>
+    /// The rate of change in mg/dL per minute, either way, beyond which CGM clients show an angled arrow rather than a flat
+    /// one. See <see cref="DoubleArrowMgdlPerMinute"/>.
+    /// </summary>
+    public const decimal AngledArrowMgdlPerMinute = 1.0m;
+
+    /// <summary>
     /// Exclusive ceiling in mg/dL for a value to count as a glucose reading in the statistics:
     /// above anything a CGM reports as a number, so a larger value is a sentinel or a unit error.
     /// </summary>

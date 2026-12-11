@@ -8,9 +8,7 @@ import {
 
 describe("tenantUrl", () => {
   it("builds a tenant subdomain URL", () => {
-    expect(tenantUrl("alice", "example.com", "https:")).toBe(
-      "https://alice.example.com/"
-    );
+    expect(tenantUrl("alice", "example.com", "https:")).toBe("https://alice.example.com/");
   });
 
   it("keeps a port already embedded in the base domain", () => {
@@ -20,9 +18,7 @@ describe("tenantUrl", () => {
   });
 
   it("does not add a port of its own", () => {
-    expect(tenantUrl("alice", "example.com", "http:")).toBe(
-      "http://alice.example.com/"
-    );
+    expect(tenantUrl("alice", "example.com", "http:")).toBe("http://alice.example.com/");
   });
 
   it("supports multi-label base domains", () => {
@@ -34,40 +30,28 @@ describe("tenantUrl", () => {
 
 describe("resolveSingleTenantLanding", () => {
   it("sends a caregiver with exactly one tenant straight to it", () => {
-    expect(
-      resolveSingleTenantLanding([{ slug: "alice" }], "example.com", "https:")
-    ).toBe("https://alice.example.com/");
+    expect(resolveSingleTenantLanding([{ slug: "alice" }], "example.com", "https:")).toBe(
+      "https://alice.example.com/"
+    );
   });
 
   it("renders the dashboard for several tenants", () => {
     expect(
-      resolveSingleTenantLanding(
-        [{ slug: "alice" }, { slug: "bob" }],
-        "example.com",
-        "https:"
-      )
+      resolveSingleTenantLanding([{ slug: "alice" }, { slug: "bob" }], "example.com", "https:")
     ).toBeNull();
   });
 
   it("renders the dashboard when there are no tenants", () => {
     expect(resolveSingleTenantLanding([], "example.com", "https:")).toBeNull();
     expect(resolveSingleTenantLanding(null, "example.com", "https:")).toBeNull();
-    expect(
-      resolveSingleTenantLanding(undefined, "example.com", "https:")
-    ).toBeNull();
+    expect(resolveSingleTenantLanding(undefined, "example.com", "https:")).toBeNull();
   });
 
   it("ignores tenants with no slug, and counts what remains", () => {
-    expect(
-      resolveSingleTenantLanding(
-        [{ slug: "alice" }, {}],
-        "example.com",
-        "https:"
-      )
-    ).toBe("https://alice.example.com/");
-    expect(
-      resolveSingleTenantLanding([{}], "example.com", "https:")
-    ).toBeNull();
+    expect(resolveSingleTenantLanding([{ slug: "alice" }, {}], "example.com", "https:")).toBe(
+      "https://alice.example.com/"
+    );
+    expect(resolveSingleTenantLanding([{}], "example.com", "https:")).toBeNull();
   });
 
   it("cannot build a URL without a base domain", () => {
@@ -89,10 +73,7 @@ describe("resolveSingleTenantLanding", () => {
 
   it("still redirects to a sole tenant that is not a dashboard slug", () => {
     expect(
-      resolveSingleTenantLanding([{ slug: "alice" }], "example.com", "https:", [
-        "dashboard",
-        "app",
-      ])
+      resolveSingleTenantLanding([{ slug: "alice" }], "example.com", "https:", ["dashboard", "app"])
     ).toBe("https://alice.example.com/");
   });
 });
