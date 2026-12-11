@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -212,6 +213,7 @@ public class RollingFiguresDatasetTests
             Dataset = statistics,
             Parameters = new GlucoseStatisticsParameters(),
             Field = statistics.FieldsFor(ReportPanelKind.StatTiles).Single(f => f.Name == field),
+            Glucose = FlagFactGlucose.None,
             Days = 14,
             Comparison = FlagComparison.AtLeast,
             Value = 50,

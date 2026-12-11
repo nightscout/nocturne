@@ -34,16 +34,17 @@
   let rereads = $state<{ of: PreviewArgs | null; count: number }>({ of: null, count: 0 });
 
   $effect(() => {
-    const next: PreviewArgs | null = request?.comparison && request.value != null
-      ? {
-          dataset: request.dataset,
-          field: request.field,
-          days: request.days ?? undefined,
-          comparison: request.comparison,
-          value: request.value,
-          teamId: teamId ?? undefined,
-        }
-      : null;
+    const next: PreviewArgs | null =
+      request?.comparison && request.value != null
+        ? {
+            dataset: request.dataset,
+            field: request.field,
+            days: request.days ?? undefined,
+            comparison: request.comparison,
+            value: request.value,
+            teamId: teamId ?? undefined,
+          }
+        : null;
     const timer = setTimeout(() => (settled = next), SETTLE_MS);
     return () => clearTimeout(timer);
   });
@@ -52,7 +53,9 @@
   const preview = $derived(query?.current ?? last);
   const loading = $derived(!!query && !query.current && !query.error);
   const rereadCount = $derived(rereads.of === settled ? rereads.count : 0);
-  const incomplete = $derived(!!preview && preview.pending > 0 && rereadCount >= MAX_PENDING_REREADS);
+  const incomplete = $derived(
+    !!preview && preview.pending > 0 && rereadCount >= MAX_PENDING_REREADS
+  );
 
   $effect(() => {
     if (query?.current) last = query.current;
@@ -97,7 +100,9 @@
       aria-atomic="true"
       aria-busy={loading}
       data-testid="flag-rule-preview-count"
-    >{announced}</p>
+    >
+      {announced}
+    </p>
   </div>
   {#if settled && preview && !query?.error}
     {#if incomplete}
@@ -106,7 +111,9 @@
       <p class="text-xs text-muted-foreground">{previewPendingSentence(preview.pending)}</p>
     {/if}
     {#if preview.cannotCheck > 0}
-      <p class="text-xs text-muted-foreground">{cannotCheckSentence(preview.cannotCheck, teamId !== null)}</p>
+      <p class="text-xs text-muted-foreground">
+        {cannotCheckSentence(preview.cannotCheck, teamId !== null)}
+      </p>
     {/if}
   {/if}
 </div>

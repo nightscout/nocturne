@@ -27,18 +27,14 @@
 
   let eligibleInsulins = $derived(
     patientInsulins.filter(
-      (i) => i.isCurrent && (i.role === InsulinRole.Basal || i.role === InsulinRole.Both),
-    ),
+      (i) => i.isCurrent && (i.role === InsulinRole.Basal || i.role === InsulinRole.Both)
+    )
   );
 
   let selectedId = $derived(injection.insulinContext?.patientInsulinId);
-  let selectedInsulin = $derived(
-    eligibleInsulins.find((i) => i.id === selectedId),
-  );
+  let selectedInsulin = $derived(eligibleInsulins.find((i) => i.id === selectedId));
   let isPremix = $derived(selectedInsulin?.role === InsulinRole.Both);
-  let isHighDose = $derived(
-    typeof injection.units === "number" && injection.units > 100,
-  );
+  let isHighDose = $derived(typeof injection.units === "number" && injection.units > 100);
 
   function handleInsulinSelect(next: string) {
     const insulin = eligibleInsulins.find((i) => i.id === next);
@@ -72,11 +68,7 @@
 
   <div class="space-y-1.5">
     <Label>Basal insulin</Label>
-    <Select.Root
-      type="single"
-      value={selectedId ?? ""}
-      onValueChange={handleInsulinSelect}
-    >
+    <Select.Root type="single" value={selectedId ?? ""} onValueChange={handleInsulinSelect}>
       <Select.Trigger>
         {selectedInsulin?.name ?? "Select insulin..."}
       </Select.Trigger>
@@ -95,14 +87,9 @@
       </Select.Content>
     </Select.Root>
     {#if isPremix}
-      <div
-        class="flex items-start gap-1.5 text-xs text-warning"
-      >
+      <div class="flex items-start gap-1.5 text-xs text-warning">
         <AlertTriangle class="h-3.5 w-3.5 mt-0.5 shrink-0" />
-        <span>
-          This insulin is used for both bolus and basal. Log the basal
-          portion only.
-        </span>
+        <span> This insulin is used for both bolus and basal. Log the basal portion only. </span>
       </div>
     {/if}
   </div>
@@ -118,9 +105,7 @@
       bind:value={injection.units}
     />
     {#if isHighDose}
-      <div
-        class="flex items-start gap-1.5 text-xs text-warning"
-      >
+      <div class="flex items-start gap-1.5 text-xs text-warning">
         <AlertTriangle class="h-3.5 w-3.5 mt-0.5 shrink-0" />
         <span>Confirm the dose. This dose is higher than typical.</span>
       </div>

@@ -1,9 +1,9 @@
-using System.Data.Common;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Treatments;
@@ -119,15 +119,11 @@ public class NightscoutTreatmentWriteBackSink(
                 await RemoveAsync(config, forms, ct);
             }
         }
-        catch (InvalidOperationException ex)
+        catch (UnusableConnectorAddressException ex)
         {
             LogNotSent(ex, HttpMethod.Delete);
         }
-        catch (DbException ex)
-        {
-            LogNotSent(ex, HttpMethod.Delete);
-        }
-        catch (OperationCanceledException ex) when (CallerCancellation.IsTimeout(ex, ct))
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, ct))
         {
             LogNotSent(ex, HttpMethod.Delete);
         }

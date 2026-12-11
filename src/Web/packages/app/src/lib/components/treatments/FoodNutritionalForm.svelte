@@ -25,15 +25,9 @@
   }: Props = $props();
 </script>
 
-<form
-  id="food-form"
-  class="@container border-t pt-4 space-y-4"
-  {onsubmit}
->
+<form id="food-form" class="@container border-t pt-4 space-y-4" {onsubmit}>
   {#if selectedFood && !isCreatingNew}
-    <div
-      class="flex items-center justify-between rounded-lg border bg-muted/30 p-3"
-    >
+    <div class="flex items-center justify-between rounded-lg border bg-muted/30 p-3">
       <div class="flex items-center gap-4">
         <div class="text-sm">
           <span class="font-medium">{draft.portion}{draft.unit}</span>

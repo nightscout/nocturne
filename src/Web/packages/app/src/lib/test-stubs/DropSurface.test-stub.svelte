@@ -22,6 +22,10 @@
   } = $props();
 </script>
 
-<svelte:element this={as} {...rest} data-mark-shown={shown === undefined ? undefined : String(shown)}>
+<svelte:element
+  this={as}
+  {...rest}
+  data-mark-shown={shown === undefined ? undefined : String(shown)}
+>
   {@render children()}
 </svelte:element>

@@ -206,14 +206,14 @@ public class StoredLegacySocketCollectionsTests
     }
 
     [Fact]
-    public async Task An_entry_update_that_names_a_time_with_an_offset_settles_the_offset()
+    public async Task An_entry_update_that_names_only_created_at_keeps_the_readings_time_and_offset()
     {
         var (collection, saved) = StoredEntry(new Entry { Id = "e1", Mills = 1780000000000, Type = "sgv", Sgv = 120, Mgdl = 120 });
 
         await collection.ChangeAsync(
             "e1", JsonNode.Parse("""{"created_at":"2026-12-03T14:00:00.000+10:00"}""")!.AsObject(), [], CancellationToken.None);
 
-        saved()!.UtcOffset.Should().Be(600);
+        (saved()!.Mills, saved()!.UtcOffset).Should().Be((1780000000000, 0));
     }
 
     [Fact]
@@ -271,16 +271,10 @@ public class StoredLegacySocketCollectionsTests
     }
 
     [Fact]
-    public async Task An_update_of_a_document_that_is_no_longer_stored_has_nothing_to_change()
+    public async Task A_document_that_is_not_stored_is_not_found()
     {
-        var foods = new Mock<IFoodService>();
-
-        (await new FoodSocketCollection(foods.Object).ChangeAsync(
-            "gone", JsonNode.Parse("""{"name":"Rye"}""")!.AsObject(), [], CancellationToken.None)).Should().BeTrue();
-
-        foods.Verify(
-            f => f.UpdateFoodAsync(It.IsAny<string>(), It.IsAny<Food>(), It.IsAny<FoodWriteMode>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        (await new FoodSocketCollection(Mock.Of<IFoodService>()).FindAsync("gone", CancellationToken.None))
+            .Should().BeNull();
     }
 
     [Fact]
@@ -388,6 +382,39 @@ public class StoredLegacySocketCollectionsTests
         saved()!.AdditionalProperties.Should().ContainKey("bpm");
     }
 
+    [Fact]
+    public async Task A_dbUpdate_is_judged_and_written_on_one_read_of_the_activity()
+    {
+        var activities = new Mock<IActivityService>();
+        activities
+            .SetupSequence(a => a.GetStoredActivitiesAsync("a", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Activity { Id = "a", Type = "exercise" }])
+            .ReturnsAsync([new Activity { Id = "a", Type = "heartrate" }]);
+        Activity? saved = null;
+        activities
+            .Setup(a => a.UpdateActivityAsync("a", It.IsAny<Activity>(), It.IsAny<CancellationToken>()))
+            .Callback((string _, Activity record, CancellationToken _) => saved = record)
+            .ReturnsAsync((string _, Activity record, CancellationToken _) => record);
+        var decomposer = new Mock<IActivityDecomposer>();
+        decomposer
+            .Setup(d => d.RequiredWriteScope(It.IsAny<Activity>()))
+            .Returns((Activity activity) => activity.Type == "heartrate" ? Scope.HeartRateReadWrite : Scope.TreatmentsReadWrite);
+        var service = new LegacySocketWriteService(
+            [new ActivitySocketCollection(activities.Object, decomposer.Object)],
+            new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+
+        var answer = await service.HandleAsync(
+            LegacySocketEvent.DbUpdate,
+            JsonDocument.Parse("""{"collection":"activity","_id":"a","data":{"notes":"walk"}}""").RootElement,
+            authorized: true,
+            new LegacySocketPermissions(Read: true, Write: true, WriteTreatment: true) { WriteScopes = WritesEverything },
+            CancellationToken.None);
+
+        answer.ToJsonString().Should().Be("""{"result":"success"}""");
+        saved!.Type.Should().Be("exercise");
+        activities.Verify(a => a.GetStoredActivitiesAsync("a", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private static readonly Activity StoredHeartRate = new() { Id = "hr" };
 
     /// <summary>Routes the stored activity to heart rate and any other to a state span.</summary>
@@ -412,45 +439,41 @@ public class StoredLegacySocketCollectionsTests
     [Theory]
     [InlineData("heartrate", false)]
     [InlineData("exercise", true)]
-    public async Task A_new_activity_needs_the_write_scope_of_the_storage_it_goes_to(string type, bool permitted)
+    public void A_new_activity_needs_the_write_scope_of_the_storage_it_goes_to(string type, bool permitted)
     {
-        (await Activities().PermitsAsync(
-                null, JsonNode.Parse($$"""{"type":"{{type}}"}""")!.AsObject(), WritesEverything, CancellationToken.None))
+        Activities().Permits(JsonNode.Parse($$"""{"type":"{{type}}"}""")!.AsObject(), WritesEverything)
             .Should().Be(permitted);
     }
 
-    [Theory]
-    [InlineData("hr", false)]
-    [InlineData("other", true)]
-    public async Task A_change_also_needs_the_write_scope_of_each_activity_its_id_names(string id, bool permitted)
+    [Fact]
+    public async Task A_change_also_needs_the_write_scope_of_each_activity_its_id_names()
     {
-        (await Activities().PermitsAsync(
-                id, JsonNode.Parse("""{"type":"exercise"}""")!.AsObject(), WritesEverything, CancellationToken.None))
-            .Should().Be(permitted);
+        (await Activities().FindAsync("hr", CancellationToken.None))!
+            .Permits(JsonNode.Parse("""{"type":"exercise"}""")!.AsObject(), WritesEverything)
+            .Should().BeFalse();
     }
 
     [Fact]
     public async Task A_heart_rate_write_is_permitted_with_the_heart_rate_scope()
     {
-        (await Activities().PermitsAsync(
-                "hr", JsonNode.Parse("""{"type":"heartrate"}""")!.AsObject(),
-                Scope.Normalize([Scope.HeartRateReadWrite]), CancellationToken.None))
+        (await Activities().FindAsync("hr", CancellationToken.None))!
+            .Permits(JsonNode.Parse("""{"type":"heartrate"}""")!.AsObject(), Scope.Normalize([Scope.HeartRateReadWrite]))
             .Should().BeTrue();
     }
 
     [Fact]
     public async Task An_activity_is_deleted_only_with_full_access_as_the_v1_DELETE_asks()
     {
-        (await Activities().PermitsAsync("other", null, WritesEverything, CancellationToken.None)).Should().BeFalse();
-        (await Activities().PermitsAsync("other", null, Scope.Normalize([Scope.FullAccess]), CancellationToken.None))
-            .Should().BeTrue();
+        var found = (await Activities().FindAsync("hr", CancellationToken.None))!;
+
+        (Activities().Permits(null, WritesEverything), found.Permits(null, WritesEverything)).Should().Be((false, false));
+        (Activities().Permits(null, Scope.Normalize([Scope.FullAccess])), found.Permits(null, Scope.Normalize([Scope.FullAccess])))
+            .Should().Be((true, true));
     }
 
     [Fact]
-    public async Task Another_collection_checks_nothing_beyond_its_write_scope()
+    public void Another_collection_checks_nothing_beyond_its_write_scope()
     {
-        (await new FoodSocketCollection(Mock.Of<IFoodService>())
-                .PermitsAsync("a", null, new HashSet<string>(), CancellationToken.None))
-            .Should().BeTrue();
+        new FoodSocketCollection(Mock.Of<IFoodService>()).Permits(null, new HashSet<string>()).Should().BeTrue();
     }
 }

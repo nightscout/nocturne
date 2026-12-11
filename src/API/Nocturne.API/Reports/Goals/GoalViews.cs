@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Goals;
+using Nocturne.Core.Models.Identity;
 
 namespace Nocturne.API.Reports.Goals;
 
@@ -38,6 +39,7 @@ public enum GoalFigureData
 /// now, and how its pin draws. It states nothing about any goal.
 /// </summary>
 /// <param name="Unit">The unit of <see cref="Value"/>: the fact's own, mg/dL for glucose; null for a fact without one.</param>
+/// <param name="Glucose">What <see cref="Value"/> measures in glucose, so a reader sees it in their own unit.</param>
 /// <param name="ScaleMax">The top of the pin's bar, in <see cref="Unit"/>.</param>
 /// <param name="Range">The glucose the fact counts, as <see cref="GoalView.Range"/> gives it.</param>
 /// <param name="Value">The figure over <see cref="Period"/>; null when there is none, or the reader cannot check the fact.</param>
@@ -52,6 +54,7 @@ public sealed record GoalFigure(
     [property: Required] int Days,
     [property: Required] string Label,
     string? Unit,
+    [property: Required] FlagFactGlucose Glucose,
     ChartColor? Color,
     double? ScaleMax,
     GoalRange? Range,
@@ -85,6 +88,7 @@ internal static class GoalViews
             goal.Comparison,
             goal.Value,
             judging.Condition?.Field.Unit,
+            judging.Condition?.Glucose ?? FlagFactGlucose.None,
             goal.DueOn,
             StateOf(goal, judging.ShowsRecord),
             goal.PreviousGoalId,
@@ -134,6 +138,7 @@ internal static class GoalViews
             unsaved.Days,
             judging.Condition?.Field.Label ?? unsaved.Field,
             judging.Condition?.Field.Unit,
+            judging.Condition?.Glucose ?? FlagFactGlucose.None,
             judging.Condition?.Field.Color,
             judging.Condition is { } condition ? GoalCatalogue.ScaleMaxOf(condition) : null,
             RangeOf(judging),

@@ -40,6 +40,7 @@ vi.mock("#lib/api/wrapped-links.remote.js", async () => {
 
 import Page from "./+page.svelte";
 import { createQueryResource, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { words } from "#lib/test-utils/words.js";
 
 const open: WrappedAvailability = {
   available: true,
@@ -60,7 +61,11 @@ function story(unit: WrappedUnit): WrappedStory {
     hour12: false,
     rangeLowMgdl: 70,
     rangeHighMgdl: 180,
-    dots: Array.from({ length: 40 }, (_, i) => ({ day: Math.floor(i / 4), minute: (i % 4) * 360, mgdl: 90 + i })),
+    dots: Array.from({ length: 40 }, (_, i) => ({
+      day: Math.floor(i / 4),
+      minute: (i % 4) * 360,
+      mgdl: 90 + i,
+    })),
     days: Array.from({ length: 10 }, (_, i) => ({
       day: i,
       date: `2026-01-${String(i + 1).padStart(2, "0")}`,
@@ -70,8 +75,18 @@ function story(unit: WrappedUnit): WrappedStory {
     })),
     runtimeSeconds: 60,
     slides: [
-      { kind: WrappedSlideKind.Cover, chapter: WrappedChapter.Cover, seconds: 10, cover: { chapters: [WrappedChapter.Numbers, WrappedChapter.Odd] } },
-      { kind: WrappedSlideKind.Readings, chapter: WrappedChapter.Numbers, seconds: 7, readings: { count: 104812 } },
+      {
+        kind: WrappedSlideKind.Cover,
+        chapter: WrappedChapter.Cover,
+        seconds: 10,
+        cover: { chapters: [WrappedChapter.Numbers, WrappedChapter.Odd] },
+      },
+      {
+        kind: WrappedSlideKind.Readings,
+        chapter: WrappedChapter.Numbers,
+        seconds: 7,
+        readings: { count: 104812 },
+      },
       {
         kind: WrappedSlideKind.Favourite,
         chapter: WrappedChapter.Odd,
@@ -149,7 +164,10 @@ describe("wrapped page", () => {
 
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(page.getByRole("heading", { name: "The year in numbers" })).toBeVisible();
-    expect(requests.updateStatus).toHaveBeenCalledExactlyOnceWith({ key: "wrapped.announce.2026", request: { status: "completed" } });
+    expect(requests.updateStatus).toHaveBeenCalledExactlyOnceWith({
+      key: "wrapped.announce.2026",
+      request: { status: "completed" },
+    });
   });
 
   it("writes glucose in mmol/L for an mmol/L story", async () => {
@@ -159,7 +177,7 @@ describe("wrapped page", () => {
 
     await userEvent.keyboard("{ArrowRight}");
     await userEvent.keyboard("{ArrowRight}");
-    await expect.element(page.getByText(/3\.9 and 10\.0 mmol\/L/)).toBeVisible();
+    await expect.element(page.getByText(words("3.9 and 10.0 mmol/L"))).toBeVisible();
 
     await userEvent.keyboard("{ArrowRight}");
     await userEvent.keyboard("{ArrowRight}");
@@ -173,7 +191,7 @@ describe("wrapped page", () => {
 
     await userEvent.keyboard("{ArrowRight}");
     await userEvent.keyboard("{ArrowRight}");
-    await expect.element(page.getByText(/70 and 180 mg\/dL/)).toBeVisible();
+    await expect.element(page.getByText(words("70 and 180 mg/dL"))).toBeVisible();
 
     await userEvent.keyboard("{ArrowRight}");
     await userEvent.keyboard("{ArrowRight}");
@@ -192,58 +210,80 @@ describe("wrapped page", () => {
     await expect.element(page.getByText("Favorite number")).toBeVisible();
   });
 
-  it.each([360, 412])("shows every row of the card and readable actions on a %i px phone", async (width) => {
-    await page.viewport(width, 800);
-    try {
-      pageState.data = { effectivePermissions: ["reports.read", "sharing.manage"] };
-      const full = story(WrappedUnit.Mmol);
-      const odd = full.slides!.filter((slide) => slide.chapter === WrappedChapter.Odd);
-      full.slides = [
-        ...full.slides!.filter((slide) => slide.chapter !== WrappedChapter.Odd && slide.kind !== WrappedSlideKind.Coda),
-        ...odd,
-        { kind: WrappedSlideKind.Teacup, chapter: WrappedChapter.Odd, seconds: 8, teacup: { millilitres: 14.1 } },
-        { kind: WrappedSlideKind.Steps, chapter: WrappedChapter.Odd, seconds: 8, steps: { total: 2_345_678 } },
-        {
-          kind: WrappedSlideKind.Coda,
-          chapter: WrappedChapter.Coda,
-          seconds: 30,
-          coda: {
-            tirPercent: 72,
-            readings: 104812,
-            archetype: WrappedArchetype.NightOwl,
-            headlines: [WrappedSlideKind.Favourite, WrappedSlideKind.Teacup, WrappedSlideKind.Steps],
+  it.each([360, 412])(
+    "shows every row of the card and readable actions on a %i px phone",
+    async (width) => {
+      await page.viewport(width, 800);
+      try {
+        pageState.data = { effectivePermissions: ["reports.read", "sharing.manage"] };
+        const full = story(WrappedUnit.Mmol);
+        const odd = full.slides!.filter((slide) => slide.chapter === WrappedChapter.Odd);
+        full.slides = [
+          ...full.slides!.filter(
+            (slide) => slide.chapter !== WrappedChapter.Odd && slide.kind !== WrappedSlideKind.Coda
+          ),
+          ...odd,
+          {
+            kind: WrappedSlideKind.Teacup,
+            chapter: WrappedChapter.Odd,
+            seconds: 8,
+            teacup: { millilitres: 14.1 },
           },
-        },
-      ];
-      requests.story.mockResolvedValue(full);
-      render(Page);
-      await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
+          {
+            kind: WrappedSlideKind.Steps,
+            chapter: WrappedChapter.Odd,
+            seconds: 8,
+            steps: { total: 2_345_678 },
+          },
+          {
+            kind: WrappedSlideKind.Coda,
+            chapter: WrappedChapter.Coda,
+            seconds: 30,
+            coda: {
+              tirPercent: 72,
+              readings: 104812,
+              archetype: WrappedArchetype.NightOwl,
+              headlines: [
+                WrappedSlideKind.Favourite,
+                WrappedSlideKind.Teacup,
+                WrappedSlideKind.Steps,
+              ],
+            },
+          },
+        ];
+        requests.story.mockResolvedValue(full);
+        render(Page);
+        await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();
 
-      const card = page.getByRole("article", { name: "Your 2026 card" });
-      for (let i = 0; i < 12 && !card.query(); i++) await userEvent.keyboard("{ArrowRight}");
-      await expect.element(card).toBeVisible();
-      const year = page.getByRole("button", { name: "Share your whole year" });
-      await expect.element(year).toBeVisible();
+        const card = page.getByRole("article", { name: "Your 2026 card" });
+        for (let i = 0; i < 12 && !card.query(); i++) await userEvent.keyboard("{ArrowRight}");
+        await expect.element(card).toBeVisible();
+        const year = page.getByRole("button", { name: "Share your whole year" });
+        await expect.element(year).toBeVisible();
 
-      const box = card.element().getBoundingClientRect();
-      const rows = [...card.element().querySelectorAll("dl > div")];
-      expect(rows.map((row) => row.querySelector("dt")?.textContent)).toEqual([
-        "Readings",
-        "Time in range",
-        "Favorite number",
-        "Insulin",
-        "Steps",
-      ]);
-      for (const row of rows) expect(row.getBoundingClientRect().bottom, row.textContent ?? "").toBeLessThanOrEqual(box.bottom);
-      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+        const box = card.element().getBoundingClientRect();
+        const rows = [...card.element().querySelectorAll("dl > div")];
+        expect(rows.map((row) => row.querySelector("dt")?.textContent)).toEqual([
+          "Readings",
+          "Time in range",
+          "Favorite number",
+          "Insulin",
+          "Steps",
+        ]);
+        for (const row of rows)
+          expect(row.getBoundingClientRect().bottom, row.textContent ?? "").toBeLessThanOrEqual(
+            box.bottom
+          );
+        expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
 
-      for (const button of [page.getByRole("button", { name: "Share your card" }), year]) {
-        expect(ownContrast(button.element())).toBeGreaterThanOrEqual(4.5);
+        for (const button of [page.getByRole("button", { name: "Share your card" }), year]) {
+          expect(ownContrast(button.element())).toBeGreaterThanOrEqual(4.5);
+        }
+      } finally {
+        await page.viewport(414, 896);
       }
-    } finally {
-      await page.viewport(414, 896);
     }
-  });
+  );
 
   it("says when the review is not open, and does not ask for a story", async () => {
     requests.availability.mockResolvedValue({
@@ -253,7 +293,9 @@ describe("wrapped page", () => {
     });
     render(Page);
 
-    await expect.element(page.getByRole("heading", { name: "Your year in review is not open" })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Your year in review is not open" }))
+      .toBeVisible();
     await expect.element(page.getByRole("link", { name: "Back to the dashboard" })).toBeVisible();
     expect(requests.story).not.toHaveBeenCalled();
     expect(requests.updateStatus).not.toHaveBeenCalled();
@@ -267,7 +309,9 @@ describe("wrapped page", () => {
     });
     render(Page);
 
-    await expect.element(page.getByRole("heading", { name: "Not enough data for a year in review" })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Not enough data for a year in review" }))
+      .toBeVisible();
   });
 
   it("says when the reader sees only the last 24 hours", async () => {
@@ -278,14 +322,21 @@ describe("wrapped page", () => {
     });
     render(Page);
 
-    await expect.element(page.getByRole("heading", { name: "Your access shows only the last 24 hours" })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Your access shows only the last 24 hours" }))
+      .toBeVisible();
   });
 
   it("shows the reason a story came back refused", async () => {
-    requests.story.mockResolvedValue({ year: 2026, reason: WrappedUnavailableReason.NotEnoughData });
+    requests.story.mockResolvedValue({
+      year: 2026,
+      reason: WrappedUnavailableReason.NotEnoughData,
+    });
     render(Page);
 
-    await expect.element(page.getByRole("heading", { name: "Not enough data for a year in review" })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Not enough data for a year in review" }))
+      .toBeVisible();
   });
 
   it("asks again when Try again is pressed after a failed load", async () => {
@@ -293,7 +344,9 @@ describe("wrapped page", () => {
     requests.story.mockResolvedValue(story(WrappedUnit.Mmol));
     render(Page);
 
-    await expect.element(page.getByRole("heading", { name: "Could not load your year in review" })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Could not load your year in review" }))
+      .toBeVisible();
     await page.getByRole("button", { name: "Try again" }).click();
 
     await expect.element(page.getByText("Your story plays by itself.")).toBeVisible();

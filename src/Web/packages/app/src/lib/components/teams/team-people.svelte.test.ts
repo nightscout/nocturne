@@ -17,7 +17,9 @@ vi.mock("#lib/api/generated/teams.generated.remote.js", () => ({
     const key = JSON.stringify(arg);
     if (!mocks.cache.has(key)) {
       // Each answer re-reads mocks.staff, and the reads re-render when it lands, as a remote query does.
-      const query = createQueryResource(async () => mocks.staff) as RemoteQueryStub<TeamPersonStaffList> & {
+      const query = createQueryResource(
+        async () => mocks.staff
+      ) as RemoteQueryStub<TeamPersonStaffList> & {
         changed(): void;
       };
       const refresh = query.refresh.bind(query);
@@ -52,7 +54,12 @@ function site(overrides: Partial<TeamSiteAccess> = {}): TeamSiteAccess {
 }
 
 const sam = site();
-const lee = site({ tenantId: "t-lee", displayName: "Lee's site", pendingStaffCount: 2, staffRule: "owner_approves" });
+const lee = site({
+  tenantId: "t-lee",
+  displayName: "Lee's site",
+  pendingStaffCount: 2,
+  staffRule: "owner_approves",
+});
 const kim = site({ tenantId: "t-kim", displayName: "Kim's site", hasEnded: true });
 
 describe("TeamPeopleList", () => {
@@ -81,7 +88,9 @@ describe("TeamPeopleList", () => {
       onInvite,
     });
 
-    await expect.element(page.getByText(/The team decides which staff can see this person\./)).toBeVisible();
+    await expect
+      .element(page.getByText(/The team decides which staff can see this person\./))
+      .toBeVisible();
     await expect.element(page.getByText(/An owner approves each staff member\./)).toBeVisible();
     await expect.element(page.getByText(/2 staff members wait for approval\./)).toBeVisible();
     await expect.element(page.getByText("Cabin 4")).toBeVisible();
@@ -152,14 +161,24 @@ describe("PersonStaffPanel, opened from the list", () => {
     await renderPanel(sam);
 
     const panel = page.getByTestId("person-staff-panel");
-    await expect.element(panel.getByRole("heading", { name: "1 staff member can see this person" })).toBeVisible();
-    await expect.element(panel.getByRole("heading", { name: "1 waits for the site's approval" })).toBeVisible();
-    await expect.element(panel.getByRole("heading", { name: "3 cannot see this person" })).toBeVisible();
-    await expect.element(panel.getByRole("listitem").filter({ hasText: "Casey" })).toHaveTextContent(
-      "Not in a group with this person",
-    );
-    await expect.element(panel.getByRole("listitem").filter({ hasText: "Drew" })).toHaveTextContent("Their time on the team ended");
-    await expect.element(panel.getByRole("listitem").filter({ hasText: "Emery" })).toHaveTextContent(/^\s*Emery\s*$/);
+    await expect
+      .element(panel.getByRole("heading", { name: "1 staff member can see this person" }))
+      .toBeVisible();
+    await expect
+      .element(panel.getByRole("heading", { name: "1 waits for the site's approval" }))
+      .toBeVisible();
+    await expect
+      .element(panel.getByRole("heading", { name: "3 cannot see this person" }))
+      .toBeVisible();
+    await expect
+      .element(panel.getByRole("listitem").filter({ hasText: "Casey" }))
+      .toHaveTextContent("Not in a group with this person");
+    await expect
+      .element(panel.getByRole("listitem").filter({ hasText: "Drew" }))
+      .toHaveTextContent("Their time on the team ended");
+    await expect
+      .element(panel.getByRole("listitem").filter({ hasText: "Emery" }))
+      .toHaveTextContent(/^\s*Emery\s*$/);
     await expect
       .element(panel.getByText("A reason shows only when the team caused it."))
       .toBeVisible();
@@ -174,7 +193,9 @@ describe("PersonStaffPanel, opened from the list", () => {
     await renderPanel(sam);
 
     const panel = page.getByTestId("person-staff-panel");
-    await expect.element(panel.getByRole("heading", { name: "1 staff member can see this person" })).toBeVisible();
+    await expect
+      .element(panel.getByRole("heading", { name: "1 staff member can see this person" }))
+      .toBeVisible();
     expect(panel.getByText(/approval/).elements()).toHaveLength(0);
     expect(panel.getByText(/cannot see this person/).elements()).toHaveLength(0);
   });
@@ -187,7 +208,11 @@ describe("PersonStaffPanel, opened from the list", () => {
   });
 
   it("fetches once on the first open and refreshes the cached answer on a reopen", async () => {
-    mocks.staff = { tenantId: "t-sam", displayName: "Sam's site", staff: [{ subjectId: "a", displayName: "Avery", state: "sees" }] };
+    mocks.staff = {
+      tenantId: "t-sam",
+      displayName: "Sam's site",
+      staff: [{ subjectId: "a", displayName: "Avery", state: "sees" }],
+    };
     render(TeamPeopleList, { teamId, sites: [sam], groups: [], onInvite: () => {} });
     const row = page.getByRole("button", { name: /Sam's site/ });
 
@@ -198,7 +223,11 @@ describe("PersonStaffPanel, opened from the list", () => {
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByTestId("person-staff-panel")).not.toBeInTheDocument();
 
-    mocks.staff = { tenantId: "t-sam", displayName: "Sam's site", staff: [{ subjectId: "b", displayName: "Blake", state: "cannot" }] };
+    mocks.staff = {
+      tenantId: "t-sam",
+      displayName: "Sam's site",
+      staff: [{ subjectId: "b", displayName: "Blake", state: "cannot" }],
+    };
     await row.click();
     await expect.element(page.getByText("Blake")).toBeVisible();
     expect(page.getByText("Avery").elements()).toHaveLength(0);
@@ -206,11 +235,19 @@ describe("PersonStaffPanel, opened from the list", () => {
   });
 
   it("refreshes an open panel when the tab is shown again", async () => {
-    mocks.staff = { tenantId: "t-sam", displayName: "Sam's site", staff: [{ subjectId: "a", displayName: "Avery", state: "sees" }] };
+    mocks.staff = {
+      tenantId: "t-sam",
+      displayName: "Sam's site",
+      staff: [{ subjectId: "a", displayName: "Avery", state: "sees" }],
+    };
     await renderPanel(sam);
     await expect.element(page.getByText("Avery")).toBeVisible();
 
-    mocks.staff = { tenantId: "t-sam", displayName: "Sam's site", staff: [{ subjectId: "b", displayName: "Blake", state: "cannot" }] };
+    mocks.staff = {
+      tenantId: "t-sam",
+      displayName: "Sam's site",
+      staff: [{ subjectId: "b", displayName: "Blake", state: "cannot" }],
+    };
     Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
     document.dispatchEvent(new Event("visibilitychange"));
 
@@ -221,7 +258,11 @@ describe("PersonStaffPanel, opened from the list", () => {
     await renderPanel(kim);
 
     await expect
-      .element(page.getByText("The team's access to this person ended. No staff member sees them through the team."))
+      .element(
+        page.getByText(
+          "The team's access to this person ended. No staff member sees them through the team."
+        )
+      )
       .toBeVisible();
     expect(mocks.getTeamPersonStaff).not.toHaveBeenCalled();
   });

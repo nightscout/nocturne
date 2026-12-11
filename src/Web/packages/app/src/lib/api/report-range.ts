@@ -1,10 +1,10 @@
 /**
  * Server-side resolution of a report's date range.
  *
- * A report's "day" is the patient's day, so the day boundaries are computed on
- * the patient's calendar rather than the container's — see
- * `#lib/server/patient-timezone.js`. The window is inclusive: it runs from midnight
- * opening `from` to the last millisecond of `to`, both read in that timezone.
+ * A report's "day" is the patient's day, so the day boundaries are computed on the patient's
+ * calendar rather than the container's — see `#lib/server/patient-timezone.js`. The window is
+ * inclusive: it runs from midnight opening `from` to the last millisecond of `to`, both read in
+ * that timezone.
  */
 import { z } from "zod";
 import { error } from "@sveltejs/kit";
@@ -14,9 +14,8 @@ import { dayCount, daysBetween, resolveDayRange } from "#lib/utils/date-range.js
 import { resolvePatientTimeZone } from "#lib/server/patient-timezone.js";
 
 /**
- * Input schema for date range queries. Uses nullish() to accept both null and
- * undefined, matching the date-params hook which uses nullable defaults for
- * runed compatibility.
+ * Input schema for date range queries. Uses nullish() to accept both null and undefined, matching
+ * the date-params hook which uses nullable defaults for runed compatibility.
  */
 export const DateRangeSchema = z.object({
   days: z.number().nullish(),

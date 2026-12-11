@@ -9,6 +9,7 @@
         "kind": "period",
         "range": "consensus",
         "scopes": ["glucose.read", "reports.read"],
+        "glucose": "None",
         "maxDays": 90,
         "band": { "kind": "inRange" }
       }
@@ -20,6 +21,7 @@
         "kind": "period",
         "range": "consensus",
         "scopes": ["glucose.read", "reports.read"],
+        "glucose": "None",
         "maxDays": 90,
         "band": { "kind": "below" }
       }
@@ -31,6 +33,7 @@
         "kind": "period",
         "range": "consensus",
         "scopes": ["glucose.read", "reports.read"],
+        "glucose": "None",
         "maxDays": 90,
         "band": { "kind": "above" }
       }
@@ -41,6 +44,7 @@
         "field": { "name": "cv", "label": "CV", "kind": "percent", "unit": "%", "description": "Coefficient of variation: SD as a percent of the mean. 36% or less is the consensus target.", "permitted": true, "setting": false },
         "kind": "period",
         "scopes": ["glucose.read", "reports.read"],
+        "glucose": "None",
         "maxDays": 90
       }
     },
@@ -50,6 +54,7 @@
         "field": { "name": "mean", "label": "Mean glucose", "kind": "number", "unit": "mg/dL", "description": "The mean glucose, in the display unit.", "permitted": true, "setting": false },
         "kind": "period",
         "scopes": ["glucose.read", "reports.read"],
+        "glucose": "Level",
         "maxDays": 90
       }
     }

@@ -26,7 +26,9 @@ function barsIn(color: string): { plain: Element[]; hatched: Element[] } {
 describe("two series of one colour and one mark in a lane", () => {
   it("differ by texture in the chart: time in range against the in-range part of the ranges stack", async () => {
     render(ReportView, { report, format, labels: customReportLabels() });
-    await expect.poll(() => document.querySelectorAll('[data-testid="report-layer-bar"]').length).toBeGreaterThan(0);
+    await expect
+      .poll(() => document.querySelectorAll('[data-testid="report-layer-bar"]').length)
+      .toBeGreaterThan(0);
 
     const { plain, hatched } = barsIn("glucose-in-range");
     expect(plain.length).toBeGreaterThan(0);
@@ -39,7 +41,9 @@ describe("two series of one colour and one mark in a lane", () => {
 
   it("total insulin and total bolus are two layers, which the engine gives two hues, so neither is hatched", async () => {
     render(ReportView, { report, format, labels: customReportLabels() });
-    await expect.poll(() => document.querySelectorAll('[data-testid="report-layer-bar"]').length).toBeGreaterThan(0);
+    await expect
+      .poll(() => document.querySelectorAll('[data-testid="report-layer-bar"]').length)
+      .toBeGreaterThan(0);
 
     expect(barsIn("insulin-bolus")).toMatchObject({ plain: { length: 3 }, hatched: [] });
     expect(barsIn("chart-1")).toMatchObject({ plain: { length: 3 }, hatched: [] });
@@ -48,7 +52,11 @@ describe("two series of one colour and one mark in a lane", () => {
   it("show the same texture in the workspace's swatch of the hatched part, and none on the other", async () => {
     const hatched = fieldSwatchOf(report, "ranges", "timeInRange");
     const plain = layerSwatchOf(report, "timeInRange");
-    expect(hatched).toMatchObject({ kind: "solid", color: "var(--glucose-in-range)", texture: "cat-1" });
+    expect(hatched).toMatchObject({
+      kind: "solid",
+      color: "var(--glucose-in-range)",
+      texture: "cat-1",
+    });
     expect(plain).toMatchObject({ kind: "solid", color: "var(--glucose-in-range)", texture: null });
 
     const screen = render(Swatch, { swatch: hatched });

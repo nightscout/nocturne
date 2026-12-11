@@ -58,6 +58,8 @@ describe("RetrospectiveTimeScrubber", () => {
     await expect.element(slider).toHaveAttribute("aria-valuenow", "475");
     await userEvent.keyboard("{Home}");
     await expect.element(slider).toHaveAttribute("aria-valuenow", "0");
-    expect(onTimeChange.mock.calls.at(-1)![0].getTime()).toBe(startOfDay("2026-10-13", ZONE).getTime());
+    expect(onTimeChange.mock.calls.at(-1)![0].getTime()).toBe(
+      startOfDay("2026-10-13", ZONE).getTime()
+    );
   });
 });

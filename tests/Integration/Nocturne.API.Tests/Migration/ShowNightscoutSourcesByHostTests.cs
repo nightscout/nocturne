@@ -2,7 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Nocturne.Connectors.Nightscout.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Migrations;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -161,7 +161,7 @@ public class ShowNightscoutSourcesByHostTests(ShowNightscoutSourcesByHostFixture
     [InlineData(@"https://ns.backslash.example\s3cr3t")]
     public void A_rewritten_source_reads_as_the_import_now_stores_it(string url)
     {
-        fixture.Sources.Select(s => s.Url).Should().Contain(NightscoutAddress.Shown(url));
+        fixture.Sources.Select(s => s.Url).Should().Contain(ConnectorAddress.Shown(url));
     }
 
     [Fact]

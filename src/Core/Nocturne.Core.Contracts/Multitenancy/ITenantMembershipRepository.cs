@@ -230,11 +230,11 @@ public interface ITenantMembershipRepository
     Task<SetupGate?> ReadSetupGateAsync(Guid tenantId, DateTime now, CancellationToken ct);
 
     /// <summary>
-    /// How many members, passkeys and identities at any provider the tenant has, counted as
-    /// <see cref="ReadSetupGateAsync"/> decides, for the log line of a refused setup gate.
+    /// How many members the tenant has, ended memberships included, as <see cref="ReadSetupGateAsync"/>
+    /// reads them, for the log line of a refused setup gate.
     /// </summary>
     /// <remarks>System-pinned, as <see cref="ReadSetupGateAsync"/> is.</remarks>
-    Task<SetupCredentialCounts> CountSetupCredentialsAsync(Guid tenantId, CancellationToken ct);
+    Task<int> CountMembersAsync(Guid tenantId, CancellationToken ct);
 
     /// <summary>The members of <paramref name="tenantId"/> who cannot sign in (<c>OrphanedSubjectFilter</c>).</summary>
     /// <remarks>System-pinned, as <see cref="ReadSetupGateAsync"/> is.</remarks>

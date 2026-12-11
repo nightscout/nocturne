@@ -7,21 +7,17 @@ vi.mock("$app/env/private", () => ({
     return process.env.INSTANCE_KEY;
   },
 }));
-import {
-  INSTANCE_KEY_HEADER,
-  INSTANCE_SERVICE_HEADER,
-} from "#lib/server/instance-key.js";
+import { INSTANCE_KEY_HEADER, INSTANCE_SERVICE_HEADER } from "#lib/server/instance-key.js";
 
-const handleBotDispatch = vi.fn(
-  (_event: { deliveryId: string }, _api: unknown) => Promise.resolve(),
+const handleBotDispatch = vi.fn((_event: { deliveryId: string }, _api: unknown) =>
+  Promise.resolve()
 );
-const buildScopedBotApiClient = vi.fn(
-  (_fetchFn: typeof fetch, _tenantSlug: string) => ({ scoped: true }),
-);
+const buildScopedBotApiClient = vi.fn((_fetchFn: typeof fetch, _tenantSlug: string) => ({
+  scoped: true,
+}));
 
 vi.mock("#lib/server/bot/index.js", () => ({
-  handleBotDispatch: (event: { deliveryId: string }, api: unknown) =>
-    handleBotDispatch(event, api),
+  handleBotDispatch: (event: { deliveryId: string }, api: unknown) => handleBotDispatch(event, api),
 }));
 
 vi.mock("#lib/server/bot/api-client.js", () => ({
@@ -59,10 +55,9 @@ function post(body: unknown, headers: Record<string, string>) {
     body: JSON.stringify(body),
   });
 
-  return (POST as unknown as (event: {
-    request: Request;
-    fetch: typeof fetch;
-  }) => Promise<Response>)({ request, fetch: requestFetch });
+  return (
+    POST as unknown as (event: { request: Request; fetch: typeof fetch }) => Promise<Response>
+  )({ request, fetch: requestFetch });
 }
 
 const serviceHeaders = {
@@ -97,9 +92,7 @@ describe("POST /api/v4/bot/dispatch", () => {
 
   it("rejects a request with a wrong instance key", async () => {
     const response = await post(EVENT, {
-      [INSTANCE_KEY_HEADER]: createHash("sha256")
-        .update("wrong-key")
-        .digest("hex"),
+      [INSTANCE_KEY_HEADER]: createHash("sha256").update("wrong-key").digest("hex"),
       [INSTANCE_SERVICE_HEADER]: "nocturne-api",
     });
 

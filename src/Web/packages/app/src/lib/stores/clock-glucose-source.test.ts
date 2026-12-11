@@ -8,10 +8,9 @@ const MILLS = Date.UTC(2026, 11, 31, 14, 5);
 type ClockSourceStore = Parameters<typeof clockGlucoseSourceOf>[0];
 
 /**
- * The store's own `currentBG` and `lastUpdated` carry 0 and the
- * current time for the dashboard, so a source built over those could not tell
- * an absent reading from a real one. This stands in the entries they are
- * derived from instead.
+ * The store's own `currentBG` and `lastUpdated` carry 0 and the current time for the dashboard, so
+ * a source built over those could not tell an absent reading from a real one. This stands in the
+ * entries they are derived from instead.
  */
 function storeWith(entries: Entry[]): ClockSourceStore {
   const sorted = [...entries].sort((a, b) => (b.mills || 0) - (a.mills || 0));
@@ -38,9 +37,7 @@ describe("clockGlucoseSourceOf", () => {
     const store = { ...storeWith([]), chartThresholds };
 
     expect(clockGlucoseSourceOf(store).thresholds).toMatchObject(chartThresholds);
-    expect(clockGlucoseSourceOf(storeWith([])).thresholds).toEqual(
-      resolveChartThresholds()
-    );
+    expect(clockGlucoseSourceOf(storeWith([])).thresholds).toEqual(resolveChartThresholds());
   });
 
   it("reads the newest entry's value and time", () => {
@@ -57,17 +54,13 @@ describe("clockGlucoseSourceOf", () => {
   });
 
   it("falls back to mgdl on an entry carrying no sgv", () => {
-    const source = clockGlucoseSourceOf(
-      storeWith([{ mgdl: 88, mills: MILLS }])
-    );
+    const source = clockGlucoseSourceOf(storeWith([{ mgdl: 88, mills: MILLS }]));
 
     expect(source.currentBG).toBe(88);
   });
 
   it("claims no change from a lone reading", () => {
-    const source = clockGlucoseSourceOf(
-      storeWith([{ sgv: 120, mills: MILLS }])
-    );
+    const source = clockGlucoseSourceOf(storeWith([{ sgv: 120, mills: MILLS }]));
 
     expect(source.bgDelta).toBeNull();
   });

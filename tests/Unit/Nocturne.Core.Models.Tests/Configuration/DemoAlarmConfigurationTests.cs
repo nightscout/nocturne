@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Configuration;
 using Xunit;
 
@@ -37,5 +38,17 @@ public class DemoAlarmConfigurationTests
         config.GlobalVolume.Should().Be(70);
         config.EmergencyContacts.Select(c => (c.Id, c.Name, c.Phone, c.Enabled))
             .Should().Equal(("demo-contact-1", "Jane Doe", "+1 555-0123", true));
+    }
+
+    [Fact]
+    public void TheGlucoseThresholdsAreTheConsensusOnesOfTheDefaultTargetGroup()
+    {
+        var consensus = ClinicalTargets.ForPopulation(TargetGroups.Default);
+        var profiles = DemoAlarmConfiguration.Create().Profiles.ToDictionary(p => p.AlarmType);
+
+        profiles[AlarmTriggerType.UrgentLow].Threshold.Should().Be((int)GlucoseConstants.VeryLowMgdl);
+        profiles[AlarmTriggerType.Low].Threshold.Should().Be((int)consensus.TargetLow);
+        profiles[AlarmTriggerType.High].Threshold.Should().Be((int)consensus.TargetHigh);
+        profiles[AlarmTriggerType.UrgentHigh].Threshold.Should().Be((int)GlucoseConstants.VeryHighMgdl);
     }
 }

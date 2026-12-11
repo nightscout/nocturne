@@ -20,8 +20,7 @@ const prefilled = {
   prefillScopes: ["glucose.read"],
 };
 
-const submit = () =>
-  page.getByRole("dialog").getByRole("button", { name: "Create token" }).click();
+const submit = () => page.getByRole("dialog").getByRole("button", { name: "Create token" }).click();
 
 beforeEach(() => {
   createImpl = () => Promise.resolve({ id: "grant-1", token: "noc_created" });
@@ -75,9 +74,7 @@ describe("ApiTokenCreateDialog", () => {
     await expect
       .element(page.getByRole("textbox", { name: "Base URL" }))
       .toHaveValue("https://example.test");
-    await expect
-      .element(page.getByRole("button", { name: "Copy base URL" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Copy base URL" })).toBeVisible();
     expect(onCreated).toHaveBeenCalledWith("grant-1");
   });
 
@@ -100,12 +97,8 @@ describe("ApiTokenCreateDialog", () => {
     createImpl = create;
     render(ApiTokenCreateDialog, { ...prefilled, prefillScopes: [] });
 
-    await page
-      .getByRole("button", { name: "Data sources", exact: true })
-      .click();
-    await page
-      .getByRole("option", { name: "Read & write", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Data sources", exact: true }).click();
+    await page.getByRole("option", { name: "Read & write", exact: true }).click();
     await submit();
 
     await expect.element(page.getByText("Token created")).toBeVisible();
@@ -121,13 +114,9 @@ describe("ApiTokenCreateDialog", () => {
     render(ApiTokenCreateDialog, prefilled);
 
     await expect.element(page.getByText("Loading permissions")).toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Blood glucose" }).elements()
-    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Blood glucose" }).elements()).toHaveLength(0);
     await expect
-      .element(
-        page.getByRole("dialog").getByRole("button", { name: "Create token" })
-      )
+      .element(page.getByRole("dialog").getByRole("button", { name: "Create token" }))
       .toBeDisabled();
   });
 
@@ -150,9 +139,7 @@ describe("ApiTokenCreateDialog", () => {
       prefillScopes: ["health.readwrite", "glucose.read"],
     });
 
-    const createButton = page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Create token" });
+    const createButton = page.getByRole("dialog").getByRole("button", { name: "Create token" });
     await expect
       .element(
         page.getByText(
@@ -162,9 +149,7 @@ describe("ApiTokenCreateDialog", () => {
       .toBeVisible();
     await expect.element(createButton).toBeDisabled();
 
-    await page
-      .getByRole("button", { name: "All health data", exact: true })
-      .click();
+    await page.getByRole("button", { name: "All health data", exact: true }).click();
     await page.getByRole("option", { name: "No access", exact: true }).click();
 
     await expect.element(createButton).toBeEnabled();
@@ -175,19 +160,11 @@ describe("ApiTokenCreateDialog", () => {
     render(ApiTokenCreateDialog, prefilled);
 
     await expect
-      .element(
-        page.getByText(
-          "Cannot load the permissions. Close this window and try again."
-        )
-      )
+      .element(page.getByText("Cannot load the permissions. Close this window and try again."))
       .toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Blood glucose" }).elements()
-    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Blood glucose" }).elements()).toHaveLength(0);
     await expect
-      .element(
-        page.getByRole("dialog").getByRole("button", { name: "Create token" })
-      )
+      .element(page.getByRole("dialog").getByRole("button", { name: "Create token" }))
       .toBeDisabled();
   });
 });

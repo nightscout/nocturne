@@ -1,20 +1,13 @@
 import { GlucoseStatus } from "@nocturne/api-client";
-import {
-  formatGlucoseValue,
-  getUnitLabel,
-  type GlucoseUnits,
-} from "@nocturne/ui/glucose";
+import { formatGlucoseValue, getUnitLabel, type GlucoseUnits } from "@nocturne/ui/glucose";
 import { getDirectionInfo } from "./direction-info.svelte.js";
 
 export interface GlucoseReadingText {
-  /**
-   * The range as text, from the server's status. Undefined when the status
-   * names no range.
-   */
+  /** The range as text, from the server's status. Undefined when the status names no range. */
   rangeLabel: string | undefined;
   /**
-   * What a screen reader speaks when the reading changes. Empty when there is
-   * no current reading or the server has not classified it.
+   * What a screen reader speaks when the reading changes. Empty when there is no current reading or
+   * the server has not classified it.
    */
   announcement: string;
 }
@@ -35,11 +28,7 @@ function rangeLabels(): Partial<Record<GlucoseStatus, string>> {
   };
 }
 
-function announcementOf(
-  reading: string,
-  direction: string,
-  range: string | undefined
-): string {
+function announcementOf(reading: string, direction: string, range: string | undefined): string {
   if (range === undefined) {
     // @wc-include
     return `${reading}, trend ${direction}`;
@@ -49,14 +38,12 @@ function announcementOf(
 }
 
 /**
- * The text every surface of the live reading shows and speaks, so they agree.
- * The range is the server's status, never derived from the value. A reading
- * that is not current (none, stale or disconnected) has neither. A reading is
- * spoken only once the server has classified it, so it is spoken once, with its
- * range; a failed summary refresh leaves it unspoken until the next reading.
+ * The text every surface of the live reading shows and speaks, so they agree. The range is the
+ * server's status, never derived from the value. A reading that is not current (none, stale or
+ * disconnected) has neither. A reading is spoken only once the server has classified it, so it is
+ * spoken once, with its range; a failed summary refresh leaves it unspoken until the next reading.
  *
- * @param glucose The reading: its value in mg/dL, its direction in either
- *   spelling, its status.
+ * @param glucose The reading: its value in mg/dL, its direction in either spelling, its status.
  * @param units The units the surface shows the value in.
  */
 export function glucoseReadingText(

@@ -13,9 +13,9 @@
 
   interface Props {
     /**
-     * Connectors that have a configuration but have not yet produced any
-     * reading. The caller passes only configured connectors, and only reaches
-     * this state when every one of them has imported zero records.
+     * Connectors that have a configuration but have not yet produced any reading. The caller passes
+     * only configured connectors, and only reaches this state when every one of them has imported
+     * zero records.
      */
     connectors?: ConnectorStatusDto[];
   }
@@ -25,17 +25,17 @@
   const hasConnector = $derived(connectors.length > 0);
 
   /**
-   * A connector has run a sync once it records an attempt or a success. With no
-   * records to show, that is the only thing separating "synced, nothing there
-   * yet" from "hasn't synced yet" — the health flag reports both as healthy.
+   * A connector has run a sync once it records an attempt or a success. With no records to show,
+   * that is the only thing separating "synced, nothing there yet" from "hasn't synced yet" — the
+   * health flag reports both as healthy.
    */
   function hasSynced(connector: ConnectorStatusDto): boolean {
     return Boolean(connector.lastSyncAttempt || connector.lastSuccessfulSync);
   }
 
-  const connectorsPath = resolve('settings/connectors');
-  const uploaderTokenPath = `${resolve('settings/connectors')}#api-tokens-section`;
-  const migrationPath = resolve('settings/migration');
+  const connectorsPath = resolve("settings/connectors");
+  const uploaderTokenPath = `${resolve("settings/connectors")}#api-tokens-section`;
+  const migrationPath = resolve("settings/migration");
 </script>
 
 <Card data-testid="first-reading-empty-state">
@@ -60,15 +60,11 @@
             </div>
             <div class="min-w-0 flex-1">
               <h4 class="font-medium">
-                Waiting for the first sync from {connector.name ??
-                  "your connector"}
+                Waiting for the first sync from {connector.name ?? "your connector"}
               </h4>
               {#if hasSynced(connector)}
                 {#if connector.stateMessage}
-                  <p
-                    class="mt-1 text-sm text-muted-foreground"
-                    data-testid="connector-outcome"
-                  >
+                  <p class="mt-1 text-sm text-muted-foreground" data-testid="connector-outcome">
                     Last sync: {connector.stateMessage}
                   </p>
                 {:else}
@@ -76,15 +72,12 @@
                     class="mt-1 text-sm text-muted-foreground"
                     data-testid="connector-synced-empty"
                   >
-                    It synced, but no readings have come through yet. New data
-                    can take a little while to appear.
+                    It synced, but no readings have come through yet. New data can take a little
+                    while to appear.
                   </p>
                 {/if}
               {:else}
-                <p
-                  class="mt-1 text-sm text-muted-foreground"
-                  data-testid="connector-not-synced"
-                >
+                <p class="mt-1 text-sm text-muted-foreground" data-testid="connector-not-synced">
                   Its first sync is not done yet. This can take a few minutes.
                 </p>
               {/if}
@@ -117,8 +110,7 @@
             <Plug data-drop-obstacle class="h-5 w-5 text-primary" />
             <span class="font-medium">Connect a CGM or pump account</span>
             <span class="text-sm text-muted-foreground">
-              Pull data automatically from services like Dexcom, LibreLink, or
-              Glooko.
+              Pull data automatically from services like Dexcom, LibreLink, or Glooko.
             </span>
           </DropSurface>
           <DropSurface
@@ -133,8 +125,7 @@
             <KeyRound data-drop-obstacle class="h-5 w-5 text-primary" />
             <span class="font-medium">Add an uploader app</span>
             <span class="text-sm text-muted-foreground">
-              Create an API token so an app like xDrip, AAPS, Loop, or Trio can
-              send readings.
+              Create an API token so an app like xDrip, AAPS, Loop, or Trio can send readings.
             </span>
           </DropSurface>
           <DropSurface

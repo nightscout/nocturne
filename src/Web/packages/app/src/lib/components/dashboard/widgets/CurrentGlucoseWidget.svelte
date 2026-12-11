@@ -52,7 +52,13 @@
   const DirectionIcon = $derived(directionInfo.icon);
   // Over the flat range fill, so the tile reads the same until it arrives.
   const tileWash = stillArtwork(() => import("../GlucoseTileWash.svelte"));
-  trackUnwashedFill(() => ({ loading: isLoading, stale: isStale, disconnected: isDisconnected, variant: tileVariant, washed: tileWash.component !== null }));
+  trackUnwashedFill(() => ({
+    loading: isLoading,
+    stale: isStale,
+    disconnected: isDisconnected,
+    variant: tileVariant,
+    washed: tileWash.component !== null,
+  }));
 
   const batteryStatusPromise = getCurrentBatteryStatus({ recentMinutes: 30 });
 
@@ -115,7 +121,8 @@
      dropped when empty (a stale reading with no battery report), so no blank gap sits under the
      tile. -->
 {#snippet details(battery: Awaited<typeof batteryStatusPromise> | undefined)}
-  {@const uploader = battery?.min && Object.keys(battery.devices ?? {}).length > 0 ? battery : undefined}
+  {@const uploader =
+    battery?.min && Object.keys(battery.devices ?? {}).length > 0 ? battery : undefined}
   {#if isLoading || !isStale || uploader}
     <div class="flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       {#if glucose.value !== null && !isStale}
@@ -154,10 +161,7 @@
          see routes/(authenticated)/+page.svelte. -->
     <div
       data-testid="current-glucose-tile"
-      {@attach coachmark([
-        coachFor("quick-tour.current-bg"),
-        coachFor("share-tour.reading"),
-      ])}
+      {@attach coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}
     >
       {#if glucose.value === null && !isLoading}
         <span class="sr-only">No glucose reading</span>

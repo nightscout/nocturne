@@ -1,7 +1,12 @@
 // The browser side of a share card: the slide's registered formation and its box, the theme's
 // paints, the fonts, and a canvas to draw the laid-out card on.
 import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
-import { registry as sharedRegistry, type Build, type FieldDot, type Registry } from "../engine/dot-field.svelte.js";
+import {
+  registry as sharedRegistry,
+  type Build,
+  type FieldDot,
+  type Registry,
+} from "../engine/dot-field.svelte.js";
 import { readPaints } from "../engine/paints.js";
 import { sectionOf } from "../engine/slide-sections.js";
 import type { SlideEntry } from "../engine/story.js";
@@ -22,10 +27,21 @@ import {
 import { cardFileName, cardText, summaryText, yourYear } from "./card-text.svelte.js";
 
 /** The faces and weights a card sets its text in. */
-const FONTS = ["220 76px Montserrat", "600 76px Montserrat", "400 38px Montserrat", "500 42px Cabin", "600 56px Cabin", "700 200px Cabin"];
+const FONTS = [
+  "220 76px Montserrat",
+  "600 76px Montserrat",
+  "400 38px Montserrat",
+  "500 42px Cabin",
+  "600 56px Cabin",
+  "700 200px Cabin",
+];
 
 function storyDots(story: WrappedStory): FieldDot[] {
-  return (story.dots ?? []).map((d) => ({ day: d.day ?? 0, minute: d.minute ?? 0, mgdl: d.mgdl ?? 0 }));
+  return (story.dots ?? []).map((d) => ({
+    day: d.day ?? 0,
+    minute: d.minute ?? 0,
+    mgdl: d.mgdl ?? 0,
+  }));
 }
 
 /**
@@ -35,7 +51,8 @@ function storyDots(story: WrappedStory): FieldDot[] {
  */
 function cardBuild(slide: WrappedSlide, story: WrappedStory): Build | null {
   if (slide.kind === WrappedSlideKind.FullDays) return calendar(story.days ?? []);
-  if (slide.kind === WrappedSlideKind.Growth && slide.growth) return growthWaffle(slide.growth, true);
+  if (slide.kind === WrappedSlideKind.Growth && slide.growth)
+    return growthWaffle(slide.growth, true);
   return null;
 }
 
@@ -59,10 +76,14 @@ const flatText = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").tr
 function labelsOf(root: Element, box: DOMRect): CardLabel[] {
   const labels: CardLabel[] = [];
   // A mark inside another (the best month among the months) sets only its own tone.
-  const groups = [...root.querySelectorAll(`[${CARD_LABELS}]`)].filter((el) => !el.parentElement?.closest(`[${CARD_LABELS}]`));
+  const groups = [...root.querySelectorAll(`[${CARD_LABELS}]`)].filter(
+    (el) => !el.parentElement?.closest(`[${CARD_LABELS}]`)
+  );
   for (const group of groups) {
     const texts = [group, ...group.querySelectorAll("*")].filter((el) =>
-      [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim()),
+      [...el.childNodes].some(
+        (node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim()
+      )
     );
     // A label is the outermost element that holds text of its own, with any words set inside it.
     const leaves = texts.filter((el) => !texts.some((outer) => outer !== el && outer.contains(el)));
@@ -76,7 +97,10 @@ function labelsOf(root: Element, box: DOMRect): CardLabel[] {
       if (!text || !first) continue;
       const style = getComputedStyle(leaf);
       const size = parseFloat(style.fontSize) || 12;
-      const tone: Tone = leaf.closest(`[${CARD_LABELS}]`)?.getAttribute(CARD_LABELS) === "accent" ? "accent" : "muted";
+      const tone: Tone =
+        leaf.closest(`[${CARD_LABELS}]`)?.getAttribute(CARD_LABELS) === "accent"
+          ? "accent"
+          : "muted";
       labels.push({
         text,
         x: Math.min(...lines.map((line) => line.left)) - box.left,
@@ -96,24 +120,31 @@ function labelsOf(root: Element, box: DOMRect): CardLabel[] {
  */
 function settle(root: Element) {
   for (const animation of root.getAnimations({ subtree: true })) {
-    if (Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity)) animation.finish();
+    if (Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity))
+      animation.finish();
   }
 }
 
 /** The words the slide marks as its note, in reading order. */
-export function noteOf(entry: SlideEntry<WrappedSlide>, registry: Registry = sharedRegistry): string | null {
+export function noteOf(
+  entry: SlideEntry<WrappedSlide>,
+  registry: Registry = sharedRegistry
+): string | null {
   const root = slideRoot(entry, registry);
   if (!root) return null;
   const note = [...root.querySelectorAll(`[${CARD_NOTE}]`)].map(flatText).filter(Boolean).join(" ");
   return note || null;
 }
 
-/** The slide's chart: the formation it registered, or its card's, the box it fills on screen and its labels. */
+/**
+ * The slide's chart: the formation it registered, or its card's, the box it fills on screen and its
+ * labels.
+ */
 export function plotOf(
   entry: SlideEntry<WrappedSlide>,
   story: WrappedStory,
   registry: Registry,
-  slide: WrappedSlide = entry.slide,
+  slide: WrappedSlide = entry.slide
 ): CardPlot | null {
   const root = slideRoot(entry, registry);
   if (root) settle(root);
@@ -129,7 +160,8 @@ export function plotOf(
 
 /**
  * What a public link's images are drawn from: the slide and the story the server would publish
- * (`getSnapshot`), never the story on screen, which can hold names and data the person may not give.
+ * (`getSnapshot`), never the story on screen, which can hold names and data the person may not
+ * give.
  */
 export interface PublishedCard {
   slide: WrappedSlide;
@@ -156,7 +188,7 @@ export function layoutFor(
   measure: (text: string, font: string) => number,
   size: CardSize,
   registry: Registry = sharedRegistry,
-  published?: PublishedCard,
+  published?: PublishedCard
 ): CardLayout | null {
   const slide = published?.slide ?? entry.slide;
   const story = published?.story ?? shownStory;
@@ -201,7 +233,7 @@ export async function renderShareCard(
   host: Element,
   size: CardSize,
   registry: Registry = sharedRegistry,
-  published?: PublishedCard,
+  published?: PublishedCard
 ): Promise<ShareCard> {
   await Promise.all(FONTS.map((font) => document.fonts.load(font)));
   await document.fonts.ready;
@@ -223,9 +255,13 @@ export async function renderShareCard(
   const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
   if (!blob) throw new Error("This browser cannot make the image.");
   const named = published ?? { slide: entry.slide, story };
-  const file = new File([blob], cardFileName(named.story.year ?? 0, named.slide.kind ?? "slide", size.id), {
-    type: "image/png",
-  });
+  const file = new File(
+    [blob],
+    cardFileName(named.story.year ?? 0, named.slide.kind ?? "slide", size.id),
+    {
+      type: "image/png",
+    }
+  );
   return { file, text: layout.text };
 }
 

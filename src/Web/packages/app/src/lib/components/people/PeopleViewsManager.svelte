@@ -61,7 +61,10 @@
     limit: number | undefined;
     /** The viewer's groups, undefined until they load, for the group filter of a new view. */
     groups: StaffGroup[] | undefined;
-    /** Called as a delete starts: the list the delete refreshes may no longer hold the view before it ends. */
+    /**
+     * Called as a delete starts: the list the delete refreshes may no longer hold the view before
+     * it ends.
+     */
     onDeleting: (viewId: string) => void;
     /** Called as a delete ends, with whether the view is gone. */
     onDeleted: (viewId: string, gone: boolean) => void;
@@ -84,7 +87,10 @@
   let renaming = $state<string | null>(null);
   let name = $state("");
   let busy = $state(false);
-  /** Why the last command was refused, shown at the name field of the form that made it or under the list. */
+  /**
+   * Why the last command was refused, shown at the name field of the form that made it or under the
+   * list.
+   */
   let problem = $state<{ message: string; nameTaken: boolean; atName: boolean } | null>(null);
   let pendingDelete = $state<PeopleView | null>(null);
   /** What a view being made holds, before its first save. Null while the list shows. */
@@ -102,7 +108,11 @@
     if (!open) draft = null;
   });
 
-  async function run(failure: string, command: () => Promise<unknown>, atName = false): Promise<boolean> {
+  async function run(
+    failure: string,
+    command: () => Promise<unknown>,
+    atName = false
+  ): Promise<boolean> {
     if (busy) return false;
     busy = true;
     problem = null;
@@ -141,7 +151,8 @@
     event.preventDefault();
     if (!draft || !draftKept || draftName.trim() === "") return;
     const request = viewRequest(draftName, draft);
-    if (await run("Could not save the view. Try again.", () => createPeopleView(request), true)) closeDraft();
+    if (await run("Could not save the view. Try again.", () => createPeopleView(request), true))
+      closeDraft();
   }
 
   function startRename(view: PeopleView) {
@@ -155,7 +166,13 @@
     const viewId = view.id;
     if (!viewId || name.trim() === "") return;
     const request = viewRequest(name, shownOfView(view));
-    if (await run("Could not rename the view. Try again.", () => updatePeopleView({ viewId, request }), true)) {
+    if (
+      await run(
+        "Could not rename the view. Try again.",
+        () => updatePeopleView({ viewId, request }),
+        true
+      )
+    ) {
       renaming = null;
     }
   }
@@ -179,7 +196,10 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-lg" data-testid="people-views-manager">
+  <Dialog.Content
+    class="max-h-[85vh] overflow-y-auto sm:max-w-lg"
+    data-testid="people-views-manager"
+  >
     {#if draft}
       {@const nameProblem = problem?.atName ? problem : null}
       <Dialog.Header>
@@ -200,7 +220,9 @@
             bind:value={draftName}
           />
           {#if nameProblem}
-            <p id="{uid}-name-error" class="text-sm text-destructive" role="alert">{nameProblem.message}</p>
+            <p id="{uid}-name-error" class="text-sm text-destructive" role="alert">
+              {nameProblem.message}
+            </p>
           {/if}
         </form>
         <div class="space-y-1">
@@ -211,7 +233,8 @@
             maxlength={MAX_SEARCH_LENGTH}
             value={draft.query.search}
             oninput={(event) => {
-              if (draft) draft = { ...draft, query: { ...draft.query, search: event.currentTarget.value } };
+              if (draft)
+                draft = { ...draft, query: { ...draft.query, search: event.currentTarget.value } };
             }}
           />
         </div>
@@ -262,7 +285,8 @@
             value={draftSort}
             onValueChange={(value) => {
               const sort = decodeSort(value);
-              if (draft && sort !== undefined) draft = { ...draft, query: { ...draft.query, sort } };
+              if (draft && sort !== undefined)
+                draft = { ...draft, query: { ...draft.query, sort } };
             }}
           >
             <Select.Trigger id="{uid}-sort" class="w-64">
@@ -289,19 +313,27 @@
           />
         </div>
         {#if !draftKept}
-          <p class="text-sm text-muted-foreground" data-testid="people-view-draft-empty">{nothingToKeepMessage()}</p>
+          <p class="text-sm text-muted-foreground" data-testid="people-view-draft-empty">
+            {nothingToKeepMessage()}
+          </p>
         {/if}
       </div>
       <Dialog.Footer>
         <Button type="button" variant="ghost" onclick={closeDraft}>Cancel</Button>
-        <Button type="submit" form="{uid}-new" disabled={busy || !draftKept || draftName.trim() === ""}>
+        <Button
+          type="submit"
+          form="{uid}-new"
+          disabled={busy || !draftKept || draftName.trim() === ""}
+        >
           Save view
         </Button>
       </Dialog.Footer>
     {:else}
       <Dialog.Header>
         <Dialog.Title>Your views</Dialog.Title>
-        <Dialog.Description>Only you see your views. The Filter menu shows them in this order.</Dialog.Description>
+        <Dialog.Description
+          >Only you see your views. The Filter menu shows them in this order.</Dialog.Description
+        >
       </Dialog.Header>
 
       <div class="flex flex-wrap items-center gap-2">
@@ -317,7 +349,11 @@
           New view
         </Button>
         {#if atLimit && limit !== undefined}
-          <p id="{uid}-limit" class="text-sm text-muted-foreground" data-testid="people-views-limit">
+          <p
+            id="{uid}-limit"
+            class="text-sm text-muted-foreground"
+            data-testid="people-views-limit"
+          >
             {viewLimitMessage(limit)}
           </p>
         {/if}
@@ -342,8 +378,15 @@
                       aria-describedby={renameProblem ? "people-view-rename-error" : undefined}
                       bind:value={name}
                     />
-                    <Button type="submit" size="sm" disabled={busy || name.trim() === ""}>Save</Button>
-                    <Button type="button" variant="ghost" size="sm" onclick={() => (renaming = null)}>Cancel</Button>
+                    <Button type="submit" size="sm" disabled={busy || name.trim() === ""}
+                      >Save</Button
+                    >
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onclick={() => (renaming = null)}>Cancel</Button
+                    >
                   </div>
                   {#if renameProblem}
                     <p id="people-view-rename-error" class="text-sm text-destructive" role="alert">

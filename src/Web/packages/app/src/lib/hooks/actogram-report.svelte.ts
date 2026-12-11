@@ -5,9 +5,9 @@ import { contextResource } from "./resource-context.svelte";
 /**
  * The date range, fetch and row list every actogram-backed report needs.
  *
- * Rows are the days the API serves in the patient's zone, newest-first, and
- * stop at the picker's last day, so the padding after `to` feeds
- * each row's next-day double plot without appearing as a row of its own.
+ * Rows are the days the API serves in the patient's zone, newest-first, and stop at the picker's
+ * last day, so the padding after `to` feeds each row's next-day double plot without appearing as a
+ * row of its own.
  */
 export function useActogramReport(errorTitle: string, defaultDays = 14) {
   const params = requireDateParamsContext(defaultDays);
@@ -18,9 +18,7 @@ export function useActogramReport(errorTitle: string, defaultDays = 14) {
   );
 
   const days = $derived(
-    (resource.current?.days ?? [])
-      .filter((day) => day.date <= params.toDay)
-      .reverse()
+    (resource.current?.days ?? []).filter((day) => day.date <= params.toDay).reverse()
   );
 
   return {

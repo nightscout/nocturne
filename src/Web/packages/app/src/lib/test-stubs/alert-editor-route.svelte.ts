@@ -10,10 +10,7 @@ const route = $state<{
   data: {},
 });
 
-/**
- * A `$app/state` page whose `params` and `data` are reactive, so a test can
- * switch the open rule.
- */
+/** A `$app/state` page whose `params` and `data` are reactive, so a test can switch the open rule. */
 export const page = {
   url: new SvelteURL("http://localhost"),
   route: { id: "" },

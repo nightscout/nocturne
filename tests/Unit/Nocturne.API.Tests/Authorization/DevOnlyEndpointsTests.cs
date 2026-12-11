@@ -74,6 +74,7 @@ public class DevOnlyEndpointsTests
     /// variable belongs.
     /// </summary>
     [Fact]
+    [Trait("Category", "Guard")]
     public void NothingADeploymentStartsFrom_SetsTheVariable()
     {
         var root = RepoTree.Root;

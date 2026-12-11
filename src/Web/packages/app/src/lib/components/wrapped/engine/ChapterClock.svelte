@@ -4,7 +4,9 @@
 
   const DIGITS = "0123456789";
   const reel = DIGITS.split("");
-  const glyphs = $derived(time.split("").map((ch, i) => ({ ch, key: i, digit: DIGITS.includes(ch) })));
+  const glyphs = $derived(
+    time.split("").map((ch, i) => ({ ch, key: i, digit: DIGITS.includes(ch) }))
+  );
 </script>
 
 <span>

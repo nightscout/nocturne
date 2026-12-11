@@ -2,11 +2,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
   import Plus from "@lucide/svelte/icons/plus";
-  import {
-    ELEMENT_GROUPS,
-    ELEMENT_INFO,
-    type ClockElementType,
-  } from "#lib/clock-builder/index.js";
+  import { ELEMENT_GROUPS, ELEMENT_INFO, type ClockElementType } from "#lib/clock-builder/index.js";
   import type { ClockPartAccessDto } from "#lib/api/index.js";
   import {
     canAdd,
@@ -54,11 +50,7 @@
       <Plus class="size-4" />
     </div>
   </Popover.Trigger>
-  <Popover.Content
-    class="w-64"
-    side={position === "top" ? "bottom" : "top"}
-    align="center"
-  >
+  <Popover.Content class="w-64" side={position === "top" ? "bottom" : "top"} align="center">
     <div class="space-y-3">
       <h4 class="font-medium">Add element</h4>
       {#each ELEMENT_GROUPS as group (group.name)}

@@ -58,22 +58,31 @@ public sealed class DeduplicationAdmin(
 
     private const int RunLockClass = 0x4E44_5255;
 
+    /// <summary>
+    /// A run reads the tenant's whole history and the scheduler's scope is not clamped, and a run's totals
+    /// are aggregate counts over it that RLS does not clamp (<c>dedup_reconcile_state</c> is unclamped), so
+    /// the caller's own clamp is the only gate. A caller who may not start a run may not stop one either.
+    /// The clamp is checked before anything is read, so a clamped caller is refused the same whether or not
+    /// a run exists. Without a tenant a started run's scope would read no rows and report a vacuous success.
+    /// </summary>
+    private void RequireUnclampedCaller()
+    {
+        if (tenantAccessor?.Context is not { } tenant)
+            throw new InvalidOperationException(
+                "Cannot use deduplication without a resolved tenant.");
+
+        if (TenantReader.Of(tenant, categoryReadContext ?? throw new InvalidOperationException(
+                "Cannot use deduplication without the caller's read context.")).HistoryClamped)
+        {
+            throw new UnauthorizedAccessException(
+                "Deduplication reads the tenant's whole history, which a history-limited caller cannot.");
+        }
+    }
+
     /// <inheritdoc />
     public async Task<Guid> StartRunAsync(CancellationToken cancellationToken = default)
     {
-        // Without a tenant the job's scope would read no rows and report a vacuous success.
-        if (tenantAccessor?.Context is not { } tenant)
-            throw new InvalidOperationException(
-                "Cannot start a deduplication run without a resolved tenant.");
-
-        // A run reads the tenant's whole history to decide which links are orphaned and which records
-        // match, and the scheduler's scope is not clamped.
-        if (TenantReader.Of(tenant, categoryReadContext ?? throw new InvalidOperationException(
-                "Cannot start a deduplication run without the caller's read context.")).HistoryClamped)
-        {
-            throw new UnauthorizedAccessException(
-                "A deduplication run reads the tenant's whole history, which a history-limited caller cannot.");
-        }
+        RequireUnclampedCaller();
 
         await using var db = await contexts.CreateAsync(cancellationToken);
         return await db.ExecuteInTransactionAsync(async token =>
@@ -104,6 +113,7 @@ public sealed class DeduplicationAdmin(
     /// <inheritdoc />
     public async Task<DeduplicationJobStatus?> GetRunStatusAsync(Guid runId, CancellationToken cancellationToken = default)
     {
+        RequireUnclampedCaller();
         await using var db = await contexts.CreateAsync(cancellationToken);
         var run = Read(await RunJsonAsync(db, cancellationToken));
         return run?.Status.JobId == runId ? run.Status : null;
@@ -112,6 +122,7 @@ public sealed class DeduplicationAdmin(
     /// <inheritdoc />
     public async Task<DeduplicationJobStatus?> GetCurrentRunStatusAsync(CancellationToken cancellationToken = default)
     {
+        RequireUnclampedCaller();
         await using var db = await contexts.CreateAsync(cancellationToken);
         return Read(await RunJsonAsync(db, cancellationToken))?.Status;
     }
@@ -119,6 +130,7 @@ public sealed class DeduplicationAdmin(
     /// <inheritdoc />
     public async Task<bool> CancelRunAsync(Guid runId, CancellationToken cancellationToken = default)
     {
+        RequireUnclampedCaller();
         await using var db = await contexts.CreateAsync(cancellationToken);
         return await db.ExecuteInTransactionAsync(async token =>
         {

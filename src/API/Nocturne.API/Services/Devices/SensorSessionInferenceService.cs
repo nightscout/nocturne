@@ -81,7 +81,8 @@ public sealed class SensorSessionInferenceService(
     /// <inheritdoc />
     public async Task InferAsync(DateTime from, DateTime to, CancellationToken ct = default)
     {
-        if (!await RepairDetectionSettingAsync(ct))
+        var (enabled, onStepOwed) = await RepairDetectionSettingAsync(ct);
+        if (!enabled)
             return;
 
         var cgms = (await patientDevices.GetByDateRangeAsync(from, to, ct))
@@ -91,6 +92,9 @@ public sealed class SensorSessionInferenceService(
             .ToList();
 
         await ReconcileAsync(cgms, from, to, WriteOrigin.Live, ct);
+
+        if (onStepOwed)
+            await StepAsync(true, ct);
     }
 
     /// <inheritdoc />
@@ -181,32 +185,72 @@ public sealed class SensorSessionInferenceService(
 
     /// <inheritdoc />
     /// <remarks>
+    /// <para>
     /// Turning detection off undoes the tracker runs the now hidden starts began and re-offers the
     /// recorded changes around them, as a withdrawal does (<see cref="ReplayRecordedAsync"/>), though the
     /// rows stay stored. Turning it on offers each device's newest start to the trackers again, unless
     /// a run already follows it or another record outranks it in its duplicate group
     /// (<see cref="IDeviceEventReactor.OnReplayedAsync"/> leaves alone a run the user ended).
+    /// </para>
+    /// <para>
+    /// The write that turns detection on leaves this step owed
+    /// (<see cref="IUISettingsService.GetPendingSensorDetectionStepAsync"/>) until an on step settles it,
+    /// so a step lost after that commit is run by the next live pass, once the pass has reconciled
+    /// (<see cref="InferAsync"/>, <see cref="CleanUpAsync"/>): a step that keeps failing stays owed and holds up no
+    /// detection. An on step reads the owed step before it acts and settles only that one once it
+    /// completes, so a newer write's step stays owed. An off step that undid a run, whether it then
+    /// completes or fails, may have undone the offer of an on step that ran meanwhile, so it leaves a
+    /// new step owed when detection reads on.
+    /// </para>
     /// </remarks>
     public async Task ApplyDetectionSettingAsync(CancellationToken ct = default)
-        => await ApplyAsync(await DetectionEnabledAsync(ct), ct);
+        => await StepAsync(await DetectionEnabledAsync(ct), ct);
 
     /// <summary>
-    /// Brings the hidden mark of the inferred starts in line with the setting, and the trackers in line
-    /// with the mark (<see cref="ApplyAsync"/>) when the mark changed or detection is off. A pass racing
-    /// the settings write can store a start unmarked after the write marked the rest, and the step the
-    /// write runs after its commit can fail; the next live pass or the cleanup repairs both. With
-    /// detection off the tracker step runs every time: it acts only on a hidden start a run follows, so
-    /// it costs a read of the inferred starts and of the runs that follow them.
+    /// Brings the hidden mark of the inferred starts in line with the setting, and with detection off
+    /// the trackers in line with the mark (<see cref="StepAsync"/>). A pass racing the settings write can
+    /// store a start unmarked after the write marked the rest, and the step the write runs after its
+    /// commit can be lost; the next live pass or the cleanup repairs both
+    /// (<see cref="ApplyDetectionSettingAsync"/>). With detection off the tracker step runs every time:
+    /// it acts only on a hidden start a run follows, so it costs a read of the inferred starts and of
+    /// the runs that follow them. With it on, the caller runs the on step only when the mark changed or
+    /// a step is owed, so with nothing owed nothing is offered.
     /// </summary>
-    /// <returns>Whether detection is on.</returns>
-    private async Task<bool> RepairDetectionSettingAsync(CancellationToken ct)
+    /// <returns>Whether detection is on, and whether the on step is to run.</returns>
+    private async Task<(bool Enabled, bool OnStepOwed)> RepairDetectionSettingAsync(CancellationToken ct)
     {
         var enabled = await DetectionEnabledAsync(ct);
-        if (await deviceEvents.SetInferredSessionStartsHiddenAsync(!enabled, ct) > 0 || !enabled)
-            await ApplyAsync(enabled, ct);
-        return enabled;
+        var marked = await deviceEvents.SetInferredSessionStartsHiddenAsync(!enabled, ct) > 0;
+        if (!enabled)
+        {
+            await StepAsync(false, ct);
+            return (false, false);
+        }
+
+        return (true, marked || await uiSettings.GetPendingSensorDetectionStepAsync(ct) is not null);
     }
 
+    /// <summary>
+    /// <see cref="ApplyAsync"/>, settling the owed step as <see cref="ApplyDetectionSettingAsync"/> states.
+    /// </summary>
+    private async Task StepAsync(bool enabled, CancellationToken ct)
+    {
+        if (!enabled)
+        {
+            await ApplyAsync(enabled, ct);
+            return;
+        }
+
+        var owed = await uiSettings.GetPendingSensorDetectionStepAsync(ct);
+        await ApplyAsync(enabled, ct);
+        if (owed is { } step)
+            await uiSettings.ClearPendingSensorDetectionStepAsync(step, ct);
+    }
+
+    /// <summary>
+    /// Offers or undoes the runs of the inferred starts; an off step that undid a run leaves a step
+    /// owed as <see cref="ApplyDetectionSettingAsync"/> states.
+    /// </summary>
     private async Task ApplyAsync(bool enabled, CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -219,17 +263,29 @@ public sealed class SensorSessionInferenceService(
         if (!enabled && followed.Count == 0)
             return;
 
-        var events = Union(await deviceEvents.GetAllCopiesAsync(from, now, SessionEventTypes, ct), inferred);
-        foreach (var device in await patientDevices.GetAllAsync(ct))
+        var undid = false;
+        try
         {
-            var starts = inferred.Where(e => e.PatientDeviceId == device.Id).ToList();
-            if (starts.Count == 0)
-                continue;
+            var events = Union(await deviceEvents.GetAllCopiesAsync(from, now, SessionEventTypes, ct), inferred);
+            foreach (var device in await patientDevices.GetAllAsync(ct))
+            {
+                var starts = inferred.Where(e => e.PatientDeviceId == device.Id).ToList();
+                if (starts.Count == 0)
+                    continue;
 
-            if (enabled)
-                await OfferNewestAsync(device, starts, followed, ct);
-            else if (starts.Any(e => followed.Contains(e.Id)))
-                await UndoAsync(device, starts, events, ct);
+                if (enabled)
+                    await OfferNewestAsync(device, starts, followed, ct);
+                else if (starts.Any(e => followed.Contains(e.Id)))
+                {
+                    undid = true;
+                    await UndoAsync(device, starts, events, ct);
+                }
+            }
+        }
+        finally
+        {
+            if (undid)
+                await uiSettings.PendSensorDetectionStepIfOnAsync(CancellationToken.None);
         }
     }
 
@@ -264,7 +320,7 @@ public sealed class SensorSessionInferenceService(
     /// </remarks>
     public async Task<SensorSessionCleanup> CleanUpAsync(CancellationToken ct = default)
     {
-        await RepairDetectionSettingAsync(ct);
+        var (_, onStepOwed) = await RepairDetectionSettingAsync(ct);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var from = DateTime.UnixEpoch;
@@ -293,6 +349,9 @@ public sealed class SensorSessionInferenceService(
             onlyGap += gapOnly.Count;
             await WithdrawAsync(device, [.. near, .. gapOnly], events, ct);
         }
+
+        if (onStepOwed)
+            await StepAsync(true, ct);
 
         return new SensorSessionCleanup(nearRecorded, onlyGap);
     }

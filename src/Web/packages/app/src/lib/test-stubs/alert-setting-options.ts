@@ -15,12 +15,11 @@ export const ALERT_SETTING_OPTIONS: AlertRuleSettingOptionsResponse = {
   maxRenotifyLevel: 9,
 };
 
-/**
- * Limits unlike the engine's, so a test fails when the editor holds a fixed
- * number in their place.
- */
+/** Limits unlike the engine's, so a test fails when the editor holds a fixed number in their place. */
 export const TIGHT_ALERT_SETTING_OPTIONS: AlertRuleSettingOptionsResponse = {
   ...ALERT_SETTING_OPTIONS,
+  minGlucoseFreshnessMinutes: 2,
+  maxGlucoseFreshnessMinutes: 720,
   minRenotifyIntervalMinutes: 3,
   maxRenotifyIntervalMinutes: 30,
   maxRenotifySteps: 2,

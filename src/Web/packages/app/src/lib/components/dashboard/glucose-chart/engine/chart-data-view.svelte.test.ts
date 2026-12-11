@@ -13,10 +13,7 @@ const date = (minutes: number) => new Date(at(minutes));
 
 const roots: Array<() => void> = [];
 
-function engineFor(
-  dto: Partial<DashboardChartData>,
-  onDataReady?: () => void
-): ChartDataView {
+function engineFor(dto: Partial<DashboardChartData>, onDataReady?: () => void): ChartDataView {
   let engine!: ChartDataView;
   roots.push(
     $effect.root(() => {
@@ -132,7 +129,10 @@ describe("createStaticChartView", () => {
       bgCheckMarkers: [{ time: at(23), glucose: 126 }],
       deviceEventMarkers: [{ time: at(24) }],
       systemEventMarkers: [{ time: at(26) }, { time: at(-30) }],
-      basalSeries: [{ timestamp: at(0), rate: 0.8 }, { timestamp: at(60), rate: 1.2 }],
+      basalSeries: [
+        { timestamp: at(0), rate: 0.8 },
+        { timestamp: at(60), rate: 1.2 },
+      ],
       pumpModeSpans: [{ startMills: at(0), endMills: at(60), state: "Manual" }],
       overrideSpans: [{ startMills: at(10), endMills: at(20), state: "Exercise" }],
       activitySpans: [
@@ -233,10 +233,7 @@ describe("createStaticChartView", () => {
       ],
     });
 
-    expect(engine.scheduledBasalData.map((p) => p.rate)).toEqual([
-      undefined,
-      undefined,
-    ]);
+    expect(engine.scheduledBasalData.map((p) => p.rate)).toEqual([undefined, undefined]);
     expect(engine.hasScheduledBasal).toBe(false);
   });
 

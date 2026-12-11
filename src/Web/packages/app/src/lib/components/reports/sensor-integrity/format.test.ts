@@ -38,7 +38,13 @@ describe("sensor integrity format", () => {
 
   it("leaves out a diagnostic that did not promote the window", () => {
     const cluster: GlucoseCluster = {
-      diagnostics: { peakReversals: 1, spikePromoted: false, maxStep: 54, chainPromoted: false, chainSize: 4 },
+      diagnostics: {
+        peakReversals: 1,
+        spikePromoted: false,
+        maxStep: 54,
+        chainPromoted: false,
+        chainSize: 4,
+      },
     };
 
     expect(describeCluster(cluster)).toBe("1 reversal");
