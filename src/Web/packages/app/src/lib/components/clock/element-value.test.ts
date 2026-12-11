@@ -7,6 +7,8 @@ import {
 } from "#lib/api/index.js";
 import type { GlucoseUnits, TimeFormat } from "#lib/stores/appearance-store.svelte.js";
 import { resolveChartThresholds } from "@nocturne/charts/core";
+import { servedChartOptions } from "#lib/test-fixtures/served-chart-options.js";
+import { clockDefaultsOf, type ClockDefaults } from "./clock-face-data.svelte";
 import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
 
 // formatting.ts pulls in appearance-store, which pulls in mode-watcher (no node
@@ -73,8 +75,9 @@ const render = (
   element: ClockElement,
   settings: ClockSettings | undefined = mgdl12,
   source: ClockGlucoseSource = glucose,
-  data: ClockFaceData | null = null
-) => renderClockElementValue(element, settings, source, now, data);
+  data: ClockFaceData | null = null,
+  defaults: ClockDefaults | null = null
+) => renderClockElementValue(element, settings, source, now, data, defaults);
 
 const faceData: ClockFaceData = {
   iob: 2.35,
@@ -188,6 +191,35 @@ describe("renderClockElementValue", () => {
     expect(render(el({ type: "forecast", minutesAhead: 60 }), mgdl12, glucose, faceData)).toBe("");
   });
 
+  it("reads a forecast and a summary that name no setting at the defaults it is given", () => {
+    const served = clockDefaultsOf({
+      ...servedChartOptions,
+      defaultHours: 5,
+      defaultMinutesAhead: 45,
+    });
+    const data: ClockFaceData = {
+      forecasts: [
+        { minutesAhead: 30, mgdl: 150 },
+        { minutesAhead: 45, mgdl: 160 },
+      ],
+      summaries: [
+        { hours: 3, inRangePercent: 50, readings: 10 },
+        { hours: 5, inRangePercent: 90, readings: 10 },
+      ],
+    };
+
+    expect(render(el({ type: "forecast" }), mgdl12, glucose, data, served)).toBe("160 mg/dL");
+    expect(render(el({ type: "summary" }), mgdl12, glucose, data, served)).toBe("90% in range");
+    expect(render(el({ type: "forecast", minutesAhead: 30 }), mgdl12, glucose, data, served)).toBe(
+      "150 mg/dL"
+    );
+  });
+
+  it("renders nothing for a forecast or summary that names no setting while no defaults are known", () => {
+    expect(render(el({ type: "forecast" }), mgdl12, glucose, faceData)).toBe("");
+    expect(render(el({ type: "summary" }), mgdl12, glucose, faceData)).toBe("");
+  });
+
   it("renders nothing, not a stand-in number, for a value the API did not read", () => {
     for (const type of ["iob", "cob", "basal", "forecast", "summary"]) {
       expect(render(el({ type }))).toBe("");
@@ -197,6 +229,12 @@ describe("renderClockElementValue", () => {
 
   it("renders no time in range for a window with no readings", () => {
     expect(render(el({ type: "summary", hours: 24 }), mgdl12, glucose, faceData)).toBe("");
+  });
+
+  it("renders no time in range for a window whose readings have no percentage", () => {
+    const data = { summaries: [{ hours: 3, readings: 10 }] } as ClockFaceData;
+
+    expect(render(el({ type: "summary", hours: 3 }), mgdl12, glucose, data)).toBe("");
   });
 
   it("renders custom text and nothing for icon-rendered types", () => {

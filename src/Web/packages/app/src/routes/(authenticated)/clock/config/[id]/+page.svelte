@@ -58,6 +58,7 @@
     createInternalElement,
     createInternalRow,
     isTrackerHiddenNow,
+    isChartFeatureKey,
   } from "#lib/clock-builder/index.js";
 
   import {
@@ -208,10 +209,16 @@
   // Element operations
   function addElement(type: ClockElementType, position: "top" | "bottom") {
     const internalElement = createInternalElement(type);
-    if (internalElement.chartConfig) {
+    if (type === "chart") {
       // A new chart starts with only the tracks its editor may add.
-      for (const feature of ["showBolus", "showCarbs"] as const) {
-        if (!canAdd(parts, "chart", feature)) internalElement.chartConfig[feature] = false;
+      const refused = Object.entries(options?.chartDefaults ?? {}).filter(
+        ([feature, on]) =>
+          on === true && isChartFeatureKey(feature) && !canAdd(parts, "chart", feature)
+      );
+      if (refused.length > 0) {
+        internalElement.chartConfig = Object.fromEntries(
+          refused.map(([feature]) => [feature, false])
+        );
       }
     }
     if (config.rows.length === 0) {
@@ -551,6 +558,8 @@
       open={addMenuOpen === "top"}
       onOpenChange={(open) => (addMenuOpen = open ? "top" : null)}
       {parts}
+      chartOptionsReady={options !== undefined}
+      chartOptionsFailed={optionsQuery.error != null}
       onAddElement={addElement}
     />
   {/if}
@@ -574,6 +583,8 @@
       open={addMenuOpen === "bottom"}
       onOpenChange={(open) => (addMenuOpen = open ? "bottom" : null)}
       {parts}
+      chartOptionsReady={options !== undefined}
+      chartOptionsFailed={optionsQuery.error != null}
       onAddElement={addElement}
     />
   {/if}

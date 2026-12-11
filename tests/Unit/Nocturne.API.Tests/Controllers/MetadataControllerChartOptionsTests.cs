@@ -20,7 +20,19 @@ public class MetadataControllerChartOptionsTests
     }
 
     [Fact]
-    public void GetChartModes_ListsEveryModeOfBothEnums()
+    public void GetChartOptions_ServesTheDefaultsAClockElementDrawsWhenItNamesNone()
+    {
+        var options = new MetadataController().GetChartOptions()
+            .Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ChartOptionsDto>().Subject;
+
+        options.DefaultHours.Should().Be(ClockElement.DefaultHours);
+        options.DefaultMinutesAhead.Should().Be(ClockElement.DefaultMinutesAhead);
+        options.ChartDefaults.Should().BeEquivalentTo(new ClockChartConfig());
+    }
+
+    [Fact]
+    public void GetChartModes_ListsEveryModeOfEveryEnum()
     {
         var modes = new MetadataController().GetChartModes()
             .Result.Should().BeOfType<OkObjectResult>()
@@ -28,6 +40,7 @@ public class MetadataControllerChartOptionsTests
 
         modes.PredictionDisplayModes.Should().Equal(Enum.GetValues<PredictionDisplayMode>());
         modes.ColorModes.Should().Equal(Enum.GetValues<ChartColorMode>());
+        modes.AreaModes.Should().Equal(Enum.GetValues<ChartAreaMode>());
     }
 
     [Fact]

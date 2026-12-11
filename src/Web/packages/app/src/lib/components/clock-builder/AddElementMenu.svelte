@@ -18,11 +18,34 @@
      * disabled with the reason; every element is disabled until it is read.
      */
     parts: ClockPartAccessDto[] | undefined;
+    /** Whether the chart settings a new chart starts from are read; a chart is disabled until then. */
+    chartOptionsReady: boolean;
+    chartOptionsFailed: boolean;
     onOpenChange: (open: boolean) => void;
     onAddElement: (type: ClockElementType, position: "top" | "bottom") => void;
   }
 
-  let { position, open, parts, onOpenChange, onAddElement }: Props = $props();
+  let {
+    position,
+    open,
+    parts,
+    chartOptionsReady,
+    chartOptionsFailed,
+    onOpenChange,
+    onAddElement,
+  }: Props = $props();
+
+  const chartReason = $derived(
+    chartOptionsReady
+      ? null
+      : chartOptionsFailed
+        ? "The chart settings could not be loaded."
+        : "The chart settings are loading."
+  );
+
+  function addable(type: ClockElementType): boolean {
+    return canAdd(parts, type) && (type !== "chart" || chartOptionsReady);
+  }
 
   /** The group's unavailable elements, by the reason they are unavailable. */
   function unavailable(types: ClockElementType[]): { reason: string; names: string }[] {
@@ -32,13 +55,20 @@
       .map((type) => ({ type, scope: missingScopeFor(known, type) }))
       .filter((m): m is { type: ClockElementType; scope: string } => m.scope !== null);
     const scopes = missing.map((m) => m.scope).filter((scope, i, all) => all.indexOf(scope) === i);
-    return scopes.map((scope) => ({
-      reason: missingScopeReason(scope),
-      names: missing
-        .filter((m) => m.scope === scope)
-        .map((m) => ELEMENT_INFO[m.type].name)
-        .join(", "),
-    }));
+    const chart =
+      chartReason !== null && types.includes("chart") && canAdd(known, "chart")
+        ? [{ reason: chartReason, names: ELEMENT_INFO.chart.name }]
+        : [];
+    return [
+      ...scopes.map((scope) => ({
+        reason: missingScopeReason(scope),
+        names: missing
+          .filter((m) => m.scope === scope)
+          .map((m) => ELEMENT_INFO[m.type].name)
+          .join(", "),
+      })),
+      ...chart,
+    ];
   }
 </script>
 
@@ -63,7 +93,7 @@
               <Button
                 variant="outline"
                 size="xs"
-                disabled={!canAdd(parts, type)}
+                disabled={!addable(type)}
                 onclick={() => onAddElement(type, position)}
               >
                 {ELEMENT_INFO[type].name}
