@@ -112,11 +112,12 @@ public class AlertLifecycleIntegrationTests : ApiIntegrationTestBase
         await using (var transaction = await conn.BeginTransactionAsync())
         {
             await conn.PinTenantAsync(_tenantId, local: true);
-            await conn.ExecuteAsync(
+            var narrowed = await conn.ExecuteAsync(
                 "UPDATE oauth_grants SET scopes = @scopes WHERE subject_id = @subject;",
                 ("scopes", new[] { Scope.GlucoseRead, Scope.TreatmentsRead, Scope.AlertsRead, Scope.DeviceNotify }),
                 ("subject", ownerId));
             await transaction.CommitAsync();
+            narrowed.Should().Be(1);
         }
 
         async Task<bool> AcknowledgesForEveryone(string token)
