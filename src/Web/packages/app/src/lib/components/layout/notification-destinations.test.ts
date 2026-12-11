@@ -8,7 +8,7 @@ import {
 import { notificationDestination, sortNotifications } from "./notification-destinations";
 
 function notification(type: InAppNotificationType, metadata?: Record<string, unknown>): InAppNotificationDto {
-  return { id: "n1", type, metadata };
+  return { id: "n1", type, metadata, shownInBell: true, raisedOnDevice: false };
 }
 
 describe("notificationDestination", () => {
@@ -54,9 +54,9 @@ describe("notificationDestination", () => {
 describe("sortNotifications", () => {
   it("puts the most urgent first, then the newest", () => {
     const sorted = sortNotifications([
-      { id: "info-new", urgency: NotificationUrgency.Info, createdAt: "2026-12-10T12:00:00Z" },
-      { id: "urgent-old", urgency: NotificationUrgency.Urgent, createdAt: "2026-12-10T08:00:00Z" },
-      { id: "info-old", urgency: NotificationUrgency.Info, createdAt: "2026-12-10T09:00:00Z" },
+      { id: "info-new", urgency: NotificationUrgency.Info, createdAt: "2026-12-10T12:00:00Z", shownInBell: true, raisedOnDevice: false },
+      { id: "urgent-old", urgency: NotificationUrgency.Urgent, createdAt: "2026-12-10T08:00:00Z", shownInBell: true, raisedOnDevice: false },
+      { id: "info-old", urgency: NotificationUrgency.Info, createdAt: "2026-12-10T09:00:00Z", shownInBell: true, raisedOnDevice: false },
     ]);
     expect(sorted.map((n) => n.id)).toEqual(["urgent-old", "info-new", "info-old"]);
   });
