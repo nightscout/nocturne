@@ -1,3 +1,4 @@
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -111,7 +112,7 @@ internal sealed class InAppProvider(
     private static string? TrendArrow(decimal? trendRate) => trendRate switch
     {
         null => null,
-        >= 3m => "↑↑",
+        >= GlucoseConstants.DoubleArrowMgdlPerMinute => "↑↑",
         >= 1m => "↑",
         >= 0.5m => "↗",
         > -0.5m => "→",
