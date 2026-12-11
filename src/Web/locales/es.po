@@ -41803,13 +41803,11 @@ msgstr "Avisar cuando la glucosa esté por encima de"
 msgid "Alert when glucose is below"
 msgstr "Avisar cuando la glucosa esté por debajo de"
 
-#: src/lib/components/alerts/wizard/SettingsStep.svelte
-msgid "Alert when glucose increases this fast, or faster"
-msgstr "Avisar cuando la glucosa aumente a esta velocidad o más rápido"
+#~ msgid "Alert when glucose increases this fast, or faster"
+#~ msgstr "Avisar cuando la glucosa aumente a esta velocidad o más rápido"
 
-#: src/lib/components/alerts/wizard/SettingsStep.svelte
-msgid "Alert when glucose decreases this fast, or faster"
-msgstr "Avisar cuando la glucosa disminuya a esta velocidad o más rápido"
+#~ msgid "Alert when glucose decreases this fast, or faster"
+#~ msgstr "Avisar cuando la glucosa disminuya a esta velocidad o más rápido"
 
 #. 0: bgLabel()
 #. 0: bgLabel()
@@ -61075,4 +61073,12 @@ msgstr ""
 
 #: src/lib/stores/alarm-state.svelte.ts
 msgid "The alarm sound could not be played"
+msgstr ""
+
+#: src/lib/components/alerts/wizard/SettingsStep.svelte
+msgid "Alert when glucose decreases faster than this"
+msgstr ""
+
+#: src/lib/components/alerts/wizard/SettingsStep.svelte
+msgid "Alert when glucose increases faster than this"
 msgstr ""
