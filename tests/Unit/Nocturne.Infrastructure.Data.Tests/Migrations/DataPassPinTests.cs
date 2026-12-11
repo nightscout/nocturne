@@ -35,6 +35,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// </para>
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class DataPassPinTests
 {
     private const string SharePolicy = "share policy ";
