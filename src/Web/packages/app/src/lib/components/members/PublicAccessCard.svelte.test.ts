@@ -136,6 +136,15 @@ describe("PublicAccessCard", () => {
     expect(document.body.textContent).toContain("Public access is off.");
   });
 
+  it("names each category the link can share, with what it holds", async () => {
+    render(PublicAccessCard);
+
+    await expect.element(browser.getByLabelText("Blood glucose")).toBeVisible();
+    await expect.element(browser.getByText("CGM readings and current value")).toBeVisible();
+    await expect.element(browser.getByLabelText("Food & meals")).toBeVisible();
+    await expect.element(browser.getByText("Meals and nutrition log")).toBeVisible();
+  });
+
   it("shows the link redacted until asked, and does not fetch it before then", async () => {
     render(PublicAccessCard);
 

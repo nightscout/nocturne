@@ -2,7 +2,8 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Popover from "#lib/components/ui/popover/index.js";
   import Plus from "@lucide/svelte/icons/plus";
-  import { ELEMENT_GROUPS, ELEMENT_INFO, type ClockElementType } from "#lib/clock-builder/index.js";
+  import { elementGroupName, elementName } from "#lib/clock-builder/labels.svelte.js";
+  import { ELEMENT_GROUPS, type ClockElementType } from "#lib/clock-builder/index.js";
   import type { ClockPartAccessDto } from "#lib/api/index.js";
   import {
     canAdd,
@@ -57,14 +58,14 @@
     const scopes = missing.map((m) => m.scope).filter((scope, i, all) => all.indexOf(scope) === i);
     const chart =
       chartReason !== null && types.includes("chart") && canAdd(known, "chart")
-        ? [{ reason: chartReason, names: ELEMENT_INFO.chart.name }]
+        ? [{ reason: chartReason, names: elementName("chart") }]
         : [];
     return [
       ...scopes.map((scope) => ({
         reason: missingScopeReason(scope),
         names: missing
           .filter((m) => m.scope === scope)
-          .map((m) => ELEMENT_INFO[m.type].name)
+          .map((m) => elementName(m.type))
           .join(", "),
       })),
       ...chart,
@@ -83,10 +84,10 @@
   <Popover.Content class="w-64" side={position === "top" ? "bottom" : "top"} align="center">
     <div class="space-y-3">
       <h4 class="font-medium">Add element</h4>
-      {#each ELEMENT_GROUPS as group (group.name)}
+      {#each ELEMENT_GROUPS as group (group.id)}
         <div>
           <p class="mb-1 text-xs font-medium text-muted-foreground">
-            {group.name}
+            {elementGroupName(group.id)}
           </p>
           <div class="flex flex-wrap gap-1">
             {#each group.types as type (type)}
@@ -96,7 +97,7 @@
                 disabled={!addable(type)}
                 onclick={() => onAddElement(type, position)}
               >
-                {ELEMENT_INFO[type].name}
+                {elementName(type)}
               </Button>
             {/each}
           </div>

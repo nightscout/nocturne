@@ -39,17 +39,12 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", async () => {
 
 import TrackerEditorDialogHost from "./TrackerEditorDialog.test-host.svelte";
 
-const categoryLabels = Object.fromEntries(
-  Object.values(TrackerCategory).map((c) => [c, c])
-) as Record<TrackerCategory, string>;
-
 const id = "0192f0e4-0000-7000-8000-000000000001";
 
 function open(category: TrackerCategory, definition: TrackerDefinitionDto = {}) {
   const props = {
     open: true,
     definition: { id, name: "G7 Sensor", category, ...definition },
-    categoryLabels,
   };
   const view = render(TrackerEditorDialogHost, { props });
   const setOpen = (value: boolean) => view.rerender({ ...props, open: value });

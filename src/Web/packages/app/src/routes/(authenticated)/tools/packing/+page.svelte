@@ -15,6 +15,10 @@
   import ListChecks from "@lucide/svelte/icons/list-checks";
   import SupplyCategory from "#lib/components/tools/packing/supply-category.svelte";
   import { categories } from "#lib/components/tools/packing/packing-config.js";
+  import {
+    supplyCategoryLabel,
+    supplyItemLabel,
+  } from "#lib/components/tools/packing/packing-labels.svelte.js";
   import { getPackingHints } from "./packing.remote";
   import { encodeBase64Utf8 } from "#lib/utils/index.js";
   import { plural } from "#lib/utils/plural.js";
@@ -49,7 +53,11 @@
       cat.items.forEach((item, ii) => {
         const state = categoryStates[ci]?.[ii];
         if (state?.enabled && state.quantity > 0) {
-          items.push({ c: cat.label, l: item.label, q: state.quantity });
+          items.push({
+            c: supplyCategoryLabel(cat.id),
+            l: supplyItemLabel(item.id),
+            q: state.quantity,
+          });
         }
       });
     });

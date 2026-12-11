@@ -14,13 +14,11 @@ export type TreatmentRow = BolusRow | CarbIntakeRow;
 export const V4_CATEGORIES = {
   bolus: {
     id: "bolus" as const,
-    name: "Bolus",
     colorClass: "text-entry-bolus",
     badge: "entry-bolus" as const,
   },
   carbs: {
     id: "carbs" as const,
-    name: "Carbs",
     colorClass: "text-entry-carbs",
     badge: "entry-carbs" as const,
   },

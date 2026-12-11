@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { oneOfOr } from "#lib/utils/type-guards.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
@@ -24,10 +25,9 @@
   } from "#lib/components/clock/clock-face-data.svelte.js";
   import {
     elementInfo,
-    VISIBILITY_OPTIONS,
-    TRACKER_SHOW_OPTIONS,
+    VISIBILITY_VALUES,
+    TRACKER_SHOW_VALUES,
     TRACKER_CATEGORIES,
-    CHART_FEATURE_LABELS,
     WEB_ONLY_CHART_FEATURES,
     isChartFeatureKey,
     type InternalElement,
@@ -36,6 +36,14 @@
     isCategoryChecked,
     getTrackerName,
   } from "#lib/clock-builder/index.js";
+  import {
+    chartFeatureLabel,
+    elementDescription,
+    elementName,
+    trackerShowLabel,
+    visibilityLabel,
+  } from "#lib/clock-builder/labels.svelte.js";
+  import { trackerCategoryLabel } from "#lib/components/trackers/category-labels.svelte.js";
   import { hoursText, minutesText } from "#lib/utils/count-phrases.svelte.js";
   import { colorModeLabel, predictionModeLabel } from "#lib/utils/chart-option-labels.svelte.js";
   import { isStringEnumMember } from "#lib/components/alerts/types.js";
@@ -121,13 +129,13 @@
   class="w-80 shrink-0 overflow-y-auto overflow-x-hidden border-l bg-muted/30 p-4 @max-2xl:max-h-[50dvh] @max-2xl:w-full @max-2xl:border-t @max-2xl:border-l-0"
 >
   <div class="flex items-center justify-between">
-    <Badge>{info?.name ?? element.type}</Badge>
+    <Badge>{info ? elementName(info.type) : element.type}</Badge>
     <Button variant="ghost" size="icon-xs" onclick={onClose}>
       <X class="size-4" />
     </Button>
   </div>
   <p class="mt-1 text-xs text-muted-foreground">
-    {info?.description ?? ""}
+    {info ? elementDescription(info.type) : ""}
   </p>
 
   <div class="mt-4 space-y-4">
@@ -234,12 +242,11 @@
             onValueChange={(v) => onUpdateElement({ visibilityThreshold: v })}
           >
             <Select.Trigger>
-              {VISIBILITY_OPTIONS.find((o) => o.value === (element.visibilityThreshold || "always"))
-                ?.label ?? "Always show"}
+              {visibilityLabel(oneOfOr(VISIBILITY_VALUES, element.visibilityThreshold, "always"))}
             </Select.Trigger>
             <Select.Content>
-              {#each VISIBILITY_OPTIONS as opt (opt.value)}
-                <Select.Item value={opt.value}>{opt.label}</Select.Item>
+              {#each VISIBILITY_VALUES as value (value)}
+                <Select.Item {value}>{visibilityLabel(value)}</Select.Item>
               {/each}
             </Select.Content>
           </Select.Root>
@@ -247,13 +254,13 @@
         <div class="space-y-2">
           <Label>Show</Label>
           <div class="space-y-1">
-            {#each TRACKER_SHOW_OPTIONS as opt (opt.value)}
+            {#each TRACKER_SHOW_VALUES as value (value)}
               <div class="flex items-center gap-2">
                 <Checkbox
-                  checked={isShowOptionChecked(element.show, opt.value)}
-                  onCheckedChange={() => toggleShowOption(element.show, opt.value)}
+                  checked={isShowOptionChecked(element.show, value)}
+                  onCheckedChange={() => toggleShowOption(element.show, value)}
                 />
-                <span class="text-sm">{opt.label}</span>
+                <span class="text-sm">{trackerShowLabel(value)}</span>
               </div>
             {/each}
           </div>
@@ -272,12 +279,11 @@
             onValueChange={(v) => onUpdateElement({ visibilityThreshold: v })}
           >
             <Select.Trigger>
-              {VISIBILITY_OPTIONS.find((o) => o.value === (element.visibilityThreshold || "always"))
-                ?.label ?? "Always show"}
+              {visibilityLabel(oneOfOr(VISIBILITY_VALUES, element.visibilityThreshold, "always"))}
             </Select.Trigger>
             <Select.Content>
-              {#each VISIBILITY_OPTIONS as opt (opt.value)}
-                <Select.Item value={opt.value}>{opt.label}</Select.Item>
+              {#each VISIBILITY_VALUES as value (value)}
+                <Select.Item {value}>{visibilityLabel(value)}</Select.Item>
               {/each}
             </Select.Content>
           </Select.Root>
@@ -296,7 +302,7 @@
                   checked={isCategoryChecked(element.categories, cat)}
                   onCheckedChange={() => toggleCategory(element.categories, cat)}
                 />
-                <span class="text-xs">{cat}</span>
+                <span class="text-xs">{trackerCategoryLabel(cat)}</span>
               </div>
             {/each}
           </div>
@@ -304,13 +310,13 @@
         <div class="space-y-2">
           <Label>Show</Label>
           <div class="space-y-1">
-            {#each TRACKER_SHOW_OPTIONS as opt (opt.value)}
+            {#each TRACKER_SHOW_VALUES as value (value)}
               <div class="flex items-center gap-2">
                 <Checkbox
-                  checked={isShowOptionChecked(element.show, opt.value)}
-                  onCheckedChange={() => toggleShowOption(element.show, opt.value)}
+                  checked={isShowOptionChecked(element.show, value)}
+                  onCheckedChange={() => toggleShowOption(element.show, value)}
                 />
-                <span class="text-sm">{opt.label}</span>
+                <span class="text-sm">{trackerShowLabel(value)}</span>
               </div>
             {/each}
           </div>
@@ -439,7 +445,7 @@
                 />
                 <div>
                   <span class="text-sm">
-                    {CHART_FEATURE_LABELS[key]}
+                    {chartFeatureLabel(key)}
                   </span>
                   {#if missing !== null && !checked}
                     <p class="text-xs text-muted-foreground">{missingScopeReason(missing)}</p>

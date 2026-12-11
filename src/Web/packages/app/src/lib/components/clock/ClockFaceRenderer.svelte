@@ -17,6 +17,7 @@
 
 <script lang="ts">
   import { browser } from "$app/env";
+  import { elementName } from "#lib/clock-builder/labels.svelte.js";
   import { Now } from "#lib/hooks/now.svelte.js";
   import { getClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
   import {
@@ -260,11 +261,12 @@
 </script>
 
 {#snippet placeholder(element: ClockElement)}
+  {@const info = elementInfo(element.type)}
   <span
     class="leading-none italic opacity-60"
     style={buildStyleString(element, currentBG, scale, glucose.thresholds)}
   >
-    {elementInfo(element.type)?.name ?? element.type}
+    {info ? elementName(info.type) : element.type}
   </span>
 {/snippet}
 

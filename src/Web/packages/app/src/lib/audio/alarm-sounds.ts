@@ -1,6 +1,12 @@
 import { randomUUID } from "#lib/utils/index.js";
 import { ScreenWakeLock } from "#lib/utils/screen-wake-lock.svelte.js";
 import { AlarmUrgency } from "#lib/api/index.js";
+import {
+  builtInSoundDescription,
+  builtInSoundName,
+  customSoundNotice,
+} from "./alarm-sound-labels.svelte.js";
+import { isBuiltInSoundId, type BuiltInSoundId } from "./alarm-sound-ids.js";
 import { URGENCY_RANK } from "./alarm-urgency.js";
 
 /**
@@ -42,18 +48,14 @@ interface TonePattern {
 }
 
 interface AlarmDefinition {
-  name: string;
-  description: string;
   patterns: TonePattern[];
   repeatDelay: number; // ms between pattern repeats
   loops: number; // how many times to play the pattern
 }
 
 // Alarm sound definitions
-const ALARM_DEFINITIONS: Record<string, AlarmDefinition> = {
+const ALARM_DEFINITIONS: Record<BuiltInSoundId, AlarmDefinition> = {
   "alarm-urgent": {
-    name: "Urgent Alarm",
-    description: "Loud, attention-grabbing alarm for critical alerts",
     patterns: [
       { frequency: 880, duration: 150, type: "square" },
       { frequency: 0, duration: 50, type: "sine" }, // silence
@@ -67,8 +69,6 @@ const ALARM_DEFINITIONS: Record<string, AlarmDefinition> = {
     loops: 3,
   },
   "alarm-high": {
-    name: "High Alert",
-    description: "Warning tone for high glucose",
     patterns: [
       { frequency: 659, duration: 200, type: "sine", ramp: { to: 880, duration: 200 } },
       { frequency: 0, duration: 100, type: "sine" },
@@ -80,8 +80,6 @@ const ALARM_DEFINITIONS: Record<string, AlarmDefinition> = {
     loops: 2,
   },
   "alarm-low": {
-    name: "Low Alert",
-    description: "Warning tone for low glucose",
     patterns: [
       { frequency: 440, duration: 300, type: "sine", ramp: { to: 330, duration: 300 } },
       { frequency: 0, duration: 150, type: "sine" },
@@ -93,8 +91,6 @@ const ALARM_DEFINITIONS: Record<string, AlarmDefinition> = {
     loops: 2,
   },
   "alarm-default": {
-    name: "Default Alarm",
-    description: "Standard alarm sound",
     patterns: [
       { frequency: 523, duration: 200, type: "sine" },
       { frequency: 0, duration: 100, type: "sine" },
@@ -106,8 +102,6 @@ const ALARM_DEFINITIONS: Record<string, AlarmDefinition> = {
     loops: 2,
   },
   alert: {
-    name: "Alert",
-    description: "General alert sound",
     patterns: [
       { frequency: 587, duration: 150, type: "triangle" },
       { frequency: 0, duration: 75, type: "sine" },
@@ -119,8 +113,6 @@ const ALARM_DEFINITIONS: Record<string, AlarmDefinition> = {
     loops: 2,
   },
   chime: {
-    name: "Chime",
-    description: "Pleasant chime",
     patterns: [
       { frequency: 1047, duration: 100, type: "sine" },
       { frequency: 1319, duration: 100, type: "sine" },
@@ -130,15 +122,11 @@ const ALARM_DEFINITIONS: Record<string, AlarmDefinition> = {
     loops: 1,
   },
   bell: {
-    name: "Bell",
-    description: "Bell ring",
     patterns: [{ frequency: 830, duration: 600, type: "sine" }],
     repeatDelay: 400,
     loops: 2,
   },
   siren: {
-    name: "Siren",
-    description: "Emergency siren",
     patterns: [
       { frequency: 600, duration: 500, type: "sawtooth", ramp: { to: 1200, duration: 500 } },
       { frequency: 1200, duration: 500, type: "sawtooth", ramp: { to: 600, duration: 500 } },
@@ -147,15 +135,11 @@ const ALARM_DEFINITIONS: Record<string, AlarmDefinition> = {
     loops: 3,
   },
   beep: {
-    name: "Beep",
-    description: "Simple beep",
     patterns: [{ frequency: 800, duration: 200, type: "square" }],
     repeatDelay: 300,
     loops: 3,
   },
   soft: {
-    name: "Soft",
-    description: "Gentle, quiet notification",
     patterns: [
       { frequency: 392, duration: 300, type: "sine" },
       { frequency: 0, duration: 100, type: "sine" },
@@ -173,7 +157,7 @@ const ALARM_DEFINITIONS: Record<string, AlarmDefinition> = {
 const UNSERVED_VIBRATION_PATTERN = [200, 100, 200];
 
 /** The built-in sound an alarm plays when it names no sound, or one that cannot be found. */
-const DEFAULT_SOUND_BY_URGENCY: Readonly<Record<AlarmUrgency, string>> = {
+const DEFAULT_SOUND_BY_URGENCY: Readonly<Record<AlarmUrgency, BuiltInSoundId>> = {
   [AlarmUrgency.Urgent]: "alarm-urgent",
   [AlarmUrgency.Warning]: "alarm-default",
 };
@@ -684,7 +668,7 @@ function startSound(
   soundId: string,
   options: AlarmSoundOptions,
   repeatVibration: boolean,
-  fallback: string | null
+  fallback: BuiltInSoundId | null
 ): AlarmPlayback | null {
   if (isCustomSound(soundId)) {
     return startPlayback(options.urgency, (playback) =>
@@ -692,8 +676,10 @@ function startSound(
     );
   }
 
-  let builtIn = soundId;
-  if (!ALARM_DEFINITIONS[soundId]) {
+  let builtIn: BuiltInSoundId;
+  if (isBuiltInSoundId(soundId)) {
+    builtIn = soundId;
+  } else {
     console.warn(`Alarm sound not found: ${soundId}`);
     if (fallback === null) return null;
     builtIn = fallback;
@@ -704,7 +690,7 @@ function startSound(
 }
 
 async function playBuiltIn(
-  soundId: string,
+  soundId: BuiltInSoundId,
   options: AlarmSoundOptions,
   playback: number,
   repeatVibration: boolean
@@ -715,8 +701,8 @@ async function playBuiltIn(
   let gainNode: GainNode | undefined;
   try {
     const begun = beginPlayback(playback, options, repeatVibration, {
-      title: definition.name,
-      body: definition.description,
+      title: builtInSoundName(soundId),
+      body: builtInSoundDescription(soundId),
       tag: `alarm-${soundId}`,
     });
     if (!begun) return;
@@ -1235,7 +1221,7 @@ async function playCustom(
   options: AlarmSoundOptions,
   playback: number,
   repeatVibration: boolean,
-  fallback: string | null
+  fallback: BuiltInSoundId | null
 ): Promise<void> {
   const ended = () => playbackEnded(playback);
 
@@ -1251,8 +1237,7 @@ async function playCustom(
   let checkStop: ReturnType<typeof setInterval> | undefined;
   try {
     const begun = beginPlayback(playback, options, repeatVibration, {
-      title: "Alarm",
-      body: "Custom alarm sound",
+      ...customSoundNotice(),
       tag: "alarm-custom",
     });
     if (!begun) return;

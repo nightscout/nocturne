@@ -37,7 +37,6 @@ const { now, store, settings, summary } = vi.hoisted(() => {
         },
         loop: {
           display: "",
-          label: "Loop",
           info: [],
           level: "none",
           status: "looping",
