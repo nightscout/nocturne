@@ -31,6 +31,8 @@ public class InAppNotificationServiceTests
     {
         _bell.Setup(b => b.ForRecipientAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns(Task.FromResult<Func<string, bool>>(_ => true));
+        _bell.Setup(b => b.HiddenTypesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string>());
         _bell.Setup(b => b.ShowsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         _service = new InAppNotificationService(
@@ -271,7 +273,7 @@ public class InAppNotificationServiceTests
             Notification("user-1", readAt: DateTime.UtcNow),
         };
         _repository
-            .Setup(r => r.MarkAllAsReadAsync("user-1", It.IsAny<CancellationToken>()))
+            .Setup(r => r.MarkAllAsReadAsync("user-1", It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(updated);
 
         var count = await _service.MarkAllAsReadAsync("user-1");
@@ -286,7 +288,7 @@ public class InAppNotificationServiceTests
     public async Task MarkAllAsReadAsync_WhenNothingUnread_ReturnsZeroAndDoesNotBroadcast()
     {
         _repository
-            .Setup(r => r.MarkAllAsReadAsync("user-1", It.IsAny<CancellationToken>()))
+            .Setup(r => r.MarkAllAsReadAsync("user-1", It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<InAppNotification>());
 
         var count = await _service.MarkAllAsReadAsync("user-1");

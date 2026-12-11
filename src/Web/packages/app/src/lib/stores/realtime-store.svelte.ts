@@ -1039,7 +1039,9 @@ export class RealtimeStore {
   /** Optimistically marks the notifications `match` accepts read, ahead of the server's
    *  notificationUpdated broadcast. The returned function undoes it for each one no
    *  broadcast has replaced since. */
-  markNotificationsRead(match?: (notification: InAppNotificationDto) => boolean): () => void {
+  markNotificationsRead(
+    match: (notification: InAppNotificationDto) => boolean
+  ): () => void {
     const before = this.inAppNotifications;
     const marked = markedRead(before, match);
     const changed = marked.flatMap((n, i) => (n === before[i] ? [] : [[n, before[i]] as const]));
