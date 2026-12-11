@@ -133,6 +133,7 @@ public class InstallScriptsTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void TheShippedInstallerGeneratesTheDataProtectionKey()
     {
         var generated = File.ReadLines(Path.Combine(RepoTree.Root, "deploy", "install", "install.sh"))
