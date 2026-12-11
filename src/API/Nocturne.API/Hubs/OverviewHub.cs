@@ -2,9 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
-using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 
@@ -26,17 +24,11 @@ namespace Nocturne.API.Hubs;
 /// keeps receiving <c>overviewUpdate</c> pings (the payload carries only the tenant id; the
 /// overview refetch re-checks authorization) until the connection ends.
 ///
-/// Legacy opaque subject tokens are not accepted in the Authorize payload, but they authenticate
-/// via the upgrade request's AuthContext like any authenticated request — they identify a subject
-/// rather than a tenant, and membership bounds what they can see, matching the REST overview
-/// endpoint.
-///
 /// <c>overviewUpdate</c> fires on every data-update broadcast (treatments, devicestatus, etc.),
 /// not only glucose entries; consumers should debounce refetches.
 /// </summary>
-// Connections authenticate in-band after negotiate (session cookie from the upgrade request or
-// a JWT in the Authorize payload), so the HTTP fallback authorization policy must not gate the
-// handshake.
+// The connection authenticates on the upgrade request and is admitted in Authorize, so the HTTP
+// fallback authorization policy must not gate the handshake.
 [AllowAnonymous]
 public class OverviewHub : Hub
 {
@@ -45,26 +37,18 @@ public class OverviewHub : Hub
 
     private readonly ILogger<OverviewHub> _logger;
     private readonly ITenantOverviewService _overviewService;
-    private readonly IJwtCredentialValidator _credentialValidator;
 
-    public OverviewHub(
-        ILogger<OverviewHub> logger,
-        ITenantOverviewService overviewService,
-        IJwtCredentialValidator credentialValidator)
+    public OverviewHub(ILogger<OverviewHub> logger, ITenantOverviewService overviewService)
     {
         _logger = logger;
         _overviewService = overviewService;
-        _credentialValidator = credentialValidator;
     }
 
     /// <summary>
-    /// Authorizes the connection as a subject and joins the <c>{tenantId}:overview</c> group of
-    /// every tenant the subject may read glucose for (resolved via
-    /// <see cref="ITenantOverviewService.GetGlucoseReadTenantsAsync"/>). Accepts the upgrade
-    /// request's authenticated subject credential (AuthContext) or a subject-scoped OAuth
-    /// access-token JWT in <paramref name="request"/>. Opaque tokens in the payload are rejected
-    /// because this hub implements no in-band verification path for them; presented on the upgrade
-    /// request they authenticate normally. An empty tenant list is a valid success.
+    /// Admits the upgrade request's credential under <see cref="OverviewCredential"/>, the rule the
+    /// overview's HTTP reads apply, and joins the <c>{tenantId}:overview</c> group of every tenant
+    /// the subject may read glucose for (<see cref="ITenantOverviewService.GetGlucoseReadTenantsAsync"/>).
+    /// An empty tenant list is a valid success.
     /// </summary>
     [HubAuthenticationMethod]
     [HubTenantGroup]
@@ -72,72 +56,18 @@ public class OverviewHub : Hub
     {
         try
         {
-            Guid subjectId;
-            IReadOnlySet<string> tokenScopes;
-            AuthType authType;
-            string? sessionId = null;
+            var authContext = Context.GetHttpContext()?.Items[AuthContextKeys.AuthContext] as AuthContext;
 
-            var httpContext = Context.GetHttpContext();
-            var authContext = httpContext?.Items[AuthContextKeys.AuthContext] as AuthContext;
-
-            if (authContext is { IsAuthenticated: true, SubjectId: not null })
-            {
-                if (!OverviewCredential.Admits(authContext))
-                {
-                    return OverviewAuthorizeResponse.Failed(
-                        "This credential is bound to a single tenant; the overview hub requires a subject-scoped credential.");
-                }
-
-                subjectId = authContext.SubjectId.Value;
-                authType = authContext.AuthType;
-                sessionId = authContext.SessionId;
-                tokenScopes = httpContext!.GetGrantedScopes();
-            }
-            else if (!string.IsNullOrEmpty(request.Token))
-            {
-                if (!TokenFormat.IsJwt(request.Token))
-                {
-                    return OverviewAuthorizeResponse.Failed(
-                        "Opaque access tokens cannot be authenticated in-band here; present one on "
-                        + "the connection request, or send an OAuth JWT.");
-                }
-
-                var validation = await _credentialValidator.ValidateAsync(request.Token);
-                if (!validation.IsValid)
-                {
-                    _logger.LogDebug(
-                        "Overview hub token refused ({Rejection}): {Error}",
-                        validation.Rejection, validation.Error);
-                    return OverviewAuthorizeResponse.Failed("Invalid token.");
-                }
-
-                var claims = validation.Claims!;
-
-                // A tenant-pinned JWT is only valid on the tenant that issued it
-                // (HubTokenAuthorizer enforces the pin strictly); accepting it here would
-                // widen its audience to all of the subject's tenants.
-                if (claims.TenantId is not null)
-                {
-                    return OverviewAuthorizeResponse.Failed(
-                        "Tenant-pinned tokens are not accepted here; the overview hub requires a subject-scoped token.");
-                }
-
-                if (claims.SubjectId == Guid.Empty)
-                {
-                    return OverviewAuthorizeResponse.Failed("Token carries no subject.");
-                }
-
-                subjectId = claims.SubjectId;
-                tokenScopes = Scope.Normalize(claims.Scopes);
-                authType = AuthType.OAuthAccessToken;
-            }
-            else
-            {
+            if (authContext is not { IsAuthenticated: true, SubjectId: { } subjectId })
                 return OverviewAuthorizeResponse.Failed("Not authenticated.");
+
+            if (!OverviewCredential.Admits(authContext))
+            {
+                return OverviewAuthorizeResponse.Failed(
+                    "This credential is bound to a single tenant; the overview hub requires a subject-scoped credential.");
             }
 
-            var tenants = await _overviewService.GetGlucoseReadTenantsAsync(
-                subjectId, tokenScopes, authType, Context.ConnectionAborted);
+            var tenants = await _overviewService.GetGlucoseReadTenantsAsync(subjectId, Context.ConnectionAborted);
 
             var tenantIds = new List<Guid>(tenants.Count);
             foreach (var (tenant, _, _, _) in tenants)
@@ -149,7 +79,7 @@ public class OverviewHub : Hub
             }
 
             HubAuthorizationState.GrantOverview(
-                Context, new OverviewGrant(subjectId, authType, tokenScopes, tenantIds, sessionId));
+                Context, new OverviewGrant(subjectId, authContext.AuthType, tenantIds, authContext.SessionId));
 
             _logger.LogInformation(
                 "Client {ConnectionId} authorized for overview of {TenantCount} tenants",
@@ -167,12 +97,11 @@ public class OverviewHub : Hub
     }
 }
 
-/// <summary>Authorization request for <see cref="OverviewHub.Authorize"/>.</summary>
-public class OverviewAuthorizeRequest
-{
-    /// <summary>OAuth access-token JWT; omit when the connection carries a session cookie.</summary>
-    public string? Token { get; set; }
-}
+/// <summary>
+/// The argument a client passes to <see cref="OverviewHub.Authorize"/>. It carries nothing: the hub
+/// admits the credential of the connection request only.
+/// </summary>
+public class OverviewAuthorizeRequest;
 
 /// <summary>Result of <see cref="OverviewHub.Authorize"/>.</summary>
 public class OverviewAuthorizeResponse

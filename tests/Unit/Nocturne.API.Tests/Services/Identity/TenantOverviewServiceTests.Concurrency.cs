@@ -41,7 +41,7 @@ public partial class TenantOverviewServiceTests
         var fakes = new Fakes { ReadRecent = reads.ReadAsync };
 
         var response = await NewService(options, fakes: fakes, clock: CrowdClock, flagRules: rules)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty);
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         response.Tenants.Should().HaveCount(Crowd);
         response.Tenants.Should().AllSatisfy(t => t.Latest!.Mgdl.Should().Be(mgdl[t.TenantId], "each item holds its own person's reads"));
@@ -76,7 +76,7 @@ public partial class TenantOverviewServiceTests
         var rules = new RecordingRules { Failing = unjudgeable };
 
         var response = await NewService(options, failingTenantId: unreadable, fakes: fakes, clock: CrowdClock, flagRules: rules)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty);
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         response.Tenants.Select(t => t.TenantId).Should().BeEquivalentTo(people);
         var failed = new[] { unreadable, unjudgeable };
@@ -104,7 +104,7 @@ public partial class TenantOverviewServiceTests
         var rules = new RecordingRules { Cancelling = people[1] };
 
         var read = () => NewService(options, clock: CrowdClock, flagRules: rules)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty);
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         await read.Should().ThrowAsync<OperationCanceledException>();
         rules.Finished.Should().BeTrue();
@@ -124,7 +124,7 @@ public partial class TenantOverviewServiceTests
         var rules = new HoldProbingRules();
 
         var response = await NewService(sqlite.Options, clock: CrowdClock, flagRules: rules)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty);
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         response.Tenants.Should().ContainSingle().Which.TenantId.Should().Be(person);
         rules.HoldFreeWhenJudged.Should().Equal([true], "the read releases its hold before the person waits to be judged");

@@ -34,10 +34,6 @@ public partial class TenantOverviewServiceTests
 {
     private static readonly TenantOverviewThresholds Defaults = new(55, 80, 180, 260);
 
-    /// <summary>Token scopes equivalent to a session/full-access token.</summary>
-    private static readonly IReadOnlySet<string> FullTokenScopes =
-        new HashSet<string> { Scope.FullAccess };
-
     // ---- membership filtering ----
 
     [Fact]
@@ -56,7 +52,7 @@ public partial class TenantOverviewServiceTests
         SeedMembership(options, Guid.NewGuid(), "other-subject", [Scope.GlucoseRead]);
 
         var service = NewService(options);
-        var response = await service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
+        var response = await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         response.Tenants.Select(t => t.Slug).Should().BeEquivalentTo(
             ["included", "superuser", "readwrite", "direct-only"]);
@@ -64,43 +60,12 @@ public partial class TenantOverviewServiceTests
             t.Status == GlucoseStatus.Unknown && t.Latest == null);
     }
 
-    // ---- token scope gating ----
-
     [Fact]
-    public async Task GetOverview_delegatedTokenWithoutGlucoseScope_excludesEveryTenant()
+    public async Task GetOverview_seesTenantsFromTheMembershipAlone()
     {
-        var subjectId = Guid.NewGuid();
-        var options = NewOptions();
-
-        SeedMembership(options, subjectId, "member-tenant", [Scope.GlucoseRead]);
-        SeedMembership(options, subjectId, "owner-tenant", [Scope.FullAccess]);
-
-        var service = NewService(options);
-
-        // A delegated token bounds every membership, the owner's included: an app authorized for
-        // treatments.read must not be handed glucose through a "*" membership. The superuser
-        // membership used to bypass the intersection here, so an owner's narrowly-scoped
-        // third-party token still saw every tenant in the picker.
-        var narrow = await service.GetOverviewAsync(
-            subjectId, new HashSet<string> { Scope.TreatmentsRead }, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
-        narrow.Tenants.Should().BeEmpty();
-
-        // An empty scope set on a delegated credential grants nothing.
-        var empty = await service.GetOverviewAsync(
-            subjectId, new HashSet<string>(), AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
-        empty.Tenants.Should().BeEmpty();
-
-        // A full-access token consents to everything, so both memberships resolve in full.
-        var full = await service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
-        full.Tenants.Select(t => t.Slug).Should().BeEquivalentTo(["member-tenant", "owner-tenant"]);
-    }
-
-    [Fact]
-    public async Task GetOverview_unscopedSessionCredential_seesTenantsFromTheMembershipAlone()
-    {
-        // A browser session carries no scope grant: its JWT permission claims come from the
-        // subject's GLOBAL roles, which are empty for a member who joined by invite. Intersecting
-        // against them emptied the tenant picker for every non-owner membership.
+        // A login carries no scope grant: its JWT permission claims come from the subject's
+        // GLOBAL roles, which are empty for a member who joined by invite. Intersecting against
+        // them would empty the overview for every non-owner membership.
         var subjectId = Guid.NewGuid();
         var options = NewOptions();
 
@@ -114,45 +79,9 @@ public partial class TenantOverviewServiceTests
 
         var service = NewService(options);
 
-        var session = await service.GetOverviewAsync(
-            subjectId, new HashSet<string>(), AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty);
+        var session = await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
         session.Tenants.Select(t => t.Slug).Should().BeEquivalentTo(
             ["member-tenant", "admin-tenant", "owner-tenant"]);
-
-        // The same subject over a delegated credential with no scopes still sees nothing.
-        var delegated = await service.GetOverviewAsync(
-            subjectId, new HashSet<string>(), AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
-        delegated.Tenants.Should().BeEmpty();
-    }
-
-    // ---- hub seam ----
-    //
-    // The overview hub derives its group set from GetGlucoseReadTenantsAsync, so the seam must
-    // gate on credential type exactly as the endpoint does or the hub streams a tenant the
-    // endpoint refuses.
-
-    [Fact]
-    public async Task GetGlucoseReadTenants_delegatedTokenWithoutGlucoseScope_excludesEveryTenant()
-    {
-        var subjectId = Guid.NewGuid();
-        var options = NewOptions();
-
-        SeedMembership(options, subjectId, "member-tenant", [Scope.GlucoseRead]);
-        SeedMembership(options, subjectId, "owner-tenant", [Scope.FullAccess]);
-
-        var service = NewService(options);
-
-        var narrow = await service.GetGlucoseReadTenantsAsync(
-            subjectId, new HashSet<string> { Scope.TreatmentsRead }, AuthType.OAuthAccessToken);
-        narrow.Should().BeEmpty();
-
-        var empty = await service.GetGlucoseReadTenantsAsync(
-            subjectId, new HashSet<string>(), AuthType.OAuthAccessToken);
-        empty.Should().BeEmpty();
-
-        var full = await service.GetGlucoseReadTenantsAsync(
-            subjectId, FullTokenScopes, AuthType.OAuthAccessToken);
-        full.Select(t => t.Tenant.Slug).Should().BeEquivalentTo(["member-tenant", "owner-tenant"]);
     }
 
     [Fact]
@@ -168,15 +97,15 @@ public partial class TenantOverviewServiceTests
 
         var service = NewService(options, clock: clock);
 
-        (await service.GetGlucoseReadTenantsAsync(subjectId, new HashSet<string>(), AuthType.SessionCookie))
+        (await service.GetGlucoseReadTenantsAsync(subjectId))
             .Select(t => t.Tenant.Slug).Should().Equal("ending-later");
-        (await service.GetOverviewAsync(subjectId, new HashSet<string>(), AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty))
+        (await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty))
             .Tenants.Select(i => i.Slug).Should().Equal("ending-later");
-        (await service.GetPersonAsync(subjectId, ended, new HashSet<string>(), AuthType.SessionCookie, OverviewRuleSet.All)).Should().BeNull();
+        (await service.GetPersonAsync(subjectId, ended, OverviewRuleSet.All)).Should().BeNull();
     }
 
     [Fact]
-    public async Task GetGlucoseReadTenants_unscopedSessionCredential_seesTenantsFromTheMembershipAlone()
+    public async Task GetGlucoseReadTenants_seesTenantsFromTheMembershipAlone()
     {
         var subjectId = Guid.NewGuid();
         var options = NewOptions();
@@ -190,17 +119,12 @@ public partial class TenantOverviewServiceTests
 
         var service = NewService(options);
 
-        var session = await service.GetGlucoseReadTenantsAsync(
-            subjectId, new HashSet<string>(), AuthType.SessionCookie);
-        session.Select(t => t.Tenant.Slug).Should().BeEquivalentTo(["member-tenant", "admin-tenant"]);
-
-        var delegated = await service.GetGlucoseReadTenantsAsync(
-            subjectId, new HashSet<string>(), AuthType.OAuthAccessToken);
-        delegated.Should().BeEmpty();
+        var tenants = await service.GetGlucoseReadTenantsAsync(subjectId);
+        tenants.Select(t => t.Tenant.Slug).Should().BeEquivalentTo(["member-tenant", "admin-tenant"]);
     }
 
     [Fact]
-    public async Task GetGlucoseReadTenants_superuserMembership_widensOnlyForUnscopedCredentials()
+    public async Task GetGlucoseReadTenants_aSuperuserMembershipReachesTheCallerWhole()
     {
         var subjectId = Guid.NewGuid();
         var options = NewOptions();
@@ -208,34 +132,8 @@ public partial class TenantOverviewServiceTests
 
         var service = NewService(options);
 
-        // Unscoped credential: membership is the whole authority, so "*" reaches the caller.
-        var session = await service.GetGlucoseReadTenantsAsync(
-            subjectId, new HashSet<string>(), AuthType.SessionCookie);
-        session.Single().AllowedScopes.Should().Contain(Scope.FullAccess);
-
-        // Delegated credential: the consented scope list is a ceiling the "*" membership
-        // must not widen past.
-        var delegated = await service.GetGlucoseReadTenantsAsync(
-            subjectId, new HashSet<string> { Scope.GlucoseRead }, AuthType.OAuthAccessToken);
-        delegated.Single().AllowedScopes.Should().NotContain(Scope.FullAccess);
-        delegated.Single().AllowedScopes.Should().Contain(Scope.GlucoseRead);
-    }
-
-    [Fact]
-    public async Task GetOverview_tokenWithGlucoseButNotAlerts_getsGlucoseWithoutAlertFields()
-    {
-        var subjectId = Guid.NewGuid();
-        var options = NewOptions();
-        SeedMembership(options, subjectId, "family",
-            [Scope.GlucoseRead, Scope.AlertsRead]);
-
-        var service = NewService(options);
-        var response = await service.GetOverviewAsync(
-            subjectId, new HashSet<string> { Scope.GlucoseRead }, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
-
-        var item = response.Tenants.Should().ContainSingle().Subject;
-        item.ActiveAlertCount.Should().BeNull();
-        item.HighestActiveSeverity.Should().BeNull();
+        var tenants = await service.GetGlucoseReadTenantsAsync(subjectId);
+        tenants.Single().AllowedScopes.Should().Contain(Scope.FullAccess);
     }
 
     // ---- alert permission gating ----
@@ -249,7 +147,7 @@ public partial class TenantOverviewServiceTests
         SeedActiveExcursion(options, tenantId, AlertRuleSeverity.Warning);
 
         var service = NewService(options);
-        var response = await service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
+        var response = await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         var item = response.Tenants.Should().ContainSingle().Subject;
         item.ActiveAlertCount.Should().BeNull();
@@ -315,7 +213,7 @@ public partial class TenantOverviewServiceTests
         };
         var service = NewService(options, latest);
 
-        var response = await service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
+        var response = await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         var item = response.Tenants.Should().ContainSingle().Subject;
         item.Latest.Should().NotBeNull();
@@ -353,7 +251,7 @@ public partial class TenantOverviewServiceTests
             Trackers = [EventTracker("b-tracker", hoursUntil: 1, NotificationUrgency.Urgent)],
         };
         var service = NewService(options, latest, fakes: fakes);
-        var response = await service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
+        var response = await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         var item = response.Tenants.Should().ContainSingle().Subject;
         item.TenantId.Should().Be(tenantA);
@@ -396,7 +294,7 @@ public partial class TenantOverviewServiceTests
         };
 
         var response = await NewService(options, fakes: fakes)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         var a = response.Tenants.Single(t => t.TenantId == tenantA);
         a.RecentReadings.Select(r => r.Mgdl).Should().Equal(100);
@@ -425,7 +323,7 @@ public partial class TenantOverviewServiceTests
         var latest = new SensorGlucose { Mgdl = 120, Timestamp = DateTime.UtcNow.AddMinutes(-2) };
         var service = NewService(options, latest, failingTenantId: badTenant);
 
-        var response = await service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
+        var response = await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         response.Tenants.Should().HaveCount(2);
 
@@ -458,7 +356,7 @@ public partial class TenantOverviewServiceTests
 
         var service = NewService(options, latest: null, failingTenantId: badTenant);
 
-        var response = await service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
+        var response = await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         var bad = response.Tenants.Single();
         bad.Status.Should().Be(GlucoseStatus.Unknown);
@@ -476,7 +374,7 @@ public partial class TenantOverviewServiceTests
 
         var service = NewService(options, latest: null, failingTenantId: badTenant);
 
-        var response = await service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
+        var response = await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         var bad = response.Tenants.Single();
         bad.Status.Should().Be(GlucoseStatus.Stale);
@@ -516,7 +414,7 @@ public partial class TenantOverviewServiceTests
 
         var latest = new SensorGlucose { Mgdl = 120, Timestamp = DateTime.UtcNow.AddMinutes(-2) };
         var service = NewService(options, latest);
-        var response = await service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
+        var response = await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         var item = response.Tenants.Should().ContainSingle().Subject;
         // The bad rule is skipped, the good rule still applies, and the reading survives.
@@ -544,7 +442,7 @@ public partial class TenantOverviewServiceTests
             directPermissions: [Scope.FullAccess], limitTo24Hours: true, lastReadingAt: oldReading);
 
         var (service, clampSeen, contextClampSeen) = NewClampObservingService(options);
-        var response = await service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.SessionCookie, OverviewRuleSet.All, PeopleQuery.Empty);
+        var response = await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         contextClampSeen.Should().Equal(clampSeen, "the alert and threshold reads run under the same clamp as the glucose read");
 
@@ -568,7 +466,7 @@ public partial class TenantOverviewServiceTests
 
         var (service, clampSeen, _) = NewClampObservingService(options);
         await service.GetOverviewAsync(
-            subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty, credentialLimitTo24Hours: true);
+            subjectId, OverviewRuleSet.All, PeopleQuery.Empty, credentialLimitTo24Hours: true);
 
         clampSeen[tenantId].Should().BeTrue();
         clampSeen[ownerTenant].Should().BeTrue("the exemption covers the membership flag, not a limit on the token");
@@ -661,7 +559,7 @@ public partial class TenantOverviewServiceTests
         };
 
         var item = (await NewService(options, fakes: fakes)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
 
         item.RecentReadings.Should().Equal(
             new TenantOverviewPoint(bucketStart.AddMinutes(4).AddSeconds(50), 111),
@@ -679,7 +577,7 @@ public partial class TenantOverviewServiceTests
 
         var before = DateTime.UtcNow;
         var item = (await NewService(options, fakes: fakes)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
         var after = DateTime.UtcNow;
 
         item.RecentReadings.Should().BeEmpty();
@@ -705,7 +603,7 @@ public partial class TenantOverviewServiceTests
         };
 
         var item = (await NewService(options, fakes: fakes)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
 
         item.Latest!.Mgdl.Should().Be(118);
         item.RecentReadings.Select(p => p.Mgdl).Should().Equal(118);
@@ -725,7 +623,7 @@ public partial class TenantOverviewServiceTests
         };
 
         var item = (await NewService(options, fakes: fakes)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
 
         item.RecentReadings.Should().ContainSingle().Which.Mgdl.Should().Be(110);
     }
@@ -742,7 +640,7 @@ public partial class TenantOverviewServiceTests
         fakes.Default = new TenantData { OnBoard = OnBoard(iob: 2.348, cob: 12.4) };
 
         var item = (await NewService(options, fakes: fakes)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
 
         item.Therapy.Should().BeNull();
         fakes.IobCob.Verify(
@@ -759,12 +657,12 @@ public partial class TenantOverviewServiceTests
         fakes.Default = new TenantData { OnBoard = OnBoard(iob: 2.348, cob: 12.4) };
 
         var service = NewService(options, fakes: fakes);
-        var item = (await service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty))
+        var item = (await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty))
             .Tenants.Single();
         item.Therapy.Should().Be(new TenantOverviewTherapy(2.35, true, 12, true));
 
         fakes.Default = new TenantData { OnBoard = OnBoard(iob: 0, cob: 0, insulin: false, carbs: false) };
-        item = (await service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty))
+        item = (await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty))
             .Tenants.Single();
         item.Therapy.Should().Be(new TenantOverviewTherapy(0, false, 0, false));
     }
@@ -779,7 +677,7 @@ public partial class TenantOverviewServiceTests
         fakes.Default = new TenantData { Pump = new PumpSnapshot { Reservoir = 50, Timestamp = DateTime.UtcNow } };
 
         var item = (await NewService(options, fakes: fakes)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
 
         item.Devices.Should().BeNull();
         fakes.Pumps.Verify(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -799,12 +697,12 @@ public partial class TenantOverviewServiceTests
         };
 
         var service = NewService(options, fakes: fakes);
-        var item = (await service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty))
+        var item = (await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty))
             .Tenants.Single();
         item.Devices.Should().Be(new TenantOverviewDevices(87.5, 60, snapshotAt));
 
         fakes.Default = new TenantData();
-        item = (await service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty))
+        item = (await service.GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty))
             .Tenants.Single();
         item.Devices.Should().Be(new TenantOverviewDevices(null, null, null));
     }
@@ -819,7 +717,7 @@ public partial class TenantOverviewServiceTests
         fakes.Default = new TenantData { Trackers = [EventTracker("site", hoursUntil: 1, NotificationUrgency.Urgent)] };
 
         var item = (await NewService(options, fakes: fakes)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
 
         item.Trackers.Should().BeNull();
         item.Attention.Should().NotContain(r => r.Kind == TenantOverviewAttentionKind.TrackerDue);
@@ -836,7 +734,7 @@ public partial class TenantOverviewServiceTests
         fakes.Default = new TenantData { Trackers = [EventTracker("site", hoursUntil: 1, NotificationUrgency.Warn)] };
 
         var item = (await NewService(options, fakes: fakes)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
 
         item.Trackers.Should().ContainSingle().Which.Name.Should().Be("site");
     }
@@ -916,7 +814,7 @@ public partial class TenantOverviewServiceTests
 
         var latest = new SensorGlucose { Mgdl = 120, Timestamp = DateTime.UtcNow.AddMinutes(-1) };
         var response = await NewService(options, latest)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         var reason = response.Tenants.Single(t => t.TenantId == withScope).Attention.Should().ContainSingle().Subject;
         reason.Kind.Should().Be(TenantOverviewAttentionKind.ActiveAlert);
@@ -937,7 +835,7 @@ public partial class TenantOverviewServiceTests
 
         var latest = new SensorGlucose { Mgdl = 120, Timestamp = DateTime.UtcNow.AddMinutes(-1) };
         var item = (await NewService(options, latest)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty))
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty))
             .Tenants.Single();
 
         item.ActiveAlertCount.Should().Be(3);
@@ -964,7 +862,7 @@ public partial class TenantOverviewServiceTests
         };
 
         var item = (await NewService(options, fakes: fakes)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
 
         item.Trackers.Should().HaveCount(3);
         item.Attention.Should().HaveCount(2);
@@ -988,7 +886,7 @@ public partial class TenantOverviewServiceTests
         };
 
         var item = (await NewService(options, fakes: fakes)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
 
         item.Attention.Select(r => r.Kind).Should().Equal(
             TenantOverviewAttentionKind.GlucoseOutOfRange, TenantOverviewAttentionKind.ActiveAlert);
@@ -1031,7 +929,7 @@ public partial class TenantOverviewServiceTests
         fakes.Data[stale] = new TenantData { Latest = new SensorGlucose { Mgdl = 120, Timestamp = DateTime.UtcNow.AddMinutes(-90) } };
 
         var response = await NewService(options, fakes: fakes)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty);
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
 
         response.Tenants.Select(t => t.Slug).Should().Equal("low", "stale", "calm");
     }
@@ -1042,7 +940,7 @@ public partial class TenantOverviewServiceTests
         var options = NewOptions();
         SeedMembership(options, subjectId, "family", [Scope.GlucoseRead]);
         return (await NewService(options, latest)
-            .GetOverviewAsync(subjectId, FullTokenScopes, AuthType.OAuthAccessToken, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants.Single();
     }
 
     private static TenantOverviewReading Reading() =>

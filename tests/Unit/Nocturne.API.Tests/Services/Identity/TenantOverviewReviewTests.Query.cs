@@ -29,7 +29,7 @@ public partial class TenantOverviewReviewTests
         };
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, 14, OverviewRuleSet.All, new PeopleQuery(null, [fact], null));
+            subjectId, 14, OverviewRuleSet.All, new PeopleQuery(null, [fact], null));
 
         review.People.Select(p => p.TenantId).Should().Equal(matched);
         review.PeopleWithRulesPending.Should().Be(1);
@@ -53,7 +53,7 @@ public partial class TenantOverviewReviewTests
         harness.Series[ruled] = Harness.Period(current: 2, previous: 2);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, 14, OverviewRuleSet.All,
+            subjectId, 14, OverviewRuleSet.All,
             new PeopleQuery(null, null, new PeopleSort(PeopleSortColumn.TimeInRange, direction)));
 
         review.People.Select(p => p.Slug).Should().Equal(order);
@@ -78,10 +78,10 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options, rules);
 
         var flagged = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, 14, OverviewRuleSet.All,
+            subjectId, 14, OverviewRuleSet.All,
             new PeopleQuery(null, [QueryFilter(PeopleFilterKind.Flagged)], null));
         var byName = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, 14, OverviewRuleSet.All,
+            subjectId, 14, OverviewRuleSet.All,
             new PeopleQuery(null, null, new PeopleSort(PeopleSortColumn.Name, PeopleSortDirection.Descending)));
 
         flagged.People.Select(p => p.TenantId).Should().Equal(second, first);
@@ -99,10 +99,10 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options, rules);
 
         var byGri = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, 14, OverviewRuleSet.All,
+            subjectId, 14, OverviewRuleSet.All,
             new PeopleQuery(null, null, new PeopleSort(PeopleSortColumn.Gri, PeopleSortDirection.Descending)));
         var byName = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, 14, OverviewRuleSet.All,
+            subjectId, 14, OverviewRuleSet.All,
             new PeopleQuery(null, null, new PeopleSort(PeopleSortColumn.Name, PeopleSortDirection.Ascending)));
 
         byGri.People.Select(p => p.Slug).Should().Equal("a", "b");
@@ -120,7 +120,7 @@ public partial class TenantOverviewReviewTests
         var harness = new Harness(options);
 
         var review = await harness.Service.GetReviewAsync(
-            subjectId, FullTokenScopes, AuthType.SessionCookie, 14, OverviewRuleSet.Fixed, new PeopleQuery("ALI", null, null));
+            subjectId, 14, OverviewRuleSet.Fixed, new PeopleQuery("ALI", null, null));
 
         review.People.Select(p => p.TenantId).Should().Equal(alice);
         harness.Reads.Select(r => r.Tenant).Should().NotContain(bob);

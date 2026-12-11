@@ -36,7 +36,7 @@ public partial class TenantOverviewServiceTests
 
     private static Task<TenantOverviewResponse> ReadAsync(
         TenantOverviewService service, Guid subjectId, PeopleQuery query, OverviewRuleSet rules = OverviewRuleSet.All) =>
-        service.GetOverviewAsync(subjectId, FullTokenScopes, AuthType.SessionCookie, rules, query);
+        service.GetOverviewAsync(subjectId, rules, query);
 
     [Fact]
     public async Task A_search_keeps_the_people_whose_name_holds_it_ignoring_case_and_the_spaces_around_it()
@@ -143,7 +143,7 @@ public partial class TenantOverviewServiceTests
         var fact = FactFilter();
         var rules = new ScriptedRules { Pending = 1, FailingFilters = { unmatched } };
         var service = NewService(options, fakes: QuietFakes(matched, unmatched, left), flagRules: rules);
-        var people = (await service.GetGlucoseReadTenantsAsync(subjectId, FullTokenScopes, AuthType.SessionCookie))
+        var people = (await service.GetGlucoseReadTenantsAsync(subjectId))
             .Where(p => p.Tenant.Id != left).ToList();
 
         var count = await service.CountFactMatchesAsync(subjectId, people, fact, credentialLimitTo24Hours: true, CancellationToken.None);
@@ -170,7 +170,7 @@ public partial class TenantOverviewServiceTests
             var fakes = QuietFakes(matched, unmatched, alsoMatched);
             var rules = new ScriptedRules { Pending = 1, FailingFilters = { unmatched }, NeedsLiveReads = needsLiveReads };
             var service = NewService(options, fakes: fakes, flagRules: rules);
-            var people = await service.GetGlucoseReadTenantsAsync(subjectId, FullTokenScopes, AuthType.SessionCookie);
+            var people = await service.GetGlucoseReadTenantsAsync(subjectId);
             return (await service.CountFactMatchesAsync(subjectId, people, fact, false, CancellationToken.None), fakes, rules);
         }
 

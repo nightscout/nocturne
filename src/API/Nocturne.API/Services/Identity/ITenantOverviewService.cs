@@ -9,6 +9,11 @@ namespace Nocturne.API.Services.Identity;
 /// Builds the cross-tenant caregiver overview: one item per tenant the subject
 /// is an active member of with glucose read permission.
 /// </summary>
+/// <remarks>
+/// Its callers admit only a subject's own login (<see cref="Nocturne.API.Authorization.OverviewCredential"/>), which
+/// carries no scopes of its own, so each tenant's access is what the membership grants its member
+/// (<see cref="MemberScopeResolver.ResolveForMember"/>).
+/// </remarks>
 /// <seealso cref="TenantOverviewService"/>
 public interface ITenantOverviewService
 {
@@ -17,9 +22,7 @@ public interface ITenantOverviewService
     /// order: tenants with a reason for attention first, most severe first, then by name.
     /// The alert summary and the therapy, device and tracker parts of an item are null when the
     /// caller's access to that tenant does not cover them.
-    /// Per-tenant access is resolved by <see cref="MemberScopeResolver"/> from each membership's
-    /// effective permissions, <paramref name="authType"/> and <paramref name="tokenScopes"/> — the
-    /// same resolution <c>MemberScopeMiddleware</c> applies per request. A tenant whose
+    /// A tenant whose
     /// membership, or <paramref name="credentialLimitTo24Hours"/>, limits the caller to the last
     /// 24 hours is read under that clamp. The flag rules <paramref name="rules"/> names are judged for each person
     /// (<see cref="IViewerFlagRules"/>), and their reasons merged into the person's. Only the people
@@ -28,7 +31,7 @@ public interface ITenantOverviewService
     /// (<see cref="TenantOverviewItem.Goals"/>), judged by the judging of the flag rules.
     /// </summary>
     Task<TenantOverviewResponse> GetOverviewAsync(
-        Guid subjectId, IReadOnlySet<string> tokenScopes, AuthType authType,
+        Guid subjectId,
         OverviewRuleSet rules,
         PeopleQuery query,
         bool credentialLimitTo24Hours = false,
@@ -48,7 +51,7 @@ public interface ITenantOverviewService
     /// staff.
     /// </summary>
     Task<TenantOverviewResponse?> GetGroupOverviewAsync(
-        Guid subjectId, Guid groupId, IReadOnlySet<string> tokenScopes, AuthType authType,
+        Guid subjectId, Guid groupId,
         OverviewRuleSet rules, PeopleQuery query, bool credentialLimitTo24Hours, CancellationToken ct, bool goals = false);
 
     /// <summary>
@@ -56,7 +59,7 @@ public interface ITenantOverviewService
     /// ended. Null when the subject is not in the group as current staff.
     /// </summary>
     Task<TenantReviewResponse?> GetGroupReviewAsync(
-        Guid subjectId, Guid groupId, IReadOnlySet<string> tokenScopes, AuthType authType, int days,
+        Guid subjectId, Guid groupId, int days,
         OverviewRuleSet rules, PeopleQuery query, bool credentialLimitTo24Hours, CancellationToken ct);
 
     /// <summary>
@@ -71,7 +74,7 @@ public interface ITenantOverviewService
     /// list the same people.
     /// </summary>
     Task<TenantReviewResponse> GetReviewAsync(
-        Guid? subjectId, IReadOnlySet<string> tokenScopes, AuthType authType, int days,
+        Guid? subjectId, int days,
         OverviewRuleSet rules,
         PeopleQuery query,
         bool credentialLimitTo24Hours = false,
@@ -88,7 +91,7 @@ public interface ITenantOverviewService
     /// overview does.
     /// </summary>
     Task<TenantPersonDetail?> GetPersonAsync(
-        Guid? subjectId, Guid tenantId, IReadOnlySet<string> tokenScopes, AuthType authType,
+        Guid? subjectId, Guid tenantId,
         OverviewRuleSet rules,
         bool credentialLimitTo24Hours = false,
         CancellationToken ct = default,
@@ -99,7 +102,7 @@ public interface ITenantOverviewService
     /// and cache. Null where <see cref="GetPersonAsync"/> is null, and then nothing of the tenant is read.
     /// </summary>
     Task<TenantReviewResponse?> GetPersonReviewAsync(
-        Guid? subjectId, Guid tenantId, IReadOnlySet<string> tokenScopes, AuthType authType, int days,
+        Guid? subjectId, Guid tenantId, int days,
         bool credentialLimitTo24Hours = false,
         CancellationToken ct = default);
 
@@ -118,20 +121,16 @@ public interface ITenantOverviewService
 
     /// <summary>
     /// Returns every active tenant the subject may read glucose for: active memberships
-    /// (revoked ones are excluded by the global query filter) whose scopes, as resolved by
-    /// <see cref="MemberScopeResolver"/> from <paramref name="authType"/> and
-    /// <paramref name="tokenScopes"/>, satisfy
+    /// (revoked ones are excluded by the global query filter) whose scopes satisfy
     /// <see cref="Scope.GlucoseRead"/>. This is the authorization core shared by
     /// <see cref="GetOverviewAsync"/> and the overview hub.
     /// </summary>
     Task<IReadOnlyList<GlucoseReadTenant>> GetGlucoseReadTenantsAsync(
-        Guid subjectId, IReadOnlySet<string> tokenScopes, AuthType authType,
-        CancellationToken ct = default);
+        Guid subjectId, CancellationToken ct = default);
 }
 
 /// <summary>
-/// A tenant the subject may read glucose for, with the scopes resolved for the
-/// caller's credential on that tenant.
+/// A tenant the subject may read glucose for, with the scopes its membership grants there.
 /// </summary>
 /// <param name="Tenant">The tenant.</param>
 /// <param name="AllowedScopes">What the caller may see there.</param>
@@ -139,10 +138,7 @@ public interface ITenantOverviewService
 /// The membership's own flag, before <see cref="MemberScopeResolver.IsHistoryClamped(bool, bool, IEnumerable{string})"/> combines it
 /// with the credential's limit and the member's exemption.
 /// </param>
-/// <param name="EffectivePermissions">
-/// The membership's <see cref="TenantMemberRecord.EffectivePermissions"/>, as they count on the
-/// caller's credential (<see cref="MemberScopeResolver.CountedPermissions"/>).
-/// </param>
+/// <param name="EffectivePermissions">The membership's <see cref="TenantMemberRecord.EffectivePermissions"/>.</param>
 public sealed record GlucoseReadTenant(
     TenantRecord Tenant,
     IReadOnlySet<string> AllowedScopes,

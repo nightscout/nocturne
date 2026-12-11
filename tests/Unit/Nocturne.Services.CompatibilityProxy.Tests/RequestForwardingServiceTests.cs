@@ -384,6 +384,43 @@ public class RequestForwardingServiceTests
             handler.Request!.Headers.GetValues("api-secret").Single());
     }
 
+    [Theory]
+    [InlineData("api-secret")]
+    [InlineData("API-SECRET")]
+    [InlineData("Api-Secret")]
+    public async Task ForwardToNightscoutAsync_SendsTheCallersSecretAloneWhenTheCallerSentOne(string headerName)
+    {
+        var handler = new HeaderHandler();
+        _httpClientFactoryMock
+            .Setup(f => f.CreateClient("NightscoutClient"))
+            .Returns(() => new HttpClient(handler, disposeHandler: false));
+        var service = CreateService(nightscoutConfig: new NightscoutConnectorConfiguration
+        {
+            Url = "https://configured.example",
+            ApiSecret = "configured-secret",
+        });
+        var request = new ClonedRequest { Method = "GET", Path = "/api/v1/status" };
+        request.Headers[headerName] = ["callers-own-hash"];
+
+        await service.ForwardToNightscoutAsync(request);
+
+        Assert.Equal(["callers-own-hash"], handler.Request!.Headers.GetValues("api-secret"));
+    }
+
+    [Fact]
+    public async Task ForwardToNightscoutAsync_SendsNoSecretWhenNoneIsConfiguredAndTheCallerSentNone()
+    {
+        var handler = new HeaderHandler();
+        _httpClientFactoryMock
+            .Setup(f => f.CreateClient("NightscoutClient"))
+            .Returns(() => new HttpClient(handler, disposeHandler: false));
+        var service = CreateService(nightscoutConfig: new NightscoutConnectorConfiguration { Url = "https://configured.example" });
+
+        await service.ForwardToNightscoutAsync(new ClonedRequest { Method = "GET", Path = "/api/v1/status" });
+
+        Assert.False(handler.Request!.Headers.Contains("api-secret"));
+    }
+
     [Fact]
     public async Task ForwardManualTestAsync_AFailureLeavesTheCircuitBreakerAlone()
     {

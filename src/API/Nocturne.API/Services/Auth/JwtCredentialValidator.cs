@@ -3,22 +3,14 @@ using Nocturne.Core.Contracts.Auth;
 namespace Nocturne.API.Services.Auth;
 
 /// <summary>
-/// Validates a bearer JWT down to the point where a transport has to decide for itself.
+/// Validates a bearer JWT down to the point where a transport has to decide for itself, so every
+/// transport runs the one chain in the one order. Token introspection still carries its own copy;
+/// it answers a different question (describing a token rather than admitting one).
 ///
-/// The HTTP handler, the SignalR hub authorizer and the overview hub's in-band authorize each ran
-/// this chain independently, in three different orders, and had drifted: the overview hub checked
-/// the revocation cache but never asked whether the token's GRANT had been revoked. Nothing
-/// reachable got past it — every grant-bound token is minted with its grant's tenant pin and that
-/// hub refuses pinned tokens — but the divergence was invisible and free to widen. Token
-/// introspection still carries its own copy; it answers a different question (describing a token
-/// rather than admitting one) and is left for a follow-up.
-///
-/// The tenant pin is deliberately NOT decided here. The three transports disagree on purpose: an
-/// HTTP request accepts an unpinned token because <c>MemberScopeMiddleware</c> re-resolves
-/// membership per request, a tenant hub requires the pin to match its connection because nothing
-/// re-checks after the handshake, and the overview hub requires the token to be unpinned because
-/// it spans every tenant the subject belongs to. Folding those into one rule would erase a
-/// distinction each site chose. Callers read <see cref="JwtClaims.TenantId"/> off the result and
+/// The tenant pin is deliberately NOT decided here. The transports disagree on purpose: an HTTP
+/// request accepts an unpinned token because <c>MemberScopeMiddleware</c> re-resolves membership
+/// per request, and a tenant hub requires the pin to match its connection because nothing
+/// re-checks after the handshake. Callers read <see cref="JwtClaims.TenantId"/> off the result and
 /// apply their own.
 /// </summary>
 public interface IJwtCredentialValidator
