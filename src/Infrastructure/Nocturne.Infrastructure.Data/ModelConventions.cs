@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using static Nocturne.Infrastructure.Data.NocturneDbContext;
@@ -174,7 +176,10 @@ internal static class ModelConventions
         // Matches HistoryPage's (sys_updated_at, id) order under the tenant filter, so a poll reads
         // its page off the index instead of sorting the tenant's whole table. Not partial on
         // deleted_at: a history read returns soft-deleted rows too (HistoryPage.IncludingDeleted).
-        foreach (var entity in V4HistoryPagedEntities.Select(t => modelBuilder.Entity(t)))
+        // Every legacy-id table has it too: LegacyIdCaseBackfill walks each along it, deleted rows included.
+        foreach (var entity in V4HistoryPagedEntities.Concat(LegacyIdKeyedEntities)
+                     .Select(t => modelBuilder.Entity(t))
+                     .DistinctBy(e => e.Metadata.GetTableName()))
         {
             entity.HasIndex(
                     nameof(ITenantScoped.TenantId),
@@ -258,6 +263,21 @@ internal static class ModelConventions
     /// </summary>
     private static string LegacyIdColumn(EntityTypeBuilder entity)
         => entity.Property(nameof(ILegacyIdentified.LegacyId)).Metadata.GetColumnName();
+
+    /// <summary>
+    /// Reads every <see cref="ILegacyIdentified.LegacyId"/> under <see cref="LegacyIdCase.Stored"/>, so a row
+    /// compares with an incoming id in memory whichever case it is stored in. Values sent to the database
+    /// pass unchanged, or a query could not ask for <see cref="LegacyIdCase.LookupForms(string)"/>; a save
+    /// stores that case through <see cref="NocturneDbContext.StampForSave"/>.
+    /// </summary>
+    internal static void ConfigureLegacyIdCase(ModelBuilder modelBuilder)
+    {
+        foreach (var entity in LegacyIdKeyedEntities.Select(t => modelBuilder.Entity(t)))
+            entity.Property(nameof(ILegacyIdentified.LegacyId)).HasConversion(LegacyIdCaseConverter);
+    }
+
+    private static readonly ValueConverter<string, string> LegacyIdCaseConverter =
+        new(id => id, id => LegacyIdCase.Stored(id)!);
 
     /// <summary>Keeps <see cref="IDuplicateFlagged.IsDuplicate"/> out of every save; see <see cref="IDuplicateFlagged"/>.</summary>
     internal static void ConfigureDuplicateFlags(ModelBuilder modelBuilder)

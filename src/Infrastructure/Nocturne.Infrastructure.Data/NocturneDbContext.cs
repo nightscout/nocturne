@@ -578,6 +578,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
         ModelConventions.ConfigureDuplicateFlags(modelBuilder);
 
+        ModelConventions.ConfigureLegacyIdCase(modelBuilder);
+
         ModelConventions.ConfigureCurrentTimestampDefaults(modelBuilder);
 
         // The TOTP shared secret is a permanent second factor, so the column holds a Data
@@ -1153,6 +1155,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             TruncateRecordTimes(entry);
             ApplyUpstreamFingerprint(entry);
             ApplyWrittenLive(entry);
+            ApplyLegacyIdCase(entry);
             if (isAdded && entry.Entity is IWriterStamped { WriterGrantId: null } written)
                 written.WriterGrantId = AuditContext?.WriterGrantId;
 
@@ -1214,6 +1217,16 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     {
         if (entry.State is EntityState.Added or EntityState.Modified)
             V4RecordTables.CutRecordTimes(entry);
+    }
+
+    /// <summary>Stores the legacy id of a row a save inserts or modifies under <see cref="LegacyIdCase.Stored"/>.</summary>
+    private static void ApplyLegacyIdCase(EntityEntry entry)
+    {
+        if (entry.State is EntityState.Added or EntityState.Modified
+            && entry.Entity is ILegacyIdentified { LegacyId: { } legacyId }
+            && LegacyIdCase.Stored(legacyId) is { } stored
+            && stored != legacyId)
+            entry.Property(nameof(ILegacyIdentified.LegacyId)).CurrentValue = stored;
     }
 
     /// <summary>Marks a row a live write inserts or modifies, per <see cref="LiveWriteScope"/>.</summary>

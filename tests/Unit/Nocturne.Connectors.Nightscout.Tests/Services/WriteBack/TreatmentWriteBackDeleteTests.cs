@@ -188,12 +188,33 @@ public class TreatmentWriteBackDeleteTests
         upstream.Methods.Should().Equal(HttpMethod.Delete);
         upstream.Uris[0].AbsolutePath.Should().Be("/api/v1/treatments");
         var carbs = PreBolusSplit.WriteBackCarbsId(UploaderId);
+        var carbsBeforeLowerCase = PreBolusSplit.WriteBackCarbsIdLookupForms(UploaderId)[1];
         Parameters(upstream.Uris[0]).Should().Equal(IdentifierDelete(
             "7c2d5a103b4e4f6a9b8c1d2e",
             "019a00000000700080000000",
             RecordId.ToString(),
             MongoObjectId.Coerce(carbs)!,
-            carbs));
+            carbs,
+            MongoObjectId.Coerce(carbsBeforeLowerCase)!,
+            carbsBeforeLowerCase));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_carbs_copy_written_under_the_upper_case_of_a_uuid_is_removed_and_the_uploaders_copy_stays(bool v15_0_8)
+    {
+        var carbs = PreBolusSplit.WriteBackCarbsIdLookupForms(UploaderId.ToUpperInvariant())[1];
+        var upstream = new PreBolusSplittingNightscout(v15_0_8);
+        upstream.Post(JsonNode.Parse($$"""
+            [{"_id":"{{UploaderId.ToUpperInvariant()}}","identifier":"{{UploaderId.ToUpperInvariant()}}","eventType":"Meal Bolus","created_at":"{{BolusTime}}","insulin":2,"enteredBy":"uploader"},
+             {"_id":"{{MongoObjectId.Coerce(carbs)}}","identifier":"{{carbs}}","eventType":"Carb Correction","created_at":"2026-09-30T10:15:00.000Z","carbs":30}]
+            """)!.AsArray());
+        upstream.Documents.Should().HaveCount(2);
+
+        await Sink(upstream).DeleteUpstreamAsync(Meal(UploaderId), [UploaderId]);
+
+        upstream.Documents.Should().ContainSingle().Which["enteredBy"]!.GetValue<string>().Should().Be("uploader");
     }
 
     [Fact]

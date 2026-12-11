@@ -11949,6 +11949,9 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasDatabaseName("ix_sensor_state_reports_tenant_device_source")
                         .HasFilter("deleted_at IS NULL");
 
+                    b.HasIndex("TenantId", "SysUpdatedAt", "Id")
+                        .HasDatabaseName("ix_sensor_state_reports_tenant_history");
+
                     b.HasIndex("TenantId", "Timestamp", "Id")
                         .IsDescending(false, true, true)
                         .HasDatabaseName("ix_sensor_state_reports_tenant_timestamp_id")
