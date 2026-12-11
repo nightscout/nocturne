@@ -50,7 +50,7 @@ public class TenantControllerEmailConfirmationTests : IDisposable
             _audit.Object,
             Mock.Of<IRecoveryCodeService>(),
             NullLogger<SubjectService>.Instance,
-            TimeProvider.System);
+            TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
 
         _tenantService
             .Setup(s => s.GetByIdAsync(_tenantId, It.IsAny<CancellationToken>()))
@@ -236,5 +236,87 @@ public class TenantControllerEmailConfirmationTests : IDisposable
             AuthAuditEventType.EmailConfirmedByOperator, It.IsAny<Guid?>(), It.IsAny<bool>(),
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
             It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()), Times.Never);
+    }
+    private Task<IActionResult> SetAsync(Guid subjectId, string? email, AuthContext? auth = null) =>
+        Controller(auth ?? InstanceKey()).SetMemberEmail(
+            _tenantId, subjectId, new AdminSetEmailRequest(email),
+            _subjectService, _audit.Object,
+            new TenantMemberService(
+                new TenantMembershipRepository(_db.ContextFactory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System),
+            CancellationToken.None);
+
+    [Fact]
+    public async Task Setting_an_address_replaces_the_one_on_the_account_confirmed_and_is_audited_without_it()
+    {
+        var result = await SetAsync(_memberId, " New@Example.test ");
+
+        var body = result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<EmailConfirmedDto>().Subject;
+        var row = await RowAsync(_memberId);
+        row.Email.Should().Be("New@Example.test");
+        row.EmailConfirmedAt.Should().Be(body.ConfirmedAt);
+        _audit.Verify(a => a.LogAsync(
+            AuthAuditEventType.EmailSetByOperator, _memberId, true,
+            It.IsAny<string?>(), It.IsAny<string?>(), null, null, null,
+            It.Is<AuthAuditActor?>(actor => actor != null), _tenantId));
+    }
+
+    [Fact]
+    public async Task Setting_an_address_fills_an_account_that_had_none()
+    {
+        (await SetAsync(_noAddressMemberId, "first@example.test")).Should().BeOfType<OkObjectResult>();
+
+        var row = await RowAsync(_noAddressMemberId);
+        row.Email.Should().Be("first@example.test");
+        row.EmailConfirmedAt.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not an address")]
+    [InlineData("Name <someone@example.test>")]
+    public void A_malformed_address_fails_model_validation(string? email)
+    {
+        var request = new AdminSetEmailRequest(email);
+
+        System.ComponentModel.DataAnnotations.Validator.TryValidateObject(
+                request, new System.ComponentModel.DataAnnotations.ValidationContext(request), [], validateAllProperties: true)
+            .Should().BeFalse();
+    }
+
+    [Fact]
+    public void An_address_longer_than_its_column_fails_model_validation()
+    {
+        var request = new AdminSetEmailRequest(new string('a', 250) + "@example.test");
+
+        System.ComponentModel.DataAnnotations.Validator.TryValidateObject(
+                request, new System.ComponentModel.DataAnnotations.ValidationContext(request), [], validateAllProperties: true)
+            .Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Setting_an_address_for_a_non_member_answers_404_and_changes_nothing()
+    {
+        var result = await SetAsync(_outsiderId, "new@example.test");
+
+        result.Should().BeOfType<NotFoundResult>();
+        (await RowAsync(_outsiderId)).Email.Should().Be("outsider@example.test");
+    }
+
+    [Fact]
+    public async Task Setting_an_address_as_a_caller_who_does_not_own_the_tenant_is_refused()
+    {
+        var notAnOwner = new AuthContext
+        {
+            IsAuthenticated = true,
+            AuthType = AuthType.SessionCookie,
+            IsPlatformAdmin = true,
+            SubjectId = _outsiderId,
+        };
+
+        var result = await SetAsync(_memberId, "new@example.test", notAnOwner);
+
+        result.Should().BeOfType<ForbidResult>();
+        (await RowAsync(_memberId)).Email.Should().Be(OnAccount);
     }
 }

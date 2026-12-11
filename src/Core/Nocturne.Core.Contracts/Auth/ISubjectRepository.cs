@@ -182,6 +182,20 @@ public interface ISubjectRepository
     /// </summary>
     Task<EmailConfirmation> ConfirmEmailAsync(Guid subjectId, string email, DateTime now, CancellationToken ct);
 
+    /// <summary>
+    /// Stores <paramref name="email"/> as the subject's address, confirmed at <paramref name="now"/>,
+    /// for a caller that holds proof the person controls it. The same address, already confirmed,
+    /// keeps its first time and its stored spelling; the same address unconfirmed keeps its spelling
+    /// and is confirmed. A different address replaces the stored one unless that one is confirmed and
+    /// <paramref name="replaceConfirmed"/> is false, which answers
+    /// <see cref="EmailConfirmation.AddressMismatch"/> and changes nothing. It is one statement
+    /// conditional on the address and confirmation just read, so a change that commits while this
+    /// runs is never overwritten unseen. A remote account stores no address and answers
+    /// <see cref="EmailConfirmation.AddressMismatch"/>.
+    /// </summary>
+    Task<EmailConfirmation> SetConfirmedEmailAsync(
+        Guid subjectId, string email, DateTime now, bool replaceConfirmed, CancellationToken ct);
+
     /// <summary>Whether the subject is a demo tenant's visitor; null when there is no such subject.</summary>
     /// <remarks>
     /// On a platform context: the demo refusal guards the tenantless, subject-scoped endpoints,

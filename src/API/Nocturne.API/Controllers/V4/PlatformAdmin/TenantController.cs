@@ -414,6 +414,61 @@ public class TenantController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Sets the address a member holds, confirmed, replacing any address on the account, confirmed or
+    /// not. For an operator that has proved the person controls the new inbox. Setting the address
+    /// already held and confirmed answers the same and keeps the first time. The member is not sent
+    /// anything, and the operator is not told of its own write through
+    /// <c>Operator:EmailConfirmedWebhookUrl</c>.
+    /// </summary>
+    /// <remarks>
+    /// Returns 400 when <see cref="AdminSetEmailRequest.Email"/> is not one bare address (model
+    /// validation, before the action runs), and 404 when
+    /// the subject is not a live member of the tenant, whether or not they ever were one. 409 when the
+    /// account cannot hold an address (a remote account), or its address changed twice while this ran.
+    /// </remarks>
+    [HttpPut("{id:guid}/members/{subjectId:guid}/email")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(EmailConfirmedDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> SetMemberEmail(
+        Guid id, Guid subjectId,
+        [FromBody] AdminSetEmailRequest request,
+        [FromServices] ISubjectService subjectService,
+        [FromServices] IAuthAuditService auditService,
+        [FromServices] ITenantMemberService tenantMembers,
+        CancellationToken ct)
+    {
+        if (!await IsCallerTenantOwnerAsync(id, ct))
+            return Forbid();
+
+        if (!await tenantMembers.IsMemberAsync(subjectId, id, ct))
+            return NotFound();
+
+        switch (await subjectService.SetEmailForOperatorAsync(subjectId, request.Email!))
+        {
+            case EmailConfirmation.Confirmed confirmed:
+                await auditService.LogAsync(
+                    AuthAuditEventType.EmailSetByOperator, subjectId, success: true,
+                    ipAddress: HttpContext.GetClientAddress(),
+                    userAgent: Request.Headers.UserAgent.ToString(),
+                    actor: AuthAuditActor.From(HttpContext.GetAuthContext()),
+                    tenantId: id);
+                return Ok(new EmailConfirmedDto(confirmed.At));
+            case EmailConfirmation.NotFound:
+                return NotFound();
+            default:
+                return Problem(
+                    detail: "The account's address could not be set.",
+                    statusCode: 409,
+                    title: "Conflict",
+                    extensions: new Dictionary<string, object?> { ["error"] = "AddressNotSet" });
+        }
+    }
+
     /// <param name="id">The tenant the member belongs to; the caller must own it.</param>
     /// <param name="subjectId">The member the code is issued for.</param>
     /// <param name="purpose">What the code may be redeemed for.</param>
@@ -493,5 +548,11 @@ public record SubjectCredentialsDto(List<PasskeyCredentialDto> Passkeys, List<Oi
 public record PasskeyCredentialDto(Guid Id, string? DisplayName, DateTime CreatedAt);
 public record OidcIdentityDto(Guid Id, string Provider, string? Email);
 public record AdminConfirmEmailRequest(string Email);
+/// <param name="Email">The address to store; one bare address, stored trimmed.</param>
+public record AdminSetEmailRequest(
+    [property: System.ComponentModel.DataAnnotations.Required]
+    [property: Nocturne.API.Attributes.BareEmailAddress]
+    [property: System.ComponentModel.DataAnnotations.StringLength(255)]
+    string? Email);
 public record EmailConfirmedDto(DateTime ConfirmedAt);
 public record AdminAttachOidcRequest(Guid ProviderId, string OidcSubjectId, string Issuer, string? Email);

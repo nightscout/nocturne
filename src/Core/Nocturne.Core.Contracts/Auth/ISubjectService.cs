@@ -96,9 +96,17 @@ public interface ISubjectService
 
     /// <summary>
     /// Confirms the subject's address when <paramref name="email"/> is the one it holds, by the rule of
-    /// <see cref="ISubjectRepository.ConfirmEmailAsync"/>.
+    /// <see cref="ISubjectRepository.ConfirmEmailAsync"/>, for an operator that has its own proof.
+    /// The operator is not told of it.
     /// </summary>
     Task<EmailConfirmation> ConfirmEmailAsync(Guid subjectId, string email);
+
+    /// <summary>
+    /// Stores <paramref name="email"/> as the subject's address, confirmed, for an operator that
+    /// proved the person controls it, by the rule of <see cref="ISubjectRepository.SetConfirmedEmailAsync"/>
+    /// with a confirmed address replaced. The operator is not told of it.
+    /// </summary>
+    Task<EmailConfirmation> SetEmailForOperatorAsync(Guid subjectId, string email);
 
     /// <summary>
     /// Atomically remove an OIDC identity from a subject, enforcing the primary-factor rule

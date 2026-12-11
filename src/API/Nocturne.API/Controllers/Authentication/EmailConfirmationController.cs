@@ -28,7 +28,8 @@ namespace Nocturne.API.Controllers.Authentication;
 public class EmailConfirmationController(
     ISubjectRepository subjects,
     INocturneDbContextFactory contexts,
-    ILoginCodeService loginCodes) : ControllerBase
+    ILoginCodeService loginCodes,
+    IEmailConfirmedNotifier emailConfirmed) : ControllerBase
 {
     /// <summary>
     /// Sends a link that confirms the signed-in account's current email address. 404 when this instance has no way to send email, 409 when the account has no address or it is already confirmed, 429 when a link was sent too recently.
@@ -97,6 +98,7 @@ public class EmailConfirmationController(
         await using var db = await contexts.CreateAsync(ct);
         try
         {
+            (Guid SubjectId, string Email, DateTime At)? confirmedNow = null;
             var redeemed = await loginCodes.RedeemAsync(
                 db, request.Code.Trim(), [LoginCodePurpose.EmailConfirm],
                 admits: async (code, token) =>
@@ -104,13 +106,22 @@ public class EmailConfirmationController(
                 withSpend: async (code, token) =>
                 {
                     if (await subjects.ConfirmEmailAsync(code.SubjectId, code.Email!, DateTime.UtcNow, token)
-                        is not EmailConfirmation.Confirmed)
+                        is not EmailConfirmation.Confirmed confirmed)
                         throw new AddressLeftException();
+                    // A retried spend finds the address already confirmed; keep what the first run found.
+                    if (confirmed.JustNow)
+                        confirmedNow = (code.SubjectId, code.Email!, confirmed.At);
                 },
                 HttpContext.GetClientAddress(),
                 Request.Headers.UserAgent.ToString(),
                 ct);
-            return redeemed is null ? InvalidLink() : NoContent();
+            if (redeemed is null)
+                return InvalidLink();
+
+            // Told only once the redemption has committed, so a rolled-back claim tells nothing.
+            if (confirmedNow is { } told)
+                _ = emailConfirmed.NotifyAsync(told.SubjectId, told.Email, told.At);
+            return NoContent();
         }
         catch (AddressLeftException)
         {

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
 using Nocturne.API.Multitenancy;
@@ -15,6 +16,7 @@ using Nocturne.API.Tests.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
@@ -41,6 +43,8 @@ public class RecoveryEmailControllerTests : IDisposable
     private readonly INocturneDbContextFactory _contexts;
     private readonly Mock<IAuthAuditService> _audit = new();
     private readonly List<(string EventType, string? Details)> _audited = [];
+    private readonly Mock<ITenantMembershipRepository> _members = new();
+    private OperatorConfiguration _operator = new();
 
     public RecoveryEmailControllerTests()
     {
@@ -83,8 +87,9 @@ public class RecoveryEmailControllerTests : IDisposable
             Options.Create(new BaseDomainOptions { BaseDomain = "nocturne.example" }),
             TimeProvider.System);
         var service = new SubjectService(
-            subjects, _audit.Object, Mock.Of<IRecoveryCodeService>(), NullLogger<SubjectService>.Instance, TimeProvider.System);
-        return new RecoveryEmailController(subjects, service, links, AccountLinkRoutes.Of(deliveryConfigured))
+            subjects, _audit.Object, Mock.Of<IRecoveryCodeService>(), NullLogger<SubjectService>.Instance, TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
+        return new RecoveryEmailController(
+            subjects, service, links, AccountLinkRoutes.Of(deliveryConfigured), _members.Object, Options.Create(_operator))
         {
             ControllerContext = new ControllerContext { HttpContext = http },
         };
@@ -127,6 +132,48 @@ public class RecoveryEmailControllerTests : IDisposable
         var response = await ReadAsync(Controller(id));
 
         response.Should().BeEquivalentTo(new RecoveryEmailResponse { Available = true, Email = null, Confirmed = false });
+    }
+
+    private void HoldsRole(Guid subjectId, string slug) =>
+        _members.Setup(m => m.FindMemberAsync(_tenantId, subjectId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TenantMemberRecord(
+                Guid.CreateVersion7(), _tenantId, subjectId, "Rhys", null, true, false, false, SubjectKind.Local, null,
+                false, false, [new TenantMemberRoleRecord(Guid.CreateVersion7(), slug, slug, [])], null, null, null,
+                false, null, null, null, DateTime.UtcNow, []));
+
+    private void HasAccountPortal(string url = "https://operator.example/account") =>
+        _operator = new OperatorConfiguration
+        {
+            Support = new OperatorSupportConfiguration { AccountPortal = new OperatorAccountPortalConfiguration { Url = url } },
+        };
+
+    [Fact]
+    public async Task Get_ForAnOwner_WhereTheOperatorHasAnAccountPage_NamesIt()
+    {
+        var id = await SeedMemberAsync(Address, confirmed: true);
+        HoldsRole(id, RoleSeeds.Owner);
+        HasAccountPortal();
+
+        (await ReadAsync(Controller(id))).AccountPortalUrl.Should().Be("https://operator.example/account");
+    }
+
+    [Fact]
+    public async Task Get_ForAMemberWhoIsNotAnOwner_NamesNoAccountPage()
+    {
+        var id = await SeedMemberAsync(Address, confirmed: true);
+        HoldsRole(id, "member");
+        HasAccountPortal();
+
+        (await ReadAsync(Controller(id))).AccountPortalUrl.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Get_ForAnOwner_WhereTheOperatorHasNoAccountPage_NamesNone()
+    {
+        var id = await SeedMemberAsync(Address, confirmed: true);
+        HoldsRole(id, RoleSeeds.Owner);
+
+        (await ReadAsync(Controller(id))).AccountPortalUrl.Should().BeNull();
     }
 
     [Fact]

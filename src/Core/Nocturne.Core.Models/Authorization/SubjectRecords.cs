@@ -109,8 +109,11 @@ public abstract record EmailConfirmation
 {
     private EmailConfirmation() { }
 
-    /// <summary>The address is confirmed, since <paramref name="At"/>.</summary>
-    public sealed record Confirmed(DateTime At) : EmailConfirmation;
+    /// <summary>
+    /// The address is confirmed, since <paramref name="At"/>. <paramref name="JustNow"/> when this
+    /// call is what confirmed it, false when it already was.
+    /// </summary>
+    public sealed record Confirmed(DateTime At, bool JustNow = false) : EmailConfirmation;
 
     /// <summary>There is no such subject.</summary>
     public sealed record NotFound : EmailConfirmation;

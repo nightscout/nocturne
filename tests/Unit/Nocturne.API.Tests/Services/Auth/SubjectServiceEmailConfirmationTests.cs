@@ -23,6 +23,7 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
     private const string Issuer = "https://issuer.example";
 
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqlite();
+    private readonly Mock<IEmailConfirmedNotifier> _notifier = new();
     private readonly SubjectService _service;
 
     public SubjectServiceEmailConfirmationTests()
@@ -32,7 +33,7 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
             Mock.Of<IAuthAuditService>(),
             Mock.Of<IRecoveryCodeService>(),
             NullLogger<SubjectService>.Instance,
-            TimeProvider.System);
+            TimeProvider.System, _notifier.Object);
     }
 
     public void Dispose() => _db.Dispose();
@@ -95,6 +96,7 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
         var row = await RowAsync(subject.Id);
         row.Email.Should().Be("new@example.test");
         row.EmailConfirmedAt.Should().NotBeNull();
+        _notifier.Verify(n => n.NotifyAsync(subject.Id, "new@example.test", It.IsAny<DateTime>()), Times.Once);
     }
 
     [Fact]
@@ -108,19 +110,41 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
         var row = await RowAsync(subject.Id);
         row.Email.Should().BeNull();
         row.EmailConfirmedAt.Should().BeNull();
+        _notifier.VerifyNoOtherCalls();
+    }
+
+    // A confirmed address is the member's choice. A provider's primary address can be one they do
+    // not read, so signing in with it must not replace the one they set and confirmed.
+    [Fact]
+    public async Task SignIn_ToAConfirmedAccount_WithADifferentVerifiedEmail_KeepsTheConfirmedAddress()
+    {
+        var providerId = await SeedProviderAsync();
+        var subjectId = await SeedLinkedSubjectAsync(providerId, "chosen@example.test", Earlier);
+
+        var subject = await _service.FindOrCreateFromOidcAsync(
+            providerId, "ext-1", Issuer, "provider@example.test", emailVerified: true);
+
+        var row = await RowAsync(subjectId);
+        row.Email.Should().Be("chosen@example.test");
+        row.EmailConfirmedAt.Should().Be(Earlier);
+        subject.Email.Should().Be("chosen@example.test");
+        _notifier.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task SignIn_ToAnAccount_WithAVerifiedChangedEmail_AdoptsAndConfirmsIt()
+    public async Task SignIn_ToAnAccountWithAnUnconfirmedAddress_WithADifferentVerifiedEmail_AdoptsConfirmsAndTells()
     {
         var providerId = await SeedProviderAsync();
-        var subjectId = await SeedLinkedSubjectAsync(providerId, "old@example.test", Earlier);
+        var subjectId = await SeedLinkedSubjectAsync(providerId, "typo@example.test");
 
-        await _service.FindOrCreateFromOidcAsync(providerId, "ext-1", Issuer, "new@example.test", emailVerified: true);
+        var subject = await _service.FindOrCreateFromOidcAsync(
+            providerId, "ext-1", Issuer, "verified@example.test", emailVerified: true);
 
         var row = await RowAsync(subjectId);
-        row.Email.Should().Be("new@example.test");
-        row.EmailConfirmedAt.Should().NotBeNull().And.NotBe(Earlier);
+        row.Email.Should().Be("verified@example.test");
+        row.EmailConfirmedAt.Should().NotBeNull();
+        subject.Email.Should().Be("verified@example.test");
+        _notifier.Verify(n => n.NotifyAsync(subjectId, "verified@example.test", It.IsAny<DateTime>()), Times.Once);
     }
 
     [Fact]
@@ -132,6 +156,7 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
         await _service.FindOrCreateFromOidcAsync(providerId, "ext-1", Issuer, "same@example.test", emailVerified: true);
 
         (await RowAsync(subjectId)).EmailConfirmedAt.Should().NotBeNull();
+        _notifier.Verify(n => n.NotifyAsync(subjectId, "same@example.test", It.IsAny<DateTime>()), Times.Once);
     }
 
     [Fact]
@@ -143,6 +168,7 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
         await _service.FindOrCreateFromOidcAsync(providerId, "ext-1", Issuer, "same@example.test", emailVerified: true);
 
         (await RowAsync(subjectId)).EmailConfirmedAt.Should().Be(Earlier);
+        _notifier.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -180,6 +206,19 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
         await _service.AttachOidcIdentityAsync(subjectId, providerId, "ext-1", Issuer, "Mine@example.test", emailVerified: true);
 
         (await RowAsync(subjectId)).EmailConfirmedAt.Should().NotBeNull();
+        _notifier.Verify(n => n.NotifyAsync(subjectId, "Mine@example.test", It.IsAny<DateTime>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Link_WithAVerifiedEmailEqualToAnAlreadyConfirmedAddress_TellsNothing()
+    {
+        var subjectId = await SeedSubjectAsync("mine@example.test", Earlier);
+        var providerId = await SeedProviderAsync();
+
+        await _service.AttachOidcIdentityAsync(subjectId, providerId, "ext-1", Issuer, "mine@example.test", emailVerified: true);
+
+        (await RowAsync(subjectId)).EmailConfirmedAt.Should().Be(Earlier);
+        _notifier.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -193,6 +232,7 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
         var row = await RowAsync(subjectId);
         row.Email.Should().Be("mine@example.test");
         row.EmailConfirmedAt.Should().BeNull();
+        _notifier.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -231,6 +271,69 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
 
         outcome.Should().Be(OidcLinkOutcome.AlreadyLinkedToOther);
         (await RowAsync(caller)).EmailConfirmedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task OperatorConfirmation_ConfirmsWithoutTellingTheOperator()
+    {
+        var subjectId = await SeedSubjectAsync("mine@example.test");
+
+        var result = await _service.ConfirmEmailAsync(subjectId, "mine@example.test");
+
+        result.Should().BeOfType<EmailConfirmation.Confirmed>().Which.JustNow.Should().BeTrue();
+        _notifier.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task OperatorSet_ReplacesAConfirmedAddress_ConfirmsIt_AndDoesNotTellTheOperator()
+    {
+        var subjectId = await SeedSubjectAsync("old@example.test", Earlier);
+
+        var result = await _service.SetEmailForOperatorAsync(subjectId, "  new@example.test ");
+
+        var row = await RowAsync(subjectId);
+        row.Email.Should().Be("new@example.test");
+        row.EmailConfirmedAt.Should().NotBeNull().And.NotBe(Earlier);
+        result.Should().BeOfType<EmailConfirmation.Confirmed>().Which.At.Should().Be(row.EmailConfirmedAt!.Value);
+        _notifier.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task OperatorSet_OfTheAddressAlreadyConfirmed_KeepsItsSpellingAndFirstTime()
+    {
+        var subjectId = await SeedSubjectAsync("Mine@example.test", Earlier);
+
+        var result = await _service.SetEmailForOperatorAsync(subjectId, "mine@example.test");
+
+        var row = await RowAsync(subjectId);
+        row.Email.Should().Be("Mine@example.test");
+        row.EmailConfirmedAt.Should().Be(Earlier);
+        result.Should().Be(new EmailConfirmation.Confirmed(Earlier));
+    }
+
+    [Fact]
+    public async Task OperatorSet_OnARemoteAccount_StoresNothing()
+    {
+        var entity = SubjectEntity.NewRemote(Guid.CreateVersion7(), "remote");
+        await using (var db = _db.CreateContext())
+        {
+            db.Subjects.Add(entity);
+            await db.SaveChangesAsync();
+        }
+
+        var result = await _service.SetEmailForOperatorAsync(entity.Id, "a@example.test");
+
+        result.Should().BeOfType<EmailConfirmation.AddressMismatch>();
+        var row = await RowAsync(entity.Id);
+        row.Email.Should().BeNull();
+        row.EmailConfirmedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task OperatorSet_ForNoSuchSubject_IsNotFound()
+    {
+        (await _service.SetEmailForOperatorAsync(Guid.CreateVersion7(), "a@example.test"))
+            .Should().BeOfType<EmailConfirmation.NotFound>();
     }
 
     [Fact]
@@ -303,7 +406,7 @@ public class SubjectServiceEmailConfirmationTests : IDisposable
         var service = new SubjectService(
             repository.Object, Mock.Of<IAuthAuditService>(), Mock.Of<IRecoveryCodeService>(),
             NullLogger<SubjectService>.Instance,
-            TimeProvider.System);
+            TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
 
         await service.FindOrCreateFromOidcAsync(Guid.NewGuid(), "ext-1", Issuer, asserted, emailVerified: true);
 

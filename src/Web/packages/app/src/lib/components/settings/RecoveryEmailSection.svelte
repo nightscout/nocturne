@@ -106,6 +106,12 @@
           </Button>
         </div>
       {/if}
+      {#if info.accountPortalUrl}
+        <p class="text-sm text-muted-foreground">
+          If you pay for this site, this is also the email on your subscription. When you change and confirm it here, it changes there too.
+          <a href={info.accountPortalUrl} class="text-primary underline-offset-4 hover:underline">Manage your subscription</a>
+        </p>
+      {/if}
       {#if notice}
         <RecoveryEmailOutcomeNotice outcome={notice} canResend class="text-sm text-muted-foreground" />
       {/if}

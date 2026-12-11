@@ -60,6 +60,22 @@ public class OperatorConfiguration
     public string? ReferralLinkWebhookUrl { get; set; }
 
     /// <summary>
+    /// Optional webhook URL told when a member confirms their own email address: by following the
+    /// confirmation link, by a provider sign-in that verified it, or by linking a provider whose
+    /// verified address is the one on the account. While it is unset nothing is sent. When
+    /// configured, Nocturne POSTs once for each confirmation, after it is stored:
+    /// <code>
+    /// { "subjectId": "...", "email": "the confirmed address", "confirmedAt": "2026-11-21T10:30:00Z" }
+    /// </code>
+    /// and reads nothing of the answer; a failed call is logged and not retried. A confirmation an
+    /// operator makes through the admin API is not sent, so an operator that writes the address
+    /// back on this call does not receive its own write. Like every operator webhook the request
+    /// carries no credential of its own: the receiver authenticates it by a secret in the URL it
+    /// configured here.
+    /// </summary>
+    public string? EmailConfirmedWebhookUrl { get; set; }
+
+    /// <summary>
     /// Whether <paramref name="url"/> is unset or an absolute http or https URL, the only webhook
     /// targets a delivery can reach. Checked when the options bind, so a bad value stops startup.
     /// </summary>

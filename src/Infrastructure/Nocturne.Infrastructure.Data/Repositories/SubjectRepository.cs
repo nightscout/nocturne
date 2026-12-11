@@ -519,29 +519,82 @@ public class SubjectRepository : ISubjectRepository
                     .SetProperty(x => x.UpdatedAt, db.NowAtStoredPrecision()), ct);
             if (updated == 1)
             {
-                RefreshTrackedConfirmation(db, subjectId, at);
-                return new EmailConfirmation.Confirmed(at);
+                RefreshTrackedEmail(db, subjectId, at, email: null);
+                return new EmailConfirmation.Confirmed(at, JustNow: true);
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<EmailConfirmation> SetConfirmedEmailAsync(
+        Guid subjectId, string email, DateTime now, bool replaceConfirmed, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        var at = NocturneDbContext.AtStoredPrecision(now);
+        var address = email.Trim();
+
+        // As in ConfirmEmailAsync: the rule is decided on the row just read, and the statement is a
+        // compare-and-set on both columns read, so an address or confirmation that changed in
+        // between is re-read rather than overwritten. A second change is refused.
+        for (var attempt = 0; ; attempt++)
+        {
+            var stored = await db.Subjects.AsNoTracking().FirstOrDefaultAsync(s => s.Id == subjectId, ct);
+            if (stored is null)
+                return new EmailConfirmation.NotFound();
+            if (!AccountOfThisServer.Is(stored.Kind))
+                return new EmailConfirmation.AddressMismatch();
+
+            var same = EmailAddresses.AreSame(stored.Email, address);
+            if (same && stored.EmailConfirmedAt is { } first)
+                return new EmailConfirmation.Confirmed(first);
+            if (!same && stored.EmailConfirmedAt is not null && !replaceConfirmed)
+                return new EmailConfirmation.AddressMismatch();
+            if (attempt == 2)
+                return new EmailConfirmation.AddressMismatch();
+
+            var storedEmail = stored.Email;
+            var storedConfirmedAt = stored.EmailConfirmedAt;
+            var written = same ? storedEmail! : address;
+            var updated = await db.Subjects
+                .Where(s => s.Id == subjectId && s.Email == storedEmail && s.EmailConfirmedAt == storedConfirmedAt)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.Email, written)
+                    .SetProperty(x => x.EmailConfirmedAt, (DateTime?)at)
+                    .SetProperty(x => x.UpdatedAt, db.NowAtStoredPrecision()), ct);
+            if (updated == 1)
+            {
+                RefreshTrackedEmail(db, subjectId, at, written);
+                return new EmailConfirmation.Confirmed(at, JustNow: true);
             }
         }
     }
 
     /// <summary>
-    /// The confirmation statement bypasses the tracker, so a copy a unit of work holds would
+    /// The confirmation statements bypass the tracker, so a copy a unit of work holds would
     /// otherwise be written back stale. A reload would drop the unit's staged edits, so only the
-    /// confirmation is brought up to date, unless the unit stages a pair of its own, which
-    /// overwrites it.
+    /// confirmation, and the address when <paramref name="email"/> names the one written, are
+    /// brought up to date, unless the unit stages a pair of its own, which overwrites them.
     /// </summary>
-    private void RefreshTrackedConfirmation(NocturneDbContext db, Guid subjectId, DateTime at)
+    private void RefreshTrackedEmail(NocturneDbContext db, Guid subjectId, DateTime at, string? email)
     {
         if (_unit is null
             || db.ChangeTracker.Entries<SubjectEntity>().FirstOrDefault(e => e.Entity.Id == subjectId) is not { } tracked
-            || tracked.Property(s => s.EmailConfirmedAt).IsModified)
+            || tracked.Property(s => s.EmailConfirmedAt).IsModified
+            || tracked.Property(s => s.Email).IsModified)
             return;
 
         var confirmation = tracked.Property(s => s.EmailConfirmedAt);
         confirmation.OriginalValue = at;
         confirmation.CurrentValue = at;
         confirmation.IsModified = false;
+
+        if (email is null)
+            return;
+        var address = tracked.Property(s => s.Email);
+        address.OriginalValue = email;
+        address.CurrentValue = email;
+        address.IsModified = false;
     }
 
     /// <summary>
