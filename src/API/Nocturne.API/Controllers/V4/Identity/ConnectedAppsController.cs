@@ -13,9 +13,7 @@ namespace Nocturne.API.Controllers.V4.Identity;
 /// The OAuth apps the signed-in account has connected. A caller can list these apps and revoke an
 /// app's access.
 /// </summary>
-/// <remarks>
-/// Filters to <c>grant_type = 'app'</c> so direct and follower grants are managed elsewhere.
-/// </remarks>
+/// <remarks>Which grants it lists and revokes: <see cref="IOAuthGrantService.RevokeOwnAppGrantAsync"/>.</remarks>
 /// <seealso cref="IOAuthGrantService"/>
 /// <seealso cref="IOAuthTokenService"/>
 [ApiController]
@@ -49,7 +47,7 @@ public class ConnectedAppsController : ControllerBase
     /// List all connected apps (OAuth app grants) for the authenticated user
     /// on the current tenant.
     /// </summary>
-    /// <inheritdoc cref="IOAuthGrantService.GetGrantsForSubjectAsync"/>
+    /// <inheritdoc cref="IOAuthGrantService.GetOwnAppGrantsAsync"/>
     [HttpGet]
     [RemoteQuery]
     [ProducesResponseType(typeof(List<ConnectedAppDto>), StatusCodes.Status200OK)]
@@ -61,10 +59,7 @@ public class ConnectedAppsController : ControllerBase
             return Unauthorized();
         }
 
-        var grants = await _grantService.GetGrantsForSubjectAsync(subjectId.Value, ct);
-
-        var apps = grants
-            .Where(g => g.GrantType == OAuthGrantTypes.App && !g.IsRevoked)
+        var apps = (await _grantService.GetOwnAppGrantsAsync(subjectId.Value, ct))
             .OrderByDescending(g => g.LastUsedAt ?? g.CreatedAt)
             .ToList();
 
