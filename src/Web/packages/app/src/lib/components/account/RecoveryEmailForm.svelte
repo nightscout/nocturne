@@ -37,9 +37,14 @@
       if (outcome) {
         onSaved(outcome);
       } else {
-        error = describeSubmitError(err, "We could not save your recovery email. Check the address and try again.", {
-          email_links_unavailable: "This site cannot send email, so it cannot confirm a recovery email.",
-        });
+        error = describeSubmitError(
+          err,
+          "We could not save your recovery email. Check the address and try again.",
+          {
+            email_links_unavailable:
+              "This site cannot send email, so it cannot confirm a recovery email.",
+          }
+        );
       }
     } finally {
       isSaving = false;
@@ -68,7 +73,9 @@
       {submitLabel}
     </Button>
     {#if onSkip}
-      <Button type="button" variant="outline" disabled={isSaving} onclick={onSkip}>Skip for now</Button>
+      <Button type="button" variant="outline" disabled={isSaving} onclick={onSkip}
+        >Skip for now</Button
+      >
     {/if}
     {#if onCancel}
       <Button type="button" variant="outline" disabled={isSaving} onclick={onCancel}>Cancel</Button>

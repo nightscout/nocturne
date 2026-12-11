@@ -166,7 +166,6 @@ public class AlertRulesControllerChannelDestinationTests
             PlatformUserId = platformUserId,
             TenantId = Tenant,
             NocturneUserId = Subject,
-            IsActive = true,
         });
         await db.SaveChangesAsync();
     }
@@ -360,7 +359,6 @@ public class AlertRulesControllerChannelDestinationTests
             PlatformUserId = DiscordUserSnowflake,
             TenantId = Tenant,
             NocturneUserId = Guid.CreateVersion7(),
-            IsActive = true,
         });
         await db.SaveChangesAsync();
 

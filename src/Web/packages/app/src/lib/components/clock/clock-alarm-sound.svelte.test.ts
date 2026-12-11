@@ -1,16 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  AlarmUrgency,
-  ClockAlarmSound as Sound,
-  type ClockAlertDto,
-} from "@nocturne/api-client";
+import { AlarmUrgency, ClockAlarmSound as Sound, type ClockAlertDto } from "@nocturne/api-client";
 
 const stop = vi.hoisted(() => vi.fn());
 const audio = vi.hoisted(() => ({
   unlockAlarmAudio: vi.fn(async () => true),
-  startAlarmSound: vi.fn(
-    (_id: string, _options?: unknown): ReturnType<typeof playback> | null =>
-      playback(Promise.resolve())
+  startAlarmSound: vi.fn((_id: string, _options?: unknown): ReturnType<typeof playback> | null =>
+    playback(Promise.resolve())
   ),
   watchAlarmAudio: vi.fn((_onChange: (running: boolean) => void) => () => {}),
 }));
@@ -37,11 +32,7 @@ const played = () => audio.startAlarmSound.mock.calls.map(([id]) => id);
 function playUntilStopped() {
   let end: (() => void) | null = null;
   audio.startAlarmSound.mockImplementation((id: string) =>
-    playback(
-      id === "chime"
-        ? Promise.resolve()
-        : new Promise<void>((resolve) => (end = resolve))
-    )
+    playback(id === "chime" ? Promise.resolve() : new Promise<void>((resolve) => (end = resolve)))
   );
   stop.mockImplementation(() => end?.());
 }

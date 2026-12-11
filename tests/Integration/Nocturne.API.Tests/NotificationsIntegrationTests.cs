@@ -133,13 +133,13 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
     public async Task ATypeTurnedOffLeavesTheBellButStaysListed()
     {
         var due = await WithServiceAsync(s => s.CreateNotificationAsync(
-            OwnerUserId, InAppNotificationType.TrackerAlert.ToWireString(), "Change site"));
+            OwnerUserId, InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(), "Change site"));
         var approved = await WithServiceAsync(s => s.CreateNotificationAsync(
             OwnerUserId, InAppNotificationType.MembershipApproved.ToWireString(), "Approved"));
         using var owner = await OwnerSessionClientAsync();
 
         var off = await owner.PutAsJsonAsync(
-            "/api/v4/notifications/bell-settings", new { type = "tracker.alert", shownInBell = false });
+            "/api/v4/notifications/bell-settings", new { type = "meal_matching.suggested_match", shownInBell = false });
         off.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var listed = await GetActiveOverHttpAsync();
@@ -148,10 +148,10 @@ public class NotificationsIntegrationTests : ApiIntegrationTestBase
 
         var settings = await AuthenticatedClient.GetFromJsonAsync<List<NotificationBellSetting>>(
             "/api/v4/notifications/bell-settings");
-        settings!.Where(s => !s.ShownInBell).Select(s => s.Type).Should().Equal(InAppNotificationType.TrackerAlert);
+        settings!.Where(s => !s.ShownInBell).Select(s => s.Type).Should().Equal(InAppNotificationType.MealMatchingSuggestedMatch);
 
         var on = await owner.PutAsJsonAsync(
-            "/api/v4/notifications/bell-settings", new { type = "tracker.alert", shownInBell = true });
+            "/api/v4/notifications/bell-settings", new { type = "meal_matching.suggested_match", shownInBell = true });
         on.StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await GetActiveOverHttpAsync()).Should().ContainSingle(n => n.Id == due.Id).Which.ShownInBell.Should().BeTrue();
     }

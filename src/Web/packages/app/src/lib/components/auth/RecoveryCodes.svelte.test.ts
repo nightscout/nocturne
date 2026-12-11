@@ -41,11 +41,7 @@ describe("RecoveryCodes save gate", () => {
 
     await page.getByRole("button", { name: "Copy recovery codes" }).click();
 
-    await expect
-      .element(page.getByText(/browser blocked clipboard access/))
-      .toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Done" }))
-      .toBeDisabled();
+    await expect.element(page.getByText(/browser blocked clipboard access/)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Done" })).toBeDisabled();
   });
 });

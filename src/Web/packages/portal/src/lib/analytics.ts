@@ -36,6 +36,7 @@ export const DOCS_SECTION_IDS = [
   'configuration',
   'observability',
   'windows-widget',
+  'browser-extension',
   'connecting-apps',
   'sdks',
   'api-reference',

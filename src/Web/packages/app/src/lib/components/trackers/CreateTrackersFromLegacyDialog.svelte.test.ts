@@ -69,7 +69,10 @@ describe("CreateTrackersFromLegacyDialog", () => {
 
   it("converts the selected kinds and lists the trackers it created", async () => {
     createFromLegacy.mockResolvedValue({
-      definitions: [{ id: "d1", name: "Infusion Site" }, { id: "d2", name: "CGM Sensor" }],
+      definitions: [
+        { id: "d1", name: "Infusion Site" },
+        { id: "d2", name: "CGM Sensor" },
+      ],
       instances: [],
       failedKinds: [],
     });

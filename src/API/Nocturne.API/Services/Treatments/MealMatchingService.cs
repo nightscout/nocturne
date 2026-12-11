@@ -318,9 +318,9 @@ public class MealMatchingService : IMealMatchingService
 
         var actions = new List<NotificationActionDto>
         {
-            new() { ActionId = "accept", Label = "Accept", Variant = "default" },
-            new() { ActionId = "review", Label = "Review", Variant = "outline" },
-            new() { ActionId = "dismiss", Label = "Dismiss", Variant = "outline" },
+            new() { ActionId = NotificationActionId.Accept.ToWireString(), Label = "Accept", Variant = "default" },
+            new() { ActionId = NotificationActionId.Review.ToWireString(), Label = "Review", Variant = "outline" },
+            new() { ActionId = NotificationActionId.Dismiss.ToWireString(), Label = "Dismiss", Variant = "outline" },
         };
 
         var metadata = new Dictionary<string, object>

@@ -105,7 +105,7 @@
   const sides = $derived<ThresholdSide[]>(
     mode === TrackerMode.Duration && lifespanHours === undefined && side !== "before"
       ? ["after"]
-      : ["before", "after"],
+      : ["before", "after"]
   );
 
   const issue = $derived(thresholdIssue(notification.hours, mode, lifespanHours));

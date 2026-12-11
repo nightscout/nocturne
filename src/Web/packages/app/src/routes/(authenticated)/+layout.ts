@@ -26,9 +26,7 @@ export const load: LayoutLoad = async ({ data, url, parent }) => {
   // expired or been signed out elsewhere is caught here, where the server would have redirected.
   // A guest holds no session marker; its link's expiry stands in for it.
   if (browser && data.user && !isShareHost(location.hostname)) {
-    const ended = data.isGuestSession
-      ? guestLinkExpired(data.guestExpiresAt)
-      : !hasSessionCookie();
+    const ended = data.isGuestSession ? guestLinkExpired(data.guestExpiresAt) : !hasSessionCookie();
     if (ended) {
       redirect(303, signInAddress(url.pathname + url.search));
     }

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { beganIn, dayInReviewSearch, hourOfSlot, hourSpan, longestFirst, shareBars } from "./loop-health-view";
+import {
+  beganIn,
+  dayInReviewSearch,
+  hourOfSlot,
+  hourSpan,
+  longestFirst,
+  shareBars,
+} from "./loop-health-view";
 
 describe("loop-health-view", () => {
   it("draws each measured hour as a bar, keeping a zero and skipping an unmeasured hour", () => {
@@ -36,7 +43,9 @@ describe("loop-health-view", () => {
   });
 
   it("opens Day in Review on the local day and time a gap began", () => {
-    expect(dayInReviewSearch({ date: "2026-10-03", startMinuteOfDay: 1410 })).toBe("date=2026-10-03&time=23:30");
+    expect(dayInReviewSearch({ date: "2026-10-03", startMinuteOfDay: 1410 })).toBe(
+      "date=2026-10-03&time=23:30"
+    );
   });
 
   it("reads the hour a slot falls in", () => {

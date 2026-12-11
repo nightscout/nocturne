@@ -36,7 +36,10 @@
       answeredHere === markKey ||
       !marksQuery ||
       marksQuery.current === undefined ||
-      marksQuery.current.some((mark) => mark.markKey === markKey && (mark.status === "dismissed" || mark.status === "completed")),
+      marksQuery.current.some(
+        (mark) =>
+          mark.markKey === markKey && (mark.status === "dismissed" || mark.status === "completed")
+      )
   );
 
   const coach = getCoachMarkContext();
@@ -74,11 +77,21 @@
 
 {#if wrapped.year}
   <Dialog.Root open={opened && !seen} onOpenChange={(open) => !open && answer("dismissed")}>
-    <Dialog.Content class="overflow-hidden sm:max-w-sm" showClose={false} data-testid="wrapped-announcement">
+    <Dialog.Content
+      class="overflow-hidden sm:max-w-sm"
+      showClose={false}
+      data-testid="wrapped-announcement"
+    >
       <div class="relative -mx-6 -mt-6 h-28 bg-(image:--sky)" style:--sky={sky} aria-hidden="true">
         <svg viewBox="0 0 320 112" preserveAspectRatio="none" class="absolute inset-0 size-full">
           {#each stars as star, i (i)}
-            <circle cx={star.u * 320} cy={star.v * 112} r={star.r} class="fill-white" opacity={star.a} />
+            <circle
+              cx={star.u * 320}
+              cy={star.v * 112}
+              r={star.r}
+              class="fill-white"
+              opacity={star.a}
+            />
           {/each}
         </svg>
       </div>

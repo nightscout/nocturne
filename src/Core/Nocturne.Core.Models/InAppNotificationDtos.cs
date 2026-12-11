@@ -14,7 +14,7 @@ public class InAppNotificationDto
     public Guid Id { get; set; }
 
     /// <summary>
-    /// Dotted string type for categorization and handling (e.g., "tracker.alert", "glucose.predicted_low")
+    /// Dotted string type for categorization and handling (e.g., "alert.firing", "meal_matching.suggested_match")
     /// </summary>
     public string Type { get; set; } = string.Empty;
 

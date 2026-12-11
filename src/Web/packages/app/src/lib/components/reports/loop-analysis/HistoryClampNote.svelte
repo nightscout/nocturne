@@ -8,7 +8,11 @@
   import { plural } from "#lib/utils/plural.js";
 
   interface Props {
-    response: { historyClamped?: boolean; historyWindowHours?: number; rangeOutsideHistory?: boolean };
+    response: {
+      historyClamped?: boolean;
+      historyWindowHours?: number;
+      rangeOutsideHistory?: boolean;
+    };
     children?: Snippet;
   }
 
@@ -16,7 +20,10 @@
 </script>
 
 {#if response.historyClamped}
-  <p class="flex items-start gap-2 text-sm text-muted-foreground" data-testid="loop-analysis-history-clamp">
+  <p
+    class="flex items-start gap-2 text-sm text-muted-foreground"
+    data-testid="loop-analysis-history-clamp"
+  >
     <Clock class="mt-0.5 size-4 shrink-0" />
     <span>
       {#if response.rangeOutsideHistory}

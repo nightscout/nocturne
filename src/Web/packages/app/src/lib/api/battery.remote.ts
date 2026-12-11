@@ -8,38 +8,26 @@ const batteryReportSchema = DateRangeSchema.extend({
 });
 
 /** Get all data needed for the battery report page */
-export const getBatteryReportData = query(
-  batteryReportSchema,
-  async (props) => {
-    const { locals } = getRequestEvent();
-    const { apiClient } = locals;
+export const getBatteryReportData = query(batteryReportSchema, async (props) => {
+  const { locals } = getRequestEvent();
+  const { apiClient } = locals;
 
-    const { startDate: fromDate, endDate: toDate } =
-      await resolveReportRange(props);
+  const { startDate: fromDate, endDate: toDate } = await resolveReportRange(props);
 
-    const [statistics, cycles, readings] = await Promise.all([
-      apiClient.battery.getBatteryStatistics(
-        props.device ?? undefined,
-        fromDate,
-        toDate
-      ),
-      apiClient.battery.getChargeCycles(
-        props.device ?? undefined,
-        fromDate,
-        toDate,
-        props.cycleLimit
-      ),
-      apiClient.battery.getBatteryReadings(
-        props.device ?? undefined,
-        fromDate,
-        toDate
-      ),
-    ]);
+  const [statistics, cycles, readings] = await Promise.all([
+    apiClient.battery.getBatteryStatistics(props.device ?? undefined, fromDate, toDate),
+    apiClient.battery.getChargeCycles(
+      props.device ?? undefined,
+      fromDate,
+      toDate,
+      props.cycleLimit
+    ),
+    apiClient.battery.getBatteryReadings(props.device ?? undefined, fromDate, toDate),
+  ]);
 
-    return {
-      statistics: statistics ?? [],
-      cycles: cycles ?? [],
-      readings: readings ?? [],
-    };
-  }
-);
+  return {
+    statistics: statistics ?? [],
+    cycles: cycles ?? [],
+    readings: readings ?? [],
+  };
+});

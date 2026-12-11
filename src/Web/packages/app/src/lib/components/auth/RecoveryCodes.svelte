@@ -22,9 +22,9 @@
   let confirmedWrittenDown = $state(false);
 
   /**
-   * Losing these codes can lock someone out of their own data, so the gate only
-   * opens once the codes have actually left the screen — a failed clipboard
-   * write (insecure context, denied permission) must not count as saved.
+   * Losing these codes can lock someone out of their own data, so the gate only opens once the
+   * codes have actually left the screen — a failed clipboard write (insecure context, denied
+   * permission) must not count as saved.
    */
   const codesSaved = $derived(copied || downloaded || confirmedWrittenDown);
 
@@ -67,28 +67,21 @@
       <h3 class="font-medium">Recovery codes</h3>
     </div>
     <p class="text-sm text-muted-foreground">
-      Save these recovery codes in a safe place. If you lose access to your
-      passkey, you can use one of these codes to sign in. Each code can only be
-      used once.
+      Save these recovery codes in a safe place. If you lose access to your passkey, you can use one
+      of these codes to sign in. Each code can only be used once.
     </p>
 
     {#if codes.length > 0}
       <div class="grid grid-cols-2 gap-2 rounded-lg border bg-muted/50 p-4">
         {#each codes as code, i (i)}
-          <code
-            class="rounded bg-background px-2 py-1 text-center text-sm font-mono break-all"
-          >
+          <code class="rounded bg-background px-2 py-1 text-center text-sm font-mono break-all">
             {code}
           </code>
         {/each}
       </div>
 
       <div class="grid gap-2 @sm:grid-cols-2">
-        <Button
-          variant={copied ? "outline" : "default"}
-          class="w-full"
-          onclick={copyRecoveryCodes}
-        >
+        <Button variant={copied ? "outline" : "default"} class="w-full" onclick={copyRecoveryCodes}>
           {#if copied}
             <Check class="mr-2 h-4 w-4" />
             Codes copied
@@ -114,8 +107,8 @@
         >
           <TriangleAlert class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
           <p class="text-sm text-destructive">
-            The codes were not copied. Your browser blocked clipboard access.
-            Download them, or write them down and confirm below.
+            The codes were not copied. Your browser blocked clipboard access. Download them, or
+            write them down and confirm below.
           </p>
         </div>
       {/if}
@@ -124,8 +117,7 @@
         <label class="flex items-start gap-2 text-sm">
           <Checkbox
             checked={confirmedWrittenDown}
-            onCheckedChange={(checked: boolean) =>
-              (confirmedWrittenDown = checked)}
+            onCheckedChange={(checked: boolean) => (confirmedWrittenDown = checked)}
           />
           <span>I wrote down my recovery codes</span>
         </label>
@@ -138,18 +130,12 @@
       {/if}
     {:else}
       <p class="text-sm text-muted-foreground">
-        No recovery codes were returned. You can generate new ones later from
-        your account settings.
+        No recovery codes were returned. You can generate new ones later from your account settings.
       </p>
     {/if}
   </div>
 
-  <Button
-    class="w-full"
-    size="lg"
-    disabled={codes.length > 0 && !codesSaved}
-    onclick={onContinue}
-  >
+  <Button class="w-full" size="lg" disabled={codes.length > 0 && !codesSaved} onclick={onContinue}>
     {continueLabel}
   </Button>
 </div>

@@ -27,57 +27,6 @@ public static class BuiltInNotificationTemplates
     {
         registry.Register(new NotificationTemplate
         {
-            Type = InAppNotificationType.TrackerUnconfigured.ToWireString(),
-            Category = NotificationCategory.ActionRequired,
-            NamesSubject = false,
-            DefaultUrgency = NotificationUrgency.Info,
-            Icon = "settings-2",
-            Source = "tracker-service"
-        });
-
-        registry.Register(new NotificationTemplate
-        {
-            Type = InAppNotificationType.TrackerAlert.ToWireString(),
-            Category = NotificationCategory.Alert,
-            NamesSubject = false,
-            DefaultUrgency = NotificationUrgency.Warn,
-            Icon = "timer",
-            Source = "tracker-service"
-        });
-
-        registry.Register(new NotificationTemplate
-        {
-            Type = InAppNotificationType.SystemStatisticsSummary.ToWireString(),
-            Category = NotificationCategory.Informational,
-            NamesSubject = false,
-            DefaultUrgency = NotificationUrgency.Info,
-            Icon = "info",
-            Source = "system"
-        });
-
-        registry.Register(new NotificationTemplate
-        {
-            Type = InAppNotificationType.SystemHelpResponse.ToWireString(),
-            Category = NotificationCategory.Informational,
-            NamesSubject = false,
-            DefaultUrgency = NotificationUrgency.Info,
-            Icon = "help-circle",
-            Source = "system"
-        });
-
-        registry.Register(new NotificationTemplate
-        {
-            Type = InAppNotificationType.GlucosePredictedLow.ToWireString(),
-            Category = NotificationCategory.Alert,
-            NamesSubject = false,
-            DefaultUrgency = NotificationUrgency.Urgent,
-            Icon = "trending-down",
-            Source = "glucose-engine",
-            AlwaysInBell = AlwaysInBellReason.Safety
-        });
-
-        registry.Register(new NotificationTemplate
-        {
             Type = InAppNotificationType.MealMatchingSuggestedMatch.ToWireString(),
             Category = NotificationCategory.ActionRequired,
             NamesSubject = false,
@@ -230,7 +179,7 @@ public static class BuiltInNotificationTemplates
             [
                 new NotificationActionDto
                 {
-                    ActionId = InstanceKeyChangeService.OpenPlatformSettingsActionId,
+                    ActionId = NotificationActionId.OpenPlatformSettings.ToWireString(),
                     Label = NotificationLabel.OpenPlatformSettings.ToWireString(),
                     Icon = "key-round",
                     Variant = "default"
@@ -268,7 +217,8 @@ public static class BuiltInNotificationTemplates
             Category = NotificationCategory.Alert,
             NamesSubject = false,
             AlwaysInBell = AlwaysInBellReason.AlertRuleChannel,
-            RaisedOnDevice = true
+            RaisedOnDevice = true,
+            MirroredToDevices = false
         });
 
         registry.Register(new NotificationTemplate
@@ -315,7 +265,7 @@ public static class BuiltInNotificationTemplates
 
     private static NotificationActionDto ReleaseNotesAction() => new()
     {
-        ActionId = ReleaseNoticeJob.ReleaseNotesActionId,
+        ActionId = NotificationActionId.ReleaseNotes.ToWireString(),
         Label = NotificationLabel.ReleaseNotes.ToWireString(),
         Icon = "info",
         Variant = "default"

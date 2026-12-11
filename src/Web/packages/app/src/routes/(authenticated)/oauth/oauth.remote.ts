@@ -1,6 +1,4 @@
-/**
- * Remote functions for OAuth device authorization and consent flows
- */
+/** Remote functions for OAuth device authorization and consent flows */
 import { getRequestEvent, query, form } from "$app/server";
 import { z } from "zod";
 import { error, invalid, redirect } from "@sveltejs/kit";
@@ -22,9 +20,7 @@ async function fetchDeviceInfo(userCode: string) {
 // Query Functions
 // ============================================================================
 
-/**
- * Get device code info for the device authorization page
- */
+/** Get device code info for the device authorization page */
 export const getDeviceInfo = query(
   z.object({
     userCode: z.string().min(1, "User code is required"),
@@ -38,9 +34,7 @@ export const getDeviceInfo = query(
   }
 );
 
-/**
- * Get client info for the consent page
- */
+/** Get client info for the consent page */
 export const getClientInfo = query(
   z.object({
     clientId: z.string().min(1, "Client ID is required"),
@@ -67,14 +61,14 @@ const deviceLookupSchema = z.object({
   user_code: z.string().min(1, "User code is required"),
 });
 
-/**
- * Form handler to look up a device code
- */
+/** Form handler to look up a device code */
 export const lookupDeviceForm = form(deviceLookupSchema, async (data, issue) => {
   try {
     return { deviceInfo: await fetchDeviceInfo(data.user_code) };
   } catch {
-    invalid(issue.user_code("Invalid or expired device code. Please check the code and try again."));
+    invalid(
+      issue.user_code("Invalid or expired device code. Please check the code and try again.")
+    );
   }
 });
 
@@ -82,9 +76,7 @@ const deviceApproveSchema = z.object({
   user_code: z.string().min(1, "User code is required"),
 });
 
-/**
- * Form handler to approve a device authorization request
- */
+/** Form handler to approve a device authorization request */
 export const approveDeviceForm = form(deviceApproveSchema, async (data, issue) => {
   try {
     await deviceApprove({ user_code: data.user_code, approved: true });
@@ -92,16 +84,12 @@ export const approveDeviceForm = form(deviceApproveSchema, async (data, issue) =
   } catch (err) {
     console.error("Error approving device:", err);
     invalid(
-      issue.user_code(
-        describeSubmitError(err, "The device code has expired or is no longer valid")
-      )
+      issue.user_code(describeSubmitError(err, "The device code has expired or is no longer valid"))
     );
   }
 });
 
-/**
- * Form handler to deny a device authorization request
- */
+/** Form handler to deny a device authorization request */
 export const denyDeviceForm = form(deviceApproveSchema, async (data, issue) => {
   try {
     await deviceApprove({ user_code: data.user_code, approved: false });
@@ -109,9 +97,7 @@ export const denyDeviceForm = form(deviceApproveSchema, async (data, issue) => {
   } catch (err) {
     console.error("Error denying device:", err);
     invalid(
-      issue.user_code(
-        describeSubmitError(err, "The device code has expired or is no longer valid")
-      )
+      issue.user_code(describeSubmitError(err, "The device code has expired or is no longer valid"))
     );
   }
 });
@@ -130,10 +116,7 @@ const consentSchema = z.object({
   limit_to_24_hours: z.string().optional(),
 });
 
-/**
- * Form handler for OAuth consent approval/denial
- * Returns the redirect URL from the API response
- */
+/** Form handler for OAuth consent approval/denial Returns the redirect URL from the API response */
 export const consentForm = form(consentSchema, async (data, issue) => {
   const event = getRequestEvent();
   if (!event) {
@@ -193,9 +176,10 @@ export const consentForm = form(consentSchema, async (data, issue) => {
     return;
   }
 
-  if (response.status === 401) {
-    throw redirect(303, locals.signInAddress());
-  }
+  if (response.status === 401) throw error(401, "Unauthorized");
 
-  throw error(502, `The authorization server sent an unexpected response (status ${response.status}).`);
+  throw error(
+    502,
+    `The authorization server sent an unexpected response (status ${response.status}).`
+  );
 });

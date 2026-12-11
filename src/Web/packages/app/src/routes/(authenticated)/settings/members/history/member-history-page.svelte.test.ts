@@ -77,7 +77,7 @@ beforeEach(() => {
   nav.data.effectivePermissions = ["members.manage"];
   nav.url = new URL("http://localhost/settings/members/history");
   mocks.getMembers.mockReturnValue(
-    remoteQuery(() => [{ id: "m1", subjectId: memberId, name: "Sam" }]),
+    remoteQuery(() => [{ id: "m1", subjectId: memberId, name: "Sam" }])
   );
   mocks.getRoles.mockReturnValue(remoteQuery(() => []));
 });
@@ -87,7 +87,9 @@ describe("member history page", () => {
     mocks.getMemberHistory.mockReturnValue(pageOf(entries(2), 0, 2));
     render(HistoryPage);
 
-    await expect.element(browserPage.getByRole("heading", { name: "Member history" })).toBeVisible();
+    await expect
+      .element(browserPage.getByRole("heading", { name: "Member history" }))
+      .toBeVisible();
     const rows = browserPage.getByRole("listitem");
     await expect.element(rows.first()).toHaveTextContent("Alex gave Sam the role role-0.");
     await expect.element(rows.last()).toHaveTextContent("Alex gave Sam the role role-1.");
@@ -122,7 +124,7 @@ describe("member history page", () => {
 
   it("pages 25 at a time", async () => {
     mocks.getMemberHistory.mockImplementation(({ offset }: { offset: number }) =>
-      offset === 0 ? pageOf(entries(25), 0, 30) : pageOf(entries(5, 25), 25, 30),
+      offset === 0 ? pageOf(entries(25), 0, 30) : pageOf(entries(5, 25), 25, 30)
     );
     render(HistoryPage);
 
@@ -184,7 +186,9 @@ describe("member history page", () => {
   });
 
   it("heads a GUID that no member list or entry names with a neutral name", async () => {
-    nav.url = new URL("http://localhost/settings/members/history?member=99999999-9999-9999-9999-999999999999");
+    nav.url = new URL(
+      "http://localhost/settings/members/history?member=99999999-9999-9999-9999-999999999999"
+    );
     mocks.getMemberHistory.mockReturnValue(pageOf([], 0, 0));
     render(HistoryPage);
 
@@ -196,7 +200,7 @@ describe("member history page", () => {
     nav.url = new URL(`http://localhost/settings/members/history?member=${memberId}`);
     mocks.getMembers.mockReturnValue(remoteQuery(() => []));
     mocks.getMemberHistory.mockReturnValue(
-      pageOf([{ ...entries(1)[0], member: { subjectId: memberId } }], 0, 1),
+      pageOf([{ ...entries(1)[0], member: { subjectId: memberId } }], 0, 1)
     );
     render(HistoryPage);
 
@@ -205,7 +209,7 @@ describe("member history page", () => {
 
   it("sends exactly one read, from the first page, when the filter changes on a later page", async () => {
     mocks.getMemberHistory.mockImplementation(({ offset }: { offset: number }) =>
-      pageOf(entries(25, offset), offset, 60),
+      pageOf(entries(25, offset), offset, 60)
     );
     render(HistoryPage);
     await expect.element(browserPage.getByText("1–25 of 60")).toBeVisible();
@@ -229,12 +233,16 @@ describe("member history page, a member whose access ended", () => {
   it("states the day the access ended above the changes, apart from them", async () => {
     nav.url = new URL(`http://localhost/settings/members/history?member=${memberId}`);
     mocks.getMemberHistory.mockReturnValue(
-      remoteQuery(() => ({ data: entries(1), pagination: { limit: 25, offset: 0, total: 1 }, accessEndedAt: ended })),
+      remoteQuery(() => ({
+        data: entries(1),
+        pagination: { limit: 25, offset: 0, total: 1 },
+        accessEndedAt: ended,
+      }))
     );
     render(HistoryPage);
 
     const line = browserPage.getByText(
-      `Access ended on ${formatMediumDate(new Date(2026, 10, 20))}.`,
+      `Access ended on ${formatMediumDate(new Date(2026, 10, 20))}.`
     );
     await expect.element(line).toBeVisible();
     expect(browserPage.getByRole("listitem").elements()).toHaveLength(1);

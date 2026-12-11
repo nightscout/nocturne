@@ -8,7 +8,11 @@
   import { onMount } from "svelte";
   import { getReportSubject } from "#lib/api/reports.remote.js";
   import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
-  import { formatLocale, formatMediumDateRange, formatMediumDateTime } from "#lib/utils/formatting.js";
+  import {
+    formatLocale,
+    formatMediumDateRange,
+    formatMediumDateTime,
+  } from "#lib/utils/formatting.js";
   import { dayCount, endOfDay, startOfDay } from "#lib/utils/date-range.js";
   import { cssString } from "./css-string";
   import type { ReportPrintMeta } from "./report-print.svelte";
@@ -36,18 +40,16 @@
     if (!period) return null;
     if ("label" in period) return period.label;
     const days = dayCount(period.from, period.to);
-    const range = formatMediumDateRange(
-      startOfDay(period.from),
-      endOfDay(period.to)
-    );
+    const range = formatMediumDateRange(startOfDay(period.from), endOfDay(period.to));
     // eslint-disable-next-line count/no-count-guard -- a one-day range names no length
     return days === 1 ? range : `${range} (${daysText(days)})`;
   });
 
   let printedAt = $state(new Date());
   /**
-   * The footer names the subject, which the server renders before its query resolves, so the rules are
-   * written only in the browser, where they are printed: written on the server they differ on hydration.
+   * The footer names the subject, which the server renders before its query resolves, so the rules
+   * are written only in the browser, where they are printed: written on the server they differ on
+   * hydration.
    */
   let hydrated = $state(false);
   onMount(() => {
@@ -86,9 +88,13 @@
   </div>
   <dl class="mt-2 grid grid-cols-[auto_1fr_auto_1fr] items-baseline gap-x-3 gap-y-1 text-xs">
     <dt class="text-muted-foreground">Patient</dt>
-    <dd class="font-semibold text-foreground">{#if name}{name}{:else}{@render writeIn()}{/if}</dd>
+    <dd class="font-semibold text-foreground">
+      {#if name}{name}{:else}{@render writeIn()}{/if}
+    </dd>
     <dt class="text-muted-foreground">Date of birth</dt>
-    <dd class="text-foreground">{#if dateOfBirth}{dateOfBirth}{:else}{@render writeIn()}{/if}</dd>
+    <dd class="text-foreground">
+      {#if dateOfBirth}{dateOfBirth}{:else}{@render writeIn()}{/if}
+    </dd>
     {#if periodText}
       <dt class="text-muted-foreground">Period</dt>
       <dd class="text-foreground">{periodText}</dd>

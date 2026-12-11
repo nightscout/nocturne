@@ -2,9 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 
 vi.mock("$app/env", () => ({ browser: true }));
 
-const { recordApiFailure, readApiFailures, clearApiFailures } = await import(
-  "./api-failure-log"
-);
+const { recordApiFailure, readApiFailures, clearApiFailures } = await import("./api-failure-log");
 
 function stubRoute(pathname: string) {
   vi.stubGlobal("window", { location: { pathname } });
@@ -47,10 +45,7 @@ describe("api-failure-log", () => {
     stubRoute("/settings/connectors");
     recordApiFailure(500, "Something went wrong");
 
-    expect(readApiFailures().map((f) => f.route)).toEqual([
-      "/reports",
-      "/settings/connectors",
-    ]);
+    expect(readApiFailures().map((f) => f.route)).toEqual(["/reports", "/settings/connectors"]);
   });
 
   it("records the same failure again once the dedupe window has passed", () => {

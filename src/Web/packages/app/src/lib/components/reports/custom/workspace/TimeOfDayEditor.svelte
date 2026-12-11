@@ -83,8 +83,17 @@
     {#each [{ edge: "from" as const, label: "Start", value: from, other: end }, { edge: "to" as const, label: "End", value: end, other: from }] as field (field.edge)}
       <div class="space-y-1">
         <Label for="{id}-{field.edge}" variant="option">{field.label}</Label>
-        <Select.Root type="single" value={String(field.value)} onValueChange={(v: string) => v && move(field.edge, v)}>
-          <Select.Trigger id="{id}-{field.edge}" size="touch-sm" class="w-full tabular-nums" data-testid="time-of-day-{field.edge}">
+        <Select.Root
+          type="single"
+          value={String(field.value)}
+          onValueChange={(v: string) => v && move(field.edge, v)}
+        >
+          <Select.Trigger
+            id="{id}-{field.edge}"
+            size="touch-sm"
+            class="w-full tabular-nums"
+            data-testid="time-of-day-{field.edge}"
+          >
             {minuteLabel(field.value)}
           </Select.Trigger>
           <Select.Content class="max-h-72">
@@ -100,6 +109,9 @@
   </div>
 
   <p class="text-sm tabular-nums" aria-live="polite" data-testid="time-of-day-window">
-    {#if overnight}{pastMidnightText(minuteLabel(from), minuteLabel(end))}{:else}{windowLabel(from, to)}{/if}
+    {#if overnight}{pastMidnightText(minuteLabel(from), minuteLabel(end))}{:else}{windowLabel(
+        from,
+        to
+      )}{/if}
   </p>
 </div>

@@ -73,7 +73,9 @@ describe("parseStorageEvent", () => {
   });
 
   it("names no record type on a legacy collection event", () => {
-    expect(parseStorageEvent({ colName: "treatments", doc: { _id: "t1" } }).recordType).toBeUndefined();
+    expect(
+      parseStorageEvent({ colName: "treatments", doc: { _id: "t1" } }).recordType
+    ).toBeUndefined();
   });
 });
 
@@ -96,9 +98,7 @@ describe("parseNotification", () => {
         raisedOnDevice: false,
       })
     ).toBeNull();
-    expect(
-      parseNotification({ id: 1, shownInBell: true, raisedOnDevice: false })
-    ).toBeNull();
+    expect(parseNotification({ id: 1, shownInBell: true, raisedOnDevice: false })).toBeNull();
     expect(parseNotification({ id: "n1", title: "t" })).toBeNull();
     expect(parseNotification({ id: "n1", shownInBell: true })).toBeNull();
     expect(parseNotification({ id: "n1", raisedOnDevice: false })).toBeNull();
@@ -317,9 +317,9 @@ describe("parseArchivedNotification", () => {
       shownInBell: true,
       raisedOnDevice: false,
     };
-    expect(
-      parseArchivedNotification({ notification, archiveReason: "Expired" })
-    ).toEqual(notification);
+    expect(parseArchivedNotification({ notification, archiveReason: "Expired" })).toEqual(
+      notification
+    );
   });
 
   it("rejects a flat notification, a wrapper with no usable notification and non-records", () => {

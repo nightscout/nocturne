@@ -3,7 +3,13 @@ import type { OAuthScope, PermissionAtom } from "@nocturne/api-client";
 
 export type Scope = `${OAuthScope}` | `${PermissionAtom}`;
 
-export type ScopeCategoryGroup = "record" | "therapy" | "account" | "administration" | "audit" | "oauth";
+export type ScopeCategoryGroup =
+  | "record"
+  | "therapy"
+  | "account"
+  | "administration"
+  | "audit"
+  | "oauth";
 
 /**
  * A category groups the scopes one row of a permission picker or summary grants. `read` and

@@ -1,0 +1,32 @@
+using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Controllers;
+using Nocturne.Core.Models.Configuration;
+
+namespace Nocturne.API.Tests.Controllers;
+
+[Trait("Category", "Unit")]
+public class MetadataControllerChartOptionsTests
+{
+    [Fact]
+    public void GetChartOptions_ServesTheNumbersAClockElementAccepts()
+    {
+        var options = new MetadataController().GetChartOptions()
+            .Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ChartOptionsDto>().Subject;
+
+        options.Hours.Should().Equal(ClockElement.OfferedHours);
+        options.MinutesAhead.Should().Equal(ClockElement.OfferedMinutesAhead);
+        options.PredictionMinutes.Should().Equal(ClockElement.OfferedPredictionMinutes);
+    }
+
+    [Fact]
+    public void GetChartModes_ListsEveryModeOfBothEnums()
+    {
+        var modes = new MetadataController().GetChartModes()
+            .Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ChartModesMetadata>().Subject;
+
+        modes.PredictionDisplayModes.Should().Equal(Enum.GetValues<PredictionDisplayMode>());
+        modes.ColorModes.Should().Equal(Enum.GetValues<ChartColorMode>());
+    }
+}

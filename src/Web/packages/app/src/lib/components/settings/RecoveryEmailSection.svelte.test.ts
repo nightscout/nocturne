@@ -20,7 +20,9 @@ import RecoveryEmailSection from "./RecoveryEmailSection.svelte";
 
 describe("RecoveryEmailSection", () => {
   beforeEach(() => {
-    setRecoveryEmail.mockReset().mockResolvedValue({ email: "a@example.test", confirmed: false, sent: true });
+    setRecoveryEmail
+      .mockReset()
+      .mockResolvedValue({ email: "a@example.test", confirmed: false, sent: true });
     deleteRecoveryEmail.mockReset().mockResolvedValue({ success: true });
     send.mockReset().mockResolvedValue({ success: true });
   });
@@ -28,7 +30,9 @@ describe("RecoveryEmailSection", () => {
   it("is hidden where the site cannot send the confirming email", async () => {
     current = { available: true, email: null };
     const shown = render(RecoveryEmailSection);
-    await expect.element(page.getByText("Use an address that only you can read.", { exact: false })).toBeVisible();
+    await expect
+      .element(page.getByText("Use an address that only you can read.", { exact: false }))
+      .toBeVisible();
     shown.unmount();
 
     current = { available: false };
@@ -137,16 +141,24 @@ describe("RecoveryEmailSection", () => {
 
   it("says the address was saved and offers a later resend when the link was throttled", async () => {
     current = { available: true, email: null, confirmed: false };
-    setRecoveryEmail.mockRejectedValue({ status: 429, body: { message: "x", code: "email_link_throttled" } });
+    setRecoveryEmail.mockRejectedValue({
+      status: 429,
+      body: { message: "x", code: "email_link_throttled" },
+    });
     await saveAddress();
 
-    await expect.element(page.getByText(/We saved your address. We sent a link a short time ago/)).toBeVisible();
+    await expect
+      .element(page.getByText(/We saved your address. We sent a link a short time ago/))
+      .toBeVisible();
     expect(page.getByText("We sent a link to your address.").elements()).toHaveLength(0);
   });
 
   it("says the address was saved but no link went out when delivery failed", async () => {
     current = { available: true, email: null, confirmed: false };
-    setRecoveryEmail.mockRejectedValue({ status: 502, body: { message: "x", code: "email_delivery_failed" } });
+    setRecoveryEmail.mockRejectedValue({
+      status: 502,
+      body: { message: "x", code: "email_delivery_failed" },
+    });
     await saveAddress();
 
     await expect.element(page.getByText(/we could not send the link/)).toBeVisible();
@@ -162,6 +174,11 @@ describe("RecoveryEmailSection", () => {
     await page.getByRole("button", { name: "Save and send confirmation" }).click();
 
     await expect.element(page.getByRole("button", { name: "Change" })).toBeVisible();
-    expect(page.getByText(/link/).elements().filter((e) => e.closest("[role=status]"))).toHaveLength(0);
+    expect(
+      page
+        .getByText(/link/)
+        .elements()
+        .filter((e) => e.closest("[role=status]"))
+    ).toHaveLength(0);
   });
 });

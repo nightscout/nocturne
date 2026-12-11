@@ -100,8 +100,7 @@
   <Card.Header>
     <h2 class="font-semibold leading-none">Devices</h2>
     <Card.Description>
-      Apps registered to receive alerts and actuations, such as the desktop
-      Companion
+      Apps registered to receive alerts and actuations, such as the desktop Companion
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">
@@ -206,8 +205,7 @@
                       </Button>
                     {/snippet}
                     {#snippet description()}
-                      Revoke this device? It will stop receiving alerts until
-                      it re-registers.
+                      Revoke this device? It will stop receiving alerts until it re-registers.
                     {/snippet}
                   </ConfirmDialog>
                 {/if}
@@ -234,11 +232,7 @@
             {/if}
 
             <p class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground">
-              <ConnectionTime
-                label="Last seen"
-                at={device.lastSeenAt}
-                now={now.current}
-              />
+              <ConnectionTime label="Last seen" at={device.lastSeenAt} now={now.current} />
               <span>
                 {#if device.appName}
                   Paired through {device.appName}

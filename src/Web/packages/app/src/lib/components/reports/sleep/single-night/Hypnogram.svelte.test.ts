@@ -10,8 +10,7 @@ const end = new Date("2026-09-01T06:00:00Z");
 let basal: unknown;
 
 vi.mock("#lib/api/actogram.remote.js", () => ({
-  getActogramData: () =>
-    remoteQuery(() => ({ glucoseData: [], thresholds: {} })),
+  getActogramData: () => remoteQuery(() => ({ glucoseData: [], thresholds: {} })),
 }));
 
 vi.mock("#lib/api/generated/chartDatas.generated.remote.js", () => ({
@@ -66,17 +65,13 @@ describe("Hypnogram basal lane", () => {
     render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
     await new Promise((resolve) => setTimeout(resolve, 200));
-    await expect
-      .element(page.getByText("Basal", { exact: true }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("Basal", { exact: true })).not.toBeInTheDocument();
   });
 
   it("draws no basal lane before the server has answered", async () => {
     basal = undefined;
     render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
-    await expect
-      .element(page.getByText("Basal", { exact: true }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("Basal", { exact: true })).not.toBeInTheDocument();
   });
 });

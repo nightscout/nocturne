@@ -12,7 +12,8 @@ function daysFrom(from: number): WrappedDay[] {
   }));
 }
 
-const viewFrom = (from: number) => storyView({ year: 2026, unit: WrappedUnit.Mgdl, days: daysFrom(from) });
+const viewFrom = (from: number) =>
+  storyView({ year: 2026, unit: WrappedUnit.Mgdl, days: daysFrom(from) });
 
 describe("dataSince", () => {
   it("names the first day with readings when the data starts after the first week", () => {

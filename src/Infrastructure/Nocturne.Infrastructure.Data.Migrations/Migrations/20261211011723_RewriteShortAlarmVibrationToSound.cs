@@ -13,6 +13,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// Run per tenant, since FORCE ROW LEVEL SECURITY hides a tenant's rows from the migrator until its tenant is set.
     /// Running it again changes nothing: no profile holds <c>short</c> any more.
     /// </remarks>
+    [NotOverlapSafe("Rewrites stored alarm profiles once, short to sound. An older version still saves short as its default pattern, so a profile it saves after the rewrite keeps short, which this build reads as the short pattern rather than the sound's, and the rewrite does not run again.")]
     public partial class RewriteShortAlarmVibrationToSound : Migration
     {
         internal const string RewriteSql = """

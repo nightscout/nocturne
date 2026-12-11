@@ -10,7 +10,9 @@ const CALL = /(?<!\.)\b(?:set|get|has)Context\s*(?:<[^>()]*>)?\(\s*([^,)]*)/g;
 const OWNED_STRING = /^nocturne:[a-z0-9-]+:[a-z0-9-]+$/;
 
 function declared(text: string, name: string): string | null {
-  const match = new RegExp(String.raw`\b(?:const|let|var)\s+${name}\b[^=\n]*=\s*([^;\n]*)`).exec(text);
+  const match = new RegExp(String.raw`\b(?:const|let|var)\s+${name}\b[^=\n]*=\s*([^;\n]*)`).exec(
+    text
+  );
   return match ? match[1].trim() : null;
 }
 
@@ -19,15 +21,18 @@ function makesIdentity(init: string): boolean {
 }
 
 /**
- * Dev SSR can evaluate a module twice on a route's first request. A key made in
- * the module (a Symbol, an object, a runed Context, a svelte createContext) is
- * then a different key in each copy, so a reader from one copy misses the setter
- * from the other. A namespaced string is the same key in every copy.
+ * Dev SSR can evaluate a module twice on a route's first request. A key made in the module (a
+ * Symbol, an object, a runed Context, a svelte createContext) is then a different key in each copy,
+ * so a reader from one copy misses the setter from the other. A namespaced string is the same key
+ * in every copy.
  */
 export function contextKeyOffences(text: string): string[] {
   const offences: string[] = [];
 
-  if (/\bimport\s*\{[^}]*\bContext\b[^}]*\}\s*from\s*["']runed["']/.test(text) && /\bnew\s+Context\b/.test(text)) {
+  if (
+    /\bimport\s*\{[^}]*\bContext\b[^}]*\}\s*from\s*["']runed["']/.test(text) &&
+    /\bnew\s+Context\b/.test(text)
+  ) {
     offences.push("runed Context");
   }
   if (/\bimport\s*\{[^}]*\bcreateContext\b[^}]*\}\s*from\s*["']svelte["']/.test(text)) {
@@ -49,7 +54,8 @@ export function contextKeyOffences(text: string): string[] {
     const init = declared(text, arg);
     if (init === null) continue;
     if (makesIdentity(init)) offences.push(`key ${arg} made in the module`);
-    else if (/^["']/.test(init) && !OWNED_STRING.test(init.slice(1, -1))) offences.push(`unnamespaced key ${arg}`);
+    else if (/^["']/.test(init) && !OWNED_STRING.test(init.slice(1, -1)))
+      offences.push(`unnamespaced key ${arg}`);
   }
 
   return [...new Set(offences)];
@@ -78,10 +84,18 @@ describe("context keys", () => {
 
   it.each([
     ["a module Symbol", 'const KEY = Symbol("a");\nsetContext(KEY, 1);', "made in the module"],
-    ["a lower case Symbol", 'const chartContextKey = Symbol("a");\ngetContext<X>(chartContextKey);', "made in the module"],
+    [
+      "a lower case Symbol",
+      'const chartContextKey = Symbol("a");\ngetContext<X>(chartContextKey);',
+      "made in the module",
+    ],
     ["an inline Symbol", 'setContext(Symbol("a"), 1);', "inline key"],
     ["an object key", "const KEY = {};\nhasContext(KEY);", "made in the module"],
-    ["a runed Context", 'import { Context } from "runed";\nconst c = new Context<X>("x");', "runed Context"],
+    [
+      "a runed Context",
+      'import { Context } from "runed";\nconst c = new Context<X>("x");',
+      "runed Context",
+    ],
     ["a svelte createContext", 'import { createContext } from "svelte";', "svelte createContext"],
     ["a bare string", 'const KEY = "auth-store";\nsetContext(KEY, 1);', "unnamespaced"],
     ["an inline bare string", 'getContext("toggleGroup");', "unnamespaced"],

@@ -47,9 +47,7 @@ export interface ServerSettings {
   };
 }
 
-/**
- * Settings for dynamic browser title and favicon based on glucose values
- */
+/** Settings for dynamic browser title and favicon based on glucose values */
 export interface TitleFaviconSettings {
   /** Master switch for title/favicon updates */
   enabled: boolean;

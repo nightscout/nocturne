@@ -47,13 +47,10 @@
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
 
   // Format a nullable mg/dL value in the user's preferred units, or em dash if absent.
-  const bgOr = (mgdl: number | undefined | null) =>
-    mgdl != null ? bg(mgdl) : "–";
+  const bgOr = (mgdl: number | undefined | null) => (mgdl != null ? bg(mgdl) : "–");
 
-  const bgEdgesOr = (
-    low: number | undefined | null,
-    high: number | undefined | null
-  ) => (low != null && high != null ? bgEdges(low, high) : "–");
+  const bgEdgesOr = (low: number | undefined | null, high: number | undefined | null) =>
+    low != null && high != null ? bgEdges(low, high) : "–";
 
   const bgRangeOr = (low: number | undefined | null, high: number | undefined | null) =>
     low != null && high != null ? bgRange(low, high) : "–";
@@ -63,10 +60,13 @@
   const reportsParams = requireDateParamsContext(14);
 
   // `date` carries the selected range so per-day figures divide by the days the user picked.
-  const { analysis: analysisResource, count: countResource } = rangeSummaryResources(reportsParams, {
-    errorTitle: "Error loading executive summary",
-    registration: "combined",
-  });
+  const { analysis: analysisResource, count: countResource } = rangeSummaryResources(
+    reportsParams,
+    {
+      errorTitle: "Error loading executive summary",
+      registration: "combined",
+    }
+  );
 
   const goals = reportGoals();
 
@@ -132,9 +132,7 @@
             note: goals.note(
               STRIP_FACTS.timeBelow,
               analysisResource.date,
-              targets?.maxTBR != null
-                ? `Target: <${formatNumber(targets.maxTBR)}%`
-                : undefined
+              targets?.maxTBR != null ? `Target: <${formatNumber(targets.maxTBR)}%` : undefined
             ),
             pin: goals.pin(STRIP_FACTS.timeBelow, tir?.belowRange),
           },
@@ -145,9 +143,7 @@
             note: goals.note(
               STRIP_FACTS.timeAbove,
               analysisResource.date,
-              targets?.maxTAR != null
-                ? `Target: <${formatNumber(targets.maxTAR)}%`
-                : undefined
+              targets?.maxTAR != null ? `Target: <${formatNumber(targets.maxTAR)}%` : undefined
             ),
             pin: goals.pin(STRIP_FACTS.timeAbove, tir?.aboveRange),
           },
@@ -196,7 +192,10 @@
               Time in range
             </CardTitle>
             <CardDescription>
-              Percentage of time in the consensus target range ({bgRangeOr(edges?.targetBottom, edges?.targetTop)})
+              Percentage of time in the consensus target range ({bgRangeOr(
+                edges?.targetBottom,
+                edges?.targetTop
+              )})
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-6">
@@ -210,7 +209,9 @@
               <h4 class="font-medium text-sm">Time breakdown (per day avg)</h4>
               <div class="grid grid-cols-3 gap-2">
                 <div class="flex flex-col">
-                  <span class="text-glucose-in-range font-medium print:text-foreground">In range</span>
+                  <span class="text-glucose-in-range font-medium print:text-foreground"
+                    >In range</span
+                  >
                   <span>
                     {formatMinutesDuration(dailyMinutes?.target ?? 0)}
                   </span>
@@ -277,8 +278,9 @@
                   Clinical details
                 </summary>
                 <p class="mt-2 text-muted-foreground">
-                  Uses the ADAG formula (NGSP %). {a1cLabel(true)} = (mean glucose in
-                  mmol/L + 2.59) / 1.59. Based on mean glucose of {bgOr(stats?.mean)} {bgLabel()} over
+                  Uses the ADAG formula (NGSP %). {a1cLabel(true)} = (mean glucose in mmol/L + 2.59) /
+                  1.59. Based on mean glucose of {bgOr(stats?.mean)}
+                  {bgLabel()} over
                   {dayCount}
                   days.
                 </p>
@@ -297,9 +299,7 @@
           </CardHeader>
           <CardContent class="space-y-4">
             {#if variability?.coefficientOfVariation == null}
-              <div class="text-lg font-medium text-muted-foreground">
-                No data for this window
-              </div>
+              <div class="text-lg font-medium text-muted-foreground">No data for this window</div>
             {:else}
               <div class="text-xs text-muted-foreground">Coefficient of variation</div>
               <div class="text-4xl font-semibold tabular-nums">
@@ -319,11 +319,17 @@
             <dl class="m-0 divide-y divide-border border-t text-sm">
               <div class="flex justify-between py-2">
                 <dt class="text-muted-foreground">Standard deviation</dt>
-                <dd class="m-0 font-medium tabular-nums">{bgOr(stats?.standardDeviation)} {bgLabel()}</dd>
+                <dd class="m-0 font-medium tabular-nums">
+                  {bgOr(stats?.standardDeviation)}
+                  {bgLabel()}
+                </dd>
               </div>
               <div class="flex justify-between py-2">
                 <dt class="text-muted-foreground">MAGE</dt>
-                <dd class="m-0 font-medium tabular-nums">{bgOr(variability?.meanAmplitudeGlycemicExcursions)} {bgLabel()}</dd>
+                <dd class="m-0 font-medium tabular-nums">
+                  {bgOr(variability?.meanAmplitudeGlycemicExcursions)}
+                  {bgLabel()}
+                </dd>
               </div>
             </dl>
           </CardContent>
@@ -342,9 +348,7 @@
             <CardDescription>
               Time spent below {bgOr(edges?.low)}
               {bgLabel()}
-              {#if targets?.maxTBR != null}(target: &lt;{formatNumber(
-                  targets.maxTBR
-                )}%){/if}
+              {#if targets?.maxTBR != null}(target: &lt;{formatNumber(targets.maxTBR)}%){/if}
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
@@ -357,9 +361,7 @@
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="low" />
                   <span>
-                    {bgEdgesOr(edges?.veryLow, edges?.low)}: {tir?.low?.toFixed(
-                      1
-                    ) ?? 0}%
+                    {bgEdgesOr(edges?.veryLow, edges?.low)}: {tir?.low?.toFixed(1) ?? 0}%
                   </span>
                 </div>
               </div>
@@ -396,9 +398,7 @@
             <CardDescription>
               Time spent above {bgOr(edges?.high)}
               {bgLabel()}
-              {#if targets?.maxTAR != null}(target: &lt;{formatNumber(
-                  targets.maxTAR
-                )}%){/if}
+              {#if targets?.maxTAR != null}(target: &lt;{formatNumber(targets.maxTAR)}%){/if}
             </CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
@@ -407,9 +407,7 @@
                 <div class="flex items-center gap-2">
                   <TextureSwatch texture="high" />
                   <span>
-                    {bgEdgesOr(edges?.high, edges?.veryHigh)}: {tir?.high?.toFixed(
-                      1
-                    ) ?? 0}%
+                    {bgEdgesOr(edges?.high, edges?.veryHigh)}: {tir?.high?.toFixed(1) ?? 0}%
                   </span>
                 </div>
                 <div class="flex items-center gap-2">
@@ -445,12 +443,7 @@
           </CardHeader>
           <CardContent>
             <dl class="m-0 divide-y divide-border text-sm">
-              {#each [
-                { label: "Average", value: stats?.mean },
-                { label: "Median", value: stats?.median },
-                { label: "Lowest", value: stats?.min },
-                { label: "Highest", value: stats?.max },
-              ] as { label, value } (label)}
+              {#each [{ label: "Average", value: stats?.mean }, { label: "Median", value: stats?.median }, { label: "Lowest", value: stats?.min }, { label: "Highest", value: stats?.max }] as { label, value } (label)}
                 <div class="flex items-baseline justify-between py-2">
                   <dt class="text-muted-foreground">{label}</dt>
                   <dd class="m-0 font-semibold tabular-nums">
@@ -510,11 +503,7 @@
                 {quality?.cgmActivePercent?.toFixed(0) ?? "–"}%
               </span>
             </div>
-            <Progress
-              value={quality?.cgmActivePercent ?? 0}
-              max={100}
-              class="h-2"
-            />
+            <Progress value={quality?.cgmActivePercent ?? 0} max={100} class="h-2" />
 
             {#if (quality?.cgmActivePercent ?? 0) < 70}
               <div class="text-sm text-muted-foreground">
@@ -523,8 +512,8 @@
               </div>
             {/if}
             <p class="text-xs text-muted-foreground">
-              Target: at least 70% CGM active time over 14 days. The statistics
-              on this page are most reliable at 90% or above.
+              Target: at least 70% CGM active time over 14 days. The statistics on this page are
+              most reliable at 90% or above.
             </p>
 
             <div class="grid grid-cols-2 gap-4 text-sm pt-2 border-t">
@@ -544,7 +533,9 @@
       <nav class="flex flex-wrap gap-2 print:hidden" aria-label="More reports">
         <Button href="/reports/agp" variant="outline" size="sm"><BarChart3 />AGP Report</Button>
         <Button href="/reports/readings" variant="outline" size="sm"><Calendar />Day-by-Day</Button>
-        <Button href="/reports/treatments" variant="outline" size="sm"><Activity />Treatments</Button>
+        <Button href="/reports/treatments" variant="outline" size="sm"
+          ><Activity />Treatments</Button
+        >
         <Button href="/reports" variant="ghost" size="sm"><BookOpen />All reports</Button>
       </nav>
     {/if}
@@ -555,8 +546,8 @@
         <p class="print:hidden">Report generated: {formatMediumDateTime(new Date(lastUpdated))}</p>
       {/if}
       <p class="text-muted-foreground/60">
-        This report is for informational purposes. Always consult your
-        healthcare provider for medical decisions.
+        This report is for informational purposes. Always consult your healthcare provider for
+        medical decisions.
       </p>
     </div>
   </div>

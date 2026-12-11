@@ -315,7 +315,7 @@ public class DemoArchetypeTests
     public void Nobody_but_Rory_Risingfast_ever_rises_faster_than_the_seeded_rule_flags()
     {
         foreach (var person in DemoArchetypes.All.Where(a => a.Key != "rory"))
-            Rates(RunsOf(person.Key)).Max().Should().BeLessThanOrEqualTo(DemoClinicSeeds.RisingRateMgdlPerMinute, person.Key);
+            Rates(RunsOf(person.Key)).Max().Should().BeLessThanOrEqualTo((double)GlucoseConstants.DoubleArrowMgdlPerMinute, person.Key);
     }
 
     [Fact]
@@ -342,7 +342,7 @@ public class DemoArchetypeTests
     {
         foreach (var run in RunsOf("rory"))
         {
-            var rises = Rates([run]).Count(rate => rate > DemoClinicSeeds.RisingRateMgdlPerMinute);
+            var rises = Rates([run]).Count(rate => rate > (double)GlucoseConstants.DoubleArrowMgdlPerMinute);
 
             rises.Should().BeGreaterThan(30, "his meals climb past the rule's rate on most days");
         }
