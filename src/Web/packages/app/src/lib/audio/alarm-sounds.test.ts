@@ -123,6 +123,22 @@ class FakeAudio {
   pause() {}
 }
 
+/** A wake lock the browser can let go of, as it does when the page is hidden. */
+class FakeLock extends EventTarget {
+  released = false;
+  release = vi.fn(async () => {
+    await this.onRelease();
+    this.letGo();
+  });
+  constructor(private readonly onRelease: () => Promise<void>) {
+    super();
+  }
+  letGo() {
+    this.released = true;
+    this.dispatchEvent(new Event("release"));
+  }
+}
+
 const CUSTOM = "data:audio/wav;base64,AAAA";
 const CUSTOM_ID = "custom-a";
 
@@ -131,13 +147,13 @@ async function loadPlayer() {
   FakeAudioContext.resumeGate = undefined;
   FakeAudioContext.resumes = 0;
   const vibrate = vi.fn((_pattern: VibratePattern) => true);
-  const locks: {
-    release: ReturnType<typeof vi.fn>;
-    addEventListener: () => void;
-  }[] = [];
+  const locks: FakeLock[] = [];
   const gate: { request?: Promise<void>; release?: Promise<void> } = {};
   vi.resetModules();
   vi.useFakeTimers();
+  const page = new EventTarget() as EventTarget & { visibilityState: string };
+  page.visibilityState = "visible";
+  vi.stubGlobal("document", page);
   vi.stubGlobal("window", { AudioContext: FakeAudioContext });
   vi.stubGlobal("Audio", FakeAudio);
   vi.stubGlobal("localStorage", {
@@ -149,12 +165,9 @@ async function loadPlayer() {
     wakeLock: {
       request: async () => {
         await gate.request;
-        const lock = {
-          release: vi.fn(async () => {
-            await gate.release;
-          }),
-          addEventListener() {},
-        };
+        const lock = new FakeLock(async () => {
+          await gate.release;
+        });
         locks.push(lock);
         return lock;
       },
@@ -163,7 +176,14 @@ async function loadPlayer() {
   const player = await import("./alarm-sounds");
   const flush = () => vi.advanceTimersByTimeAsync(10);
   const stoppedVibration = () => vibrate.mock.calls.some(([pattern]) => pattern === 0);
-  return { ...player, vibrate, locks, gate, flush, stoppedVibration };
+  const setVisibility = (state: "visible" | "hidden") => {
+    page.visibilityState = state;
+    if (state === "hidden") {
+      for (const lock of locks.filter((l) => !l.released)) lock.letGo();
+    }
+    page.dispatchEvent(new Event("visibilitychange"));
+  };
+  return { ...player, vibrate, locks, gate, flush, stoppedVibration, setVisibility };
 }
 
 describe("a vibration without a sound", () => {
@@ -358,23 +378,22 @@ describe("playback ownership of the wake lock and vibration", () => {
     expect(FakeAudioContext.oscillators).toBe(afterNewerEnded);
   });
 
-  it("leaves the audio alone for a playback stopped while its wake lock request was pending", async () => {
+  it("releases a wake lock the browser grants after its playback was stopped", async () => {
     const p = await loadPlayer();
     let grant!: () => void;
     p.gate.request = new Promise<void>((resolve) => (grant = resolve));
-    FakeAudioContext.resumeGate = new Promise<void>(() => {});
     void p.playAlarmSound("beep", URGENT);
     await p.flush();
 
     p.stopAlarmSound();
     grant();
-    await vi.advanceTimersByTimeAsync(5_000);
+    await p.flush();
 
-    expect(FakeAudioContext.resumes).toBe(0);
-    expect(p.vibrate).not.toHaveBeenCalledWith(expect.any(Array));
+    expect(p.locks).toHaveLength(1);
+    expect(p.locks[0].release).toHaveBeenCalled();
   });
 
-  it("starts nothing and takes no wake lock for a playback a newer one superseded while its wake lock request was pending", async () => {
+  it("releases a wake lock granted late to a superseded playback, makes no more sound for it and keeps the newer lock", async () => {
     const p = await loadPlayer();
     let grant!: () => void;
     p.gate.request = new Promise<void>((resolve) => (grant = resolve));
@@ -454,29 +473,6 @@ describe("playback ownership of the wake lock and vibration", () => {
 
     expect(p.locks).toHaveLength(1);
     expect(FakeAudio.instances).toHaveLength(0);
-  });
-
-  it("makes no sound for a custom playback a newer one superseded while its wake lock request was pending", async () => {
-    const p = await loadPlayer();
-    let grant!: () => void;
-    p.gate.request = new Promise<void>((resolve) => (grant = resolve));
-    const older = p.playAlarmSound(CUSTOM_ID, WARNING);
-    await p.flush();
-    p.gate.request = undefined;
-    void p.playAlarmSound("alarm-urgent", {
-      ...WARNING,
-      minDurationSeconds: 60,
-    });
-    await p.flush();
-    const newerLock = p.locks[p.locks.length - 1];
-
-    grant();
-    await older;
-
-    expect(FakeAudio.instances).toHaveLength(0);
-    const staleLock = p.locks.find((lock) => lock !== newerLock);
-    expect(staleLock?.release).toHaveBeenCalled();
-    expect(newerLock.release).not.toHaveBeenCalled();
   });
 
   it("releases the newer playback's wake lock when it ends, though the older lock's release settles after the newer lock is held", async () => {
@@ -594,7 +590,7 @@ describe("an urgent playback and a less urgent one", () => {
     expect(urgent.done).toBe(true);
   });
 
-  it("drops a less urgent playback while an urgent one is still loading its wake lock", async () => {
+  it("drops a less urgent playback while an urgent one plays with its wake lock request still pending", async () => {
     const p = await loadPlayer();
     let grant!: () => void;
     p.gate.request = new Promise<void>((resolve) => (grant = resolve));
@@ -931,6 +927,53 @@ describe("how long a playback vibrates", () => {
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(passes(p.vibrate)).toBeGreaterThanOrEqual(5);
+    p.stopAlarmSound();
+  });
+
+  it("takes the wake lock of an urgent repeat again each time the page is shown, until it is stopped", async () => {
+    const p = await loadPlayer();
+    const playback = p.vibrateAlarm(BEEP_URGENT);
+    await p.flush();
+    expect(p.locks).toHaveLength(1);
+
+    p.setVisibility("hidden");
+    await p.flush();
+    expect(p.locks).toHaveLength(1);
+
+    p.setVisibility("visible");
+    await p.flush();
+    expect(p.locks).toHaveLength(2);
+    expect(p.locks[1].released).toBe(false);
+
+    p.setVisibility("hidden");
+    p.setVisibility("visible");
+    await p.flush();
+    expect(p.locks).toHaveLength(3);
+
+    playback!.stop();
+    await p.flush();
+    expect(p.locks[2].release).toHaveBeenCalled();
+
+    p.setVisibility("hidden");
+    p.setVisibility("visible");
+    await p.flush();
+    expect(p.locks).toHaveLength(3);
+  });
+
+  it("re-requests only the newest urgent repeat's wake lock when the page is shown", async () => {
+    const p = await loadPlayer();
+    void p.vibrateAlarm(BEEP_URGENT);
+    await p.flush();
+    void p.vibrateAlarm(BEEP_URGENT);
+    await p.flush();
+    expect(p.locks).toHaveLength(2);
+    expect(p.locks[0].release).toHaveBeenCalled();
+
+    p.setVisibility("hidden");
+    p.setVisibility("visible");
+    await p.flush();
+
+    expect(p.locks).toHaveLength(3);
     p.stopAlarmSound();
   });
 
