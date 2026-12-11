@@ -5,6 +5,13 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      overlap_previous_api_image:
+        description: >-
+          The image migration-overlap runs as the previous version (default: the :develop image).
+          Name an older main-<sha> build so that this commit has migrations to apply beside it.
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -1059,6 +1066,8 @@ jobs:
         working-directory: e2e
         env:
           E2E_SKIP_BUILD: "1"
+          # Empty except on a manual run that names one; the script then uses :develop.
+          E2E_OVERLAP_PREVIOUS_API_IMAGE: ${{ inputs.overlap_previous_api_image }}
         run: node scripts/migration-overlap.ts
       # As in the e2e job.
       - name: Collect crash diagnostics
