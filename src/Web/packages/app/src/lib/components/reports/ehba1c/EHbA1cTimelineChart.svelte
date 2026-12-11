@@ -7,7 +7,18 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
-  import { Chart, Svg, Axis, Spline, Rule, Text, LinearGradient, BrushContext, Highlight, type ChartState } from "layerchart";
+  import {
+    Chart,
+    Svg,
+    Axis,
+    Spline,
+    Rule,
+    Text,
+    LinearGradient,
+    BrushContext,
+    Highlight,
+    type ChartState,
+  } from "layerchart";
   import { scaleTime, scaleLinear } from "d3-scale";
   import { curveMonotoneX, line } from "d3";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
@@ -37,16 +48,7 @@
     tooltip: Snippet<[ChartState<TimelinePoint>]>;
   }
 
-  let {
-    data,
-    labPoints,
-    boundaries,
-    zones,
-    yDomain,
-    zoom,
-    onZoom,
-    tooltip,
-  }: Props = $props();
+  let { data, labPoints, boundaries, zones, yDomain, zoom, onZoom, tooltip }: Props = $props();
 
   const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -92,7 +94,8 @@
     if (start == null || end == null) return;
     const from = new Date(start);
     const to = new Date(end);
-    const whole = from.getTime() <= fullDomain[0].getTime() && to.getTime() >= fullDomain[1].getTime();
+    const whole =
+      from.getTime() <= fullDomain[0].getTime() && to.getTime() >= fullDomain[1].getTime();
     onZoom(whole ? null : [from, to]);
   }
 
@@ -171,7 +174,13 @@
             </clipPath>
           </defs>
           <g clip-path="url(#ehba1c-plot-clip)">
-            <LinearGradient stops={stops} units="userSpaceOnUse" vertical y1="0" y2={String(context.height)}>
+            <LinearGradient
+              {stops}
+              units="userSpaceOnUse"
+              vertical
+              y1="0"
+              y2={String(context.height)}
+            >
               {#snippet children({ gradient })}
                 <!-- A native path keeps clipped spline points out of LayerChart's hover registry. -->
                 <path
@@ -186,23 +195,25 @@
                 />
               {/snippet}
             </LinearGradient>
-
           </g>
-            {#each labPoints.filter((point) => point.date >= xDomain[0] && point.date <= xDomain[1]) as point (point.id ?? point.date.getTime())}
-              {@const px = context.xScale(point.date)}
-              {@const py = context.yScale(point.displayValue)}
-              <polygon
-                data-testid="lab-marker"
-                points="{px},{py - 7} {px - 6},{py + 5} {px + 6},{py + 5}"
-                class="fill-foreground stroke-background"
-                stroke-width="1"
-                pointer-events="none"
-              >
-                <title>{point.title}</title>
-              </polygon>
-            {/each}
+          {#each labPoints.filter((point) => point.date >= xDomain[0] && point.date <= xDomain[1]) as point (point.id ?? point.date.getTime())}
+            {@const px = context.xScale(point.date)}
+            {@const py = context.yScale(point.displayValue)}
+            <polygon
+              data-testid="lab-marker"
+              points="{px},{py - 7} {px - 6},{py + 5} {px + 6},{py + 5}"
+              class="fill-foreground stroke-background"
+              stroke-width="1"
+              pointer-events="none"
+            >
+              <title>{point.title}</title>
+            </polygon>
+          {/each}
 
-          <Highlight lines={{ class: "stroke-muted-foreground/50" }} points={{ class: "fill-foreground stroke-background" }} />
+          <Highlight
+            lines={{ class: "stroke-muted-foreground/50" }}
+            points={{ class: "fill-foreground stroke-background" }}
+          />
         </Svg>
 
         {@render tooltip(context)}
@@ -225,9 +236,22 @@
         {#snippet children({ context })}
           {@const stops = lineStops(context.yScale, context.height)}
           <Svg>
-            <LinearGradient stops={stops} units="userSpaceOnUse" vertical y1="0" y2={String(context.height)}>
+            <LinearGradient
+              {stops}
+              units="userSpaceOnUse"
+              vertical
+              y1="0"
+              y2={String(context.height)}
+            >
               {#snippet children({ gradient })}
-                <Spline {data} x="date" y="displayValue" curve={curveMonotoneX} stroke={gradient} class="stroke-2 fill-none" />
+                <Spline
+                  {data}
+                  x="date"
+                  y="displayValue"
+                  curve={curveMonotoneX}
+                  stroke={gradient}
+                  class="stroke-2 fill-none"
+                />
               {/snippet}
             </LinearGradient>
           </Svg>
@@ -250,12 +274,20 @@
       <span>
         Showing {formatLongDate(zoom[0])} to {formatLongDate(zoom[1])}
       </span>
-      <Button class="print:hidden" variant="link" size="xs" onclick={() => onZoom(null)} data-testid="ehba1c-reset-zoom">
+      <Button
+        class="print:hidden"
+        variant="link"
+        size="xs"
+        onclick={() => onZoom(null)}
+        data-testid="ehba1c-reset-zoom"
+      >
         <RotateCcw size={10} />
         Reset zoom
       </Button>
     </div>
   {:else}
-    <p class="text-center text-xs text-muted-foreground print:hidden">Drag the edges of the strip to zoom in on a period.</p>
+    <p class="text-center text-xs text-muted-foreground print:hidden">
+      Drag the edges of the strip to zoom in on a period.
+    </p>
   {/if}
 </div>
